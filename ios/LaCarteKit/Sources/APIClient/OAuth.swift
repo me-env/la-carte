@@ -1,0 +1,63 @@
+import Foundation
+
+/// The la-carte server's OAuth endpoints, as its built-in public client `la-carte-ios` (spec 030b): form-encoded
+/// requests, no bearer token.
+struct OAuth: Sendable {
+  static let clientID = "la-carte-ios"
+  static let redirectURI = "lacarte://oauth"
+
+  let load: @Sendable (URLRequest) async throws -> (Data, URLResponse)
+
+  func exchange(code: String, verifier: String, baseURL: URL) async throws -> TokenResponse {
+    try await token(
+      baseURL,
+      [
+        "grant_type": "authorization_code", "code": code, "redirect_uri": Self.redirectURI,
+        "client_id": Self.clientID, "code_verifier": verifier, "resource": Self.resource(baseURL).absoluteString,
+      ]
+    )
+  }
+
+  func refresh(_ session: Session) async throws -> TokenResponse {
+    try await token(
+      session.baseURL,
+      ["grant_type": "refresh_token", "refresh_token": session.refreshToken, "client_id": Self.clientID]
+    )
+  }
+
+  /// Best effort: the session is deleted locally whatever the answer.
+  func revoke(_ token: String, baseURL: URL) async {
+    _ = try? await post(baseURL.appending(path: "revoke"), ["token": token, "client_id": Self.clientID])
+  }
+
+  /// The protected resource the tokens are for: the server's MCP endpoint, which also covers REST.
+  static func resource(_ baseURL: URL) -> URL {
+    baseURL.appending(path: "mcp")
+  }
+
+  /// A 4xx answer throws its `OAuthError` body (`invalid_grant` for a dead refresh token).
+  private func token(_ baseURL: URL, _ form: [String: String]) async throws -> TokenResponse {
+    let (data, statusCode) = try await post(baseURL.appending(path: "token"), form)
+    guard (200..<300).contains(statusCode) else {
+      throw (try? JSONDecoder.api.decode(OAuthError.self, from: data))
+        ?? APIError(statusCode: statusCode, message: String(decoding: data, as: UTF8.self))
+    }
+    return try JSONDecoder.api.decode(TokenResponse.self, from: data)
+  }
+
+  private func post(_ url: URL, _ form: [String: String]) async throws -> (Data, Int) {
+    var request = URLRequest(url: url)
+    request.httpMethod = "POST"
+    request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+    request.httpBody = Data(Self.formEncoded(form).utf8)
+    let (data, response) = try await load(request)
+    return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+  }
+
+  static func formEncoded(_ form: [String: String]) -> String {
+    let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+    return form.sorted { $0.key < $1.key }
+      .map { "\($0.key)=\($0.value.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")" }
+      .joined(separator: "&")
+  }
+}

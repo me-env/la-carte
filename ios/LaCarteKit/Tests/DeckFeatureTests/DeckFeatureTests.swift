@@ -354,57 +354,18 @@ struct DeckFeatureTests {
     #expect(queries.value == ["ser"])
   }
 
-  @Test func aSuccessfulConnectionTestReloadsTheDeckAndTellsTheParent() async {
-    let other = Array(notes.prefix(1))
-    let store = TestStore(initialState: loaded(notes)) {
+  @Test func signingOutInSettingsAsksTheParentForASignIn() async {
+    var state = loaded(notes)
+    state.destination = .settings(SettingsFeature.State())
+    let store = TestStore(initialState: state) {
       DeckFeature()
     } withDependencies: {
-      $0.apiClient.isConfigured = { true }
-      $0.apiClient.stats = { DeckStats(total: 1, due: 1, new: 1, reviewedToday: 0, nextDue: nil) }
-      $0.apiClient.notes = { _ in other }
+      $0.authClient.signOut = {}
     }
 
-    await store.send(.settingsButtonTapped) {
-      $0.destination = .settings(SettingsFeature.State())
-    }
-    await store.send(\.destination.settings.testButtonTapped) {
-      $0.destination?.modify(\.settings) { $0.connection = .checking }
-    }
-    await store.receive(\.destination.settings.statsResponse.success) {
-      $0.destination?.modify(\.settings) { $0.connection = .connected(total: 1) }
-    }
-    await store.receive(\.destination.settings.delegate.serverChanged)
-    await store.receive(\.delegate.deckChanged)
-    await store.receive(\.notesResponse.success) {
-      $0.notes = IdentifiedArray(uniqueElements: other)
-    }
-  }
-
-  @Test func aTokenEditIsSavedEvenWhenSettingsIsSwipedAwayRightAfter() async {
-    let saved = LockIsolated<[String?]>([])
-    let store = TestStore(initialState: loaded(notes)) {
-      DeckFeature()
-    } withDependencies: {
-      $0.apiClient.isConfigured = { true }
-      $0.apiClient.notes = { _ in [] }
-      $0.tokenStore.save = { token in saved.withValue { $0.append(token) } }
-    }
-
-    await store.send(.settingsButtonTapped) {
-      $0.destination = .settings(SettingsFeature.State())
-    }
-    await store.send(\.destination.settings.binding.token, "s3") {
-      $0.destination?.modify(\.settings) { $0.token = "s3" }
-    }
-    // Dismissal cancels the child's effects; the save already ran.
-    await store.send(\.destination.dismiss) {
-      $0.destination = nil
-    }
-    #expect(saved.value == ["s3"])
-    await store.receive(\.delegate.deckChanged)
-    await store.receive(\.notesResponse.success) {
-      $0.notes = []
-    }
+    await store.send(\.destination.settings.signOutButtonTapped)
+    await store.receive(\.destination.settings.delegate.signedOut)
+    await store.receive(\.delegate.signInRequired, false)
   }
 
   @Test func withoutAServerOrTokenTheDeckAsksToConnectWithoutARequest() async {
@@ -419,6 +380,7 @@ struct DeckFeatureTests {
       $0.notes = []
       $0.phase = .notSetUp
     }
+    await store.receive(\.delegate.signInRequired, false)
     #expect(store.state.message == .notSetUp)
     #expect(store.state.showsSettingsButton)
   }
@@ -436,6 +398,7 @@ struct DeckFeatureTests {
       $0.notes = []
       $0.phase = .unauthorized
     }
+    await store.receive(\.delegate.signInRequired, true)
     #expect(store.state.message == .unauthorized)
     #expect(store.state.showsSettingsButton)
   }
@@ -445,29 +408,6 @@ struct DeckFeatureTests {
     for phase in [DeckFeature.State.Phase.loading, .loaded, .offline] {
       state.phase = phase
       #expect(!state.showsSettingsButton)
-    }
-  }
-
-  @Test func closingSettingsReloadsWithTheQueryAndTellsTheParent() async {
-    var state = loaded(notes)
-    state.query = "ser"
-    state.destination = .settings(SettingsFeature.State())
-    let store = TestStore(initialState: state) {
-      DeckFeature()
-    } withDependencies: { [notes] in
-      $0.apiClient.isConfigured = { true }
-      $0.apiClient.notes = { query in
-        #expect(query == "ser")
-        return [notes[1]]
-      }
-    }
-
-    await store.send(\.destination.dismiss) {
-      $0.destination = nil
-    }
-    await store.receive(\.delegate.deckChanged)
-    await store.receive(\.notesResponse.success) {
-      $0.notes = [self.notes[1]]
     }
   }
 

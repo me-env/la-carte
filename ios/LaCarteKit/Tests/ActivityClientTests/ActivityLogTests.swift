@@ -38,6 +38,21 @@ struct ActivityLogTests {
     #expect(Self.lines(file).isEmpty)
   }
 
+  /// Spec 030c: deleting the account drops the unsent buffer, so nothing reaches the next account.
+  @Test func deleteAllEmptiesTheBufferAndTheFile() async {
+    let file = Self.newFile()
+    let log = ActivityLog(fileURL: file, isConfigured: { false }, send: { _ in Issue.record("sent while not configured") })
+    for _ in 0..<3 { await log.append(Self.event()) }
+    #expect(Self.lines(file).count == 3)
+
+    await log.deleteAll()
+
+    #expect(Self.lines(file).isEmpty)
+    let next = ActivityLog(fileURL: file, send: { _ in Issue.record("deleted events sent") })
+    await next.flush()
+    await next.sending?.value
+  }
+
   @Test func aFailedBatchStaysAndIsSentAgainWithTheSameIDs() async {
     for error: any Error in [URLError(.notConnectedToInternet), APIError(statusCode: 500, message: ""),
       APIError(statusCode: 401, message: "")]

@@ -61,16 +61,4 @@ struct AppGroupTests {
       #expect(old.persistentDomain(forName: oldName)?[key] == nil)
     }
   }
-
-  @Test func theLiveClientReadsTheURLFromTheSuite() throws {
-    try withSuites { _, suite in
-      let client = APIClient.live(environment: ["LA_CARTE_API_TOKEN": "s3"]) { [newName] in
-        UserDefaults(suiteName: newName)?.string(forKey: APIClient.urlDefaultsKey)
-      }
-      #expect(!client.isConfigured())
-
-      suite.set("https://cards.example.com", forKey: APIClient.urlDefaultsKey)
-      #expect(client.isConfigured())
-    }
-  }
 }

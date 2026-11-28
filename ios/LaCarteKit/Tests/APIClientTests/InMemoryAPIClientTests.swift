@@ -174,7 +174,7 @@ struct MockLadderTests {
 
   @Test func ratingsMoveAtRiskThenReviewsThenNew() async throws {
     let environment = ["LA_CARTE_API": "mock", "LA_CARTE_STARTED": "2", "LA_CARTE_AT_RISK": "1", "LA_CARTE_MILESTONE": "1"]
-    let client = APIClient.live(environment: environment) { nil }
+    let client = APIClient.live(environment: environment)
     let served = try await client.dueCards(100)
     #expect(served.map(\.front) == [Card].fixtures.map(\.front))
     #expect(served.map(\.state) == [.review, .review, .new])
@@ -192,12 +192,12 @@ struct MockLadderTests {
 
   @Test func milestoneAndNewTodaySeedTheNewSteps() async throws {
     let environment = ["LA_CARTE_API": "mock", "LA_CARTE_MILESTONE": "2", "LA_CARTE_NEW_TODAY": "4"]
-    let stats = try await APIClient.live(environment: environment) { nil }.stats()
+    let stats = try await APIClient.live(environment: environment).stats()
     #expect(ladder(stats) == [0, 0, 0, 0, 4, 2, 3])
   }
 
   @Test func withoutTheEnvironmentTheMockHasNoLadder() async throws {
-    let stats = try await APIClient.live(environment: ["LA_CARTE_API": "mock"]) { nil }.stats()
+    let stats = try await APIClient.live(environment: ["LA_CARTE_API": "mock"]).stats()
     #expect(ladder(stats) == [0, 0, 0, 0, 0, 15, 3])
   }
 }
@@ -205,7 +205,7 @@ struct MockLadderTests {
 /// `LA_CARTE_API=mock-lengths` (spec 017): QA expects these four cards first, in this order.
 struct LengthFixturesTests {
   @Test func mockLengthsServesTheFourLengthCardsBeforeTheUsualDeck() async throws {
-    let client = APIClient.live(environment: ["LA_CARTE_API": "mock-lengths"]) { nil }
+    let client = APIClient.live(environment: ["LA_CARTE_API": "mock-lengths"])
     let cards = try await client.dueCards(100)
     #expect(cards.prefix(3).map(\.front) == ["la mer", [Card].lengthFixtures[1].front, "mitochondria"])
     #expect(cards[3].front.count > 500)

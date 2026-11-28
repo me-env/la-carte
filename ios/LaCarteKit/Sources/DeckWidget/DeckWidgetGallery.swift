@@ -24,6 +24,7 @@ public struct DeckWidgetGallery: View {
             tile(scenario.id, scenario.entry, .systemSmall, id: "small.\(scenario.id)")
           }
           tile("unavailable", DeckWidgetEntry(date: .now, content: .unavailable), .systemSmall, id: "unavailable")
+          tile("signed out", DeckWidgetEntry(date: .now, content: .signedOut), .systemSmall, id: "signedOut")
         }
         ForEach(scenarios, id: \.id) { scenario in
           tile(scenario.id, scenario.entry, .systemMedium, id: "medium.\(scenario.id)")

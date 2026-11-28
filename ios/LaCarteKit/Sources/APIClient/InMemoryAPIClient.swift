@@ -178,7 +178,8 @@ extension APIClient {
         deck.withValue { $0.removeAll { $0.id == id } }
       },
       sendActivity: { _ in },
-      isConfigured: { true }
+      isConfigured: { true },
+      baseURL: { InMemoryAuth.baseURL }
     )
   }
 }

@@ -19,6 +19,7 @@ struct StudyActivityTests {
     await store.send(.scenePhaseChanged(.active)) {
       $0.phase = .notSetUp
     }
+    await store.receive(\.delegate.signInRequired, false)
     await store.send(.scenePhaseChanged(.background))
     await store.finish()
     #expect(logged.value == [.appForeground, .appBackground])

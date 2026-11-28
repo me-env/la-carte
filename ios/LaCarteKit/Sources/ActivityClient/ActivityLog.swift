@@ -46,12 +46,30 @@ actor ActivityLog {
     fileLines = lines.count
   }
 
+  /// What `ActivityClient` hands the log, in order.
+  enum Entry: Sendable {
+    case event(ActivityEvent)
+    case deleteAll
+  }
+
   /// Flushes once (launch), then buffers every logged event.
-  func run(_ stream: AsyncStream<ActivityEvent>) async {
+  func run(_ stream: AsyncStream<Entry>) async {
     flush()
-    for await event in stream {
-      append(event)
+    for await entry in stream {
+      switch entry {
+      case let .event(event): append(event)
+      case .deleteAll: deleteAll()
+      }
     }
+  }
+
+  /// Forgets every unsent event and stops retrying; a batch in flight is not resent.
+  func deleteAll() {
+    retry?.cancel()
+    retry = nil
+    backoff = nil
+    events = []
+    rewriteFile()
   }
 
   func append(_ event: ActivityEvent) {

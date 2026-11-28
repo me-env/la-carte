@@ -1,3 +1,4 @@
+import ActivityClient
 @testable import APIClient
 import AskAIClient
 import ComposableArchitecture
@@ -14,153 +15,123 @@ struct SettingsFeatureTests {
   init() { uncheckedUseMainSerialExecutor = true }
 
   struct Offline: Error {}
-  let stats = DeckStats(total: 42, due: 3, new: 1, reviewedToday: 0, nextDue: nil)
+  let me = Me(
+    id: UUID(uuidString: "8d1f4c3e-2b6a-4f0e-9c7d-5a3b2e1f0d4c")!, email: "you@example.com", provider: .google,
+    createdAt: Date(timeIntervalSince1970: 1_795_000_000)
+  )
 
-  @Test func urlStartsEmptyAndEditsAreStoredImmediately() async {
+  @Test func appearingShowsTheSignedInEmailAndProvider() async {
     let store = TestStore(initialState: SettingsFeature.State()) {
       SettingsFeature()
+    } withDependencies: { [me] in
+      $0.authClient.me = { me }
     }
-    #expect(store.state.apiURL == "")
+    #expect(store.state.accountTitle == "Signed in")
+    #expect(store.state.accountDetail == nil)
 
-    await store.send(.urlChanged("https://cards.example.com")) {
-      $0.$apiURL.withLock { $0 = "https://cards.example.com" }
+    await store.send(.onAppear)
+    await store.receive(\.meResponse.success) {
+      $0.account = self.me
     }
-    @Shared(.appStorage(APIClient.urlDefaultsKey)) var stored = ""
-    #expect(stored == "https://cards.example.com")
+    #expect(store.state.accountTitle == "you@example.com")
+    #expect(store.state.accountDetail == "Signed in with Google")
   }
 
-  @Test func appearShowsTheStoredToken() async {
-    let store = TestStore(initialState: SettingsFeature.State()) {
-      SettingsFeature()
-    } withDependencies: {
-      $0.tokenStore.load = { "secret" }
-    }
-
-    await store.send(.onAppear) {
-      $0.token = "secret"
-    }
-  }
-
-  @Test func everyTokenEditIsSavedAndEmptySavesNil() async {
-    let saved = LockIsolated<[String?]>([])
+  @Test func offlineTheAccountRowJustSaysSignedIn() async {
     let store = TestStore(initialState: SettingsFeature.State()) {
       SettingsFeature()
     } withDependencies: {
-      $0.tokenStore.save = { token in saved.withValue { $0.append(token) } }
+      $0.authClient.me = { throw Offline() }
     }
 
-    await store.send(\.binding.token, "s") {
-      $0.token = "s"
-    }
-    await store.send(\.binding.token, "s3") {
-      $0.token = "s3"
-    }
-    await store.send(\.binding.token, "") {
-      $0.token = ""
-    }
-    await store.finish()
-    #expect(saved.value == ["s", "s3", nil])
+    await store.send(.onAppear)
+    await store.receive(\.meResponse.failure)
+    #expect(store.state.accountTitle == "Signed in")
   }
 
-  @Test func testingSeesTheTokenJustTyped() async {
-    let saved = LockIsolated<String?>(nil)
-    let store = TestStore(initialState: SettingsFeature.State()) {
-      SettingsFeature()
-    } withDependencies: { [stats] in
-      $0.tokenStore.save = { saved.setValue($0) }
-      $0.apiClient.stats = {
-        #expect(saved.value == "s3")
-        return stats
-      }
-    }
-
-    await store.send(\.binding.token, "s3") {
-      $0.token = "s3"
-    }
-    await store.send(.testButtonTapped) {
-      $0.connection = .checking
-    }
-    await store.receive(\.statsResponse.success) {
-      $0.connection = .connected(total: 42)
-    }
-    await store.receive(\.delegate.serverChanged)
-  }
-
-  @Test func testingShowsCheckingThenTheCardCountAndTellsTheParent() async {
-    let store = TestStore(initialState: SettingsFeature.State()) {
-      SettingsFeature()
-    } withDependencies: { [stats] in
-      $0.apiClient.stats = { stats }
-    }
-
-    await store.send(.testButtonTapped) {
-      $0.connection = .checking
-    }
-    #expect(store.state.status == "Checking…")
-    await store.receive(\.statsResponse.success) {
-      $0.connection = .connected(total: 42)
-    }
-    #expect(store.state.status == "Connected · 42 cards")
-    await store.receive(\.delegate.serverChanged)
-  }
-
-  @Test(arguments: [401, 403]) func aRejectedTokenSaysWrongToken(statusCode: Int) async {
+  @Test func signingOutCallsTheAuthClientThenTellsTheParent() async {
+    let signedOut = LockIsolated(false)
     let store = TestStore(initialState: SettingsFeature.State()) {
       SettingsFeature()
     } withDependencies: {
-      $0.apiClient.stats = { throw APIError(statusCode: statusCode, message: "") }
+      $0.authClient.signOut = { signedOut.setValue(true) }
     }
 
-    await store.send(.testButtonTapped) {
-      $0.connection = .checking
-    }
-    await store.receive(\.statsResponse.failure) {
-      $0.connection = .unauthorized
-    }
-    #expect(store.state.status == "Wrong token")
+    await store.send(.signOutButtonTapped)
+    await store.receive(\.delegate.signedOut)
+    #expect(signedOut.value)
   }
 
-  @Test func anyOtherErrorSaysCantReachServer() async {
+  @Test func deletingAsksFirstAndCancelChangesNothing() async {
+    // `deleteAccount` is unimplemented: calling it fails the test.
+    let store = TestStore(initialState: SettingsFeature.State()) { SettingsFeature() }
+
+    await store.send(.deleteAccountButtonTapped) {
+      $0.alert = .confirmDelete
+    }
+    await store.send(.alertDismissed) {
+      $0.alert = nil
+    }
+  }
+
+  @Test func confirmingDeletesTheAccountAndTheActivityBufferThenTellsTheParent() async {
+    let deleted = LockIsolated<[String]>([])
     let store = TestStore(initialState: SettingsFeature.State()) {
       SettingsFeature()
     } withDependencies: {
-      $0.apiClient.stats = { throw Offline() }
+      $0.authClient.deleteAccount = { deleted.withValue { $0.append("account") } }
+      $0.activity.deleteBuffer = { deleted.withValue { $0.append("activity") } }
     }
 
-    await store.send(.testButtonTapped) {
-      $0.connection = .checking
+    await store.send(.deleteAccountButtonTapped) {
+      $0.alert = .confirmDelete
     }
-    await store.receive(\.statsResponse.failure) {
-      $0.connection = .unreachable
+    await store.send(.deleteConfirmed) {
+      $0.alert = nil
+      $0.isDeleting = true
     }
-    #expect(store.state.status == "Can't reach server")
+    await store.receive(\.deleteResponse) {
+      $0.isDeleting = false
+    }
+    await store.receive(\.delegate.signedOut)
+    #expect(deleted.value == ["account", "activity"])
   }
 
-  @Test func editingAfterACheckClearsTheStatus() async {
-    var state = SettingsFeature.State()
-    state.connection = .unauthorized
-    let store = TestStore(initialState: state) {
+  @Test func aFailedDeleteSaysSoAndStaysSignedIn() async {
+    let store = TestStore(initialState: SettingsFeature.State()) {
       SettingsFeature()
     } withDependencies: {
-      $0.tokenStore.save = { _ in }
-      // Only cancellation ends this check: if editing didn't cancel it, the store would finish with it in flight.
-      $0.apiClient.stats = { try await Task.never() }
+      $0.authClient.deleteAccount = { throw APIError(statusCode: 500, message: "") }
+      $0.activity.deleteBuffer = { Issue.record("activity deleted although the account wasn't") }
     }
 
-    await store.send(\.binding.token, "right") {
-      $0.token = "right"
-      $0.connection = .idle
+    await store.send(.deleteAccountButtonTapped) {
+      $0.alert = .confirmDelete
     }
-    #expect(store.state.status == nil)
+    await store.send(.deleteConfirmed) {
+      $0.alert = nil
+      $0.isDeleting = true
+    }
+    await store.receive(\.deleteResponse) {
+      $0.isDeleting = false
+      $0.alert = .deleteFailed
+    }
+    await store.send(.alertDismissed) {
+      $0.alert = nil
+    }
+  }
 
-    await store.send(.testButtonTapped) {
-      $0.connection = .checking
+  @Test func privacyOpensTheServersPolicy() async {
+    let opened = LockIsolated<URL?>(nil)
+    let store = TestStore(initialState: SettingsFeature.State()) {
+      SettingsFeature()
+    } withDependencies: {
+      $0.apiClient.baseURL = { URL(string: "https://deck.example.com") }
+      $0.openURL = OpenURLEffect { opened.setValue($0); return true }
     }
-    // Editing mid-check drops the result, which would describe the previous URL.
-    await store.send(.urlChanged("http://10.0.0.2:8000")) {
-      $0.$apiURL.withLock { $0 = "http://10.0.0.2:8000" }
-      $0.connection = .idle
-    }
+
+    await store.send(.privacyTapped)
+    #expect(opened.value == URL(string: "https://deck.example.com/privacy"))
   }
 
   @Test func themeDefaultsToSystem() {

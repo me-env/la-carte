@@ -1,4 +1,4 @@
-import APIClient
+@testable import APIClient
 import ComposableArchitecture
 @testable import DeckFeature
 import Foundation
@@ -7,6 +7,7 @@ import Testing
 @testable import AppFeature
 @testable import NoteEditorFeature
 @testable import SettingsFeature
+@testable import SignInFeature
 @testable import StudyFeature
 
 @MainActor
@@ -145,32 +146,32 @@ struct AppFeatureTests {
     }
   }
 
-  @Test func closingSettingsReloadsStudy() async {
+  @Test func withoutACredentialSignInCoversStudyAndSigningInReloadsIt() async {
     let card = [Card].fixtures[0]
-    let configured = LockIsolated(false)
-    var state = AppFeature.State()
-    state.study.phase = .notSetUp
-    state.destination = .settings(SettingsFeature.State())
-    let store = TestStore(initialState: state) {
+    let signedIn = LockIsolated(false)
+    let store = TestStore(initialState: AppFeature.State()) {
       AppFeature()
     } withDependencies: {
+      $0.apiClient.baseURL = { URL(string: "https://deck.example.com") }
+      $0.apiClient.isConfigured = { signedIn.value }
       $0.apiClient.stats = { .plain }
-      $0.apiClient.isConfigured = { configured.value }
       $0.apiClient.dueCards = { _ in [card] }
+      $0.authClient.signIn = { _ in signedIn.setValue(true) }
     }
 
-    // Still missing the token: stays on "Connect your deck" without a request.
-    await store.send(\.destination.dismiss) {
-      $0.destination = nil
+    await store.send(\.study.onAppear) {
+      $0.study.phase = .notSetUp
     }
-    await store.receive(\.study.deckChanged)
-
-    await store.send(\.study.openSettingsTapped)
-    await store.receive(\.study.delegate.settingsRequested) {
-      $0.destination = .settings(SettingsFeature.State())
+    await store.receive(\.study.delegate.signInRequired, false) {
+      $0.destination = .signIn(SignInFeature.State())
     }
-    configured.setValue(true)
-    await store.send(\.destination.dismiss) {
+    await store.send(\.destination.signIn.googleButtonTapped) {
+      $0.destination?.modify(\.signIn) { $0.status = .signingIn }
+    }
+    await store.receive(\.destination.signIn.signInResponse) {
+      $0.destination?.modify(\.signIn) { $0.status = .signedIn }
+    }
+    await store.receive(\.destination.signIn.delegate.signedIn) {
       $0.destination = nil
     }
     await store.receive(\.study.deckChanged)
@@ -181,32 +182,135 @@ struct AppFeatureTests {
     }
   }
 
-  @Test func aSuccessfulConnectionTestReloadsStudyWithTheSheetOpen() async {
-    let card = [Card].fixtures[0]
+  @Test func aRejectedSessionSaysYouWereSignedOut() async {
+    let store = TestStore(initialState: AppFeature.State()) {
+      AppFeature()
+    } withDependencies: {
+      $0.apiClient.baseURL = { URL(string: "https://deck.example.com") }
+      $0.apiClient.isConfigured = { true }
+      $0.apiClient.stats = { .plain }
+      $0.apiClient.dueCards = { _ in throw APIError(statusCode: 401, message: "Unauthorized") }
+    }
+
+    await store.send(\.study.onAppear)
+    await store.receive(\.study.queueResponse) {
+      $0.study.phase = .unauthorized
+    }
+    await store.receive(\.study.delegate.signInRequired, true) {
+      $0.destination = .signIn(SignInFeature.State(message: .sessionExpired))
+    }
+  }
+
+  @Test func aBuildWithoutAServerSaysSoOnTheSignInScreen() async {
+    let store = TestStore(initialState: AppFeature.State()) {
+      AppFeature()
+    } withDependencies: {
+      $0.apiClient.baseURL = { nil }
+      $0.apiClient.isConfigured = { false }
+    }
+
+    await store.send(\.study.onAppear) {
+      $0.study.phase = .notSetUp
+    }
+    await store.receive(\.study.delegate.signInRequired, false) {
+      $0.destination = .signIn(SignInFeature.State(message: .noServer))
+    }
+  }
+
+  @Test func anotherSignInRequestKeepsTheSignInInProgress() async {
     var state = AppFeature.State()
-    state.study.phase = .unauthorized
+    var signIn = SignInFeature.State()
+    signIn.status = .signingIn
+    state.destination = .signIn(signIn)
+    let store = TestStore(initialState: state) {
+      AppFeature()
+    } withDependencies: {
+      $0.apiClient.baseURL = { URL(string: "https://deck.example.com") }
+      $0.apiClient.isConfigured = { false }
+    }
+
+    await store.send(\.study.scenePhaseChanged, .active) {
+      $0.study.phase = .notSetUp
+    }
+    await store.receive(\.study.delegate.signInRequired, false)
+  }
+
+  @Test func aRejectedSessionInTheDeckCoversItWithSignIn() async {
+    var state = AppFeature.State()
+    state.destination = .deck(DeckFeature.State())
+    let store = TestStore(initialState: state) {
+      AppFeature()
+    } withDependencies: {
+      $0.apiClient.baseURL = { URL(string: "https://deck.example.com") }
+      $0.apiClient.isConfigured = { true }
+      $0.apiClient.notes = { _ in throw APIError(statusCode: 401, message: "Unauthorized") }
+    }
+
+    await store.send(\.destination.deck.onAppear)
+    await store.receive(\.destination.deck.notesResponse.failure) {
+      $0.destination?.modify(\.deck) { $0.phase = .unauthorized }
+    }
+    await store.receive(\.destination.deck.delegate.signInRequired, true) {
+      $0.destination = .signIn(SignInFeature.State(message: .sessionExpired))
+    }
+  }
+
+  @Test func signingOutInSettingsShowsTheSignInScreen() async {
+    let signedOut = LockIsolated(false)
+    var state = AppFeature.State()
     state.destination = .settings(SettingsFeature.State())
     let store = TestStore(initialState: state) {
       AppFeature()
     } withDependencies: {
-      $0.apiClient.isConfigured = { true }
-      $0.apiClient.stats = { DeckStats(total: 1, due: 1, new: 1, reviewedToday: 0, nextDue: nil) }
-      $0.apiClient.dueCards = { _ in [card] }
+      $0.apiClient.baseURL = { URL(string: "https://deck.example.com") }
+      $0.authClient.signOut = { signedOut.setValue(true) }
     }
 
-    await store.send(\.destination.settings.testButtonTapped) {
-      $0.destination?.modify(\.settings) { $0.connection = .checking }
+    await store.send(\.destination.settings.signOutButtonTapped)
+    await store.receive(\.destination.settings.delegate.signedOut) {
+      $0.destination = .signIn(SignInFeature.State())
     }
-    await store.receive(\.destination.settings.statsResponse.success) {
-      $0.destination?.modify(\.settings) { $0.connection = .connected(total: 1) }
+    #expect(signedOut.value)
+  }
+
+  @Test func deletingTheAccountShowsTheSignInScreen() async {
+    var state = AppFeature.State()
+    state.destination = .settings(SettingsFeature.State())
+    let store = TestStore(initialState: state) {
+      AppFeature()
+    } withDependencies: {
+      $0.apiClient.baseURL = { URL(string: "https://deck.example.com") }
+      $0.authClient.deleteAccount = {}
     }
-    await store.receive(\.destination.settings.delegate.serverChanged)
-    await store.receive(\.study.deckChanged)
-    await store.receive(\.study.queueResponse) {
-      $0.study.ladder = Ladder(stats: .plain)
-      $0.study.cards = [card]
-      $0.study.phase = .studying
+
+    await store.send(\.destination.settings.deleteAccountButtonTapped) {
+      $0.destination?.modify(\.settings) { $0.alert = .confirmDelete }
     }
+    await store.send(\.destination.settings.deleteConfirmed) {
+      $0.destination?.modify(\.settings) {
+        $0.alert = nil
+        $0.isDeleting = true
+      }
+    }
+    await store.receive(\.destination.settings.deleteResponse) {
+      $0.destination?.modify(\.settings) { $0.isDeleting = false }
+    }
+    await store.receive(\.destination.settings.delegate.signedOut) {
+      $0.destination = .signIn(SignInFeature.State())
+    }
+  }
+
+  @Test func launchRetriesTheWidgetToken() async {
+    let retried = LockIsolated(false)
+    let store = TestStore(initialState: AppFeature.State()) {
+      AppFeature()
+    } withDependencies: {
+      $0.authClient.mintWidgetTokenIfMissing = { retried.setValue(true) }
+    }
+
+    await store.send(.onAppear)
+    await store.finish()
+    #expect(retried.value)
   }
 
   @Test func themePickedInSettingsReachesTheRoot() async {

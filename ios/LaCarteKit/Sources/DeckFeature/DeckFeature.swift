@@ -99,6 +99,8 @@ public struct DeckFeature {
     @CasePathable
     public enum Delegate {
       case deckChanged
+      /// No credential, the server rejected it after a refresh, or Settings signed out (spec 030c).
+      case signInRequired(sessionExpired: Bool)
     }
   }
 
@@ -165,7 +167,11 @@ public struct DeckFeature {
 
       case let .notesResponse(.failure(error)):
         state.notes = []
-        state.phase = (error as? APIError)?.isUnauthorized == true ? .unauthorized : .offline
+        guard (error as? APIError)?.isUnauthorized != true else {
+          state.phase = .unauthorized
+          return .send(.delegate(.signInRequired(sessionExpired: true)))
+        }
+        state.phase = .offline
         return .none
 
       case .deleteResponse(.success):
@@ -182,18 +188,8 @@ public struct DeckFeature {
         state.notes.updateOrInsert(note, at: 0)
         return .send(.delegate(.deckChanged))
 
-      case .destination(.presented(.settings(.delegate(.serverChanged)))):
-        return .merge(
-          loadNotes(&state),
-          .send(.delegate(.deckChanged))
-        )
-
-      // Closing Settings counts as saving it. Runs before `ifLet` clears the destination.
-      case .destination(.dismiss) where state.destination?.is(\.settings) == true:
-        return .merge(
-          loadNotes(&state),
-          .send(.delegate(.deckChanged))
-        )
+      case .destination(.presented(.settings(.delegate(.signedOut)))):
+        return .send(.delegate(.signInRequired(sessionExpired: false)))
 
       case .binding, .destination, .delegate:
         return .none
@@ -217,13 +213,13 @@ public struct DeckFeature {
     }
   }
 
-  /// Loads the notes matching the search field; without a server URL and a token, makes no request (spec 008).
+  /// Loads the notes matching the search field; without a server URL and a credential, asks to sign in (spec 030c).
   /// Every load shares one cancel id, so a slow response never overwrites a newer one.
   private func loadNotes(_ state: inout State, after delay: Duration = .zero) -> Effect<Action> {
     guard apiClient.isConfigured() else {
       state.notes = []
       state.phase = .notSetUp
-      return .cancel(id: CancelID.load)
+      return .merge(.cancel(id: CancelID.load), .send(.delegate(.signInRequired(sessionExpired: false))))
     }
     let query = state.query
     return .run { [apiClient, clock] send in

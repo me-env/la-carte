@@ -18,8 +18,10 @@ public struct APIClient: Sendable {
   public var deleteNote: @Sendable (_ id: Note.ID) async throws -> Void
   /// `POST /activity` (spec 029): returns on 2xx, throws `APIError` on any other status.
   public var sendActivity: @Sendable (_ events: [ActivityEvent]) async throws -> Void
-  /// False until a server URL and a token are both set: features show "Connect your deck" instead of loading.
+  /// False until there is a server URL and a credential: features ask to sign in instead of loading (spec 030c).
   public var isConfigured: @Sendable () -> Bool = { false }
+  /// The server the app talks to; nil in a build without `LA_CARTE_DEFAULT_API_URL` (spec 030c decision 5).
+  public var baseURL: @Sendable () -> URL? = { nil }
 }
 
 extension APIClient: TestDependencyKey {

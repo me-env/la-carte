@@ -1,87 +1,77 @@
 import APIClient
+import ActivityClient
 import AskAIClient
 import ComposableArchitecture
 import DesignSystem
 import Foundation
 
-/// Points the app at the user's API: URL, token, and a check that both work (spec 003); picks the theme (spec 004)
-/// and the AI app "Ask about this card" opens (spec 016b).
+/// The account (sign out, delete, privacy: spec 030c), the theme (spec 004) and the AI app "Ask about this card"
+/// opens (spec 016b).
 @Reducer
 public struct SettingsFeature {
   @ObservableState
   public struct State: Equatable {
-    @Shared(.appStorage(APIClient.urlDefaultsKey)) var apiURL = ""
     @Shared(.theme) var theme
     @Shared(.appStorage(AIApp.storageKey)) var aiApp: AIApp = .vibe
-    var token = ""
-    var connection: Connection = .idle
+    /// Nil while `GET /me` loads or when it failed (offline).
+    var account: Me?
+    var isDeleting = false
+    var alert: Alert?
 
     public init() {}
 
-    enum Connection: Equatable {
-      case idle, checking, connected(total: Int), unauthorized, unreachable
+    enum Alert: Equatable {
+      case confirmDelete, deleteFailed
     }
 
-    var status: String? {
-      switch connection {
-      case .idle: nil
-      case .checking: "Checking…"
-      case let .connected(total): "Connected · \(total) \(total == 1 ? "card" : "cards")"
-      case .unauthorized: "Wrong token"
-      case .unreachable: "Can't reach server"
+    var accountTitle: String {
+      account?.email ?? "Signed in"
+    }
+
+    var accountDetail: String? {
+      switch account?.provider {
+      case .google: "Signed in with Google"
+      case .apple: "Signed in with Apple"
+      case nil: nil
       }
     }
   }
 
-  public enum Action: BindableAction {
-    case binding(BindingAction<State>)
-    /// Not a binding: `@Shared` values are written with `withLock`, which `BindingReducer` can't do.
-    case urlChanged(String)
+  public enum Action {
     case onAppear
-    case testButtonTapped
     case themeTapped(AppTheme)
     case aiAppPicked(AIApp)
     case closeButtonTapped
-    case statsResponse(Result<DeckStats, any Error>)
+    case signOutButtonTapped
+    case privacyTapped
+    case deleteAccountButtonTapped
+    case deleteConfirmed
+    case alertDismissed
+    case meResponse(Result<Me, any Error>)
+    case deleteResponse(Result<Void, any Error>)
     case delegate(Delegate)
 
     @CasePathable
     public enum Delegate {
-      case serverChanged
+      case signedOut
     }
   }
 
+  @Dependency(\.activity) var activity
   @Dependency(\.apiClient) var apiClient
+  @Dependency(\.authClient) var authClient
   @Dependency(\.dismiss) var dismiss
-  @Dependency(\.tokenStore) var tokenStore
-
-  private enum CancelID { case check }
+  @Dependency(\.openURL) var openURL
 
   public init() {}
 
   public var body: some ReducerOf<Self> {
-    BindingReducer()
     Reduce { state, action in
       switch action {
-      case .binding(\.token):
-        let token = state.token.isEmpty ? nil : state.token
-        // Main-actor effects run in send order, so writes land in order and before a later Test, Close or swipe.
-        return .merge(serverEdited(&state), .run { @MainActor [tokenStore] _ in try? tokenStore.save(token) })
-
-      case let .urlChanged(url):
-        state.$apiURL.withLock { $0 = url }
-        return serverEdited(&state)
-
       case .onAppear:
-        state.token = tokenStore.load() ?? ""
-        return .none
-
-      case .testButtonTapped:
-        state.connection = .checking
-        return .run { [apiClient] send in
-          await send(.statsResponse(Result { try await apiClient.stats() }))
+        return .run { [authClient] send in
+          await send(.meResponse(Result { try await authClient.me() }))
         }
-        .cancellable(id: CancelID.check, cancelInFlight: true)
 
       case let .themeTapped(theme):
         state.$theme.withLock { $0 = theme }
@@ -94,24 +84,54 @@ public struct SettingsFeature {
       case .closeButtonTapped:
         return .run { [dismiss] _ in await dismiss() }
 
-      case let .statsResponse(.success(stats)):
-        state.connection = .connected(total: stats.total)
-        return .send(.delegate(.serverChanged))
+      case .signOutButtonTapped:
+        return .run { [authClient] send in
+          await authClient.signOut()
+          await send(.delegate(.signedOut))
+        }
 
-      case let .statsResponse(.failure(error)):
-        state.connection = (error as? APIError)?.isUnauthorized == true ? .unauthorized : .unreachable
+      case .privacyTapped:
+        guard let url = apiClient.baseURL()?.appending(path: "privacy") else { return .none }
+        return .run { [openURL] _ in await openURL(url) }
+
+      case .deleteAccountButtonTapped:
+        state.alert = .confirmDelete
         return .none
 
-      case .binding, .delegate:
+      case .deleteConfirmed:
+        state.alert = nil
+        state.isDeleting = true
+        return .run { [authClient] send in
+          await send(.deleteResponse(Result { try await authClient.deleteAccount() }))
+        }
+
+      case .alertDismissed:
+        state.alert = nil
+        return .none
+
+      case let .meResponse(.success(account)):
+        state.account = account
+        return .none
+
+      case .meResponse(.failure):
+        return .none
+
+      case .deleteResponse(.success):
+        state.isDeleting = false
+        return .run { [activity] send in
+          activity.deleteBuffer()
+          await send(.delegate(.signedOut))
+        }
+
+      case .deleteResponse(.failure):
+        state.isDeleting = false
+        state.alert = .deleteFailed
+        return .none
+
+      case .delegate:
         return .none
       }
     }
-  }
-
-  /// A check result for the previous URL or token would be misleading, so it is dropped.
-  private func serverEdited(_ state: inout State) -> Effect<Action> {
-    state.connection = .idle
-    return .cancel(id: CancelID.check)
   }
 }
 

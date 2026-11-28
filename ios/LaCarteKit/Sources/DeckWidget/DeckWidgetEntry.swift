@@ -2,7 +2,8 @@ import APIClient
 import Foundation
 import WidgetKit
 
-/// What the widget shows at `date`: the deck's stats, or that the deck can't be reached (spec 007).
+/// What the widget shows at `date`: the deck's stats, that the deck can't be reached (spec 007), or that nobody is
+/// signed in (spec 030c).
 struct DeckWidgetEntry: TimelineEntry, Equatable, Sendable {
   var date: Date
   var content: Content
@@ -10,6 +11,8 @@ struct DeckWidgetEntry: TimelineEntry, Equatable, Sendable {
   enum Content: Equatable, Sendable {
     case stats(DeckStats)
     case unavailable
+    /// No widget token and no legacy token: nothing to fetch.
+    case signedOut
 
     /// A failed fetch falls back to the last stats the widget saw, so a flaky network doesn't blank it.
     static func make(result: Result<DeckStats, any Error>, cached: DeckStats?) -> Self {

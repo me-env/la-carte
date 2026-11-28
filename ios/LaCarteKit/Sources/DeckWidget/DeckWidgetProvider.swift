@@ -2,7 +2,7 @@ import APIClient
 import Foundation
 import WidgetKit
 
-/// Fetches `/stats` once per timeline; the live `APIClient` resolves the server from the App Group and the Keychain.
+/// Fetches `/stats` once per timeline with the widget's own token from the shared Keychain (spec 030c decision 6).
 struct DeckWidgetProvider: TimelineProvider {
   func placeholder(in context: Context) -> DeckWidgetEntry {
     .sample
@@ -28,9 +28,13 @@ struct DeckWidgetProvider: TimelineProvider {
   }
 
   private static func fetch(now: Date) async -> (entry: DeckWidgetEntry, refresh: Date) {
+    let client = APIClient.widgetValue
+    guard client.isConfigured() else {
+      return (DeckWidgetEntry(date: now, content: .signedOut), DeckWidgetEntry.nextRefresh(stats: nil, now: now, calendar: .current))
+    }
     let result: Result<DeckStats, any Error>
     do {
-      let stats = try await APIClient.liveValue.stats()
+      let stats = try await client.stats()
       saveCache(stats)
       result = .success(stats)
     } catch {

@@ -27,12 +27,33 @@ struct DeckWidgetView: View {
           .font(.meta)
           .foregroundStyle(renderingMode.secondaryInk)
           .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+      case .signedOut:
+        signedOut
       }
     }
     .minimumScaleFactor(0.6)
     .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(accessibilityText)
+  }
+
+  /// Small and medium alike; no logo on a tinted or clear Home Screen, where its colours don't survive.
+  private var signedOut: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      if renderingMode == .fullColor {
+        LaCarteLogo()
+          .frame(width: 28, height: 28)
+      }
+      Spacer(minLength: Theme.Spacing.s)
+      Text("Sign in to see your streak")
+        .font(.body.weight(.medium))
+        .foregroundStyle(renderingMode.ink)
+        .lineLimit(2)
+      Text("Open la-carte")
+        .font(.meta)
+        .foregroundStyle(renderingMode.secondaryInk)
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
   }
 
   private func small(_ stats: DeckStats) -> some View {
@@ -96,8 +117,11 @@ struct DeckWidgetView: View {
   }
 
   private var accessibilityText: String {
-    guard case let .stats(stats) = entry.content else { return "Can't reach your deck" }
-    return DeckWidgetEntry.accessibilityText(stats: stats)
+    switch entry.content {
+    case let .stats(stats): DeckWidgetEntry.accessibilityText(stats: stats)
+    case .unavailable: "Can't reach your deck"
+    case .signedOut: "Sign in to la-carte to see your streak"
+    }
   }
 }
 
