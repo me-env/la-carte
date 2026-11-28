@@ -1,14 +1,18 @@
 # QA: 030c Sign in with Google (iOS), Settings account section
 
-Verdict: **FAIL** (1 visual bug; every other mock/stub criterion passes; live-server ACs pending)
-Date: 2026-11-28 · Simulator: iPhone 17 Pro / iOS 27 · App: branch `accounts-ios` @ b0c045b
-Runs: `qa/screenshots/030c-mock/` (4 classes), `qa/screenshots/030c-mock2/`, `qa/screenshots/030c-mock3/` (final, SignIn + Settings)
+Verdict: **PASS** for every mock/stub criterion (bug 1 fixed in f1c8fa3, re-checked 2026-11-28); ACs 16 and 18 stay
+**PENDING** until the 030b server is deployed
+Date: 2026-11-28 · Simulator: iPhone 17 Pro / iOS 27 · App: branch `accounts-ios` @ f1c8fa3 (first run @ b0c045b)
+Runs: `qa/screenshots/030c-mock/` (4 classes), `qa/screenshots/030c-mock2/`, `qa/screenshots/030c-mock3/` (first verdict),
+`qa/screenshots/030c-mock4/` (re-check after the fix, final)
 Commands:
 - `scripts/ios-ui-test.sh --split 030c-mock -only-testing:…/SignInUITests …/SettingsUITests …/ThemeUITests …/WidgetUITests`:
   ThemeUITests and WidgetUITests green (Theme live variant skipped); SignIn/Settings failures there were test-side
   (overlap check hitting the combined header / the Study under the sheet, a timing assert), fixed in later runs.
 - `scripts/ios-ui-test.sh --split 030c-mock3 -only-testing:…/SignInUITests -only-testing:…/SettingsUITests`:
   **8 passed, 1 failed**; the failure is bug 1 below.
+- Re-check: `scripts/ios-ui-test.sh --split 030c-mock4 -only-testing:…/SignInUITests -only-testing:…/SettingsUITests`:
+  **9 passed, 0 failed, 0 skipped** (5 shards, light + dark).
 - `scripts/ios-test.sh`: 417 passed, 0 failed, 12 skipped.
 - `scripts/e2e.sh`: not run. The live ACs 16-18 wait for the 030b server deploy (pending). The full UI suite is CI's job.
 
@@ -20,7 +24,7 @@ with no Settings button.
   `testSignIn_notAllowed`, `testSignIn_noServer`, `testSignIn_signedOutStudyLine` (mock, light + dark), and
   `testSignIn_browserSheetStub`: the **real `ASWebAuthenticationSession`** against a stub OAuth server
   (`StubAccountServer` in `SettingsSupport.swift`: `/authorize` page or 302 to `lacarte://oauth`, `/token`, `/me`,
-  `/me/tokens`, `DELETE /me` 500 then 204, `/revoke`, `/privacy`).
+  `/me/tokens`, `DELETE /me` 500 (held 4 s to capture the in-progress row) then 204, `/revoke`, `/privacy`).
 - `SettingsUITests.swift`: URL/token/Test connection tests removed; `testSettings_accountSectionAndDelete`,
   `testSettings_signOut` (light + dark), `openFromDeckAndClose` and `aiAppPicker` kept.
 - `ThemeUITests.swift`: no `settings.url` / `settings.test` left. The keyboard-scheme checks now use the new-card
@@ -47,7 +51,7 @@ with no Settings button.
 | 14 | PASS (unit) | `ServerResolutionTests.aLegacyTokenAloneKeepsTheAppSignedIn`, `LiveAuthClientTests` (drops the legacy token). On the pool simulator a leftover legacy `api-token` that the stub rejects gives "You were signed out. Sign in again." (`signin-stub-start-light.png`), as expected. |
 | 15 | PASS (unit) | `DecodingTests` (`TokenResponse`, `OAuthError`, `Me`, `PersonalToken`) |
 | 16 | PENDING | Live e2e against the 030b server: waits for the deploy. The stub run covers the same path in the app: the auth sheet opens, closes by itself on a redirect, and Study shows the stub's card. |
-| 17 | PASS | `signin-idle`, `signin-not-allowed`, `settings-account`, `settings-delete-confirm`, each in light + dark (`030c-mock3/`) |
+| 17 | PASS | `signin-idle`, `signin-not-allowed`, `settings-account`, `settings-delete-confirm`, each in light + dark (`030c-mock4/`) |
 | 18 | PENDING | Manual, on the iPhone against the deployed server (manager with the user) |
 | Manager decision | PASS | `testSignIn_signedOutStudyLine`: under the cover `study.message` = "Sign in to get your deck.", no `study.openSettings` and no detail. The line is never visible on screen, because the cover always hides it. Deck: same copy in `DeckFeature` (`.signedOut`), covered by `AppFeatureTests.aRejectedSessionInTheDeckCoversItWithSignIn`. |
 | Widget `.signedOut` | PASS | `030c-mock/widget-signed-out-{light,dark,forest,forced-dark}.png` and `widget-gallery-*`: logo top-left, "Sign in to see your streak" over "Open la-carte", no grid. The gallery has a small tile only, no medium one (renders cover medium). |
@@ -57,14 +61,22 @@ with no Settings button.
 - [x] nothing competes with the centred text, no default blue tint (Sign Out is ink; the Google button follows Google's Light/Dark themes)
 - [x] buttons ≥ 44 pt (`signIn.google` and `signIn.privacy` asserted; Sign Out row ≥ 44 pt)
 - [x] text wraps, no truncation (error line, alert copy)
-- [ ] **Delete Account in system red**: FAIL, see bug 1
+- [x] **Delete Account in system red** (fixed): `screen-sample region 33,650,148,668` on `030c-mock4/settings-account-bottom-light.png`
+  gives #FF383C (iOS system red, light), `settings-account-bottom-dark.png` #FF4245 (system red, dark); the UI test's
+  red-pixel assert passes in both. Sign Out stays ink, so the two rows read differently.
+- [x] **Delete in progress** (`030c-mock4/settings-deleting-light.png`, stub `DELETE /me` held 4 s): the spinner sits at
+  the trailing end of the Delete Account row, the row is disabled (`isEnabled == false`) and its text dims to #FF9B9D, so
+  it no longer looks tappable. Asserted in `testSignIn_browserSheetStub`. Light only: the stub test runs in light mode;
+  dark relies on the same `.disabled` dimming.
 - Dynamic Type / VoiceOver: deferred (docs/testing.md)
 
 The sign-in screen matches the design renders `docs/design/renders/030c/01-*`, `04-*` and `08-*`: logo block above
 the middle, button at the bottom, error line and Privacy under it.
 
 ## Bugs
-1. **"Delete Account" row is ink, not system red.** Steps: `LA_CARTE_API=mock`, open the deck, the gear, and look at
+None open.
+
+Fixed: 1. **"Delete Account" row is ink, not system red.** (fixed in f1c8fa3, re-checked in `030c-mock4/`) Steps: `LA_CARTE_API=mock`, open the deck, the gear, and look at
    the last section. Expected (030c design note, Settings 3.): `Button(role: .destructive)` in system red, so it
    reads as destructive and sits apart from Sign Out. Actual: same ink as every other row. `screen-sample region
    settings-account-light.png 33,650,148,668` gives top colours #FFFFFF / #1C1C1C (ink), dark #252525 / #F2F2F0, no

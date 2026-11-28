@@ -166,6 +166,7 @@ final class StubAccountServer: @unchecked Sendable {
   private let lock = NSLock()
   private var _authorize = Authorize.page
   private var _deleteStatus = 500
+  private var _deleteDelay: TimeInterval = 0
 
   var url: String { server.url }
   var authorize: Authorize {
@@ -175,6 +176,12 @@ final class StubAccountServer: @unchecked Sendable {
   var deleteStatus: Int {
     get { lock.withLock { _deleteStatus } }
     set { lock.withLock { _deleteStatus = newValue } }
+  }
+
+  /// Holds `DELETE /me` open so the in-progress row (spinner, disabled) can be captured.
+  var deleteDelay: TimeInterval {
+    get { lock.withLock { _deleteDelay } }
+    set { lock.withLock { _deleteDelay = newValue } }
   }
 
   init(deck: StubDeck) throws {
@@ -227,7 +234,9 @@ final class StubAccountServer: @unchecked Sendable {
                      + #""last_used_at":null}"#)
     case ("DELETE", "/me"):
       let status = deleteStatus
-      return .init(status: status, body: status == 204 ? "" : #"{"detail":"boom"}"#)
+      var response = StubAPIServer.Response(status: status, body: status == 204 ? "" : #"{"detail":"boom"}"#)
+      response.delay = deleteDelay
+      return response
     case ("DELETE", _) where route.hasPrefix("/me/tokens/"):
       return .init(status: 204)
     default:

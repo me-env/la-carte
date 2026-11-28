@@ -180,7 +180,23 @@ final class SignInUITests: SettingsTestCase {
     scrollIntoView(app, el(app, "settings.deleteAccount"))
     el(app, "settings.deleteAccount").tap()
     XCTAssertTrue(app.alerts.firstMatch.waitFor(timeout: 5), "no delete confirmation")
+    stub.deleteDelay = 4
     deleteConfirmButton(app).button.tap()
+    // In progress: spinner in the row, row disabled and dimmed (no longer the full system red).
+    let deleting = el(app, "settings.deleteAccount")
+    let spinner = app.activityIndicators.firstMatch
+    XCTAssertTrue(spinner.waitFor(timeout: 3), "no spinner while deleting")
+    XCTAssertTrue(deleting.frame.insetBy(dx: 0, dy: -4).contains(CGPoint(x: spinner.frame.midX, y: spinner.frame.midY)),
+                  "spinner not in the Delete Account row (\(spinner.frame) vs \(deleting.frame))")
+    XCTAssertFalse(deleting.isEnabled, "Delete Account still enabled while deleting")
+    let d = deleting.frame
+    let probe = ColorProbe(screenOf: app)
+    let reds = probe.colors(in: CGRect(x: d.minX, y: d.midY, width: d.width / 2, height: 1), step: 1)
+      .filter { $0.r - max($0.g, $0.b) > 30 }
+    note("deleting row reddish pixels: \(reds.count), strongest \(reds.max { $0.r - max($0.g, $0.b) < $1.r - max($1.g, $1.b) }.map(\.description) ?? "none")")
+    XCTAssertFalse(reds.contains { $0.r - max($0.g, $0.b) > 150 }, "deleting row still full red (looks tappable)")
+    snapshot("settings-deleting", appearance: .light)
+    stub.deleteDelay = 0
     let failed = app.alerts[Self.deleteFailed]
     XCTAssertTrue(failed.waitFor(timeout: 10), "no '\(Self.deleteFailed)' alert after a 500")
     XCTAssertEqual(stub.requests("DELETE", "/me").count, 1, "DELETE /me not sent once")
