@@ -5,7 +5,7 @@
 """Media for the web landing page (spec 030h) → api/src/la_carte_api/site/media/.
 
 Inputs (from the MarketingUITests runs documented in docs/marketing/app-demo.md):
-- qa/screenshots/marketing/            stills (readme-4-deck, readme-3-person, widget-small-nine; light + dark)
+- qa/screenshots/marketing/            stills (readme-3-person, widget-small-nine; light + dark)
 - qa/screenshots/marketing-motion/     the --record run (testMotion_* recordings + clip-<name>-start/end shots)
 
 Outputs: WebP stills (2x), one H.264 MP4 demo (no audio, faststart) and its WebP poster. Screens are plain
@@ -48,7 +48,7 @@ def save(im: Image.Image, name: str, quality: int = 86) -> None:
 
 
 def stills() -> None:
-    for src, dst in [("readme-4-deck", "deck"), ("readme-3-person", "person")]:
+    for src, dst in [("readme-3-person", "person")]:
         for scheme in ("light", "dark"):
             im = painted(Image.open(STILLS / f"{src}-{scheme}.png")).resize((W, H), Image.LANCZOS)
             save(im, f"{dst}-{scheme}.webp")
