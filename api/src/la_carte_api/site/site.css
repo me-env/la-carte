@@ -167,6 +167,12 @@ img, video { display: block; max-width: 100%; height: auto; }
 }
 
 .demo { width: min(340px, 78%); }
+/* The demo video comes in light and dark (each with its poster): show the page's scheme. */
+.dark-only { display: none; }
+@media (prefers-color-scheme: dark) {
+  .light-only { display: none; }
+  .dark-only { display: block; }
+}
 
 /* A person card and the widget side by side, centred on each other. */
 .shots {

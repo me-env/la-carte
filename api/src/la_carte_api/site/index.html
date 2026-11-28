@@ -34,23 +34,30 @@
 
 <main>
   <figure class="demo">
-    <video class="screen motion" src="/site/media/app-demo.mp4" poster="/site/media/app-demo-poster.webp"
+    <!-- One video per scheme so the poster follows it too (CSS hides the other; hidden muted videos don't play). -->
+    <video class="screen motion light-only" src="/site/media/app-demo.mp4" poster="/site/media/app-demo-poster.webp"
            width="300" height="652" muted autoplay loop playsinline preload="metadata"
            aria-label="la carte in use: tap a card to see its answer, rate it Forgot or Got it by tapping or dragging, until All caught up"></video>
-    <img class="screen still" src="/site/media/app-demo-poster.webp" width="300" height="652"
-         alt="A single word, petrichor, alone on the screen">
+    <video class="screen motion dark-only" src="/site/media/app-demo-dark.mp4" poster="/site/media/app-demo-dark-poster.webp"
+           width="300" height="652" muted autoplay loop playsinline preload="metadata"
+           aria-label="la carte in use: tap a card to see its answer, rate it Forgot or Got it by tapping or dragging, until All caught up"></video>
+    <picture class="still">
+      <source srcset="/site/media/app-demo-dark-poster.webp" media="(prefers-color-scheme: dark)">
+      <img class="screen" src="/site/media/app-demo-poster.webp" width="300" height="652"
+           alt="A single word, petrichor, alone on the screen">
+    </picture>
   </figure>
 
   <section class="shots" aria-label="Screenshots">
     <picture>
       <source srcset="/site/media/person-dark.webp" media="(prefers-color-scheme: dark)">
       <img class="screen" src="/site/media/person-light.webp" width="300" height="652" loading="lazy"
-           alt="A person card: a photo, the name Nora Vale and runs the corner bakery, with Forgot and Got it">
+           alt="A person card, revealed: a silhouette portrait, the name Nora Vale, “runs the corner bakery”, and the Forgot and Got it buttons">
     </picture>
     <picture class="widget-slot">
       <source srcset="/site/media/widget-dark.webp" media="(prefers-color-scheme: dark)">
       <img class="widget" src="/site/media/widget-light.webp" width="240" height="240" loading="lazy"
-           alt="The small Home Screen widget: 8 to review and a 9-day streak of dots">
+           alt="The small Home Screen widget: 8 to review, and a 9-day streak shown as a grid of dots">
     </picture>
   </section>
 
