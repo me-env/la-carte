@@ -97,6 +97,7 @@ public struct SettingsView: View {
       } label: {
         HStack {
           Text("Delete Account")
+            .foregroundStyle(.red)
           Spacer()
           if store.isDeleting {
             ProgressView()
