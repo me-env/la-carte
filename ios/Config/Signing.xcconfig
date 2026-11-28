@@ -12,8 +12,9 @@
 DEVELOPMENT_TEAM = 5X9ZWT7KT3
 LA_CARTE_BUNDLE_ID_PREFIX = fr.lacarte
 LA_CARTE_APP_GROUP = group.$(LA_CARTE_BUNDLE_ID_PREFIX).app
-// The only server the app talks to (spec 030c, Info.plist LaCarteDefaultAPIURL). Empty here: CI sets it from a
-// repository variable; without it the app says "This build has no server set." (LA_CARTE_API_URL still works).
+// The only server the app talks to (spec 030c, Info.plist LaCarteDefaultAPIURL). Empty here: ci/archive.sh sets it
+// from env LA_CARTE_DEFAULT_API_URL (CI: repository variable), else from Signing.local.xcconfig (docs/release.md).
+// Without it the app says "This build has no server set." (LA_CARTE_API_URL still works) and ci/verify-ipa.sh fails.
 LA_CARTE_DEFAULT_API_URL =
 
 #include? "Signing.local.xcconfig"

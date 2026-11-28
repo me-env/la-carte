@@ -1,7 +1,7 @@
 #!/bin/bash
 # Sanity checks on the exported .ipa, for the app and every embedded extension (spec 007: the widget):
 # signature valid, Ad Hoc profile for the right bundle ID, which devices can install it, the App Group, and
-# Sign in with Apple (spec 030f) on the app only.
+# Sign in with Apple (spec 030f) on the app only, and the server URL (spec 030c) in the app and every extension.
 set -euo pipefail
 source "$(dirname "$0")/_env.sh"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
@@ -53,7 +53,17 @@ check_bundle() {
   echo "✓ $name ($id): Ad Hoc profile '$(plist_get "$profile" Name | tr -d '"')', $(wc -l < "$TMP/$name.devices" | tr -d ' ') device(s)"
 }
 
+# check_server <bundle>: LaCarteDefaultAPIURL is an https URL with a host. Not printed: CI logs are public.
+check_server() {
+  local url problem=""; url="$(plutil -extract LaCarteDefaultAPIURL raw "$1/Info.plist" 2>/dev/null || true)"
+  if [ -z "$url" ]; then problem="empty"
+  elif ! [[ "$url" =~ ^https://[^/[:space:]\$]+ ]]; then problem="not https://<host>"; fi
+  [ -z "$problem" ] \
+    || { echo "✗ $(basename "$1"): LaCarteDefaultAPIURL is $problem: set LA_CARTE_DEFAULT_API_URL (docs/release.md)"; exit 1; }
+}
+
 check_bundle "$APP" "$PREFIX.app"
+check_server "$APP"
 # Sign in with Apple (spec 030f): signed into the app, allowed by its profile. The profile only has it once the
 # capability is on the App ID (docs/release.md "Sign in with Apple").
 APP_NAME="$(basename "$APP")"
@@ -63,6 +73,7 @@ plist_get "$TMP/$APP_NAME.profile.plist" Entitlements com.apple.developer.apples
   || { echo "✗ $APP_NAME: profile doesn't include Sign in with Apple: enable it on the App ID (docs/release.md) and re-run"; exit 1; }
 for appex in ${APPEXES[@]+"${APPEXES[@]}"}; do  # bash 3.2: empty array + set -u
   check_bundle "$appex" "$PREFIX.app.widget"
+  check_server "$appex"
   # The phone needs its UDID in every embedded profile, or the whole install fails.
   diff -q "$TMP/$(basename "$APP").devices" "$TMP/$(basename "$appex").devices" >/dev/null \
     || { echo "✗ $(basename "$appex"): device list differs from the app's (re-run the build so Xcode regenerates both profiles)"; exit 1; }
@@ -71,6 +82,7 @@ for appex in ${APPEXES[@]+"${APPEXES[@]}"}; do  # bash 3.2: empty array + set -u
     || { echo "✗ $(basename "$appex"): signed with Sign in with Apple, expected only the app (ios/Config/LaCarteWidget.entitlements)"; exit 1; }
 done
 echo "✓ Sign in with Apple signed and provisioned on the app only"
+echo "✓ server URL set (https) on every target"
 [ ${#APPEXES[@]} -eq 0 ] || echo "✓ App Group $GROUP signed and provisioned on every target"
 
 echo "✓ installs on:"

@@ -119,7 +119,8 @@ account deletion (030e). Apple's button sits above Google's, same size (030c des
 
 Proposed (not implemented yet; release-engineer does it once the app record exists and the key is Admin):
 
-- **Same entry points, one new method.** `ci/archive.sh` stays as it is. `ci/export-ipa.sh` takes
+- **Same entry points, one new method.** `ci/archive.sh` stays as it is (it already bakes in the
+  server URL from `LA_CARTE_DEFAULT_API_URL`; the workflow passes `vars.LA_CARTE_DEFAULT_API_URL` like `adhoc.yml`). `ci/export-ipa.sh` takes
   `EXPORT_METHOD=adhoc|appstore` (default `adhoc`) and picks `ios/Config/ExportOptions-AdHoc.plist` or a new
   `ExportOptions-AppStore.plist`:
   `method = app-store-connect`, `destination = upload`, `signingStyle = automatic`,
@@ -130,7 +131,7 @@ Proposed (not implemented yet; release-engineer does it once the app record exis
 - **Local entry point:** `scripts/ios-testflight.sh` (archive + upload), the twin of `scripts/ios-adhoc.sh`, so a
   CI failure reproduces on the Mac.
 - **Workflow** `.github/workflows/testflight.yml`: `workflow_dispatch` (a `v*` tag picked in the UI), environment
-  `prod`, same secret `AC_API_KEY_BASE64` and variables `ASC_KEY_ID`/`ASC_ISSUER_ID`. `VERSION` comes from the
+  `prod`, same secret `AC_API_KEY_BASE64` and variables `ASC_KEY_ID`/`ASC_ISSUER_ID`/`LA_CARTE_DEFAULT_API_URL`. `VERSION` comes from the
   tag and `BUILD_NUMBER` from this workflow's `run_number`. Same "Remove API key" `always()` step and no `set -x`.
   It runs `ci/verify-ipa.sh` adapted for App Store profiles (no device list) on an exported copy, or skips it for
   uploads. Keep tag pushes on Ad Hoc only until the friends group is set up; then a tag can trigger both.

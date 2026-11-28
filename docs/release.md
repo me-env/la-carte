@@ -14,8 +14,9 @@ You need a paid Apple Developer account. Locally, no tracked file needs editing:
    App Group shared by the app and the widget (settings, cached stats, and the token's keychain access group)
    `group.<prefix>.app`. The same prefix drives all four, so nothing else to rename.
 2. Follow "One-time setup" and "First run" below with your team ID and your iPhone's UDID.
-3. For CI on your fork: the `prod` environment secret `AC_API_KEY_BASE64` (your key), and the variables
-   `ASC_KEY_ID` / `ASC_ISSUER_ID` (`gh variable set ASC_KEY_ID --env prod --body <KEY_ID>`). CI checks out
+3. For CI on your fork: the `prod` environment secret `AC_API_KEY_BASE64` (your key), the variables
+   `ASC_KEY_ID` / `ASC_ISSUER_ID` (`gh variable set ASC_KEY_ID --env prod --body <KEY_ID>`), and your server's
+   `LA_CARTE_DEFAULT_API_URL` (see "The server URL"). CI checks out
    the repo, so the gitignored local file isn't there: commit your values in `ios/Config/Signing.xcconfig`
    on your fork instead.
 
@@ -25,6 +26,7 @@ Where each value comes from:
 |---|---|---|
 | Team ID | `ios/Config/Signing.xcconfig`, overridden by `Signing.local.xcconfig` | Xcode targets (base configuration), `ci/_env.sh` → `ci/archive.sh`, `teamID` added to ExportOptions by `ci/export-ipa.sh` |
 | Bundle ID prefix | same files, `LA_CARTE_BUNDLE_ID_PREFIX` | `PRODUCT_BUNDLE_IDENTIFIER` of every target, the App Group in `ios/Config/*.entitlements` (Xcode expands build settings there); `ci/verify-ipa.sh` checks the bundle IDs and the group against it; `scripts/ios-install-device.sh` reads the bundle ID from the .ipa |
+| Server URL | env `LA_CARTE_DEFAULT_API_URL` (CI: repository variable), else `Signing.local.xcconfig`; empty in `Signing.xcconfig` | `ci/archive.sh` → `LaCarteDefaultAPIURL` in the app's and the widget's Info.plist; `ci/verify-ipa.sh` fails if it's empty or not https |
 | API key ID / issuer | env `ASC_KEY_ID` / `ASC_ISSUER_ID` (CI: GitHub variables), defaults in `ci/_env.sh` are this project's key | `auth_flags` in `ci/_env.sh` |
 
 Simulator builds and tests (`scripts/ios-build.sh`, `ios-test.sh`, `ios-ui-test.sh`, CI) don't need an Apple
@@ -120,7 +122,8 @@ GitHub Actions "iOS Ad Hoc" (.github/workflows/adhoc.yml, macos-26, environment:
   ci/export-ipa.sh  export method release-testing (= Ad Hoc) → build/export/LaCarte.ipa
   ci/verify-ipa.sh  for the app and the widget .appex: codesign OK, Ad Hoc profile for the right bundle ID,
                     same device UDIDs in both profiles, App Group signed + in both profiles,
-                    Sign in with Apple signed + in the app's profile, absent from the widget
+                    Sign in with Apple signed + in the app's profile, absent from the widget,
+                    LaCarteDefaultAPIURL https on every target (value not printed: public logs)
         │  artifact "la-carte-ipa" + GitHub Release asset
         ▼
 scripts/ios-install-device.sh   downloads the latest .ipa (gh) → xcrun devicectl install → launch
@@ -153,6 +156,21 @@ With a key, xcodebuild uses the key's role and ignores the local certificate.
 appearance once with `simctl ui` (otherwise `XCUIDevice.shared.appearance` had no effect on the macos-26 runner and
 every dark screenshot was light). Screenshots are uploaded as the `screenshots` artifact.
 
+### The server URL (spec 030c)
+
+The app talks to one server, baked in at build time as `LaCarteDefaultAPIURL` (build setting
+`LA_CARTE_DEFAULT_API_URL`, empty in the repo). `ci/archive.sh` passes env `LA_CARTE_DEFAULT_API_URL` to
+xcodebuild when it's set (an exported variable alone wouldn't win over the xcconfig); in CI it's required, so
+the archive step fails without it. `ci/verify-ipa.sh` fails if the built app or widget has an empty or non-https
+URL. No real hostname in the repo:
+
+- **CI:** repository variable, read by `adhoc.yml` as `vars.LA_CARTE_DEFAULT_API_URL`:
+  `gh variable set LA_CARTE_DEFAULT_API_URL --body https://<your API host>`.
+- **Mac** (`scripts/ios-adhoc.sh`): one line in the gitignored `ios/Config/Signing.local.xcconfig`
+  (`//` starts a comment in an xcconfig, hence `$()`):
+  `LA_CARTE_DEFAULT_API_URL = https:/$()/<your API host>`.
+  Or for one run: `LA_CARTE_DEFAULT_API_URL=https://<your API host> scripts/ios-adhoc.sh`.
+
 ## One-time setup
 
 1. **Register the iPhone** on your team (developer.apple.com → Devices) with its UDID (Finder → the
@@ -168,7 +186,8 @@ every dark screenshot was light). Screenshots are uploaded as the `screenshots` 
    certificates" and "No profiles for '<bundle ID>' were found". A local Apple Distribution
    certificate doesn't help there. Change the key's role in App Store Connect → Users and Access →
    Integrations, or make a new key with that access.
-4. Developer Mode must be on on the iPhone (Settings → Privacy & Security), for both Ad Hoc and dev installs.
+4. The server URL: the repository variable and your local line (see "The server URL" above).
+5. Developer Mode must be on on the iPhone (Settings → Privacy & Security), for both Ad Hoc and dev installs.
 
 ## First run (needs you)
 
@@ -177,7 +196,7 @@ Apple account, so no agent runs them for you. This is what worked on 2026-11-21.
 
 1. In Xcode → Settings → Accounts → your team → Manage Certificates, create an
    **Apple Distribution** certificate (once, valid about a year).
-2. Plug in the iPhone (Developer Mode on, see one-time setup step 4).
+2. Plug in the iPhone (Developer Mode on, see one-time setup step 5).
    It must be registered on the team (one-time setup step 1).
 3. Build the signed Ad Hoc .ipa with the Xcode account (no API key):
    ```bash
@@ -192,7 +211,7 @@ Apple account, so no agent runs them for you. This is what worked on 2026-11-21.
    ```
    The first launch of an Ad Hoc build may ask you to trust the developer: on the iPhone, Settings →
    General → VPN & Device Management.
-5. For CI: one-time setup steps 2 and 3 (the `prod` secret, an Admin-role key), then tag as below.
+5. For CI: one-time setup steps 2 to 4 (the `prod` secret, an Admin-role key, the server URL variable), then tag as below.
 
 Verified 2026-11-21: signed with the Xcode account, `ci/verify-ipa.sh` passed, installed and launched on
 the iPhone. (That run showed version 0.0.0; local builds now default to the latest `v*` tag, else 0.1.0.)
@@ -220,4 +239,5 @@ to 90 when saving the project, set it back.
 
 ## The API the phone talks to
 The simulator reaches `127.0.0.1:8000` on the Mac, but a phone can't. Deploy the API with HTTPS
-(`docs/deploy.md`; any Docker host behind an HTTPS reverse proxy works) and enter its URL and token in the app's Settings screen (spec 003, backlog #5).
+(`docs/deploy.md`; any Docker host behind an HTTPS reverse proxy works). Its URL is baked into the build (see
+"The server URL"); the user signs in with Google or Apple (spec 030), no URL or token to type.
