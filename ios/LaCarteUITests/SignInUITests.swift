@@ -35,13 +35,17 @@ final class SignInUITests: SettingsTestCase {
       let frameBefore = google.frame
       google.tap()
       // The mock signs in after 0.3 s: the spinner is in the button meanwhile.
+      // The frame is read while the spinner shows: once signed in, the cover slides off and takes the button with it.
+      var busyFrame: CGRect?
       let spinner = poll(timeout: 0.3) {
-        google.activityIndicators.firstMatch.exists || app.activityIndicators.firstMatch.exists
+        guard google.activityIndicators.firstMatch.exists || app.activityIndicators.firstMatch.exists else { return false }
+        busyFrame = google.frame
+        return true
       }
       snapshot("signin-signing-in", appearance: appearance)
       XCTAssertTrue(spinner, "no progress indicator after tapping signIn.google")
-      if spinner, google.exists {
-        XCTAssertEqual(google.frame, frameBefore, "signIn.google moved while signing in")
+      if let busyFrame {
+        assertSameRect(busyFrame, frameBefore, "signIn.google moved while signing in")
       }
       waitForLabel(el(app, "study.front"), Self.firstFront, timeout: 10)
       waitForAbsence(el(app, "signIn.google"), "sign-in screen still shown after signing in")
@@ -65,7 +69,7 @@ final class SignInUITests: SettingsTestCase {
       let idleFrame = google.frame
       google.tap()
       assertSignInScreen(app, message: Self.notAllowed)
-      XCTAssertEqual(google.frame, idleFrame, "signIn.google moved when the message appeared")
+      assertSameRect(google.frame, idleFrame, "signIn.google moved when the message appeared")
       assertNoInviteText(app)
       snapshot("signin-not-allowed", appearance: appearance)
 
@@ -334,8 +338,8 @@ final class SignInUITests: SettingsTestCase {
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: appleIdle.midX, dy: appleIdle.midY)).tap()
       }
       assertSignInScreen(app, message: Self.useGoogle)
-      XCTAssertEqual(apple.frame, appleIdle, "signIn.apple moved when the message appeared [\(t.name)]")
-      XCTAssertEqual(google.frame, googleIdle, "signIn.google moved when the message appeared [\(t.name)]")
+      assertSameRect(apple.frame, appleIdle, "signIn.apple moved when the message appeared [\(t.name)]")
+      assertSameRect(google.frame, googleIdle, "signIn.google moved when the message appeared [\(t.name)]")
       XCTAssertTrue(apple.isEnabled && google.isEnabled, "a button stayed disabled after the refusal [\(t.name)]")
       let error = el(app, "signIn.error").frame
       note("[\(t.name)] apple \(apple.frame) google \(google.frame) error \(error)")
@@ -367,6 +371,18 @@ final class SignInUITests: SettingsTestCase {
     XCTAssertEqual(a.midX, window.midX, accuracy: 1, "signIn.apple not centred [\(theme)]")
     XCTAssertEqual(a.minX, g.minX, accuracy: 0.5, "leading edges differ [\(theme)]")
     XCTAssertEqual(g.minY - a.maxY, 12, accuracy: 0.5, "Apple–Google gap not 12 pt [\(theme)]")
+    let named = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Continue with Apple"))
+      .allElementsBoundByIndex
+    note("[\(theme)] elements labelled 'Continue with Apple': \(named.map { "\($0.elementType.rawValue) '\($0.identifier)' \($0.frame)" })")
+    XCTAssertEqual(named.count, 1, "expected exactly one accessible 'Continue with Apple' element [\(theme)]")
+    XCTAssertEqual(named.first?.identifier, "signIn.apple", "the 'Continue with Apple' element isn't signIn.apple [\(theme)]")
+  }
+
+  /// Frames compared to within 0.5 pt (XCUITest frames carry float noise, e.g. 1e-13 pt).
+  private func assertSameRect(_ a: CGRect, _ b: CGRect, _ message: String, file: StaticString = #filePath, line: UInt = #line) {
+    let same = abs(a.minX - b.minX) <= 0.5 && abs(a.minY - b.minY) <= 0.5
+      && abs(a.width - b.width) <= 0.5 && abs(a.height - b.height) <= 0.5
+    XCTAssertTrue(same, "\(message): \(a) vs \(b)", file: file, line: line)
   }
 
   /// Decision 4: `.black` in light, `.white` in dark and forest: the fill at both ends of the pill (clear of the label).
@@ -424,7 +440,7 @@ final class SignInUITests: SettingsTestCase {
   private func assertBusy(_ captured: BusyState?, tapped: String, other: String, idleFrame: CGRect, _ theme: String) {
     guard let raw = captured else { return XCTFail("no progress indicator after tapping \(tapped) [\(theme)]") }
     let t = raw.frames[tapped] ?? .null, o = raw.frames[other] ?? .null
-    XCTAssertEqual(t, idleFrame, "\(tapped) moved while signing in [\(theme)]")
+    assertSameRect(t, idleFrame, "\(tapped) moved while signing in [\(theme)]")
     var unique: [CGRect] = []
     for r in raw.indicators where !unique.contains(r) { unique.append(r) }  // a ProgressView can appear twice in the tree
     let busy = BusyState(indicators: unique, enabled: raw.enabled, frames: raw.frames)
