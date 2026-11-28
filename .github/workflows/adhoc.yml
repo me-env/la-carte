@@ -18,6 +18,8 @@ jobs:
       # Optional repo/environment variables for a fork's API key; empty → defaults in ci/_env.sh.
       ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
+      # The server the app talks to (spec 030c), baked into Info.plist by ci/archive.sh. Required: archive fails without it.
+      LA_CARTE_DEFAULT_API_URL: ${{ vars.LA_CARTE_DEFAULT_API_URL }}
     steps:
       - uses: actions/checkout@v5
       - uses: maxim-lobanov/setup-xcode@v1

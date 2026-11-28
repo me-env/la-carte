@@ -97,7 +97,7 @@ public struct SignInView: View {
 }
 
 /// Apple's own "Continue with Apple" button (spec 030f decision 4), drawn inside a plain `Button` so the tap goes to
-/// the reducer instead of the button's request/completion closures. Black in light, white in dark and forest.
+/// the reducer, which runs the sign-in itself. Black in light, white in dark and forest.
 private struct ContinueWithAppleButton: View {
   let isLoading: Bool
   let action: () -> Void
@@ -105,9 +105,8 @@ private struct ContinueWithAppleButton: View {
 
   var body: some View {
     Button(action: action) {
-      SignInWithAppleButton(.continue, onRequest: { _ in }, onCompletion: { _ in })
-        .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
-        .allowsHitTesting(false)
+      AppleIDButtonArtwork(style: colorScheme == .dark ? .white : .black)
+        .id(colorScheme)
         .frame(height: 50)
         .clipShape(.capsule)
         .overlay(alignment: .trailing) {
@@ -123,6 +122,22 @@ private struct ContinueWithAppleButton: View {
     .accessibilityLabel("Continue with Apple")
     .accessibilityValue(isLoading ? "Signing in" : "")
   }
+}
+
+/// Apple's `ASAuthorizationAppleIDButton` as artwork only: SwiftUI's `SignInWithAppleButton` keeps taking touches
+/// and adds its own accessibility element even under `allowsHitTesting(false)`, so the wrapping `Button` never fired.
+private struct AppleIDButtonArtwork: UIViewRepresentable {
+  let style: ASAuthorizationAppleIDButton.Style
+
+  func makeUIView(context: Context) -> ASAuthorizationAppleIDButton {
+    let button = ASAuthorizationAppleIDButton(authorizationButtonType: .continue, authorizationButtonStyle: style)
+    button.isUserInteractionEnabled = false
+    button.isAccessibilityElement = false
+    button.accessibilityElementsHidden = true
+    return button
+  }
+
+  func updateUIView(_ uiView: ASAuthorizationAppleIDButton, context: Context) {}
 }
 
 /// The same pressed and disabled feedback as Google's pill: the Apple view itself takes no touches.
