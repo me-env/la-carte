@@ -70,12 +70,12 @@ public struct SignInView: View {
 
   private var footer: some View {
     VStack(spacing: 0) {
-      // Always laid out (one line when empty), so a message never moves the buttons.
+      // Always two lines tall, so no message (030f's wrap to two) moves the buttons.
       Text(store.message?.text ?? " ")
         .font(.meta)
         .foregroundStyle(Theme.ink)
         .multilineTextAlignment(.center)
-        .lineLimit(2)
+        .lineLimit(2, reservesSpace: true)
         .accessibilityHidden(store.message == nil)
         .accessibilityIdentifier("signIn.error")
       if store.hasServer {
