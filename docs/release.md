@@ -76,6 +76,39 @@ One-time, per team (a fork does the same with its own prefix), before the first 
    A Developer-role key can't create Ad Hoc profiles; expect the same export failure as for the app on
    2026-11-21 ("No profiles for '<bundle ID>' were found"), now for the widget too.
 
+### Sign in with Apple (spec 030f): the capability on the App ID, once
+
+The app (not the widget) signs with `com.apple.developer.applesignin = ["Default"]` from
+`ios/Config/LaCarte.entitlements`. A profile can only carry it once **Sign In with Apple** is on for the App ID
+`fr.lacarte.app`. What Apple documents (checked 2026-11-28):
+
+- [Configuring Sign in with Apple](https://developer.apple.com/documentation/xcode/configuring-sign-in-with-apple):
+  after you add the capability in Xcode's Signing & Capabilities, "If you configure Xcode to automatically manage
+  app signing, then at this point, Xcode also enables Sign in with Apple for your app's App ID". Our entitlement
+  came in as a file edit, not through that pane, and Apple doesn't document `xcodebuild -allowProvisioningUpdates`
+  doing the same from the file alone. The App Store Connect API can (`bundleIdCapabilities`, type
+  `APPLE_ID_AUTH`), so an Admin key or the Xcode account may well do it on the next signed build, but don't rely
+  on it.
+- [Enable app capabilities](https://developer.apple.com/help/account/identifiers/enable-app-capabilities):
+  "Provisioning profiles that contain a modified App ID become invalid. You'll need to regenerate the provisioning
+  profiles that use that App ID." Required role: Account Holder or Admin. Our profiles are Xcode-managed
+  ("iOS Team Ad Hoc Provisioning Profile: …"), so the next `-allowProvisioningUpdates` build regenerates them; nothing
+  to click for the profiles. Same for the App Store and development profiles. The widget's App ID doesn't change.
+- Native sign-in needs no Services ID (that's for Sign in with Apple on the web). The server's Sign in with Apple
+  key is separate (spec 030 "What the user provides").
+
+Steps (Account Holder or Admin; a fork uses its own prefix):
+
+1. [developer.apple.com → Identifiers](https://developer.apple.com/account/resources/identifiers/list) → click
+   `fr.lacarte.app` → tick **Sign In with Apple** (leave its Configure on the default, "Enable as a primary App
+   ID") → **Save** → **Confirm** (the dialog says existing profiles become invalid; that's expected).
+2. Rebuild: `scripts/ios-adhoc.sh` on the Mac, or the CI job. Xcode regenerates the Ad Hoc profiles, and
+   `ci/verify-ipa.sh` prints `✓ Sign in with Apple signed and provisioned on the app only`.
+
+Without step 1, expect the archive to fail with "Provisioning profile … doesn't include the
+com.apple.developer.applesignin entitlement", or, if the old profile is reused, `ci/verify-ipa.sh` to fail
+with "profile doesn't include Sign in with Apple".
+
 ## How it works
 
 ```
@@ -86,7 +119,8 @@ GitHub Actions "iOS Ad Hoc" (.github/workflows/adhoc.yml, macos-26, environment:
   ci/archive.sh     xcodebuild archive, automatic signing via the App Store Connect API key
   ci/export-ipa.sh  export method release-testing (= Ad Hoc) → build/export/LaCarte.ipa
   ci/verify-ipa.sh  for the app and the widget .appex: codesign OK, Ad Hoc profile for the right bundle ID,
-                    same device UDIDs in both profiles, App Group signed + in both profiles
+                    same device UDIDs in both profiles, App Group signed + in both profiles,
+                    Sign in with Apple signed + in the app's profile, absent from the widget
         │  artifact "la-carte-ipa" + GitHub Release asset
         ▼
 scripts/ios-install-device.sh   downloads the latest .ipa (gh) → xcrun devicectl install → launch
