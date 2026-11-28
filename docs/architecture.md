@@ -146,6 +146,12 @@ Pieces: `auth.py` (mint/verify tokens, `CurrentUser` dependency, MCP token verif
 site (`/`, `/privacy`, `/support`, `/site/*`), `/.well-known/*`, `/authorize`, `/token`, `/register`, `/revoke`,
 `/oauth/*`. Detail: specs 030, 030a, 030b, 030e, 030g.
 
+### Encryption (spec 032)
+Encryption at rest, always on: the SQLite file is SQLCipher-encrypted with `LA_CARTE_DB_KEY` (64 hex, required in
+production; `PRAGMA key` first on every connection; a plaintext file is encrypted once at startup). A stolen file or
+backup is unreadable; the server and its operator can read the data (not end-to-end). Never log the key. A per-user
+key was rejected (2026-11-28, backlog #72): remote MCP agents need the server to hold it.
+
 ### Web pages (spec 030h)
 The API serves a small static site from `api/src/la_carte_api/site/` (no JavaScript, no external resources, no
 cookies): the landing page `/`, `/privacy`, `/support`, and `/site/*` assets. Placeholders (`{{support_email}}`,
