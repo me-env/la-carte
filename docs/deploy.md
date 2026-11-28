@@ -10,6 +10,7 @@ docker-compose.yml (repo root)
     listens 0.0.0.0:8000, not published on the host, Traefik reaches it on the Docker network
     env      LA_CARTE_API_TOKEN (required)  → Authorization: Bearer … on everything except /health and the icons
              LA_CARTE_PUBLIC_URL (optional) → https base URL; MCP serverInfo then lists <url>/icon.png
+             LA_CARTE_SUPPORT_EMAIL, LA_CARTE_OPERATOR_NAME, LA_CARTE_APP_STORE_URL (optional) → web pages (030h)
     volume   la-carte-data → /data/la-carte.db
 ```
 
@@ -107,8 +108,14 @@ All optional unless noted; secrets only in Dokploy, never in the repo. The full 
 - Sign in with Apple (030e, 030g): `LA_CARTE_APPLE_TEAM_ID`, `LA_CARTE_APPLE_KEY_ID`,
   `LA_CARTE_APPLE_PRIVATE_KEY_B64` (`base64 -i AuthKey_<KEYID>.p8 | tr -d '\n'`), `LA_CARTE_APPLE_BUNDLE_ID`,
   `LA_CARTE_APPLE_SERVICES_ID`.
-- Web pages (030h): `LA_CARTE_SUPPORT_EMAIL`, `LA_CARTE_OPERATOR_NAME`, `LA_CARTE_APP_STORE_URL`. The landing page
-  is `<PUBLIC>/`, the privacy policy `<PUBLIC>/privacy`, support `<PUBLIC>/support`: served by the same container.
+- Web pages (030h): the landing page is `<PUBLIC>/`, the privacy policy `<PUBLIC>/privacy`, support
+  `<PUBLIC>/support`, served by the same container and filled from these at startup (restart after a change):
+  ```
+  LA_CARTE_SUPPORT_EMAIL=support@example.com          # support + privacy pages; unset: no contact line
+  LA_CARTE_OPERATOR_NAME=Example Name                 # privacy page; unset: "the developer of la carte"
+  LA_CARTE_APP_STORE_URL=https://apps.apple.com/app/id0  # landing badge; unset: "Coming soon to the App Store"
+  ```
+  The privacy policy's "Last updated" is `PRIVACY_UPDATED` in `api/src/la_carte_api/site.py`: bump it with the text.
 - Volume backups: keep **30 days or less** (the privacy policy promises it).
 
 ## Run the production image locally

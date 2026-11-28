@@ -12,5 +12,11 @@ class Settings(BaseSettings):
     # The API's public base URL (e.g. https://carte.example.com). When set, the MCP serverInfo lists
     # the la-carte icon at <public_url>/icon.png so clients can show it.
     public_url: str | None = None
+    # Web pages (spec 030h), all optional: the support address (support and privacy pages), who runs
+    # the service (privacy page; unset -> "the developer of la carte"), the App Store link (landing;
+    # unset -> "Coming soon to the App Store").
+    support_email: str | None = None
+    operator_name: str | None = None
+    app_store_url: str | None = None
     host: str = "127.0.0.1"
     port: int = 8000

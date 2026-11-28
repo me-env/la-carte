@@ -10,6 +10,10 @@ services:
       LA_CARTE_API_TOKEN: ${LA_CARTE_API_TOKEN:?Set LA_CARTE_API_TOKEN (openssl rand -hex 32)}
       # Optional: the public https URL, so MCP serverInfo can list the icon (/icon.png).
       LA_CARTE_PUBLIC_URL: ${LA_CARTE_PUBLIC_URL:-}
+      # Optional: the web pages' support email, operator name and App Store link (spec 030h).
+      LA_CARTE_SUPPORT_EMAIL: ${LA_CARTE_SUPPORT_EMAIL:-}
+      LA_CARTE_OPERATOR_NAME: ${LA_CARTE_OPERATOR_NAME:-}
+      LA_CARTE_APP_STORE_URL: ${LA_CARTE_APP_STORE_URL:-}
     expose:
       - "8000"
     volumes:
