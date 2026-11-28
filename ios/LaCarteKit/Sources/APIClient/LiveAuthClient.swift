@@ -20,6 +20,7 @@ extension AuthClient {
     legacyToken: KeychainItem,
     widgetToken: KeychainItem,
     webAuth: WebAuthSession,
+    apple: AppleAuthorization,
     reloadWidgets: @escaping @Sendable () -> Void,
     load: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse) = {
       try await URLSession.shared.data(for: $0)
@@ -70,18 +71,56 @@ extension AuthClient {
         throw .failed
       }
       let code = try authorizationCode(callback, state: state, baseURL: baseURL)
+      let tokens: TokenResponse
       do {
-        let tokens = try await oauth.exchange(code: code, verifier: verifier, baseURL: baseURL)
-        await sessions.save(tokens, for: baseURL)
+        tokens = try await oauth.exchange(code: code, verifier: verifier, baseURL: baseURL)
       } catch {
         throw .failed
       }
+      await keep(tokens, for: baseURL)
+    }
+
+    @Sendable func signInWithApple(_ baseURL: URL) async throws(SignInError) {
+      let nonce = randomString(bytes: 32)
+      let credential: AppleAuthorization.Credential
+      do {
+        credential = try await apple.authorize([.email], sha256Hex(nonce))
+      } catch let error as ASAuthorizationError where error.code == .canceled {
+        throw .cancelled
+      } catch {
+        throw .failed
+      }
+      guard
+        let identityToken = credential.identityToken.flatMap({ String(data: $0, encoding: .utf8) }),
+        let code = credential.authorizationCode.flatMap({ String(data: $0, encoding: .utf8) })
+      else { throw .failed }
+      let tokens: TokenResponse
+      do {
+        tokens = try await oauth.apple(
+          identityToken: identityToken, authorizationCode: code, nonce: nonce, baseURL: baseURL
+        )
+      } catch let error as OAuthError {
+        switch (error.error, error.errorDescription) {
+        case ("access_denied", "use_google"): throw .useGoogle
+        case ("access_denied", "not_allowed"): throw .notAllowed
+        default: throw .failed
+        }
+      } catch {
+        throw .failed
+      }
+      await keep(tokens, for: baseURL)
+    }
+
+    /// Both providers end here (spec 030c decisions 3, 5, 6): the session, then the widget's token, then no legacy one.
+    @Sendable func keep(_ tokens: TokenResponse, for baseURL: URL) async {
+      await sessions.save(tokens, for: baseURL)
       legacyToken.save(nil)
       await mintWidgetToken()
     }
 
     return AuthClient(
       signIn: signIn,
+      signInWithApple: signInWithApple,
       signOut: {
         if let baseURL = baseURL() {
           if let widget = storedWidgetToken() {
@@ -129,6 +168,7 @@ extension AuthClient {
       switch (error, value("error_description")) {
       case ("access_denied", "not_allowed"): throw .notAllowed
       case ("access_denied", "unverified_email"): throw .unverifiedEmail
+      case ("access_denied", "use_apple"): throw .useApple
       case ("access_denied", "cancelled"): throw .cancelled
       default: throw .failed
       }
@@ -150,7 +190,12 @@ extension AuthClient {
     base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))
   }
 
-  /// `bytes` random bytes, base64url: 32 bytes make a 43-character PKCE verifier.
+  /// The form of the nonce Apple signs into the identity token; the server checks the raw one against it.
+  static func sha256Hex(_ string: String) -> String {
+    SHA256.hash(data: Data(string.utf8)).map { String(format: "%02x", $0) }.joined()
+  }
+
+  /// `bytes` random bytes, base64url: 32 bytes make a 43-character PKCE verifier or Apple nonce.
   private static func randomString(bytes: Int) -> String {
     var data = Data(count: bytes)
     let status = data.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, bytes, $0.baseAddress!) }
@@ -205,12 +250,22 @@ struct ResumeOnce<Value: Sendable>: Sendable {
   }
 }
 
-/// Presents the browser sheet over the app's key window.
+/// Presents the browser sheet and Apple's sheet over the app's key window.
 @MainActor
-private final class KeyWindow: NSObject, ASWebAuthenticationPresentationContextProviding {
+final class KeyWindow: NSObject, ASWebAuthenticationPresentationContextProviding,
+  ASAuthorizationControllerPresentationContextProviding
+{
   static let shared = KeyWindow()
 
   func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+    anchor
+  }
+
+  func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
+    anchor
+  }
+
+  private var anchor: ASPresentationAnchor {
     let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
     if let window = scenes.lazy.compactMap(\.keyWindow).first { return window }
     // Only the app's own screen starts a sign-in, so there is always a scene.

@@ -9,6 +9,9 @@ public struct AuthClient: Sendable {
   /// Google through the server's `/authorize` in a browser sheet, then `/token`; also mints the widget's token.
   /// Throws a `SignInError` (untyped: `@DependencyClient` can't build typed-throws endpoints).
   public var signIn: @Sendable (_ baseURL: URL) async throws -> Void
+  /// Apple's native sheet, then `POST /oauth/apple` (spec 030f); stores the session like `signIn`. Throws a
+  /// `SignInError`.
+  public var signInWithApple: @Sendable (_ baseURL: URL) async throws -> Void
   /// Revokes what it can on the server (best effort), then forgets the session and the widget and legacy tokens.
   public var signOut: @Sendable () async -> Void
   /// `DELETE /me`, then the same local cleanup as `signOut`. Throws and keeps everything when the server refuses.
@@ -31,6 +34,7 @@ extension AuthClient: DependencyKey {
       legacyToken: .apiToken,
       widgetToken: .widgetToken,
       webAuth: .browser,
+      apple: .system,
       reloadWidgets: reloadWidgetTimelines
     )
   }
@@ -41,21 +45,27 @@ extension AuthClient: DependencyKey {
     .inMemory(mode: nil, isSignedIn: LockIsolated(true))
   }
 
-  /// The mock sign-in of `LA_CARTE_AUTH` (spec 030c decision 10): no browser; after 0.3 s `not-allowed` is refused
-  /// and any other mode signs in. `isSignedIn` is what the mock deck's `isConfigured` reads.
+  /// The mock sign-in of `LA_CARTE_AUTH` (specs 030c decision 10, 030f decision 7): no browser or Apple sheet; after
+  /// 0.3 s `not-allowed` is refused, `use-google` refuses Apple only, and any other mode signs in with the provider
+  /// tapped. `isSignedIn` is what the mock deck's `isConfigured` reads.
   static func inMemory(mode: String?, isSignedIn: LockIsolated<Bool>) -> AuthClient {
-    AuthClient(
-      signIn: { _ in
-        try? await Task.sleep(for: .seconds(0.3))
-        guard mode != "not-allowed" else { throw SignInError.notAllowed }
-        isSignedIn.setValue(true)
-      },
+    let provider = LockIsolated(Me.Provider.google)
+    @Sendable func signIn(with signedInProvider: Me.Provider) async throws {
+      try? await Task.sleep(for: .seconds(0.3))
+      guard mode != "not-allowed" else { throw SignInError.notAllowed }
+      guard mode != "use-google" || signedInProvider != .apple else { throw SignInError.useGoogle }
+      provider.setValue(signedInProvider)
+      isSignedIn.setValue(true)
+    }
+    return AuthClient(
+      signIn: { _ in try await signIn(with: .google) },
+      signInWithApple: { _ in try await signIn(with: .apple) },
       signOut: { isSignedIn.setValue(false) },
       deleteAccount: { isSignedIn.setValue(false) },
       me: {
         Me(
-          id: UUID(uuidString: "8d1f4c3e-2b6a-4f0e-9c7d-5a3b2e1f0d4c")!, email: "you@example.com", provider: .google,
-          createdAt: Date(timeIntervalSince1970: 1_795_000_000)
+          id: UUID(uuidString: "8d1f4c3e-2b6a-4f0e-9c7d-5a3b2e1f0d4c")!, email: "you@example.com",
+          provider: provider.value, createdAt: Date(timeIntervalSince1970: 1_795_000_000)
         )
       },
       mintWidgetTokenIfMissing: {}

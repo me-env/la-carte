@@ -52,12 +52,14 @@ struct WidgetToken: Codable, Equatable, Sendable {
   var token: String
 }
 
-/// Why a sign-in ended without a session (spec 030c decision 2).
+/// Why a sign-in ended without a session (specs 030c decision 2, 030f decision 2).
 public enum SignInError: Error, Equatable, Sendable {
   /// The server refused the account (sign-up allowlist).
   case notAllowed
   case unverifiedEmail
-  /// The user closed the browser sheet: not an error to show.
+  /// The email already belongs to an account of the other provider.
+  case useGoogle, useApple
+  /// The user closed the browser sheet or the Apple sheet: not an error to show.
   case cancelled
   case failed
 }

@@ -37,6 +37,26 @@ struct SettingsFeatureTests {
     #expect(store.state.accountDetail == "Signed in with Google")
   }
 
+  /// Spec 030f AC 7.
+  @Test(arguments: [
+    (Me.Provider.apple, "Signed in with Apple"), (.google, "Signed in with Google"), (nil, "Signed in"),
+  ])
+  func theCaptionNamesTheProvider(provider: Me.Provider?, caption: String) async {
+    var account = me
+    account.provider = provider
+    let store = TestStore(initialState: SettingsFeature.State()) {
+      SettingsFeature()
+    } withDependencies: { [account] in
+      $0.authClient.me = { account }
+    }
+
+    await store.send(.onAppear)
+    await store.receive(\.meResponse.success) {
+      $0.account = account
+    }
+    #expect(store.state.accountDetail == caption)
+  }
+
   @Test func offlineTheAccountRowJustSaysSignedIn() async {
     let store = TestStore(initialState: SettingsFeature.State()) {
       SettingsFeature()

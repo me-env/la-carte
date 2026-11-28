@@ -5,7 +5,7 @@ import Testing
 
 @testable import SignInFeature
 
-/// Spec 030c AC 2-6: the sign-in screen's states and messages.
+/// Specs 030c AC 2-6 and 030f AC 2-4: the sign-in screen's states and messages, for Google and Apple.
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct SignInFeatureTests {
@@ -24,9 +24,9 @@ struct SignInFeatureTests {
     }
 
     await store.send(.googleButtonTapped) {
-      $0.status = .signingIn
+      $0.status = .signingIn(.google)
     }
-    #expect(store.state.isSigningIn)
+    #expect(store.state.signingInWith == .google)
     await store.receive(\.signInResponse) {
       $0.status = .signedIn
     }
@@ -38,6 +38,7 @@ struct SignInFeatureTests {
     (SignInError.notAllowed, SignInFeature.State.Message.notAllowed, "This account can't be used yet."),
     (.unverifiedEmail, .unverifiedEmail, "Use a Google account with a verified email."),
     (.failed, .failed, "Couldn't sign in. Try again."),
+    (.useApple, .useApple, "This email already has an account. Use Continue with Apple."),
   ])
   func aRefusalShowsItsMessageAndStays(error: SignInError, message: SignInFeature.State.Message, text: String) async {
     let store = TestStore(initialState: SignInFeature.State()) {
@@ -48,7 +49,7 @@ struct SignInFeatureTests {
     }
 
     await store.send(.googleButtonTapped) {
-      $0.status = .signingIn
+      $0.status = .signingIn(.google)
     }
     await store.receive(\.signInResponse) {
       $0.status = .failed(message)
@@ -58,7 +59,9 @@ struct SignInFeatureTests {
   }
 
   @Test func noMessageMentionsInvites() {
-    let messages: [SignInFeature.State.Message] = [.notAllowed, .unverifiedEmail, .failed, .sessionExpired, .noServer]
+    let messages: [SignInFeature.State.Message] = [
+      .notAllowed, .unverifiedEmail, .useGoogle, .useApple, .failed, .sessionExpired, .noServer,
+    ]
     for message in messages {
       #expect(!message.text.localizedCaseInsensitiveContains("invit"))
       #expect(!message.text.localizedCaseInsensitiveContains("list"))
@@ -74,7 +77,7 @@ struct SignInFeatureTests {
     }
 
     await store.send(.googleButtonTapped) {
-      $0.status = .signingIn
+      $0.status = .signingIn(.google)
     }
     await store.receive(\.signInResponse) {
       $0.status = .idle
@@ -91,17 +94,18 @@ struct SignInFeatureTests {
     }
 
     await store.send(.googleButtonTapped) {
-      $0.status = .signingIn
+      $0.status = .signingIn(.google)
     }
     await store.receive(\.signInResponse) {
       $0.status = .failed(.failed)
     }
   }
 
-  @Test func aSecondTapWhileSigningInDoesNothing() async {
+  @Test(arguments: [Me.Provider.google, .apple])
+  func aTapOnEitherButtonWhileSigningInDoesNothing(signingInWith provider: Me.Provider) async {
     var state = SignInFeature.State()
-    state.status = .signingIn
-    // `signIn` is unimplemented: a second sign-in fails the test.
+    state.status = .signingIn(provider)
+    // `signIn` and `signInWithApple` are unimplemented: a second sign-in fails the test.
     let store = TestStore(initialState: state) {
       SignInFeature()
     } withDependencies: {
@@ -109,6 +113,69 @@ struct SignInFeatureTests {
     }
 
     await store.send(.googleButtonTapped)
+    await store.send(.appleButtonTapped)
+  }
+
+  @Test func signingInWithAppleShowsProgressInItsButtonThenTellsTheParent() async {
+    let signedInTo = LockIsolated<URL?>(nil)
+    let store = TestStore(initialState: SignInFeature.State()) {
+      SignInFeature()
+    } withDependencies: {
+      $0.apiClient.baseURL = { Self.base }
+      $0.authClient.signInWithApple = { signedInTo.setValue($0) }
+    }
+
+    await store.send(.appleButtonTapped) {
+      $0.status = .signingIn(.apple)
+    }
+    #expect(store.state.signingInWith == .apple)
+    await store.receive(\.signInResponse) {
+      $0.status = .signedIn
+    }
+    await store.receive(\.delegate.signedIn)
+    #expect(signedInTo.value == Self.base)
+  }
+
+  @Test(arguments: [
+    (SignInError.useGoogle, SignInFeature.State.Message.useGoogle,
+     "This email already has an account. Use Continue with Google."),
+    (.failed, .failed, "Couldn't sign in. Try again."),
+    (.notAllowed, .notAllowed, "This account can't be used yet."),
+  ])
+  func anAppleRefusalShowsItsMessageAndStays(
+    error: SignInError, message: SignInFeature.State.Message, text: String
+  ) async {
+    let store = TestStore(initialState: SignInFeature.State()) {
+      SignInFeature()
+    } withDependencies: {
+      $0.apiClient.baseURL = { Self.base }
+      $0.authClient.signInWithApple = { _ in throw error }
+    }
+
+    await store.send(.appleButtonTapped) {
+      $0.status = .signingIn(.apple)
+    }
+    await store.receive(\.signInResponse) {
+      $0.status = .failed(message)
+    }
+    #expect(store.state.message?.text == text)
+  }
+
+  @Test func aCancelledAppleSheetReturnsToIdleWithoutAMessage() async {
+    let store = TestStore(initialState: SignInFeature.State()) {
+      SignInFeature()
+    } withDependencies: {
+      $0.apiClient.baseURL = { Self.base }
+      $0.authClient.signInWithApple = { _ in throw SignInError.cancelled }
+    }
+
+    await store.send(.appleButtonTapped) {
+      $0.status = .signingIn(.apple)
+    }
+    await store.receive(\.signInResponse) {
+      $0.status = .idle
+    }
+    #expect(store.state.message == nil)
   }
 
   @Test func aNewTapClearsTheMessage() async {
@@ -121,7 +188,7 @@ struct SignInFeatureTests {
     #expect(store.state.message?.text == "You were signed out. Sign in again.")
 
     await store.send(.googleButtonTapped) {
-      $0.status = .signingIn
+      $0.status = .signingIn(.google)
     }
     #expect(store.state.message == nil)
     await store.receive(\.signInResponse) {
@@ -139,6 +206,7 @@ struct SignInFeatureTests {
     #expect(store.state.message?.text == "This build has no server set.")
 
     await store.send(.googleButtonTapped)
+    await store.send(.appleButtonTapped)
     await store.send(.privacyTapped)
   }
 

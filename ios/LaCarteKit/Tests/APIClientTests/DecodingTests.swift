@@ -217,6 +217,15 @@ struct DecodingTests {
     #expect(bare.errorDescription == nil)
   }
 
+  /// Spec 030e: `POST /oauth/apple` refuses an email that already has a Google-backed account.
+  @Test func decodesAppleSignInRefusal() throws {
+    let json = #"{"error":"access_denied","error_description":"use_google"}"#
+    #expect(
+      try JSONDecoder.api.decode(OAuthError.self, from: Data(json.utf8))
+        == OAuthError(error: "access_denied", errorDescription: "use_google")
+    )
+  }
+
   @Test func decodesMe() throws {
     let json = """
       {"id":"8d1f4c3e-2b6a-4f0e-9c7d-5a3b2e1f0d4c","email":"you@example.com","provider":"google",
@@ -229,6 +238,8 @@ struct DecodingTests {
     // The migrated owner before their first sign-in has no identity yet.
     let owner = #"{"id":"8d1f4c3e-2b6a-4f0e-9c7d-5a3b2e1f0d4c","email":"o@example.com","provider":null,"created_at":"2026-11-28T10:00:00Z"}"#
     #expect(try JSONDecoder.api.decode(Me.self, from: Data(owner.utf8)).provider == nil)
+    let apple = #"{"id":"8d1f4c3e-2b6a-4f0e-9c7d-5a3b2e1f0d4c","email":"x7@privaterelay.appleid.com","provider":"apple","created_at":"2026-11-28T10:00:00Z"}"#
+    #expect(try JSONDecoder.api.decode(Me.self, from: Data(apple.utf8)).provider == .apple)
   }
 
   @Test func decodesPersonalToken() throws {

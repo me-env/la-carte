@@ -155,7 +155,7 @@ struct AppFeatureTests {
       $0.destination = .signIn(SignInFeature.State())
     }
     await store.send(\.destination.signIn.googleButtonTapped) {
-      $0.destination?.modify(\.signIn) { $0.status = .signingIn }
+      $0.destination?.modify(\.signIn) { $0.status = .signingIn(.google) }
     }
     await store.receive(\.destination.signIn.signInResponse) {
       $0.destination?.modify(\.signIn) { $0.status = .signedIn }
@@ -209,7 +209,7 @@ struct AppFeatureTests {
   @Test func anotherSignInRequestKeepsTheSignInInProgress() async {
     var state = AppFeature.State()
     var signIn = SignInFeature.State()
-    signIn.status = .signingIn
+    signIn.status = .signingIn(.google)
     state.destination = .signIn(signIn)
     let store = TestStore(initialState: state) {
       AppFeature()

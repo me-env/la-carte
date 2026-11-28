@@ -10,7 +10,7 @@ struct OAuth: Sendable {
 
   func exchange(code: String, verifier: String, baseURL: URL) async throws -> TokenResponse {
     try await token(
-      baseURL,
+      baseURL.appending(path: "token"),
       [
         "grant_type": "authorization_code", "code": code, "redirect_uri": Self.redirectURI,
         "client_id": Self.clientID, "code_verifier": verifier, "resource": Self.resource(baseURL).absoluteString,
@@ -20,8 +20,22 @@ struct OAuth: Sendable {
 
   func refresh(_ session: Session) async throws -> TokenResponse {
     try await token(
-      session.baseURL,
+      session.baseURL.appending(path: "token"),
       ["grant_type": "refresh_token", "refresh_token": session.refreshToken, "client_id": Self.clientID]
+    )
+  }
+
+  /// Sign in with Apple (spec 030e): the credential from Apple's sheet and the raw nonce whose SHA-256 hex Apple
+  /// signed into the identity token. Answers like `/token`.
+  func apple(identityToken: String, authorizationCode: String, nonce: String, baseURL: URL) async throws
+    -> TokenResponse
+  {
+    try await token(
+      baseURL.appending(path: "oauth/apple"),
+      [
+        "client_id": Self.clientID, "identity_token": identityToken, "authorization_code": authorizationCode,
+        "nonce": nonce,
+      ]
     )
   }
 
@@ -36,8 +50,8 @@ struct OAuth: Sendable {
   }
 
   /// A 4xx answer throws its `OAuthError` body (`invalid_grant` for a dead refresh token).
-  private func token(_ baseURL: URL, _ form: [String: String]) async throws -> TokenResponse {
-    let (data, statusCode) = try await post(baseURL.appending(path: "token"), form)
+  private func token(_ url: URL, _ form: [String: String]) async throws -> TokenResponse {
+    let (data, statusCode) = try await post(url, form)
     guard (200..<300).contains(statusCode) else {
       throw (try? JSONDecoder.api.decode(OAuthError.self, from: data))
         ?? APIError(statusCode: statusCode, message: String(decoding: data, as: UTF8.self))

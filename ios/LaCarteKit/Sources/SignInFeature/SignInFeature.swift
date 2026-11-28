@@ -16,16 +16,20 @@ public struct SignInFeature {
     }
 
     public enum Status: Equatable {
-      case idle, signingIn, failed(Message), signedIn
+      case idle, failed(Message), signedIn
+      /// The provider tapped: its button shows the spinner (spec 030f decision 4).
+      case signingIn(Me.Provider)
     }
 
     public enum Message: Equatable, Sendable {
-      case notAllowed, unverifiedEmail, failed, sessionExpired, noServer
+      case notAllowed, unverifiedEmail, useGoogle, useApple, failed, sessionExpired, noServer
 
       var text: String {
         switch self {
         case .notAllowed: "This account can't be used yet."
         case .unverifiedEmail: "Use a Google account with a verified email."
+        case .useGoogle: "This email already has an account. Use Continue with Google."
+        case .useApple: "This email already has an account. Use Continue with Apple."
         case .failed: "Couldn't sign in. Try again."
         case .sessionExpired: "You were signed out. Sign in again."
         case .noServer: "This build has no server set."
@@ -39,10 +43,13 @@ public struct SignInFeature {
 
     /// Without a server (a from-source build without `LA_CARTE_DEFAULT_API_URL`) there is nothing to sign in to.
     var hasServer: Bool { message != .noServer }
-    var isSigningIn: Bool { status == .signingIn }
+    var signingInWith: Me.Provider? {
+      if case let .signingIn(provider) = status { provider } else { nil }
+    }
   }
 
   public enum Action {
+    case appleButtonTapped
     case googleButtonTapped
     case privacyTapped
     case signInResponse(Result<Void, SignInError>)
@@ -63,21 +70,11 @@ public struct SignInFeature {
   public var body: some ReducerOf<Self> {
     Reduce { state, action in
       switch action {
+      case .appleButtonTapped:
+        return signIn(with: .apple, state: &state)
+
       case .googleButtonTapped:
-        guard !state.isSigningIn, state.hasServer else { return .none }
-        guard let baseURL = apiClient.baseURL() else {
-          state.status = .failed(.noServer)
-          return .none
-        }
-        state.status = .signingIn
-        return .run { [authClient] send in
-          do {
-            try await authClient.signIn(baseURL)
-            await send(.signInResponse(.success(())))
-          } catch {
-            await send(.signInResponse(.failure(error as? SignInError ?? .failed)))
-          }
-        }
+        return signIn(with: .google, state: &state)
 
       case .privacyTapped:
         guard let url = apiClient.baseURL()?.appending(path: "privacy") else { return .none }
@@ -101,10 +98,30 @@ public struct SignInFeature {
     }
   }
 
+  private func signIn(with provider: Me.Provider, state: inout State) -> Effect<Action> {
+    guard state.signingInWith == nil, state.hasServer else { return .none }
+    guard let baseURL = apiClient.baseURL() else {
+      state.status = .failed(.noServer)
+      return .none
+    }
+    state.status = .signingIn(provider)
+    let signIn = provider == .apple ? authClient.signInWithApple : authClient.signIn
+    return .run { send in
+      do {
+        try await signIn(baseURL)
+        await send(.signInResponse(.success(())))
+      } catch {
+        await send(.signInResponse(.failure(error as? SignInError ?? .failed)))
+      }
+    }
+  }
+
   private static func message(_ error: SignInError) -> State.Message {
     switch error {
     case .notAllowed: .notAllowed
     case .unverifiedEmail: .unverifiedEmail
+    case .useGoogle: .useGoogle
+    case .useApple: .useApple
     case .cancelled, .failed: .failed
     }
   }

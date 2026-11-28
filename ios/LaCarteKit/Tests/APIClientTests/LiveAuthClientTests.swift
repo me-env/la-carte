@@ -5,8 +5,8 @@ import Testing
 
 @testable import APIClient
 
-/// Spec 030c AC 7, 13, 14: the PKCE flow against a stubbed server and browser sheet, the widget's token, sign-out
-/// and deletion.
+/// Spec 030c AC 7, 13, 14 and 030f AC 5, 6: the PKCE flow and Sign in with Apple against a stubbed server, browser
+/// sheet and Apple sheet, the widget's token, sign-out and deletion.
 struct LiveAuthClientTests {
   static let base = URL(string: "https://deck.example.com")!
   static let now = Date(timeIntervalSince1970: 1_795_000_000)
@@ -69,7 +69,7 @@ struct LiveAuthClientTests {
 
   @Test(arguments: [
     ("not_allowed", SignInError.notAllowed), ("unverified_email", .unverifiedEmail), ("cancelled", .cancelled),
-    ("sign_in_failed", .failed),
+    ("use_apple", .useApple), ("sign_in_failed", .failed),
   ])
   func aRefusalMapsToItsError(description: String, expected: SignInError) async {
     let harness = Harness(callback: {
@@ -77,6 +77,74 @@ struct LiveAuthClientTests {
     })
     await #expect(throws: expected) { try await harness.client.signIn(Self.base) }
     #expect(harness.requests.value.isEmpty)
+  }
+
+  @Test func signInWithAppleSendsTheCredentialAndNonceThenStoresTheSessionLikeGoogle() async throws {
+    let harness = Harness(legacy: "legacy")
+    try await harness.client.signInWithApple(Self.base)
+
+    let (scopes, hashedNonce) = try #require(harness.appleRequest.value)
+    #expect(scopes == [.email])
+    let request = try #require(harness.requests.value.first)
+    #expect(request.url?.path() == "/oauth/apple")
+    #expect(request.httpMethod == "POST")
+    #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/x-www-form-urlencoded")
+    var form = Self.form(request)
+    let nonce = try #require(form["nonce"])
+    form["nonce"] = nil
+    #expect(nonce.count == 43)
+    #expect(AuthClient.sha256Hex(nonce) == hashedNonce)
+    #expect(hashedNonce.count == 64)
+    #expect(form == ["client_id": "la-carte-ios", "identity_token": "eyJ.apple.jwt", "authorization_code": "c_apple_1"])
+
+    #expect(
+      SessionRefreshTests.stored(harness.session)
+        == Session(baseURL: Self.base, accessToken: "lc_at_1", refreshToken: "lc_rt_1", expiresAt: Self.now.addingTimeInterval(3600))
+    )
+    #expect(harness.widgetTokenValue == WidgetToken(id: Self.widgetID, token: "lc_pat_widget"))
+    #expect(harness.legacy.load() == nil)
+    #expect(harness.reloads.value == 1)
+  }
+
+  @Test func theNonceIsTheSHA256HexOfTheRawOne() {
+    #expect(AuthClient.sha256Hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+  }
+
+  @Test(arguments: [
+    (#"{"error":"access_denied","error_description":"use_google"}"#, SignInError.useGoogle),
+    (#"{"error":"access_denied","error_description":"not_allowed"}"#, .notAllowed),
+    (#"{"error":"invalid_grant","error_description":"sign_in_failed"}"#, .failed),
+    (#"{"error":"temporarily_unavailable"}"#, .failed),
+  ])
+  func anAppleRefusalMapsToItsError(body: String, expected: SignInError) async {
+    let harness = Harness(appleReply: (400, body))
+    await #expect(throws: expected) { try await harness.client.signInWithApple(Self.base) }
+    #expect(harness.session.load() == nil)
+    #expect(harness.legacy.load() == nil)
+  }
+
+  @Test(arguments: [
+    AppleAuthorization.Credential(identityToken: nil, authorizationCode: Data("c_apple_1".utf8)),
+    AppleAuthorization.Credential(identityToken: Data("eyJ.apple.jwt".utf8), authorizationCode: nil),
+  ])
+  func anAppleCredentialWithoutTokenOrCodeFailsWithoutARequest(credential: AppleAuthorization.Credential) async {
+    let harness = Harness(appleCredential: credential)
+    await #expect(throws: SignInError.failed) { try await harness.client.signInWithApple(Self.base) }
+    #expect(harness.requests.value.isEmpty)
+  }
+
+  @Test func closingTheAppleSheetIsACancelAndOtherSheetErrorsFail() async {
+    let cancelled = Harness(appleError: ASAuthorizationError(.canceled))
+    await #expect(throws: SignInError.cancelled) { try await cancelled.client.signInWithApple(Self.base) }
+    let failed = Harness(appleError: ASAuthorizationError(.failed))
+    await #expect(throws: SignInError.failed) { try await failed.client.signInWithApple(Self.base) }
+    #expect(cancelled.requests.value.isEmpty && failed.requests.value.isEmpty)
+  }
+
+  @Test func anOfflineAppleSignInFails() async {
+    let harness = Harness()
+    harness.offline.setValue(true)
+    await #expect(throws: SignInError.failed) { try await harness.client.signInWithApple(Self.base) }
   }
 
   @Test func closingTheSheetIsACancel() async {
@@ -220,6 +288,7 @@ private struct Harness {
   let mintStatus: LockIsolated<Int>
   let deleteStatus = LockIsolated(204)
   let offline = LockIsolated(false)
+  let appleRequest = LockIsolated<([ASAuthorization.Scope], String)?>(nil)
   let client: AuthClient
 
   init(
@@ -229,13 +298,20 @@ private struct Harness {
     },
     webAuthError: (any Error & Sendable)? = nil,
     tokenStatus: Int = 200,
-    mintStatus: Int = 201
+    mintStatus: Int = 201,
+    appleCredential: AppleAuthorization.Credential = .init(
+      identityToken: Data("eyJ.apple.jwt".utf8), authorizationCode: Data("c_apple_1".utf8)
+    ),
+    appleError: (any Error & Sendable)? = nil,
+    appleReply: (Int, String) = (
+      200, #"{"access_token":"lc_at_1","token_type":"Bearer","expires_in":3600,"refresh_token":"lc_rt_1","scope":"deck"}"#
+    )
   ) {
     self.legacy = .inMemory(legacy)
     self.mintStatus = LockIsolated(mintStatus)
     let base = LiveAuthClientTests.base
-    let (requests, authorizeURL, reloads, mint, delete, offline) = (
-      self.requests, self.authorizeURL, self.reloads, self.mintStatus, deleteStatus, self.offline
+    let (requests, authorizeURL, reloads, mint, delete, offline, appleRequest) = (
+      self.requests, self.authorizeURL, self.reloads, self.mintStatus, deleteStatus, self.offline, self.appleRequest
     )
     let load: @Sendable (URLRequest) async throws -> (Data, URLResponse) = { request in
       guard !offline.value else { throw URLError(.notConnectedToInternet) }
@@ -246,6 +322,7 @@ private struct Harness {
           tokenStatus == 200
             ? (200, #"{"access_token":"lc_at_1","token_type":"Bearer","expires_in":3600,"refresh_token":"lc_rt_1","scope":"deck"}"#)
             : (tokenStatus, #"{"error":"invalid_grant","error_description":"bad code"}"#)
+        case ("POST", "/oauth/apple"): appleReply
         case ("POST", "/me/tokens"):
           (
             mint.value,
@@ -270,6 +347,11 @@ private struct Harness {
         authorizeURL.setValue(url)
         if let webAuthError { throw webAuthError }
         return URL(string: callback(LiveAuthClientTests.query(url)["state"] ?? ""))!
+      },
+      apple: AppleAuthorization { scopes, nonce in
+        appleRequest.setValue((scopes, nonce))
+        if let appleError { throw appleError }
+        return appleCredential
       },
       reloadWidgets: { reloads.withValue { $0 += 1 } },
       load: load

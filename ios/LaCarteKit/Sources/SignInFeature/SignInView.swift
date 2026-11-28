@@ -1,3 +1,4 @@
+import AuthenticationServices
 import ComposableArchitecture
 import DesignSystem
 import SwiftUI
@@ -52,12 +53,18 @@ public struct SignInView: View {
   }
 
   /// One full-width button per identity provider, all the same size; Sign in with Apple goes above Google (030f).
+  /// While one signs in, the other is disabled; the tapped one keeps its look and ignores taps (the reducer).
   private var providerButtons: some View {
-    VStack(spacing: Theme.Spacing.m) {
-      ContinueWithGoogleButton(isLoading: store.isSigningIn) {
+    VStack(spacing: 12) {
+      ContinueWithAppleButton(isLoading: store.signingInWith == .apple) {
+        store.send(.appleButtonTapped)
+      }
+      .disabled(!store.hasServer || store.signingInWith == .google)
+      .accessibilityIdentifier("signIn.apple")
+      ContinueWithGoogleButton(isLoading: store.signingInWith == .google) {
         store.send(.googleButtonTapped)
       }
-      .disabled(!store.hasServer)
+      .disabled(!store.hasServer || store.signingInWith == .apple)
       .accessibilityIdentifier("signIn.google")
     }
   }
@@ -89,8 +96,54 @@ public struct SignInView: View {
   }
 }
 
+/// Apple's own "Continue with Apple" button (spec 030f decision 4), drawn inside a plain `Button` so the tap goes to
+/// the reducer instead of the button's request/completion closures. Black in light, white in dark and forest.
+private struct ContinueWithAppleButton: View {
+  let isLoading: Bool
+  let action: () -> Void
+  @Environment(\.colorScheme) private var colorScheme
+
+  var body: some View {
+    Button(action: action) {
+      SignInWithAppleButton(.continue, onRequest: { _ in }, onCompletion: { _ in })
+        .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+        .allowsHitTesting(false)
+        .frame(height: 50)
+        .clipShape(.capsule)
+        .overlay(alignment: .trailing) {
+          if isLoading {
+            // The button's label colour: Apple's brand colours, like Google's in `ContinueWithGoogleButton`.
+            ProgressView()
+              .tint(colorScheme == .dark ? Color.black : Color.white)
+              .padding(.trailing, 20)
+          }
+        }
+    }
+    .buttonStyle(AppleButtonStyle())
+    .accessibilityLabel("Continue with Apple")
+    .accessibilityValue(isLoading ? "Signing in" : "")
+  }
+}
+
+/// The same pressed and disabled feedback as Google's pill: the Apple view itself takes no touches.
+private struct AppleButtonStyle: ButtonStyle {
+  @Environment(\.isEnabled) private var isEnabled
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label
+      .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.38)
+      .animation(Theme.Motion.standard, value: configuration.isPressed)
+  }
+}
+
 #Preview("Idle") {
   SignInView(store: Store(initialState: SignInFeature.State()) { SignInFeature() })
+}
+
+#Preview("Signing in with Apple") {
+  var state = SignInFeature.State()
+  state.status = .signingIn(.apple)
+  return SignInView(store: Store(initialState: state) { SignInFeature() })
 }
 
 #Preview("Session expired") {

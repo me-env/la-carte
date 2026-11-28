@@ -29,11 +29,13 @@ public struct SettingsFeature {
       account?.email ?? "Signed in"
     }
 
+    /// Which provider the account signs in with (spec 030f decision 5); nothing until `/me` answers.
     var accountDetail: String? {
-      switch account?.provider {
+      guard let account else { return nil }
+      return switch account.provider {
       case .google: "Signed in with Google"
       case .apple: "Signed in with Apple"
-      case nil: nil
+      case nil: "Signed in"
       }
     }
   }
