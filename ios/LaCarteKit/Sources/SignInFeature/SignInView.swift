@@ -60,7 +60,6 @@ public struct SignInView: View {
         store.send(.appleButtonTapped)
       }
       .disabled(!store.hasServer || store.signingInWith == .google)
-      .accessibilityIdentifier("signIn.apple")
       ContinueWithGoogleButton(isLoading: store.signingInWith == .google) {
         store.send(.googleButtonTapped)
       }
@@ -96,58 +95,58 @@ public struct SignInView: View {
   }
 }
 
-/// Apple's own "Continue with Apple" button (spec 030f decision 4), drawn inside a plain `Button` so the tap goes to
-/// the reducer, which runs the sign-in itself. Black in light, white in dark and forest.
+/// Apple's own "Continue with Apple" button (spec 030f decision 4). The UIKit control is the one tappable, accessible
+/// element: wrapped in a SwiftUI `Button`, its platform view swallowed every tap. Black in light, white in dark and forest.
 private struct ContinueWithAppleButton: View {
   let isLoading: Bool
   let action: () -> Void
   @Environment(\.colorScheme) private var colorScheme
+  @Environment(\.isEnabled) private var isEnabled
 
   var body: some View {
-    Button(action: action) {
-      AppleIDButtonArtwork(style: colorScheme == .dark ? .white : .black)
-        .id(colorScheme)
-        .frame(height: 50)
-        .clipShape(.capsule)
-        .overlay(alignment: .trailing) {
-          if isLoading {
-            // The button's label colour: Apple's brand colours, like Google's in `ContinueWithGoogleButton`.
-            ProgressView()
-              .tint(colorScheme == .dark ? Color.black : Color.white)
-              .padding(.trailing, 20)
-          }
+    AppleIDButton(style: colorScheme == .dark ? .white : .black, isLoading: isLoading, action: action)
+      .id(colorScheme)
+      .frame(height: 50)
+      .clipShape(.capsule)
+      .overlay(alignment: .trailing) {
+        if isLoading {
+          // The button's label colour: Apple's brand colours, like Google's in `ContinueWithGoogleButton`.
+          ProgressView()
+            .tint(colorScheme == .dark ? Color.black : Color.white)
+            .padding(.trailing, 20)
+            .allowsHitTesting(false)
         }
-    }
-    .buttonStyle(AppleButtonStyle())
-    .accessibilityLabel("Continue with Apple")
-    .accessibilityValue(isLoading ? "Signing in" : "")
+      }
+      .opacity(isEnabled ? 1 : 0.38)
   }
 }
 
-/// Apple's `ASAuthorizationAppleIDButton` as artwork only: SwiftUI's `SignInWithAppleButton` keeps taking touches
-/// and adds its own accessibility element even under `allowsHitTesting(false)`, so the wrapping `Button` never fired.
-private struct AppleIDButtonArtwork: UIViewRepresentable {
+/// `ASAuthorizationAppleIDButton` sending `action` on touch up; it carries the `signIn.apple` identifier itself.
+private struct AppleIDButton: UIViewRepresentable {
   let style: ASAuthorizationAppleIDButton.Style
+  let isLoading: Bool
+  let action: () -> Void
+
+  func makeCoordinator() -> Coordinator { Coordinator() }
 
   func makeUIView(context: Context) -> ASAuthorizationAppleIDButton {
     let button = ASAuthorizationAppleIDButton(authorizationButtonType: .continue, authorizationButtonStyle: style)
-    button.isUserInteractionEnabled = false
-    button.isAccessibilityElement = false
-    button.accessibilityElementsHidden = true
+    button.cornerRadius = 25
+    button.accessibilityLabel = "Continue with Apple"
+    button.accessibilityIdentifier = "signIn.apple"
+    let coordinator = context.coordinator
+    button.addAction(UIAction { _ in coordinator.action() }, for: .touchUpInside)
     return button
   }
 
-  func updateUIView(_ uiView: ASAuthorizationAppleIDButton, context: Context) {}
-}
+  func updateUIView(_ button: ASAuthorizationAppleIDButton, context: Context) {
+    context.coordinator.action = action
+    button.isEnabled = context.environment.isEnabled
+    button.accessibilityValue = isLoading ? "Signing in" : nil
+  }
 
-/// The same pressed and disabled feedback as Google's pill: the Apple view itself takes no touches.
-private struct AppleButtonStyle: ButtonStyle {
-  @Environment(\.isEnabled) private var isEnabled
-
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label
-      .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.38)
-      .animation(Theme.Motion.standard, value: configuration.isPressed)
+  final class Coordinator {
+    var action: () -> Void = {}
   }
 }
 
