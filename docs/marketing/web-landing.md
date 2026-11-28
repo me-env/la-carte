@@ -68,8 +68,9 @@ LA_CARTE_MARKETING_SHOTS=<main checkout>/qa/screenshots uv run marketing/build-w
 ## Privacy policy (`/privacy`)
 
 Final draft. Needs the user's approval before it deploys. It covers what the app and server collect **once
-030a–g ship** (accounts, Google/Apple sign-in, hashed tokens, Delete Account): today's `main` has none of that
-yet, so this page must not deploy ahead of them, or the account lines are wrong. `Last updated` is the deploy
+030a–g and 032a ship** (accounts, Google/Apple sign-in, hashed tokens, Delete Account, encryption at rest): today's
+`main` has none of that yet, so this page must not deploy ahead of them, or the account and encryption lines are
+wrong. `Last updated` is the deploy
 date, written into the file by api-engineer (not a runtime placeholder).
 
 > # la carte privacy policy
@@ -94,8 +95,9 @@ date, written into the file by api-engineer (not a runtime placeholder).
 > - **Connected agents**: the name an AI agent registers with when you connect it, and its sign-in tokens.
 > - **Sign-in tokens.** Our own tokens are stored only as one-way hashes. For Sign in with Apple we keep a token
 >   from Apple that is used only to revoke Apple sign-in when you delete your account.
-> - **Server logs**: like most web servers, ours records each request's IP address, time and path, to keep the
->   service running and secure. They are kept for up to 30 days.
+> - **Server logs**: like most web servers, ours records each request's IP address, time and path (without the
+>   query string: never your searches or card text), to keep the service running and secure. They are kept for up
+>   to 30 days.
 >
 > We don't collect passwords (la carte has none), names, photos, contacts, location, payment details or
 > advertising identifiers. There are no ads, no tracking and no third-party analytics. The website sets no
@@ -104,14 +106,29 @@ date, written into the file by api-engineer (not a runtime placeholder).
 > **In App Store terms**, the app collects: Email Address, User ID, Product Interaction, Other Diagnostic Data and
 > Other User Content, all linked to your account, all for app functionality only, none for tracking.
 >
+> ## How your data is protected
+> Our database and its backups are encrypted at rest with a server key, so someone who steals the database file
+> or a backup can't read anything in it, not even your email.
+>
+> This is not end-to-end encryption. The server decrypts your data to run the app and the AI agents you connect,
+> so the server, and so the developer who runs it, can technically read your deck.
+>
+> | If someone gets… | What they can read |
+> |---|---|
+> | A stolen copy of our database or a backup | Nothing |
+> | The server, or the developer who runs it | Your data, as needed to run the service |
+> | One of your sign-in tokens | Your deck, until the token is revoked or expires |
+>
 > ## Why
 > To run the app (your deck, scheduling, the widget, the AI agents you connect) and to answer support requests.
 > The legal basis is providing the service you asked for.
 >
 > ## Who can see it
-> Only you, through the app and the agents you connect. The developer can read the feedback you send and your
-> related activity in the app, to improve la carte. We never sell or share your data. Google and Apple are used
-> only to sign you in. Your data is stored on the server that hosts la carte.
+> You, through the app and the agents you connect. The developer can read the feedback you send and your related
+> app activity, which never contains card text, to improve la carte. The developer can technically read your deck
+> too (see "How your data is protected") but doesn't look at it unless you ask or it's needed to keep the service
+> running. We never sell or share your data. Google and Apple are used only to sign you in. Your data is stored
+> on the server that hosts la carte.
 >
 > When you connect an AI agent, what it reads from your deck is handled under that agent provider's own policy.
 > The same goes for "Ask about this card": it opens the AI app you chose (or copies the card) with that card's
@@ -123,8 +140,8 @@ date, written into the file by api-engineer (not a runtime placeholder).
 >
 > ## Delete your account
 > In the app: Settings → Delete Account. It deletes your account, deck, review history, reports, feedback and
-> activity right away, and revokes Sign in with Apple. `<!-- if support_email -->`Or email {{support_email}}
-> and we'll delete it within 30 days.`<!-- end -->`
+> activity right away, and revokes Sign in with Apple. Copies left in our encrypted backups are gone within
+> 30 days. `<!-- if support_email -->`Or email {{support_email}} and we'll delete it within 30 days.`<!-- end -->`
 >
 > ## Your rights
 > You can ask for a copy of your data, its correction or its deletion
@@ -147,4 +164,9 @@ Checked against `main` and specs 030a/b/e/f (accounts aren't in code yet):
 - Added **Ask about this card** (it puts the card's text in a claude.ai / chatgpt.com link).
 - Added "last used" (030a's `last_seen_at`) and settings (new-card step).
 - Added the App Store terms line (AC 7).
-- Kept every AC 4 phrase verbatim.
+- Kept every 030h AC 4 phrase verbatim. 032 changed (user, 2026-11-28): no per-user key, only 032a's server key.
+  The AC 4 phrases for 032 are being rewritten by architect; align the exact wording once they land (today the
+  page says "can't read" and "not end-to-end encryption").
+- Spec 032a (encryption at rest): added "How your data is protected" (encrypted at rest, a stolen file or backup
+  is unreadable, the server and so the operator can technically read the data, not end-to-end, plus a plain threat
+  table); "Who can see it", "Server logs" (query strings dropped) and "Delete your account" amended to match.
