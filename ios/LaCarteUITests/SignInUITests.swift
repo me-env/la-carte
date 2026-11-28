@@ -1,0 +1,261 @@
+import XCTest
+
+/// Spec 030c: the sign-in screen (full-screen cover) and the signed-out app. Mock tests use the mock `AuthClient`
+/// (`LA_CARTE_AUTH=signed-out|not-allowed`, no browser) in light and dark; `testSignIn_browserSheetStub` drives the
+/// real `ASWebAuthenticationSession` against a stub OAuth server (`StubAccountServer`).
+/// Replaces spec 008's SetupUITests ("Connect your deck", "Token rejected", `study.openSettings`: all removed).
+final class SignInUITests: SettingsTestCase {
+  static let firstFront = "serendipity"  // `[Card].fixtures[0]`
+
+  // MARK: - AC 1, 2, 17 signed-out launch → sign in
+
+  /// AC 1: signed-out launch shows the cover (`signIn.google`, `signIn.privacy`, no server UI, Study unreachable,
+  /// a downward swipe doesn't dismiss it). AC 2: the tap shows progress in the button, then Study shows the mock deck.
+  @MainActor
+  func testSignIn_signedOutLaunchThenSignIn() {
+    continueAfterFailure = true  // keep going so every state gets its screenshot
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = launchSignedOut()
+      assertSignInScreen(app)
+      assertNoInviteText(app)
+      Thread.sleep(forTimeInterval: 1.5)  // let the launch mark finish drawing
+      snapshot("signin-idle", appearance: appearance)
+
+      // Not dismissible: a full-height downward swipe leaves it in place.
+      let window = app.windows.firstMatch
+      window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08))
+        .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)),
+               withVelocity: .fast, thenHoldForDuration: 0)
+      Thread.sleep(forTimeInterval: 1)
+      assertSignInScreen(app)
+      snapshot("signin-after-swipe-down", appearance: appearance)
+
+      let google = el(app, "signIn.google")
+      let frameBefore = google.frame
+      google.tap()
+      // The mock signs in after 0.3 s: the spinner is in the button meanwhile.
+      let spinner = poll(timeout: 0.3) {
+        google.activityIndicators.firstMatch.exists || app.activityIndicators.firstMatch.exists
+      }
+      snapshot("signin-signing-in", appearance: appearance)
+      XCTAssertTrue(spinner, "no progress indicator after tapping signIn.google")
+      if spinner, google.exists {
+        XCTAssertEqual(google.frame, frameBefore, "signIn.google moved while signing in")
+      }
+      waitForLabel(el(app, "study.front"), Self.firstFront, timeout: 10)
+      waitForAbsence(el(app, "signIn.google"), "sign-in screen still shown after signing in")
+      snapshot("signin-signed-in-study", appearance: appearance)
+      app.terminate()
+    }
+  }
+
+  // MARK: - AC 3 not allowed
+
+  /// AC 3: `LA_CARTE_AUTH=not-allowed` → "This account can't be used yet.", still on the screen, no invite text; a new
+  /// tap clears the line, then the refusal comes back.
+  @MainActor
+  func testSignIn_notAllowed() {
+    continueAfterFailure = true
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = launchSignedOut("not-allowed")
+      assertSignInScreen(app)
+      let google = el(app, "signIn.google")
+      let idleFrame = google.frame
+      google.tap()
+      assertSignInScreen(app, message: Self.notAllowed)
+      XCTAssertEqual(google.frame, idleFrame, "signIn.google moved when the message appeared")
+      assertNoInviteText(app)
+      snapshot("signin-not-allowed", appearance: appearance)
+
+      google.tap()  // a new tap clears the line first: SignInFeatureTests.aNewTapClearsTheMessage
+      assertSignInScreen(app, message: Self.notAllowed)
+      XCTAssertFalse(el(app, "study.front").exists, "Study shown after a refused sign-in")
+      app.terminate()
+    }
+  }
+
+  // MARK: - decision 8 no server in the build
+
+  /// No `LA_CARTE_API_URL` and an empty `LaCarteDefaultAPIURL` (the repo's build): button disabled, "This build has
+  /// no server set.", no Privacy.
+  @MainActor
+  func testSignIn_noServer() {
+    continueAfterFailure = true
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = launch(api: .stored)
+      assertSignInScreen(app, message: Self.noServer, hasServer: false)
+      el(app, "signIn.google").tap()  // disabled: nothing happens
+      Thread.sleep(forTimeInterval: 1)
+      assertSignInScreen(app, message: Self.noServer, hasServer: false)
+      snapshot("signin-no-server", appearance: appearance)
+      app.terminate()
+    }
+  }
+
+  // MARK: - signed-out Study and Deck line (manager decision: one line, no Settings button)
+
+  /// Under the cover, Study reads "Sign in to get your deck." with no Settings button.
+  @MainActor
+  func testSignIn_signedOutStudyLine() {
+    XCUIDevice.shared.appearance = .light
+    let app = launchSignedOut()
+    assertSignInScreen(app)
+    let message = el(app, "study.message")
+    if message.waitFor(timeout: 3) {
+      XCTAssertEqual(message.label, "Sign in to get your deck.")
+    } else {
+      note("study.message not in the accessibility tree under the full-screen cover")
+    }
+    XCTAssertFalse(el(app, "study.openSettings").exists, "study.openSettings still exists")
+    XCTAssertFalse(el(app, "study.detail").exists && !el(app, "study.detail").label.isEmpty,
+                   "study.detail shown signed out: \(el(app, "study.detail").label)")
+  }
+
+  // MARK: - real browser sheet against a stub OAuth server (AC 4, 3, 2, 11, 12 on the live client)
+
+  /// The live `AuthClient` with `ASWebAuthenticationSession` on a stub server (no launch token):
+  /// cancel the sheet → idle, no message (AC 4); `not_allowed` callback → refusal (AC 3); a code → `/token` →
+  /// Study with the stub's card, widget token minted (AC 2/13); Settings shows the `/me` email (AC 10); a failing
+  /// `DELETE /me` → error alert, still signed in (AC 12); Sign Out → `/revoke` + widget token revoked, cover (AC 11);
+  /// sign in again, delete (204) → cover, idle; relaunch → still signed out.
+  @MainActor
+  func testSignIn_browserSheetStub() throws {
+    continueAfterFailure = true
+    XCUIDevice.shared.appearance = .light
+    let stub = try StubAccountServer(deck: StubDeck([card("a1", "stub card", "from the stub")]))
+    defer { stub.stop() }
+    var app = launch(api: .stored, environment: ["LA_CARTE_API_URL": stub.url])
+    // A leftover legacy `api-token` (old spec 008 runs on this simulator) is rejected → "You were signed out."
+    let google = el(app, "signIn.google")
+    XCTAssertTrue(google.waitFor(timeout: 15), "no sign-in screen on a stub server without a session")
+    note("first sign-in message: '\(el(app, "signIn.error").label)'")
+    snapshot("signin-stub-start", appearance: .light)
+
+    // Cancel the browser sheet.
+    stub.authorize = .page
+    google.tap()
+    let cancel = browserCancelButton(app)
+    XCTAssertTrue(cancel != nil, "browser sheet (Cancel) never appeared")
+    waitUntil("an /authorize request reached the stub") { !stub.requests("GET", "/authorize").isEmpty }
+    if let query = stub.requests("GET", "/authorize").last.flatMap({ URLComponents(string: "http://s" + $0.path) }) {
+      let items = Dictionary(uniqueKeysWithValues: (query.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+      note("authorize query: \(items.keys.sorted())")
+      XCTAssertEqual(items["client_id"], "la-carte-ios")
+      XCTAssertEqual(items["redirect_uri"], "lacarte://oauth")
+      XCTAssertEqual(items["code_challenge_method"], "S256")
+      XCTAssertEqual(items["scope"], "deck")
+      XCTAssertEqual(items["resource"], stub.url + "/mcp")
+    }
+    snapshot("signin-browser-sheet", appearance: .light)
+    cancel?.tap()
+    assertSignInScreen(app, timeout: 10)
+    snapshot("signin-cancelled", appearance: .light)
+
+    // Refused by the server.
+    stub.authorize = .notAllowed
+    google.tap()
+    assertSignInScreen(app, message: Self.notAllowed, timeout: 15)
+    snapshot("signin-not-allowed-stub", appearance: .light)
+
+    // Signed in.
+    stub.authorize = .grant
+    google.tap()
+    waitForLabel(el(app, "study.front"), "stub card", timeout: 20)
+    waitForAbsence(el(app, "signIn.google"))
+    let token = stub.requests("POST", "/token").last
+    XCTAssertTrue(token?.body.contains("grant_type=authorization_code") == true, "no code exchange at /token")
+    XCTAssertTrue(token?.body.contains("code_verifier=") == true, "no code_verifier sent to /token")
+    waitUntil("widget token minted (POST /me/tokens)") { !stub.requests("POST", "/me/tokens").isEmpty }
+    snapshot("study-after-signin-stub", appearance: .light)
+
+    // Settings: the server's email; failing delete.
+    openDeck(app)
+    openSettings(app)
+    waitForLabel(el(app, "settings.account.email"), StubAccountServer.email)
+    snapshot("settings-account-stub", appearance: .light)
+    stub.deleteStatus = 500
+    scrollIntoView(app, el(app, "settings.deleteAccount"))
+    el(app, "settings.deleteAccount").tap()
+    XCTAssertTrue(app.alerts.firstMatch.waitFor(timeout: 5), "no delete confirmation")
+    deleteConfirmButton(app).button.tap()
+    let failed = app.alerts[Self.deleteFailed]
+    XCTAssertTrue(failed.waitFor(timeout: 10), "no '\(Self.deleteFailed)' alert after a 500")
+    XCTAssertEqual(stub.requests("DELETE", "/me").count, 1, "DELETE /me not sent once")
+    snapshot("settings-delete-failed", appearance: .light)
+    failed.buttons["OK"].tap()
+    waitForAbsence(failed)
+    XCTAssertTrue(sheetBar(app, "Settings").exists, "Settings gone after a failed delete")
+    waitForLabel(el(app, "settings.account.email"), StubAccountServer.email)
+    XCTAssertFalse(el(app, "signIn.google").exists, "signed out after a failed delete")
+
+    // Privacy policy opens <base>/privacy in Safari.
+    let privacyBefore = stub.requests("GET", "/privacy").count
+    el(app, "settings.privacy").tap()
+    let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+    XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15), "Safari not opened by settings.privacy")
+    waitUntil("Safari loaded <base>/privacy", timeout: 15) { stub.requests("GET", "/privacy").count > privacyBefore }
+    snapshot("settings-privacy-safari", appearance: .light)
+    app.activate()
+    XCTAssertTrue(sheetBar(app, "Settings").waitFor(timeout: 10), "Settings not back after Safari")
+
+    // Sign Out.
+    scrollIntoView(app, el(app, "settings.signOut"))
+    el(app, "settings.signOut").tap()
+    assertSignInScreen(app, timeout: 10)
+    XCTAssertFalse(sheetBar(app, "Settings").exists, "Settings still open after Sign Out")
+    waitUntil("refresh token revoked (POST /revoke)") { !stub.requests("POST", "/revoke").isEmpty }
+    XCTAssertTrue(stub.server.requests.contains {
+      $0.method == "DELETE" && $0.path.lowercased().contains(StubAccountServer.widgetTokenID)
+    }, "widget token not revoked on sign out (DELETE /me/tokens/{id})")
+    snapshot("signin-after-signout-stub", appearance: .light)
+
+    // Sign in again, delete for real. (Study keeps the old card under the cover, so wait for the cover to go.)
+    google.tap()
+    waitForAbsence(el(app, "signIn.google"), timeout: 20, "sign-in screen still up after the second sign-in")
+    waitForLabel(el(app, "study.front"), "stub card", timeout: 20)
+    openDeck(app)
+    openSettings(app)
+    stub.deleteStatus = 204
+    scrollIntoView(app, el(app, "settings.deleteAccount"))
+    el(app, "settings.deleteAccount").tap()
+    XCTAssertTrue(app.alerts.firstMatch.waitFor(timeout: 5), "no delete confirmation")
+    deleteConfirmButton(app).button.tap()
+    assertSignInScreen(app, timeout: 15)
+    XCTAssertEqual(stub.requests("DELETE", "/me").count, 2, "second DELETE /me not sent")
+    snapshot("signin-after-delete-stub", appearance: .light)
+
+    // Nothing left: a relaunch is signed out, with no message.
+    app.terminate()
+    app = launch(api: .stored, environment: ["LA_CARTE_API_URL": stub.url])
+    assertSignInScreen(app, timeout: 15)
+    app.terminate()
+  }
+
+  // MARK: - Helpers
+
+  /// The Cancel button of the system's web-authentication sheet (in the app, or the Safari view service), once
+  /// the sheet is up; taps the "wants to use … to sign in" alert's Continue if iOS still shows it.
+  @MainActor
+  private func browserCancelButton(_ app: XCUIApplication) -> XCUIElement? {
+    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    let service = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
+    var found: XCUIElement?
+    var sawAlert = false
+    _ = poll(timeout: 15) {
+      for owner in [app, springboard] where owner.alerts.buttons["Continue"].exists {
+        sawAlert = true
+        owner.alerts.buttons["Continue"].tap()
+      }
+      for owner in [app, service] {
+        let cancel = owner.buttons["Cancel"].firstMatch
+        if cancel.exists, cancel.isHittable { found = cancel; return true }
+      }
+      return false
+    }
+    note("web-auth sheet: \(found == nil ? "not found" : "Cancel found"); system sign-in alert shown: \(sawAlert)")
+    return found
+  }
+}

@@ -13,6 +13,8 @@ final class StubAPIServer: @unchecked Sendable {
     /// Binary body (e.g. a PNG photo); wins over `body` when set.
     var data: Data? = nil
     var contentType = "application/json"
+    /// Extra header fields (e.g. `Location` for the stub OAuth server's redirect, spec 030c).
+    var headers: [String: String] = [:]
   }
 
   struct Request {
@@ -123,7 +125,8 @@ final class StubAPIServer: @unchecked Sendable {
     }
     let response = handler(request)
     let body = response.data ?? Data(response.body.utf8)
-    let head = "HTTP/1.1 \(response.status) Stub\r\nContent-Type: \(response.contentType)\r\n"
+    let extra = response.headers.map { "\($0.key): \($0.value)\r\n" }.joined()
+    let head = "HTTP/1.1 \(response.status) Stub\r\nContent-Type: \(response.contentType)\r\n" + extra
       + "Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"
     queue.asyncAfter(deadline: .now() + response.delay) {
       connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in

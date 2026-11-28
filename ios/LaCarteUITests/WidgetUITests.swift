@@ -14,10 +14,10 @@ final class WidgetUITests: XCTestCase {
                           "eightHundred"]
 
   /// Tile id suffix, snapshot name, width (spec 024 "Accessibility identifiers" and "Screenshots"): small tiles in a
-  /// 2-column grid, then `unavailable`, then the medium tiles.
+  /// 2-column grid, then `unavailable` and `signedOut` (spec 030c), then the medium tiles.
   static let tiles: [(id: String, shot: String, width: CGFloat)] =
     scenarios.map { ("small.\($0)", "widget-small-\($0)", 170) }
-      + [("unavailable", "widget-unavailable", 170)]
+      + [("unavailable", "widget-unavailable", 170), ("signedOut", "widget-signed-out", 170)]
       + scenarios.map { ("medium.\($0)", "widget-medium-\($0)", 364) }
 
   override func setUp() {
