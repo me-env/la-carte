@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F9FAF5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1A1A1A" media="(prefers-color-scheme: dark)">
+<title>Support · la carte</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/site/site.css">
+</head>
+<body>
+<div class="page">
+
+<header class="brandbar">
+  <a href="/"><img class="app-icon" src="/icon.svg" width="32" height="32" alt="">la carte</a>
+</header>
+
+<main class="doc">
+  <h1>Support</h1>
+
+  <!-- if support_email -->
+  <p class="lead">Questions or problems? Email <a href="mailto:{{support_email}}">{{support_email}}</a>.
+    We usually answer within a few days.</p>
+  <!-- end -->
+
+  <h2>Delete your account</h2>
+  <p>In the app: Settings → Delete Account. It deletes your account and everything in it right away.<!-- if support_email -->
+    Or email us and we’ll delete it within 30 days.<!-- end --></p>
+
+  <h2>Connect an AI agent</h2>
+  <p>Add this site’s address followed by <code>/mcp</code> as a custom connector in your agent (for example
+    Claude), then sign in.</p>
+
+  <h2>Report a wrong card</h2>
+  <p>Double-tap the card in the app and choose Report: your agent can fix it.</p>
+
+  <p class="more"><a href="/privacy">Privacy policy</a></p>
+</main>
+
+<footer class="site-footer">
+  <nav aria-label="Site">
+    <a href="/privacy">Privacy</a>
+    <a href="/support" aria-current="page">Support</a>
+  </nav>
+  <p>© la carte</p>
+</footer>
+
+</div>
+</body>
+</html>

@@ -119,12 +119,35 @@ own Dokploy domain/router rule and build for three HTML pages.
 | 8 | Full-page renders of `web-landing`, `web-privacy`, `web-support` at iPhone width and desktop width, light + dark, show no overflow, readable contrast, the videos' posters, and the badge or "Coming soon" | QA (screenshots) |
 | 9 | After deploy: `<PUBLIC>/`, `/privacy`, `/support` load on the iPhone in Safari; the Google client's branding accepts `<PUBLIC>/privacy` (manager with the user) | manual |
 
-## Design note (design-lead, to write before api-engineer builds)
-One column, max width ~640 px, generous whitespace like the app; colours from the design-system tokens (ink,
-secondary ink, background, the one pink accent) as CSS custom properties with a dark variant; the app's type scale
-mapped to `-apple-system`/system-ui sizes; screenshots in a device-free rounded frame. Keep it as quiet as the app:
-no gradients, no hero banner, no carousels. design-critic reviews the full-page renders (AC 8) before the user sees
-them.
+## Design note (design-lead)
+**The templates are done** in `api/src/la_carte_api/site/` (`index.html`, `privacy.html`, `support.html`,
+`site.css`) with marketing's copy (`docs/marketing/web-landing.md`) and media. api-engineer wires the routes and the
+placeholder fill; change markup only for wiring, and ask design-lead for anything visual. Rules for the look:
+`docs/design-system.md`, "Web".
+
+- **Placeholders:** `{{support_email}}`, `{{app_store_url}}`, `{{operator}}` as in decision 3, plus one
+  `<!-- else -->`: the badge block is `<!-- if app_store_url -->badge<!-- else --><p class="store-soon">Coming
+  soon to the App Store</p><!-- end -->`. Blocks may sit inside a sentence (privacy "Your rights"): drop the block,
+  keep the text around it. `privacy.html`'s "Last updated" is a literal date: write the deploy date into it.
+- **Look:** one column, 640 px max, side margin 24 (20 on a phone) plus safe areas; the landing centred, the text
+  pages left-aligned. Tokens from `Theme.swift` as CSS custom properties, dark through `prefers-color-scheme`
+  (forest is app-only). Pink: none in the page chrome (the icon carries it); links are ink, underlined.
+- **Type:** system font stack, 17 px body (iPhone Safari follows Dynamic Type through `-apple-system-body`), the
+  iOS text styles in rem: h1 34/700, section heads 20/600, "Coming soon" 15, meta 13.
+- **Landing, top to bottom:** app icon 96 px (iOS mask, hairline), "la carte", tagline 20 in secondary ink, badge
+  (40 px tall) or "Coming soon"; the app demo video, 340 px wide (78% on a phone); deck + person stills side by
+  side at 240 px (one per row below 480 px), the widget centred under them at the same width; the three lines
+  (bold ink lead + secondary text); footer (Privacy · Support left, © right, hairline above). 72 px between sections
+  (56 on a phone).
+- **Media:** phone screens frameless, rounded 12% of their width, hairline ring, soft shadow in light only; widget
+  rounded 13%. Stills light/dark through `<picture>`. Videos `muted autoplay loop playsinline` with a poster; under
+  `prefers-reduced-motion` a `.still` `<img>` of the poster replaces the `.motion` video (no JS needed).
+- **Text pages:** a small brand bar (32 px icon + "la carte", links to `/`), h1, footnote date (privacy), 20 px
+  section heads, 640 px measure. The footer marks the current page (`aria-current`).
+- **Open (not design):** the demo video is light-only, so it is a bright screen on the dark page: marketing records a
+  dark cut (`app-demo-dark.mp4`), then the video gets `<source src="/site/media/app-demo-dark.mp4"
+  media="(prefers-color-scheme: dark)">` before the light `<source>`. The App Store badge files
+  (`media/app-store-badge-{black,white}.svg`, Apple's official artwork, unaltered) are added when the URL exists.
 
 ## API / MCP changes
 New public routes `GET /`, `GET /privacy`, `GET /support`, static `/site/*`. No JSON change, no MCP change.

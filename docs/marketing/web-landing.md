@@ -12,8 +12,8 @@ Placeholders are the spec's (`{{support_email}}`, `{{app_store_url}}`, `{{operat
 |---|---|---|
 | `app-demo.mp4` | 600×1304, 33 s, 266 kB | H.264, no audio, faststart, loops cleanly: reveal petrichor and a person card, Forgot / Got it by tap, then by drag, the last card, "All caught up" with the logo |
 | `app-demo-poster.webp` | 600×1304, 6 kB | The video's first frame (petrichor, "Show answer") |
-| `study-{light,dark}.webp` | 600×1304, 6 kB each | Study: **petrichor** alone, "8 to review" |
-| `reveal-{light,dark}.webp` | 600×1304, 8 kB each | The same card revealed: "the smell of rain on dry earth", Forgot / Got it |
+| `deck-{light,dark}.webp` | 600×1304, 20 kB each | The deck list (Cards): mellifluous, Au, luminous… (design-lead, 2026-11-28: the demo already shows petrichor front and back) |
+| `person-{light,dark}.webp` | 600×1304, 10 kB each | A person card revealed: Nora Vale, "runs the corner bakery", Forgot / Got it |
 | `widget-{light,dark}.webp` | 510×510, 8–9 kB each | The small widget: "8 to review", 9-day streak |
 
 Screens are 2x for a 300 px wide phone, plain rectangles with the status bar painted over (no device frame, no
@@ -42,8 +42,8 @@ LA_CARTE_MARKETING_SHOTS=<main checkout>/qa/screenshots uv run marketing/build-w
 - Demo video `aria-label`: "la carte in use: tap a card to see its answer, rate it Forgot or Got it by tapping or
   dragging, until All caught up"
 - Screenshots (`alt`), in this order, with an optional one-line caption under each:
-  1. study: "A single word, petrichor, alone on the screen" · caption: One card at a time
-  2. reveal: "The answer under it, the smell of rain on dry earth, with Forgot and Got it" · caption: Tap to see the answer
+  1. deck: "The deck: every card in one list, with its answer and when it is due" (design-lead placeholder alt, marketing to confirm)
+  2. person: "A person card: a photo, the name Nora Vale and runs the corner bakery, with Forgot and Got it" (same)
   3. widget: "The small Home Screen widget: 8 to review and a 9-day streak of dots" · caption: Your streak on the Home Screen
 - Three lines (bold lead, then the line):
   - **One deck.** Words, facts and people, one card at a time.
