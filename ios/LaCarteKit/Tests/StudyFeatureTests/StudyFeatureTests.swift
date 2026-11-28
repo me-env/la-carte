@@ -524,13 +524,6 @@ struct StudyFeatureTests {
     }
   }
 
-  @Test func openSettingsAsksTheParent() async {
-    let store = TestStore(initialState: StudyFeature.State()) { StudyFeature() }
-
-    await store.send(.openSettingsTapped)
-    await store.receive(\.delegate.settingsRequested)
-  }
-
   @Test func aRejectedTokenSaysSoInsteadOfOffline() async {
     let store = TestStore(initialState: StudyFeature.State()) {
       StudyFeature()

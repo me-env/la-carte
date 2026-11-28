@@ -5,7 +5,8 @@ import Testing
 @testable import APIClient
 
 /// Spec 030c AC 8: the session's access token is refreshed before it expires and once after a 401; concurrent
-/// requests share one refresh; a dead refresh token signs out, a network error doesn't.
+/// requests share one refresh; a dead refresh token signs out, a network error doesn't; a refresh never outlives a
+/// sign-out.
 struct SessionRefreshTests {
   static let base = URL(string: "https://deck.example.com")!
   static let now = Date(timeIntervalSince1970: 1_795_000_000)
@@ -103,6 +104,25 @@ struct SessionRefreshTests {
     #expect(requests.value.isEmpty)
     #expect(Self.stored(item)?.refreshToken == "lc_rt_1")
     #expect(client.isConfigured())
+  }
+
+  @Test func aRefreshInFlightDuringSignOutDoesNotWriteTheSessionBack() async {
+    let item = Self.sessionItem(expiresIn: 10)
+    let (started, startedContinuation) = AsyncStream.makeStream(of: Void.self)
+    let (release, releaseContinuation) = AsyncStream.makeStream(of: Void.self)
+    let sessions = SessionStore(item: item, now: { Self.now }) { [fresh] _ in
+      startedContinuation.yield()
+      for await _ in release { break }
+      return fresh
+    }
+
+    let request = Task { try await sessions.accessToken(for: Self.base) }
+    for await _ in started { break }
+    await sessions.signOut()
+    releaseContinuation.yield()
+
+    await #expect(throws: APIError.self) { try await request.value }
+    #expect(item.load() == nil)
   }
 
   static func sessionItem(expiresIn: TimeInterval) -> KeychainItem {

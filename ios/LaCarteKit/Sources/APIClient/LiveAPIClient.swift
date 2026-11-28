@@ -12,7 +12,7 @@ extension APIClient: DependencyKey {
   /// - `LA_CARTE_API=mock-labels` → `[Note].labelFixtures`, one row per deck label relative to launch (spec 028)
   /// - `LA_CARTE_STARTED`, `LA_CARTE_AT_RISK`, `LA_CARTE_MILESTONE`, `LA_CARTE_NEW_TODAY` → a mock's daily ladder
   ///   (spec 021, see `inMemory(notes:environment:now:)`)
-  /// - `LA_CARTE_AUTH=signed-out|not-allowed|use-google` → a mock deck behind a mock sign-in (`AuthClient.inMemory`)
+  /// - `LA_CARTE_AUTH=signed-out|not-allowed` → a mock deck behind a mock sign-in (`AuthClient.inMemory`)
   /// - `LA_CARTE_API_URL=…`     → base URL of the API, wins over the build's default
   /// - `LA_CARTE_API_TOKEN=…`   → bearer token, wins over the session
   public static var liveValue: APIClient {

@@ -11,6 +11,7 @@ struct LiveAuthClientTests {
   static let base = URL(string: "https://deck.example.com")!
   static let now = Date(timeIntervalSince1970: 1_795_000_000)
   static let widgetID = UUID(uuidString: "3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c")!
+  static let stats = DeckStats(total: 3, due: 1, new: 1, reviewedToday: 2, nextDue: nil)
 
   @Test func signInRunsPKCEAndStoresTheSessionTheWidgetTokenAndDropsTheLegacyToken() async throws {
     let harness = Harness(legacy: "legacy")
@@ -114,6 +115,7 @@ struct LiveAuthClientTests {
     let harness = Harness()
     try await harness.client.signIn(Self.base)
     harness.legacy.save("legacy")
+    WidgetStatsCache.save(Self.stats)
     harness.requests.setValue([])
 
     await harness.client.signOut()
@@ -127,6 +129,7 @@ struct LiveAuthClientTests {
     #expect(harness.session.load() == nil)
     #expect(harness.widgetToken.load() == nil)
     #expect(harness.legacy.load() == nil)
+    #expect(WidgetStatsCache.load() == nil)
     #expect(harness.reloads.value == 2)
   }
 
@@ -145,12 +148,14 @@ struct LiveAuthClientTests {
     let harness = Harness()
     try await harness.client.signIn(Self.base)
     harness.requests.setValue([])
+    WidgetStatsCache.save(Self.stats)
 
     try await harness.client.deleteAccount()
 
     #expect(harness.requests.value.map { "\($0.httpMethod ?? "") \($0.url?.path() ?? "")" } == ["DELETE /me"])
     #expect(harness.session.load() == nil)
     #expect(harness.widgetToken.load() == nil)
+    #expect(WidgetStatsCache.load() == nil)
   }
 
   @Test func aRefusedDeletionKeepsEverything() async throws {
@@ -169,6 +174,16 @@ struct LiveAuthClientTests {
     let me = try await harness.client.me()
     #expect(me.email == "you@example.com")
     #expect(me.provider == .google)
+  }
+
+  /// The browser sheet's continuation survives a second answer (a failed `start()` followed by the handler).
+  @Test func aSecondResumeIsIgnored() async throws {
+    let url = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, any Error>) in
+      let once = ResumeOnce(continuation)
+      once.resume(with: .success(Self.base))
+      once.resume(with: .failure(URLError(.cannotLoadFromNetwork)))
+    }
+    #expect(url == Self.base)
   }
 
   /// AC 13: the widget prefers its own token, then the legacy one; the launch env wins over both.

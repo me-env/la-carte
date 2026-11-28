@@ -31,15 +31,14 @@ public struct DeckFeature {
     }
 
     enum Message: Equatable {
-      case noCards, noMatches, offline, notSetUp, unauthorized
+      case noCards, noMatches, offline, signedOut
 
       var title: String {
         switch self {
         case .noCards: "No cards yet"
         case .noMatches: "No matches"
         case .offline: "Can't reach your deck"
-        case .notSetUp: "Connect your deck"
-        case .unauthorized: "Token rejected"
+        case .signedOut: "Sign in to get your deck."
         }
       }
 
@@ -47,9 +46,7 @@ public struct DeckFeature {
       var detail: String? {
         switch self {
         case .noCards: "Ask your agent to add some"
-        case .notSetUp: "Add your server URL and token in Settings."
-        case .unauthorized: "Check your token in Settings."
-        case .noMatches, .offline: nil
+        case .noMatches, .offline, .signedOut: nil
         }
       }
 
@@ -58,8 +55,7 @@ public struct DeckFeature {
         case .noCards: "rectangle.stack"
         case .noMatches: "magnifyingglass"
         case .offline: "wifi.slash"
-        case .notSetUp: "link"
-        case .unauthorized: "key"
+        case .signedOut: "person.crop.circle"
         }
       }
     }
@@ -69,16 +65,10 @@ public struct DeckFeature {
       switch phase {
       case .loading: nil
       case .offline: .offline
-      case .notSetUp: .notSetUp
-      case .unauthorized: .unauthorized
+      case .notSetUp, .unauthorized: .signedOut
       case .loaded where notes.isEmpty: query.isEmpty ? .noCards : .noMatches
       case .loaded: nil
       }
-    }
-
-    /// Only Settings can fix a missing or rejected token.
-    var showsSettingsButton: Bool {
-      phase == .notSetUp || phase == .unauthorized
     }
   }
 

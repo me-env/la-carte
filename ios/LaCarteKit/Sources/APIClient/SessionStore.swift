@@ -9,6 +9,8 @@ actor SessionStore {
   private let refresh: @Sendable (Session) async throws -> TokenResponse
   /// The refresh in flight, shared by every request that needs it.
   private var refreshing: Task<Session, any Error>?
+  /// Bumped by `signOut()`: a refresh that started before it must not write its session back.
+  private var generation = 0
 
   /// The process's store over the Keychain item `session`.
   static let live = SessionStore(item: .session, now: { Date() }) { session in
@@ -61,20 +63,31 @@ actor SessionStore {
     return try await refreshed(session).accessToken
   }
 
+  /// Deletes the session. A refresh still in flight is cancelled and keeps its tokens to itself.
+  func signOut() {
+    generation += 1
+    refreshing?.cancel()
+    refreshing = nil
+    save(nil)
+  }
+
   /// A dead refresh token (`invalid_grant`) deletes the session and fails like a rejected token; any other failure
   /// (offline, a server error) keeps the session for the next request.
   private func refreshed(_ session: Session) async throws -> Session {
     if let refreshing { return try await refreshing.value }
+    let started = generation
     let task = Task {
       do {
-        return save(try await refresh(session), for: session.baseURL)
+        let tokens = try await refresh(session)
+        guard generation == started else { throw APIError(statusCode: 401, message: "Signed out") }
+        return save(tokens, for: session.baseURL)
       } catch let error as OAuthError where error.error == "invalid_grant" {
-        save(nil)
+        if generation == started { save(nil) }
         throw APIError(statusCode: 401, message: "Session expired")
       }
     }
     refreshing = task
-    defer { refreshing = nil }
+    defer { if generation == started { refreshing = nil } }
     return try await task.value
   }
 }

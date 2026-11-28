@@ -121,7 +121,6 @@ public struct StudyFeature {
     case retryButtonTapped
     case deckButtonTapped
     case addButtonTapped
-    case openSettingsTapped
     case deckChanged
     case scenePhaseChanged(ScenePhase)
     /// The caught-up / empty / offline timer elapsed (spec 018).
@@ -146,7 +145,7 @@ public struct StudyFeature {
 
     @CasePathable
     public enum Delegate {
-      case deckRequested, addCardRequested, settingsRequested
+      case deckRequested, addCardRequested
       /// No credential, or the server rejected it after a refresh (spec 030c): only signing in helps.
       case signInRequired(sessionExpired: Bool)
     }
@@ -302,9 +301,6 @@ public struct StudyFeature {
 
       case .addButtonTapped:
         return .merge(endEdit(&state), .send(.delegate(.addCardRequested)))
-
-      case .openSettingsTapped:
-        return .send(.delegate(.settingsRequested))
 
       case .remainingTapped:
         guard state.ladder != nil else { return .none }

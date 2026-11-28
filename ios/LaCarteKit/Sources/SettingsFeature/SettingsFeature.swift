@@ -15,6 +15,7 @@ public struct SettingsFeature {
     @Shared(.appStorage(AIApp.storageKey)) var aiApp: AIApp = .vibe
     /// Nil while `GET /me` loads or when it failed (offline).
     var account: Me?
+    var isSigningOut = false
     var isDeleting = false
     var alert: Alert?
 
@@ -85,6 +86,8 @@ public struct SettingsFeature {
         return .run { [dismiss] _ in await dismiss() }
 
       case .signOutButtonTapped:
+        guard !state.isSigningOut else { return .none }
+        state.isSigningOut = true
         return .run { [authClient] send in
           await authClient.signOut()
           await send(.delegate(.signedOut))

@@ -246,8 +246,7 @@ struct DeckFeatureTests {
     let expected: [(DeckFeature.State.Message, String, String)] = [
       (.noCards, "No cards yet", "rectangle.stack"),
       (.offline, "Can't reach your deck", "wifi.slash"),
-      (.notSetUp, "Connect your deck", "link"),
-      (.unauthorized, "Token rejected", "key"),
+      (.signedOut, "Sign in to get your deck.", "person.crop.circle"),
     ]
     for (message, title, symbol) in expected {
       #expect(message.title == title)
@@ -363,12 +362,14 @@ struct DeckFeatureTests {
       $0.authClient.signOut = {}
     }
 
-    await store.send(\.destination.settings.signOutButtonTapped)
+    await store.send(\.destination.settings.signOutButtonTapped) {
+      $0.destination?.modify(\.settings) { $0.isSigningOut = true }
+    }
     await store.receive(\.destination.settings.delegate.signedOut)
     await store.receive(\.delegate.signInRequired, false)
   }
 
-  @Test func withoutAServerOrTokenTheDeckAsksToConnectWithoutARequest() async {
+  @Test func signedOutTheDeckAsksToSignInWithoutARequest() async {
     // `notes` is unimplemented: calling it fails the test.
     let store = TestStore(initialState: loaded(notes)) {
       DeckFeature()
@@ -381,11 +382,11 @@ struct DeckFeatureTests {
       $0.phase = .notSetUp
     }
     await store.receive(\.delegate.signInRequired, false)
-    #expect(store.state.message == .notSetUp)
-    #expect(store.state.showsSettingsButton)
+    #expect(store.state.message == .signedOut)
+    #expect(store.state.message?.detail == nil)
   }
 
-  @Test func aRejectedTokenSaysSoAndOffersSettings() async {
+  @Test func aRejectedTokenAsksToSignIn() async {
     let store = TestStore(initialState: loaded(notes)) {
       DeckFeature()
     } withDependencies: {
@@ -399,16 +400,7 @@ struct DeckFeatureTests {
       $0.phase = .unauthorized
     }
     await store.receive(\.delegate.signInRequired, true)
-    #expect(store.state.message == .unauthorized)
-    #expect(store.state.showsSettingsButton)
-  }
-
-  @Test func onlySetupProblemsOfferSettings() {
-    var state = DeckFeature.State()
-    for phase in [DeckFeature.State.Phase.loading, .loaded, .offline] {
-      state.phase = phase
-      #expect(!state.showsSettingsButton)
-    }
+    #expect(store.state.message == .signedOut)
   }
 
   @Test func closingTheEditorDoesNotReload() async {

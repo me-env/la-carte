@@ -135,17 +135,6 @@ struct AppFeatureTests {
     }
   }
 
-  @Test func openSettingsFromStudyPresentsSettingsOverStudy() async {
-    var state = AppFeature.State()
-    state.study.phase = .notSetUp
-    let store = TestStore(initialState: state) { AppFeature() }
-
-    await store.send(\.study.openSettingsTapped)
-    await store.receive(\.study.delegate.settingsRequested) {
-      $0.destination = .settings(SettingsFeature.State())
-    }
-  }
-
   @Test func withoutACredentialSignInCoversStudyAndSigningInReloadsIt() async {
     let card = [Card].fixtures[0]
     let signedIn = LockIsolated(false)
@@ -266,7 +255,9 @@ struct AppFeatureTests {
       $0.authClient.signOut = { signedOut.setValue(true) }
     }
 
-    await store.send(\.destination.settings.signOutButtonTapped)
+    await store.send(\.destination.settings.signOutButtonTapped) {
+      $0.destination?.modify(\.settings) { $0.isSigningOut = true }
+    }
     await store.receive(\.destination.settings.delegate.signedOut) {
       $0.destination = .signIn(SignInFeature.State())
     }

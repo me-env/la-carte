@@ -71,6 +71,7 @@ public struct SettingsView: View {
       Button("Sign Out") {
         store.send(.signOutButtonTapped)
       }
+      .disabled(store.isSigningOut)
       .accessibilityIdentifier("settings.signOut")
     }
     .listRowBackground(Rectangle().fill(Theme.surface))

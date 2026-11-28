@@ -52,10 +52,6 @@ struct AppFeature {
         state.destination = .addNote(NoteEditorFeature.State())
         return .none
 
-      case .study(.delegate(.settingsRequested)):
-        state.destination = .settings(SettingsFeature.State())
-        return .none
-
       case .destination(.presented(.addNote(.delegate(.saved)))),
         .destination(.presented(.deck(.delegate(.deckChanged)))):
         return .send(.study(.deckChanged))

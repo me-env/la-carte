@@ -57,9 +57,32 @@ struct SettingsFeatureTests {
       $0.authClient.signOut = { signedOut.setValue(true) }
     }
 
-    await store.send(.signOutButtonTapped)
+    await store.send(.signOutButtonTapped) {
+      $0.isSigningOut = true
+    }
     await store.receive(\.delegate.signedOut)
     #expect(signedOut.value)
+  }
+
+  @Test func aSecondSignOutTapWhileSigningOutDoesNothing() async {
+    let signOuts = LockIsolated(0)
+    let (release, releaseContinuation) = AsyncStream.makeStream(of: Void.self)
+    let store = TestStore(initialState: SettingsFeature.State()) {
+      SettingsFeature()
+    } withDependencies: {
+      $0.authClient.signOut = {
+        signOuts.withValue { $0 += 1 }
+        for await _ in release { break }
+      }
+    }
+
+    await store.send(.signOutButtonTapped) {
+      $0.isSigningOut = true
+    }
+    await store.send(.signOutButtonTapped)
+    releaseContinuation.yield()
+    await store.receive(\.delegate.signedOut)
+    #expect(signOuts.value == 1)
   }
 
   @Test func deletingAsksFirstAndCancelChangesNothing() async {

@@ -1,5 +1,6 @@
 import AuthenticationServices
 import CryptoKit
+import Dependencies
 import Foundation
 import Security
 import WidgetKit
@@ -47,10 +48,11 @@ extension AuthClient {
       reloadWidgets()
     }
 
-    @Sendable func forgetCredentials() {
-      sessions.save(nil)
+    @Sendable func forgetCredentials() async {
+      await sessions.signOut()
       widgetToken.save(nil)
       legacyToken.save(nil)
+      WidgetStatsCache.clear()
       reloadWidgets()
     }
 
@@ -89,11 +91,11 @@ extension AuthClient {
             await oauth.revoke(session.refreshToken, baseURL: baseURL)
           }
         }
-        forgetCredentials()
+        await forgetCredentials()
       },
       deleteAccount: {
         _ = try await http.data("DELETE", "me")
-        forgetCredentials()
+        await forgetCredentials()
       },
       me: {
         try await http.send("GET", "me")
@@ -171,23 +173,35 @@ extension AuthClient {
 
 extension WebAuthSession {
   /// `ASWebAuthenticationSession`, ephemeral: no shared Safari cookies, and no "wants to use … to sign in" alert.
-  static let browser = WebAuthSession { url, callbackScheme in
-    try await withCheckedThrowingContinuation { continuation in
-      Task { @MainActor in
-        let session = ASWebAuthenticationSession(url: url, callback: .customScheme(callbackScheme)) { callback, error in
-          if let callback {
-            continuation.resume(returning: callback)
-          } else {
-            continuation.resume(throwing: error ?? URLError(.unknown))
-          }
-        }
-        session.prefersEphemeralWebBrowserSession = true
-        session.presentationContextProvider = KeyWindow.shared
-        if !session.start() {
-          continuation.resume(throwing: URLError(.cannotLoadFromNetwork))
-        }
+  /// The session is kept until it finishes: nothing else retains it once `start()` returns.
+  static let browser = WebAuthSession { @MainActor url, callbackScheme in
+    var session: ASWebAuthenticationSession?
+    defer { withExtendedLifetime(session) {} }
+    return try await withCheckedThrowingContinuation { continuation in
+      let once = ResumeOnce(continuation)
+      let started = ASWebAuthenticationSession(url: url, callback: .customScheme(callbackScheme)) { callback, error in
+        once.resume(with: callback.map { .success($0) } ?? .failure(error ?? URLError(.unknown)))
+      }
+      started.prefersEphemeralWebBrowserSession = true
+      started.presentationContextProvider = KeyWindow.shared
+      session = started
+      if !started.start() {
+        once.resume(with: .failure(URLError(.cannotLoadFromNetwork)))
       }
     }
+  }
+}
+
+/// Resumes a continuation at most once: when `start()` fails, the session may still call its completion handler.
+struct ResumeOnce<Value: Sendable>: Sendable {
+  private let continuation: LockIsolated<CheckedContinuation<Value, any Error>?>
+
+  init(_ continuation: CheckedContinuation<Value, any Error>) {
+    self.continuation = LockIsolated(continuation)
+  }
+
+  func resume(with result: Result<Value, any Error>) {
+    continuation.withValue { $0.take() }?.resume(with: result)
   }
 }
 

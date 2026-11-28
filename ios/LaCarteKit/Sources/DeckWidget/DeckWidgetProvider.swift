@@ -35,22 +35,12 @@ struct DeckWidgetProvider: TimelineProvider {
     let result: Result<DeckStats, any Error>
     do {
       let stats = try await client.stats()
-      saveCache(stats)
+      WidgetStatsCache.save(stats)
       result = .success(stats)
     } catch {
       result = .failure(error)
     }
-    let entry = DeckWidgetEntry(date: now, content: .make(result: result, cached: loadCache()))
+    let entry = DeckWidgetEntry(date: now, content: .make(result: result, cached: WidgetStatsCache.load()))
     return (entry, DeckWidgetEntry.nextRefresh(stats: try? result.get(), now: now, calendar: .current))
-  }
-
-  private static let cacheKey = "widget.lastStats"
-
-  private static func saveCache(_ stats: DeckStats) {
-    AppGroup.defaults.set(try? JSONEncoder().encode(stats), forKey: cacheKey)
-  }
-
-  private static func loadCache() -> DeckStats? {
-    AppGroup.defaults.data(forKey: cacheKey).flatMap { try? JSONDecoder().decode(DeckStats.self, from: $0) }
   }
 }
