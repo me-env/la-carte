@@ -175,9 +175,10 @@ img, video { display: block; max-width: 100%; height: auto; }
   gap: var(--space-xl) var(--space-xl);
   justify-content: center;
   align-items: center;
-  grid-template-columns: repeat(2, minmax(0, 240px));
+  grid-template-columns: minmax(0, 240px) minmax(0, 170px);
 }
 .shots picture { width: 100%; max-width: 240px; }
+.shots .widget-slot { max-width: 170px; justify-self: center; }  /* about its real size next to the phone */
 .widget {
   width: 100%;
   aspect-ratio: 1;
@@ -203,7 +204,7 @@ img, video { display: block; max-width: 100%; height: auto; }
 }
 
 /* "How it works": one inline SVG drawn with the tokens, so it follows light and dark. Its viewBox is phone-sized
-   (340 wide), so its 13–15 px text stays 13–15 px at phone width; it never grows past 460 px. */
+   (340 wide), so its 13–15 px text stays 13–15 px at phone width; capped at 380 px so it never outgrows the page's type. */
 .how {
   width: 100%;
   display: flex;
@@ -219,11 +220,12 @@ img, video { display: block; max-width: 100%; height: auto; }
 .diagram {
   display: block;
   width: 100%;
-  max-width: 460px;
+  max-width: 380px;
   height: auto;
   overflow: visible;
   font-family: inherit;
 }
+.diagram rect, .diagram path { vector-effect: non-scaling-stroke; }
 .diagram .node { fill: var(--surface); stroke: var(--hairline); stroke-width: 1; }
 .diagram .inset { fill: var(--background); stroke: var(--hairline); stroke-width: 1; }
 .diagram .line, .diagram .glyph { fill: none; stroke: var(--ink-secondary); stroke-width: 1.5;
@@ -301,7 +303,7 @@ img, video { display: block; max-width: 100%; height: auto; }
 @media (max-width: 480px) {
   :root { --space-section: 56px; --space-page: 20px; }
   /* One screen per row: side by side they'd be 167 px wide and their text unreadable. */
-  .shots { grid-template-columns: min(300px, 78%); gap: var(--space-l); }
+  .shots { grid-template-columns: min(300px, 78%); gap: var(--space-xl); }
   .shots picture, .shots .widget-slot { max-width: none; }
-  .shots .widget-slot { width: 82%; justify-self: center; }
+  .shots .widget-slot { width: 62%; justify-self: center; }
 }

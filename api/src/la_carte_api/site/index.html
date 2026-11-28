@@ -62,11 +62,11 @@
 
   <figure class="how" aria-labelledby="how-title">
     <h2 id="how-title">How it works</h2>
-    <svg class="diagram" viewBox="0 0 340 318" role="img" aria-labelledby="how-svg-title how-svg-desc">
+    <svg class="diagram" viewBox="0 0 340 324" role="img" aria-labelledby="how-svg-title how-svg-desc">
       <title id="how-svg-title">How la carte works</title>
       <desc id="how-svg-desc">The la carte iPhone app and your AI agents (Claude, ChatGPT, Claude Code) reach one
-        deck on the server: the app to study, over the API; the agents to add cards, over MCP. The database is
-        encrypted at rest.</desc>
+        deck on the server: the app to study, over the API; the agents to add cards and quiz you, over MCP. The
+        database is encrypted at rest.</desc>
       <defs>
         <marker id="how-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7"
                 orient="auto-start-reverse">
@@ -74,33 +74,33 @@
         </marker>
       </defs>
 
-      <rect class="node" x="1" y="1" width="150" height="72" rx="12"/>
-      <text class="name" x="76" y="33" text-anchor="middle">la carte</text>
-      <text class="meta" x="76" y="53" text-anchor="middle">iPhone app</text>
+      <rect class="node" x="1" y="1" width="150" height="80" rx="12"/>
+      <text class="name" x="76" y="29" text-anchor="middle">la carte</text>
+      <text class="meta" x="76" y="47" text-anchor="middle">iPhone app</text>
 
-      <rect class="node" x="189" y="1" width="150" height="72" rx="12"/>
-      <text class="name" x="264" y="27" text-anchor="middle">Your AI agents</text>
-      <text class="meta" x="264" y="45" text-anchor="middle">Claude, ChatGPT,</text>
-      <text class="meta" x="264" y="61" text-anchor="middle">Claude Code</text>
+      <rect class="node" x="189" y="1" width="150" height="80" rx="12"/>
+      <text class="name" x="264" y="29" text-anchor="middle">Your AI agents</text>
+      <text class="meta" x="264" y="47" text-anchor="middle">Claude, ChatGPT,</text>
+      <text class="meta" x="264" y="63" text-anchor="middle">Claude Code</text>
 
-      <path class="line" d="M76 80 V178" marker-start="url(#how-arrow)" marker-end="url(#how-arrow)"/>
-      <text class="label" x="88" y="122">study</text>
-      <text class="meta" x="88" y="140">over the API</text>
+      <path class="line" d="M76 88 V187" marker-start="url(#how-arrow)" marker-end="url(#how-arrow)"/>
+      <text class="label" x="88" y="132">study</text>
+      <text class="meta" x="88" y="150">over the API</text>
 
-      <path class="line" d="M264 80 V178" marker-end="url(#how-arrow)"/>
-      <text class="label" x="252" y="122" text-anchor="end">add cards</text>
-      <text class="meta" x="252" y="140" text-anchor="end">over MCP</text>
+      <path class="line" d="M264 88 V187" marker-start="url(#how-arrow)" marker-end="url(#how-arrow)"/>
+      <text class="label" x="252" y="132" text-anchor="end">add cards, quiz</text>
+      <text class="meta" x="252" y="150" text-anchor="end">over MCP</text>
 
-      <rect class="node" x="1" y="186" width="338" height="131" rx="12"/>
-      <text class="name" x="170" y="216" text-anchor="middle">One deck</text>
-      <text class="meta" x="170" y="235" text-anchor="middle">on the la carte server</text>
+      <rect class="node" x="1" y="194" width="338" height="129" rx="12"/>
+      <text class="name" x="170" y="222" text-anchor="middle">One deck</text>
+      <text class="meta" x="170" y="240" text-anchor="middle">on our server</text>
 
-      <rect class="inset" x="24" y="252" width="292" height="44" rx="8"/>
-      <g class="glyph" transform="translate(44 263)">
-        <rect x="0" y="9" width="16" height="13" rx="2.5"/>
-        <path d="M3.5 9 V6 a4.5 4.5 0 0 1 9 0 V9"/>
+      <rect class="inset" x="24" y="256" width="292" height="44" rx="8"/>
+      <g class="glyph" transform="translate(44 270)">
+        <rect x="0" y="7" width="13" height="10" rx="2"/>
+        <path d="M3 7 V5 a3.5 3.5 0 0 1 7 0 V7"/>
       </g>
-      <text class="label" x="72" y="279">Database, encrypted at rest</text>
+      <text class="label" x="68" y="283">Database, encrypted at rest</text>
     </svg>
   </figure>
 </main>

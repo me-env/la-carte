@@ -139,11 +139,11 @@ placeholder fill; change markup only for wiring, and ask design-lead for anythin
 - **Type:** system font stack, 17 px body (iPhone Safari follows Dynamic Type through `-apple-system-body`), the
   iOS text styles in rem: h1 34/700, section heads 20/600, "Coming soon" 15, meta 13.
 - **Landing, top to bottom:** app icon 96 px (iOS mask, hairline), "la carte", tagline 20 in secondary ink, badge
-  (40 px tall) or "Coming soon"; the app demo video, 340 px wide (78% on a phone); the person still and the widget side by
-  side at 240 px, centred on each other (one per row below 480 px); the three lines
+  (40 px tall) or "Coming soon"; the app demo video, 340 px wide (78% on a phone); the person still (240 px) and the widget
+  (170 px, about its real size next to the phone) side by side, centred on each other (one per row below 480 px); the three lines
   (bold ink lead + secondary text); "How it works": an inline SVG (app over the API and agents over MCP → one deck,
   database encrypted at rest; tokens via CSS classes, 340-unit viewBox so its text stays 13–15 px on a phone, max
-  460 px; `role="img"` with `<title>`/`<desc>`; true only once spec 032's SQLCipher base layer is deployed); footer (Privacy · Support left, © right, hairline above). 72 px between sections
+  380 px; both arrows two-headed: the app studies over the API, agents add cards and quiz over MCP; `role="img"` with `<title>`/`<desc>`; true only once spec 032's SQLCipher base layer is deployed); footer (Privacy · Support left, © right, hairline above). 72 px between sections
   (56 on a phone).
 - **Media:** phone screens frameless, rounded 12% of their width, hairline ring, soft shadow in light only; widget
   rounded 13%. Stills light/dark through `<picture>`. Videos `muted autoplay loop playsinline` with a poster; under
