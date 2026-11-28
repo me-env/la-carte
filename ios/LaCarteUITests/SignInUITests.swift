@@ -250,6 +250,195 @@ final class SignInUITests: SettingsTestCase {
     app.terminate()
   }
 
+  // MARK: - 030f Sign in with Apple (AC 1, 2, 3, 10)
+
+  /// 030f AC 1: `signIn.apple` above `signIn.google`, same width and 50 pt height, centred, 12 pt apart; decision 4:
+  /// black (light) / white (dark, forest) Apple button. AC 2: the tap shows a spinner in the Apple button only, both
+  /// buttons disabled, Apple doesn't move; then the cover goes and Study shows the mock deck. AC 10: `signin-idle`.
+  @MainActor
+  func testSignIn_appleButtonAndSignIn() {
+    continueAfterFailure = true
+    for t in Self.themes {
+      XCUIDevice.shared.appearance = t.appearance
+      let app = launch(api: .stored, theme: t.theme, environment: ["LA_CARTE_AUTH": "signed-out"])
+      assertSignInScreen(app)
+      let apple = el(app, "signIn.apple"), google = el(app, "signIn.google")
+      XCTAssertTrue(apple.waitFor(timeout: 5), "signIn.apple missing [\(t.name)]")
+      assertAppleAboveGoogle(app, t.name)
+      assertAppleColors(app, dark: t.name != "light", t.name)
+      Thread.sleep(forTimeInterval: 1.5)  // let the launch mark finish drawing
+      shot("signin-idle", t.name)
+
+      let idle = apple.frame
+      note("[\(t.name)] signIn.apple isHittable \(apple.isHittable) isEnabled \(apple.isEnabled)")
+      apple.tap()
+      var busy = captureBusy(app, shot: "signin-apple-signing-in", t.name)
+      if busy == nil {
+        // Rule out XCUITest's element resolution: a plain coordinate tap at the button's centre, then its leading end.
+        for dx in [0.5, 0.1] {
+          app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: idle.minX + idle.width * dx, dy: idle.midY)).tap()
+          busy = captureBusy(app, shot: "signin-apple-coordinate-tap-\(Int(dx * 100))", t.name)
+          note("[\(t.name)] coordinate tap at \(Int(dx * 100)) % of signIn.apple: progress \(busy != nil)")
+          if busy != nil { break }
+        }
+      }
+      assertBusy(busy, tapped: "signIn.apple", other: "signIn.google", idleFrame: idle, t.name)
+      if busy == nil {
+        Thread.sleep(forTimeInterval: 2)
+        note("[\(t.name)] 2 s after the taps: study.front exists \(el(app, "study.front").exists), signIn.error '\(el(app, "signIn.error").label)'")
+        app.terminate()
+        continue
+      }
+      waitForLabel(el(app, "study.front"), Self.firstFront, timeout: 10)
+      waitForAbsence(el(app, "signIn.apple"), "sign-in screen still shown after Apple sign-in [\(t.name)]")
+      shot("signin-apple-signed-in-study", t.name)
+      app.terminate()
+    }
+  }
+
+  /// 030f decision 4 (mirror of AC 2): while Google signs in, the spinner is in Google's button only and
+  /// `signIn.apple` is disabled.
+  @MainActor
+  func testSignIn_googleSigningInDisablesApple() {
+    continueAfterFailure = true
+    for t in Self.themes {
+      XCUIDevice.shared.appearance = t.appearance
+      let app = launch(api: .stored, theme: t.theme, environment: ["LA_CARTE_AUTH": "signed-out"])
+      assertSignInScreen(app)
+      let google = el(app, "signIn.google")
+      let idle = google.frame
+      google.tap()
+      let busy = captureBusy(app, shot: "signin-google-signing-in", t.name)
+      assertBusy(busy, tapped: "signIn.google", other: "signIn.apple", idleFrame: idle, t.name)
+      waitForLabel(el(app, "study.front"), Self.firstFront, timeout: 10)
+      app.terminate()
+    }
+  }
+
+  /// 030f AC 3: `LA_CARTE_AUTH=use-google`: Apple → "This email already has an account. Use Continue with Google.",
+  /// the screen stays, the buttons don't move; Google still signs in. AC 10: `signin-use-google`.
+  @MainActor
+  func testSignIn_appleUseGoogle() {
+    continueAfterFailure = true
+    for t in Self.themes {
+      XCUIDevice.shared.appearance = t.appearance
+      let app = launch(api: .stored, theme: t.theme, environment: ["LA_CARTE_AUTH": "use-google"])
+      assertSignInScreen(app)
+      let apple = el(app, "signIn.apple"), google = el(app, "signIn.google")
+      XCTAssertTrue(apple.waitFor(timeout: 5), "signIn.apple missing [\(t.name)]")
+      let appleIdle = apple.frame, googleIdle = google.frame
+      apple.tap()
+      if !poll(timeout: 3, { el(app, "signIn.error").label.contains("Google") }) {
+        note("[\(t.name)] no message after apple.tap(); coordinate tap at the centre")
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: appleIdle.midX, dy: appleIdle.midY)).tap()
+      }
+      assertSignInScreen(app, message: Self.useGoogle)
+      XCTAssertEqual(apple.frame, appleIdle, "signIn.apple moved when the message appeared [\(t.name)]")
+      XCTAssertEqual(google.frame, googleIdle, "signIn.google moved when the message appeared [\(t.name)]")
+      XCTAssertTrue(apple.isEnabled && google.isEnabled, "a button stayed disabled after the refusal [\(t.name)]")
+      let error = el(app, "signIn.error").frame
+      note("[\(t.name)] apple \(apple.frame) google \(google.frame) error \(error)")
+      XCTAssertGreaterThan(error.minY, google.frame.maxY - 1, "signIn.error not under the buttons [\(t.name)]")
+      Thread.sleep(forTimeInterval: 1)
+      XCTAssertFalse(el(app, "study.front").exists && el(app, "study.front").isHittable, "Study shown after a refusal")
+      assertSignInScreen(app, message: Self.useGoogle)  // stays
+      shot("signin-use-google", t.name)
+
+      google.tap()
+      waitForLabel(el(app, "study.front"), Self.firstFront, timeout: 10)
+      waitForAbsence(el(app, "signIn.google"), "Google didn't sign in under use-google [\(t.name)]")
+      app.terminate()
+    }
+  }
+
+  // MARK: - 030f helpers
+
+  @MainActor
+  private func assertAppleAboveGoogle(_ app: XCUIApplication, _ theme: String) {
+    let a = el(app, "signIn.apple").frame, g = el(app, "signIn.google").frame
+    let window = app.windows.firstMatch.frame
+    note("[\(theme)] signIn.apple \(a) label '\(el(app, "signIn.apple").label)'; signIn.google \(g); gap \(g.minY - a.maxY)")
+    XCTAssertTrue(el(app, "signIn.apple").isHittable && el(app, "signIn.apple").isEnabled, "signIn.apple not usable [\(theme)]")
+    XCTAssertLessThanOrEqual(a.maxY, g.minY, "signIn.apple not above signIn.google [\(theme)]")
+    XCTAssertEqual(a.width, g.width, accuracy: 0.5, "widths differ [\(theme)]")
+    XCTAssertEqual(a.height, g.height, accuracy: 0.5, "heights differ [\(theme)]")
+    XCTAssertEqual(a.height, 50, accuracy: 0.5, "signIn.apple not 50 pt tall [\(theme)]")
+    XCTAssertEqual(a.midX, window.midX, accuracy: 1, "signIn.apple not centred [\(theme)]")
+    XCTAssertEqual(a.minX, g.minX, accuracy: 0.5, "leading edges differ [\(theme)]")
+    XCTAssertEqual(g.minY - a.maxY, 12, accuracy: 0.5, "Apple–Google gap not 12 pt [\(theme)]")
+  }
+
+  /// Decision 4: `.black` in light, `.white` in dark and forest: the fill at both ends of the pill (clear of the label).
+  @MainActor
+  private func assertAppleColors(_ app: XCUIApplication, dark: Bool, _ theme: String) {
+    let a = el(app, "signIn.apple").frame
+    let probe = ColorProbe(screenOf: app)
+    let left = probe.color(at: CGPoint(x: a.minX + 26, y: a.midY))
+    let right = probe.color(at: CGPoint(x: a.maxX - 26, y: a.midY))
+    let corner = probe.color(at: CGPoint(x: a.minX + 1.5, y: a.minY + 1.5))  // outside the capsule
+    note("[\(theme)] Apple fill left \(left) right \(right); outside-corner \(corner)")
+    for c in [left, right] {
+      if dark {
+        XCTAssertTrue(c.r > 245 && c.g > 245 && c.b > 245, "Apple button not white in \(theme): \(c)")
+      } else {
+        XCTAssertTrue(c.r < 10 && c.g < 10 && c.b < 10, "Apple button not black in light: \(c)")
+      }
+    }
+    // Capsule: the corner of the frame shows the screen background, not the button fill.
+    XCTAssertGreaterThan(abs(corner.luminance - left.luminance), 40, "square corners? corner \(corner) vs fill \(left) [\(theme)]")
+  }
+
+  struct BusyState {
+    var indicators: [CGRect] = []
+    var enabled: [String: Bool] = [:]
+    var frames: [String: CGRect] = [:]
+  }
+
+  /// One element-tree snapshot as soon as an activity indicator shows (the mock signs in after 0.3 s), then a screenshot.
+  @MainActor
+  private func captureBusy(_ app: XCUIApplication, shot name: String, _ theme: String) -> BusyState? {
+    var found: BusyState?
+    _ = poll(timeout: 0.6) {
+      guard let root = try? app.snapshot() else { return false }
+      var s = BusyState()
+      func walk(_ e: XCUIElementSnapshot) {
+        if e.elementType == .activityIndicator { s.indicators.append(e.frame) }
+        if e.identifier.hasPrefix("signIn."), s.enabled[e.identifier] == nil {
+          s.enabled[e.identifier] = e.isEnabled
+          s.frames[e.identifier] = e.frame
+        }
+        e.children.forEach(walk)
+      }
+      walk(root)
+      if s.indicators.isEmpty { return false }
+      found = s
+      return true
+    }
+    shot(name, theme)
+    note("[\(theme)] busy: indicators \(found?.indicators ?? []) enabled \(found?.enabled ?? [:])")
+    return found
+  }
+
+  @MainActor
+  private func assertBusy(_ captured: BusyState?, tapped: String, other: String, idleFrame: CGRect, _ theme: String) {
+    guard let raw = captured else { return XCTFail("no progress indicator after tapping \(tapped) [\(theme)]") }
+    let t = raw.frames[tapped] ?? .null, o = raw.frames[other] ?? .null
+    XCTAssertEqual(t, idleFrame, "\(tapped) moved while signing in [\(theme)]")
+    var unique: [CGRect] = []
+    for r in raw.indicators where !unique.contains(r) { unique.append(r) }  // a ProgressView can appear twice in the tree
+    let busy = BusyState(indicators: unique, enabled: raw.enabled, frames: raw.frames)
+    let inTapped = busy.indicators.filter { t.contains(CGPoint(x: $0.midX, y: $0.midY)) }
+    let inOther = busy.indicators.filter { o.contains(CGPoint(x: $0.midX, y: $0.midY)) }
+    XCTAssertEqual(inTapped.count, 1, "spinner not in \(tapped): \(busy.indicators) vs \(t) [\(theme)]")
+    XCTAssertTrue(inOther.isEmpty, "spinner in \(other) too [\(theme)]")
+    if let s = inTapped.first {
+      XCTAssertGreaterThan(s.midX, t.midX, "spinner not at the trailing side of \(tapped) [\(theme)]")
+    }
+    XCTAssertEqual(busy.enabled[other], false, "\(other) still enabled while \(tapped) signs in [\(theme)]")
+    // The tapped button keeps its look (030c: label stays, spinner trailing); its taps are ignored (unit AC 4).
+  }
+
   // MARK: - Helpers
 
   /// The Cancel button of the system's web-authentication sheet (in the app, or the Safari view service), once

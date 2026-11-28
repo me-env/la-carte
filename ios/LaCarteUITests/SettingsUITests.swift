@@ -113,6 +113,49 @@ final class SettingsUITests: SettingsTestCase {
     }
   }
 
+  // MARK: - 030f AC 7, 10 provider caption
+
+  /// 030f AC 7: after the mock Apple sign-in, Settings reads "Signed in with Apple" right under
+  /// `settings.account.email`; after the mock Google sign-in, "Signed in with Google" (and never the other one).
+  /// `null` → "Signed in" has no mock mode: `SettingsFeatureTests` covers it. AC 10: `settings-account-apple`.
+  @MainActor
+  func testSettings_providerCaption() {
+    continueAfterFailure = true
+    for t in Self.themes {
+      XCUIDevice.shared.appearance = t.appearance
+      for (button, provider, other) in [("signIn.apple", "Apple", "Google"), ("signIn.google", "Google", "Apple")] {
+        let app = launch(api: .stored, theme: t.theme, environment: ["LA_CARTE_AUTH": "signed-out"])
+        assertSignInScreen(app)
+        el(app, button).tap()
+        if !el(app, "study.front").waitFor(timeout: 5) {
+          let f = el(app, button).frame
+          app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: f.midX, dy: f.midY)).tap()
+        }
+        guard el(app, "study.front").waitFor(timeout: 5) else {
+          XCTFail("\(button) didn't sign in (element and coordinate taps) [\(t.name)]")
+          app.terminate()
+          continue
+        }
+        waitForLabel(el(app, "study.front"), "serendipity", timeout: 10)
+        openDeck(app)
+        openSettings(app)
+        let email = el(app, "settings.account.email")
+        waitForLabel(email, Self.mockEmail)
+        let caption = app.staticTexts["Signed in with \(provider)"]
+        XCTAssertTrue(caption.waitFor(timeout: 5), "no 'Signed in with \(provider)' [\(t.name)]")
+        XCTAssertFalse(app.staticTexts["Signed in with \(other)"].exists, "'Signed in with \(other)' shown [\(t.name)]")
+        let e = email.frame, c = caption.frame
+        note("[\(t.name)] \(provider): email \(e) caption \(c) signOut \(el(app, "settings.signOut").frame)")
+        XCTAssertGreaterThanOrEqual(c.minY, e.maxY - 1, "caption not under the email [\(t.name)]")
+        XCTAssertLessThan(c.minY - e.maxY, 12, "caption not right under the email [\(t.name)]")
+        XCTAssertLessThan(c.maxY, el(app, "settings.signOut").frame.minY, "caption not above Sign Out [\(t.name)]")
+        Thread.sleep(forTimeInterval: 0.5)
+        shot("settings-account-\(provider.lowercased())", t.name)
+        app.terminate()
+      }
+    }
+  }
+
   // MARK: - 016b Ask AI app picker
 
   /// 016b #1/#2: the picker lists the six apps, defaults to Vibe, and a pick survives a relaunch.

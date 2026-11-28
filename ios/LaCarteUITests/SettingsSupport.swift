@@ -19,6 +19,12 @@ class SettingsTestCase: XCTestCase {
                            "settings.status", "signIn.server", "signIn.serverURL", "study.openSettings",
                            "deck.openSettings"]
 
+  /// Spec 030f copy.
+  static let useGoogle = "This email already has an account. Use Continue with Google."
+  /// 030f runs: light and dark (device appearance, `-theme system`) and forest (`-theme forest`, dark scheme).
+  static let themes: [(name: String, appearance: XCUIDevice.Appearance, theme: String)] =
+    [("light", .light, "system"), ("dark", .dark, "system"), ("forest", .dark, "forest")]
+
   override func setUp() {
     continueAfterFailure = false
   }
@@ -142,6 +148,15 @@ class SettingsTestCase: XCTestCase {
     let deadline = Date().addingTimeInterval(timeout)
     while !condition(), Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
     XCTAssertTrue(condition(), "timed out waiting for: \(what)", file: file, line: line)
+  }
+
+  /// A full-screen screenshot named `<name>-<light|dark|forest>`.
+  @MainActor
+  func shot(_ name: String, _ theme: String) {
+    let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+    attachment.name = "\(name)-\(theme)"
+    attachment.lifetime = .keepAlways
+    add(attachment)
   }
 
   /// Notes a fact in the test's activity log (kept in the .xcresult and logs/, cited by the QA report).
