@@ -16,7 +16,7 @@
     uv run scripts/screen-sample.py gap      <png> x0,y0,x1,y1 --fg HEX --bg HEX [--tol 10]
     uv run scripts/screen-sample.py bbox     <png> x0,y0,x1,y1 [--bg HEX] [--tol 24]
     uv run scripts/screen-sample.py bands    <png> x0,y0,x1,y1 [--bg HEX] [--tol 24] [--axis y|x] [--min-gap PT]
-    uv run scripts/screen-sample.py compare  <A.png> <B.png> x0,y0,x1,y1 [bands options] [--max-offset PT]
+    uv run scripts/screen-sample.py compare  <A.png> <B.png> x0,y0,x1,y1 [bands options] [--max-offset PT] [--coverage F]
     uv run scripts/screen-sample.py dots     <png> [<png> ...] x0,y0,x1,y1 [--bg HEX] [--tol 24] [--ring | --axis x|y]
                                              [--sym x|y|both] [--min-d PT] [--min-area PX2] [--dots-list]
     uv run scripts/screen-sample.py --selftest
@@ -43,6 +43,10 @@ All colour maths (ΔE2000, WCAG 2.1 contrast) is coloraide's.
 - compare: bbox and bands of the same region in A and B (each its own background unless `--bg`), and B - A:
   bbox dx/dy/dw/dh, band counts, per-band dy (paired in order; flagged when the counts differ). Exit 1 only
   with `--max-offset PT` when an offset exceeds it, the band counts differ, or ink is in only one image.
+  `--coverage F` (0-1, e.g. 0.5) replaces `--tol` per image: ink = Δ above F x that image's own text-to-background
+  Δ (text picked as in `contrast`), so anti-aliased edges are cut at the same coverage in both. Use it when only the
+  text colour changes (ink -> recededInk): a fixed `--tol` drops the dimmer text's faintest edge row and reports a
+  false 1-2 px move. Each image's threshold is printed.
 - dots: dots = 8-connected ink components (ink as in bbox). Components under `--min-area` px² (default 4) or
   `--min-d` pt equivalent diameter (default 0.15 x the median) are dropped as noise and counted. Per dot: centre,
   equivalent diameter d (from area) and bbox w x h, filled | ring (bbox holds background not connected to its
@@ -289,10 +293,25 @@ def ink_bands(mask: np.ndarray, origin: tuple[int, int], scale: float, axis: str
     return bands
 
 
+def coverage_tol(pixels: np.ndarray, bg, coverage: float) -> dict:
+    """tol = coverage x the max per-channel |Δ| of the text from bg (text as in text_contrast, bg as in ink_mask)."""
+    rgbs, n, _ = counts(pixels)
+    bg = tuple(int(c) for c in rgbs[np.argmax(n)]) if bg is None else bg
+    distance = np.abs(rgbs - np.array(bg)).sum(axis=1)
+    core = distance * 10 >= distance.max() * 9
+    text = rgbs[core][np.argmax(n[core])]
+    full = int(np.abs(text - np.array(bg)).max())
+    return {"coverage": coverage, "text": hex_of(text), "text_delta": full, "tol": round(coverage * full, 1)}
+
+
 def measure(img: np.ndarray, rect: list[float], scale: float, args) -> dict:
     x0, y0, x1, y1 = px_rect(img, rect, scale)
-    mask, bg = ink_mask(img[y0:y1, x0:x1], args.bg, args.tol)
-    return ({"background": hex_of(bg), "tol": args.tol} | ink_bbox(mask, (x0, y0), scale) |
+    pixels, tol, cov = img[y0:y1, x0:x1], args.tol, {}
+    if getattr(args, "coverage", None) is not None:
+        cov = coverage_tol(pixels, args.bg, args.coverage)
+        tol = cov["tol"]
+    mask, bg = ink_mask(pixels, args.bg, tol)
+    return ({"background": hex_of(bg), "tol": tol} | cov | ink_bbox(mask, (x0, y0), scale) |
             {"axis": args.axis, "min_gap": args.min_gap,
              "bands": ink_bands(mask, (x0, y0), scale, args.axis, args.min_gap)})
 
@@ -534,8 +553,10 @@ def run(args) -> int:
         a, b = measure(img_a, rect, scale, args), measure(img_b, rect, scale, args)
         r = offsets(a, b, args.max_offset)
         dy = ", ".join(f"{v:+g}" for v in r["band_dy"]) or "-"
+        thresholds = [f"{k} threshold {m['tol']:g} = {m['coverage']:g} x {m['text_delta']} (text {m['text']} on "
+                      f"{m['background']})" for k, m in (("A", a), ("B", b)) if "coverage" in m]
         show({"scale": scale, "rect": rect, "a": a, "b": b} | r, args.json, [
-            f"A {bbox_line(a)}", f"B {bbox_line(b)}",
+            *thresholds, f"A {bbox_line(a)}", f"B {bbox_line(b)}",
             "bbox B - A: " + ("n/a (no ink in one image)" if r["bbox_delta"] is None else
                               "dx {:+g} dy {:+g} dw {:+g} dh {:+g} pt".format(*r["bbox_delta"])),
             f"bands A {r['band_counts'][0]}, B {r['band_counts'][1]}"
@@ -670,6 +691,36 @@ def dots_selftest(bg, ink) -> list[tuple[str, bool]]:
     return checks
 
 
+def coverage_selftest() -> list[tuple[str, bool]]:
+    """A dark-mode text block, 3x, whose anti-aliased top/bottom rows are 15 % and 60 % coverage: ink #F2F2F0 vs
+    recededInk #8A8A88 (colour only), and the receded one 3 px (1 pt) lower."""
+    bg, ink, receded = np.array((0x1A, 0x1A, 0x1A)), np.array((0xF2, 0xF2, 0xF0)), np.array((0x8A, 0x8A, 0x88))
+
+    def block(colour, dy=0):
+        img = np.empty((90, 60, 3), dtype=np.int64)
+        img[:] = bg
+        for row, c in ((29, 0.15), (30, 0.6), (60, 0.6), (61, 0.15)):
+            img[row + dy, 10:50] = np.round(bg + c * (colour - bg))
+        img[31 + dy:60 + dy, 10:50] = colour
+        return img
+
+    def cmp(a, b, coverage):
+        o = argparse.Namespace(bg=None, tol=24.0, axis="y", min_gap=0.0, coverage=coverage)
+        return measure(a, [0, 0, 20, 30], 3, o), measure(b, [0, 0, 20, 30], 3, o)
+
+    a, b = cmp(block(ink), block(receded), None)
+    fixed = offsets(a, b, None)["max_offset"]
+    a, b = cmp(block(ink), block(receded), 0.5)
+    same = offsets(a, b, None)["max_offset"]
+    a2, b2 = cmp(block(ink), block(receded, 3), 0.5)
+    moved = offsets(a2, b2, None)
+    return [(f"compare colour-only pair, --tol 24: false move {fixed:g} pt", fixed == 0.67),
+            (f"compare --coverage 0.5: thresholds {a['tol']:g} / {b['tol']:g}, max offset {same:g} pt",
+             same == 0 and (a["tol"], b["tol"]) == (108.0, 56.0) and a["text"] == "#F2F2F0"),
+            (f"compare --coverage 0.5: real 1 pt (3 px) shift found: bbox {moved['bbox_delta']}, bands {moved['band_dy']}",
+             moved["bbox_delta"] == [0, 1, 0, 0] and moved["band_dy"] == [1])]
+
+
 def selftest() -> int:
     bg, ink, accent = (0xF9, 0xFA, 0xF5), (0x1C, 0x1C, 0x1C), (0xB8, 0x32, 0x5A)
     img = np.empty((60, 90, 3), dtype=np.int64)
@@ -726,6 +777,7 @@ def selftest() -> int:
                ("compare same passes at 0", offsets(ma, ma, 0)["pass"] and offsets(ma, ma, 0)["max_offset"] == 0),
                ("compare counts differ fails", offsets(ma, merged, 100)["counts_differ"]
                 and not offsets(ma, merged, 100)["pass"] and offsets(ma, merged, None)["pass"])]
+    checks += coverage_selftest()
     checks += dots_selftest(bg, ink)
     for name, ok in checks:
         print(f"{'ok  ' if ok else 'FAIL'} {name}")
@@ -767,6 +819,8 @@ def main() -> int:
         p = sub.add_parser(name, parents=[common, ink]); p.add_argument("png"); p.add_argument("rect")
     p = sub.add_parser("compare", parents=[common, ink]); p.add_argument("a"); p.add_argument("png", metavar="b")
     p.add_argument("rect"); p.add_argument("--max-offset", type=float, help="exit 1 if any offset exceeds (pt)")
+    p.add_argument("--coverage", type=float, metavar="F",
+                   help="per-image ink threshold = F x its own text-to-background Δ (replaces --tol)")
     args = parser.parse_args()
     if args.cmd in ("bbox", "bands", "compare", "dots") and args.bg is not None:
         args.bg = parse_hex(args.bg)
@@ -774,6 +828,8 @@ def main() -> int:
         setattr(args, name, getattr(args, name, default))
     if args.selftest:
         return selftest()
+    if getattr(args, "coverage", None) is not None and not 0 < args.coverage < 1:
+        parser.error("--coverage F: F must be between 0 and 1 (e.g. 0.5)")
     if not args.cmd:
         parser.error("give a subcommand or --selftest")
     paths = ([] if args.cmd == "diff" else args.pngs if args.cmd == "dots" else

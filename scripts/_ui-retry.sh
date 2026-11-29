@@ -61,7 +61,8 @@ PY
 
 ui_recordings_summary() {  # <out dir>: count and size of <out>/recordings (disk is user-managed)
   if [ -d "$1/recordings" ]; then
-    echo "🎬 recordings: $(find "$1/recordings" -type f | wc -l | tr -d ' ') files, $(du -sh "$1/recordings" | cut -f1) in $1/recordings"
+    local tsv; tsv="$(find "$1/recordings" -name '*.activities.tsv' | wc -l | tr -d ' ')"  # --record: activity timelines
+    echo "🎬 recordings: $(find "$1/recordings" -type f ! -name '*.activities.tsv' | wc -l | tr -d ' ') files, $(du -sh "$1/recordings" | cut -f1) in $1/recordings$([ "$tsv" = 0 ] || echo " (+ $tsv activities.tsv)")"
   elif [ -n "$UI_RECORD" ]; then
     echo "⚠️  --record: no screen recording was exported" >&2
   fi

@@ -16,7 +16,8 @@
 # wait for one in scripts/_sim-pool.sh (up to LOCK_TIMEOUT). A shard that gets none is reported "not run (no simulator
 # within <s>s)", exit 75, and is not retried. A caller already holding a simulator always gets 1 shard.
 # --record (or UI_RECORD=1): every shard keeps passing tests' screen recordings too (ios-ui-test.sh --record), merged
-# into qa/screenshots/<run-name>/recordings/ (same test name in two classes: <Class>-<test>.mp4).
+# into qa/screenshots/<run-name>/recordings/ (same test name in two classes: <Class>-<test>.mp4), with their
+# <test>.activities.tsv.
 # A shard whose simulator refuses the test runner before any test ran is run once more (scripts/_ui-retry.sh,
 # `infra-retry: yes` in the TESTS line); refused again, its tests are "not run (simulator refused the runner)".
 # Results: screenshots merged into qa/screenshots/<run-name>/, runner output in its logs/ (<shard>-console.txt per
@@ -195,9 +196,10 @@ warn() { echo "⚠️  $1 failed (exit code unchanged: $STATUS)" >&2; }
 for b in "${BUNDLES[@]}"; do
   EXP="$OUT/.export"; rm -rf "$EXP"   # same volume as $OUT: renames, not copies
   xcrun xcresulttool export attachments --path "$b" --output-path "$EXP" >/dev/null || { warn "screenshot export"; continue; }
-  python3 -I - "$EXP" "$OUT" <<'PY' || warn "screenshot rename"
-import json, os, re, sys
-src_dir, out = sys.argv[1], sys.argv[2]
+  python3 -I - "$EXP" "$OUT" "$b" "${UI_RECORD:+$ROOT/scripts/_ui-activities.py}" <<'PY' || warn "screenshot rename"
+import json, os, re, subprocess, sys
+src_dir, out, result, activities = sys.argv[1:5]
+recs = []  # --record: (test id, recording timestamp, mp4) for _ui-activities.py
 manifest = os.path.join(src_dir, "manifest.json")
 for test in json.load(open(manifest)) if os.path.exists(manifest) else []:
     test_name = re.sub(r"\W", "", test["testIdentifier"].split("/")[-1])
@@ -211,8 +213,11 @@ for test in json.load(open(manifest)) if os.path.exists(manifest) else []:
             if os.path.exists(dest):  # same test name in another class or shard: "<Class>-<test>.mp4"
                 dest = os.path.join(out, "recordings", re.sub(r"\W", "", test["testIdentifier"].split("/")[-2]) + "-" + test_name + ext)
             os.rename(src, dest)
+            recs += [test["testIdentifier"], str(a.get("timestamp", "")), dest]
         else:  # "home-dark_0_<UUID>" → "home-dark"
             os.rename(src, os.path.join(out, re.sub(r"_\d+_[0-9A-F-]{36}$", "", name) + ext))
+if activities and recs:  # --record: <recording>.activities.tsv next to each mp4 (best effort, warns only)
+    subprocess.run([sys.executable, "-I", activities, result, *recs])
 PY
   rm -rf "$EXP"
   ui_export_logs "$b" "$OUT/logs" "$(basename "$b" .xcresult)-console"  # per shard, before the merge

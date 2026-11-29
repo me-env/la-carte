@@ -25,6 +25,8 @@
     uv run scripts/design-review.py --mode line --make-synthetic DIR   # clean line mark + one SVG per defect (regression)
     uv run scripts/design-review.py <master.png|svg>... --against <approved.svg|png> [--variants light,dark,tinted]
                          [--region x0,y0,x1,y1] [--card x0,y0,x1,y1[,r]] [--json] [--out sheet.png|DIR/]   # master vs approved
+    uv run scripts/design-review.py --mode web DIR/*.png [--json]   # web-render.sh renders (+ their .boxes.json)
+    uv run scripts/design-review.py --mode web --make-synthetic DIR  # one web fixture per defect (regression)
 
 Prints PASS/FAIL per metric (value vs limit, and WHERE: `at x 385, y 535 (band 5)` in the render's own 1024 px
 coordinates; band = 32 px band counted from where the ink starts rising) and writes an annotated sheet (render,
@@ -129,6 +131,28 @@ each (r = the median arc radius, theta = the turn) is left out of width, smoothn
 unequal gaps), reviews each and checks that the clean one passes every geometry metric and each defect fails its own
 (exit 1 otherwise). Sheet: centre samples by element, junctions and skip zones, fitted exponentials, arcs, kinks,
 crossings, width along x, 58 / 29 px previews. `--watch` and `--home` work.
+
+`web` (2026-11-29) is for renders of web pages by scripts/web-render.sh: each PNG (exactly 2x CSS px) has its
+`<stem>.boxes.json` next to it (element boxes in CSS px, colours, natural sizes, overflow, broken images); an SVG
+diagram is rendered with `web-render.sh --file` first. PASS / FAIL per check with the measured number (constants
+WEB_*), `--json` for every number, exit 1 on any FAIL; no sheet:
+- media size: img / video / svg siblings (same parent slot, i.e. the element or the picture / a / figure it alone
+  fills; same tag and class) differ by > 1 CSS px on the shared axis (a row: heights; a column: widths). An icon,
+  a video and a badge have different classes or parents: never compared.
+- distortion: content box vs natural aspect > 1 % with object-fit fill -> FAIL; cover / contain -> INFO.
+- gaps: a run of 3+ adjacent siblings with the same tag and class in one row or column (edges within 2 px): max -
+  min gap > 2 CSS px.
+- capture edges: per raster img / video >= 24 CSS px, the outer 2 CSS px of each edge vs the next 6 px inside (mean
+  colour, middle of the edge past 10 % and the corner radius), CIEDE2000 > 3 names the edge (a white band, a seam).
+  SVG sources (badges, icons draw their own outline) are skipped and listed as INFO.
+- contrast: text (own text of h1-h3, p, li, a, button) vs its effective background (ancestors' background colours
+  composited; the PNG's most common colour in the box when no opaque layer or a background image) < 4.5:1, 3:1 for
+  large text (>= 24 px, or >= 18.66 px and 700+). INFO: more than 80 characters per line at widths >= 1024.
+- overflow (scrollWidth > clientWidth, or an unclipped element past the left / right edge), broken images.
+- dark/light swap (INFO, when both scheme renders of a case are given): which picture / badge images change source.
+`--make-synthetic DIR` with `--mode web` writes a clean page and one per defect (gaps 24 / 32, screenshots 300 vs 302
+px, a 2 px white band on a capture, 20 px overflow, 3:1 grey body text, a broken img), renders them at 1280 light and
+checks that the clean page passes every check and each defect fails only its own (exit 1 otherwise).
 
 `--against APPROVED` compares each render (a production master: the app icon PNG, png/logo-*.png, a SwiftUI
 snapshot) with the approved render, both rasterised to 1024 (an SVG through rsvg-convert, alpha kept: a transparent
@@ -3667,6 +3691,347 @@ def against_pairs(masters, approved, variants):
 
 
 # ---------------------------------------------------------------- main
+# ---- Web mode (`--mode web`): renders of web pages by scripts/web-render.sh (spec 030h, 2026-11-29). Each PNG comes
+# with <stem>.boxes.json (element boxes in CSS px, the PNG is exactly 2x). Checks: the module docstring ("Web
+# mode"); the limits:
+WEB_MEDIA_DIFF = 1.0       # CSS px: media siblings (same parent slot, tag and class) differ on the shared axis
+WEB_ASPECT = 0.01          # rendered vs natural aspect ratio (object-fit: fill)
+WEB_GAP_SPREAD = 2.0       # CSS px: max - min gap in a run of 3+ adjacent siblings of the same tag/class
+WEB_EDGE_DE = 3.0          # CIEDE2000: outer 2 CSS px of a raster capture's edge vs the next 6 px inside
+WEB_EDGE_MIN = 24          # CSS px: smaller media are icons, not captures
+WEB_CONTRAST, WEB_CONTRAST_LARGE = 4.5, 3.0   # WCAG AA; large = >= 24 px, or >= 18.66 px and bold (700+)
+WEB_LINE_CHARS = 80        # INFO above this many characters per line, at widths >= 1024
+WEB_CHECKS = ("media size", "distortion", "gaps", "capture edges", "contrast", "overflow", "broken images")
+
+
+def web_load(png):
+    p = Path(png)
+    j = p.with_name(p.stem + ".boxes.json")
+    if not j.exists():
+        sys.exit(f"design-review --mode web: {j.name} not found next to {p.name} (render with scripts/web-render.sh)")
+    return json.loads(j.read_text()), np.asarray(Image.open(p).convert("RGB"), dtype=np.float64) / 255
+
+
+def web_axis(group):
+    """'row' when the boxes sit side by side (centres spread more in x than in y), else 'col'."""
+    cx = [e["rect"]["x"] + e["rect"]["w"] / 2 for e in group]
+    cy = [e["rect"]["y"] + e["rect"]["h"] / 2 for e in group]
+    return "row" if max(cx) - min(cx) > max(cy) - min(cy) else "col"
+
+
+def web_groups(els, tags=None):
+    """Siblings to compare: same slot parent (the element or the wrapper it alone fills), same tag and class."""
+    g = {}
+    for e in els:
+        if tags is None or e["tag"] in tags:
+            g.setdefault((e["slot_parent"], e["tag"], e["cls"]), []).append(e)
+    return g
+
+
+def web_contrast(fg, bg):
+    hi, lo = sorted((wcag(np.array(fg[:3]) / 255), wcag(np.array(bg[:3]) / 255)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def web_png_bg(img, r):
+    """The most common colour in the element's box (its background when the JSON can't tell: no opaque layer or a
+    background image)."""
+    y0, y1, x0, x1 = (max(0, int(v * 2)) for v in (r["y"], r["y"] + r["h"], r["x"], r["x"] + r["w"]))
+    px = (img[y0:y1, x0:x1].reshape(-1, 3) * 255).round().astype(int)
+    if not len(px):
+        return [255, 255, 255]
+    vals, counts = np.unique(px, axis=0, return_counts=True)
+    return list(vals[np.argmax(counts)])
+
+
+def web_review(png):
+    """Returns (rec, checks): checks = [{check, ok (True/False/None=INFO), value, limit, items}]."""
+    from skimage.color import deltaE_ciede2000, rgb2lab
+    d, img = web_load(png)
+    els = d["elements"]
+    checks = []
+
+    def add(name, ok, value, limit, items):
+        checks.append({"check": name, "ok": ok, "value": value, "limit": limit, "items": items})
+
+    # media size: siblings on a shared axis (a row shares heights, a column widths)
+    worst, items = 0.0, []
+    for (_, tag, cls), g in web_groups(els, ("img", "video", "svg")).items():
+        if len(g) < 2:
+            continue
+        ax = web_axis(g)
+        key = "h" if ax == "row" else "w"
+        vals = [e["rect"][key] for e in g]
+        diff = max(vals) - min(vals)
+        worst = max(worst, diff)
+        if diff > WEB_MEDIA_DIFF:
+            items.append(f"{g[0]['path']} x{len(g)} ({ax}): {'heights' if key == 'h' else 'widths'} "
+                         f"{', '.join(f'{v:g}' for v in vals)} CSS px")
+    add("media size", not items, worst, WEB_MEDIA_DIFF, items)
+
+    # distortion: rendered content box vs natural aspect
+    worst, items, info = 0.0, [], []
+    for e in els:
+        nat = e.get("natural") or [0, 0]
+        c = e.get("content")
+        if not c or not nat[0] or not nat[1] or c["w"] <= 0 or c["h"] <= 0:
+            continue
+        err = abs((c["w"] / c["h"]) / (nat[0] / nat[1]) - 1)
+        if err <= WEB_ASPECT:
+            continue
+        msg = f"{e['path']}: {c['w']:g}x{c['h']:g} vs natural {nat[0]}x{nat[1]} ({err:.1%})"
+        if e.get("object_fit", "fill") != "fill":
+            info.append(msg + f", object-fit {e['object_fit']}")
+        else:
+            worst = max(worst, err)
+            items.append(msg)
+    add("distortion", not items, worst, WEB_ASPECT, items)
+    if info:
+        add("distortion (object-fit)", None, len(info), None, info)
+
+    # gaps: runs of 3+ adjacent siblings (same slot parent, tag, class) in a row or a column
+    worst, items = 0.0, []
+    for (_, tag, cls), g in web_groups(els).items():
+        by_slot = {}
+        for e in g:
+            by_slot.setdefault(e["slot_index"], e)
+        order = sorted(by_slot)
+        runs, run = [], [order[0]] if order else []
+        for a, b in zip(order, order[1:]):
+            if b == a + 1:
+                run.append(b)
+            else:
+                runs.append(run)
+                run = [b]
+        runs.append(run)
+        for run in runs:
+            if len(run) < 3:
+                continue
+            boxes = [by_slot[i]["rect"] for i in run]
+            if max(b["y"] for b in boxes) - min(b["y"] for b in boxes) <= 2:
+                ax, gaps = "row", [b2["x"] - (b1["x"] + b1["w"]) for b1, b2 in zip(boxes, boxes[1:])]
+            elif max(b["x"] for b in boxes) - min(b["x"] for b in boxes) <= 2:
+                ax, gaps = "column", [b2["y"] - (b1["y"] + b1["h"]) for b1, b2 in zip(boxes, boxes[1:])]
+            else:
+                continue                     # a wrapping grid or a staggered layout: not a single row or column
+            spread = max(gaps) - min(gaps)
+            worst = max(worst, spread)
+            if spread > WEB_GAP_SPREAD:
+                items.append(f"{by_slot[run[0]]['path']} x{len(run)} ({ax}): gaps "
+                             f"{', '.join(f'{v:g}' for v in gaps)} CSS px")
+    add("gaps", not items, worst, WEB_GAP_SPREAD, items)
+
+    # capture edges: outer 2 CSS px vs the next 6 px, middle of each edge (past 10% and the corner radius)
+    worst, items, vector = 0.0, [], []
+    H, W = img.shape[:2]
+    for e in els:
+        c = e.get("content")
+        if not c or e["tag"] not in ("img", "video") or not (e.get("natural") or [0])[0]:
+            continue
+        if re.search(r"\.svg(\?|#|$)|^data:image/svg", e.get("current_src", "")):
+            vector.append(f"{e['path']} ({Path(e['current_src']).name})")   # badges, icons: their outline is drawn
+            continue
+        if c["w"] < WEB_EDGE_MIN or c["h"] < WEB_EDGE_MIN:
+            continue
+        x0, y0 = round(c["x"] * 2), round(c["y"] * 2)
+        x1, y1 = min(W, round((c["x"] + c["w"]) * 2)), min(H, round((c["y"] + c["h"]) * 2))
+        if x1 - x0 < 32 or y1 - y0 < 32:
+            continue
+        rad = e.get("radius", 0) * 2
+        mx, my = int(max(0.1 * (x1 - x0), rad)), int(max(0.1 * (y1 - y0), rad))
+        if x1 - x0 - 2 * mx < 8 or y1 - y0 - 2 * my < 8:
+            continue
+        bands = {"top": (img[y0:y0 + 4, x0 + mx:x1 - mx], img[y0 + 4:y0 + 16, x0 + mx:x1 - mx]),
+                 "bottom": (img[y1 - 4:y1, x0 + mx:x1 - mx], img[y1 - 16:y1 - 4, x0 + mx:x1 - mx]),
+                 "left": (img[y0 + my:y1 - my, x0:x0 + 4], img[y0 + my:y1 - my, x0 + 4:x0 + 16]),
+                 "right": (img[y0 + my:y1 - my, x1 - 4:x1], img[y0 + my:y1 - my, x1 - 16:x1 - 4])}
+        for edge, (outer, inner) in bands.items():
+            mo, mi = outer.reshape(-1, 3).mean(0), inner.reshape(-1, 3).mean(0)
+            de = float(deltaE_ciede2000(rgb2lab(mo[None, None])[0, 0], rgb2lab(mi[None, None])[0, 0]))
+            worst = max(worst, de)
+            if de > WEB_EDGE_DE:
+                items.append(f"{e['path']} ({Path(e.get('current_src', '')).name}): {edge} edge dE {de:.1f}")
+    add("capture edges", not items, round(worst, 2), WEB_EDGE_DE, items)
+    if vector:
+        add("capture edges (SVG, skipped)", None, len(vector), None, vector)
+
+    # contrast: text vs effective background; line length (INFO, wide layouts)
+    worst, items, long_lines = None, [], []
+    for e in els:
+        if not e.get("own_text") or "color" not in e:
+            continue
+        r = e["rect"]
+        bg = e["bg"] if e.get("bg_opaque") and not e.get("bg_image") else web_png_bg(img, r)
+        a = e["color"][3]
+        fg = [e["color"][k] * a + bg[k] * (1 - a) for k in range(3)]
+        ratio = web_contrast(fg, bg)
+        large = e["font_size"] >= 24 or (e["font_size"] >= 18.66 and e["font_weight"] >= 700)
+        need = WEB_CONTRAST_LARGE if large else WEB_CONTRAST
+        margin = ratio / need
+        if worst is None or margin < worst[0]:
+            worst = (margin, ratio)
+        if ratio < need:
+            items.append(f"{e['path']} \"{e['text'][:30]}\": {ratio:.2f}:1 < {need:g}:1 "
+                         f"({e['font_size']:g} px/{e['font_weight']}, fg {tuple(round(v) for v in fg)} "
+                         f"bg {tuple(int(v) for v in bg[:3])})")
+        if d["css_width"] >= 1024 and e.get("max_chars", 0) > WEB_LINE_CHARS:
+            long_lines.append(f"{e['path']}: {e['max_chars']} chars/line over {e['lines']} line(s)")
+    add("contrast", not items, round(worst[1], 2) if worst else None, "4.5 (3 large)", items)
+    if long_lines:
+        add("line length", None, len(long_lines), WEB_LINE_CHARS, long_lines)
+
+    over = [f"scrollWidth {d['scroll_width']} > clientWidth {d['client_width']}"] if d["scroll_width"] > d["client_width"] else []
+    over += [f"{o['path']}: {o['past']:g} px past the edge (left {o['left']:g}, right {o['right']:g})" for o in d["overflow"]]
+    add("overflow", not over, max([o["past"] for o in d["overflow"]] + [d["scroll_width"] - d["client_width"], 0]), 0, over)
+    add("broken images", not d["broken"], len(d["broken"]), 0, [f"{b['path']} {b['src']}" for b in d["broken"]])
+    fails = sum(1 for c in checks if c["ok"] is False)
+    rec = {"png": str(png), "url": d.get("url"), "root": d.get("root"), "head": d.get("head"),
+           "css_width": d["css_width"], "css_height": d["css_height"], "verdict": "FAIL" if fails else "PASS",
+           "checks": checks}
+    return rec, d
+
+
+def web_swaps(pairs):
+    """Light/dark renders of the same case: does each picture / badge image change its source?"""
+    out = []
+    for light, dark in pairs:
+        dk = {}
+        for e in dark["elements"]:
+            dk.setdefault(e["path"], []).append(e)
+        seen, rows = {}, []
+        for e in light["elements"]:
+            if e["tag"] != "img" or not (e.get("in_picture") or "badge" in (e["cls"] + e.get("current_src", "")).lower()):
+                continue
+            k = seen[e["path"]] = seen.get(e["path"], -1) + 1
+            other = dk.get(e["path"], [])
+            if k >= len(other):
+                continue
+            rows.append((e["path"], Path(e["current_src"]).name, Path(other[k]["current_src"]).name,
+                         e["current_src"] != other[k]["current_src"]))
+        out.append({"light": light["png"], "dark": dark["png"],
+                    "swapped": [r[0] for r in rows if r[3]],
+                    "not_swapped": [f"{r[0]} ({r[1]})" for r in rows if not r[3]]})
+    return out
+
+
+def web_print(rec):
+    print(f"design-review --mode web: {Path(rec['png']).name}  {rec['url']}  "
+          f"({rec['css_width']}x{rec['css_height']} CSS px; root {rec['root']} @ {rec['head']})")
+    for c in rec["checks"]:
+        tag = "INFO" if c["ok"] is None else ("PASS" if c["ok"] else "FAIL")
+        val = "-" if c["value"] is None else (f"{c['value']:.2%}" if c["check"] == "distortion" else f"{c['value']:g}")
+        lim = "-" if c["limit"] is None else (f"{c['limit']:.0%}" if c["check"] == "distortion" else c["limit"])
+        print(f"  {tag:<4} {c['check']:<24}{val:>8}  (limit {lim})")
+        for it in c["items"][:8]:
+            print(f"         {it}")
+        if len(c["items"]) > 8:
+            print(f"         ... {len(c['items']) - 8} more")
+    print(f"RESULT: {rec['verdict']}")
+
+
+def review_web(pngs, as_json=False):
+    recs, boxes = [], {}
+    for k, p in enumerate(pngs):
+        rec, d = web_review(p)
+        recs.append(rec)
+        boxes[Path(p).name] = d
+        if not as_json:
+            if k:
+                print()
+            web_print(rec)
+    pairs = []
+    for name, d in boxes.items():
+        if "-light" in name and name.replace("-light", "-dark") in boxes:
+            pairs.append((dict(d, png=name), dict(boxes[name.replace("-light", "-dark")], png=name.replace("-light", "-dark"))))
+    swaps = web_swaps(pairs)
+    fails = sum(r["verdict"] == "FAIL" for r in recs)
+    if as_json:
+        print(json.dumps({"verdict": "FAIL" if fails else "PASS", "renders": recs, "swaps": swaps}, indent=1))
+    else:
+        for s in swaps:
+            print(f"\nINFO dark/light swap {s['light']} vs {s['dark']}: {len(s['swapped'])} picture/badge image(s) swap"
+                  + (f"; not swapping: {'; '.join(s['not_swapped'])}" if s["not_swapped"] else ""))
+        if len(recs) > 1:
+            failing = [f"{Path(r['png']).name} ({', '.join(c['check'] for c in r['checks'] if c['ok'] is False)})"
+                       for r in recs if r["verdict"] == "FAIL"]
+            print(f"\n--mode web: {len(recs) - fails} of {len(recs)} renders PASS"
+                  + (f"; FAIL: {'; '.join(failing)}" if failing else ""))
+    return fails
+
+
+WEB_SYNTH_DEFECTS = {          # fixture -> (the one check it must fail, what to change in the clean page)
+    "clean": (None, {}),
+    "gaps": ("gaps", {"<li class=\"tile\">Two</li>": "<li class=\"tile\" style=\"margin-bottom: 32px\">Two</li>"}),
+    "media-size": ("media size", {"src=\"shot.png\" width=\"300\" alt=\"Second\"": "src=\"shot.png\" width=\"302\" alt=\"Second\""}),
+    "capture-edge": ("capture edges", {"src=\"shot.png\" width=\"300\" alt=\"Capture\"": "src=\"band.png\" width=\"300\" alt=\"Capture\""}),
+    "overflow": ("overflow", {"<!-- overflow -->": "<div style=\"width: calc(100vw + 20px); height: 8px\"></div>"}),
+    "contrast": ("contrast", {"<p class=\"body\">": "<p class=\"body\" style=\"color: #949494\">"}),
+    "broken-img": ("broken images", {"<!-- broken -->": "<img src=\"missing.png\" width=\"100\" height=\"100\" alt=\"missing\">"}),
+}
+WEB_SYNTH_PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>web-render synthetic</title>
+<style>
+body { margin: 0; background: #fff; color: #1a1a1a; font: 16px/1.5 -apple-system, sans-serif; }
+main { width: 900px; margin: 0 auto; padding: 40px 0; }
+ul { list-style: none; margin: 0 0 40px; padding: 0; }
+li.tile { height: 40px; margin: 0 0 24px; background: #eef0f6; }
+.shots { display: flex; gap: 40px; align-items: flex-start; margin-bottom: 40px; }
+img { display: block; }
+</style></head>
+<body><!-- overflow -->
+<main>
+<h1>Synthetic page</h1>
+<p class="body">Each fixture differs from this clean page by one defect; design-review --mode web must fail only that check.</p>
+<ul><li class="tile">One</li><li class="tile">Two</li><li class="tile">Three</li></ul>
+<section class="shots"><img class="shot" src="shot.png" width="300" alt="First"><img class="shot" src="shot.png" width="300" alt="Second"></section>
+<section class="capture"><img class="cap" src="shot.png" width="300" alt="Capture"></section>
+<!-- broken -->
+</main></body></html>
+"""
+
+
+def synthetic_web(out_dir):
+    """--mode web --make-synthetic DIR: a clean page and one page per defect, rendered with web-render.sh at 1280 light
+    and reviewed: the clean page must pass every check, each defect fail only its own."""
+    out = Path(out_dir).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    yy = np.linspace(0, 1, 652)[:, None, None]
+    xx = np.linspace(0, 1, 300)[None, :, None]
+    shot = 0.35 + 0.25 * yy * np.array([0.6, 0.8, 1.0]) + 0.1 * xx * np.array([1.0, 0.5, 0.2])   # a smooth screen
+    shot = np.broadcast_to(shot, (652, 300, 3)).copy()
+    Image.fromarray((shot * 255).round().astype(np.uint8)).save(out / "shot.png")
+    shot[:2] = 1.0                                                     # a 2 px white band along the top
+    Image.fromarray((shot * 255).round().astype(np.uint8)).save(out / "band.png")
+    pages = []
+    for name, (_, edits) in WEB_SYNTH_DEFECTS.items():
+        html = WEB_SYNTH_PAGE
+        for a, b in edits.items():
+            assert a in html, (name, a)
+            html = html.replace(a, b)
+        (out / f"{name}.html").write_text(html)
+        pages.append(out / f"{name}.html")
+    renders = out / "renders"
+    cmd = [str(Path(__file__).resolve().parent / "web-render.sh"), "--out", str(renders), "--width", "1280",
+           "--scheme", "light"] + [x for p in pages for x in ("--file", str(p))]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode == 2:
+        print(r.stdout + r.stderr)
+        return 2
+    print(f"design-review --mode web --make-synthetic {out}: the clean page must pass every check, each defect fail "
+          "only its own")
+    bad = 0
+    for name, (expect, _) in WEB_SYNTH_DEFECTS.items():
+        rec, _ = web_review(renders / f"{name}-1280-light.png")
+        failed = [c["check"] for c in rec["checks"] if c["ok"] is False]
+        ok = failed == ([expect] if expect else [])
+        bad += not ok
+        detail = "; ".join(f"{c['check']}: {c['items'][0]}" for c in rec["checks"] if c["ok"] is False)
+        print(f"  {'PASS' if ok else 'FAIL'} {name:<13} expected {expect or 'no FAIL':<14} got "
+              f"{', '.join(failed) or 'no FAIL'}" + (f"  ({detail})" if detail else ""))
+    print(f"RESULT: {'PASS' if not bad else 'FAIL'}  (renders: {renders})")
+    return 1 if bad else 0
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog="Order checks (|psi6|, 1-CV(NN) band step and drawdown) report |difference| minus "
@@ -3689,13 +4054,15 @@ if __name__ == "__main__":
                     help="lattice (default): order must rise to a hex lattice; stochastic: blue noise, order must "
                          "stay even (NN floor, no clumps or voids), touching allowed from coverage "
                          f"{TOUCH_OK_COVERAGE_STOCHASTIC}")
-    ap.add_argument("--mode", choices=("halftone", "outline", "flat", "line"), default=None,
+    ap.add_argument("--mode", choices=("halftone", "outline", "flat", "line", "web"), default=None,
                     help="halftone (default): the dots-into-a-card ramp checks above (a still with < "
                          f"{HALFTONE_MIN_SHAPES} shapes is refused unless --mode halftone is explicit); outline: a card "
                          "outline traced by separate dots (count, spacing, edge gaps, size rhythm, symmetry, 58/29 px "
                          "legibility); flat: a solid flat mark (thinnest stroke / gap, what fades or closes at 58/29 px); "
                          "line: the forgetting-curve line, alone or XOR a card (width, kinks, decay shape, cycles, resets, "
-                         "plateaus, fillets, gaps, crossings, 58/29 px contrast, occupancy)")
+                         "plateaus, fillets, gaps, crossings, 58/29 px contrast, occupancy); web: renders of web pages "
+                         "by scripts/web-render.sh (media size, distortion, gaps, capture edges, contrast, overflow, "
+                         "broken images, dark/light swap)")
     ap.add_argument("--dots", type=int, metavar="N", help="outline mode: the expected dot count (default: report only)")
     ap.add_argument("--card", metavar="x0,y0,x1,y1[,r]", help="line mode and --against: the card in 1024 px (default: "
                                                               "found from the longest straight edges of the ink)")
@@ -3704,7 +4071,8 @@ if __name__ == "__main__":
                          "(CIEDE2000), shape (IoU), accent outside the card; diff sheet; exit 1 on FAIL")
     ap.add_argument("--variants", metavar="light,dark,tinted",
                     help="--against: check each pair with that variant name swapped into both file names")
-    ap.add_argument("--json", action="store_true", help="--against: print every number as JSON instead of the table")
+    ap.add_argument("--json", action="store_true", help="--against and --mode web: print every number as JSON instead of "
+                                                        "the table")
     ap.add_argument("--make-synthetic", metavar="OUT.png|DIR",
                     help="write the smooth reference ramp (of --screen) and review it; with --mode line: a DIR of a clean "
                          "line mark + one SVG per defect, reviewed as a regression check")
@@ -3713,6 +4081,13 @@ if __name__ == "__main__":
                     help="an animation's frames (a directory or a quoted glob): every metric on every frame, worst "
                          "frame per metric; repeatable")
     a = ap.parse_args()
+    if a.mode == "web":
+        if a.make_synthetic:
+            sys.exit(synthetic_web(a.make_synthetic))
+        if not a.render or any(not p.endswith(".png") for p in a.render):
+            ap.error("--mode web takes web-render.sh PNGs (each with its <stem>.boxes.json); render an SVG with "
+                     "web-render.sh --file first")
+        sys.exit(1 if review_web(a.render, a.json) else 0)
     if a.against:
         if a.mode or a.frames or a.watch or a.make_synthetic or a.home:
             ap.error("--against takes renders only (no --mode, --frames, --watch, --make-synthetic, --home)")

@@ -68,6 +68,31 @@ before the upload, `ci/artifact-safe-names.sh qa/screenshots` replaces the chara
 (`" : < > | * ?`, CR, LF) with `_`: one such name (an XCUITest attachment named
 `Debug description for "NotificationShortLookView" …`) failed the whole upload of a shard in run 45925206158.
 
+### Failure summary
+
+Why a job failed is on the run's summary page, without opening the raw log. The API pytest step, every
+`ci/build-ui-tests.sh` step, the UI smoke step and the shard test steps (`ci.yml` and `ui-only.yml`) `tee` their
+output to `$RUNNER_TEMP/<step>.log` (`shell: bash -eo pipefail {0}`, so `tee` never hides a failure). The job's last
+step, `if: failure()`, runs `ci/summary.sh "<job or shard>" <logs>`: a `### <title>` header and, per log, the lines
+matching `^TESTS:|✘|FAILED|^E  |error:` (our test summary, pytest failures, xcodebuild errors) plus the indented
+lines right after each, at most 60 (then `… N more`). A log with no such line shows its last 20 lines; a log whose
+step never ran says so. The API image job puts `docker logs api` through it. Try it locally:
+`GITHUB_STEP_SUMMARY=/tmp/s.md ci/summary.sh "title" some.log` (stdout when the variable is unset).
+
+### Lint
+
+Job `Lint workflows (actionlint)` runs only when `.github/` or `ci/` changed (`ci/changes.sh` output `ci`), in
+parallel with the other jobs (≈ 15 s on ubuntu, off the critical path). Same check locally (0 findings):
+```bash
+uvx --from actionlint-py==1.7.12.25 actionlint -shellcheck=
+```
+`-shellcheck=` turns off actionlint's shellcheck pass over `run:` scripts (the runner has shellcheck; 2 info-level
+findings today, in `adhoc.yml` and `ui-only.yml`'s intended `$ONLY_TESTING` split). Shell scripts, not gated yet
+(21 known warnings, 0 real bugs):
+```bash
+uvx --from shellcheck-py==0.11.0.1 shellcheck -S warning scripts/*.sh ci/*.sh marketing/*.sh
+```
+
 ## Path filters
 
 `ci/changes.sh` sorts the changed files (a PR: against its base; a push to `main`: against the newest `main` commit
@@ -79,7 +104,8 @@ with a green CI run; nightly and manual runs: everything):
 | also `api/`, `docker-compose.yml`, `scripts/api-*` | API + API image | API + API image, UI build + E2E, then deploy |
 | anything else (`ios/`, other `scripts/`, `ci/`, `ci.yml`, …) | everything (unit + API + smoke) | everything |
 
-Unknown paths run everything, so a new top-level file is tested until it is added to a list. A red or cancelled
+Any change under `.github/` or `ci/` (or a run that runs everything) also runs `Lint workflows (actionlint)`
+(see *Lint*). Unknown paths run everything, so a new top-level file is tested until it is added to a list. A red or cancelled
 run never becomes a base, so its changes are tested again by the next run.
 
 ## Run one test class on CI

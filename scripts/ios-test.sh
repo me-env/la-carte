@@ -63,7 +63,13 @@ if s["totalTestCount"] == 0:
 else:
     print(f"TESTS: {s['passedTests']} passed, {s['failedTests']} failed, {s['skippedTests']} skipped ({took})")
 for f in s.get("testFailures", []):
-    print(f"  ✘ {f['testIdentifierString']}: {f['failureText'][:200]}")
+    print(f"  ✘ {f['testIdentifierString']}:")  # the full failure, indented, at most 40 lines / 4000 chars
+    text = f["failureText"]
+    shown = text[:4000].splitlines()[:40]
+    print("\n".join("      " + l for l in shown))
+    more = len(text.splitlines()) - len(shown)
+    if more > 0 or len(text) > 4000:
+        print(f"      … (truncated, {more} more lines)" if more > 0 else f"      … (truncated, {len(text) - 4000} more chars)")
 PY
   if [ "$S" -ne 0 ] && [ "$S" -ne 3 ]; then echo "⚠️  summary failed: can't tell whether any test ran" >&2; fi
   if [ "$S" -ne 0 ] && [ "$STATUS" -eq 0 ]; then STATUS=66; fi

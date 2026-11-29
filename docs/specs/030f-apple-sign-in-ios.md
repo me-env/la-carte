@@ -31,13 +31,14 @@ One Face ID confirmation, no browser sheet, then the user's deck. Settings says 
 3. **Messages** in the one `signIn.error` slot (030c design note): `.useGoogle` "This email already has an account.
    Use Continue with Google."; `.useApple` "This email already has an account. Use Continue with Apple." Others
    unchanged.
-4. **Button**: Apple's `SignInWithAppleButton(.continue)` ("Continue with Apple"), `.signInWithAppleButtonStyle`
-   `.black` in light and `.white` in dark and forest, the same width and 50 pt height as `ContinueWithGoogleButton`,
-   corner radius matching its pill (`.clipShape(.capsule)`), 12 pt above it. The button's own request/completion
-   closures are not used: it is drawn inside a plain `Button` (hit testing off on the Apple view) that sends
-   `appleButtonTapped`, so the logic stays in `AuthClient` and is testable. While either provider is signing in,
-   both buttons are disabled and the spinner shows only in the tapped one (the Apple button gets a trailing
-   `ProgressView` overlay in its label colour).
+4. **Button**: UIKit's `ASAuthorizationAppleIDButton(.continue)` ("Continue with Apple") in a `UIViewRepresentable`,
+   style `.black` in light and `.white` in dark and forest, the same width and 50 pt height as
+   `ContinueWithGoogleButton`, capsule corners, 12 pt above it. It is the **only** tappable, accessible element: it
+   carries `signIn.apple` and sends `appleButtonTapped` on touch-up (its own authorization flow is not used, so the
+   logic stays in `AuthClient`). SwiftUI's `SignInWithAppleButton` was rejected: wrapped in a `Button`, it swallowed
+   every tap in QA. **While signing in** (`status == .signingIn(provider)`), both buttons are disabled: the other one
+   shows disabled, the tapped one keeps its look with a trailing `ProgressView` in its label colour, and the reducer
+   ignores any tap.
 5. **Settings**: the email row's caption reads "Signed in with Apple" / "Signed in with Google" from `Me.provider`
    (`null` → "Signed in"). Nothing else changes; Sign out and Delete Account work the same (the server revokes Apple
    on delete, 030e).
@@ -70,9 +71,8 @@ One Face ID confirmation, no browser sheet, then the user's deck. Settings says 
 - **Settings**: account caption per provider.
 
 ## TCA shape (iOS)
-- `SignInFeature` (030c): Actions add `appleButtonTapped`; `signInResponse` carries which provider ran (`State`
-  gains `activeProvider: Provider?`, `Provider = apple | google`, for the spinner). `Message` adds `useGoogle`,
-  `useApple`.
+- `SignInFeature` (030c): Actions add `appleButtonTapped`; `Status` gains `.signingIn(Me.Provider)` (`apple |
+  google`: which button shows the spinner). `Message` adds `useGoogle`, `useApple`.
 - `AuthClient` adds `signInWithApple() async throws(SignInError)`; `SignInError` adds `useGoogle`, `useApple`. Live:
   nonce + `ASAuthorizationController` behind a small `AppleAuthorization` closure (tests inject the credential
   fields) + `POST /oauth/apple` + the shared "store session" path of 030c.

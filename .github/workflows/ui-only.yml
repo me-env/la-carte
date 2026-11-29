@@ -47,7 +47,8 @@ jobs:
       - name: Boot simulator (background, during the build)
         run: ci/boot-simulator.sh --start
       - name: Build app + UI tests
-        run: ci/build-ui-tests.sh "$RUNNER_TEMP/LaCarte.xctestproducts"
+        run: ci/build-ui-tests.sh "$RUNNER_TEMP/LaCarte.xctestproducts" 2>&1 | tee "$RUNNER_TEMP/build.log"
+        shell: bash -eo pipefail {0}  # tee never hides the exit code
       - name: Wait for the simulator
         run: ci/boot-simulator.sh --wait
       - name: UI tests (selected)
@@ -55,7 +56,8 @@ jobs:
         env:
           UI_TEST_PRODUCTS: ${{ runner.temp }}/LaCarte.xctestproducts
           UI_RECORD: ${{ inputs.record && '1' || '' }}
-        run: ci/ui-test.sh scripts/ios-ui-test.sh ci-selected $ONLY_TESTING
+        run: ci/ui-test.sh scripts/ios-ui-test.sh ci-selected $ONLY_TESTING 2>&1 | tee "$RUNNER_TEMP/ui-tests.log"
+        shell: bash -eo pipefail {0}
       - name: Make file names uploadable (an attachment named with " fails the whole upload)
         if: always()
         run: ci/artifact-safe-names.sh qa/screenshots
@@ -66,3 +68,6 @@ jobs:
           name: screenshots-selected
           path: qa/screenshots/
           if-no-files-found: ignore
+      - name: Failure summary (on the run's page)
+        if: failure()
+        run: ci/summary.sh "iOS UI (selected tests)" "$RUNNER_TEMP/build.log" "$RUNNER_TEMP/ui-tests.log"
