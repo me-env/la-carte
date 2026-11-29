@@ -23,6 +23,15 @@ a PAT from the app (030d), which works but is second best.
    `provider=apple|google`). Without Apple config, the page is unchanged. `authrequest.provider` records the choice.
    No `provider` field → the default provider; a provider not on offer (unknown, or `apple` without a Services ID)
    → the 400 "Sign-in expired" page.
+   **Button look** (owner approval, 2026-11-29: Apple's official logo on this button, the second exception to "no
+   Apple icons" after the App Store badge). A HIG custom Sign in with Apple button: Apple's logo files from
+   developer.apple.com/design/resources (Logo-Sign-in-with-Apple, Left-aligned Small, black and white), served
+   byte-for-byte by the API as `/apple-logo-white.svg` and `/apple-logo-black.svg` (pytest pins their SHA-256; never
+   edit or redraw them). Button 44 px tall, title 19 px (43% of the height, HIG), weight 500, logo file as tall as the
+   button, logo + title centred, capsule. Black button with the white logo on light, white button with the black logo
+   on dark (`prefers-color-scheme`, a `<picture>`; no JavaScript, no external loads). "Continue with Google" has the
+   same size, shape and type in Google's neutral button colours (light #fff / #747775 outline / #1f1f1f text, dark
+   #131314 / #8e918f / #e3e3e3), and no Google logo (not approved).
 2. **`AppleProvider` web methods** (implements 030b's `IdentityProvider`):
    - `authorization_url`: `https://appleid.apple.com/auth/authorize` with `client_id` = `LA_CARTE_APPLE_SERVICES_ID`,
      `redirect_uri=<PUBLIC>/oauth/callback`, `response_type=code`, `response_mode=form_post` (Apple requires it when

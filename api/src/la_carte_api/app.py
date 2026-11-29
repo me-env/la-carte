@@ -27,6 +27,10 @@ ICONS = {
     "/icon.png": ("icon.png", "image/png"),
     "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png"),
     "/icon.svg": ("icon.svg", "image/svg+xml"),
+    # Apple's Sign in with Apple logo for the consent page's button (spec 030g), byte-for-byte from
+    # developer.apple.com/design/resources (Logo-Sign-in-with-Apple, Left-aligned Small): never edit
+    "/apple-logo-white.svg": ("apple-logo-white.svg", "image/svg+xml"),
+    "/apple-logo-black.svg": ("apple-logo-black.svg", "image/svg+xml"),
 }
 # Served without a bearer token: clients fetch them anonymously. Every other REST route needs one.
 # (The OAuth routes of `oauth.routes` are public too; they are Starlette routes, not REST.)

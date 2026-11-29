@@ -496,9 +496,27 @@ p { color: var(--muted); margin: 0 0 1.5rem; }
 p strong { color: var(--ink); }
 button { font: inherit; font-weight: 600; padding: .75rem 1.5rem; border: 0; border-radius: 999px;
   background: var(--ink); color: var(--paper); cursor: pointer; }
-.choices button { width: 100%; }
 .choices form + form { margin-top: .75rem; }
+/* Sign in with Apple, HIG custom button: title 43% of the height, logo file as tall as the button,
+   black on light, white on dark. Google's button: same size and shape, Google's neutral colours. */
+.choices button { width: 100%; height: 44px; padding: 0 1rem; font-size: 19px; font-weight: 500;
+  line-height: 1; display: flex; align-items: center; justify-content: center;
+  background: #fff; color: #1f1f1f; border: 1px solid #747775; }
+.choices picture, .choices img { display: block; width: 24px; height: 44px; }
+.choices .apple { background: #000; color: #fff; border: 0; }
+/* Optical fit, logo file untouched: its side bearing pushed the group 3 px right, and its
+   glyph sat 1 px above the title's baseline. */
+.choices .apple picture { margin-left: -6px; position: relative; top: 1px; }
+@media (prefers-color-scheme: dark) {
+  .choices button { background: #131314; color: #e3e3e3; border-color: #8e918f; }
+  .choices .apple { background: #fff; color: #000; }
+}
 """
+# Apple's logo files (`app.ICONS`), white on the black button, black on the white one.
+APPLE_LOGO = (
+    '<picture><source srcset="/apple-logo-black.svg" media="(prefers-color-scheme: dark)">'
+    '<img src="/apple-logo-white.svg" alt=""></picture>'
+)
 EXPIRED = "This sign-in expired. Start again from your app."
 
 
@@ -588,15 +606,17 @@ def routes(oauth: LaCarteOAuth) -> list[Route]:
         assert oauth.identity is not None  # `pending` checked it
         default = oauth.identity.name
         label = "Continue with Google" if default == "google" else "Continue"
-        buttons = [("continue", default, label)]
+        buttons = [('id="continue"', default, label)]
         if oauth.web_provider(AppleProvider.name):
-            buttons.insert(0, ("continue-apple", AppleProvider.name, "Continue with Apple"))
+            apple = ('id="continue-apple" class="apple"', AppleProvider.name,
+                     f"{APPLE_LOGO}Continue with Apple")  # fmt: skip
+            buttons.insert(0, apple)
         forms = "".join(
             '<form method="post" action="/oauth/consent">'
             f'<input type="hidden" name="request" value="{html.escape(pending.id)}">'
             f'<input type="hidden" name="provider" value="{provider}">'
-            f'<button id="{button_id}" type="submit">{label}</button></form>'
-            for button_id, provider, label in buttons
+            f'<button {attributes} type="submit">{label}</button></form>'
+            for attributes, provider, label in buttons
         )
         return page("Connect to la-carte", sentence, form=f'<div class="choices">{forms}</div>')
 

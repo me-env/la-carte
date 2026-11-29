@@ -1,6 +1,7 @@
 """Spec 030g: Sign in with Apple on the web consent page, for agents (AC numbers in comments).
 Apple's token and revoke endpoints are an injected `httpx` transport: no test calls Apple."""
 
+import hashlib
 import json
 import logging
 import time
@@ -25,6 +26,7 @@ from test_oauth import (
     _register,
 )
 
+from la_carte_api.app import STATIC
 from la_carte_api.identity import APPLE_ISSUER
 from la_carte_api.models import AuthRequest, Identity
 
@@ -118,12 +120,24 @@ def test_the_consent_page_offers_apple_only_when_configured():  # AC 1
         assert 'id="continue-apple"' in body and 'id="continue"' in body
         assert body.index('id="continue-apple"') < body.index('id="continue"')
         assert "Continue with Apple" in body
+        assert '"/apple-logo-white.svg"' in body and '"/apple-logo-black.svg"' in body
         assert body.count('name="provider"') == 2
     without, _ = _apple_app()  # 030e set up (the app's native sign-in), no Services ID
     with without:
         _, _, request_id = _consent(without)
         body = without.get("/oauth/consent", params={"request": request_id}).text
         assert 'id="continue"' in body and "continue-apple" not in body
+        assert "apple-logo" not in body
+
+
+def test_apples_logo_files_are_unmodified():
+    """Apple's artwork may not be altered (HIG, Sign in with Apple): the bytes of the download."""
+    expected = {
+        "apple-logo-black.svg": "c94282c5541e24cab648a26d38c2fb072a3e767b8ffe13c5407feda6090a76ce",
+        "apple-logo-white.svg": "2505c872a05dab5ff1fc02864a1ccd7ede01c0379c1c396849dc7b873902aee7",
+    }
+    for name, digest in expected.items():
+        assert hashlib.sha256((STATIC / name).read_bytes()).hexdigest() == digest
 
 
 def test_continue_with_apple_goes_to_apple():  # AC 2
