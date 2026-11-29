@@ -106,8 +106,10 @@ sim_to_image() {  # <udid>
   rm -f "$dev"; mkdir "$dev"
   sim_attach "$1" && cp "$src/device.plist" "$dev/" && xcrun simctl erase "$1" && rm -rf "$src"
 }
-sim_named() {  # <runtime id> <name>: UDIDs of the available devices with that name, sorted (one per line)
-  xcrun simctl list devices -j | python3 -I -c '
+sim_named() {  # <runtime id> <name>: UDIDs of the available devices with that name, sorted (one per line); 124 if
+  local json  # simctl didn't answer (never read that as "no such device": callers would create a duplicate)
+  json="$(bounded 60 xcrun simctl list devices -j)" || return 124
+  echo "$json" | python3 -I -c '
 import json, sys
 devices = json.load(sys.stdin)["devices"].get(sys.argv[1], [])
 print("\n".join(sorted(d["udid"] for d in devices if d["name"] == sys.argv[2] and d["isAvailable"])))' "$1" "$2"
@@ -129,10 +131,43 @@ sim_create() {  # <name> <device type> <runtime id>
   echo "$udid"
 }
 sim_prewarm() {  # <udid>: boot once, write the appearance preference (sim_appearance_ready), shut down
-  xcrun simctl bootstatus "$1" -b >/dev/null 2>&1 || true
-  xcrun simctl spawn "$1" defaults write com.apple.uikitservices.userInterfaceStyleMode UserInterfaceStyleMode -int 1 \
-    >/dev/null 2>&1 || true
-  xcrun simctl shutdown "$1" >/dev/null 2>&1 || true
+  sim_boot "$1" || return 0
+  bounded 60 xcrun simctl spawn "$1" defaults write com.apple.uikitservices.userInterfaceStyleMode UserInterfaceStyleMode \
+    -int 1 >/dev/null || true
+  bounded 60 xcrun simctl shutdown "$1" >/dev/null || true
+}
+# Wedged simulators (docs/dev-velocity.md): every boot is bounded (SIM_BOOT_TIMEOUT s, default 180) and at most
+# SIM_BOOT_SLOTS (2) boot at once, machine-wide (lock sim-boot-<n>): five cold boots in the same second left the host
+# with hundreds of simulator processes stuck in state U and every later boot hanging (2026-11-30).
+SIM_BOOT_TIMEOUT="${SIM_BOOT_TIMEOUT:-180}"
+SIM_BOOT_SLOTS="${SIM_BOOT_SLOTS:-2}"
+sim_state() {  # <udid>: its state as simctl lists it (Booted, Shutdown, Booting, Shutting Down); 124 if simctl hung
+  local out
+  out="$(bounded 30 xcrun simctl list devices)" || return 124
+  echo "$out" | sed -n "s/.*($1) (\([^)]*\)).*/\1/p" | head -1
+}
+sim_boot_failed() { echo "${LOCK_DIR:-/tmp/la-carte-locks}/boot-failed.$1"; }  # <udid>: marker of a timed-out boot
+# sim_boot <udid>: booted (0), didn't boot or stuck in Booting / Shutting Down (1, marker sim_boot_failed), simctl
+# hung (124). A transition left by the last run (its shutdown) gets SIM_BOOT_TIMEOUT to settle, unless this device
+# already failed a boot since: then it fails at once.
+sim_boot() {
+  local s waited=0 mark; mark="$(sim_boot_failed "$1")"
+  s="$(sim_state "$1")" || return 124
+  while [ "$s" = Booting ] || [ "$s" = "Shutting Down" ]; do
+    if [ -e "$mark" ] || [ "$waited" -ge "$SIM_BOOT_TIMEOUT" ]; then
+      if [ -e "$mark" ]; then echo "❌ $1 is still '$s' after a boot that timed out at $(date -r "$mark" +%H:%M)" >&2
+      else echo "❌ $1 has been '$s' for ${waited}s" >&2; fi
+      mkdir -p "$(dirname "$mark")"; [ -e "$mark" ] || echo "$s" >"$mark"; return 1
+    fi
+    sleep 5; waited=$((waited + 5)); s="$(sim_state "$1")" || return 124
+  done
+  if [ "$s" != Booted ]; then
+    LA_CARTE_FSEVENTS_SHIM=0 LOCK_TIMEOUT=$((SIM_BOOT_TIMEOUT * 3)) \
+      "$ROOT/scripts/_lock.sh" --slots "$SIM_BOOT_SLOTS" sim-boot "$ROOT/scripts/_sim-pool.sh" --boot "$1" || return $?
+  elif ! bounded "$SIM_BOOT_TIMEOUT" xcrun simctl bootstatus "$1" >/dev/null; then  # booted: wait for it to be ready
+    echo "❌ $1 is Booted but not ready within ${SIM_BOOT_TIMEOUT}s" >&2; echo Booted >"$mark"; return 1
+  fi
+  rm -f "$mark"
 }
 # SpringBoard follows XCUIDevice.appearance only if the appearance preference file existed when it started: on a
 # new or erased device it doesn't, and every "dark" screenshot of the first boot renders light (docs/dev-velocity.md).

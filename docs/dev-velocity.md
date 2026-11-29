@@ -24,7 +24,8 @@ then run. Never poll `pgrep xcodebuild`, never `sleep` in a loop, never call `xc
 | `build-LaCarteKit-<checkout>` | `ios/LaCarteKit` DerivedData (a different folder from the app's) | `ios-test.sh` |
 | `sim-<SIMULATOR>-<OS>` | UI pool slot 1 (`iPhone 17 Pro`) | `ios-ui-test.sh` **test phase only** (via `_sim-pool.sh`; older scripts take it directly) |
 | `sim-la-carte-ui-<n>-<OS>` | UI pool slots 2..5 (`la-carte-ui-2` … `-5`) | `ios-ui-test.sh` test phase via `SIM_POOL=ui _sim-pool.sh` |
-| (several UI slots at once) | one run sharded over the free UI slots | `ios-ui-test.sh --split` (`ios-ui-test-split.sh`): builds once, then one shard per free slot |
+| (several UI slots at once) | one run sharded over the free UI slots | `ios-ui-test.sh --split` (`ios-ui-test-split.sh`): builds once, then one shard per free slot (default at most `SPLIT_MAX` = 3) |
+| `sim-boot-<n>` (n = 1..`SIM_BOOT_SLOTS`, 2) | simulator boots, machine-wide: at most 2 at once, each bounded by `SIM_BOOT_TIMEOUT` (180 s) | `_sim-pool.sh` before each run, `sim_prewarm` (`_ios-env.sh` `sim_boot`); held only while booting |
 | `sim-<UNIT_SIMULATOR>-<OS>` | unit-test pool slot 1 (`iPhone 17`) | `ios-test.sh` (via `_sim-pool.sh`; older scripts take it directly) |
 | `sim-la-carte-unit-<n>-<OS>` | unit-test pool slots 2..3 (`la-carte-unit-2`, `-3`) | `ios-test.sh` via `_sim-pool.sh` |
 
@@ -261,6 +262,43 @@ process can't be killed, so only a reboot clears it.
 - `ios-ui-test-split.sh` counts a stuck slot as free, so it may start one shard more than there are usable slots;
   that shard waits for the next slot to free up (correct, a little slower).
 
+### Wedged simulators (2026-11-29 / 30)
+
+Symptom: simulators stuck in "Booting" / "Shutting Down" for good; `ps -p` and `simctl` hang; twice in 24 h, once
+right after a reboot. 2026-11-30 timeline (CoreSimulator log + bounded per-pid `ps`): at 00:06:17 a 5-shard
+`--split` run booted `iPhone 17 Pro` and `la-carte-ui-2..5` within 0.3 s, while an `ios-test.sh` built. Within the
+minute 266 `xpcproxy_sim` (the simulators' process launcher) sat in state `U` at 0 CPU, 219 of them orphaned (parent 1)
+once their devices were booted out: every device then stayed "Shutting Down". At 00:15 a single unit-test boot hung
+the same way (its `launchd_sim` in `U`, then its `xcodebuild`). Restarting CoreSimulatorService (TERM ignored, KILL
+worked) didn't help: the new service and `simdiskimaged` went to `U` at once, `simctl` never answered. Only a reboot
+clears it. Not memory (48 GB, no swap, 10 GB free during the hang); CPU was busy before it (15-min load average 32 on 14 cores
+at 00:25, builds included), 4 once everything had stalled; the SSD answered
+(64 MB written in 0.15 s) and the disk-image helpers were healthy (state `S`). Kernel cause unknown without `spindump`
+(sudo); same class as the fseventsd and SimAudio `U` hangs above. Single-simulator runs never hit it; both incidents
+had several simulators booting at once (the devices are disk images on the SSD since 2026-11-23).
+- **Boots are bounded and capped.** `_sim-pool.sh` (local) boots the slot's device itself before the command, through
+  `sim_boot` (`_ios-env.sh`): at most `SIM_BOOT_SLOTS` (2) boots at once machine-wide, each `simctl bootstatus -b`
+  bounded by `SIM_BOOT_TIMEOUT` (180 s). A device that doesn't boot, or is still Booting / Shutting Down 180 s after
+  the previous run, is skipped like a stuck-audio one (`boot-failed.<udid>` marker in `LOCK_DIR`, later runs skip it at
+  once) and the run takes another slot. `simctl` not answering (60 s) ends the run with exit 70 and this section's
+  name instead of hanging. Every `simctl` call in `_sim-pool.sh`, `sim_named`, `sim_prewarm`, the trim and
+  `sim-devices.sh` is bounded; a hung `simctl list` is never read as "device missing" (that would create duplicates).
+- **`--split` falls back to fewer shards.** A shard whose device doesn't boot moves to another slot (it waits for one
+  a finished shard frees), so the run ends with fewer shards working; if no slot boots, its tests are "not run (no
+  usable simulator …)" and the run exits 70. Default shard count is now at most `SPLIT_MAX` = 3 (was: every free
+  slot, 5): fewer devices booting together. Cost on a full local suite (138 tests, 4127 s measured): about 23 min
+  instead of 14 min of test time per shard; the full suite is CI's job, local runs take affected classes. An explicit
+  `--split 5` still runs 5 (boots then go 2 at a time). Pool sizes stay 5 UI + 3 unit: RAM and CPU have room.
+- **Detection:** `scripts/unstick.sh` now prints a `simulators:` line: `simctl` not answering within 30 s, devices
+  Booting / Shutting Down for 3 min or more (`UNSTICK_SIM_SECS`; first sighting kept in `LOCK_DIR/unstick.transit`
+  across the hourly runs, or the pool's boot-failed marker), `launchd_sim` / `xpcproxy_sim` / CoreSimulatorService /
+  `simdiskimaged` in state `U` in both samples, and a per-pid `ps` that hangs twice. `U` or hung `ps` → `reboot needed:
+  yes`; only a hung `simctl` or stuck devices → `restart CoreSimulatorService: yes`.
+- **Recovery:** `scripts/_sim-service.sh --restart` restarts CoreSimulatorService, bounded (TERM, KILL after 10 s,
+  then `simctl` must answer within 60 s); it stops every simulator of every project, so it refuses while a non-hung
+  `xcodebuild` runs (`--force` overrides). It prints "reboot needed" when the service survives KILL or the new one
+  doesn't answer. Never `killall -9 com.apple.CoreSimulator.CoreSimulatorService` by hand: it hung for good once.
+
 ### Hung ps (2026-11-26)
 
 Symptom: every repo test script hung for hours with an empty log; three runs sat 4-5 h at 0% CPU. Cause: a full-table
@@ -294,7 +332,8 @@ Symptom: every repo test script hung for hours with an empty log; three runs sat
   (queued `lockf`, slot/pool poller) only counts as stuck when every holder of that lock is. Survivors are reported
   "unkillable, needs reboot" and remembered in `/tmp/la-carte-locks/unstick.unkillable`, so later runs don't signal
   them again. Also reports fseventsd / filecoordinationd / Xcode in `U` in both samples and SimAudioProcessorService
-  with a stuck audio-plist read, and prints `reboot needed: yes/no`. Output: 5 lines; ~70 s; gives up after 200 s;
+  with a stuck audio-plist read, the simulators ("Wedged simulators"), and prints `reboot needed: yes/no` (or
+  `restart CoreSimulatorService: yes`). Output: 6 lines; ~70 s (~150 s when `simctl` hangs); gives up after 200 s;
   always exits 0; no sudo, simctl or `~/Library`. Knobs for testing: `UNSTICK_WINDOW`, `UNSTICK_MIN_AGE`.
 
 ### Unit-test pool: before / after (2026-11-21)

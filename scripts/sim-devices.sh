@@ -11,14 +11,15 @@ source "$(dirname "$0")/_ios-env.sh"
 
 runtime() {  # iOS runtime id for "latest" or a version like 26.5
   if [ "$1" = latest ]; then
-    xcrun simctl list runtimes | sed -n 's/^iOS \([0-9.]*\) .* - \(com\.apple\.[^ ]*\).*/\1 \2/p' \
+    { bounded 60 xcrun simctl list runtimes || true; } | sed -n 's/^iOS \([0-9.]*\) .* - \(com\.apple\.[^ ]*\).*/\1 \2/p' \
       | sort -t. -k1,1n -k2,2n | tail -1 | cut -d' ' -f2
   else
-    xcrun simctl list runtimes | sed -n "s/^iOS ${1//./\\.} .* - \(com\.apple\.[^ ]*\).*/\1/p" | head -1
+    { bounded 60 xcrun simctl list runtimes || true; } | sed -n "s/^iOS ${1//./\\.} .* - \(com\.apple\.[^ ]*\).*/\1/p" | head -1
   fi
 }
 ensure() {  # <name> <device type> <runtime>: create (in the background) if missing
-  if [ -z "$(sim_named "$3" "$1")" ]; then (udid="$(sim_create "$1" "$2" "$3")" && echo "📱 $1 ($3): $udid") & fi
+  local u; u="$(sim_named "$3" "$1")" || { echo "❌ simctl doesn't answer: $1 not checked (docs/dev-velocity.md, \"Wedged simulators\")" >&2; return 0; }
+  if [ -z "$u" ]; then (udid="$(sim_create "$1" "$2" "$3")" && echo "📱 $1 ($3): $udid") & fi
 }
 LATEST="$(runtime latest)"
 [ -n "$LATEST" ] || { echo "no iOS simulator runtime installed" >&2; exit 72; }
