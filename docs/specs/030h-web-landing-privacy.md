@@ -154,6 +154,13 @@ placeholder fill; change markup only for wiring, and ask design-lead for anythin
   dark cut (`app-demo-dark.mp4`), then the video gets `<source src="/site/media/app-demo-dark.mp4"
   media="(prefers-color-scheme: dark)">` before the light `<source>`. The App Store badge files
   (`media/app-store-badge-{black,white}.svg`, Apple's official artwork, unaltered) are added when the URL exists.
+- **App Store badge (approved by the user, 2026-11-29):** Apple's official "Download on the App Store" badge is an
+  explicit exception to the "no Apple icons" rule, for this badge only. Files: `media/app-store-badge-black.svg`
+  (light) and `-white.svg` (dark, via `<picture>` + `prefers-color-scheme`), US-English artwork downloaded unmodified
+  from Apple's marketing toolbox (toolbox.marketingtools.apple.com, which replaced tools.applemarketingtools.com).
+  Per Apple's App Store marketing guidelines: shown at 40 px tall (the onscreen minimum), never recoloured, cropped or
+  redrawn, clear space ≥ 1/4 of its height (24 px above, nothing beside or below it in the hero). Only inside
+  `<!-- if app_store_url -->`; "Coming soon to the App Store" stays the else.
 
 ## API / MCP changes
 New public routes `GET /`, `GET /privacy`, `GET /support`, static `/site/*`. No JSON change, no MCP change.

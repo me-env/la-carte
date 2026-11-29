@@ -138,7 +138,8 @@ img, video { display: block; max-width: 100%; height: auto; }
   max-width: 26em;
   text-wrap: balance;
 }
-.store { margin-top: var(--space-l); }
+.store { margin-top: var(--space-l); display: block; line-height: 0; }
+/* Apple's badge, unmodified: 40 px is Apple's onscreen minimum; keep >= 10 px (1/4 height) clear around it. */
 .store img { height: 40px; width: auto; }
 .store-soon {
   margin-top: var(--space-l);

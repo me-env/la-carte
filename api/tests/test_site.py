@@ -189,7 +189,8 @@ def text_files():
 
 def test_committed_site_text_has_no_urls_or_emails():
     for path in text_files():
-        text = path.read_text()
+        # The SVG namespace is an XML identifier, not a link (Apple badge files keep it).
+        text = path.read_text().replace('xmlns="http://www.w3.org/2000/svg"', "")
         assert not re.search(r"https?://", text), path
         assert not re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", text), path
 
