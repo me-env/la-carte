@@ -180,7 +180,7 @@ All with the fake provider or an injected `httpx` transport: no test calls Googl
 | 15 | `POST /me/tokens` with an `la-carte-ios` access token → 201 with `token` once (`lc_pat_…`), `expires_at` = now + N days when given; the PAT works on REST and `/mcp` (`deck`) or only `/stats` (`stats`); with a PAT or an agent client's access token → 403; with a refresh token → 401 | pytest |
 | 16 | `FakeProvider` with `LA_CARTE_PUBLIC_URL=https://example.com` → refuses to start; Google without client secret → refuses to start; no provider → `/authorize` ends in `temporarily_unavailable` while PATs keep working | pytest |
 | 17 | (moved to 030h) | — |
-| 18 | `scripts/e2e.sh` (qa-validator) runs its APIs with `LA_CARTE_IDENTITY_PROVIDER=fake`, signs in as `la-carte-ios` over HTTP (curl, PKCE), mints a PAT with `POST /me/tokens`, seeds with it, and the live UI tests pass | UI (live) |
+| 18 | `scripts/e2e.sh` (qa-validator) runs its APIs with `LA_CARTE_IDENTITY_PROVIDER=fake`, signs in as `la-carte-ios` over HTTP (curl, PKCE), mints a PAT with `POST /me/tokens`, seeds with it, and the live UI tests pass. API side: `scripts/api-fake-signin.sh [<url>]` does the sign-in + PAT + `/me` check and prints the PAT; without a URL it starts its own fake-provider API and runs at the end of `scripts/api-test.sh`; QA wires it into `e2e.sh` | UI (live) + script |
 | 19 | On the deployed server: `claude mcp add --transport http la-carte <PUBLIC>/mcp` then `/mcp` → Google → `deck_stats` works; claude.ai custom connector with the same URL works; if the allowlist is set, an unlisted Google account is refused (manager with the user) | manual |
 
 ## API / MCP changes
