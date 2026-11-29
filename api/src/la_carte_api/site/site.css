@@ -287,6 +287,9 @@ img, video { display: block; max-width: 100%; height: auto; }
 .doc li + li { margin-top: var(--space-s); }
 .doc li::marker { color: var(--ink-secondary); }
 .doc strong { font-weight: 600; }
+.doc table { margin-top: var(--space-m); width: 100%; border-collapse: collapse; }
+.doc th, .doc td { padding: var(--space-s) var(--space-m) var(--space-s) 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--hairline); }
+.doc th { font-weight: 600; }
 .doc .more { margin-top: var(--space-xl); }
 
 /* ---------- Footer ---------- */

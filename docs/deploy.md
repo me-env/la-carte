@@ -115,7 +115,7 @@ All optional unless noted; secrets only in Dokploy, never in the repo. The full 
   LA_CARTE_OPERATOR_NAME=Example Name                 # privacy page; unset: "the developer of la carte"
   LA_CARTE_APP_STORE_URL=https://apps.apple.com/app/id0  # landing badge; unset: "Coming soon to the App Store"
   ```
-  The privacy policy's "Last updated" is `PRIVACY_UPDATED` in `api/src/la_carte_api/site.py`: bump it with the text.
+  The privacy policy's "Last updated" is written in `api/src/la_carte_api/site/privacy.html`: change it with the text.
 - Volume backups: keep **30 days or less** (the privacy policy promises it).
 
 ## Run the production image locally

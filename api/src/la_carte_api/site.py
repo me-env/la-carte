@@ -10,8 +10,6 @@ from starlette.types import Scope
 from la_carte_api.config import Settings
 
 SITE = Path(__file__).parent / "site"
-# The privacy policy's "Last updated": change it whenever the policy text changes.
-PRIVACY_UPDATED = "28 November 2026"
 DEFAULT_OPERATOR = "the developer of la carte"
 PAGES = {"/": "index.html", "/privacy": "privacy.html", "/support": "support.html"}
 
@@ -21,12 +19,12 @@ PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
 
 
 def page_values(settings: Settings) -> dict[str, str]:
-    """Placeholder values from config; an unset (or empty) value is ''."""
+    """Placeholder values from config. An unset (or empty) value is '', except the operator,
+    which falls back to DEFAULT_OPERATOR."""
     return {
         "support_email": settings.support_email or "",
         "app_store_url": settings.app_store_url or "",
         "operator": settings.operator_name or DEFAULT_OPERATOR,
-        "updated": PRIVACY_UPDATED,
     }
 
 

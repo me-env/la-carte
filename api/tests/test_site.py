@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from la_carte_api.app import create_app
 from la_carte_api.config import Settings
-from la_carte_api.site import PRIVACY_UPDATED, SITE, fill
+from la_carte_api.site import SITE, fill
 
 PAGES = ["/", "/privacy", "/support"]
 MEDIA = sorted(p.name for p in (SITE / "media").iterdir() if not p.name.startswith("."))
@@ -62,13 +62,14 @@ def test_css_and_media_are_public_with_content_types(unset):
 
 def test_templates_are_not_served_raw(unset):
     assert unset.get("/site/index.html").status_code != 200
-    assert unset.get("/site/media/../privacy.html").status_code != 200
+    assert unset.get("/site/media/%2e%2e/privacy.html").status_code == 404
 
 
 def test_rest_mcp_and_icons_unchanged(unset):
     assert unset.get("/cards/due").status_code == 401
     assert unset.post("/mcp", json={}).status_code == 401
-    assert unset.get("/site").status_code == 401  # only /site/ and below is public
+    assert unset.get("/site").status_code == 401  # only site.css and /site/media/ are public
+    assert unset.get("/site/index.html").status_code == 401
     assert unset.get("/icon.svg").status_code == 200
     assert unset.get("/health").status_code == 200
     authorized = unset.get("/health", headers={"Authorization": "Bearer secret"})
@@ -175,9 +176,11 @@ def test_privacy_content(unset):
         "Delete Account",
         "The developer can read the feedback you send",
         "no tracking",
-        f"Last updated: {PRIVACY_UPDATED}",
+        "can’t read",
+        "not end-to-end encryption",
     ]:
         assert phrase in privacy, phrase
+    assert re.search(r"Last updated: \d{1,2} \w+ \d{4}", privacy)
 
 
 # AC 5, 6

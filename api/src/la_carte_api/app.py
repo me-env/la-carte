@@ -25,9 +25,9 @@ ICONS = {
     "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png"),
     "/icon.svg": ("icon.svg", "image/svg+xml"),
 }
-# Served without the bearer token: clients fetch them anonymously (plus everything under /site/).
-PUBLIC_PATHS = {"/health", *ICONS, *PAGES}
-PUBLIC_PREFIX = "/site/"
+# Served without the bearer token: clients fetch them anonymously (plus all of /site/media/).
+PUBLIC_PATHS = {"/health", *ICONS, *PAGES, "/site/site.css"}
+PUBLIC_PREFIX = "/site/media/"
 
 
 def file_route(file: Path, media_type: str) -> Callable[[], FileResponse]:
