@@ -215,6 +215,10 @@ After the upload, App Store Connect processes the build (minutes). Internal test
 internal group) get it in the TestFlight app once processing ends; external testers need TestFlight App Review
 first.
 
+Verified 2026-11-29 with the Admin key: `scripts/ios-testflight.sh` built 0.1.0 (202611292314), verify-ipa passed
+on the Store profiles, the upload processed to `VALID` in about 2 minutes, internal state `IN_BETA_TESTING`,
+external `READY_FOR_BETA_SUBMISSION`, no compliance question. The build expires after 90 days.
+
 No CI workflow yet: the key in the `prod` secret is the old one (`75U623RH52`, not Admin). Moving CI to the
 Admin key (`NN43S395F6`) needs the user's OK: `base64 -i <key> | gh secret set AC_API_KEY_BASE64 --env prod`
 and `gh variable set ASC_KEY_ID --env prod --body NN43S395F6`.
