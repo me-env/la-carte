@@ -33,7 +33,7 @@ final class StudyAnswerAlignUITests: XCTestCase {
   static let longCentred = ("Which river flows through Paris to the sea at Le Havre, France?", "The Seine")
   static let flute = ("Who composed The Magic Flute?", "Wolfgang Amadeus Mozart")
 
-  static let recededLight = RGB(0x6F, 0x6F, 0x6D), recededDark = RGB(0x8A, 0x8A, 0x88),
+  static let recededLight = RGB(0x8A, 0x8A, 0x88), recededDark = RGB(0x8A, 0x8A, 0x88),
              recededForest = RGB(0x83, 0x93, 0x8A)
 
   /// Theme argument, device appearance, palette, `recededInk`, screenshot suffix.

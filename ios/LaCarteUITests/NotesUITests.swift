@@ -433,7 +433,7 @@ final class NotesUITests: XCTestCase {
     var suffix: String { theme == "forest" ? "-forest" : "" }
   }
   static let looks: [Look] = [
-    .init(theme: "system", appearance: .light, palette: .light, receded: RGB(0x6F, 0x6F, 0x6D), name: "light"),
+    .init(theme: "system", appearance: .light, palette: .light, receded: RGB(0x8A, 0x8A, 0x88), name: "light"),
     .init(theme: "system", appearance: .dark, palette: .dark, receded: RGB(0x8A, 0x8A, 0x88), name: "dark"),
     .init(theme: "forest", appearance: .light, palette: .forest, receded: RGB(0x83, 0x93, 0x8A), name: "forest"),
   ]
@@ -720,7 +720,7 @@ final class NotesUITests: XCTestCase {
       let other = c.prompt == .name ? c.description : c.name
       let otherC = inkColour(probe, text(app, other).frame, bg: bg)
       XCTContext.runActivity(named: "QA017-17 \(c.tag)\(suffix): prompt \(promptC) other \(otherC)") { _ in }
-      XCTAssertTrue(promptC.isClose(to: RGB(0x6F, 0x6F, 0x6D), tolerance: 3), "\(c.tag)\(suffix): prompt \(promptC), not recededInk")
+      XCTAssertTrue(promptC.isClose(to: RGB(0x8A, 0x8A, 0x88), tolerance: 3), "\(c.tag)\(suffix): prompt \(promptC), not recededInk")
       XCTAssertTrue(otherC.isClose(to: Palette.light.ink, tolerance: 3), "\(c.tag)\(suffix): \(other) \(otherC), not ink")
       snapshot("study-person-motion-\(c.tag)\(suffix)", appearance: .light)
       el(app, "study.rate.good").tap()

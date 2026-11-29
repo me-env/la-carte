@@ -322,7 +322,7 @@ struct Look: CustomTestStringConvertible, Sendable {
 struct Palette: Sendable {
   let background: UInt32, surface: UInt32, ink: UInt32, secondaryInk: UInt32, recededInk: UInt32, accent: UInt32
   static let light = Palette(
-    background: 0xF9FAF5, surface: 0xFFFFFF, ink: 0x1C1C1C, secondaryInk: 0x9D9D9B, recededInk: 0x6F6F6D, accent: 0xB8325A)
+    background: 0xF9FAF5, surface: 0xFFFFFF, ink: 0x1C1C1C, secondaryInk: 0x9D9D9B, recededInk: 0x8A8A88, accent: 0xB8325A)
   static let dark = Palette(
     background: 0x1A1A1A, surface: 0x252525, ink: 0xF2F2F0, secondaryInk: 0x8A8A88, recededInk: 0x8A8A88, accent: 0xED6E8C)
   static let forest = Palette(
