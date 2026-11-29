@@ -219,8 +219,8 @@ Nothing here goes in the repo. Values go to Dokploy env (the La Carte project on
    the privacy policy (`LA_CARTE_OPERATOR_NAME`; a trade name is fine).
 2. **Approve the privacy policy text** (030h "Privacy policy text"), and keep Dokploy volume backups at **30 days or
    less** (the policy says so; Dokploy → the compose service → Volume Backups → keep the latest 30). The policy's
-   "server logs up to 30 days" is guaranteed by the container's log rotation per `docs/deploy.md` (nothing to set
-   by hand).
+   server-log promise ("only the newest few megabytes are kept") is the container's log rotation per
+   `docs/deploy.md` (nothing to set by hand).
 3. **Google OAuth client** (console.cloud.google.com, the user's Google account), after 030h is deployed:
    a. Create a project "la-carte".
    b. Google Auth Platform → Branding: app name "la-carte", support email (item 1), privacy policy

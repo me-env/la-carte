@@ -107,8 +107,8 @@ date, written into the file by api-engineer (not a runtime placeholder).
 > - **Sign-in tokens.** Our own tokens are stored only as one-way hashes. For Sign in with Apple we keep a token
 >   from Apple that is used only to revoke Apple sign-in when you delete your account.
 > - **Server logs**: like most web servers, ours records each request's IP address, time and path (without the
->   query string: never your searches or card text), to keep the service running and secure. They are kept for up
->   to 30 days.
+>   query string: never your searches or card text), to keep the service running and secure. They are rotated
+>   automatically: only the newest few megabytes are kept.
 >
 > We don't collect passwords (la carte has none), names, photos, contacts, location, payment details or
 > advertising identifiers. There are no ads, no tracking and no third-party analytics. The website sets no
@@ -146,7 +146,7 @@ date, written into the file by api-engineer (not a runtime placeholder).
 > question and answer, and that app's policy applies from there.
 >
 > ## How long
-> Until you delete your account; app activity for 90 days; server logs up to 30 days. Server backups are kept up
+> Until you delete your account; app activity for 90 days; server logs until rotated out. Server backups are kept up
 > to 30 days, so deleted data leaves the backups within 30 days.
 >
 > ## Delete your account

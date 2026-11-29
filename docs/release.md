@@ -107,6 +107,12 @@ Steps (Account Holder or Admin; a fork uses its own prefix):
 2. Rebuild: `scripts/ios-adhoc.sh` on the Mac, or the CI job. Xcode regenerates the Ad Hoc profiles, and
    `ci/verify-ipa.sh` prints `✓ Sign in with Apple signed and provisioned on the app only`.
 
+Seen on 2026-11-29, after step 1: the API lists `APPLE_ID_AUTH` on `fr.lacarte.app` (that's the API's name for
+Sign In with Apple) and the old Ad Hoc profile as `INVALID`. Building with our Developer-role key regenerated the
+development profile (the archive signs `applesignin`), but export failed with "Cloud signing permission error" and
+the stale Ad Hoc profile. Regenerating the Ad Hoc profile takes Admin: run step 2 with the Xcode account (Admin),
+or give the key the Admin role. An agent's shell may not see the Xcode account ("No Accounts").
+
 Without step 1, expect the archive to fail with "Provisioning profile … doesn't include the
 com.apple.developer.applesignin entitlement", or, if the old profile is reused, `ci/verify-ipa.sh` to fail
 with "profile doesn't include Sign in with Apple".
