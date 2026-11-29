@@ -121,7 +121,9 @@ class SettingsTestCase: XCTestCase {
     }
     let serverish = app.descendants(matching: .any).matching(NSPredicate(
       format: "label CONTAINS[c] 'http' OR label CONTAINS[c] '127.0.0.1' OR label CONTAINS[c] 'server URL' "
-        + "OR label ==[c] 'Change' OR label CONTAINS[c] 'la-carte.example' OR label CONTAINS[c] 'token'"))
+        + "OR label ==[c] 'Change' OR label CONTAINS[c] 'la-carte.example' "
+        // Spec 030d adds Settings → Account → "Access Tokens" (`settings.tokens`): the only allowed "token" text.
+        + "OR (label CONTAINS[c] 'token' AND NOT label ==[c] 'Access Tokens')"))
     XCTAssertEqual(serverish.count, 0, "server/token UI on screen: \(serverish.allElementsBoundByIndex.map(\.label))",
                    file: file, line: line)
   }

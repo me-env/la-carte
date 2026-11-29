@@ -10,15 +10,28 @@ free_port() { python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.
 PORT="${E2E_PORT:-$(free_port)}"
 EMPTY_PORT="${E2E_EMPTY_PORT:-$(free_port)}"
 TMP="$(mktemp -d)"
-export LA_CARTE_API_URL="http://127.0.0.1:$PORT" LA_CARTE_API_TOKEN="e2e-token"
-# Spec 030a: an API with LA_CARTE_API_TOKEN refuses to start without its owner's email, and every request needs the
-# token. All three APIs get both (the token becomes the owner's personal access token on each fresh deck).
-OWNER_EMAIL="e2e@example.com"
+export LA_CARTE_API_URL="http://127.0.0.1:$PORT"
+# Spec 030b AC 18: the main API signs its owner in through the fake identity provider; the app's sign-in runs over
+# HTTP (scripts/api-fake-signin.sh: PKCE as `la-carte-ios`, then POST /me/tokens) and the PAT it mints seeds the deck
+# and is the UI tests' token. The empty and activity APIs import that same PAT as their owner's (LA_CARTE_API_TOKEN
+# on a fresh database), so one token reaches all three.
+OWNER_EMAIL="e2e@example.com"  # placeholder owner, never a real address
 
 (cd "$ROOT/api" && LA_CARTE_DATABASE_URL="sqlite:///$TMP/e2e.db" LA_CARTE_OWNER_EMAIL="$OWNER_EMAIL" \
-  LA_CARTE_API_TOKEN="$LA_CARTE_API_TOKEN" LA_CARTE_PORT="$PORT" \
+  LA_CARTE_IDENTITY_PROVIDER=fake LA_CARTE_FAKE_EMAIL="$OWNER_EMAIL" LA_CARTE_PORT="$PORT" \
   exec uv run la-carte-api) >"$TMP/api.log" 2>&1 &
 API_PID=$!
+EMPTY_PID="" ACTIVITY_PID=""
+# The trap keeps the exit code: e2e.sh exits with ios-ui-test.sh's (xcodebuild's).
+trap 'kill $API_PID $EMPTY_PID $ACTIVITY_PID 2>/dev/null; rm -rf "$TMP"' EXIT
+wait_healthy() {
+  for _ in $(seq 1 50); do curl -sf "$1/health" >/dev/null && return 0; sleep 0.2; done
+  echo "e2e: API at $1 did not start" >&2; return 1
+}
+wait_healthy "$LA_CARTE_API_URL" || { tail -20 "$TMP/api.log" >&2; exit 1; }
+LA_CARTE_API_TOKEN="$("$ROOT/scripts/api-fake-signin.sh" "$LA_CARTE_API_URL")"
+export LA_CARTE_API_TOKEN
+
 # Second, never-seeded API: the empty-deck state (`next_due: null`) against the real backend (spec 001 #6).
 export TEST_RUNNER_LA_CARTE_EMPTY_API_URL="http://127.0.0.1:$EMPTY_PORT"
 (cd "$ROOT/api" && LA_CARTE_DATABASE_URL="sqlite:///$TMP/e2e-empty.db" LA_CARTE_OWNER_EMAIL="$OWNER_EMAIL" \
@@ -32,10 +45,11 @@ export TEST_RUNNER_LA_CARTE_ACTIVITY_API_URL="http://127.0.0.1:$ACTIVITY_PORT"
   LA_CARTE_API_TOKEN="$LA_CARTE_API_TOKEN" LA_CARTE_PORT="$ACTIVITY_PORT" \
   exec uv run la-carte-api) >"$TMP/api-activity.log" 2>&1 &
 ACTIVITY_PID=$!
-# The trap keeps the exit code: e2e.sh exits with ios-ui-test.sh's (xcodebuild's).
-trap 'kill $API_PID $EMPTY_PID $ACTIVITY_PID 2>/dev/null; rm -rf "$TMP"' EXIT
-for url in "$LA_CARTE_API_URL" "$TEST_RUNNER_LA_CARTE_EMPTY_API_URL" "$TEST_RUNNER_LA_CARTE_ACTIVITY_API_URL"; do
-  for _ in $(seq 1 50); do curl -sf "$url/health" >/dev/null && break; sleep 0.2; done
+wait_healthy "$TEST_RUNNER_LA_CARTE_EMPTY_API_URL" || { tail -20 "$TMP/api-empty.log" >&2; exit 1; }
+wait_healthy "$TEST_RUNNER_LA_CARTE_ACTIVITY_API_URL" || { tail -20 "$TMP/api-activity.log" >&2; exit 1; }
+for url in "$TEST_RUNNER_LA_CARTE_EMPTY_API_URL" "$TEST_RUNNER_LA_CARTE_ACTIVITY_API_URL"; do
+  curl -sf "$url/me" -H "Authorization: Bearer $LA_CARTE_API_TOKEN" >/dev/null \
+    || { echo "e2e: the signed-in PAT can't read $url/me" >&2; exit 1; }
 done
 
 # Seed order matters: spec 001 #10 studies `greeting` then `gratitude` (due order = creation order).
