@@ -23,7 +23,11 @@ fi
 url="${url%/}"
 
 fail() { echo "fake sign-in: $*" >&2; exit 1; }
-location() { curl -s -o /dev/null -D - "$1" | tr -d '\r' | sed -n 's/^[Ll]ocation: //p'; }
+location() {
+  local headers
+  headers=$(curl -s -o /dev/null -D - "$1") || fail "cannot reach $url"
+  printf '%s\n' "$headers" | tr -d '\r' | sed -n 's/^[Ll]ocation: //p'
+}
 json() { python3 -c "import json, sys; print(json.load(sys.stdin)[\"$1\"])"; }
 
 verifier=$(openssl rand -base64 48 | tr '+/' '-_' | tr -d '=\n')

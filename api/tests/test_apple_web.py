@@ -267,6 +267,8 @@ def test_a_wrong_id_token_is_refused(claims):  # AC 4
         assert _counts(client) == before
         with Session(client.app.state.engine) as session:
             assert session.exec(select(AuthRequest)).all() == []  # spent
+        revoke = web.form("/auth/revoke")  # the code was redeemed: its grant is ended
+        assert (revoke["token"], revoke["client_id"]) == ("apple-web-refresh", SERVICES)
 
 
 def test_a_cancelled_apple_sign_in_goes_back_to_the_client():  # AC 4
@@ -315,12 +317,29 @@ def test_apples_post_needs_the_consenting_browser():  # security: state bound to
     with client:
         _, _, chosen = _choose_apple(client, web)
         state = _query(chosen.headers["location"])["state"]
-        for cookie in ("", "another-request"):  # absent, or another browser's
+        _, _, another = _consent(client)  # another browser's request
+        for cookie in ("", another):  # absent, or another browser's
             response = _apple_posts(client, state, cookie=cookie)
             assert response.status_code == 400 and "Sign-in expired" in response.text
             assert "location" not in response.headers  # no redirect anywhere
         assert web.requests == []  # the code was never redeemed
         assert _refusal(_apple_posts(client, state)).get("code")  # the right browser still can
+
+
+def test_the_apps_sign_in_cannot_switch_to_apple():  # the app signs in with Apple natively
+    client, web = _web_app()
+    with client:
+        response, _ = _authorize(client, "la-carte-ios", "lacarte://oauth")
+        request_id = _query(response.headers["location"])["state"]
+        page = client.get("/oauth/consent", params={"request": request_id}).text
+        assert "continue-apple" not in page
+        headers = {"Cookie": f"lc_auth={request_id}"}
+        chosen = client.post("/oauth/consent", data={"request": request_id, "provider": "apple"},
+                             headers=headers, follow_redirects=False)  # fmt: skip
+        assert chosen.status_code == 400 and "Sign-in expired" in chosen.text
+        with Session(client.app.state.engine) as session:
+            assert session.get(AuthRequest, request_id).provider != "apple"
+        assert web.requests == []
 
 
 def test_a_post_callback_is_for_apple_only():

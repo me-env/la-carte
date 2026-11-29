@@ -236,6 +236,7 @@ class AppleProvider:
             )
         if not _valid_apple_claims(claims, self.services_id, nonce, self.clock()):
             log.warning("Apple web id_token refused: claims")
+            await self.revoke(refresh_token, self.services_id)  # the code is spent: end its grant
             raise IdentityError("sign_in_failed")
         return self._identity(claims, refresh_token, self.services_id)
 

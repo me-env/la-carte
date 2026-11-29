@@ -584,6 +584,11 @@ def routes(oauth: LaCarteOAuth) -> list[Route]:
             await oauth.revoke_token(token)
         return Response(status_code=200, headers=NO_STORE)
 
+    async def revoke_refused(who: VerifiedIdentity) -> None:
+        """A refused sign-in must not leave its Apple grant live (spec 030e decision 4)."""
+        if oauth.apple and who.provider_token and who.provider_client_id:
+            await oauth.apple.revoke(who.provider_token, who.provider_client_id)
+
     async def consent(request: Request) -> Response:
         """The confused-deputy guard: the user sees who asks and where they'll be sent, and
         picks the identity provider (spec 030g: Apple too, when configured)."""
@@ -607,7 +612,7 @@ def routes(oauth: LaCarteOAuth) -> list[Route]:
         default = oauth.identity.name
         label = "Continue with Google" if default == "google" else "Continue"
         buttons = [('id="continue"', default, label)]
-        if oauth.web_provider(AppleProvider.name):
+        if pending.client_id != auth.IOS_CLIENT and oauth.web_provider(AppleProvider.name):
             apple = ('id="continue-apple" class="apple"', AppleProvider.name,
                      f"{APPLE_LOGO}Continue with Apple")  # fmt: skip
             buttons.insert(0, apple)
@@ -626,6 +631,8 @@ def routes(oauth: LaCarteOAuth) -> list[Route]:
         provider = provider or oauth.identity.name
         if oauth.web_provider(provider) is None:
             return expired()
+        if provider == AppleProvider.name and pending.client_id == auth.IOS_CLIENT:
+            return expired()  # the app signs in with Apple natively (`/oauth/apple`), never here
         pending.provider = provider
         session.add(pending)
         session.commit()
@@ -685,8 +692,7 @@ def routes(oauth: LaCarteOAuth) -> list[Route]:
                 user_id = resolve_account(session, who, oauth.settings, oauth.clock())
             except SignInRefused as error:
                 session.rollback()
-                if oauth.apple and who.provider_token and who.provider_client_id:
-                    await oauth.apple.revoke(who.provider_token, who.provider_client_id)
+                await revoke_refused(who)
                 return refuse(error.reason)
             return back(code=oauth.mint_code(session, pending, user_id))
 
@@ -717,8 +723,7 @@ def routes(oauth: LaCarteOAuth) -> list[Route]:
                 user_id = resolve_account(session, who, oauth.settings, oauth.clock())
             except SignInRefused as refused:
                 session.rollback()
-                if who.provider_token and who.provider_client_id:  # don't leave the grant live
-                    await oauth.apple.revoke(who.provider_token, who.provider_client_id)
+                await revoke_refused(who)
                 return error("access_denied", refused.reason)
         token = oauth._pair(user_id, IOS, uuid4(), [SCOPE])
         return JSONResponse(token.model_dump(mode="json", exclude_none=True), headers=NO_STORE)
