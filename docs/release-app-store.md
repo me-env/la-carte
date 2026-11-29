@@ -28,7 +28,7 @@ legal answers; the smallest action is given).
    Sign in with Apple and Google, open sign-up, and **in-app account deletion**.
 2. ~~**No privacy manifest** for the app or the widget.~~ Fixed: both have one. App Store Connect has refused uploads without one since
    2024-05-01, so this blocks every upload, internal TestFlight included.
-3. **No App Store Connect app record.** The user creates it, with the Account Holder, Admin or App Manager role.
+3. ~~**No App Store Connect app record.**~~ Created 2026-11-29 ("Alfred la Carte").
 4. **CI key role.** Cloud signing for App Store distribution needs an **Admin** key. It's the same issue that broke
    Ad Hoc export in CI on 2026-11-21 (`docs/release.md`, one-time setup step 3).
 5. **No privacy policy or support URL.** Both are needed for App Store review: specified in 030h
@@ -43,7 +43,7 @@ legal answers; the smallest action is given).
 |---|---|---|
 | Team and bundle IDs | **done** | Team and prefix from `ios/Config/Signing.xcconfig` (`docs/release.md`). App `fr.lacarte.app`, widget `fr.lacarte.app.widget`, App Group `group.fr.lacarte.app`. The app ID exists on the team (Ad Hoc build signed and installed on 2026-11-21). The widget ID and the App Group follow the spec 007 one-time steps in `docs/release.md`. |
 | Sign in with Apple capability | **missing** (030f) / **needs the user** | Entitlement `com.apple.developer.applesignin` in the app (release-engineer, 030f). The App ID needs the capability ("Enable as a primary App ID"); automatic signing with an Admin key may add it, otherwise the user does it once, plus a Sign in with Apple **key** (.p8) for the server (spec 030 "What the user provides" 4). Profiles regenerate after the change. |
-| App Store Connect app record | **needs the user** | App Store Connect → Apps → + → New App: platform iOS, name (must be unique on the store; "la carte" may be taken, so have a fallback such as "la carte: flashcards"), primary language English, bundle ID `fr.lacarte.app`, SKU (any string, e.g. `lacarte-ios`), User Access Full. Role: Account Holder, Admin or App Manager. The Account Holder must first accept the latest agreements (Business → Agreements). [Add a new app](https://developer.apple.com/help/app-store-connect/create-an-app-record/add-a-new-app) |
+| App Store Connect app record | **done** (2026-11-29, "Alfred la Carte") | App Store Connect → Apps → + → New App: platform iOS, name (must be unique on the store; "la carte" may be taken, so have a fallback such as "la carte: flashcards"), primary language English, bundle ID `fr.lacarte.app`, SKU (any string, e.g. `lacarte-ios`), User Access Full. Role: Account Holder, Admin or App Manager. The Account Holder must first accept the latest agreements (Business → Agreements). [Add a new app](https://developer.apple.com/help/app-store-connect/create-an-app-record/add-a-new-app) |
 | Apple Distribution certificate | **done (Mac)** / **needs the user (CI)** | Already exists from the Ad Hoc setup (same certificate for Ad Hoc and App Store). For CI, cloud signing needs an **Admin**-role API key (or a user with "Access to Cloud Managed Distribution Certificate"). Smallest action: App Store Connect → Users and Access → Integrations → change the existing key's role to Admin, or create a new Admin key and update the `prod` secret ([WWDC21 10204](https://developer.apple.com/videos/play/wwdc2021/10204/)). |
 | App Store provisioning profiles (app + widget) | **missing (automatic)** | Nothing to commit. `-allowProvisioningUpdates` with an Admin key or the Xcode account creates "iOS Team Store Provisioning Profile" for both bundle IDs, with the App Group, on the first `app-store-connect` export. |
 | App Group on the App Store profiles | **done once Ad Hoc works with the widget** | App Store profiles pick up the group from the App IDs, so the spec 007 registration (`docs/release.md`) covers both. Not re-checked in the portal for this audit. |
@@ -117,7 +117,7 @@ account deletion (030e). Apple's button sits above Google's, same size (030c des
 
 ## CI: TestFlight builds next to Ad Hoc
 
-Proposed (not implemented yet; release-engineer does it once the app record exists and the key is Admin):
+Local path done 2026-11-29 (`scripts/ios-testflight.sh`, `EXPORT_METHOD=appstore`; how to run it: `docs/release.md` "TestFlight"). Still proposed: the CI workflow below. Where this section and `docs/release.md` differ, `docs/release.md` wins: in particular build numbers are the timestamp, not `run_number`.
 
 - **Same entry points, one new method.** `ci/archive.sh` stays as it is. `ci/export-ipa.sh` takes
   `EXPORT_METHOD=adhoc|appstore` (default `adhoc`) and picks `ios/Config/ExportOptions-AdHoc.plist` or a new
