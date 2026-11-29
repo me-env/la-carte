@@ -1,0 +1,183 @@
+# Web pages copy and media (spec 030h)
+
+Owner: marketing. The words and media for `/`, `/support` and `/privacy`; design-lead's note in
+`docs/specs/030h-web-landing-privacy.md` decides the look, api-engineer builds the HTML from this file.
+Placeholders are the spec's (`{{support_email}}`, `{{app_store_url}}`, `{{operator}}`) with their
+`<!-- if … -->…<!-- end -->` blocks; nothing else here is a variable. The visible name follows the brand kit:
+**la carte**, lowercase, no hyphen (the repo and package keep `la-carte`).
+
+## Media (`api/src/la_carte_api/site/media/`)
+
+| File | Size | What |
+|---|---|---|
+| `app-demo.mp4` | 600×1304, 33 s, 266 kB | H.264, no audio, faststart, loops cleanly: reveal petrichor and a person card, Forgot / Got it by tap, then by drag, the last card, "All caught up" with the logo |
+| `app-demo-poster.webp` | 600×1304, 6 kB | The video's first frame (petrichor, "Show answer") |
+| `app-demo-dark.mp4`, `app-demo-dark-poster.webp` | 600×1304, 35 s, 299 kB; 6 kB | The same demo recorded in dark (`testMotionDark_*`) |
+| `person-{light,dark}.webp` | 600×1304, 10 kB each | A person card revealed: Nora Vale, "runs the corner bakery", Forgot / Got it |
+| `widget-{light,dark}.webp` | 510×510, 8–9 kB each | The small widget: "8 to review", 9-day streak |
+
+Screens are 2x for a 300 px wide phone, plain rectangles with the status bar painted over (no device frame, no
+transparency): CSS rounds them, 12% of their width per the brand kit. The widget is square; its corners are its
+own surface colour, round them like an iOS small widget (≈ 13% of its width). All media: ~0.6 MB. The page shows
+the demo in the reader's scheme: one `<video>` per scheme, each with its poster, the other hidden by CSS
+(`.light-only`/`.dark-only`), and the Reduce Motion still is a `<picture>` with a dark `<source>`.
+
+No agent video yet: Video B (`agent-video.md`) was never recorded (it needs VHS and a demo Claude Code profile).
+Until it exists, the "any AI agent" line stands on its own, with no media.
+
+Reproduce (inputs are the `MarketingUITests` runs in `app-demo.md`; they live in the main checkout's
+`qa/screenshots/`, which git doesn't track):
+
+```bash
+LACARTE_AGENT=marketing UI_WORKERS=1 scripts/ios-ui-test.sh --record marketing-motion-dark \
+  -only-testing:LaCarteUITests/MarketingUITests/testMotionDark_1_reveal -only-testing:LaCarteUITests/MarketingUITests/testMotionDark_2_tap \
+  -only-testing:LaCarteUITests/MarketingUITests/testMotionDark_3_drag -only-testing:LaCarteUITests/MarketingUITests/testMotionDark_4_finish
+LA_CARTE_MARKETING_SHOTS=<main checkout>/qa/screenshots uv run marketing/build-web-media.py
+```
+
+(The light motion run is `marketing-motion` in `app-demo.md`; a scheme whose run folder is missing is skipped.)
+The "to review" counts differ (each clip and still has its own stub deck: the video counts down from 3, the
+person still reads 6, the widget fixture 8); aligning them means re-recording the light clips and the README
+stills, so they stay.
+
+## Landing (`/`)
+
+- `<title>`: la carte: minimalist flashcards for iPhone
+- `<meta name="description">`: One deck of flashcards with spaced repetition. Any AI agent can add cards to it.
+- Icon `alt`: (empty: the name follows it) `alt=""`
+- `h1`: la carte
+- Tagline: Minimalist flashcards for iPhone
+- Badge: `alt="Download on the App Store"`, links `{{app_store_url}}`. Unset: "Coming soon to the App Store"
+- Demo video `aria-label`: "la carte in use: tap a card to see its answer, rate it Forgot or Got it by tapping or
+  dragging, until All caught up"
+- Demo Reduce Motion still `alt`: "A single word, petrichor, alone on the screen"
+- Screenshots (`alt`), in this order, with an optional one-line caption under each:
+  1. person: "A person card, revealed: a silhouette portrait, the name Nora Vale, “runs the corner bakery”, and the
+     Forgot and Got it buttons"
+  2. widget: "The small Home Screen widget: 8 to review, and a 9-day streak shown as a grid of dots" · caption: Your
+     streak on the Home Screen
+- Three lines (bold lead, then the line):
+  - **One deck.** Words, facts and people, one card at a time.
+  - **Spaced repetition.** Each card comes back just before you'd forget it.
+  - **Your AI agent can add cards.** Ask Claude or any MCP agent: "add these to my deck."
+- Footer: Privacy · Support · © la carte
+
+## Support (`/support`)
+
+- `<title>`: Support · la carte
+- `h1`: Support
+- `<!-- if support_email -->` Questions or problems? Email [{{support_email}}](mailto:{{support_email}}).
+  We usually answer within a few days. `<!-- end -->`
+- **Delete your account.** In the app: Settings → Delete Account. It deletes your account and everything in it
+  right away. `<!-- if support_email -->`Or email us and we'll delete it within 30 days.`<!-- end -->`
+- **Connect an AI agent.** Add this site's address followed by `/mcp` as a custom connector in your agent (for
+  example Claude), then sign in.
+- **Report a wrong card.** Double-tap the card in the app and choose Report: your agent can fix it.
+- Link: [Privacy policy](/privacy)
+- Footer: same as the landing.
+
+## Privacy policy (`/privacy`)
+
+Final draft. Needs the user's approval before it deploys. It covers what the app and server collect **once
+030a–g and 032a ship** (accounts, Google/Apple sign-in, hashed tokens, Delete Account, encryption at rest): today's
+`main` has none of that yet, so this page must not deploy ahead of them, or the account and encryption lines are
+wrong. `Last updated` is the deploy
+date, written into the file by api-engineer (not a runtime placeholder).
+
+> # la carte privacy policy
+> Last updated: {deploy date, e.g. 15 December 2026}
+>
+> la carte is a flashcard app with spaced repetition. This service is run by {{operator}}.
+> `<!-- if support_email -->`Contact: {{support_email}}.`<!-- end -->`
+>
+> ## What we collect
+> - **Your email address and an account identifier.** When you sign in with Google or Apple, we receive your email
+>   address and that provider's identifier for your account, and we create our own account id. If you use Apple's
+>   Hide My Email, we only get the relay address Apple gives us. We ask Google only for `openid email` and Apple
+>   only for your email: never your name, photo or contacts. We also note when you last used the service.
+> - **Your deck**: the notes and cards you or your AI agents create, including any photo links you add, your
+>   settings, and the review history of each card (every rating and its date).
+> - **Reports and feedback**: card reports you file in the app (with any comment) and feedback you or your agents
+>   send.
+> - **App activity**: what you do in the app (a card shown, revealed or rated and how long that took, notes
+>   created, edited or deleted, a report sent, a photo that failed to load, the app opened or closed, errors),
+>   with the app version, the iOS version, your time zone and a random id for each app session. It never
+>   contains card text. We keep it for 90 days.
+> - **Connected agents**: the name an AI agent registers with when you connect it, and its sign-in tokens.
+> - **Sign-in tokens.** Our own tokens are stored only as one-way hashes. For Sign in with Apple we keep a token
+>   from Apple that is used only to revoke Apple sign-in when you delete your account.
+> - **Server logs**: like most web servers, ours records each request's IP address, time and path (without the
+>   query string: never your searches or card text), to keep the service running and secure. They are kept for up
+>   to 30 days.
+>
+> We don't collect passwords (la carte has none), names, photos, contacts, location, payment details or
+> advertising identifiers. There are no ads, no tracking and no third-party analytics. The website sets no
+> cookies; signing in an AI agent uses one cookie for the length of that sign-in only.
+>
+> **In App Store terms**, the app collects: Email Address, User ID, Product Interaction, Other Diagnostic Data and
+> Other User Content, all linked to your account, all for app functionality only, none for tracking.
+>
+> ## How your data is protected
+> Our database and its backups are encrypted at rest with a server key, so someone who steals the database file
+> or a backup can't read anything in it, not even your email.
+>
+> This is not end-to-end encryption. The server decrypts your data to run the app and the AI agents you connect,
+> so the server, and so the developer who runs it, can technically read your deck.
+>
+> | If someone gets… | What they can read |
+> |---|---|
+> | A stolen copy of our database or a backup | Nothing |
+> | The server, or the developer who runs it | Your data, as needed to run the service |
+> | One of your sign-in tokens | Your deck, until the token is revoked or expires |
+>
+> ## Why
+> To run the app (your deck, scheduling, the widget, the AI agents you connect) and to answer support requests.
+> The legal basis is providing the service you asked for.
+>
+> ## Who can see it
+> You, through the app and the agents you connect. The developer can read the feedback you send and your related
+> app activity, which never contains card text, to improve la carte. The developer can technically read your deck
+> too (see "How your data is protected") but doesn't look at it unless you ask or it's needed to keep the service
+> running. We never sell or share your data. Google and Apple are used only to sign you in. Your data is stored
+> on the server that hosts la carte.
+>
+> When you connect an AI agent, what it reads from your deck is handled under that agent provider's own policy.
+> The same goes for "Ask about this card": it opens the AI app you chose (or copies the card) with that card's
+> question and answer, and that app's policy applies from there.
+>
+> ## How long
+> Until you delete your account; app activity for 90 days; server logs up to 30 days. Server backups are kept up
+> to 30 days, so deleted data leaves the backups within 30 days.
+>
+> ## Delete your account
+> In the app: Settings → Delete Account. It deletes your account, deck, review history, reports, feedback and
+> activity right away, and revokes Sign in with Apple. Copies left in our encrypted backups are gone within
+> 30 days. `<!-- if support_email -->`Or email {{support_email}} and we'll delete it within 30 days.`<!-- end -->`
+>
+> ## Your rights
+> You can ask for a copy of your data, its correction or its deletion
+> `<!-- if support_email -->`at {{support_email}}`<!-- end -->`, and complain to your data protection authority.
+>
+> ## Children
+> la carte is not directed at children under 13.
+>
+> ## Changes
+> We update this page and its date when this policy changes.
+
+### Changes from the spec's draft, and why
+Checked against `main` and specs 030a/b/e/f (accounts aren't in code yet):
+- Review history: no duration is stored per review (`ReviewLog` has rating, date, drag confidence); the timings
+  live in app activity, so "how long it took" moved there.
+- Activity: listed the real event kinds (`ActivityClient/Activity.swift`) and the session id.
+- Added **server logs** (uvicorn's access log is on: IP, path). The 30-day promise needs Docker log rotation in
+  Dokploy (`docs/deploy.md`): ops item.
+- Added **connected agents** (030b's `oauthclient` rows) and the **sign-in cookie** (030b's `lc_auth`).
+- Added **Ask about this card** (it puts the card's text in a claude.ai / chatgpt.com link).
+- Added "last used" (030a's `last_seen_at`) and settings (new-card step).
+- Added the App Store terms line (AC 7).
+- Kept every 030h AC 4 phrase verbatim. 032 changed (user, 2026-11-28): no per-user key, only 032a's server key.
+  The AC 4 phrases for 032 are being rewritten by architect; align the exact wording once they land (today the
+  page says "can't read" and "not end-to-end encryption").
+- Spec 032a (encryption at rest): added "How your data is protected" (encrypted at rest, a stolen file or backup
+  is unreadable, the server and so the operator can technically read the data, not end-to-end, plus a plain threat
+  table); "Who can see it", "Server logs" (query strings dropped) and "Delete your account" amended to match.

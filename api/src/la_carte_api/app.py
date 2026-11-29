@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from mcp.server.transport_security import TransportSecuritySettings
 from sqlalchemy.engine import Engine
 from sqlmodel import Session
-from starlette.responses import FileResponse
+from starlette.responses import FileResponse, HTMLResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from la_carte_api import auth, deck, oauth
@@ -18,6 +18,7 @@ from la_carte_api.db import open_database
 from la_carte_api.identity import apple_from, provider_from
 from la_carte_api.mcp_server import build_mcp
 from la_carte_api.rest import router
+from la_carte_api.site import PAGES, SITE, MediaFiles, render_pages
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -32,18 +33,26 @@ ICONS = {
     "/apple-logo-white.svg": ("apple-logo-white.svg", "image/svg+xml"),
     "/apple-logo-black.svg": ("apple-logo-black.svg", "image/svg+xml"),
 }
-# Served without a bearer token: clients fetch them anonymously. Every other REST route needs one.
-# (The OAuth routes of `oauth.routes` are public too; they are Starlette routes, not REST.)
-PUBLIC_PATHS = {"/health", *ICONS}
+# Served without a bearer token: clients fetch them anonymously (plus all of /site/media/, a mount).
+# Every other REST route needs one. (The OAuth routes of `oauth.routes` are public too; they are
+# Starlette routes, not REST.)
+PUBLIC_PATHS = {"/health", *ICONS, *PAGES, "/site/site.css"}
 PRUNE_EVERY = 24 * 60 * 60  # seconds: activity older than 90 days goes at start, then daily
 
 
-def icon_route(file: Path, media_type: str) -> Callable[[], FileResponse]:
-    def icon() -> FileResponse:
+def file_route(file: Path, media_type: str) -> Callable[[], FileResponse]:
+    def serve() -> FileResponse:
         headers = {"Cache-Control": "public, max-age=86400"}
         return FileResponse(file, media_type=media_type, headers=headers)
 
-    return icon
+    return serve
+
+
+def page_route(body: str) -> Callable[[], HTMLResponse]:
+    def page() -> HTMLResponse:
+        return HTMLResponse(body, headers={"Cache-Control": "public, max-age=300"})
+
+    return page
 
 
 def strip_query(record: logging.LogRecord) -> bool:
@@ -141,7 +150,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"status": "ok", "build": build}
 
     for path, (name, media_type) in ICONS.items():
-        app.add_api_route(path, icon_route(STATIC / name, media_type), include_in_schema=False)
+        app.add_api_route(path, file_route(STATIC / name, media_type), include_in_schema=False)
+
+    # Web pages (spec 030h): filled from config once, here.
+    for path, body in render_pages(settings).items():
+        app.add_api_route(path, page_route(body), include_in_schema=False)
+    css = file_route(SITE / "site.css", "text/css; charset=utf-8")
+    app.add_api_route("/site/site.css", css, include_in_schema=False)
+    app.mount("/site/media", MediaFiles(directory=SITE / "media"))
 
     app.include_router(router)
     app.router.routes.extend(oauth.routes(authorization))  # before the mount: ours win

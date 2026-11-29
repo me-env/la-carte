@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     # plain SQLite. `db_key_new` rekeys the file at start (rotation). Never logged.
     db_key: SecretStr | None = None
     db_key_new: SecretStr | None = None
+    # Web pages (spec 030h), all optional: the support address (support and privacy pages), who runs
+    # the service (privacy page; unset -> "the developer of la carte"), the App Store link (landing;
+    # unset -> "Coming soon to the App Store").
+    support_email: str | None = None
+    operator_name: str | None = None
+    app_store_url: str | None = None
     host: str = "127.0.0.1"
     port: int = 8000
     # Sign-in (spec 030b). Google "Web application" client; neither set and not `fake`: the

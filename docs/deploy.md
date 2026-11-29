@@ -18,8 +18,8 @@ docker-compose.yml (repo root)
                Apple in the app (spec 030e); unset = off; a partial set or a bad key stops the start
              LA_CARTE_SIGNUP (default open)  → `open`, or `allowlist`: only LA_CARTE_ALLOWED_EMAILS + the owner
              LA_CARTE_ALLOWED_EMAILS (allowlist only) → comma-separated emails
-             LA_CARTE_SUPPORT_EMAIL, LA_CARTE_OPERATOR_NAME (optional) → support and privacy pages (spec 030h)
-    auth     every request but /health and the icons: Authorization: Bearer <a user's token>
+             LA_CARTE_SUPPORT_EMAIL, LA_CARTE_OPERATOR_NAME, LA_CARTE_APP_STORE_URL (optional) → web pages (030h)
+    auth     every request but /health, the icons and the web pages (/, /privacy, /support, /site/…): Authorization: Bearer <a user's token>
     volume   la-carte-data → /data/la-carte.db
 ```
 
@@ -56,6 +56,7 @@ docker-compose.yml (repo root)
    LA_CARTE_ALLOWED_EMAILS=<a@example.com,b@example.com>            # allowlist only
    LA_CARTE_SUPPORT_EMAIL=<contact email>                           # web pages (spec 030h)
    LA_CARTE_OPERATOR_NAME=<who runs the service>
+   LA_CARTE_APP_STORE_URL=<App Store link>                          # optional; unset: "Coming soon"
    ```
    Without both Google values the API starts with Google sign-in off (personal access tokens only); Google
    sign-in also needs `LA_CARTE_PUBLIC_URL` with https. Only variables listed in `docker-compose.yml` reach
@@ -187,8 +188,14 @@ All optional unless noted; secrets only in Dokploy, never in the repo. The full 
 - Sign in with Apple (030e, 030g): `LA_CARTE_APPLE_TEAM_ID`, `LA_CARTE_APPLE_KEY_ID`,
   `LA_CARTE_APPLE_PRIVATE_KEY_B64` (`base64 -i AuthKey_<KEYID>.p8 | tr -d '\n'`), `LA_CARTE_APPLE_BUNDLE_ID`,
   `LA_CARTE_APPLE_SERVICES_ID`.
-- Web pages (030h): `LA_CARTE_SUPPORT_EMAIL`, `LA_CARTE_OPERATOR_NAME`, `LA_CARTE_APP_STORE_URL`. The landing page
-  is `<PUBLIC>/`, the privacy policy `<PUBLIC>/privacy`, support `<PUBLIC>/support`: served by the same container.
+- Web pages (030h): the landing page is `<PUBLIC>/`, the privacy policy `<PUBLIC>/privacy`, support
+  `<PUBLIC>/support`, served by the same container and filled from these at startup (restart after a change):
+  ```
+  LA_CARTE_SUPPORT_EMAIL=support@example.com          # support + privacy pages; unset: no contact line
+  LA_CARTE_OPERATOR_NAME=Example Name                 # privacy page; unset: "the developer of la carte"
+  LA_CARTE_APP_STORE_URL=https://apps.apple.com/app/id0  # landing badge; unset: "Coming soon to the App Store"
+  ```
+  The privacy policy's "Last updated" is written in `api/src/la_carte_api/site/privacy.html`: change it with the text.
 - Volume backups: keep **30 days or less** (the privacy policy promises it).
 
 ## Run the production image locally

@@ -166,13 +166,18 @@ final class MarketingUITests: XCTestCase {
 
   // MARK: - README motion clips (recorded with `--record`; `marketing/build-demo.py --clips` cuts them)
   //
+  // `testMotion_*` record light (README clips, web demo); `testMotionDark_*` the same clips in dark (web demo,
+  // `marketing/build-web-media.py`). Run each set on its own (`-only-testing`), into its own run folder.
   // Each clip starts and ends on a still screen, marked by `clip-<name>-start` / `clip-<name>-end` screenshots so
   // the cut finds them in Xcode's recording (which also shows the launch and the Home Screen).
 
   /// Tap to reveal a word card, then a person card.
+  @MainActor func testMotion_1_reveal() throws { try motionReveal(.light) }
+  @MainActor func testMotionDark_1_reveal() throws { try motionReveal(.dark) }
+
   @MainActor
-  func testMotion_1_reveal() throws {
-    let (server, app) = try motionDeck(["petrichor", "person", "halcyon"])
+  private func motionReveal(_ appearance: XCUIDevice.Appearance) throws {
+    let (server, app) = try motionDeck(appearance, ["petrichor", "person", "halcyon"])
     waitForLabel(el(app, "study.front"), "petrichor")
     clipMark("reveal-start")
     el(app, "study.reveal").tap()
@@ -190,9 +195,12 @@ final class MarketingUITests: XCTestCase {
   }
 
   /// Forgot, then Got it, by tapping the buttons: the card leaves, the next one fades in.
+  @MainActor func testMotion_2_tap() throws { try motionTap(.light) }
+  @MainActor func testMotionDark_2_tap() throws { try motionTap(.dark) }
+
   @MainActor
-  func testMotion_2_tap() throws {
-    let (server, app) = try motionDeck(["luminous", "halcyon", "Au"])
+  private func motionTap(_ appearance: XCUIDevice.Appearance) throws {
+    let (server, app) = try motionDeck(appearance, ["luminous", "halcyon", "Au"])
     waitForLabel(el(app, "study.front"), "luminous")
     clipMark("tap-start")
     el(app, "study.reveal").tap()
@@ -213,9 +221,12 @@ final class MarketingUITests: XCTestCase {
   }
 
   /// Forgot (drag left), then Got it (drag right): the dial follows the finger, the card leaves on release.
+  @MainActor func testMotion_3_drag() throws { try motionDrag(.light) }
+  @MainActor func testMotionDark_3_drag() throws { try motionDrag(.dark) }
+
   @MainActor
-  func testMotion_3_drag() throws {
-    let (server, app) = try motionDeck(["mellifluous", "Capital of Australia?", "luminous"])
+  private func motionDrag(_ appearance: XCUIDevice.Appearance) throws {
+    let (server, app) = try motionDeck(appearance, ["mellifluous", "Capital of Australia?", "luminous"])
     reveal(app, "mellifluous", "sweet-sounding")
     clipMark("drag-start")
     slowDrag(app, -0.5)
@@ -233,9 +244,12 @@ final class MarketingUITests: XCTestCase {
   }
 
   /// The last card of the day: Got it, then "All caught up" with the logo laying itself flat.
+  @MainActor func testMotion_4_finish() throws { try motionFinish(.light) }
+  @MainActor func testMotionDark_4_finish() throws { try motionFinish(.dark) }
+
   @MainActor
-  func testMotion_4_finish() throws {
-    let (server, app) = try motionDeck(["Au"])
+  private func motionFinish(_ appearance: XCUIDevice.Appearance) throws {
+    let (server, app) = try motionDeck(appearance, ["Au"])
     waitForLabel(el(app, "study.front"), "Au")
     clipMark("finish-start")
     el(app, "study.reveal").tap()
@@ -250,10 +264,10 @@ final class MarketingUITests: XCTestCase {
     server.stop()
   }
 
-  /// A light-mode app on a deck of just these due cards (fronts from `demoDeck`; "person" = Nora Vale).
+  /// The app in `appearance` on a deck of just these due cards (fronts from `demoDeck`; "person" = Nora Vale).
   @MainActor
-  private func motionDeck(_ fronts: [String]) throws -> (StubAPIServer, XCUIApplication) {
-    XCUIDevice.shared.appearance = .light
+  private func motionDeck(_ appearance: XCUIDevice.Appearance, _ fronts: [String]) throws -> (StubAPIServer, XCUIApplication) {
+    XCUIDevice.shared.appearance = appearance
     let server = StubAPIServer()
     try server.start()
     let backs = ["petrichor": "the smell of rain on dry earth", "halcyon": "calm and peaceful", "luminous": "full of light",

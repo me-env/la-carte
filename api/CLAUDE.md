@@ -6,7 +6,8 @@
 - `scripts/api-test.sh` must be green (ruff check, ruff format --check, pytest, then `scripts/api-fake-signin.sh`:
   a fake-provider sign-in over HTTP that also prints a PAT for e2e).
 - Config via `LA_CARTE_*` env vars (`config.py`): `DATABASE_URL`, `OWNER_EMAIL`, `API_TOKEN` (imported once as the
-  owner's PAT), `PUBLIC_URL` (OAuth issuer, MCP resource, icon URL), `HOST`, `PORT`, and for sign-in (spec 030b)
+  owner's PAT), `PUBLIC_URL` (OAuth issuer, MCP resource, icon URL), `HOST`, `PORT`; web pages (`site.py`, spec 030h):
+  `SUPPORT_EMAIL`, `OPERATOR_NAME`, `APP_STORE_URL`; and for sign-in (spec 030b)
   `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `SIGNUP` (`open`|`allowlist`), `ALLOWED_EMAILS`,
   `IDENTITY_PROVIDER` (`fake` for tests/e2e), `FAKE_EMAIL`, and Sign in with Apple (spec 030e, all four or none)
   `APPLE_TEAM_ID`/`APPLE_KEY_ID`/`APPLE_PRIVATE_KEY_B64`/`APPLE_BUNDLE_ID`, plus `APPLE_SERVICES_ID` for "Continue
