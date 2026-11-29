@@ -26,13 +26,16 @@ let package = Package(
         "DesignSystem",
         "NoteEditorFeature",
         "SettingsFeature",
+        "SignInFeature",
         "StudyFeature",
         .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
       ]
     ),
     .testTarget(
       name: "AppFeatureTests",
-      dependencies: ["AppFeature", "APIClient", "DeckFeature", "NoteEditorFeature", "SettingsFeature", "StudyFeature"]
+      dependencies: [
+        "AppFeature", "APIClient", "DeckFeature", "NoteEditorFeature", "SettingsFeature", "SignInFeature", "StudyFeature",
+      ]
     ),
     // Own bundle: its window renders hold the main actor for seconds, which starved the TestStore tests beside it.
     .testTarget(
@@ -67,7 +70,7 @@ let package = Package(
       dependencies: ["DeckFeature", "ActivityClient", "APIClient", "NoteEditorFeature", "SettingsFeature"]
     ),
     .target(
-      name: "SettingsFeature",
+      name: "AccessTokensFeature",
       dependencies: [
         "APIClient",
         "AskAIClient",
@@ -75,7 +78,30 @@ let package = Package(
         .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
       ]
     ),
-    .testTarget(name: "SettingsFeatureTests", dependencies: ["SettingsFeature", "APIClient", "AskAIClient", "DesignSystem"]),
+    .testTarget(name: "AccessTokensFeatureTests", dependencies: ["AccessTokensFeature", "APIClient", "AskAIClient"]),
+    .target(
+      name: "SettingsFeature",
+      dependencies: [
+        "AccessTokensFeature",
+        "APIClient",
+        "ActivityClient",
+        "AskAIClient",
+        "DesignSystem",
+        .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
+      ]
+    ),
+    .testTarget(
+      name: "SettingsFeatureTests", dependencies: ["SettingsFeature", "AccessTokensFeature", "ActivityClient", "APIClient", "AskAIClient", "DesignSystem"]
+    ),
+    .target(
+      name: "SignInFeature",
+      dependencies: [
+        "APIClient",
+        "DesignSystem",
+        .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
+      ]
+    ),
+    .testTarget(name: "SignInFeatureTests", dependencies: ["SignInFeature", "APIClient"]),
     .target(
       name: "StudyFeature",
       dependencies: [

@@ -31,15 +31,14 @@ public struct DeckFeature {
     }
 
     enum Message: Equatable {
-      case noCards, noMatches, offline, notSetUp, unauthorized
+      case noCards, noMatches, offline, signedOut
 
       var title: String {
         switch self {
         case .noCards: "No cards yet"
         case .noMatches: "No matches"
         case .offline: "Can't reach your deck"
-        case .notSetUp: "Connect your deck"
-        case .unauthorized: "Token rejected"
+        case .signedOut: "Sign in to get your deck."
         }
       }
 
@@ -47,9 +46,7 @@ public struct DeckFeature {
       var detail: String? {
         switch self {
         case .noCards: "Ask your agent to add some"
-        case .notSetUp: "Add your server URL and token in Settings."
-        case .unauthorized: "Check your token in Settings."
-        case .noMatches, .offline: nil
+        case .noMatches, .offline, .signedOut: nil
         }
       }
 
@@ -58,8 +55,7 @@ public struct DeckFeature {
         case .noCards: "rectangle.stack"
         case .noMatches: "magnifyingglass"
         case .offline: "wifi.slash"
-        case .notSetUp: "link"
-        case .unauthorized: "key"
+        case .signedOut: "person.crop.circle"
         }
       }
     }
@@ -69,16 +65,10 @@ public struct DeckFeature {
       switch phase {
       case .loading: nil
       case .offline: .offline
-      case .notSetUp: .notSetUp
-      case .unauthorized: .unauthorized
+      case .notSetUp, .unauthorized: .signedOut
       case .loaded where notes.isEmpty: query.isEmpty ? .noCards : .noMatches
       case .loaded: nil
       }
-    }
-
-    /// Only Settings can fix a missing or rejected token.
-    var showsSettingsButton: Bool {
-      phase == .notSetUp || phase == .unauthorized
     }
   }
 
@@ -99,6 +89,8 @@ public struct DeckFeature {
     @CasePathable
     public enum Delegate {
       case deckChanged
+      /// No credential, the server rejected it after a refresh, or Settings signed out (spec 030c).
+      case signInRequired(sessionExpired: Bool)
     }
   }
 
@@ -165,7 +157,11 @@ public struct DeckFeature {
 
       case let .notesResponse(.failure(error)):
         state.notes = []
-        state.phase = (error as? APIError)?.isUnauthorized == true ? .unauthorized : .offline
+        guard (error as? APIError)?.isUnauthorized != true else {
+          state.phase = .unauthorized
+          return .send(.delegate(.signInRequired(sessionExpired: true)))
+        }
+        state.phase = .offline
         return .none
 
       case .deleteResponse(.success):
@@ -182,18 +178,8 @@ public struct DeckFeature {
         state.notes.updateOrInsert(note, at: 0)
         return .send(.delegate(.deckChanged))
 
-      case .destination(.presented(.settings(.delegate(.serverChanged)))):
-        return .merge(
-          loadNotes(&state),
-          .send(.delegate(.deckChanged))
-        )
-
-      // Closing Settings counts as saving it. Runs before `ifLet` clears the destination.
-      case .destination(.dismiss) where state.destination?.is(\.settings) == true:
-        return .merge(
-          loadNotes(&state),
-          .send(.delegate(.deckChanged))
-        )
+      case .destination(.presented(.settings(.delegate(.signedOut)))):
+        return .send(.delegate(.signInRequired(sessionExpired: false)))
 
       case .binding, .destination, .delegate:
         return .none
@@ -217,13 +203,13 @@ public struct DeckFeature {
     }
   }
 
-  /// Loads the notes matching the search field; without a server URL and a token, makes no request (spec 008).
+  /// Loads the notes matching the search field; without a server URL and a credential, asks to sign in (spec 030c).
   /// Every load shares one cancel id, so a slow response never overwrites a newer one.
   private func loadNotes(_ state: inout State, after delay: Duration = .zero) -> Effect<Action> {
     guard apiClient.isConfigured() else {
       state.notes = []
       state.phase = .notSetUp
-      return .cancel(id: CancelID.load)
+      return .merge(.cancel(id: CancelID.load), .send(.delegate(.signInRequired(sessionExpired: false))))
     }
     let query = state.query
     return .run { [apiClient, clock] send in

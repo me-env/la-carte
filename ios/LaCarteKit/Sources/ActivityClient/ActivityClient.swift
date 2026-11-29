@@ -10,6 +10,8 @@ public struct ActivityClient: Sendable {
   public var log: @Sendable (_ activity: Activity) -> Void = { _ in }
   /// The time durations are measured with. Fixed in tests, so features that log need no `date` override.
   public var now: @Sendable () -> Date = { Date() }
+  /// Drops every unsent event, in memory and on disk, after those already logged (account deleted, spec 030c).
+  public var deleteBuffer: @Sendable () -> Void = {}
 }
 
 extension ActivityClient: DependencyKey {
@@ -17,7 +19,9 @@ extension ActivityClient: DependencyKey {
   /// instead of the app's (QA), and is the only way a `mock*` API mode logs at all.
   public static var liveValue: ActivityClient {
     let environment = ProcessInfo.processInfo.environment
-    guard isEnabled(environment: environment) else { return ActivityClient(log: { _ in }, now: { Date() }) }
+    guard isEnabled(environment: environment) else {
+      return ActivityClient(log: { _ in }, now: { Date() }, deleteBuffer: {})
+    }
     let activityURL = environment["LA_CARTE_ACTIVITY_URL"].flatMap(APIClient.httpURL)
     let api = api(environment: environment, activityURL: activityURL)
     // Without a server URL and a token, events still buffer and nothing is sent; the QA URL needs no token.
@@ -29,13 +33,20 @@ extension ActivityClient: DependencyKey {
   }
 
   /// No-op: logging never feeds back into state, so features that log don't force every test to stub it.
-  public static let testValue = ActivityClient(log: { _ in }, now: { Date(timeIntervalSince1970: 0) })
+  public static let testValue = ActivityClient(
+    log: { _ in }, now: { Date(timeIntervalSince1970: 0) }, deleteBuffer: {}
+  )
   public static let previewValue = testValue
 
   /// A client that keeps what is logged, for TestStore assertions.
   public static func recording() -> (ActivityClient, LockIsolated<[Activity]>) {
     let logged = LockIsolated<[Activity]>([])
-    return (ActivityClient(log: { activity in logged.withValue { $0.append(activity) } }, now: testValue.now), logged)
+    return (
+      ActivityClient(
+        log: { activity in logged.withValue { $0.append(activity) } }, now: testValue.now, deleteBuffer: {}
+      ),
+      logged
+    )
   }
 
   static func isEnabled(environment: [String: String]) -> Bool {
@@ -58,7 +69,15 @@ extension ActivityClient: DependencyKey {
     let osName = "iOS \(os.majorVersion).\(os.minorVersion)" + (os.patchVersion > 0 ? ".\(os.patchVersion)" : "")
     let session = LockIsolated(Session())
     let buffering = LockIsolated<Task<Void, Never>?>(nil)
-    let (stream, continuation) = AsyncStream.makeStream(of: ActivityEvent.self)
+    let (stream, continuation) = AsyncStream.makeStream(of: ActivityLog.Entry.self)
+    @Sendable func startBuffering() {
+      buffering.withValue { buffering in
+        guard buffering == nil else { return }
+        buffering = Task.detached(priority: .utility) {
+          await ActivityLog(fileURL: fileURL, isConfigured: isConfigured, send: api.sendActivity).run(stream)
+        }
+      }
+    }
 
     let client = ActivityClient(
       log: { activity in
@@ -68,15 +87,14 @@ extension ActivityClient: DependencyKey {
             appVersion: appVersion, build: build, os: osName, cardID: activity.cardID, data: activity.data
           )
         }
-        buffering.withValue { buffering in
-          guard buffering == nil else { return }
-          buffering = Task.detached(priority: .utility) {
-            await ActivityLog(fileURL: fileURL, isConfigured: isConfigured, send: api.sendActivity).run(stream)
-          }
-        }
-        continuation.yield(event)
+        startBuffering()
+        continuation.yield(.event(event))
       },
-      now: { Date() }
+      now: { Date() },
+      deleteBuffer: {
+        startBuffering()
+        continuation.yield(.deleteAll)
+      }
     )
     return (client, {
       continuation.finish()
@@ -94,13 +112,8 @@ extension ActivityClient: DependencyKey {
     configuration.waitsForConnectivity = false
     let session = URLSession(configuration: configuration)
     return .live(
-      baseURL: {
-        activityURL
-          ?? APIClient.resolvedBaseURL(
-            environment: environment, stored: AppGroup.defaults.string(forKey: APIClient.urlDefaultsKey)
-          )
-      },
-      token: { APIClient.resolvedToken(environment: environment, stored: TokenStore.liveValue.load) },
+      environment: environment,
+      baseURL: { activityURL ?? APIClient.serverURL(environment: environment) },
       load: { try await session.data(for: $0) }
     )
   }

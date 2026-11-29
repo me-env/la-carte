@@ -7,5 +7,10 @@
 	<array>
 		<string>$(LA_CARTE_APP_GROUP)</string>
 	</array>
+	<!-- Sign in with Apple (spec 030f decision 6): the app only, not the widget. -->
+	<key>com.apple.developer.applesignin</key>
+	<array>
+		<string>Default</string>
+	</array>
 </dict>
 </plist>

@@ -194,11 +194,8 @@ public struct StudyView: View {
         }
       }
 
-    case .notSetUp:
-      settingsPrompt("Connect your deck", detail: "Add your server URL and token in Settings.")
-
-    case .unauthorized:
-      settingsPrompt("Token rejected", detail: "Check your token in Settings.")
+    case .notSetUp, .unauthorized:
+      centeredMessage { message("Sign in to get your deck.") }
     }
   }
 
@@ -216,21 +213,6 @@ public struct StudyView: View {
       .foregroundStyle(Theme.secondaryInk)
       .multilineTextAlignment(.center)
       .accessibilityIdentifier("study.detail")
-  }
-
-  /// "Connect your deck" and "Token rejected": both are fixed in Settings (spec 008).
-  private func settingsPrompt(_ text: String, detail: String) -> some View {
-    centeredMessage {
-      VStack(spacing: Theme.Spacing.m) {
-        VStack(spacing: Theme.Spacing.s) {
-          message(text)
-          self.detail(detail)
-        }
-        Button { store.send(.openSettingsTapped) } label: { textButtonLabel("Open Settings") }
-          .buttonStyle(.plain)
-          .accessibilityIdentifier("study.openSettings")
-      }
-    }
   }
 
   /// A scroll view the size of the content area, so a centered message can still scroll at large text sizes.

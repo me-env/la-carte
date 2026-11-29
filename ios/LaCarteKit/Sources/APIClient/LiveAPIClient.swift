@@ -2,8 +2,8 @@ import Dependencies
 import Foundation
 
 extension APIClient: DependencyKey {
-  /// Key of the API URL entered in Settings, in `AppGroup.defaults`; the single place it is spelled.
-  public static let urlDefaultsKey = "apiURL"
+  /// Info.plist key of the app and the widget carrying the build setting `LA_CARTE_DEFAULT_API_URL` (spec 030c).
+  static let defaultURLKey = "LaCarteDefaultAPIURL"
 
   /// Launch environment (set by UI tests, or in the Xcode scheme):
   /// - `LA_CARTE_API=mock`      → in-memory deck seeded with `[Card].fixtures` (deterministic screenshots)
@@ -12,39 +12,69 @@ extension APIClient: DependencyKey {
   /// - `LA_CARTE_API=mock-labels` → `[Note].labelFixtures`, one row per deck label relative to launch (spec 028)
   /// - `LA_CARTE_STARTED`, `LA_CARTE_AT_RISK`, `LA_CARTE_MILESTONE`, `LA_CARTE_NEW_TODAY` → a mock's daily ladder
   ///   (spec 021, see `inMemory(notes:environment:now:)`)
-  /// - `LA_CARTE_API_URL=…`     → base URL of the API, wins over the one entered in Settings (no default)
-  /// - `LA_CARTE_API_TOKEN=…`   → bearer token, wins over the one entered in Settings
-  /// The widget has no launch environment, so it resolves from the App Group and the Keychain only.
+  /// - `LA_CARTE_AUTH=signed-out|not-allowed` → a mock deck behind a mock sign-in (`AuthClient.inMemory`)
+  /// - `LA_CARTE_API_URL=…`     → base URL of the API, wins over the build's default
+  /// - `LA_CARTE_API_TOKEN=…`   → bearer token, wins over the session
   public static var liveValue: APIClient {
-    live(environment: ProcessInfo.processInfo.environment) { AppGroup.defaults.string(forKey: urlDefaultsKey) }
+    live(environment: ProcessInfo.processInfo.environment)
   }
 
-  static func live(environment: [String: String], storedURL: @escaping @Sendable () -> String?) -> APIClient {
-    switch environment["LA_CARTE_API"] {
-    case "mock": return .inMemory(notes: [Card].fixtures.map(\.basicNote), environment: environment)
-    case "mock-notes": return .inMemory(notes: .fixtures, environment: environment)
-    case "mock-lengths": return .inMemory(notes: [Card].lengthFixtures.map(\.basicNote), environment: environment)
-    case "mock-labels":
-      let now = Date()
-      return .inMemory(
-        notes: .labelFixtures(now: now), environment: environment, now: now, held: [[Note].labelFixturesReported]
-      )
-    default: break
-    }
+  /// The widget extension's client: it has no session, only its own `stats` token (spec 030c decision 6).
+  public static var widgetValue: APIClient {
+    let environment = ProcessInfo.processInfo.environment
     return .live(
-      baseURL: {
-        resolvedBaseURL(environment: environment, stored: storedURL())
-      },
-      token: {
-        resolvedToken(environment: environment, stored: TokenStore.liveValue.load)
-      }
+      baseURL: { serverURL(environment: environment) },
+      credentials: .fixed { widgetToken(environment: environment, widgetToken: .widgetToken, legacy: .apiToken) }
     )
   }
 
-  /// Launch env > URL stored by Settings > none: there is no built-in server (spec 008).
+  static func live(environment: [String: String]) -> APIClient {
+    var client: APIClient
+    switch mockMode(environment) {
+    case "mock": client = .inMemory(notes: [Card].fixtures.map(\.basicNote), environment: environment)
+    case "mock-notes": client = .inMemory(notes: .fixtures, environment: environment)
+    case "mock-lengths": client = .inMemory(notes: [Card].lengthFixtures.map(\.basicNote), environment: environment)
+    case "mock-labels":
+      let now = Date()
+      client = .inMemory(
+        notes: .labelFixtures(now: now), environment: environment, now: now, held: [[Note].labelFixturesReported]
+      )
+    default:
+      return .live(environment: environment, baseURL: { serverURL(environment: environment) })
+    }
+    client.isConfigured = { InMemoryAuth.isSignedIn.value }
+    return client
+  }
+
+  /// `LA_CARTE_API`, or `mock` when only `LA_CARTE_AUTH` is set: a mock sign-in leads to the mock deck.
+  static func mockMode(_ environment: [String: String]) -> String? {
+    environment["LA_CARTE_API"] ?? (environment["LA_CARTE_AUTH"] == nil ? nil : "mock")
+  }
+
+  /// The app's client on `baseURL`, signed in as spec 030c decision 5 says: launch env token > session > the legacy
+  /// `api-token`. Shares the process's `SessionStore`, so a refresh is never run twice.
+  public static func live(
+    environment: [String: String],
+    baseURL: @escaping @Sendable () -> URL?,
+    load: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse) = {
+      try await URLSession.shared.data(for: $0)
+    }
+  ) -> APIClient {
+    .live(
+      baseURL: baseURL, credentials: .app(environment: environment, sessions: .live, legacy: .apiToken), load: load
+    )
+  }
+
+  /// The only server the app talks to: launch env > the build's default > none (spec 030c decision 5).
+  public static func serverURL(environment: [String: String]) -> URL? {
+    resolvedBaseURL(
+      environment: environment, buildDefault: Bundle.main.object(forInfoDictionaryKey: defaultURLKey) as? String
+    )
+  }
+
   /// Only http(s) URLs with a host count; anything else is treated as unset.
-  public static func resolvedBaseURL(environment: [String: String], stored: String?) -> URL? {
-    environment["LA_CARTE_API_URL"].flatMap(httpURL) ?? stored.flatMap(httpURL)
+  static func resolvedBaseURL(environment: [String: String], buildDefault: String?) -> URL? {
+    environment["LA_CARTE_API_URL"].flatMap(httpURL) ?? buildDefault.flatMap(httpURL)
   }
 
   /// The trimmed string as a URL if it is http(s) with a host, else nil.
@@ -56,24 +86,34 @@ extension APIClient: DependencyKey {
     return url
   }
 
-  /// Launch env > token stored by Settings > none. Empty values count as unset.
-  public static func resolvedToken(environment: [String: String], stored: () -> String?) -> String? {
-    if let token = environment["LA_CARTE_API_TOKEN"], !token.isEmpty {
-      return token
-    }
-    return stored().flatMap { $0.isEmpty ? nil : $0 }
+  /// The widget's token: launch env > `widget-token` > the legacy `api-token` (spec 030c decision 6).
+  static func widgetToken(environment: [String: String], widgetToken: KeychainItem, legacy: KeychainItem) -> String? {
+    nonEmpty(environment["LA_CARTE_API_TOKEN"])
+      ?? widgetToken.load().flatMap { try? JSONDecoder().decode(WidgetToken.self, from: Data($0.utf8)).token }
+      ?? nonEmpty(legacy.load())
   }
 
-  /// `baseURL` and `token` are read on every request and every `isConfigured` check,
-  /// so Settings changes apply without a relaunch. Tests replace `load` to capture requests.
-  public static func live(
+  /// A client with one fixed token source and no refresh (tests).
+  static func live(
     baseURL: @escaping @Sendable () -> URL?,
     token: @escaping @Sendable () -> String?,
     load: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse) = {
       try await URLSession.shared.data(for: $0)
     }
   ) -> APIClient {
-    let http = HTTP(baseURL: baseURL, token: token, load: load)
+    .live(baseURL: baseURL, credentials: .fixed(token), load: load)
+  }
+
+  /// `baseURL` and the credentials are read on every request and every `isConfigured` check, so signing in or out
+  /// applies without a relaunch. Tests replace `load` to capture requests.
+  static func live(
+    baseURL: @escaping @Sendable () -> URL?,
+    credentials: Credentials,
+    load: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse) = {
+      try await URLSession.shared.data(for: $0)
+    }
+  ) -> APIClient {
+    let http = HTTP(baseURL: baseURL, credentials: credentials, load: load)
     return APIClient(
       dueCards: { limit in
         try await http.send("GET", "cards/due", query: ["limit": "\(limit)"])
@@ -108,9 +148,19 @@ extension APIClient: DependencyKey {
       sendActivity: { events in
         _ = try await http.data("POST", "activity", body: ["events": events])
       },
+      listTokens: {
+        try await http.send("GET", "me/tokens")
+      },
+      createToken: { name, expiresInDays in
+        try await http.send("POST", "me/tokens", body: TokenBody(name: name, expiresInDays: expiresInDays))
+      },
+      revokeToken: { id in
+        _ = try await http.data("DELETE", "me/tokens/\(id)")
+      },
       isConfigured: {
-        baseURL() != nil && token() != nil
-      }
+        baseURL().map(credentials.exist) ?? false
+      },
+      baseURL: baseURL
     )
   }
 }
@@ -141,9 +191,28 @@ private struct ReportBody: Encodable {
   var comment: String?
 }
 
-private struct HTTP: Sendable {
+/// `POST /me/tokens` body: always the `deck` scope, and `expires_in_days` sent as `null` for a token that never
+/// expires.
+private struct TokenBody: Encodable {
+  var name: String
+  var expiresInDays: Int?
+
+  enum CodingKeys: String, CodingKey {
+    case name, scope
+    case expiresInDays = "expires_in_days"
+  }
+
+  func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(name, forKey: .name)
+    try container.encode("deck", forKey: .scope)
+    try container.encode(expiresInDays, forKey: .expiresInDays)
+  }
+}
+
+struct HTTP: Sendable {
   let baseURL: @Sendable () -> URL?
-  let token: @Sendable () -> String?
+  let credentials: Credentials
   let load: @Sendable (URLRequest) async throws -> (Data, URLResponse)
 
   func send<Response: Decodable>(
@@ -162,26 +231,37 @@ private struct HTTP: Sendable {
     query: [String: String] = [:],
     body: (any Encodable)? = nil
   ) async throws -> Data {
-    guard var url = baseURL()?.appending(path: path) else { throw URLError(.unsupportedURL) }
+    guard let baseURL = baseURL() else { throw URLError(.unsupportedURL) }
+    var url = baseURL.appending(path: path)
     if !query.isEmpty {
       url.append(queryItems: query.map { URLQueryItem(name: $0.key, value: $0.value) })
     }
     var request = URLRequest(url: url)
     request.httpMethod = method
-    if let token = token() {
-      request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-    }
     if let body {
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
       request.httpBody = try JSONEncoder().encode(body)
     }
 
-    let (data, response) = try await load(request)
-    let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+    let token = try await credentials.token(baseURL)
+    var (data, statusCode) = try await send(request, token: token)
+    // A rejected session token gets one refresh and one retry (spec 030c decision 4).
+    if statusCode == 401, let token, let fresh = try await credentials.refreshed(token, baseURL) {
+      (data, statusCode) = try await send(request, token: fresh)
+    }
     guard (200..<300).contains(statusCode) else {
       throw APIError(statusCode: statusCode, message: String(decoding: data, as: UTF8.self))
     }
     return data
+  }
+
+  private func send(_ request: URLRequest, token: String?) async throws -> (Data, Int) {
+    var request = request
+    if let token {
+      request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    }
+    let (data, response) = try await load(request)
+    return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
   }
 }
 

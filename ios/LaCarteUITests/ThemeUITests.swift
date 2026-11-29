@@ -46,8 +46,8 @@ final class ThemeUITests: XCTestCase {
     for (a, b) in zip(frames, frames.dropFirst()) {
       XCTAssertLessThanOrEqual(a.maxX, b.minX + 0.5, "options out of order / overlapping: \(frames)")
     }
-    XCTAssertGreaterThanOrEqual(frames[0].minY, el(app, "settings.test").frame.maxY - 1,
-                                "Appearance not below the server section")
+    XCTAssertGreaterThanOrEqual(frames[0].minY, el(app, "settings.signOut").frame.maxY - 1,
+                                "Appearance not below the Account section")
     waitForColors(app, [
       ("sheet background left of the options", CGPoint(x: 3, y: frames[0].midY), Palette.light.background),
     ])
@@ -110,11 +110,10 @@ final class ThemeUITests: XCTestCase {
       themeButton(app, forced).tap()
       assertSelected(app, forced)
       assertSettingsColors(app, forcedPalette, "\(forced) on the other device appearance")
-      // Keyboard follows the forced scheme (#3).
-      tapField(app, "settings.url")
-      assertKeyboard(app, dark: forced == "dark", "\(forced) forced")
-      snapshot("settings-forced-\(forced)-keyboard", appearance: device)
+      // Keyboard follows the forced scheme (#3): Settings has no text field since 030c, so the new-card editor.
       closeSettings(app)
+      assertKeyboardInNewCard(app, dark: forced == "dark", "\(forced) forced", shot: "settings-forced-\(forced)-keyboard",
+                              appearance: device)
       closeDeck(app)
       assertStudyColors(app, forcedPalette, "study, \(forced) forced")
       assertStatusBar(app, darkScheme: forced == "dark", "\(forced) forced")
@@ -190,10 +189,9 @@ final class ThemeUITests: XCTestCase {
     themeButton(app, "forest").tap()
     assertSelected(app, "forest")
     assertSettingsColors(app, .forest, "forest from the picker")
-    tapField(app, "settings.url")
-    assertKeyboard(app, dark: true, "forest from the picker")
-    snapshot("settings-forest-keyboard", appearance: .light)
     closeSettings(app)
+    assertKeyboardInNewCard(app, dark: true, "forest from the picker", shot: "settings-forest-keyboard",
+                            appearance: .light)
     closeDeck(app)
     assertStudyColors(app, .forest, "study, forest from the picker")
     assertStatusBar(app, darkScheme: true, "forest from the picker")
@@ -377,9 +375,16 @@ final class ThemeUITests: XCTestCase {
   }
 
   @MainActor
-  private func tapField(_ app: XCUIApplication, _ id: String) {
-    el(app, id).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-    XCTAssertTrue(app.keyboards.firstMatch.waitFor(timeout: 5), "no keyboard after tapping \(id)")
+  /// From the deck: `deck.add` opens the new-card editor with the keyboard up; checks its scheme, then closes it.
+  private func assertKeyboardInNewCard(_ app: XCUIApplication, dark: Bool, _ context: String, shot: String,
+                                       appearance: XCUIDevice.Appearance) {
+    el(app, "deck.add").tap()
+    waitForSheet(app, "New card")
+    XCTAssertTrue(app.keyboards.firstMatch.waitFor(timeout: 5), "no keyboard in the new-card editor")
+    assertKeyboard(app, dark: dark, context)
+    snapshot(shot, appearance: appearance)
+    el(app, "editor.close").tap()
+    waitForAbsence(editorBar(app))
   }
 
   @MainActor
@@ -434,13 +439,12 @@ final class ThemeUITests: XCTestCase {
                                     file: StaticString = #filePath, line: UInt = #line) {
     let window = app.windows.firstMatch.frame
     // 009b #4: Form on Theme.background, rows on Theme.surface; close + segments are system controls.
-    let url = el(app, "settings.url").frame, picker = themeSegment(app, "System").frame
+    let row = el(app, "settings.signOut").frame, picker = themeSegment(app, "System").frame
     waitForColors(app, [
-      ("settings background left of the URL row", CGPoint(x: 4, y: url.midY), p.background),
-      ("settings background near the bottom", CGPoint(x: window.midX, y: window.maxY - 60), p.background),
-      ("settings URL row fill", CGPoint(x: url.maxX - 4, y: url.midY), p.surface),
+      ("settings background left of the Sign Out row", CGPoint(x: 4, y: row.midY), p.background),
+      ("settings Sign Out row fill", CGPoint(x: window.maxX - 40, y: row.midY), p.surface),
       ("settings Appearance row fill", CGPoint(x: picker.minX - 6, y: picker.midY), p.surface),
     ], context: context, file: file, line: line)
-    assertNotTintedBlue(app, "settings.test", file: file, line: line)
+    assertNotTintedBlue(app, "settings.signOut", file: file, line: line)
   }
 }
