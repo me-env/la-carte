@@ -135,6 +135,8 @@ def test_review_rejects_a_confidence_outside_0_1(client):
         ("/icon.svg", "image/svg+xml"),
         ("/apple-logo-white.svg", "image/svg+xml"),
         ("/apple-logo-black.svg", "image/svg+xml"),
+        ("/google-logo-light.svg", "image/svg+xml"),
+        ("/google-logo-dark.svg", "image/svg+xml"),
     ],
 )
 def test_icons_are_served_without_the_token(path, media_type):

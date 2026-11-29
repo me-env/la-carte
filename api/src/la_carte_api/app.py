@@ -32,6 +32,11 @@ ICONS = {
     # developer.apple.com/design/resources (Logo-Sign-in-with-Apple, Left-aligned Small): never edit
     "/apple-logo-white.svg": ("apple-logo-white.svg", "image/svg+xml"),
     "/apple-logo-black.svg": ("apple-logo-black.svg", "image/svg+xml"),
+    # Google's "G" for the consent page's Google button, byte-for-byte from the Sign in with Google
+    # branding guidelines' download (signin-assets.zip, Android + Web/SVG, Light and Dark, Show
+    # text=No, Shape=Pill): never edit. The page shows only the G, cropped from the file.
+    "/google-logo-light.svg": ("google-logo-light.svg", "image/svg+xml"),
+    "/google-logo-dark.svg": ("google-logo-dark.svg", "image/svg+xml"),
 }
 # Served without a bearer token: clients fetch them anonymously (plus all of /site/media/, a mount).
 # Every other REST route needs one. (The OAuth routes of `oauth.routes` are public too; they are

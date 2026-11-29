@@ -185,8 +185,15 @@ app-only). Rules:
   hairline ring and, in light only, a soft shadow (black 6%, blur 24). The widget is rounded at 13% (an iOS small widget). Light and
   dark stills through `<picture>`; videos are `muted autoplay loop playsinline` with a poster, and under
   `prefers-reduced-motion` the poster replaces the video (`.motion` / `.still`).
-- **No** JavaScript, web fonts, external resources, gradients, banners, carousels, device frames or Apple/Vyst
-  icons (the App Store badge is Apple's official artwork, committed unaltered, only when the URL is set).
+- **App icon:** `icon.svg` with the iOS icon mask (`border-radius: 22.37%`) and a 1 px `--hairline` ring, never a
+  bare square; the consent page does the same.
+- **Third-party artwork** (since 2026-11-29): official files only, committed byte-for-byte with their SHA-256 pinned
+  in a test, used as their owner's guidelines say: Apple's App Store badge (only when the URL is set) and Sign in
+  with Apple logo, Google's "G". Never redraw, recolour or re-export them; CSS may scale (aspect kept) and crop.
+- **Consent page** (`oauth.py`, `STYLE`): one column centred 48 px above the middle (optical centre). Two 44 px
+  pills: Sign in with Apple (black on light, white on dark) and Continue with Google (Google's Light / Dark button
+  colours, its "G" cropped at 22 px from the bundle's 40 px icon-button SVG scaled 1.1x, 11 px to the title).
+- **No** JavaScript, web fonts, external resources, gradients, banners, carousels, device frames or Vyst icons.
 
 ## QA visual checklist
 Screen visuals are judged on real-view renders (`scripts/ios-test.sh --render`) or UI-test screenshots, never hand-built mocks. Glass is judged only on UI-test screenshots.

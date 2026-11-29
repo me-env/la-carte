@@ -140,6 +140,34 @@ def test_apples_logo_files_are_unmodified():
         assert hashlib.sha256((STATIC / name).read_bytes()).hexdigest() == digest
 
 
+def test_the_google_button_shows_googles_logo():
+    """With Google as the provider, its button carries Google's "G" (the light file, the dark one
+    in dark mode); a provider that isn't Google gets a plain "Continue"."""
+    google = _app(identity_provider="google", google_client_id="id", google_client_secret="secret")
+    with google:
+        _, _, request_id = _consent(google)
+        body = google.get("/oauth/consent", params={"request": request_id}).text
+        assert 'id="continue" class="google"' in body and "Continue with Google" in body
+        assert '"/google-logo-light.svg"' in body and '"/google-logo-dark.svg"' in body
+        for logo in ("/google-logo-light.svg", "/google-logo-dark.svg"):
+            assert google.get(logo).headers["content-type"] == "image/svg+xml"
+    with _app() as fake:
+        _, _, request_id = _consent(fake)
+        body = fake.get("/oauth/consent", params={"request": request_id}).text
+        assert ">Continue</button>" in body and "google-logo" not in body
+
+
+def test_googles_logo_files_are_unmodified():
+    """Google's "G" may not be altered (Sign in with Google branding guidelines): the bytes of
+    signin-assets.zip, Android + Web/SVG/{Light,Dark}, Show text=No, Shape=Pill."""
+    expected = {
+        "google-logo-light.svg": "01485c12740ba7b0eecb07f74a83d46d9e328d496c8e610640e6a705590ac325",
+        "google-logo-dark.svg": "8c31eec914c553c267055e7739a583ded02ef03cf49ef6b9b5f12a217fd5258d",
+    }
+    for name, digest in expected.items():
+        assert hashlib.sha256((STATIC / name).read_bytes()).hexdigest() == digest
+
+
 def test_continue_with_apple_goes_to_apple():  # AC 2
     client, web = _web_app()
     with client:

@@ -51,6 +51,7 @@ from la_carte_api.config import LOOPBACK, Settings
 from la_carte_api.identity import (
     AppleProvider,
     FakeProvider,
+    GoogleProvider,
     IdentityError,
     IdentityProvider,
     VerifiedIdentity,
@@ -485,12 +486,18 @@ class LaCarteOAuth:
 # --- Server HTML -------------------------------------------------------------------------------
 
 STYLE = """
-:root { color-scheme: light dark; --ink: #1c1c1e; --paper: #fbfaf7; --muted: #6e6e73; }
-@media (prefers-color-scheme: dark) { :root { --ink: #f2f2f7; --paper: #000; --muted: #98989f; } }
+:root { color-scheme: light dark; --ink: #1c1c1e; --paper: #fbfaf7; --muted: #6e6e73;
+  --hairline: rgb(0 0 0 / .08); }
+@media (prefers-color-scheme: dark) {
+  :root { --ink: #f2f2f7; --paper: #000; --muted: #98989f; --hairline: rgb(255 255 255 / .08); }
+}
 body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--paper);
   color: var(--ink); font: 17px/1.45 -apple-system, BlinkMacSystemFont, sans-serif; }
-main { max-width: 22rem; padding: 2rem; text-align: center; }
-img { width: 64px; height: 64px; }
+/* Sits 48 px above the exact centre: optically centred, like a system alert. */
+main { max-width: 22rem; padding: 2rem; margin-bottom: 96px; text-align: center; }
+/* The app icon with the iOS icon mask and a hairline edge, as on the site pages (site.css). */
+main > img { width: 64px; height: 64px; border-radius: 22.37%;
+  box-shadow: 0 0 0 1px var(--hairline); }
 h1 { font-size: 1.5rem; margin: 1rem 0 .5rem; }
 p { color: var(--muted); margin: 0 0 1.5rem; }
 p strong { color: var(--ink); }
@@ -498,15 +505,20 @@ button { font: inherit; font-weight: 600; padding: .75rem 1.5rem; border: 0; bor
   background: var(--ink); color: var(--paper); cursor: pointer; }
 .choices form + form { margin-top: .75rem; }
 /* Sign in with Apple, HIG custom button: title 43% of the height, logo file as tall as the button,
-   black on light, white on dark. Google's button: same size and shape, Google's neutral colours. */
+   black on light, white on dark. Google's button: same size and shape, Google's light and dark
+   colours. Clipped: the logo files are as tall as the button. */
 .choices button { width: 100%; height: 44px; padding: 0 1rem; font-size: 19px; font-weight: 500;
   line-height: 1; display: flex; align-items: center; justify-content: center;
-  background: #fff; color: #1f1f1f; border: 1px solid #747775; }
+  background: #fff; color: #1f1f1f; border: 1px solid #747775; overflow: hidden; }
 .choices picture, .choices img { display: block; width: 24px; height: 44px; }
 .choices .apple { background: #000; color: #fff; border: 0; }
 /* Optical fit, logo file untouched: its side bearing pushed the group 3 px right, and its
    glyph sat 1 px above the title's baseline. */
 .choices .apple picture { margin-left: -6px; position: relative; top: 1px; }
+/* Google's G: its 40 px icon-button file scaled with the 44 px button (1.1x, aspect kept) and
+   cropped to the 22 px G on its own fill (this button's colours); 11 px to the title (10 x 1.1). */
+.choices .google picture { width: 22px; height: 22px; margin-right: 11px; }
+.choices .google-g { width: 44px; height: 44px; margin: -11px; clip-path: inset(11px); }
 @media (prefers-color-scheme: dark) {
   .choices button { background: #131314; color: #e3e3e3; border-color: #8e918f; }
   .choices .apple { background: #fff; color: #000; }
@@ -516,6 +528,11 @@ button { font: inherit; font-weight: 600; padding: .75rem 1.5rem; border: 0; bor
 APPLE_LOGO = (
     '<picture><source srcset="/apple-logo-black.svg" media="(prefers-color-scheme: dark)">'
     '<img src="/apple-logo-white.svg" alt=""></picture>'
+)
+# Google's "G" files (`app.ICONS`), on Google's light and dark button colours.
+GOOGLE_LOGO = (
+    '<picture><source srcset="/google-logo-dark.svg" media="(prefers-color-scheme: dark)">'
+    '<img class="google-g" src="/google-logo-light.svg" alt=""></picture>'
 )
 EXPIRED = "This sign-in expired. Start again from your app."
 
@@ -610,8 +627,12 @@ def routes(oauth: LaCarteOAuth) -> list[Route]:
         )
         assert oauth.identity is not None  # `pending` checked it
         default = oauth.identity.name
-        label = "Continue with Google" if default == "google" else "Continue"
-        buttons = [('id="continue"', default, label)]
+        if default == GoogleProvider.name:
+            buttons = [
+                ('id="continue" class="google"', default, f"{GOOGLE_LOGO}Continue with Google")
+            ]
+        else:
+            buttons = [('id="continue"', default, "Continue")]
         if pending.client_id != auth.IOS_CLIENT and oauth.web_provider(AppleProvider.name):
             apple = ('id="continue-apple" class="apple"', AppleProvider.name,
                      f"{APPLE_LOGO}Continue with Apple")  # fmt: skip
