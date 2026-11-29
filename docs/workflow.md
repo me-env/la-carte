@@ -46,8 +46,9 @@ Applies to renders opened for the user, design-critic inputs (blind A/B pairs to
   of one region. Study renders have no status bar or glass, so a screen verdict uses the UI-test screenshot.
 - A zoomed detail (`image-ops.py crop --zoom`) only as an extra next to the full screen, never instead of it.
 - Comparisons: full screens side by side at the same scale (`image-ops.py montage`).
-- Commits: no Vyst or Apple app icons; the app's own screens (status bar included) are fine. Vyst/Apple reference
-  screens stay local and uncommitted, but are still shown full screen.
+- Design references: screenshots of other apps (Vyst, Apple apps) used for comparison stay local and
+  uncommitted, but are still shown full screen. The app's own screens (status bar included) are fine. Apple's
+  official artwork used as Apple intends (App Store badge, Sign in with Apple logo) is fine too.
 
 ## Definition of done
 
