@@ -32,7 +32,7 @@ public struct LaCarteLogo: View, Animatable {
     }
     .aspectRatio(1, contentMode: .fit)
     .accessibilityElement()
-    .accessibilityLabel("la carte")
+    .accessibilityLabel("Alfred la Carte")
     .accessibilityAddTraits(.isImage)
   }
 }

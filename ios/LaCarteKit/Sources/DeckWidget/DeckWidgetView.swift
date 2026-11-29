@@ -49,7 +49,7 @@ struct DeckWidgetView: View {
         .font(.body.weight(.medium))
         .foregroundStyle(renderingMode.ink)
         .lineLimit(2)
-      Text("Open la-carte")
+      Text("Open Alfred la Carte")
         .font(.meta)
         .foregroundStyle(renderingMode.secondaryInk)
     }
@@ -120,7 +120,7 @@ struct DeckWidgetView: View {
     switch entry.content {
     case let .stats(stats): DeckWidgetEntry.accessibilityText(stats: stats)
     case .unavailable: "Can't reach your deck"
-    case .signedOut: "Sign in to la-carte to see your streak"
+    case .signedOut: "Sign in to Alfred la Carte to see your streak"
     }
   }
 }

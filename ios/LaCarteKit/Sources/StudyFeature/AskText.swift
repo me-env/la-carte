@@ -4,7 +4,7 @@ import APIClient
 enum AskText {
   static func make(for card: Card) -> String {
     let answer = card.type == .person ? card.type.fields.filter { !card.prompt.contains($0) } : card.answer
-    return "This is the card \(card.id.uuidString.lowercased()) in the La Carte flashcard app.\n"
+    return "This is the card \(card.id.uuidString.lowercased()) in the Alfred la Carte flashcard app.\n"
       + "Question: \(side(card.prompt, of: card))\nAnswer: \(side(answer, of: card))\n\n"
   }
 

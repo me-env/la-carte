@@ -38,7 +38,7 @@ public struct SignInView: View {
       LaCarteLaunchMark()
         .frame(width: 80, height: 80)
         .accessibilityHidden(true)
-      Text("la-carte")
+      Text("Alfred la Carte")
         .font(.screenTitle)
         .foregroundStyle(Theme.ink)
         .padding(.top, Theme.Spacing.m)
@@ -48,7 +48,7 @@ public struct SignInView: View {
         .padding(.top, Theme.Spacing.s)
     }
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel("la-carte. Sign in to get your deck.")
+    .accessibilityLabel("Alfred la Carte. Sign in to get your deck.")
     .accessibilityAddTraits(.isHeader)
   }
 

@@ -600,7 +600,7 @@ struct AskTextTests {
     let card = Card(id: id, front: "la carte", back: "the menu — and the map", due: date, createdAt: date, updatedAt: date)
     #expect(
       AskText.make(for: card)
-        == "This is the card 65f15766-7ab3-4c84-bb05-ae180e083bef in the La Carte flashcard app.\n"
+        == "This is the card 65f15766-7ab3-4c84-bb05-ae180e083bef in the Alfred la Carte flashcard app.\n"
         + "Question: la carte\nAnswer: the menu — and the map\n\n"
     )
   }
@@ -616,7 +616,7 @@ struct AskTextTests {
     let card = person(["photo": "https://example.com/ada.jpg", "name": "Ada Lovelace", "description": "First programmer"])
     #expect(
       AskText.make(for: card)
-        == "This is the card 65f15766-7ab3-4c84-bb05-ae180e083bef in the La Carte flashcard app.\n"
+        == "This is the card 65f15766-7ab3-4c84-bb05-ae180e083bef in the Alfred la Carte flashcard app.\n"
         + "Question: Photo: https://example.com/ada.jpg\nAnswer: Name: Ada Lovelace; Description: First programmer\n\n"
     )
   }

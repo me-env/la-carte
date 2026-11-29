@@ -41,7 +41,8 @@ let package = Package(
     .testTarget(
       name: "ScreenColorTests",
       dependencies: [
-        "APIClient", "DeckFeature", "DeckWidget", "DesignSystem", "NoteEditorFeature", "SettingsFeature", "StudyFeature",
+        "APIClient", "DeckFeature", "DeckWidget", "DesignSystem", "NoteEditorFeature", "SettingsFeature", "SignInFeature",
+        "StudyFeature",
       ]
     ),
     .target(
