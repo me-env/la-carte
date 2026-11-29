@@ -108,6 +108,31 @@ struct LiveAPIClientTests {
     await #expect(throws: APIError.self) { try await failing.sendActivity([event]) }
   }
 
+  /// Spec 030d AC 2.
+  @Test func createTokenPostsTheNameTheDeckScopeAndTheExpiry() async throws {
+    let (client, requests) = capturing(response: createdTokenJSON, statusCode: 201)
+    let token = try await client.createToken("laptop script", 30)
+    _ = try await client.createToken("CI", nil)
+
+    #expect(token.token == "lc_pat_c2VjcmV0")
+    let posts = requests.value
+    #expect(posts.map(\.httpMethod) == ["POST", "POST"])
+    #expect(posts.map { $0.url?.path() } == ["/me/tokens", "/me/tokens"])
+    #expect(try body(posts[0]) == ["name": "laptop script", "scope": "deck", "expires_in_days": 30])
+    // Never expires: `expires_in_days` is sent as null, not left out.
+    #expect(try body(posts[1]) == ["name": "CI", "scope": "deck", "expires_in_days": NSNull()])
+  }
+
+  /// Spec 030d AC 1, 5.
+  @Test func listAndRevokeTokens() async throws {
+    let (client, requests) = capturing(response: "[]")
+    _ = try await client.listTokens()
+    try await client.revokeToken(noteID)
+
+    #expect(requests.value.map(\.httpMethod) == ["GET", "DELETE"])
+    #expect(requests.value.map { $0.url?.path() } == ["/me/tokens", "/me/tokens/\(noteID)"])
+  }
+
   private func capturing(response json: String, statusCode: Int = 200) -> (APIClient, LockIsolated<[URLRequest]>) {
     let requests = LockIsolated<[URLRequest]>([])
     let client = APIClient.live(
@@ -133,6 +158,12 @@ struct LiveAPIClientTests {
      "note_id":"0b3c8a52-4f43-4a57-9d55-3b0f4c1d9e21","reason":"wrong","comment":null,"status":"open",
      "resolution":null,"created_at":"2026-11-21T09:00:00Z","updated_at":"2026-11-21T09:00:00Z",
      "resolved_at":null,"card":null}
+    """
+
+  /// `POST /me/tokens` → 201 (spec 030b).
+  private let createdTokenJSON = """
+    {"id":"3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c","name":"laptop script","scope":"deck","token":"lc_pat_c2VjcmV0",
+     "created_at":"2026-11-28T10:00:00Z","expires_at":"2026-12-28T10:00:00Z","last_used_at":null}
     """
 
   private let noteJSON = """

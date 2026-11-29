@@ -212,4 +212,24 @@ struct LengthFixturesTests {
     #expect(cards[3].back.count == 120)
     #expect(cards.dropFirst(4).map(\.front) == [Card].fixtures.map(\.front))
   }
+
+  /// Spec 030d decision 5: the mock lists its tokens, mints `lc_pat_mock…`, revokes, and stops at 20 like the API.
+  @Test func mockTokensCreateListRevokeAndCapAt20() async throws {
+    let client = APIClient.inMemory(cards: [])
+    #expect(try await client.listTokens().count == 4)
+
+    let created = try await client.createToken("laptop", 30)
+    #expect(created.token?.hasPrefix("lc_pat_mock") == true)
+    let listed = try await client.listTokens()
+    #expect(listed.first?.id == created.id)
+    #expect(listed.first?.token == nil)
+
+    try await client.revokeToken(created.id)
+    #expect(try await client.listTokens().count == 4)
+
+    for index in 0..<16 { _ = try await client.createToken("t\(index)", nil) }
+    await #expect(throws: APIError(statusCode: 422, message: "At most 20 access tokens: revoke one first")) {
+      try await client.createToken("one more", nil)
+    }
+  }
 }

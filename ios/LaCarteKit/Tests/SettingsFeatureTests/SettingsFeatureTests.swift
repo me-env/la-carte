@@ -1,3 +1,4 @@
+import AccessTokensFeature
 import ActivityClient
 @testable import APIClient
 import AskAIClient
@@ -235,5 +236,16 @@ struct SettingsFeatureTests {
 
     await store.send(.closeButtonTapped)
     #expect(dismissed.value)
+  }
+
+  /// Spec 030d AC 1: the Access Tokens row pushes the token list.
+  @Test func accessTokensRowOpensTheList() async {
+    let store = TestStore(initialState: SettingsFeature.State()) {
+      SettingsFeature()
+    }
+
+    await store.send(.tokensTapped) {
+      $0.tokens = AccessTokensFeature.State()
+    }
   }
 }

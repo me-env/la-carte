@@ -18,6 +18,11 @@ public struct APIClient: Sendable {
   public var deleteNote: @Sendable (_ id: Note.ID) async throws -> Void
   /// `POST /activity` (spec 029): returns on 2xx, throws `APIError` on any other status.
   public var sendActivity: @Sendable (_ events: [ActivityEvent]) async throws -> Void
+  /// `GET /me/tokens`: the user's live personal access tokens, newest first, the widget's `stats` one included.
+  public var listTokens: @Sendable () async throws -> [PersonalToken]
+  /// `POST /me/tokens` with the `deck` scope; `nil` days never expire. The reply is the only one holding `token`.
+  public var createToken: @Sendable (_ name: String, _ expiresInDays: Int?) async throws -> PersonalToken
+  public var revokeToken: @Sendable (_ id: PersonalToken.ID) async throws -> Void
   /// False until there is a server URL and a credential: features ask to sign in instead of loading (spec 030c).
   public var isConfigured: @Sendable () -> Bool = { false }
   /// The server the app talks to; nil in a build without `LA_CARTE_DEFAULT_API_URL` (spec 030c decision 5).

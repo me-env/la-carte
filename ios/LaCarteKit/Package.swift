@@ -70,8 +70,19 @@ let package = Package(
       dependencies: ["DeckFeature", "ActivityClient", "APIClient", "NoteEditorFeature", "SettingsFeature"]
     ),
     .target(
+      name: "AccessTokensFeature",
+      dependencies: [
+        "APIClient",
+        "AskAIClient",
+        "DesignSystem",
+        .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
+      ]
+    ),
+    .testTarget(name: "AccessTokensFeatureTests", dependencies: ["AccessTokensFeature", "APIClient", "AskAIClient"]),
+    .target(
       name: "SettingsFeature",
       dependencies: [
+        "AccessTokensFeature",
         "APIClient",
         "ActivityClient",
         "AskAIClient",
@@ -80,7 +91,7 @@ let package = Package(
       ]
     ),
     .testTarget(
-      name: "SettingsFeatureTests", dependencies: ["SettingsFeature", "ActivityClient", "APIClient", "AskAIClient", "DesignSystem"]
+      name: "SettingsFeatureTests", dependencies: ["SettingsFeature", "AccessTokensFeature", "ActivityClient", "APIClient", "AskAIClient", "DesignSystem"]
     ),
     .target(
       name: "SignInFeature",

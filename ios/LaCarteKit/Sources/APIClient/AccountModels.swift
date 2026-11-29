@@ -27,15 +27,29 @@ struct OAuthError: Error, Decodable, Equatable {
   var errorDescription: String?
 }
 
-/// `POST /me/tokens` (spec 030b): a personal access token; `token` is only in the creation reply.
-struct PersonalToken: Decodable, Equatable, Sendable {
-  var id: UUID
-  var name: String
-  var scope: String
-  var token: String?
-  var createdAt: Date
-  var expiresAt: Date?
-  var lastUsedAt: Date?
+/// A personal access token (specs 030a/b, `/me/tokens`); `token` is only in the creation reply.
+public struct PersonalToken: Decodable, Equatable, Identifiable, Sendable {
+  public var id: UUID
+  public var name: String?
+  /// `deck` (made by the user) or `stats` (the widget's own).
+  public var scope: String
+  public var token: String?
+  public var createdAt: Date
+  public var expiresAt: Date?
+  public var lastUsedAt: Date?
+
+  public init(
+    id: UUID, name: String?, scope: String = "deck", token: String? = nil, createdAt: Date, expiresAt: Date? = nil,
+    lastUsedAt: Date? = nil
+  ) {
+    self.id = id
+    self.name = name
+    self.scope = scope
+    self.token = token
+    self.createdAt = createdAt
+    self.expiresAt = expiresAt
+    self.lastUsedAt = lastUsedAt
+  }
 }
 
 /// The signed-in session, kept in the Keychain item `session` (spec 030c decision 3); valid for `baseURL` only.

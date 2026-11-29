@@ -148,6 +148,15 @@ extension APIClient: DependencyKey {
       sendActivity: { events in
         _ = try await http.data("POST", "activity", body: ["events": events])
       },
+      listTokens: {
+        try await http.send("GET", "me/tokens")
+      },
+      createToken: { name, expiresInDays in
+        try await http.send("POST", "me/tokens", body: TokenBody(name: name, expiresInDays: expiresInDays))
+      },
+      revokeToken: { id in
+        _ = try await http.data("DELETE", "me/tokens/\(id)")
+      },
       isConfigured: {
         baseURL().map(credentials.exist) ?? false
       },
@@ -180,6 +189,25 @@ private struct NoteUpdate: Encodable {
 private struct ReportBody: Encodable {
   var reason: ReportReason
   var comment: String?
+}
+
+/// `POST /me/tokens` body: always the `deck` scope, and `expires_in_days` sent as `null` for a token that never
+/// expires.
+private struct TokenBody: Encodable {
+  var name: String
+  var expiresInDays: Int?
+
+  enum CodingKeys: String, CodingKey {
+    case name, scope
+    case expiresInDays = "expires_in_days"
+  }
+
+  func encode(to encoder: any Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(name, forKey: .name)
+    try container.encode("deck", forKey: .scope)
+    try container.encode(expiresInDays, forKey: .expiresInDays)
+  }
 }
 
 struct HTTP: Sendable {

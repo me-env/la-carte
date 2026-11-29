@@ -1,3 +1,4 @@
+import AccessTokensFeature
 import APIClient
 import ActivityClient
 import AskAIClient
@@ -5,7 +6,7 @@ import ComposableArchitecture
 import DesignSystem
 import Foundation
 
-/// The account (sign out, delete, privacy: spec 030c), the theme (spec 004) and the AI app "Ask about this card"
+/// The account (sign out, delete, privacy: spec 030c; access tokens: spec 030d), the theme (spec 004) and the AI app "Ask about this card"
 /// opens (spec 016b).
 @Reducer
 public struct SettingsFeature {
@@ -18,6 +19,7 @@ public struct SettingsFeature {
     var isSigningOut = false
     var isDeleting = false
     var alert: Alert?
+    @Presents var tokens: AccessTokensFeature.State?
 
     public init() {}
 
@@ -45,6 +47,7 @@ public struct SettingsFeature {
     case themeTapped(AppTheme)
     case aiAppPicked(AIApp)
     case closeButtonTapped
+    case tokensTapped
     case signOutButtonTapped
     case privacyTapped
     case deleteAccountButtonTapped
@@ -52,6 +55,7 @@ public struct SettingsFeature {
     case alertDismissed
     case meResponse(Result<Me, any Error>)
     case deleteResponse(Result<Void, any Error>)
+    case tokens(PresentationAction<AccessTokensFeature.Action>)
     case delegate(Delegate)
 
     @CasePathable
@@ -86,6 +90,10 @@ public struct SettingsFeature {
 
       case .closeButtonTapped:
         return .run { [dismiss] _ in await dismiss() }
+
+      case .tokensTapped:
+        state.tokens = AccessTokensFeature.State()
+        return .none
 
       case .signOutButtonTapped:
         guard !state.isSigningOut else { return .none }
@@ -133,9 +141,12 @@ public struct SettingsFeature {
         state.alert = .deleteFailed
         return .none
 
-      case .delegate:
+      case .tokens, .delegate:
         return .none
       }
+    }
+    .ifLet(\.$tokens, action: \.tokens) {
+      AccessTokensFeature()
     }
   }
 }

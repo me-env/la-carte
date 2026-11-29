@@ -1,3 +1,4 @@
+import AccessTokensFeature
 import AskAIClient
 import ComposableArchitecture
 import DesignSystem
@@ -23,6 +24,9 @@ public struct SettingsView: View {
       .foregroundStyle(Theme.ink)
       .navigationTitle("Settings")
       .navigationBarTitleDisplayMode(.inline)
+      .navigationDestination(item: $store.scope(\.tokens, action: \.tokens)) { tokensStore in
+        AccessTokensView(store: tokensStore)
+      }
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button(role: .close) {
@@ -68,6 +72,18 @@ public struct SettingsView: View {
             .foregroundStyle(Theme.secondaryInk)
         }
       }
+      Button {
+        store.send(.tokensTapped)
+      } label: {
+        HStack {
+          Text("Access Tokens")
+          Spacer()
+          Image(systemName: "chevron.forward")
+            .font(.meta.weight(.semibold))
+            .foregroundStyle(Theme.secondaryInk)
+        }
+      }
+      .accessibilityIdentifier("settings.tokens")
       Button("Sign Out") {
         store.send(.signOutButtonTapped)
       }
