@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# CI only (job "What changed" in .github/workflows/ci.yml): which test sets this run needs. Prints `api=true|false`
-# and `app=true|false` for $GITHUB_OUTPUT; the reasoning goes to stderr. See docs/ci-cd.md → Path filters.
+# CI only (job "What changed" in .github/workflows/ci.yml): which test sets this run needs. Prints `api=true|false`,
+# `app=true|false` and `ci=true|false` for $GITHUB_OUTPUT; the reasoning goes to stderr. See docs/ci-cd.md → Path filters.
 #   api: API tests + image (and, on main, E2E + deploy)   app: iOS unit, UI smoke (PR) or UI shards + E2E (main)
+#   ci: actionlint (`.github/` or `ci/` changed)
 # Compared with: a PR → its base. A push to main → the newest main commit with a green CI run, so the changes of
 # every commit whose run was cancelled (or failed) since then are covered too. Nightly, manual run or no usable
 # base → everything.
@@ -9,7 +10,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-everything() { echo "Everything runs: $1" >&2; echo "api=true"; echo "app=true"; exit 0; }
+everything() { echo "Everything runs: $1" >&2; echo "api=true"; echo "app=true"; echo "ci=true"; exit 0; }
 
 case "${EVENT:?}" in
   pull_request) base=${PR_BASE:?} ;;
@@ -22,9 +23,10 @@ case "${EVENT:?}" in
 esac
 git merge-base --is-ancestor "$base" HEAD 2>/dev/null || everything "base $base is not an ancestor of HEAD"
 
-api=false app=false
+api=false app=false ci=false
 changed=$(git diff --name-only "$base" HEAD)
 while IFS= read -r f; do
+  case "$f" in .github/* | ci/*) ci=true ;; esac
   case "$f" in
     "") ;;
     api/* | docker-compose.yml | scripts/api-*) api=true ;;
@@ -35,6 +37,7 @@ while IFS= read -r f; do
   esac
 done <<<"$changed"
 
-echo "Base $base, $(grep -c . <<<"$changed") files changed → api=$api app=$app" >&2
+echo "Base $base, $(grep -c . <<<"$changed") files changed → api=$api app=$app ci=$ci" >&2
 echo "api=$api"
 echo "app=$app"
+echo "ci=$ci"
