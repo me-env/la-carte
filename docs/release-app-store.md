@@ -29,7 +29,7 @@ legal answers; the smallest action is given).
 2. ~~**No privacy manifest** for the app or the widget.~~ Fixed: both have one. App Store Connect has refused uploads without one since
    2024-05-01, so this blocks every upload, internal TestFlight included.
 3. ~~**No App Store Connect app record.**~~ Created 2026-11-29 ("Alfred la Carte").
-4. **CI key role.** Cloud signing for App Store distribution needs an **Admin** key. It's the same issue that broke
+4. ~~**CI key role.**~~ Done 2026-11-29: CI uses the Admin key `NN43S395F6` (`docs/release.md` "TestFlight"). Cloud signing for App Store distribution needs an **Admin** key. It's the same issue that broke
    Ad Hoc export in CI on 2026-11-21 (`docs/release.md`, one-time setup step 3).
 5. **No privacy policy or support URL.** Both are needed for App Store review: specified in 030h
    (`<PUBLIC>/privacy`, `<PUBLIC>/support`), waiting on the support email. External TestFlight needs a feedback

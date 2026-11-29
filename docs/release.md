@@ -219,9 +219,14 @@ Verified 2026-11-29 with the Admin key: `scripts/ios-testflight.sh` built 0.1.0 
 on the Store profiles, the upload processed to `VALID` in about 2 minutes, internal state `IN_BETA_TESTING`,
 external `READY_FOR_BETA_SUBMISSION`, no compliance question. The build expires after 90 days.
 
-No CI workflow yet: the key in the `prod` secret is the old one (`75U623RH52`, not Admin). Moving CI to the
-Admin key (`NN43S395F6`) needs the user's OK: `base64 -i <key> | gh secret set AC_API_KEY_BASE64 --env prod`
-and `gh variable set ASC_KEY_ID --env prod --body NN43S395F6`.
+Internal group **"Owner"** (the account holder) exists since 2026-11-29. It doesn't get every build
+automatically (`hasAccessToAllBuilds` is off): after each upload, add the build in App Store Connect → TestFlight
+→ Owner → Builds (+), or with the API (`POST /v1/betaGroups/<id>/relationships/builds`). Build 202611292314 is in it.
+
+CI uses the **Admin key** `NN43S395F6` since 2026-11-29 (`prod` secret `AC_API_KEY_BASE64` and variable
+`ASC_KEY_ID`, also the default in `ci/_env.sh`). Verified with an Ad Hoc run on main: archive, export and
+verify passed ([run 46317389696](https://github.com/me-env/la-carte/actions/runs/46317389696)), so the cloud
+signing failure of 2026-11-21 is fixed. There's no TestFlight workflow yet; locally, `scripts/ios-testflight.sh`.
 
 The deployment target is **iOS 26.0**, so the app builds with Xcode 26.x (what the `macos-26` runner has,
 up to 26.6) as well as Xcode 27 (the Mac). Both workflows use `setup-xcode` with `latest-stable`, the newest
