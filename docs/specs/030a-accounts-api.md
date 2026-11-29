@@ -73,8 +73,10 @@ user's app, widget and agents keep working with no change. No Google yet (030b).
    `"google"` or `"apple"`, `null` for the owner row before it is claimed). **`DELETE /me`** → 204: (030e adds a
    best-effort provider revocation first) then, in one transaction, deletes every
    row with that `user_id` in every owned table (including `reviewlog`: "history is never deleted" holds within a
-   deck, not past its owner), its `apitoken`s, `identity` rows and the `user`. Any `deck` scope token can call it.
-   No MCP tool for deletion (agents must not delete an account).
+   deck, not past its owner), its `apitoken`s, `identity` rows and the `user`. Only the app's own session can call
+   it (`AppUser`, as `POST /me/tokens` in 030b: an access token of client `la-carte-ios`); a PAT or an agent's
+   access token → 403 (release review 2026-11-29: a leaked agent or widget token must not delete the account). No
+   MCP tool for deletion (agents must not delete an account).
 8. **PAT listing and revocation** (REST only): `GET /me/tokens` → `[{id, name, scope, created_at, expires_at,
    last_used_at}]` (live PATs only: not revoked and not expired; newest first; never the token or its hash);
    `DELETE /me/tokens/{id}` → 204 (sets `revoked_at`; unknown or another user's → 404). Creating PATs
@@ -106,7 +108,7 @@ user's app, widget and agents keep working with no change. No Google yet (030b).
 | 7 | Migration: a pre-030 database file with data + `LA_CARTE_OWNER_EMAIL` starts; a `.pre-030-*.bak` exists and equals the old file; every row belongs to the owner; ids, FSRS fields, review logs, reports and the milestone are unchanged; a second start changes nothing (no new backup) | pytest |
 | 8 | The same database **without** `LA_CARTE_OWNER_EMAIL` refuses to start with the message of decision 6 and is left untouched (no backup, no change) | pytest |
 | 9 | With `LA_CARTE_API_TOKEN=x`, that token works on REST and `/mcp` as the owner after migration; the database holds only its SHA-256; restarting with it still set creates no second PAT; after `DELETE /me/tokens/{legacy id}` it gets 401 and a restart with the variable still set does **not** bring it back | pytest |
-| 10 | `GET /me` returns the caller's `{id, email, provider, created_at}`; `DELETE /me` → 204, then every table holds zero rows with that `user_id`, the caller's tokens get 401, and the other user's data and tokens are untouched | pytest |
+| 10 | `GET /me` returns the caller's `{id, email, provider, created_at}`; `DELETE /me` with the app's access token → 204, then every table holds zero rows with that `user_id`, the caller's tokens get 401, and the other user's data and tokens are untouched; with a PAT or an agent's access token → 403 and nothing is deleted | pytest |
 | 11 | `GET /me/tokens` lists the caller's live PATs without `token`/`hash`; `DELETE /me/tokens/{id}` of another user's PAT → 404 | pytest |
 | 12 | No token, token hash or email appears in the log output of a full test run (caplog check on the auth paths) | pytest |
 | 13 | `scripts/e2e.sh` (qa-validator) starts its APIs with `LA_CARTE_OWNER_EMAIL=e2e@example.com` + `LA_CARTE_API_TOKEN=e2e-token` and the existing live UI tests pass unchanged | UI (live) |

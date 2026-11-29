@@ -129,7 +129,7 @@ Principles (non-negotiable):
   migrated owner row (no identity yet) is claimed by the first verified sign-in with `LA_CARTE_OWNER_EMAIL`.
 - **Sign-up mode** `LA_CARTE_SIGNUP`: `open` (default; required for the App Store, App Review uses its own Apple
   ID) or `allowlist` (`LA_CARTE_ALLOWED_EMAILS` + the owner).
-- **Deletion** (`DELETE /me`): revokes Sign in with Apple (best effort), then deletes every row the user owns in
+- **Deletion** (`DELETE /me`, the app's own session only): revokes Sign in with Apple (best effort), then deletes every row the user owns in
   one transaction.
 - **Our tokens, opaque, hashed**: `lc_at_` access (1 h), `lc_rt_` refresh (rotated; reuse revokes the family),
   `lc_pat_` personal access tokens; only SHA-256 stored (`apitoken`), so no signing key. No token passthrough.
@@ -314,16 +314,13 @@ Changes flow up as delegates: `CardEditor.saved` → Deck/App; `Settings.serverC
 | `LA_CARTE_ACTIVITY=off` | Activity log disabled (`log` is a no-op; QA baseline, spec 029) |
 | `LA_CARTE_ACTIVITY_URL` | Where activity is sent instead of the API URL; in `mock*` modes activity is sent only when this is set (spec 029) |
 
-On device the URL (`apiURL`) and the theme live in the **App Group suite** `UserDefaults(suiteName: AppGroup.id)`
-(spec 007): `bootstrap()` sets `defaultAppStorage` to it, so `@Shared(.appStorage)` reads and writes there, and the
-widget reads the same values. `AppGroup.id` = `group.$(LA_CARTE_BUNDLE_ID_PREFIX).app`, from the `LaCarteAppGroup`
-Info.plist key (`.standard` when absent, e.g. unit tests). The token is in the Keychain (`TokenStore`, service
-`la-carte`, account `api-token`) in the App Group's **access group**, `kSecAttrAccessibleAfterFirstUnlock`.
-`bootstrap()` migrates pre-007 values once (defaults from `.standard`, the token from the default access group).
-The widget fetches `/stats?tz=<device zone>` itself, caches the last result under `widget.lastStats`, and the app
-reloads its timeline when it goes to the background. The live `APIClient` resolves URL and token **per request**:
-launch env > stored value > none. Without both a URL and a token the app shows "Connect your deck" and makes
-no request (`APIClient.isConfigured`, spec 008); a 401/403 shows "Token rejected".
+On device the theme lives in the **App Group suite** `UserDefaults(suiteName: AppGroup.id)` (spec 007):
+`bootstrap()` sets `defaultAppStorage` to it, so `@Shared(.appStorage)` reads and writes there, and the widget
+reads the same values. `AppGroup.id` = `group.$(LA_CARTE_BUNDLE_ID_PREFIX).app`, from the `LaCarteAppGroup`
+Info.plist key (`.standard` when absent, e.g. unit tests). Keychain items shared with the widget sit in the App
+Group's **access group**, `kSecAttrAccessibleAfterFirstUnlock`; `bootstrap()` migrates pre-007 values once. The
+widget fetches `/stats?tz=<device zone>` itself, caches the last result under `widget.lastStats`, and the app
+reloads its timeline when it goes to the background.
 Accounts (spec 030c): the sign-in session `{baseURL, accessToken, refreshToken, expiresAt}` is Keychain account
 `session` (app only, no access group), refreshed by `SessionStore` (once per 401, shared in-flight refresh; dead
 refresh token → signed out → `SignInFeature`). The widget uses its own `stats`-scoped PAT, account `widget-token`
