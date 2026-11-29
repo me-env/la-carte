@@ -38,7 +38,7 @@ public struct PersonalToken: Decodable, Equatable, Identifiable, Sendable {
   public var expiresAt: Date?
   public var lastUsedAt: Date?
 
-  public init(
+  init(
     id: UUID, name: String?, scope: String = "deck", token: String? = nil, createdAt: Date, expiresAt: Date? = nil,
     lastUsedAt: Date? = nil
   ) {

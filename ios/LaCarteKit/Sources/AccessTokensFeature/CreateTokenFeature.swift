@@ -19,6 +19,8 @@ public struct CreateTokenFeature {
     var canCreate: Bool {
       !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isCreating
     }
+
+    var isDismissDisabled: Bool { isCreating || value != nil }
   }
 
   enum Expiry: CaseIterable, Equatable {
@@ -62,7 +64,7 @@ public struct CreateTokenFeature {
   static let maxNameLength = 60
 
   @Dependency(\.apiClient) var apiClient
-  @Dependency(\.askAI) var askAI
+  @Dependency(\.askAI) var askAI  // pasteboard: AskAIClient.copy, spec 030d
   @Dependency(\.dismiss) var dismiss
 
   public var body: some ReducerOf<Self> {
@@ -70,7 +72,7 @@ public struct CreateTokenFeature {
     Reduce { state, action in
       switch action {
       case .binding(\.name):
-        state.name = String(state.name.prefix(Self.maxNameLength))
+        state.name = String(String.UnicodeScalarView(state.name.unicodeScalars.prefix(Self.maxNameLength)))
         return .none
 
       case .binding:
@@ -98,7 +100,7 @@ public struct CreateTokenFeature {
       case let .createResponse(.failure(error)):
         state.isCreating = false
         state.errorMessage =
-          (error as? APIError)?.statusCode == 422
+          (error as? APIError)?.isTooManyTokens == true
           ? "You have 20 tokens. Revoke one first." : "Couldn't create the token. Try again."
         return .none
 
@@ -111,5 +113,12 @@ public struct CreateTokenFeature {
         return .none
       }
     }
+  }
+}
+
+extension APIError {
+  /// The API's `TooManyTokens` 422 ("At most 20 access tokens: revoke one first"), not a validation 422.
+  fileprivate var isTooManyTokens: Bool {
+    statusCode == 422 && message.contains("access tokens: revoke one first")
   }
 }

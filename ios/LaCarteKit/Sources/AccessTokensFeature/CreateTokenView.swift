@@ -45,7 +45,7 @@ struct CreateTokenView: View {
       }
     }
     .tint(Theme.ink)
-    .interactiveDismissDisabled(store.value != nil)
+    .interactiveDismissDisabled(store.isDismissDisabled)
   }
 
   private var form: some View {

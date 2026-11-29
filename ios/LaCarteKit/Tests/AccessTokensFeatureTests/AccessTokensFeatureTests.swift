@@ -155,19 +155,36 @@ struct AccessTokensFeatureTests {
     await store.send(\.binding.name, String(repeating: "a", count: 61)) {
       $0.name = String(repeating: "a", count: 60)
     }
+    // The API counts code points: a flag emoji is two.
+    await store.send(\.binding.name, String(repeating: "a", count: 59) + "🇫🇷") {
+      $0.name = String(repeating: "a", count: 59) + "\u{1F1EB}"
+    }
   }
 
-  /// AC 6: a 422 (20 tokens) and any other failure each say what to do.
+  @Test func theSheetCannotBeSwipedAwayWhileCreatingOrShowingTheValue() async {
+    var state = CreateTokenFeature.State()
+    state.name = "laptop"
+    #expect(!state.isDismissDisabled)
+    state.isCreating = true
+    #expect(state.isDismissDisabled)
+    state.isCreating = false
+    state.value = "lc_pat_secret"
+    #expect(state.isDismissDisabled)
+  }
+
+  /// AC 6: the 20-token cap and any other failure (a validation 422 included) each say what to do.
   @Test(arguments: [
-    (422, "You have 20 tokens. Revoke one first."), (500, "Couldn't create the token. Try again."),
+    (422, #"{"detail":"At most 20 access tokens: revoke one first"}"#, "You have 20 tokens. Revoke one first."),
+    (422, #"{"detail":[{"type":"string_too_long"}]}"#, "Couldn't create the token. Try again."),
+    (500, "", "Couldn't create the token. Try again."),
   ])
-  func aFailedCreateSaysWhy(statusCode: Int, message: String) async {
+  func aFailedCreateSaysWhy(statusCode: Int, body: String, message: String) async {
     var state = CreateTokenFeature.State()
     state.name = "laptop"
     let store = TestStore(initialState: state) {
       CreateTokenFeature()
     } withDependencies: {
-      $0.apiClient.createToken = { _, _ in throw APIError(statusCode: statusCode, message: "") }
+      $0.apiClient.createToken = { _, _ in throw APIError(statusCode: statusCode, message: body) }
     }
 
     await store.send(.createButtonTapped) {
