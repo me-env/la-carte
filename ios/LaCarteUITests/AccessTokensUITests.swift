@@ -138,7 +138,8 @@ final class AccessTokensUITests: SettingsTestCase {
       el(app, "tokens.done").tap()
       waitForAbsence(sheetBar(app, "Token Created"), "Token Created still open after Done (\(i))")
     }
-    waitUntil("19 listed rows (20 with the Widget)", timeout: 10) { rows(app).count == 19 }
+    // The List is lazy: rows below the fold aren't in the tree, so check the newest row instead of counting 19.
+    waitUntil("t16 listed first") { rows(app).firstMatch.label.hasPrefix("t16") }
     el(app, "tokens.add").tap()
     waitForSheet(app, "New Token")
     let name = el(app, "tokens.name")
@@ -153,7 +154,9 @@ final class AccessTokensUITests: SettingsTestCase {
     snapshot("tokens-cap", appearance: .light)
     el(app, "tokens.cancel").tap()
     waitForAbsence(sheetBar(app, "New Token"))
-    XCTAssertEqual(rows(app).count, 19, "a 21st token was listed")
+    XCTAssertTrue(rows(app).firstMatch.label.hasPrefix("t16"), "first row is '\(rows(app).firstMatch.label)', not t16")
+    XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'one too many'")).count, 0,
+                   "the refused token was listed")
   }
 
   // MARK: - Helpers
