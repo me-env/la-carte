@@ -15,7 +15,7 @@ Design reference: the README visuals (`marketing/readme/`), the app icon (`/icon
 > end-to-end encryption". The approval wait page (`/oauth/wait`) uses the consent page's server-HTML style.
 ## Goal
 The App Store needs a public privacy policy and a support URL (5.1.1(i), App Store Connect). la-carte also gets a
-one-page landing site: name, logo, a few screenshots, the demo videos, an App Store link, and links to privacy and
+one-page landing site: name, logo, the demo video, two stills, a diagram, an App Store link, and links to privacy and
 support. All on the API's existing domain, deployed with the API.
 
 ## Serving decision
@@ -45,15 +45,15 @@ own Dokploy domain/router rule and build for three HTML pages.
    URL → the badge block becomes the text "Coming soon to the App Store". Unset operator → "the developer of
    la-carte". No real hostname, email or name is committed.
 4. **Landing (`/`)**, top to bottom (design-lead's note decides spacing and sizes; marketing writes the words):
-   the app icon (`/icon.svg`, 96 pt) and "la-carte"; a one-line tagline; the App Store badge (Apple's official
-   "Download on the App Store" artwork, black/white per scheme, linking `{{app_store_url}}`) or the "Coming soon"
-   text; the app demo video (`<video muted autoplay loop playsinline>` with a poster, H.264 MP4, ≤ 1.5 MB); three
-   screenshots (Study, a revealed card, the widget; light and dark variants through `<picture>` + media query);
-   three short lines on what makes it different (one deck, spaced repetition, any AI agent can add cards over MCP)
-   with the agent video (same rules); footer: "Privacy" · "Support" · "© la-carte". Every image and video has
-   `alt` text / `aria-label` (marketing writes them). Media: reuse `marketing/readme/` stills and clips; the two
-   MP4s come from marketing's existing cuts (`docs/marketing/app-demo.md`, `agent-video.md`). No real URLs, tokens,
-   emails or personal data on any frame (marketing re-checks).
+   the app icon (`/icon.svg`, 96 pt) and "la-carte"; a one-line tagline; Apple's official "Download on the App
+   Store" badge (black/white per scheme, linking `{{app_store_url}}`; shown only when `app_store_url` is set, the
+   only exception to "no Apple icons", user-approved 2026-11-29) or the "Coming soon" text; the app demo video, a
+   light and a dark cut (`<video muted autoplay loop playsinline>` with a poster, H.264 MP4, ≤ 1.5 MB each); the
+   person still and the widget still (light and dark through `<picture>` + media query); three short lines on what
+   makes it different (one deck, spaced repetition, any AI agent can add cards over MCP); the "How it works"
+   diagram (design note); footer: "Privacy" · "Support" · "© la-carte". Every image and video has `alt` text /
+   `aria-label` (marketing writes them). Media come from marketing (`docs/marketing/app-demo.md`). No real URLs,
+   tokens, emails or personal data on any frame (marketing re-checks).
 5. **Privacy policy (`/privacy`)**: the text in "Privacy policy text" below, verbatim apart from wording polish
    that doesn't change meaning. It must list every data type in `ios/LaCarte/PrivacyInfo.xcprivacy`
    (Email Address, User ID, Product Interaction, Other Diagnostic Data, Other User Content) and say the same
@@ -143,17 +143,15 @@ placeholder fill; change markup only for wiring, and ask design-lead for anythin
   (170 px, about its real size next to the phone) side by side, centred on each other (one per row below 480 px); the three lines
   (bold ink lead + secondary text); "How it works": an inline SVG (app over the API and agents over MCP → one deck,
   database encrypted at rest; tokens via CSS classes, 340-unit viewBox so its text stays 13–15 px on a phone, max
-  380 px; both arrows two-headed: the app studies over the API, agents add cards and quiz over MCP; `role="img"` with `<title>`/`<desc>`; true only once spec 032's SQLCipher base layer is deployed); footer (Privacy · Support left, © right, hairline above). 72 px between sections
+  380 px; both arrows two-headed: the app studies over the API, agents add cards and quiz over MCP; `role="img"` with `<title>`/`<desc>`; true only once spec 032's SQLCipher server key is deployed); footer (Privacy · Support left, © right, hairline above). 72 px between sections
   (56 on a phone).
 - **Media:** phone screens frameless, rounded 12% of their width, hairline ring, soft shadow in light only; widget
   rounded 13%. Stills light/dark through `<picture>`. Videos `muted autoplay loop playsinline` with a poster; under
   `prefers-reduced-motion` a `.still` `<img>` of the poster replaces the `.motion` video (no JS needed).
 - **Text pages:** a small brand bar (32 px icon + "la carte", links to `/`), h1, footnote date (privacy), 20 px
   section heads, 640 px measure. The footer marks the current page (`aria-current`).
-- **Open (not design):** the demo video is light-only, so it is a bright screen on the dark page: marketing records a
-  dark cut (`app-demo-dark.mp4`), then the video gets `<source src="/site/media/app-demo-dark.mp4"
-  media="(prefers-color-scheme: dark)">` before the light `<source>`. The App Store badge files
-  (`media/app-store-badge-{black,white}.svg`, Apple's official artwork, unaltered) are added when the URL exists.
+- **Dark video:** `app-demo-dark.mp4` is a `<source media="(prefers-color-scheme: dark)">` before the light one,
+  so the dark page doesn't show a bright screen.
 - **App Store badge (approved by the user, 2026-11-29):** Apple's official "Download on the App Store" badge is an
   explicit exception to the "no Apple icons" rule, for this badge only. Files: `media/app-store-badge-black.svg`
   (light) and `-white.svg` (dark, via `<picture>` + `prefers-color-scheme`), US-English artwork downloaded unmodified
