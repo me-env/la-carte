@@ -41,6 +41,7 @@
     --surface: #252525;
     --ink: #F2F2F0;
     --ink-secondary: #8A8A88;        /* Theme.secondaryInk dark, 5.0:1 */
+    --ink-secondary-on-surface: #8E8E8C; /* web only: the same grey a step lighter, 4.7:1 on --surface (13 px diagram captions) */
     --hairline: rgb(255 255 255 / 0.08);
     --accent: #ED6E8C;
     --shadow: 0 0 0 transparent;
@@ -48,7 +49,7 @@
 }
 
 @media (prefers-contrast: more) {
-  :root { --ink-secondary: var(--ink); --hairline: color-mix(in srgb, var(--ink) 40%, transparent); }
+  :root { --ink-secondary: var(--ink); --ink-secondary-on-surface: var(--ink); --hairline: color-mix(in srgb, var(--ink) 40%, transparent); }
 }
 
 /* ---------- Base ---------- */
@@ -239,7 +240,7 @@ img, video { display: block; max-width: 100%; height: auto; }
   stroke-linecap: round; stroke-linejoin: round; }
 .diagram .name { fill: var(--ink); font-size: 15px; font-weight: 600; }
 .diagram .label { fill: var(--ink); font-size: 14px; }
-.diagram .meta { fill: var(--ink-secondary); font-size: 13px; }
+.diagram .meta { fill: var(--ink-secondary-on-surface, var(--ink-secondary)); font-size: 13px; }
 
 /* Reduce Motion: show the poster as a still instead of the looping video. */
 .still { display: none; }
