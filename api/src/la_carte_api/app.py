@@ -40,7 +40,8 @@ ICONS = {
 }
 # Served without a bearer token: clients fetch them anonymously (plus all of /site/media/, a mount).
 # Every other REST route needs one. (The OAuth routes of `oauth.routes` are public too; they are
-# Starlette routes, not REST.)
+# Starlette routes, not REST.) test_accounts.py checks every other REST route (token, scope and
+# cross-user cases) by excluding these.
 PUBLIC_PATHS = {"/health", *ICONS, *PAGES, "/site/site.css"}
 PRUNE_EVERY = 24 * 60 * 60  # seconds: activity older than 90 days goes at start, then daily
 

@@ -47,7 +47,7 @@ from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Re
 from starlette.routing import Route
 
 from la_carte_api import auth
-from la_carte_api.config import LOOPBACK, Settings
+from la_carte_api.config import Settings, is_local_host
 from la_carte_api.identity import (
     AppleProvider,
     FakeProvider,
@@ -83,7 +83,7 @@ MAX_CLIENT_NAME, MAX_REDIRECT_URIS = 100, 10  # DCR limits: a registration is un
 
 def _loopback(uri: str) -> bool:
     url = urlparse(uri)
-    return url.scheme == "http" and url.hostname in LOOPBACK
+    return url.scheme == "http" and is_local_host(url.hostname)
 
 
 class LaCarteClient(OAuthClientInformationFull):

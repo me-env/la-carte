@@ -19,18 +19,22 @@ docker-compose.yml (repo root)
              LA_CARTE_SIGNUP (default open)  → `open`, or `allowlist`: only LA_CARTE_ALLOWED_EMAILS + the owner
              LA_CARTE_ALLOWED_EMAILS (allowlist only) → comma-separated emails
              LA_CARTE_SUPPORT_EMAIL, LA_CARTE_OPERATOR_NAME, LA_CARTE_APP_STORE_URL (optional) → web pages (030h)
-    auth     every request but /health, the icons and the web pages (/, /privacy, /support, /site/…): Authorization: Bearer <a user's token>
+    auth     Authorization: Bearer <a user's token> on every request except the deliberately public ones:
+             /health, the icons, the web pages (/, /privacy, /support, /site/…), the OAuth sign-in
+             (/authorize, /token, /revoke, /register, /oauth/*, /.well-known/*) and the API docs
+             (/docs, /redoc, /openapi.json)
     volume   la-carte-data → /data/la-carte.db
+    logging  json-file, rotated: 2 files of 2 MB at most (/privacy: "only the newest few megabytes")
 ```
 
 ## One-time setup in Dokploy
 
-1. **Generate the token and the database key** on your Mac (two separate runs) and keep both in your
-   password manager:
+1. **Generate the database key** on your Mac and keep it in your password manager:
    ```bash
-   openssl rand -hex 32     # the token
    openssl rand -hex 32     # the database key (LA_CARTE_DB_KEY)
    ```
+   Only when importing a pre-accounts deck's token (`LA_CARTE_API_TOKEN`, see step 4): that is the token the
+   app, widget and agents already use, so reuse it; never generate a new one for a new install (users sign in).
    **The database key is the only way to read the deck.** Keep a copy **offline**, outside the server and
    outside Dokploy (password manager, plus a printed or offline copy): if Dokploy, the server or its env are
    lost, the volume and every backup are unreadable without it, for every account. Nobody can recover it.
@@ -42,7 +46,7 @@ docker-compose.yml (repo root)
 4. **Environment** tab: add
    ```
    LA_CARTE_OWNER_EMAIL=<the email of your Apple or Google account>
-   LA_CARTE_API_TOKEN=<the token from step 1>
+   LA_CARTE_API_TOKEN=<the existing token>                          # only to import a pre-accounts deck's token
    LA_CARTE_DB_KEY=<the database key from step 1>
    LA_CARTE_PUBLIC_URL=https://<your API host>
    LA_CARTE_GOOGLE_CLIENT_ID=<Google "Web application" client id>   # sign-in (spec 030b)
@@ -62,7 +66,8 @@ docker-compose.yml (repo root)
    sign-in also needs `LA_CARTE_PUBLIC_URL` with https. Only variables listed in `docker-compose.yml` reach
    the container: a new setting needs a line there too.
    Dokploy writes them to a `.env` next to the compose file, and the compose file passes them to the
-   container. At its first start the API creates the owner's account and stores the token (hashed) as the
+   container. At its first start the API creates the owner's account and stores `LA_CARTE_API_TOKEN` (if set,
+   hashed) as the
    owner's personal access token `legacy`; after that the token variable is ignored and can be removed.
    The import happens only on that first start (the one that creates the accounts tables, or migrates
    to them): revoking `legacy`, deleting the owner's account (`DELETE /me`) or changing
@@ -72,7 +77,8 @@ docker-compose.yml (repo root)
    LA_CARTE_OWNER_EMAIL …") and is left untouched; with it, migration 030 backs the file up
    (`la-carte.db.pre-030-<timestamp>.bak`) and gives every row to the owner. Keep `LA_CARTE_API_TOKEN` for
    that first start, so the app, widget and agents keep working on the same token.
-   See "Database encryption" below for what `LA_CARTE_DB_KEY` does on the first start.
+   See "Database encryption" below for what `LA_CARTE_DB_KEY` does on the first start, and "Upgrade the
+   existing production deck" for the full order.
 5. **Domains** tab → *Add Domain*: service `api`, host e.g. `carte.example.com`, path `/`, **container
    port `8000`**, HTTPS on, certificate *Let's Encrypt*. Point the DNS A record of that host at the
    server first. Dokploy adds the Traefik labels itself, so the compose file has none. (Free `sslip.io`
@@ -80,16 +86,21 @@ docker-compose.yml (repo root)
    over plain HTTP.)
 6. **Deploy**, then check:
    ```bash
-   URL=https://carte.example.com TOKEN=…           # your values
+   URL=https://carte.example.com TOKEN=<a personal access token>   # your values
    curl -s $URL/health                              # {"status":"ok","build":"…"}  (no token needed)
    curl -s -o /dev/null -w '%{http_code}\n' $URL/cards                                   # 401
-   curl -s -H "Authorization: Bearer $TOKEN" $URL/cards                                  # [...]
+   curl -s -H "Authorization: Bearer $TOKEN" $URL/me                                     # {"email":…}
    ```
 7. **Did the deploy land?** `/health` reports `build`, a hash of the API's Python source. Compare it with
    your working tree (no token needed; exit 0 = up to date, 1 = behind):
    ```bash
    scripts/api-live-check.sh $URL        # or: export LA_CARTE_LIVE_URL=$URL; scripts/api-live-check.sh
    ```
+
+**Server logs.** `docker-compose.yml` rotates the container's logs (`logging:` json-file, `max-size: 2m`,
+`max-file: "2"`): at most about 4 MB of the newest lines are kept, older ones are deleted, and a redeploy
+(a new container) drops them. The privacy policy (`/privacy`) promises exactly this ("only the newest few
+megabytes"): change both together. Dokploy's log view still works.
 
 **Keep the volume.** The deck lives only in the named volume `la-carte-data`. Redeploys and image
 rebuilds keep it. Don't switch it to a bind mount or an absolute host path (Dokploy cleans those), and
@@ -117,8 +128,13 @@ Dokploy's env and in your offline copies, never in the repo.
 - **First start on an existing plaintext deck:** the API encrypts the file before any migration, checks that
   every table kept its rows, and keeps the plaintext original as `la-carte.db.pre-032-<timestamp>.bak` (log:
   "database encrypted; the plaintext copy … stays until you delete it"). Later starts do nothing. Once you have
-  checked the deployed deck, **delete the plaintext copies** (`*.pre-030-*.bak`, `*.pre-032-*.bak`) from the
-  volume: they are the only unencrypted data left (with volume backups taken before the deploy, which age out).
+  checked the deployed deck (the checks of "Upgrade the existing production deck"), **delete the plaintext
+  copies** from the volume: `la-carte.db.pre-032-*.bak` and every older migration backup
+  (`la-carte.db.pre-012-*.bak`, `.pre-014-`, `.pre-014a-`, `.pre-015-`, `.pre-021-`), i.e. every
+  `la-carte.db.pre-*.bak` dated before the encryption. They are the only unencrypted data left (with volume
+  backups taken before the deploy, which age out). **Not** `la-carte.db.pre-030-*.bak`: migration 030 runs
+  after the encryption in the same start, so that copy is encrypted. Deleting `.pre-032` ends the rollback
+  path (below).
 - **Wrong key:** the API refuses to start ("LA_CARTE_DB_KEY doesn't open this database") and leaves the file
   untouched. An encrypted file with no key set refuses too ("This database is encrypted: set LA_CARTE_DB_KEY").
 - **Rotate the key:** generate a new one, save it offline, set `LA_CARTE_DB_KEY_NEW=<new>` next to the current
@@ -133,6 +149,45 @@ Dokploy's env and in your offline copies, never in the repo.
   sqlite> .tables
   ```
   Avoid typing the key where your shell history keeps it.
+
+## Upgrade the existing production deck
+
+The one-time upgrade of the running pre-accounts deck (plaintext, one shared token) to accounts (spec 030)
+and encryption (spec 032a). The first start encrypts the file, then migrates it; keep this order:
+
+1. **Take a Dokploy volume backup** of `la-carte-data` (Volume Backups → run it manually), and check it
+   landed in the S3 destination.
+2. **Set the env in Dokploy** (Environment tab; nothing deploys yet):
+   - `LA_CARTE_OWNER_EMAIL=<the Google or Apple email you will sign in with>`.
+   - `LA_CARTE_DB_KEY=<openssl rand -hex 32>`: **save it in your password manager and an offline copy first**.
+   - **Keep** `LA_CARTE_API_TOKEN` (the token the app, widget and Claude Code use today): it becomes the
+     owner's personal access token `legacy` on this start.
+   - The Google values (`LA_CARTE_GOOGLE_CLIENT_ID`, `_SECRET`) and the Apple values (`LA_CARTE_APPLE_TEAM_ID`,
+     `_KEY_ID`, `_PRIVATE_KEY_B64`, `_BUNDLE_ID`, `_SERVICES_ID`).
+3. **Merge and deploy.** The log shows "database encrypted; the plaintext copy … stays until you delete it".
+4. **Run the checks:**
+   ```bash
+   curl -s $URL/health                                           # {"status":"ok","build":"…"}
+   curl -s -H "Authorization: Bearer <the old token>" $URL/me    # your owner email
+   ```
+   Then: the iPhone app shows your deck, the widget updates, and Claude Code still answers (`claude mcp list`
+   shows `la-carte` connected; ask it for your due cards).
+5. **Remove `LA_CARTE_API_TOKEN`** from the env (the token itself keeps working as `legacy` until you revoke it).
+6. **Only then delete the plaintext backups** (the list in "Database encryption": `.pre-032` and every older
+   `la-carte.db.pre-*.bak`, not `.pre-030`). This ends the rollback path.
+
+### Rollback
+
+Only while `la-carte.db.pre-032-*.bak` exists: it is the untouched plaintext file from before this upgrade
+(pre-030 schema, the old token).
+
+1. Stop the service in Dokploy.
+2. On the server, in the volume, copy `la-carte.db.pre-032-<timestamp>.bak` over `/data/la-carte.db`.
+3. Revert the merge on `main` and remove `LA_CARTE_DB_KEY` from the env (the old version doesn't read it).
+4. Deploy.
+
+**Everything written since the upgrade deploy is lost** (reviews, new cards, accounts, tokens): the file is
+the deck as it was just before it.
 
 ## Backups
 
@@ -167,10 +222,7 @@ Then ask "add these words to my deck". `claude mcp list` should show `la-carte` 
 
 ## Point the iPhone app at it
 
-Today (spec 008): Deck → gear icon → URL `https://carte.example.com`, token, then *Test connection*
-("Connected · N cards"). Until both are set the app shows "Connect your deck" with an "Open Settings" button.
-
-From accounts (spec 030c) the app has **no server setting**: it talks only to the URL baked in at build time
+The app has **no server setting** (spec 030c): it talks only to the URL baked in at build time
 (`LA_CARTE_DEFAULT_API_URL`; the App Store build points at the hosted server). To self-host, build the app from
 source with `LA_CARTE_DEFAULT_API_URL = https://carte.example.com` in `ios/Config/Signing.local.xcconfig`, and
 register your own Google OAuth client ("Web application", redirect URI
@@ -178,25 +230,17 @@ register your own Google OAuth client ("Web application", redirect URI
 open by default (`LA_CARTE_SIGNUP=open`; `allowlist` + `LA_CARTE_ALLOWED_EMAILS` to restrict it). Full steps:
 `docs/specs/030-accounts-google-login.md` ("Self-hosting").
 
-## Accounts and web env (spec 030; not live yet)
+## Web pages and what the privacy policy promises
 
-All optional unless noted; secrets only in Dokploy, never in the repo. The full list with notes is in spec 030
-("Secrets and env"); what the user provides and where it comes from is in its "What the user provides".
-- Accounts: `LA_CARTE_OWNER_EMAIL` (required before 030a deploys on a deck with data), `LA_CARTE_PUBLIC_URL`
-  (required, https), `LA_CARTE_DB_KEY` (required, spec 032a; `LA_CARTE_DB_KEY_NEW` only to rotate it), `LA_CARTE_GOOGLE_CLIENT_ID`, `LA_CARTE_GOOGLE_CLIENT_SECRET`, `LA_CARTE_SIGNUP`,
-  `LA_CARTE_ALLOWED_EMAILS`.
-- Sign in with Apple (030e, 030g): `LA_CARTE_APPLE_TEAM_ID`, `LA_CARTE_APPLE_KEY_ID`,
-  `LA_CARTE_APPLE_PRIVATE_KEY_B64` (`base64 -i AuthKey_<KEYID>.p8 | tr -d '\n'`), `LA_CARTE_APPLE_BUNDLE_ID`,
-  `LA_CARTE_APPLE_SERVICES_ID`.
-- Web pages (030h): the landing page is `<PUBLIC>/`, the privacy policy `<PUBLIC>/privacy`, support
-  `<PUBLIC>/support`, served by the same container and filled from these at startup (restart after a change):
-  ```
-  LA_CARTE_SUPPORT_EMAIL=support@example.com          # support + privacy pages; unset: no contact line
-  LA_CARTE_OPERATOR_NAME=Example Name                 # privacy page; unset: "the developer of la carte"
-  LA_CARTE_APP_STORE_URL=https://apps.apple.com/app/id0  # landing badge; unset: "Coming soon to the App Store"
-  ```
-  The privacy policy's "Last updated" is written in `api/src/la_carte_api/site/privacy.html`: change it with the text.
+The env list is in step 4 above (the full list with notes: spec 030 "Secrets and env"; where each value comes
+from: its "What the user provides"). Secrets only in Dokploy, never in the repo.
+- The landing page is `<PUBLIC>/`, the privacy policy `<PUBLIC>/privacy`, support `<PUBLIC>/support`, served
+  by the same container and filled at startup from `LA_CARTE_SUPPORT_EMAIL` (unset: no contact line),
+  `LA_CARTE_OPERATOR_NAME` (unset: "the developer of la carte") and `LA_CARTE_APP_STORE_URL` (unset: "Coming
+  soon to the App Store"): restart after a change.
+- The privacy policy's "Last updated" is written in `api/src/la_carte_api/site/privacy.html`: change it with the text.
 - Volume backups: keep **30 days or less** (the privacy policy promises it).
+- Server logs: only the newest few megabytes (the `logging:` rotation in `docker-compose.yml`, see above).
 
 ## Run the production image locally
 

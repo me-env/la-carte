@@ -44,6 +44,12 @@ services:
       - "8000"
     volumes:
       - la-carte-data:/data
+    # The privacy policy promises it (/privacy, "only the newest few megabytes"): change both together.
+    logging:
+      driver: json-file
+      options:
+        max-size: "2m"
+        max-file: "2"
 
 volumes:
   la-carte-data:

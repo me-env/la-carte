@@ -11,7 +11,7 @@
 	<!-- The App Group shared with the widget (spec 007), read by AppGroup.id (LaCarteKit/APIClient). -->
 	<key>LaCarteAppGroup</key>
 	<string>$(LA_CARTE_APP_GROUP)</string>
-	<!-- The server the app talks to (spec 030c), read by APIClient.serverURL. Empty in the repo; CI sets it. -->
+	<!-- The server the app talks to (spec 030c), read through LiveAPIClient.defaultURLKey into APIClient.baseURL. Empty in the repo; CI sets it. -->
 	<key>LaCarteDefaultAPIURL</key>
 	<string>$(LA_CARTE_DEFAULT_API_URL)</string>
 	<!-- OS encryption only (HTTPS, Keychain): exempt, see docs/release-app-store.md. -->

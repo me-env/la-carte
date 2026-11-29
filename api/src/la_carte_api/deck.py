@@ -1204,9 +1204,11 @@ def list_activity(
 
 
 def prune_activity(session: Session, now: datetime | None = None) -> int:
-    """Deletes events whose `at` is older than `ACTIVITY_RETENTION`; returns how many."""
+    """Deletes events received (server clock, `received_at`) more than `ACTIVITY_RETENTION` ago;
+    returns how many. Not the device's `at`: a wrong device clock can't keep an event longer or
+    drop it on arrival."""
     cutoff = (now or utcnow()) - ACTIVITY_RETENTION
-    result = session.exec(delete(ActivityEvent).where(col(ActivityEvent.at) < cutoff))
+    result = session.exec(delete(ActivityEvent).where(col(ActivityEvent.received_at) < cutoff))
     session.commit()
     return result.rowcount
 

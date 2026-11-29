@@ -80,7 +80,7 @@ def open_database(
             database_url, connect_args={"check_same_thread": False}, poolclass=StaticPool
         )
     else:
-        key = _settle_key(make_url(database_url).database, key, new_key)
+        key = _settle_key(make_url(database_url).database, key, new_key, owner_email)
         module = {"module": sqlcipher} if key else {}
         engine = create_engine(database_url, connect_args={"check_same_thread": False}, **module)
 
@@ -98,15 +98,23 @@ def open_database(
     return engine, first_start
 
 
-def _settle_key(path: str, key: str | None, new_key: str | None) -> str | None:
+def _settle_key(
+    path: str, key: str | None, new_key: str | None, owner_email: str | None = None
+) -> str | None:
     """The key the engine opens `path` with, after encrypting a plaintext file with `key` and
     rekeying it to `new_key` (spec 032a). Refuses (`MigrationRefused`, file untouched) an
-    encrypted file without a key, or that neither key opens."""
+    encrypted file without a key, or that neither key opens, and a plaintext file that migration
+    030 would refuse (no `owner_email`): it stays plaintext, as it was."""
     if not key:
         if _size(path) and not _is_plaintext(path):
             raise MigrationRefused(NEEDS_KEY)
         return None
     if _is_plaintext(path):
+        plain = sqlcipher.connect(path)  # read only: the file stays byte-identical
+        try:
+            _refuse_without_owner(plain, owner_email)
+        finally:
+            plain.close()
         _encrypt(path, key)
     if not _size(path):  # a new database: created with the newest key
         if new_key:
@@ -227,14 +235,15 @@ def _migrate(engine: Engine, owner_email: str | None = None) -> None:
     - Spec 021: the `settings` table is created, without a row (a missing row = the defaults);
       `reviewlog.stability_before` / `last_review_before` (nullable) are added; old rows read NULL.
     - Spec 030a: every owned table gets `user_id`; existing rows go to a new `user` row for
-      `owner_email` (refused, untouched, when there is data and no owner); `settings` is rebuilt
-      keyed by `user_id`. Rebuilds before it that copy rows (012, 014) build their tables
-      without `user_id` (`_pre_030`); 015 and 021 create empty current tables.
+      `owner_email` (refused before any step, file untouched, when there is data and no owner);
+      `settings` is rebuilt keyed by `user_id`. Rebuilds before it that copy rows (012, 014)
+      build their tables without `user_id` (`_pre_030`); 015 and 021 create empty current tables.
     """
     raw = engine.raw_connection()
     db = raw.driver_connection  # sqlite3: explicit BEGIN/COMMIT, so DDL is transactional too
     isolation_level, db.isolation_level = db.isolation_level, None
     try:
+        _refuse_without_owner(db, owner_email)  # first: a refused start changes nothing
         _rebuild_if(
             db, engine, "012", lambda: _has_foreign_key(db, "reviewlog"), _rebuild_reviewlog
         )
@@ -252,8 +261,6 @@ def _migrate(engine: Engine, owner_email: str | None = None) -> None:
             db, engine, "021", lambda: bool(_columns(db, "card")) and not _columns(db, "settings"),
             _create_settings,
         )  # fmt: skip
-        if _needs_owners(db) and not owner_email and _has_owned_rows(db):
-            raise MigrationRefused(NEEDS_OWNER)  # before the backup: nothing changes
         _rebuild_if(
             db, engine, "030", lambda: _needs_owners(db),
             lambda db, dialect: _add_owners(db, dialect, owner_email),
@@ -416,7 +423,17 @@ def _pre_030(table: Table, metadata: MetaData) -> Table:
 
 
 def _needs_owners(db) -> bool:
-    return bool(_columns(db, "note")) and "user_id" not in _columns(db, "note")
+    """A pre-030 deck: `note` (or, before spec 014, `card`) without `user_id`."""
+    return any(
+        columns and "user_id" not in columns
+        for columns in (_columns(db, "note"), _columns(db, "card"))
+    )
+
+
+def _refuse_without_owner(db, owner_email: str | None) -> None:
+    """Migration 030 needs `owner_email` for a pre-030 deck with data (`MigrationRefused`)."""
+    if not owner_email and _needs_owners(db) and _has_owned_rows(db):
+        raise MigrationRefused(NEEDS_OWNER)
 
 
 def _has_owned_rows(db) -> bool:

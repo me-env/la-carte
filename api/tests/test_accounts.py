@@ -9,7 +9,7 @@ from datetime import timedelta
 from uuid import UUID, uuid4
 
 import pytest
-from conftest import add_user, bearer, mcp_client, token_for
+from conftest import add_user, app_token_for, bearer, mcp_client, token_for
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect, text
@@ -253,7 +253,8 @@ def _rest_cases(a: dict, b_card: str) -> dict:
         ("POST", "/me/tokens"): ("/me/tokens", {"name": "x"},  # a PAT can't mint (030b)
                                  lambda r: r.status_code == 403 or pytest.fail(r.text)),
         ("DELETE", "/me/tokens/{token_id}"): (f"/me/tokens/{a['token_id']}", None, not_found),
-        ("DELETE", "/me"): ("/me", None, lambda r: r.status_code == 204 or pytest.fail(r.text)),
+        ("DELETE", "/me"): ("/me", None,  # app tokens only (030a decision 7): B's PAT can't
+                            lambda r: r.status_code == 403 or pytest.fail(r.text)),
     }  # fmt: skip
 
 
@@ -576,7 +577,9 @@ def test_a_deleted_owner_does_not_get_the_legacy_token_back(tmp_path):  # review
     url = _pre_030_db(tmp_path / "deck.db")
     settings = Settings(database_url=url, owner_email=OWNER_EMAIL, api_token="x", _env_file=None)
     with TestClient(create_app(settings)) as client:
-        assert client.delete("/me", headers=bearer("x")).status_code == 204
+        owner = UUID(client.get("/me", headers=bearer("x")).json()["id"])
+        app_token = app_token_for(client.app.state.engine, owner)
+        assert client.delete("/me", headers=bearer(app_token)).status_code == 204
     with TestClient(create_app(settings)) as client:  # restart, variable still set
         assert client.get("/me", headers=bearer("x")).status_code == 401
         engine = client.app.state.engine
@@ -632,7 +635,8 @@ def test_get_and_delete_me():  # AC 10
         assert set(me) == {"id", "email", "provider", "created_at"}
         assert (me["id"], me["email"], me["provider"]) == (str(user_a), A_EMAIL, "google")
 
-        assert client.delete("/me", headers=bearer(token_a)).status_code == 204
+        app_token = app_token_for(engine, user_a)
+        assert client.delete("/me", headers=bearer(app_token)).status_code == 204
         assert all(rows == [] for rows in _owned_rows(engine, user_a).values())
         with Session(engine) as session:
             assert session.exec(select(Identity)).all() == []
@@ -641,6 +645,35 @@ def test_get_and_delete_me():  # AC 10
             assert client.get("/me", headers=bearer(token)).status_code == 401
         assert _owned_rows(engine, user_b) == b_before
         assert client.get("/me", headers=bearer(token_b)).json()["email"] == B_EMAIL
+
+
+def test_only_the_app_can_delete_the_account():  # AC 10, decision 7
+    with _app() as client:
+        engine = client.app.state.engine
+        user = add_user(engine, A_EMAIL)
+        _fill(client, token_for(engine, user))
+        with Session(engine) as session:
+            agent = auth.mint(
+                session, user, TokenKind.access, TokenScope.deck, client_id="claude-code"
+            )
+        others = {
+            "pat": token_for(engine, user),
+            "stats pat": token_for(engine, user, TokenScope.stats),
+            "agent": agent,
+        }
+
+        def deck_rows():  # the tokens' and user's use stamps move; the deck must not
+            rows = _owned_rows(engine, user)
+            return {table: rows[table] for table in rows.keys() - {"user", "apitoken"}}
+
+        before = deck_rows()
+        for name, token in others.items():
+            response = client.delete("/me", headers=bearer(token))
+            assert response.status_code == 403, name
+            assert deck_rows() == before, name
+        assert client.get("/me", headers=bearer(others["pat"])).status_code == 200
+        assert client.delete("/me", headers=bearer(app_token_for(engine, user))).status_code == 204
+        assert client.get("/me", headers=bearer(others["pat"])).status_code == 401
 
 
 def test_personal_tokens_are_listed_without_secrets_and_scoped():  # AC 11
@@ -843,8 +876,8 @@ def test_an_event_id_of_another_user_is_rejected(engine, session):  # decision 3
 
 async def test_activity_is_pruned_daily_while_running(engine, session, monkeypatch):
     user = add_user(engine, A_EMAIL)
-    old = _event() | {"at": (utcnow() - timedelta(days=91)).isoformat()}
-    deck.ingest_activity(session, user, [old, _event()])
+    deck.ingest_activity(session, user, [_event()], now=utcnow() - timedelta(days=91))
+    deck.ingest_activity(session, user, [_event()])
     runs = []
     real = app_module.prune
     monkeypatch.setattr(app_module, "prune", lambda e: runs.append(real(e)))

@@ -36,6 +36,14 @@ def token_for(engine: Engine, user_id: UUID, scope: TokenScope = TokenScope.deck
         return auth.mint(session, user_id, TokenKind.pat, scope, name="test")
 
 
+def app_token_for(engine: Engine, user_id: UUID) -> str:
+    """A fresh access token of the signed-in app (`la-carte-ios`), as `DELETE /me` needs."""
+    with Session(engine) as session:
+        return auth.mint(
+            session, user_id, TokenKind.access, TokenScope.deck, client_id="la-carte-ios"
+        )
+
+
 def bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 

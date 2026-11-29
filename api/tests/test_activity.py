@@ -259,7 +259,8 @@ def test_startup_prunes_events_older_than_90_days(tmp_path):  # 8
     recent = _event(at=(now - timedelta(days=89)).isoformat())
     with Session(engine) as session:
         [card] = deck.add_cards(session, USER, [CardCreate(front="chat", back="cat")]).added
-        deck.ingest_activity(session, USER, [old, recent])
+        deck.ingest_activity(session, USER, [old], now=now - timedelta(days=91))  # received then
+        deck.ingest_activity(session, USER, [recent], now=now - timedelta(days=89))
     engine.dispose()
 
     create_app(Settings(database_url=url, _env_file=None)).state.engine.dispose()
@@ -271,18 +272,19 @@ def test_startup_prunes_events_older_than_90_days(tmp_path):  # 8
     db.close()
 
 
-def test_prune_activity_uses_the_retention_cutoff(session):  # 8
+def test_prune_activity_uses_the_retention_cutoff_on_the_server_clock(session):  # 8
     now = datetime(2026, 11, 25, tzinfo=UTC)
-    events = [
-        _event(at=(now - deck.ACTIVITY_RETENTION - timedelta(seconds=1)).isoformat()),
-        _event(at=(now - deck.ACTIVITY_RETENTION).isoformat()),
-    ]
-    deck.ingest_activity(session, USER, events)
+    cutoff = now - deck.ACTIVITY_RETENTION
+    old_device_clock = (cutoff - timedelta(days=30)).isoformat()  # `at` alone would prune it
+    expired = _event(at=now.isoformat())  # a device clock ahead: `at` alone would keep it
+    kept = [_event(at=old_device_clock), _event(at=old_device_clock)]
+    deck.ingest_activity(session, USER, [expired], now=cutoff - timedelta(seconds=1))
+    deck.ingest_activity(session, USER, kept[:1], now=cutoff)
+    deck.ingest_activity(session, USER, kept[1:], now=now)
 
     assert deck.prune_activity(session, now=now) == 1
-    assert _ids([e.model_dump(mode="json") for e in deck.list_activity(session, USER)]) == [
-        events[1]["id"]
-    ]
+    listed = _ids([e.model_dump(mode="json") for e in deck.list_activity(session, USER)])
+    assert sorted(listed) == sorted(event["id"] for event in kept)
 
 
 def test_startup_adds_the_table_to_a_pre_029_database(tmp_path):  # 9

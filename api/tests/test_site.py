@@ -179,8 +179,11 @@ def test_privacy_content(unset):
         "no tracking",
         "can’t read",
         "not end-to-end encryption",
+        "only the newest few megabytes are kept",  # docker-compose.yml `logging:` rotation
+        "server logs until rotated out",
     ]:
         assert phrase in privacy, phrase
+    assert "logs up to 30 days" not in privacy and "kept for up to 30 days" not in privacy
     assert re.search(r"Last updated: \d{1,2} \w+ \d{4}", privacy)
 
 

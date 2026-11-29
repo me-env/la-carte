@@ -1,12 +1,21 @@
 import re
 from ipaddress import ip_address
 from typing import Literal
-from urllib.parse import urlparse, urlsplit
+from urllib.parse import urlsplit
 
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+
+def is_local_host(host: str | None) -> bool:
+    """This machine: `localhost` or a loopback IP (127.0.0.0/8, ::1). The one definition of
+    "local" (tests, e2e, dev servers, OAuth loopback redirects); `None` (no host) is not local."""
+    if host == "localhost":
+        return True
+    try:
+        return bool(host) and ip_address(host).is_loopback
+    except ValueError:  # a domain name
+        return False
 
 
 class Settings(BaseSettings):
@@ -71,7 +80,7 @@ class Settings(BaseSettings):
     @property
     def is_loopback(self) -> bool:
         """The server is reached on this machine only (tests, e2e, local dev)."""
-        return urlparse(self.base_url).hostname in LOOPBACK
+        return is_local_host(urlsplit(self.base_url).hostname)
 
     @property
     def base_url(self) -> str:
@@ -80,19 +89,9 @@ class Settings(BaseSettings):
 
     @property
     def is_production(self) -> bool:
-        """`public_url` is set and not a loopback address (set without a parseable host, e.g. no
-        scheme, counts as production: the safe side)."""
-        if not self.public_url:
-            return False
-        host = urlsplit(self.public_url).hostname
-        if not host:
-            return True
-        if host == "localhost":
-            return False
-        try:
-            return not ip_address(host).is_loopback
-        except ValueError:  # a domain name
-            return True
+        """`public_url` is set and not local (`is_loopback`). Set without a parseable host, e.g.
+        no scheme, counts as production: the safe side."""
+        return bool(self.public_url) and not self.is_loopback
 
     def database_keys(self) -> tuple[str | None, str | None]:
         """(`db_key`, `db_key_new`), checked (spec 032a): each unset or 64 hex characters, and

@@ -275,4 +275,4 @@ def _app_user(principal: PrincipalDep, _: CurrentUser) -> UUID:
     return principal.user_id
 
 
-AppUser = Annotated[UUID, Depends(_app_user)]  # `POST /me/tokens`
+AppUser = Annotated[UUID, Depends(_app_user)]  # `POST /me/tokens`, `DELETE /me`

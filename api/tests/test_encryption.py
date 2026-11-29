@@ -10,6 +10,7 @@ import sqlcipher3.dbapi2 as sqlcipher
 from conftest import add_user, bearer, token_for
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
+from test_accounts import OWNER_EMAIL, _pre_030_db
 from test_migration import CARD, OLD_SCHEMA
 
 from la_carte_api import auth, db, deck
@@ -17,6 +18,7 @@ from la_carte_api.app import create_app
 from la_carte_api.config import DB_KEY_HELP, Settings
 from la_carte_api.db import (
     NEEDS_KEY,
+    NEEDS_OWNER,
     REKEY_FAILED,
     REKEYED,
     WRONG_KEY,
@@ -154,6 +156,41 @@ def test_a_plaintext_database_is_encrypted_once_with_a_backup(tmp_path, caplog):
     _start(path, db_key=K1)  # idempotent
     assert path.read_bytes() == encrypted
     assert len(list(tmp_path.glob("deck.db.pre-032-*.bak"))) == 1
+
+
+def test_a_pre_030_deck_without_an_owner_is_refused_before_encrypting(tmp_path):  # review #2
+    path = tmp_path / "deck.db"
+    _pre_030_db(path)
+    original = path.read_bytes()
+    with pytest.raises(MigrationRefused) as refused:
+        _start(path, db_key=K1)
+    assert str(refused.value) == NEEDS_OWNER
+    assert path.read_bytes() == original  # still plaintext, byte-identical
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["deck.db"]  # no backup, no leftovers
+
+
+def test_production_upgrade_encrypts_migrates_and_keeps_the_legacy_token(tmp_path):  # review #4
+    """The real first start: a pre-030 plaintext deck, LA_CARTE_DB_KEY, LA_CARTE_OWNER_EMAIL and
+    the legacy LA_CARTE_API_TOKEN, all at once."""
+    path = tmp_path / "deck.db"
+    _pre_030_db(path)
+    plaintext = path.read_bytes()
+    settings = _settings(path, db_key=K1, owner_email=OWNER_EMAIL, api_token="legacy-token")
+    with TestClient(create_app(settings)) as client:
+        me = client.get("/me", headers=bearer("legacy-token"))
+        assert me.json()["email"] == OWNER_EMAIL
+        [note] = client.get("/notes", headers=bearer("legacy-token")).json()
+        assert note["fields"] == {"front": "chat", "back": "cat"}
+        client.app.state.engine.dispose()
+
+    assert not path.read_bytes().startswith(b"SQLite format 3")
+    assert {row[1] for row in _rows(path, K1)["user"]} == {OWNER_EMAIL}
+    [plain_backup] = tmp_path.glob("deck.db.pre-032-*.bak")
+    assert plain_backup.read_bytes() == plaintext  # the rollback file
+    [backup_030] = tmp_path.glob("deck.db.pre-030-*.bak")
+    assert not backup_030.read_bytes().startswith(b"SQLite format 3")
+    assert _opens_with(backup_030, K1)
+    assert _rows(backup_030, K1)["note"] == _rows(plain_backup)["note"]  # before migration 030
 
 
 def test_a_failed_encryption_keeps_the_plaintext_file(tmp_path, monkeypatch):  # A2, safety
@@ -331,3 +368,20 @@ def test_the_raw_files_hold_no_plaintext(tmp_path):  # A7
             "old-front",
             MARKERS[0],
         }
+
+
+@pytest.mark.parametrize(
+    ("public_url", "local"),
+    [
+        (None, True),  # http://127.0.0.1:8000
+        ("http://localhost:8000", True),
+        ("http://127.0.0.2:8000", True),
+        ("http://[::1]:8000", True),
+        ("https://deck.example.com", False),
+        ("deck.example.com", False),  # no scheme, no parseable host: the safe side
+    ],
+)
+def test_local_and_production_agree(public_url, local):  # review #6: one definition of "local"
+    settings = Settings(public_url=public_url, _env_file=None)
+    assert settings.is_loopback is local
+    assert settings.is_production is (public_url is not None and not local)

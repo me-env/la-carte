@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 import pytest
-from conftest import add_user, bearer, token_for
+from conftest import add_user, app_token_for, bearer, token_for
 from fastapi.testclient import TestClient
 from mcp.server.auth.provider import TokenError
 from pydantic import ValidationError
@@ -552,7 +552,7 @@ def test_deleting_the_account_deletes_its_pending_codes():
         callback, _ = _sign_in(client, "la-carte-ios", "lacarte://oauth")
         with Session(client.app.state.engine) as session:
             user = session.exec(select(AuthCode.user_id)).one()
-        token = token_for(client.app.state.engine, user)
+        token = app_token_for(client.app.state.engine, user)
         assert client.delete("/me", headers=bearer(token)).status_code == 204
         assert _counts(client)["authcode"] == 0
 

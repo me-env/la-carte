@@ -144,9 +144,11 @@ def get_me(session: SessionDep, user: CurrentUser):
 
 
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
-def delete_me(request: Request, session: SessionDep, user: CurrentUser):
+def delete_me(request: Request, session: SessionDep, user: AppUser):
     """Deletes the account and everything it owns, at once (App Store 5.1.1(v)), after revoking
-    its Sign in with Apple authorization (best effort: Apple being down never keeps the data)."""
+    its Sign in with Apple authorization (best effort: Apple being down never keeps the data).
+    Only from the app (an `la-carte-ios` access token): a PAT or an agent's token gets 403 and
+    nothing is deleted (spec 030a decision 7)."""
     from_thread.run(request.app.state.oauth.revoke_provider_grants, user)
     deck.delete_account(session, user)
 
