@@ -25,6 +25,7 @@ scripts/ios-ui-test.sh --split [N] <run> [-only-testing:…]  # same, sharded ov
 scripts/ios-ui-test.sh --record <run>  # also keep recordings of passing tests; every UI run writes test output to qa/screenshots/<run>/logs/ (docs/testing.md)
 scripts/e2e.sh <run>         # fresh API + seeded deck → live UI tests → qa/screenshots/<run>/
 uv run scripts/design-review.py <render> --home  # measured logo/visual review (design-critic gates on it)
+scripts/web-render.sh --out DIR [--root <worktree>]  # API web pages, real API, 2x PNG + boxes.json; review: design-review.py --mode web (docs/testing.md)
 scripts/unstick.sh [--dry-run]  # kill stuck la-carte test runs, report "reboot needed" (hourly cron; docs/dev-velocity.md)
 scripts/ios-adhoc.sh         # signed Ad Hoc .ipa (same steps as CI)
 scripts/ios-install-device.sh [ipa]  # install latest CI .ipa (or a local one) on the iPhone
@@ -60,7 +61,7 @@ account or installing on the iPhone. No CodeGraph in this repo: don't offer to i
 
 `scripts/` owners: dev-velocity `_ios-env.sh` `_lock.sh` `_proc.sh` `_sim-service.sh` `unstick.sh` `ios-build.sh` `ios-test.sh` · qa-validator `ios-ui-test.sh` `ios-ui-test-split.sh`
 `e2e.sh` (lock/scratch mechanics agreed with dev-velocity) · api-engineer `api-*.sh` · release-engineer `ios-adhoc.sh`
-`ios-install-device.sh` · tooling-lead `design-review.py` `brandkit.py` (render methods agreed with design-lead) ·
+`ios-install-device.sh` · tooling-lead `design-review.py` `brandkit.py` `web-render.sh` (render methods agreed with design-lead) ·
 design-lead `fetch-design-refs.sh`.
 
 The repo is public: run `secrets-guard` before every push, and whenever CI, signing, deploy or config files change.
