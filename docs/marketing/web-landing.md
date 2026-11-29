@@ -169,8 +169,9 @@ Checked against `main` and specs 030a/b/e/f (accounts aren't in code yet):
 - Review history: no duration is stored per review (`ReviewLog` has rating, date, drag confidence); the timings
   live in app activity, so "how long it took" moved there.
 - Activity: listed the real event kinds (`ActivityClient/Activity.swift`) and the session id.
-- Added **server logs** (uvicorn's access log is on: IP, path). The 30-day promise needs Docker log rotation in
-  Dokploy (`docs/deploy.md`): ops item.
+- Added **server logs** (uvicorn's access log is on: IP, path). Kept until rotated out: `docker-compose.yml`
+  rotates them by size (about 4 MB of the newest lines, `docs/deploy.md` "Server logs"), so the policy says
+  "only the newest few megabytes", not a number of days.
 - Added **connected agents** (030b's `oauthclient` rows) and the **sign-in cookie** (030b's `lc_auth`).
 - Added **Ask about this card** (it puts the card's text in a claude.ai / chatgpt.com link).
 - Added "last used" (030a's `last_seen_at`) and settings (new-card step).

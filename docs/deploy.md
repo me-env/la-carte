@@ -100,7 +100,9 @@ docker-compose.yml (repo root)
 **Server logs.** `docker-compose.yml` rotates the container's logs (`logging:` json-file, `max-size: 2m`,
 `max-file: "2"`): at most about 4 MB of the newest lines are kept, older ones are deleted, and a redeploy
 (a new container) drops them. The privacy policy (`/privacy`) promises exactly this ("only the newest few
-megabytes"): change both together. Dokploy's log view still works.
+megabytes"): change both together. Dokploy's log view still works. Keep Dokploy's *Requests* monitoring
+(Traefik's access log) off: it logs full URLs and keeps them on its own terms, so the policy (query strings
+never logged, only the newest few megabytes kept) would no longer hold.
 
 **Keep the volume.** The deck lives only in the named volume `la-carte-data`. Redeploys and image
 rebuilds keep it. Don't switch it to a bind mount or an absolute host path (Dokploy cleans those), and
@@ -165,14 +167,16 @@ and encryption (spec 032a). The first start encrypts the file, then migrates it;
    - The Google values (`LA_CARTE_GOOGLE_CLIENT_ID`, `_SECRET`) and the Apple values (`LA_CARTE_APPLE_TEAM_ID`,
      `_KEY_ID`, `_PRIVATE_KEY_B64`, `_BUNDLE_ID`, `_SERVICES_ID`).
 3. **Merge and deploy.** The log shows "database encrypted; the plaintext copy … stays until you delete it".
-4. **Run the checks:**
+4. **Run the checks** (with `URL` set as in setup step 6):
    ```bash
+   URL=https://<your API host>
    curl -s $URL/health                                           # {"status":"ok","build":"…"}
    curl -s -H "Authorization: Bearer <the old token>" $URL/me    # your owner email
    ```
    Then: the iPhone app shows your deck, the widget updates, and Claude Code still answers (`claude mcp list`
    shows `la-carte` connected; ask it for your due cards).
 5. **Remove `LA_CARTE_API_TOKEN`** from the env (the token itself keeps working as `legacy` until you revoke it).
+   First make sure its value is in your password manager: a rollback needs it back.
 6. **Only then delete the plaintext backups** (the list in "Database encryption": `.pre-032` and every older
    `la-carte.db.pre-*.bak`, not `.pre-030`). This ends the rollback path.
 
@@ -182,8 +186,16 @@ Only while `la-carte.db.pre-032-*.bak` exists: it is the untouched plaintext fil
 (pre-030 schema, the old token).
 
 1. Stop the service in Dokploy.
-2. On the server, in the volume, copy `la-carte.db.pre-032-<timestamp>.bak` over `/data/la-carte.db`.
+2. On the server, copy the backup over the deck (Dokploy prefixes the volume name: find it with
+   `docker volume ls | grep la-carte-data`):
+   ```bash
+   docker run --rm -v <volume>:/data alpine sh -c \
+     'cp /data/la-carte.db.pre-032-<timestamp>.bak /data/la-carte.db && rm -f /data/la-carte.db-journal /data/la-carte.db-wal /data/la-carte.db-shm'
+   ```
+   (The `rm` drops any leftover `la-carte.db-journal`, `-wal` or `-shm`: they belong to the encrypted file.)
 3. Revert the merge on `main` and remove `LA_CARTE_DB_KEY` from the env (the old version doesn't read it).
+   Set `LA_CARTE_API_TOKEN` back to the old token (from your password manager) if you removed it: the old
+   version requires it and uses it as its only auth.
 4. Deploy.
 
 **Everything written since the upgrade deploy is lost** (reviews, new cards, accounts, tokens): the file is
@@ -210,7 +222,13 @@ backup is encrypted the same way: it needs `LA_CARTE_DB_KEY` (the one current wh
   EOF
   docker cp "$C":/data/backup.db ./la-carte-$(date +%F).db && docker exec "$C" rm /data/backup.db
   ```
-  To restore, stop the service, copy the file back to `/data/la-carte.db` in the volume, then start it.
+  To restore, stop the service, copy the file into the volume over `/data/la-carte.db`, delete any leftover
+  `la-carte.db-journal`, `-wal` or `-shm` next to it, then start it. With the file at `./backup.db` on the
+  server and the volume name from `docker volume ls | grep la-carte-data` (Dokploy prefixes it):
+  ```bash
+  docker run --rm -v <volume>:/data -v "$PWD":/in alpine sh -c \
+    'cp /in/backup.db /data/la-carte.db && rm -f /data/la-carte.db-journal /data/la-carte.db-wal /data/la-carte.db-shm'
+  ```
 
 ## Connect Claude Code (MCP)
 

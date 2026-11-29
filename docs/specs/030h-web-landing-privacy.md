@@ -100,7 +100,8 @@ own Dokploy domain/router rule and build for three HTML pages.
 > Apple are used only to sign you in. Your data is stored on the server that hosts la-carte. When you connect an
 > AI agent, what it reads from your deck is handled under that agent provider's own policy.
 >
-> **How long**: until you delete your account; app activity for 90 days. Server backups are kept up to 30 days,
+> **How long**: until you delete your account; app activity for 90 days; server logs until rotated out. Server
+> backups are kept up to 30 days,
 > so deleted data leaves the backups within 30 days.
 >
 > **Delete your account**: in the app, Settings → Delete Account. It deletes your account, deck, review history,
