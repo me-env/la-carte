@@ -50,7 +50,8 @@ and notes any difference in the PR, since the Apple pages could not be fetched a
 2. **`AppleProvider`** (`identity.py`, next to `GoogleProvider`): `verify_native(identity_token, code, raw_nonce)
    -> VerifiedIdentity` and `revoke(refresh_token, client_id)`. JWT work uses **PyJWT with `cryptography`** (new
    runtime dependency `pyjwt[crypto]`; `cryptography` is already installed through `mcp`): `PyJWKClient`-style key
-   lookup with the JWKS cached in memory for 24 h and refetched once on an unknown `kid`; the `client_secret` is
+   lookup with the JWKS cached in memory for 24 h; an unknown `kid` triggers a refetch, at most
+   one every 60 s (a burst of bad tokens can't hammer Apple); the `client_secret` is
    minted per call (cheap, nothing to cache or rotate). HTTP goes through the injectable `httpx` transport of 030b.
    Every Apple failure raises `IdentityError(reason)`; logs never contain a token, a code, a nonce or an email.
 3. **Code exchange is required.** After the identity token checks, the server exchanges `authorization_code` and
@@ -92,7 +93,7 @@ transport: no test calls Apple or Google.
 | 2 | The same `sub` signing in again → the same user; the stored Apple token is replaced; a changed email in the token updates `user.email` | pytest |
 | 3 | Each of: bad signature, unknown `kid` still unknown after one refetch, wrong `iss`, wrong `aud`, expired `exp`, wrong nonce, `email_verified` false (bool or `"false"`), code exchange 400, exchanged `sub` ≠ identity `sub` → 400 `invalid_grant`/`sign_in_failed`, and no `user`, `identity` or `apitoken` row is written | pytest |
 | 4 | `email_verified: "true"` (string) and `true` (bool) are both accepted; a private relay email is stored as is | pytest |
-| 5 | The JWKS is fetched once for several sign-ins; a token with a new `kid` triggers exactly one refetch | pytest |
+| 5 | The JWKS is fetched once for several sign-ins; a token with a new `kid` triggers exactly one refetch, and another unknown `kid` within 60 s of it triggers none | pytest |
 | 6 | The `client_secret` sent to Apple is an ES256 JWT with `kid` = key id, `iss` = team id, `sub` = bundle id, `aud` = `https://appleid.apple.com`, `exp` > `iat` and ≤ `iat` + 180 days, verifiable with the test public key | pytest |
 | 7 | Email collision: an Apple sign-in whose email equals a Google-backed account's email → 400 `access_denied`/`use_google`, no row written, the Google account untouched; the reverse (a Google sign-in on an Apple-backed email) ends at `redirect_uri?error=access_denied&error_description=use_apple` | pytest |
 | 8 | Owner claim: an unclaimed owner row and an Apple sign-in with exactly `LA_CARTE_OWNER_EMAIL` → the identity attaches and the tokens read the migrated deck | pytest |

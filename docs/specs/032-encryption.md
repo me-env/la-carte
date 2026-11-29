@@ -30,16 +30,13 @@ ships wheels for Python 3.13 on macOS arm64 and Linux x86_64/aarch64 (checked on
 SQLCipher), and SQLAlchemy drives it as a `sqlite3`-compatible module. Cost: one native dependency, and `sqlite3` on
 the command line can't open the file (use `sqlcipher` with the key).
 
-## Rejected: a per-user key (user, 2026-11-28)
-An earlier version of this spec (032b API, 032c iOS) added a per-user data key, wrapped under an account key kept
-in iCloud Keychain and under each token, with agents approved in the app. Rejected: every agent over a remote MCP
-needs the server to hold the user's key during its requests (the key that "is supposed to stay on the device" still
-reaches the server), and phone AI apps can only use remote MCP. It added screens, states and a recovery-key risk
-without keeping the key off the server. Backlog #72 records it.
+## Not in scope: per-user keys
+Rejected by the user on 2026-11-28 (backlog #72): remote MCP agents need the server to hold any key, so a per-user
+key would not keep data off the server. The scope is the one shared server key.
 
 ---
 
-## 032a — Base layer: SQLCipher (API)
+## 032a — SQLCipher with the server key (API)
 Owner: api-engineer. Files: `db.py`, `config.py`, `pyproject.toml`, `docker-compose.yml`, `docs/deploy.md`. Built and
 merged into `accounts` (2d619a8); ships with the accounts deploy.
 
