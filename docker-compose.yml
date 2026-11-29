@@ -29,6 +29,9 @@ services:
       LA_CARTE_APPLE_KEY_ID: ${LA_CARTE_APPLE_KEY_ID:-}
       LA_CARTE_APPLE_PRIVATE_KEY_B64: ${LA_CARTE_APPLE_PRIVATE_KEY_B64:-}
       LA_CARTE_APPLE_BUNDLE_ID: ${LA_CARTE_APPLE_BUNDLE_ID:-}
+      # Spec 030g: "Continue with Apple" on the agents' consent page. Needs the four above; its Return
+      # URL in the Apple developer account is <public url>/oauth/callback. Unset = Google only on the web.
+      LA_CARTE_APPLE_SERVICES_ID: ${LA_CARTE_APPLE_SERVICES_ID:-}
       # `open` (any verified account) or `allowlist` (LA_CARTE_ALLOWED_EMAILS + the owner). Defaults
       # to `open` here: an empty value is not a valid mode and would stop the API from starting.
       LA_CARTE_SIGNUP: ${LA_CARTE_SIGNUP:-open}

@@ -162,7 +162,7 @@ class AuthRequest(SQLModel, table=True):
     scopes: str  # space-separated
     resource: str
     client_state: str | None = None
-    provider: str  # the identity provider the request went to ("google" | "fake")
+    provider: str  # the identity provider the user picked ("google" | "fake" | "apple", spec 030g)
     nonce: str
     provider_verifier: str  # our PKCE verifier towards the identity provider
     created_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)

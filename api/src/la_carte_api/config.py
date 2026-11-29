@@ -47,6 +47,9 @@ class Settings(BaseSettings):
     apple_key_id: str = ""
     apple_private_key_b64: SecretStr | None = None
     apple_bundle_id: str = ""
+    # Sign in with Apple for agents on the web consent page (spec 030g): the Services ID, grouped
+    # with the app's App ID (same `sub`). Needs the four above; unset: Google only on the web.
+    apple_services_id: str = ""
 
     @field_validator("owner_email")
     @classmethod

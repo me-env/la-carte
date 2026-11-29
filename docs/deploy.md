@@ -51,6 +51,7 @@ docker-compose.yml (repo root)
    LA_CARTE_APPLE_KEY_ID=<the Sign in with Apple key's id>
    LA_CARTE_APPLE_PRIVATE_KEY_B64=<base64 -i AuthKey_<KEYID>.p8 | tr -d '\n'>
    LA_CARTE_APPLE_BUNDLE_ID=<the app's bundle id>
+   LA_CARTE_APPLE_SERVICES_ID=<Services ID, Return URL <public url>/oauth/callback>  # agents (spec 030g)
    LA_CARTE_SIGNUP=allowlist                                        # optional, default open
    LA_CARTE_ALLOWED_EMAILS=<a@example.com,b@example.com>            # allowlist only
    LA_CARTE_SUPPORT_EMAIL=<contact email>                           # web pages (spec 030h)

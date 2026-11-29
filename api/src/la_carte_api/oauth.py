@@ -7,7 +7,9 @@ provider's callback and the fake provider. Sign-in goes:
 
     /authorize → (agents: /oauth/consent) → identity provider → /oauth/callback → our code → /token
 
-The app also signs in with Apple natively: `POST /oauth/apple` (spec 030e) answers like `/token`.
+On the consent page an agent's user picks Google (or the fake provider) or, when configured,
+Apple (spec 030g: Apple answers with a cross-site `POST /oauth/callback`). The app also signs in
+with Apple natively: `POST /oauth/apple` (spec 030e) answers like `/token`.
 Codes and tokens are ours, opaque and stored hashed (`auth.mint`). The only identity provider token
 kept is Apple's refresh token, to revoke it on account deletion. Token values, codes, nonces and
 emails are never logged.
@@ -194,7 +196,8 @@ class LaCarteOAuth:
     """The MCP SDK's `OAuthAuthorizationServerProvider` over our tables. `identity` is None
     when no identity provider is configured: sign-in answers `temporarily_unavailable`, while
     tokens (personal access tokens) keep working. `apple` is None when Sign in with Apple is
-    not configured (`/oauth/apple` answers `temporarily_unavailable`)."""
+    not configured (`/oauth/apple` answers `temporarily_unavailable`); with a Services ID it is
+    also offered next to `identity` on the consent page (spec 030g)."""
 
     def __init__(
         self,
@@ -269,21 +272,31 @@ class LaCarteOAuth:
                 return self._provider_url(request)
             return f"{self.base}/oauth/consent?request={request.id}"
 
+    def web_provider(self, name: str) -> IdentityProvider | None:
+        """The browser sign-in provider called `name`: the configured identity provider, or
+        Apple when it has a Services ID (spec 030g). None for any other name."""
+        if self.identity is not None and name == self.identity.name:
+            return self.identity
+        if name == AppleProvider.name and self.apple is not None and self.apple.services_id:
+            return self.apple
+        return None
+
     def _provider_url(self, request: AuthRequest) -> str:
-        assert self.identity is not None
+        provider = self.web_provider(request.provider)
+        assert provider is not None  # `pending` checked it
         challenge = pkce_challenge(request.provider_verifier)
-        return self.identity.authorization_url(
+        return provider.authorization_url(
             state=request.id, nonce=request.nonce, code_challenge=challenge
         )
 
     def pending(self, session: Session, request_id: str | None) -> AuthRequest | None:
-        """A live pending request (younger than 10 min, from the current identity provider)."""
+        """A live pending request (younger than 10 min, for a configured identity provider)."""
         request = session.get(AuthRequest, request_id) if request_id else None
         if (
             request is None
             or request.created_at <= self.clock() - REQUEST_TTL
             or self.identity is None
-            or request.provider != self.identity.name
+            or self.web_provider(request.provider) is None
         ):
             return None
         return request
@@ -483,6 +496,8 @@ p { color: var(--muted); margin: 0 0 1.5rem; }
 p strong { color: var(--ink); }
 button { font: inherit; font-weight: 600; padding: .75rem 1.5rem; border: 0; border-radius: 999px;
   background: var(--ink); color: var(--paper); cursor: pointer; }
+.choices button { width: 100%; }
+.choices form + form { margin-top: .75rem; }
 """
 EXPIRED = "This sign-in expired. Start again from your app."
 
@@ -552,19 +567,17 @@ def routes(oauth: LaCarteOAuth) -> list[Route]:
         return Response(status_code=200, headers=NO_STORE)
 
     async def consent(request: Request) -> Response:
-        """The confused-deputy guard: the user sees who asks and where they'll be sent."""
-        if request.method == "POST":
-            request_id = str((await request.form()).get("request", ""))
-        else:
-            request_id = request.query_params.get("request", "")
+        """The confused-deputy guard: the user sees who asks and where they'll be sent, and
+        picks the identity provider (spec 030g: Apple too, when configured)."""
+        form = await request.form() if request.method == "POST" else request.query_params
         with Session(oauth.engine) as session:
-            pending = oauth.pending(session, request_id)
-        if pending is None:
-            return expired()
-        if request.method == "POST":
-            if request.cookies.get(COOKIE) != pending.id:  # not the browser that started it
+            pending = oauth.pending(session, str(form.get("request", "")))
+            if pending is None:
                 return expired()
-            return RedirectResponse(oauth._provider_url(pending), status_code=303)
+            if request.method == "POST":
+                if request.cookies.get(COOKIE) != pending.id:  # not the browser that started it
+                    return expired()
+                return choose(session, pending, str(form.get("provider") or ""))
         client = await oauth.get_client(pending.client_id)
         name = html.escape((client and client.client_name) or pending.client_id)
         host = html.escape(urlparse(pending.redirect_uri).hostname or pending.redirect_uri)
@@ -572,22 +585,52 @@ def routes(oauth: LaCarteOAuth) -> list[Route]:
             f"<strong>{name}</strong> wants to use your la-carte deck. After you sign in, "
             f"you'll return to <strong>{host}</strong>."
         )
-        label = "Continue with Google" if pending.provider == "google" else "Continue"
-        form = (
+        assert oauth.identity is not None  # `pending` checked it
+        default = oauth.identity.name
+        label = "Continue with Google" if default == "google" else "Continue"
+        buttons = [("continue", default, label)]
+        if oauth.web_provider(AppleProvider.name):
+            buttons.insert(0, ("continue-apple", AppleProvider.name, "Continue with Apple"))
+        forms = "".join(
             '<form method="post" action="/oauth/consent">'
             f'<input type="hidden" name="request" value="{html.escape(pending.id)}">'
-            f'<button id="continue" type="submit">{label}</button></form>'
+            f'<input type="hidden" name="provider" value="{provider}">'
+            f'<button id="{button_id}" type="submit">{label}</button></form>'
+            for button_id, provider, label in buttons
         )
-        return page("Connect to la-carte", sentence, form=form)
+        return page("Connect to la-carte", sentence, form=f'<div class="choices">{forms}</div>')
+
+    def choose(session: Session, pending: AuthRequest, provider: str) -> Response:
+        """Sends the consenting browser to the provider it picked (none: the default one)."""
+        assert oauth.identity is not None  # `pending` checked it
+        provider = provider or oauth.identity.name
+        if oauth.web_provider(provider) is None:
+            return expired()
+        pending.provider = provider
+        session.add(pending)
+        session.commit()
+        response = RedirectResponse(oauth._provider_url(pending), status_code=303)
+        if provider == AppleProvider.name:
+            # Apple comes back with a cross-site POST, which carries no `SameSite=Lax` cookie:
+            # the binding cookie is reissued `SameSite=None` (which requires `Secure`).
+            response.set_cookie(
+                COOKIE, pending.id, max_age=600, path="/oauth", secure=True, httponly=True,
+                samesite="none",
+            )  # fmt: skip
+        return response
 
     async def callback(request: Request) -> Response:
-        query = request.query_params
-        state = query.get("state")
+        """The provider's answer: a redirect (`GET`, Google and the fake provider) or Apple's
+        `form_post` (`POST`, spec 030g; its `user` field, the name, is never read)."""
+        query = await request.form() if request.method == "POST" else request.query_params
+        state = str(query.get("state") or "")
         cookie = request.cookies.get(COOKIE)
         with Session(oauth.engine) as session:
             pending = oauth.pending(session, state)
             if pending is None:
                 return expired()
+            if request.method == "POST" and pending.provider != AppleProvider.name:
+                return expired()  # only Apple answers with a form
             # An agent's sign-in must come back to the browser that consented (else an attacker
             # could send a victim the provider URL of their own request). The app skips consent;
             # a stale cookie from an abandoned agent sign-in must not break it.
@@ -607,17 +650,23 @@ def routes(oauth: LaCarteOAuth) -> list[Route]:
                 session.commit()
                 return back(error="access_denied", error_description=reason)
 
-            if query.get("error") or not query.get("code"):
+            code = query.get("code")
+            if query.get("error") or not isinstance(code, str) or not code:
                 return refuse("cancelled" if query.get("error") else "sign_in_failed")
-            assert oauth.identity is not None  # `pending` checked it
+            provider = oauth.web_provider(pending.provider)
+            assert provider is not None  # `pending` checked it
             try:
-                who = await oauth.identity.verify(
-                    code=query["code"], code_verifier=pending.provider_verifier,
-                    nonce=pending.nonce,
-                )  # fmt: skip
+                who = await provider.verify(
+                    code=code, code_verifier=pending.provider_verifier, nonce=pending.nonce
+                )
+            except IdentityError as error:
+                return refuse(error.reason)
+            try:
                 user_id = resolve_account(session, who, oauth.settings, oauth.clock())
-            except (IdentityError, SignInRefused) as error:
+            except SignInRefused as error:
                 session.rollback()
+                if oauth.apple and who.provider_token and who.provider_client_id:
+                    await oauth.apple.revoke(who.provider_token, who.provider_client_id)
                 return refuse(error.reason)
             return back(code=oauth.mint_code(session, pending, user_id))
 
@@ -673,7 +722,7 @@ def routes(oauth: LaCarteOAuth) -> list[Route]:
         Route("/token", cors_middleware(token, ["POST", "OPTIONS"]), methods=["POST", "OPTIONS"]),
         Route("/revoke", cors_middleware(revoke, ["POST", "OPTIONS"]), methods=["POST", "OPTIONS"]),
         Route("/oauth/consent", consent, methods=["GET", "POST"]),
-        Route("/oauth/callback", callback, methods=["GET"]),
+        Route("/oauth/callback", callback, methods=["GET", "POST"]),
         Route("/oauth/apple", apple, methods=["POST"]),
         Route("/.well-known/oauth-authorization-server", document(oauth.server_metadata)),
         Route("/.well-known/oauth-protected-resource", document(oauth.resource_metadata)),

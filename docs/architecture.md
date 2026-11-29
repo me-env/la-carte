@@ -141,10 +141,12 @@ Principles (non-negotiable):
 Pieces: `auth.py` (mint/verify tokens: every token is minted by `auth.mint`; `CurrentUser` dependency), `oauth.py`
 (the MCP SDK `OAuthAuthorizationServerProvider`, which also verifies `/mcp` bearer tokens; our `/authorize`,
 `/token`, `/revoke`, metadata, consent and callback routes shadow the SDK's; the SDK serves `/register` (DCR)),
-`identity.py` (Google and the fake provider for tests/e2e). Tables `user`, `identity`, `apitoken`, `oauthclient`, `authrequest`, `authcode`; `user_id` on `note`,
+`identity.py` (Google, Apple and the fake provider for tests/e2e). Tables `user`, `identity`, `apitoken`, `oauthclient`, `authrequest`, `authcode`; `user_id` on `note`,
 `card`, `reviewlog`, `report`, `feedback`, `activityevent`; `settings` keyed by `user_id`. Flow: client →
 `/authorize` → (agents: `/oauth/consent`, Apple or Google) → provider → `/oauth/callback` → our code → client →
-`/token`; the iOS app's Apple path is `POST /oauth/apple` straight to tokens. Public paths: `/health`, icons, the
+`/token` (Apple answers with a cross-site `POST /oauth/callback` (`form_post`); the consent page then reissues the
+`lc_auth` binding cookie `SameSite=None; Secure` so that POST still proves the consenting browser, spec 030g); the
+iOS app's Apple path is `POST /oauth/apple` straight to tokens. Public paths: `/health`, icons, the
 site (`/`, `/privacy`, `/support`, `/site/*`), `/.well-known/*`, `/authorize`, `/token`, `/register`, `/revoke`,
 `/oauth/*`, and FastAPI's `/docs`, `/redoc`, `/openapi.json` (the API's schema, deliberately public: it holds
 no data, and the repo is public anyway). Detail: specs 030, 030a, 030b, 030e, 030g.

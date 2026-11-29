@@ -3,8 +3,8 @@
 A provider sends the browser to its sign-in page and, back on `/oauth/callback`, turns the code it
 returned into a `VerifiedIdentity`: the provider's account key (`sub`) and a verified email. Nothing
 else is kept: no name, no picture, and no Google token (revoked right away). Apple (spec 030e) signs
-the app in natively (`POST /oauth/apple`); its refresh token is kept only to revoke it when the
-account is deleted.
+the app in natively (`POST /oauth/apple`) and, with a Services ID, agents in on the web (spec 030g);
+its refresh token is kept only to revoke it when the account is deleted.
 """
 
 import base64
@@ -160,6 +160,7 @@ def _payload(id_token: object) -> dict:
 
 
 APPLE_ISSUER = "https://appleid.apple.com"
+APPLE_AUTHORIZE = f"{APPLE_ISSUER}/auth/authorize"
 APPLE_KEYS = f"{APPLE_ISSUER}/auth/keys"
 APPLE_TOKEN = f"{APPLE_ISSUER}/auth/token"
 APPLE_REVOKE = f"{APPLE_ISSUER}/auth/revoke"
@@ -170,10 +171,12 @@ REVOKE_TIMEOUT = 5  # seconds
 
 
 class AppleProvider:
-    """Sign in with Apple from the native app (spec 030e). The identity token is checked
-    against Apple's JWKS (signature, `iss`, `aud` = the bundle id, `exp`, nonce), then the
-    authorization code is exchanged for Apple's refresh token, the only way to revoke the user's
-    authorization when they delete their account."""
+    """Sign in with Apple. From the native app (spec 030e, `verify_native`): the identity token
+    is checked against Apple's JWKS (signature, `iss`, `aud` = the bundle id, `exp`, nonce), then
+    the authorization code is exchanged for Apple's refresh token, the only way to revoke the
+    user's authorization when they delete their account. On the web, for agents (spec 030g, only
+    with a `services_id`): an `IdentityProvider` like Google, `client_id` = the Services ID and
+    Apple's `form_post` to `POST /oauth/callback`."""
 
     name = "apple"
 
@@ -185,11 +188,15 @@ class AppleProvider:
         bundle_id: str,
         transport: httpx.AsyncBaseTransport | None = None,
         clock: Callable[[], float] = time.time,
+        services_id: str = "",
+        base_url: str = "",
     ) -> None:
         self.team_id = team_id
         self.key_id = key_id
         self.private_key = private_key
         self.bundle_id = bundle_id
+        self.services_id = services_id  # "": no web sign-in
+        self.redirect_uri = base_url + CALLBACK
         self.transport = transport  # tests inject one: no test calls Apple
         self.clock = clock
         self._keys: dict[str, jwt.PyJWK] = {}
@@ -200,10 +207,42 @@ class AppleProvider:
     ) -> VerifiedIdentity:
         async with httpx.AsyncClient(transport=self.transport, timeout=10) as client:
             claims = await self._claims(client, identity_token, raw_nonce)
-            refresh_token = await self._exchange(client, code, claims["sub"])
+            refresh_token, exchanged = await self._redeem(client, self.bundle_id, code)
+        if exchanged.get("sub") != claims["sub"]:
+            log.warning("Apple code exchange failed: another subject")
+            raise IdentityError("sign_in_failed")
+        return self._identity(claims, refresh_token, self.bundle_id)
+
+    def authorization_url(self, *, state: str, nonce: str, code_challenge: str) -> str:
+        """Apple's web sign-in page (spec 030g). Apple has no PKCE: the `client_secret` JWT
+        authenticates the exchange. `form_post` is required with a scope."""
+        query = {
+            "client_id": self.services_id,
+            "redirect_uri": self.redirect_uri,
+            "response_type": "code",
+            "response_mode": "form_post",
+            "scope": "email",
+            "state": state,
+            "nonce": nonce,
+        }
+        return f"{APPLE_AUTHORIZE}?{urlencode(query)}"
+
+    async def verify(self, *, code: str, code_verifier: str, nonce: str) -> VerifiedIdentity:
+        """The web sign-in's code → the user. The `id_token` comes straight from Apple's token
+        endpoint over TLS, so its claims are checked, not its signature (as Google's)."""
+        async with httpx.AsyncClient(transport=self.transport, timeout=10) as client:
+            refresh_token, claims = await self._redeem(
+                client, self.services_id, code, redirect_uri=self.redirect_uri
+            )
+        if not _valid_apple_claims(claims, self.services_id, nonce, self.clock()):
+            log.warning("Apple web id_token refused: claims")
+            raise IdentityError("sign_in_failed")
+        return self._identity(claims, refresh_token, self.services_id)
+
+    def _identity(self, claims: dict, refresh_token: str, client_id: str) -> VerifiedIdentity:
         return VerifiedIdentity(
             self.name, claims["sub"], claims["email"].strip().casefold(),
-            provider_token=refresh_token, provider_client_id=self.bundle_id,
+            provider_token=refresh_token, provider_client_id=client_id,
         )  # fmt: skip
 
     async def revoke(self, refresh_token: str, client_id: str) -> None:
@@ -239,15 +278,7 @@ class AppleProvider:
             log.warning("Apple identity token refused: %s", type(error).__name__)
             raise IdentityError("sign_in_failed") from error
         nonce = hashlib.sha256(raw_nonce.encode()).hexdigest()
-        if (
-            not isinstance(claims["exp"], int | float)
-            or claims["exp"] <= self.clock()
-            or claims.get("nonce") != nonce
-            or not isinstance(claims["sub"], str)
-            or not claims["sub"]
-            or not isinstance(claims.get("email"), str)
-            or claims.get("email_verified") not in (True, "true")
-        ):
+        if not _valid_apple_claims(claims, self.bundle_id, nonce, self.clock()):
             log.warning("Apple identity token refused: claims")
             raise IdentityError("sign_in_failed")
         return claims
@@ -276,11 +307,13 @@ class AppleProvider:
             raise IdentityError("sign_in_failed") from error
         self._keys = {key.key_id: key for key in keys if key.key_id}
 
-    async def _exchange(self, client: httpx.AsyncClient, code: str, subject: str) -> str:
-        """Apple's refresh token for `code`; its `id_token` must be the same user's (it comes
-        straight from Apple over TLS, so only its claims are read)."""
-        form = {"client_id": self.bundle_id, "client_secret": self.client_secret(self.bundle_id),
-                "code": code, "grant_type": "authorization_code"}  # fmt: skip
+    async def _redeem(
+        self, client: httpx.AsyncClient, client_id: str, code: str, **extra: str
+    ) -> tuple[str, dict]:
+        """Apple's refresh token for `code` and the claims of the `id_token` that comes with it
+        (straight from Apple over TLS, so only its claims are read)."""
+        form = {"client_id": client_id, "client_secret": self.client_secret(client_id),
+                "code": code, "grant_type": "authorization_code"} | extra  # fmt: skip
         try:
             response = await client.post(APPLE_TOKEN, data=form)
             response.raise_for_status()
@@ -292,10 +325,23 @@ class AppleProvider:
         if not isinstance(refresh, str) or not refresh:
             log.warning("Apple code exchange failed: no refresh token")
             raise IdentityError("sign_in_failed")
-        if _payload(tokens.get("id_token")).get("sub") != subject:
-            log.warning("Apple code exchange failed: another subject")
-            raise IdentityError("sign_in_failed")
-        return refresh
+        return refresh, _payload(tokens.get("id_token"))
+
+
+def _valid_apple_claims(claims: dict, audience: str, nonce: str, now: float) -> bool:
+    """An Apple ID token for us (`aud`), live, of this sign-in (`nonce`), with a verified email."""
+    return (
+        claims.get("iss") == APPLE_ISSUER
+        and claims.get("aud") == audience
+        and isinstance(claims.get("exp"), int | float)
+        and claims["exp"] > now
+        and isinstance(claims.get("nonce"), str)
+        and claims["nonce"] == nonce
+        and isinstance(claims.get("sub"), str)
+        and bool(claims["sub"])
+        and isinstance(claims.get("email"), str)
+        and claims.get("email_verified") in (True, "true")
+    )
 
 
 APPLE_SETTINGS = {
@@ -307,13 +353,19 @@ APPLE_SETTINGS = {
 
 
 def apple_from(settings: Settings) -> AppleProvider | None:
-    """Sign in with Apple when its four variables are set; None when none is. Raises
-    `RuntimeError` (naming the variable, never its value) on a partial or unusable setup."""
+    """Sign in with Apple when its four variables are set; None when none is. Web sign-in for
+    agents (spec 030g) also needs `LA_CARTE_APPLE_SERVICES_ID`. Raises `RuntimeError` (naming the
+    variable, never its value) on a partial or unusable setup."""
     values = {}
     for variable, attribute in APPLE_SETTINGS.items():
         value = getattr(settings, attribute)
         values[variable] = _secret(value) if not isinstance(value, str) else value.strip()
     missing = [variable for variable, value in values.items() if not value]
+    services_id = settings.apple_services_id.strip()
+    if services_id and missing:
+        raise RuntimeError(f"LA_CARTE_APPLE_SERVICES_ID is set: set {', '.join(missing)} too")
+    if services_id and not (settings.base_url.startswith("https://") or settings.is_loopback):
+        raise RuntimeError("Sign in with Apple on the web needs LA_CARTE_PUBLIC_URL with https://")
     if len(missing) == len(values):
         return None
     if missing:
@@ -326,7 +378,7 @@ def apple_from(settings: Settings) -> AppleProvider | None:
         raise RuntimeError("LA_CARTE_APPLE_PRIVATE_KEY_B64 is not an EC P-256 key (.p8)")
     return AppleProvider(
         values["LA_CARTE_APPLE_TEAM_ID"], values["LA_CARTE_APPLE_KEY_ID"], key,
-        values["LA_CARTE_APPLE_BUNDLE_ID"],
+        values["LA_CARTE_APPLE_BUNDLE_ID"], services_id=services_id, base_url=settings.base_url,
     )  # fmt: skip
 
 
