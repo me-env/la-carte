@@ -43,6 +43,7 @@ jobs:
     outputs:
       api: ${{ steps.diff.outputs.api }}
       app: ${{ steps.diff.outputs.app }}
+      ci: ${{ steps.diff.outputs.ci }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
@@ -54,6 +55,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: ci/changes.sh >> "$GITHUB_OUTPUT"
 
+  lint-ci:
+    name: Lint workflows (actionlint)
+    needs: changes
+    if: needs.changes.outputs.ci == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+      # -shellcheck= : the runner has shellcheck, which actionlint would run on every run: script (known info-level
+      # findings; shellcheck is not gated yet, docs/ci-cd.md → Lint). Same command as the local one-liner.
+      - run: pipx run --spec actionlint-py==1.7.12.25 actionlint -shellcheck=
+
   api:
     name: API (ruff + pytest)
     needs: changes
@@ -62,7 +74,11 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78  # v7.6.0
-      - run: scripts/api-test.sh
+      - run: scripts/api-test.sh 2>&1 | tee "$RUNNER_TEMP/api-test.log"
+        shell: bash -eo pipefail {0}  # tee never hides the exit code
+      - name: Failure summary (on the run's page)
+        if: failure()
+        run: ci/summary.sh "API (ruff + pytest)" "$RUNNER_TEMP/api-test.log"
 
   api-image:
     name: API (docker build)
@@ -78,6 +94,11 @@ jobs:
           docker run -d --name api -p 8000:8000 -e LA_CARTE_API_TOKEN=ci-token la-carte-api:ci
           for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/health && exit 0; sleep 1; done
           docker logs api; exit 1
+      - name: Failure summary (on the run's page)
+        if: failure()
+        run: |
+          docker logs api > "$RUNNER_TEMP/api-container.log" 2>&1 || true
+          ci/summary.sh "API (docker build): docker logs api" "$RUNNER_TEMP/api-container.log"
 
   deploy-api:
     name: Deploy API (Dokploy)
@@ -132,7 +153,8 @@ jobs:
       - name: Boot simulator (background, during the build)
         run: ci/boot-simulator.sh --start
       - name: Build app + UI tests
-        run: ci/build-ui-tests.sh "$RUNNER_TEMP/LaCarte.xctestproducts"
+        run: ci/build-ui-tests.sh "$RUNNER_TEMP/LaCarte.xctestproducts" 2>&1 | tee "$RUNNER_TEMP/build.log"
+        shell: bash -eo pipefail {0}
       - name: Wait for the simulator
         run: ci/boot-simulator.sh --wait
       # The smoke set: core flows, light only. Owner of the list: qa-validator (docs/ci-cd.md).
@@ -150,7 +172,9 @@ jobs:
             -only-testing:LaCarteUITests/DeckUITests/testDeck_swipeToDelete \
             -only-testing:LaCarteUITests/SettingsUITests/testSettings_testConnectionMock \
             -only-testing:LaCarteUITests/SetupUITests/testSetup_connectFromStudy \
-            -only-testing:LaCarteUITests/RefreshUITests/testStudy_foregroundReload
+            -only-testing:LaCarteUITests/RefreshUITests/testStudy_foregroundReload \
+            2>&1 | tee "$RUNNER_TEMP/ui-tests.log"
+        shell: bash -eo pipefail {0}
       - name: Make file names uploadable (an attachment named with " fails the whole upload)
         if: always()
         run: ci/artifact-safe-names.sh qa/screenshots
@@ -161,6 +185,9 @@ jobs:
           name: screenshots-smoke
           path: qa/screenshots/
           if-no-files-found: ignore
+      - name: Failure summary (on the run's page)
+        if: failure()
+        run: ci/summary.sh "iOS UI smoke" "$RUNNER_TEMP/build.log" "$RUNNER_TEMP/ui-tests.log"
 
   ios-ui-build:
     name: iOS UI build (once, for all UI jobs)
@@ -174,7 +201,8 @@ jobs:
         with:
           xcode-version: latest-stable
       - name: Build app + UI tests (build-for-testing)
-        run: ci/build-ui-tests.sh "$RUNNER_TEMP/LaCarte.xctestproducts"
+        run: ci/build-ui-tests.sh "$RUNNER_TEMP/LaCarte.xctestproducts" 2>&1 | tee "$RUNNER_TEMP/build.log"
+        shell: bash -eo pipefail {0}
       - name: Pack (tar keeps the executable bits an artifact zip drops)
         run: tar -cf "$RUNNER_TEMP/ui-products.tar" -C "$RUNNER_TEMP" LaCarte.xctestproducts
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
@@ -183,6 +211,9 @@ jobs:
           path: ${{ runner.temp }}/ui-products.tar
           retention-days: 1
           compression-level: 1
+      - name: Failure summary (on the run's page)
+        if: failure()
+        run: ci/summary.sh "iOS UI build" "$RUNNER_TEMP/build.log"
 
   ios-ui:
     name: iOS UI (${{ matrix.shard.name }})
@@ -265,6 +296,8 @@ jobs:
         run: >-
           ci/ui-test.sh scripts/ios-ui-test.sh ci-${{ matrix.shard.name }}
           -retry-tests-on-failure -test-iterations 2 ${{ matrix.shard.tests }}
+          2>&1 | tee "$RUNNER_TEMP/ui-tests.log"
+        shell: bash -eo pipefail {0}
       - name: Make file names uploadable (an attachment named with " fails the whole upload)
         if: always()
         run: ci/artifact-safe-names.sh qa/screenshots
@@ -275,6 +308,9 @@ jobs:
           name: screenshots-${{ matrix.shard.name }}
           path: qa/screenshots/
           if-no-files-found: ignore
+      - name: Failure summary (on the run's page)
+        if: failure()
+        run: ci/summary.sh "iOS UI (${{ matrix.shard.name }})" "$RUNNER_TEMP/ui-tests.log"
 
   ios-e2e:
     name: iOS E2E (live API)

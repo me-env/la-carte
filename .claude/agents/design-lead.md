@@ -47,6 +47,7 @@ reference screenshots via `scripts/fetch-design-refs.sh`).
 - Don't run `simctl io`/`ui`/privacy commands or devicectl yourself; ask QA for screenshots.
 - Show screens as real-view renders (`scripts/ios-test.sh --render`) or UI-test screenshots, never hand-built
   mocks; measure with `scripts/screen-sample.py` (docs/testing.md, "Study renders").
+- API web pages: render with `scripts/web-render.sh`, check with `design-review.py --mode web` (docs/testing.md).
 - When the brand kit changes, note what `marketing` must update.
 
 ## Blind A/B for redesigns

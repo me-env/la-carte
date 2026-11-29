@@ -116,6 +116,7 @@ sends a token for the same reason.
 qa/screenshots/<run>/home-light.png
 qa/screenshots/<run>/home-dark.png
 qa/screenshots/<run>/recordings/<test>.mp4   # Xcode's screen recording: failed tests only, every test with --record
+qa/screenshots/<run>/recordings/<test>.activities.tsv  # --record: XCTest steps at video seconds (video_s, activity)
 qa/screenshots/<run>/logs/console.txt        # the test runner's output: tests' print(), XCTest's "t = …" steps
 qa/screenshots/<run>/logs/<Class>_<test>.txt # the same, one test (a retried test has one block per attempt)
 ```
@@ -127,6 +128,9 @@ failure only warns. `print` is for debugging: anything a test asserts on or a QA
 tests as well, for that run only: it sets the attachment lifetime to `keepAlways` in the run's own copy of the test
 products, never in the scheme. The run ends with `🎬 recordings: N files, SIZE`; about 1–10 MB per test, so record
 only the tests you need. A test name found in two classes becomes `<Class>-<test>.mp4`.
+Next to each recording, `<test>.activities.tsv` lists every XCTest activity (taps, waits, attachments, your
+`runActivity` notes; nested ones indented) at its video time (`video_s`, 3 decimals), so `image-ops.py track --from/--to`
+can go straight to a step. The offset is exact within a run but ±0.16 s absolute (the `#` line; scripts/_ui-activities.py).
 `qa/screenshots/` is gitignored; the QA report references the run, and the manager shows the user the key images.
 Colour, contrast and spacing criteria are measured, not eyeballed: QA cites `uv run scripts/screen-sample.py`
 output (`at`, `region`, `diff`, `contrast`, `gap`; coordinates in points) per criterion in `qa/reports/`.
@@ -135,6 +139,7 @@ Layout (ink = max per-channel |Δ| from the region's commonest colour > `--tol 2
 uv run scripts/screen-sample.py bbox  <png> x0,y0,x1,y1                     # ink bounding box + size (pt)
 uv run scripts/screen-sample.py bands <png> x0,y0,x1,y1 [--min-gap 4]       # text lines: start/end/gap (--axis x: columns)
 uv run scripts/screen-sample.py compare <A> <B> x0,y0,x1,y1 --max-offset 0.34   # B - A offsets; exit 1 if something moved
+#   compare … --coverage 0.5   # colour-only change (ink -> recededInk): per-image threshold = 0.5 x its own text Δ
 uv run scripts/screen-sample.py dots <png> x0,y0,x1,y1 [--ring] [--sym x|y|both] [--dots-list]
 #   dots (ink components): count, diameters, filled/ring, merged, ink/track Δ, min/max edge gap, mirror symmetry
 uv run scripts/screen-sample.py dots f0.png f1.png … x0,y0,x1,y1 --ring   # frame sequence: per frame + worst frame
@@ -151,13 +156,46 @@ uv run scripts/image-ops.py frames <mp4> --from 2 --to 4 [--every 0.1]       # P
 uv run scripts/image-ops.py track <mp4> x0,y0,x1,y1 [--from S --to S] [--json]  # luma per frame + 10-90 % transition times
 #   track … --match HEX[:TOL] (repeatable)   # + per frame the region's share of pixels near that colour
 #   track … --scroll-indicator              # + per frame whether an iOS scroll indicator shows at the right edge
+#   track … --color '#RRGGBB' [--tol 5]     # + per frame % within ΔE2000 tol; runs where present (a one-frame flash = 1 line)
 uv run scripts/image-ops.py grid 'dir/{col}-{row}.png' --cols a,b,c --rows x,y [--col-label a=TEXT]  # variants (cols)
                                                                              # x cases (rows) sheet with headers
-uv run scripts/image-ops.py strip <mp4> [x0,y0,x1,y1] (--every S | --at t1,t2,…) [--height PX]   # frames side by
-                                                                             # side, each labelled with its timestamp
+uv run scripts/image-ops.py strip <mp4> [x0,y0,x1,y1] (--every S | --at t1,t2,…) [--height PX] [--cols N]   # frames
+                                                                             # side by side, labelled with their timestamp
+                                                                             # (--cols N: wrap into a grid)
 ```
 Ad-hoc capture of a running simulator, only when the user is at the Mac (macOS privacy prompt):
 `xcrun simctl io booted screenshot qa/screenshots/adhoc.png`.
+
+## Web pages
+
+The API's pages (`/`, `/privacy`, `/support`, spec 030h) are rendered by `scripts/web-render.sh` (WebKit, no
+simulator, no lock) and measured by `design-review.py --mode web`. Don't hand-roll a renderer or a mimic server.
+
+```bash
+scripts/web-render.sh --out qa/screenshots/<run>/web/ [--root <worktree>]   # 3 pages x 320,390,1280 x light,dark x unset,set
+scripts/web-render.sh --out DIR --only landing --width 390 --scheme dark --state set [--reduce-motion] [--viewport]
+scripts/web-render.sh --out DIR --url http://127.0.0.1:8000        # a server that is already running (one state)
+scripts/web-render.sh --out DIR --file diagram.svg --width 680     # a local SVG / HTML file (pick the SVG's width)
+uv run scripts/design-review.py --mode web DIR/*.png [--json]      # PASS/FAIL per check; exit 1 on any FAIL
+uv run scripts/design-review.py --mode web --make-synthetic DIR    # regression: one fixture per defect
+```
+
+- `--root` is the checkout whose `api/` is served (a feature worktree); its short HEAD (`-dirty` when `api/` has
+  uncommitted changes) is printed and stored in every `<name>.boxes.json`: check it before judging a render.
+- Each state is the real API on a free loopback port with a temp database, no `api/.env` and no inherited
+  `LA_CARTE_*`: `unset` = no page settings, `set` = `help@example.com`, `https://apps.apple.com/app/id0`, `Example`.
+  It is stopped on exit, error and Ctrl-C.
+- Renders: `<slug>-<width>-<scheme>-<state>[-reduce].png` (`--file`: `<stem>-<width>-<scheme>.png`), the whole page at
+  exactly 2x CSS px, fresh WebKit store per render (no stale `max-age` cache), deterministic (two runs are
+  byte-identical: videos sit on their poster, animations finished). 36 renders take ~7 s.
+- Exit 1 when a render overflows horizontally or has a broken image (printed after all PNGs are written).
+- `--reduce-motion` forces `prefers-reduced-motion: reduce` (WebKit has no switch): a `-reduce` render per case.
+- Checks (`--mode web`): media siblings of the same size, no distorted images, even gaps in rows/columns, no band
+  along a raster capture's edge, WCAG contrast (4.5:1, 3:1 large), overflow, broken images; INFO: lines over 80
+  characters at >= 1024 px, which picture/badge images swap between the light and dark render. Limits and details:
+  the `Web mode` section of `scripts/design-review.py`.
+- It renders while the Mac's display sleeps or is locked (WebKit's window-occlusion detection is switched off) and
+  shows nothing on screen. No privacy prompt.
 
 ## Simulator
 

@@ -5,6 +5,7 @@
 #   "pillow==12.0.0",
 #   "numpy==2.5.5",
 #   "av==19.0.2",
+#   "coloraide==8.16",
 # ]
 # ///
 """Crop, contact-sheet and video-measure tool, so nobody writes ad-hoc PIL scripts for these jobs.
@@ -14,11 +15,11 @@
                                         [--cols N] [--bg HEX] [--out FILE]
     uv run scripts/image-ops.py frames  <mp4> [--from S] [--to S] [--every S] [--out DIR]
     uv run scripts/image-ops.py track   <mp4> x0,y0,x1,y1 [--from S] [--to S] [--min-change L] [--event-threshold C]
-                                        [--match HEX[:TOL] ...] [--scroll-indicator] [--json]
+                                        [--match HEX[:TOL] ...] [--color HEX ... [--tol ΔE]] [--scroll-indicator] [--json]
     uv run scripts/image-ops.py grid    'dir/{col}-{row}.png' --cols a,b,c --rows x,y [--col-label a=TEXT ...]
                                         [--size PX] [--bg HEX] [--out FILE]
     uv run scripts/image-ops.py strip   <mp4> [x0,y0,x1,y1] (--every S | --at t1,t2,...) [--from S] [--to S]
-                                        [--height PX] [--out FILE]
+                                        [--height PX] [--cols N] [--out FILE]
     uv run scripts/image-ops.py --selftest
 
 Coordinates are in points. The scale comes from the image/video width (1206 -> 3, 804 -> 2, 402 -> 1); other
@@ -48,6 +49,10 @@ default to $TMPDIR/image-ops/ and their paths are printed.
   A crossing or an event start is stamped at the first frame past it; its resolution is the gap to the previous
   frame (the change happened inside that gap). `--match HEX[:TOL]` (repeatable): per frame the share of region
   pixels within TOL (RGB Euclidean, default 24) of the colour; events show it before -> after.
+  `--color HEX` (repeatable): per frame the % of region pixels within ΔE2000 `--tol` (default 5) of the colour, as a
+  column; then per colour the frames where it is present (> 0 %) grouped into runs (first/last frame, frames, peak),
+  so a one-frame flash is one line; events show it before -> peak (time) -> after. ΔE2000 as coloraide's (sRGB,
+  Lab D65), vectorised here.
   `--scroll-indicator`: per frame whether an iOS scroll indicator is in the region's right-edge 10 pt (a bar
   2.3-4 pt wide, 1.7-4.3 pt from the edge, >= 20 pt tall, contrasting by > 8 luma with the strip row's median)
   and its y-range in pt. `--json`: everything above.
@@ -55,7 +60,8 @@ default to $TMPDIR/image-ops/ and their paths are printed.
   and row labels. Cells share one size: `--size PX` (long side), else the first image's, capped at 512. SVG via
   rsvg-convert. A missing file is a grey "missing" cell and a warning on stderr, not a failure.
 - strip: frames side by side, each labelled with its real timestamp (3 decimals); `--every S` as in frames, or
-  `--at t1,...` the first frame at or after each time. Optional crop region (same rules as crop).
+  `--at t1,...` the first frame at or after each time. Optional crop region (same rules as crop). `--cols N`: wrap
+  into rows of N frames (default: one row).
 """
 
 import argparse
@@ -72,6 +78,7 @@ from pathlib import Path
 
 import av
 import numpy as np
+from coloraide import Color
 from PIL import Image, ImageDraw, ImageFont
 
 SCALES = {1206: 3, 804: 2, 402: 1}
@@ -82,6 +89,7 @@ STABLE_TOL, STABLE_HOLD = 3.0, 0.1
 EVENT_THRESHOLD, EVENT_GAP, EVENT_MIN_LUMA = 0.5, 0.1, 2.0   # change: mean abs pixel difference, 0-255
 MONO_TOL, MONO_REL = 0.5, 0.05   # monotonic: no step back > max(0.5 luma, 5 % of the change)
 MATCH_TOL = 24.0
+COLOR_TOL = 5.0   # ΔE2000
 SCROLL_STRIP, SCROLL_WIDTH, SCROLL_GAP, SCROLL_MIN_RUN, SCROLL_CONTRAST = 10, (2.3, 4.0), (1.7, 4.3), 20, 8   # pt, luma
 GRID_CAP = 512
 
@@ -302,6 +310,85 @@ def match_share(reg: np.ndarray, rgb: np.ndarray, tol: float) -> float:
     return float(((d * d).sum(axis=-1) <= tol * tol).mean())
 
 
+# Linear sRGB -> XYZ D65 and the D65 white, from coloraide, so `lab` is its "lab-d65" (the space its ΔE2000 uses).
+SRGB_XYZ = np.array([Color("srgb-linear", list(v)).convert("xyz-d65").coords() for v in np.eye(3)]).T
+WHITE = SRGB_XYZ.sum(axis=1)
+
+
+def lab(rgb: np.ndarray) -> np.ndarray:
+    """(..., 3) sRGB 0-255 -> CIE Lab D65."""
+    c = rgb / 255.0
+    lin = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    t = (lin @ SRGB_XYZ.T) / WHITE
+    f = np.where(t > 216 / 24389, np.cbrt(t), (24389 / 27 * t + 16) / 116)
+    return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], axis=-1)
+
+
+def delta_e2000(lab1: np.ndarray, lab2: np.ndarray) -> np.ndarray:
+    """CIEDE2000 (kL = kC = kH = 1), vectorised over (..., 3) Lab arrays."""
+    l1, a1, b1 = np.moveaxis(lab1, -1, 0)
+    l2, a2, b2 = np.moveaxis(lab2, -1, 0)
+    cbar7 = ((np.hypot(a1, b1) + np.hypot(a2, b2)) / 2) ** 7
+    g = 0.5 * (1 - np.sqrt(cbar7 / (cbar7 + 25.0 ** 7)))
+    a1p, a2p = a1 * (1 + g), a2 * (1 + g)
+    c1p, c2p = np.hypot(a1p, b1), np.hypot(a2p, b2)
+    h1p = np.where((a1p == 0) & (b1 == 0), 0.0, np.degrees(np.arctan2(b1, a1p)) % 360)
+    h2p = np.where((a2p == 0) & (b2 == 0), 0.0, np.degrees(np.arctan2(b2, a2p)) % 360)
+    zero = c1p * c2p == 0
+    dh = h2p - h1p
+    dh = np.where(zero, 0.0, np.where(dh > 180, dh - 360, np.where(dh < -180, dh + 360, dh)))
+    dlp, dcp = l2 - l1, c2p - c1p
+    dhp = 2 * np.sqrt(c1p * c2p) * np.sin(np.radians(dh / 2))
+    lbar, cbarp = (l1 + l2) / 2, (c1p + c2p) / 2
+    hsum = h1p + h2p
+    hbar = np.where(zero, hsum, np.where(np.abs(h1p - h2p) <= 180, hsum / 2,
+                                         np.where(hsum < 360, (hsum + 360) / 2, (hsum - 360) / 2)))
+    t = (1 - 0.17 * np.cos(np.radians(hbar - 30)) + 0.24 * np.cos(np.radians(2 * hbar))
+         + 0.32 * np.cos(np.radians(3 * hbar + 6)) - 0.20 * np.cos(np.radians(4 * hbar - 63)))
+    sl = 1 + 0.015 * (lbar - 50) ** 2 / np.sqrt(20 + (lbar - 50) ** 2)
+    sc, sh = 1 + 0.045 * cbarp, 1 + 0.015 * cbarp * t
+    cbarp7 = cbarp ** 7
+    rt = -2 * np.sqrt(cbarp7 / (cbarp7 + 25.0 ** 7)) * np.sin(np.radians(60 * np.exp(-(((hbar - 275) / 25) ** 2))))
+    return np.sqrt((dlp / sl) ** 2 + (dcp / sc) ** 2 + (dhp / sh) ** 2 + rt * (dcp / sc) * (dhp / sh))
+
+
+class ColorShare:
+    """Share of a region's pixels within ΔE2000 tol of one colour; each distinct pixel colour is computed once per run
+    (a 2^24 lookup: 0 unknown, 1 out, 2 in)."""
+
+    def __init__(self, hx: str, tol: float):
+        self.name, self.tol = "#" + hx.lstrip("#").upper(), tol
+        self.lab = lab(np.array([int(self.name[i:i + 2], 16) for i in (1, 3, 5)], float))
+        self.lut = np.zeros(1 << 24, np.uint8)
+
+    def __call__(self, reg: np.ndarray) -> float:
+        key = (reg[..., 0].astype(np.int32) << 16 | reg[..., 1].astype(np.int32) << 8 | reg[..., 2]).ravel()
+        state = self.lut[key]
+        new = np.unique(key[state == 0])
+        if len(new):
+            rgb = np.stack([new >> 16, (new >> 8) & 255, new & 255], axis=-1).astype(float)
+            self.lut[new] = np.where(delta_e2000(lab(rgb), self.lab) <= self.tol, 2, 1)
+            state = self.lut[key]
+        return float((state == 2).mean())
+
+
+def color_runs(s: list[dict], name: str) -> list[dict]:
+    """Runs of consecutive frames where the colour is present (share > 0): first, last, frames, peak share + time."""
+    runs = []
+    for k, p in enumerate(s):
+        v = p["color"][name]
+        if v <= 0:
+            continue
+        if runs and runs[-1]["last_k"] == k - 1:
+            r = runs[-1]
+            r.update(last=p["t"], last_k=k, frames=r["frames"] + 1)
+            if v > r["peak"]:
+                r.update(peak=v, peak_t=p["t"])
+        else:
+            runs.append({"first": p["t"], "last": p["t"], "last_k": k, "frames": 1, "peak": v, "peak_t": p["t"]})
+    return [{k: v for k, v in r.items() if k != "last_k"} for r in runs]
+
+
 def scroll_indicator(reg: np.ndarray, scale: float):
     """(y0, y1) in pt from the region's top if an iOS scroll indicator is in its right-edge strip, else None.
     Ink = luma differing from the strip row's median by > SCROLL_CONTRAST. An indicator is a group of adjacent
@@ -335,9 +422,9 @@ def scroll_indicator(reg: np.ndarray, scale: float):
     return None
 
 
-def series(path: str, rect: str, args, t0: float, t1: float, matches=(), scroll=False) -> list[dict]:
+def series(path: str, rect: str, args, t0: float, t1: float, matches=(), scroll=False, colors=()) -> list[dict]:
     """Per frame: mean colour, luma, `change` (mean abs pixel difference from the previous frame, 0-255), the
-    --match shares and the scroll indicator."""
+    --match shares, the --color shares (ColorShare) and the scroll indicator."""
     out, box, prev = [], None, None
     for t, f in decode(path, t0, t1):
         img = f.to_ndarray(format="rgb24")
@@ -352,6 +439,8 @@ def series(path: str, rect: str, args, t0: float, t1: float, matches=(), scroll=
         prev = reg
         if matches:
             p["match"] = {name: round(match_share(reg, rgb, tol), 4) for name, rgb, tol in matches}
+        if colors:
+            p["color"] = {c.name: round(c(reg), 4) for c in colors}
         if scroll:
             ys = scroll_indicator(reg, scale)
             p["scroll"] = None if ys is None else [round(ys[0] + box[1] / scale, 1), round(ys[1] + box[1] / scale, 1)]
@@ -421,6 +510,10 @@ def events(s: list[dict], threshold: float) -> list[dict]:
              "after": {k: after[k] for k in ("hex", "luma")}}
         if "match" in before:
             e["before"]["match"], e["after"]["match"] = before["match"], after["match"]
+        if "color" in before:
+            e["before"]["color"], e["after"]["color"] = before["color"], after["color"]
+            e["color_peak"] = {n: max(((p["color"][n], p["t"]) for p in s[a:b + 1]), key=lambda x: x[0])
+                               for n in before["color"]}
         la, lb, seg = before["luma"], after["luma"], y[a - 1:b + 1]
         steps = [v - u for u, v in zip(seg, seg[1:])]
         if abs(lb - la) < EVENT_MIN_LUMA:
@@ -435,18 +528,31 @@ def events(s: list[dict], threshold: float) -> list[dict]:
 
 def track(args) -> dict:
     matches = parse_matches(args.match)
-    s = series(args.mp4, args.rect, args, args.start, args.end, matches, args.scroll_indicator)
+    colors = [ColorShare(c, args.tol) for c in getattr(args, "color", None) or []]
+    s = series(args.mp4, args.rect, args, args.start, args.end, matches, args.scroll_indicator, colors)
     found, evs = transitions(s, args.min_change), events(s, args.event_threshold)
     result = {"frames": s, "transitions": found, "events": evs}
+    if colors:
+        result["color_runs"] = {c.name: color_runs(s, c.name) for c in colors}
     if args.json:
         print(json.dumps(result))
         return result
-    names = [n for n, _, _ in matches]
-    print("time      hex      luma   change" + "".join(f"  {n:>8}" for n in names) + ("  scroll (pt)" if args.scroll_indicator else ""))
+    names, cnames = [n for n, _, _ in matches], [c.name for c in colors]
+    print("time      hex      luma   change" + "".join(f"  {n:>8}" for n in names)
+          + "".join(f"  {n + ' ΔE≤' + format(args.tol, 'g'):>14}" for n in cnames)
+          + ("  scroll (pt)" if args.scroll_indicator else ""))
     for p in s:
         sc = "" if not args.scroll_indicator else ("  no" if p["scroll"] is None else f"  yes {p['scroll'][0]:g}-{p['scroll'][1]:g}")
         print(f"{p['t']:8.3f}  {p['hex']}  {p['luma']:6.1f}  {p['change']:6.2f}"
-              + "".join(f"  {p['match'][n]:8.1%}" for n in names) + sc)
+              + "".join(f"  {p['match'][n]:8.1%}" for n in names)
+              + "".join(f"  {p['color'][n]:14.2%}" for n in cnames) + sc)
+    for n in cnames:
+        runs = result["color_runs"][n]
+        print(f"\n{n} (ΔE2000 <= {args.tol:g}) present in {sum(r['frames'] for r in runs)} of {len(s)} frames, "
+              f"{len(runs)} run(s)")
+        for r in runs:
+            print(f"  {r['first']:.3f}s -> {r['last']:.3f}s ({r['frames']} frame{'s' * (r['frames'] > 1)}) "
+                  f"peak {r['peak']:.2%} at {r['peak_t']:.3f}s")
 
     def span(x):
         if x.get("duration_ms") is None:
@@ -461,7 +567,9 @@ def track(args) -> dict:
         b, a = e["before"], e["after"]
         print(f"  {e['start']:.3f}s -> {e['end']:.3f}s ({e['duration_ms']:.0f} ms, {e['frames']} frames, start "
               f"±{e['start_resolution_ms']:.0f} ms) peak {e['peak_change']:.2f}: {b['hex']} {b['luma']:.1f} -> "
-              f"{a['hex']} {a['luma']:.1f}" + "".join(f", {n} {b['match'][n]:.1%} -> {a['match'][n]:.1%}" for n in names))
+              f"{a['hex']} {a['luma']:.1f}" + "".join(f", {n} {b['match'][n]:.1%} -> {a['match'][n]:.1%}" for n in names)
+              + "".join(f", {n} {b['color'][n]:.2%} -> peak {e['color_peak'][n][0]:.2%} ({e['color_peak'][n][1]:.3f}s) -> "
+                        f"{a['color'][n]:.2%}" for n in cnames))
         print(f"      {span(e['luma_timing'])}")
     return result
 
@@ -550,15 +658,22 @@ def strip(args) -> Path:
         sys.exit("strip: no frames in that time window")
     font, pad = label_font(), 8
     slots = [max(im.width, int(font.getlength(f"{t:.3f} s")) + 4) for t, im in picks]   # a label never overlaps
-    sheet = Image.new("RGB", (sum(slots) + pad * (len(picks) + 1), args.height + 2 * pad + 22), "#FFFFFF")
-    draw, x = ImageDraw.Draw(sheet), pad
-    for (t, im), w in zip(picks, slots):
-        sheet.paste(im, (x + (w - im.width) // 2, pad))
-        draw.text((x + w // 2, pad + args.height + 4), f"{t:.3f} s", fill="#000000", font=font, anchor="mt")
-        x += w + pad
+    cols = max(1, getattr(args, "cols", None) or len(picks))
+    rows = [list(range(k, min(k + cols, len(picks)))) for k in range(0, len(picks), cols)]
+    row_h = args.height + pad + 22
+    sheet = Image.new("RGB", (max(sum(slots[i] for i in r) + pad * (len(r) + 1) for r in rows),
+                              len(rows) * row_h + pad), "#FFFFFF")
+    draw = ImageDraw.Draw(sheet)
+    for j, r in enumerate(rows):
+        x, y = pad, pad + j * row_h
+        for i in r:
+            (t, im), w = picks[i], slots[i]
+            sheet.paste(im, (x + (w - im.width) // 2, y))
+            draw.text((x + w // 2, y + args.height + 4), f"{t:.3f} s", fill="#000000", font=font, anchor="mt")
+            x += w + pad
     out = out_path(args.out, f"{Path(args.mp4).stem}-strip.png")
     sheet.save(out)
-    print(f"{out}  ({sheet.width}x{sheet.height}px, {len(picks)} frames)")
+    print(f"{out}  ({sheet.width}x{sheet.height}px, {len(picks)} frames" + (f", {len(rows)} rows" if len(rows) > 1 else "") + ")")
     return out
 
 
@@ -701,6 +816,48 @@ def selftest() -> int:
                                                          rect=None, height=100, px=False, scale=None, out=None)))
             n = (st.width - 8) // (201 + 8)
             checks.append((f"strip {'--every 0.25' if every else '--at 0.3,0.51,9'}: {n} frames (expected {want})", n == want))
+        with contextlib.redirect_stdout(io.StringIO()):
+            g5 = Image.open(strip(argparse.Namespace(mp4=mp4, start=0.0, end=float("inf"), every=0.25, at=None, rect=None,
+                                                     height=100, px=False, scale=None, out=None, cols=2)))
+        checks.append((f"strip --every 0.25 --cols 2: 5 frames in 3 rows ({g5.width}x{g5.height}px)",
+                       (g5.width, g5.height) == (2 * 201 + 3 * 8, 3 * (100 + 8 + 22) + 8)))
+        # ΔE2000: the vectorised version against coloraide on fixed + random pairs.
+        rng = np.random.default_rng(7)
+        pairs = np.concatenate([np.array([[[0, 0, 0], [255, 255, 255]], [[28, 28, 28], [111, 111, 109]],
+                                          [[255, 45, 85], [250, 50, 90]], [[0, 0, 255], [0, 0, 250]],
+                                          [[128, 128, 128], [128, 128, 128]]]),
+                                rng.integers(0, 256, (200, 2, 3))]).astype(float)
+        mine = delta_e2000(lab(pairs[:, 0]), lab(pairs[:, 1]))
+        ref = np.array([Color("srgb", list(x / 255)).delta_e(Color("srgb", list(y / 255)), method="2000")
+                        for x, y in pairs])
+        checks.append((f"ΔE2000 = coloraide's on 205 pairs (max diff {np.abs(mine - ref).max():.1e})",
+                       np.abs(mine - ref).max() < 1e-3))
+        # --color: a #FF2D55 square flashes for ONE frame (1.0 s) on a grey clip; a near colour (ΔE < 5) counts,
+        # a far one (ΔE > 5) doesn't.
+        flash_t = [k / 30 for k in range(46)]
+
+        def flash(t):
+            a = np.full((200, 402, 3), 120, np.uint8)
+            if abs(t - 1.0) < 1e-6:
+                a[0:100, 0:201] = (255, 45, 85)       # 25 % of the frame
+                a[100:120, 0:201] = (250, 50, 90)     # + 5 %, ΔE2000 ≈ 2
+                a[120:140, 0:201] = (220, 45, 85)     # ΔE2000 ≈ 9: out
+            return a
+        nsc = argparse.Namespace(**{**vars(ns), "mp4": write_video(f"{d}/flash.mp4", flash_t, flash), "rect": "0,0,402,200",
+                                    "match": None, "scroll_indicator": False, "event_threshold": EVENT_THRESHOLD,
+                                    "color": ["#FF2D55"], "tol": COLOR_TOL, "json": False})
+        with contextlib.redirect_stdout(io.StringIO()) as txt:
+            rc = track(nsc)
+        runs = rc["color_runs"]["#FF2D55"]
+        checks.append((f"--color one-frame flash: {len(runs)} run, {runs[0]['frames'] if runs else 0} frame at "
+                       f"{runs[0]['first'] if runs else '-'}s, peak {runs[0]['peak'] if runs else 0:.1%} (expected 30 %)",
+                       len(runs) == 1 and runs[0]["frames"] == 1 and abs(runs[0]["first"] - 1.0) < 0.002
+                       and abs(runs[0]["peak"] - 0.30) <= 0.01))
+        ev = [e for e in rc["events"] if e["start"] <= 1.0 <= e["end"] + 0.04]
+        checks.append(("--color event shows 0 % -> peak 30 % -> 0 % and the text output has the column + run line",
+                       len(ev) == 1 and ev[0]["before"]["color"]["#FF2D55"] == 0 and ev[0]["after"]["color"]["#FF2D55"] == 0
+                       and abs(ev[0]["color_peak"]["#FF2D55"][0] - 0.30) <= 0.01
+                       and "#FF2D55 ΔE≤5" in txt.getvalue() and "1.000s -> 1.000s (1 frame)" in txt.getvalue()))
     for name, ok in checks:
         print(f"{'PASS' if ok else 'FAIL'}  {name}")
     if tr:
@@ -735,6 +892,8 @@ def main() -> int:
                    help="per-frame change (mean abs pixel difference, 0-255) that counts as motion")
     p.add_argument("--match", action="append", metavar="HEX[:TOL]", help="share of pixels near this colour (repeatable)")
     p.add_argument("--scroll-indicator", action="store_true", help="detect an iOS scroll indicator at the right edge")
+    p.add_argument("--color", action="append", metavar="HEX", help="%% of pixels within ΔE2000 --tol of it (repeatable)")
+    p.add_argument("--tol", type=float, default=COLOR_TOL, help=f"ΔE2000 tolerance for --color (default {COLOR_TOL:g})")
     p = sub.add_parser("grid"); p.add_argument("pattern", help="path with {col} and {row}, PNG or SVG")
     p.add_argument("--cols", required=True); p.add_argument("--rows", required=True)
     p.add_argument("--col-label", action="append", metavar="COL=TEXT", help="column header (repeatable)")
@@ -743,9 +902,13 @@ def main() -> int:
     p = sub.add_parser("strip", parents=[common, window]); p.add_argument("mp4"); p.add_argument("rect", nargs="?")
     p.add_argument("--every", type=float); p.add_argument("--at", help="t1,t2,...: first frame at or after each")
     p.add_argument("--height", type=int, default=400, help="frame height in the strip (px)"); p.add_argument("--out")
+    p.add_argument("--cols", type=int, help="frames per row (default: all in one row)")
     args = parser.parse_args()
     if args.selftest:
         return selftest()
+    for c in getattr(args, "color", None) or []:
+        if len(c.lstrip("#")) != 6:
+            parser.error(f"bad --color {c!r}: expected #RRGGBB")
     if not args.cmd:
         parser.error("give a subcommand or --selftest")
     for f in getattr(args, "inputs", None) or [getattr(args, "png", None) or getattr(args, "mp4", None)]:

@@ -63,8 +63,8 @@ No Google SDK, no password, no token to type.
    implementation, 2026-11-28.
 8. **Sign-in screen** (design-lead finalises): centered `LaCarteLogo`, "la-carte", "Sign in to get your deck.",
    one button "Continue with Google" with Google's "G" mark per their branding guidelines (glass/prominent per
-   design-system, design-lead decides), a `ProgressView` in the button while signing in, one caption line for the
-   error, and a footer link "Privacy" (opens `<base>/privacy` in Safari). Messages: refused by the server "This
+   design-system, design-lead decides), a `ProgressView` in the button while signing in, a two-line message slot
+   always reserved under the buttons (an error never moves them), and a footer link "Privacy" (opens `<base>/privacy` in Safari). Messages: refused by the server "This
    account can't be used yet."; unverified "Use a Google account with a verified email."; failed "Couldn't sign
    in. Try again."; arriving after an expired session "You were signed out. Sign in again."; no URL in the build
    (a from-source build without `LA_CARTE_DEFAULT_API_URL`): the button is disabled and the error line reads "This
@@ -136,7 +136,8 @@ edge, side margins 24 (`Theme.Spacing.l`), no navigation bar, no toolbar:
    [ G  Continue with Google ]         signIn.google
                  16
    This account can't be used yet.     signIn.error: .meta, ink (it must pass AA), centred, 2 lines
-                                       max; reserves one line when empty so nothing moves
+                                       max; always reserves 2 lines, even when empty, so no message
+                                       (030f's wrap to two) moves the buttons (design-lead signed off)
                Privacy                 signIn.privacy: .meta ink, its own line
                                        each button ≥ 44 pt tall (frame + contentShape)
 ```
