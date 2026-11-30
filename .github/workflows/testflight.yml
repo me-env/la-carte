@@ -1,0 +1,71 @@
+name: iOS TestFlight
+
+# Builds, signs (App Store), uploads to App Store Connect, then adds the build to every internal TestFlight group.
+# Same ci/ scripts as scripts/ios-testflight.sh (the local entry point) and adhoc.yml. docs/release.md "TestFlight".
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Marketing version, e.g. 0.2.0 (empty: latest v* tag, else 0.1.0)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+# One upload at a time: build numbers are minute timestamps and must only go up.
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    runs-on: macos-26
+    environment: prod
+    timeout-minutes: 90
+    env:
+      # Optional repo/environment variables for a fork's API key; empty → defaults in ci/_env.sh.
+      ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
+      # The server the app talks to (spec 030c), baked into Info.plist by ci/archive.sh. Required: archive fails without it.
+      LA_CARTE_DEFAULT_API_URL: ${{ vars.LA_CARTE_DEFAULT_API_URL }}
+      EXPORT_METHOD: appstore
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # tags: ci/archive.sh takes the version from the latest v* tag, as on the Mac
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable  # deployment target is iOS 26; newest non-beta Xcode on the image
+      - name: Version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          # Build number: UTC timestamp, never run_number (it must stay above every upload, Mac ones included).
+          if [ -n "$INPUT_VERSION" ]; then
+            [[ "$INPUT_VERSION" =~ ^v?[0-9]+(\.[0-9]+){1,2}$ ]] || { echo "error: version must look like 1.2.3"; exit 1; }
+            echo "VERSION=$INPUT_VERSION" >> "$GITHUB_ENV"
+          fi
+          echo "BUILD_NUMBER=$(date -u +%Y%m%d%H%M)" >> "$GITHUB_ENV"
+      - name: Archive
+        env:
+          AC_API_KEY_BASE64: ${{ secrets.AC_API_KEY_BASE64 }}
+        run: ci/archive.sh
+      - name: Export .ipa
+        env:
+          AC_API_KEY_BASE64: ${{ secrets.AC_API_KEY_BASE64 }}
+        run: ci/export-ipa.sh
+      - name: Verify
+        run: ci/verify-ipa.sh
+      - name: Upload to App Store Connect
+        env:
+          AC_API_KEY_BASE64: ${{ secrets.AC_API_KEY_BASE64 }}
+          UPLOAD: '1'
+        run: ci/export-ipa.sh
+      - name: Add to internal TestFlight groups
+        env:
+          AC_API_KEY_BASE64: ${{ secrets.AC_API_KEY_BASE64 }}
+        run: ci/testflight-groups.sh
+      - name: Remove API key
+        if: always()
+        run: rm -f build/asc-key.p8

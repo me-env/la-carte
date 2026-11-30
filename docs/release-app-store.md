@@ -121,30 +121,11 @@ account deletion (030e). Apple's button sits above Google's, same size (030c des
 
 ## CI: TestFlight builds next to Ad Hoc
 
-Local path done 2026-11-29 (`scripts/ios-testflight.sh`, `EXPORT_METHOD=appstore`; how to run it: `docs/release.md` "TestFlight"). Still proposed: the CI workflow below. Where this section and `docs/release.md` differ, `docs/release.md` wins: in particular build numbers are the timestamp, not `run_number`.
-
-- **Same entry points, one new method.** `ci/archive.sh` stays as it is (it already bakes in the
-  server URL from `LA_CARTE_DEFAULT_API_URL`; the workflow passes `vars.LA_CARTE_DEFAULT_API_URL` like `adhoc.yml`). `ci/export-ipa.sh` takes
-  `EXPORT_METHOD=adhoc|appstore` (default `adhoc`) and picks `ios/Config/ExportOptions-AdHoc.plist` or a new
-  `ExportOptions-AppStore.plist`:
-  `method = app-store-connect`, `destination = upload`, `signingStyle = automatic`,
-  `manageAppVersionAndBuildNumber = NO`, `uploadSymbols = YES`, `testFlightInternalTestingOnly = NO`
-  (all keys checked in `xcodebuild -help`, Xcode 27.2). `teamID` is added from `Signing.xcconfig` as today. The
-  export signs with the App Store profiles and uploads in the same `xcodebuild -exportArchive` call, with the
-  same `auth_flags` (API key in CI, Xcode account on the Mac). No altool or Transporter step and no extra secret.
-- **Local entry point:** `scripts/ios-testflight.sh` (archive + upload), the twin of `scripts/ios-adhoc.sh`, so a
-  CI failure reproduces on the Mac.
-- **Workflow** `.github/workflows/testflight.yml`: `workflow_dispatch` (a `v*` tag picked in the UI), environment
-  `prod`, same secret `AC_API_KEY_BASE64` and variables `ASC_KEY_ID`/`ASC_ISSUER_ID`/`LA_CARTE_DEFAULT_API_URL`. `VERSION` comes from the
-  tag and `BUILD_NUMBER` from this workflow's `run_number`. Same "Remove API key" `always()` step and no `set -x`.
-  It runs `ci/verify-ipa.sh` adapted for App Store profiles (no device list) on an exported copy, or skips it for
-  uploads. Keep tag pushes on Ad Hoc only until the friends group is set up; then a tag can trigger both.
-- **Key role:** uploading only needs Developer, but **cloud signing for App Store distribution needs Admin** (or
-  per-user "Access to Cloud Managed Distribution Certificate"). One Admin key covers Ad Hoc and TestFlight.
-  [Upload builds](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds)
-- After the upload, App Store Connect processes the build (a few minutes or more). Distribution to the external
-  group stays a manual click in App Store Connect at first. Automating it (App Store Connect API `betaGroups`)
-  can wait.
+Done: `scripts/ios-testflight.sh` on the Mac (2026-11-29) and the `iOS TestFlight` workflow
+(`.github/workflows/testflight.yml`, manual dispatch, added 2026-11-30, first run pending). Both archive, export, verify, upload with
+`xcodebuild -exportArchive` (Admin key, cloud signing) and add the build to every internal TestFlight group.
+How to run them, versions and build numbers: `docs/release.md` "TestFlight". Distribution to an external group
+stays a manual step in App Store Connect (it needs TestFlight App Review first).
 
 ## User actions, smallest first
 

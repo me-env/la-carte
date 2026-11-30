@@ -1,6 +1,7 @@
 #!/bin/bash
 # Archives the app (Release). Version comes from VERSION (e.g. tag v1.2.0 → 1.2.0),
-# build number from BUILD_NUMBER (CI run number). Locally: latest v* tag (else 0.1.0) and a timestamp.
+# build number from BUILD_NUMBER (Ad Hoc CI: run number). Default: latest v* tag (else 0.1.0) and a UTC timestamp
+# (YYYYMMDDHHMM, what TestFlight uploads use: it only goes up, docs/release.md).
 # The server (spec 030c): env LA_CARTE_DEFAULT_API_URL (CI: repository variable) overrides the xcconfig value
 # (empty in Signing.xcconfig, yours in Signing.local.xcconfig). ci/verify-ipa.sh rejects an empty or non-https one.
 set -euo pipefail
@@ -8,7 +9,7 @@ source "$(dirname "$0")/_env.sh"
 LATEST_TAG="$(git -C "$ROOT" describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)"
 VERSION="${VERSION:-${LATEST_TAG:-v0.1.0}}"
 VERSION="${VERSION#v}"
-BUILD_NUMBER="${BUILD_NUMBER:-$(date +%Y%m%d%H%M)}"
+BUILD_NUMBER="${BUILD_NUMBER:-$(date -u +%Y%m%d%H%M)}"
 flags="$(auth_flags)"
 rm -rf "$ARCHIVE"
 # A command-line setting beats the xcconfig; an exported env var alone doesn't (the xcconfig sets it empty).
