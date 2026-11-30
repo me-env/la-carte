@@ -1,11 +1,14 @@
+import APIClient
 import ComposableArchitecture
 import DeckFeature
 import DesignSystem
 import NoteEditorFeature
 import SettingsFeature
+import SignInFeature
 import StudyFeature
 
-/// Root feature: study is the home; the deck, "add from study" and Settings (spec 008) are sheets over it.
+/// Root feature: study is the home; the deck, "add from study" and Settings (spec 008) are sheets over it, and the
+/// sign-in screen covers it all while nobody is signed in (spec 030c).
 @Reducer
 struct AppFeature {
   @Reducer
@@ -13,6 +16,7 @@ struct AppFeature {
     case deck(DeckFeature)
     case addNote(NoteEditorFeature)
     case settings(SettingsFeature)
+    case signIn(SignInFeature)
   }
 
   @ObservableState
@@ -23,9 +27,13 @@ struct AppFeature {
   }
 
   enum Action {
+    case onAppear
     case study(StudyFeature.Action)
     case destination(PresentationAction<Destination.Action>)
   }
+
+  @Dependency(\.apiClient) var apiClient
+  @Dependency(\.authClient) var authClient
 
   var body: some ReducerOf<Self> {
     Scope(\.study, action: \.study) {
@@ -33,6 +41,9 @@ struct AppFeature {
     }
     Reduce { state, action in
       switch action {
+      case .onAppear:
+        return .run { [authClient] _ in await authClient.mintWidgetTokenIfMissing() }
+
       case .study(.delegate(.deckRequested)):
         state.destination = .deck(DeckFeature.State())
         return .none
@@ -41,17 +52,21 @@ struct AppFeature {
         state.destination = .addNote(NoteEditorFeature.State())
         return .none
 
-      case .study(.delegate(.settingsRequested)):
-        state.destination = .settings(SettingsFeature.State())
-        return .none
-
       case .destination(.presented(.addNote(.delegate(.saved)))),
-        .destination(.presented(.deck(.delegate(.deckChanged)))),
-        .destination(.presented(.settings(.delegate(.serverChanged)))):
+        .destination(.presented(.deck(.delegate(.deckChanged)))):
         return .send(.study(.deckChanged))
 
-      // Closing Settings counts as saving it. Runs before `ifLet` clears the destination.
-      case .destination(.dismiss) where state.destination?.is(\.settings) == true:
+      case let .study(.delegate(.signInRequired(sessionExpired))),
+        let .destination(.presented(.deck(.delegate(.signInRequired(sessionExpired))))):
+        presentSignIn(&state, sessionExpired: sessionExpired)
+        return .none
+
+      case .destination(.presented(.settings(.delegate(.signedOut)))):
+        presentSignIn(&state, sessionExpired: false)
+        return .none
+
+      case .destination(.presented(.signIn(.delegate(.signedIn)))):
+        state.destination = nil
         return .send(.study(.deckChanged))
 
       case .study, .destination:
@@ -59,6 +74,14 @@ struct AppFeature {
       }
     }
     .ifLet(\.$destination, action: \.destination)
+  }
+
+  /// Covers the app unless it already is: a second request mustn't reset a sign-in in progress.
+  private func presentSignIn(_ state: inout State, sessionExpired: Bool) {
+    guard state.destination?.is(\.signIn) != true else { return }
+    let message: SignInFeature.State.Message? =
+      apiClient.baseURL() == nil ? .noServer : sessionExpired ? .sessionExpired : nil
+    state.destination = .signIn(SignInFeature.State(message: message))
   }
 }
 

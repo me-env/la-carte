@@ -147,13 +147,6 @@ public struct DeckView: View {
         }
         .accessibilityIdentifier("deck.retry")
       }
-      if store.showsSettingsButton {
-        Button("Open Settings") { store.send(.settingsButtonTapped) }
-          .font(.body)
-          .foregroundStyle(Theme.ink)
-          .frame(minHeight: 44)
-          .accessibilityIdentifier("deck.openSettings")
-      }
     }
   }
 

@@ -1,47 +1,133 @@
-import secrets
+import asyncio
+import logging
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
 from mcp.server.transport_security import TransportSecuritySettings
+from sqlalchemy.engine import Engine
 from sqlmodel import Session
-from starlette.responses import FileResponse, JSONResponse
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.responses import FileResponse, HTMLResponse
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from la_carte_api import deck
+from la_carte_api import auth, deck, oauth
 from la_carte_api.build import source_hash
 from la_carte_api.config import Settings
-from la_carte_api.db import make_engine
+from la_carte_api.db import open_database
+from la_carte_api.identity import apple_from, provider_from
 from la_carte_api.mcp_server import build_mcp
 from la_carte_api.rest import router
+from la_carte_api.site import PAGES, SITE, MediaFiles, render_pages
 
+log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
-# The la-carte icon (rendered by docs/design/brand/render.py), for clients showing the site icon.
+# The la carte icon (rendered by docs/design/brand/render.py), for clients showing the site icon.
 ICONS = {
     "/favicon.ico": ("favicon.ico", "image/x-icon"),
     "/icon.png": ("icon.png", "image/png"),
     "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png"),
     "/icon.svg": ("icon.svg", "image/svg+xml"),
+    # Apple's Sign in with Apple logo for the consent page's button (spec 030g), byte-for-byte from
+    # developer.apple.com/design/resources (Logo-Sign-in-with-Apple, Left-aligned Small): never edit
+    "/apple-logo-white.svg": ("apple-logo-white.svg", "image/svg+xml"),
+    "/apple-logo-black.svg": ("apple-logo-black.svg", "image/svg+xml"),
+    # Google's "G" for the consent page's Google button, byte-for-byte from the Sign in with Google
+    # branding guidelines' download (signin-assets.zip, Android + Web/SVG, Light and Dark, Show
+    # text=No, Shape=Pill): never edit. The page shows only the G, cropped from the file.
+    "/google-logo-light.svg": ("google-logo-light.svg", "image/svg+xml"),
+    "/google-logo-dark.svg": ("google-logo-dark.svg", "image/svg+xml"),
 }
-# Served without the bearer token: clients fetch them anonymously.
-PUBLIC_PATHS = {"/health", *ICONS}
+# Served without a bearer token: clients fetch them anonymously (plus all of /site/media/, a mount).
+# Every other REST route needs one. (The OAuth routes of `oauth.routes` are public too; they are
+# Starlette routes, not REST.) test_accounts.py checks every other REST route (token, scope and
+# cross-user cases) by excluding these.
+PUBLIC_PATHS = {"/health", *ICONS, *PAGES, "/site/site.css"}
+PRUNE_EVERY = 24 * 60 * 60  # seconds: activity older than 90 days goes at start, then daily
 
 
-def icon_route(file: Path, media_type: str) -> Callable[[], FileResponse]:
-    def icon() -> FileResponse:
+def file_route(file: Path, media_type: str) -> Callable[[], FileResponse]:
+    def serve() -> FileResponse:
         headers = {"Cache-Control": "public, max-age=86400"}
         return FileResponse(file, media_type=media_type, headers=headers)
 
-    return icon
+    return serve
+
+
+def page_route(body: str) -> Callable[[], HTMLResponse]:
+    def page() -> HTMLResponse:
+        return HTMLResponse(body, headers={"Cache-Control": "public, max-age=300"})
+
+    return page
+
+
+def strip_query(record: logging.LogRecord) -> bool:
+    """Access-log filter: drops the query string from the logged path. Queries carry OAuth codes
+    and states (`/oauth/callback`) and searches, which the privacy policy says aren't logged."""
+    args = record.args
+    if isinstance(args, tuple) and len(args) == 5 and isinstance(args[2], str):
+        record.args = (*args[:2], args[2].split("?", 1)[0], *args[3:])
+    return True
+
+
+def quiet_access_log() -> None:
+    """Installs `strip_query` on uvicorn's access log (once; `create_app` runs for every server,
+    including `scripts/api-dev.sh` and the Docker image)."""
+    access = logging.getLogger("uvicorn.access")
+    if strip_query not in access.filters:
+        access.addFilter(strip_query)
+
+
+def prune(engine: Engine) -> int:
+    """Applies the activity retention (spec 029; the privacy policy promises 90 days)."""
+    with Session(engine) as session:
+        return deck.prune_activity(session)
+
+
+async def prune_daily(engine: Engine, every: float = PRUNE_EVERY) -> None:
+    """Prunes the activity log every `every` seconds while the server runs."""
+    while True:
+        await asyncio.sleep(every)
+        try:
+            await asyncio.to_thread(prune, engine)
+        except Exception:  # a failed run must not stop the next ones
+            log.exception("activity pruning failed")
+
+
+def with_scope_challenge(app: ASGIApp) -> ASGIApp:
+    """Adds `scope="deck"` to the 401 challenge of `/mcp` (MCP authorization spec): the SDK
+    sends only `resource_metadata`."""
+
+    async def wrapped(scope: Scope, receive: Receive, send: Send) -> None:
+        async def send_with_scope(message: Message) -> None:
+            if message["type"] == "http.response.start" and message["status"] == 401:
+                message = {**message, "headers": [
+                    (name, value + b', scope="deck"' if name == b"www-authenticate" else value)
+                    for name, value in message["headers"]
+                ]}  # fmt: skip
+            await send(message)
+
+        await app(scope, receive, send_with_scope)
+
+    return wrapped
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
-    engine = make_engine(settings.database_url)
+    quiet_access_log()
+    if settings.api_token and not settings.owner_email:  # before touching the database
+        raise RuntimeError("LA_CARTE_API_TOKEN is set: set LA_CARTE_OWNER_EMAIL too")
+    identity = provider_from(settings)  # refuses a configuration that must not start
+    apple = apple_from(settings)  # likewise
+    key, new_key = settings.database_keys()
+    engine, first_start = open_database(settings.database_url, settings.owner_email, key, new_key)
     with Session(engine) as session:
-        deck.prune_activity(session)  # spec 029: once per start
-    mcp = build_mcp(engine, settings.public_url)
+        auth.import_owner(
+            session, settings.owner_email, settings.api_token, first_start=first_start
+        )
+    prune(engine)  # spec 029: at start, then daily (lifespan)
+    authorization = oauth.LaCarteOAuth(engine, settings, identity, apple=apple)
+    mcp = build_mcp(engine, settings, authorization)
     mcp_app = mcp.streamable_http_app(
         streamable_http_path="/mcp",
         stateless_http=True,
@@ -52,11 +138,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
-        async with mcp.session_manager.run():
-            yield
+        pruning = asyncio.create_task(prune_daily(engine))
+        try:
+            async with mcp.session_manager.run():
+                yield
+        finally:
+            pruning.cancel()
 
-    app = FastAPI(title="la-carte", lifespan=lifespan)
+    app = FastAPI(title="la carte", lifespan=lifespan)
     app.state.engine = engine
+    app.state.settings = settings
+    app.state.oauth = authorization
     build = source_hash()
 
     @app.get("/health")
@@ -64,28 +156,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"status": "ok", "build": build}
 
     for path, (name, media_type) in ICONS.items():
-        app.add_api_route(path, icon_route(STATIC / name, media_type), include_in_schema=False)
+        app.add_api_route(path, file_route(STATIC / name, media_type), include_in_schema=False)
+
+    # Web pages (spec 030h): filled from config once, here.
+    for path, body in render_pages(settings).items():
+        app.add_api_route(path, page_route(body), include_in_schema=False)
+    css = file_route(SITE / "site.css", "text/css; charset=utf-8")
+    app.add_api_route("/site/site.css", css, include_in_schema=False)
+    app.mount("/site/media", MediaFiles(directory=SITE / "media"))
 
     app.include_router(router)
-    app.mount("/", mcp_app)  # serves /mcp; mounted last so REST routes match first
-    if settings.api_token:
-        app.add_middleware(BearerTokenMiddleware, token=settings.api_token)
+    app.router.routes.extend(oauth.routes(authorization))  # before the mount: ours win
+    # Serves /mcp (bearer-checked by the SDK) and /register; mounted last.
+    app.mount("/", with_scope_challenge(mcp_app))
     return app
-
-
-class BearerTokenMiddleware:
-    """Requires `Authorization: Bearer <token>` on every HTTP request except `PUBLIC_PATHS`."""
-
-    def __init__(self, app: ASGIApp, token: str) -> None:
-        self.app = app
-        self.expected = f"Bearer {token}".encode()
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and scope["path"] not in PUBLIC_PATHS:
-            sent = dict(scope["headers"]).get(b"authorization", b"")
-            if not secrets.compare_digest(sent, self.expected):
-                await JSONResponse({"detail": "Unauthorized"}, status_code=401)(
-                    scope, receive, send
-                )
-                return
-        await self.app(scope, receive, send)

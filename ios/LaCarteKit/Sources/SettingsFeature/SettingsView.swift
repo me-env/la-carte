@@ -1,3 +1,4 @@
+import AccessTokensFeature
 import AskAIClient
 import ComposableArchitecture
 import DesignSystem
@@ -5,12 +6,6 @@ import SwiftUI
 
 public struct SettingsView: View {
   @Bindable var store: StoreOf<SettingsFeature>
-  @FocusState private var focusedField: Field?
-  @State private var isTokenRevealed = false
-
-  private enum Field {
-    case url, token
-  }
 
   public init(store: StoreOf<SettingsFeature>) {
     self.store = store
@@ -19,15 +14,19 @@ public struct SettingsView: View {
   public var body: some View {
     NavigationStack {
       Form {
-        server
+        account
         appearance
         askAI
+        privacyAndDeletion
       }
       .scrollContentBackground(.hidden)
       .background(Theme.background)
       .foregroundStyle(Theme.ink)
       .navigationTitle("Settings")
       .navigationBarTitleDisplayMode(.inline)
+      .navigationDestination(item: $store.scope(\.tokens, action: \.tokens)) { tokensStore in
+        AccessTokensView(store: tokensStore)
+      }
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           Button(role: .close) {
@@ -39,81 +38,95 @@ public struct SettingsView: View {
     }
     .tint(Theme.ink)
     .onAppear { store.send(.onAppear) }
+    .alert("Delete your account?", isPresented: isAlertShown(.confirmDelete)) {
+      Button("Cancel", role: .cancel) {}
+      Button("Delete Account", role: .destructive) { store.send(.deleteConfirmed) }
+        .accessibilityIdentifier("settings.deleteAccount.confirm")
+    } message: {
+      Text("Your deck, reviews, activity and feedback are deleted from the server. This can't be undone.")
+    }
+    .alert("Couldn't delete your account. Try again.", isPresented: isAlertShown(.deleteFailed)) {
+      Button("OK", role: .cancel) {}
+    }
   }
 
-  private var server: some View {
-    Section("Server") {
-      TextField(
-        "API URL", text: $store.apiURL.sending(\.urlChanged),
-        prompt: Text("Server URL").foregroundStyle(Theme.secondaryInk)
-      )
-      .keyboardType(.URL)
-      .textContentType(.URL)
-      .textInputAutocapitalization(.never)
-      .autocorrectionDisabled()
-      .focused($focusedField, equals: .url)
-      .tint(Theme.accent)
-      .accessibilityIdentifier("settings.url")
-      tokenField
-      Button("Test connection") {
-        store.send(.testButtonTapped)
+  private func isAlertShown(_ alert: SettingsFeature.State.Alert) -> Binding<Bool> {
+    Binding(
+      get: { store.alert == alert },
+      set: { isShown in
+        if !isShown { store.send(.alertDismissed) }
       }
-      .accessibilityIdentifier("settings.test")
-      if let status = store.status {
-        Text(status)
-          .foregroundStyle(Theme.secondaryInk)
-          .accessibilityIdentifier("settings.status")
+    )
+  }
+
+  private var account: some View {
+    Section("Account") {
+      VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+        Text(store.accountTitle)
+          .font(.body)
+          .foregroundStyle(Theme.ink)
+          .accessibilityIdentifier("settings.account.email")
+        if let detail = store.accountDetail {
+          Text(detail)
+            .font(.meta)
+            .foregroundStyle(Theme.secondaryInk)
+        }
       }
+      Button {
+        store.send(.tokensTapped)
+      } label: {
+        HStack {
+          Text("Access Tokens")
+          Spacer()
+          Image(systemName: "chevron.forward")
+            .font(.meta.weight(.semibold))
+            .foregroundStyle(Theme.secondaryInk)
+        }
+      }
+      .accessibilityIdentifier("settings.tokens")
+      Button("Sign Out") {
+        store.send(.signOutButtonTapped)
+      }
+      .disabled(store.isSigningOut)
+      .accessibilityIdentifier("settings.signOut")
     }
     .listRowBackground(Rectangle().fill(Theme.surface))
   }
 
-  /// Masked unless the user reveals it. Not a `SecureField`: iOS offers to save any typed secure text as a password
-  /// when Settings closes, whatever its content type (QA 008 bug 2).
-  private var tokenField: some View {
-    HStack(spacing: Theme.Spacing.s) {
-      Group {
-        if isTokenRevealed {
-          TextField("Token", text: $store.token, prompt: Text("Token").foregroundStyle(Theme.secondaryInk))
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .focused($focusedField, equals: .token)
-            .tint(Theme.accent)
-            .onAppear { focusedField = .token }
-        } else {
-          // One dot per character, as a secure field shows.
-          let dots = String(repeating: "•", count: store.token.count)
-          Text(store.token.isEmpty ? "Token" : dots)
-            .foregroundStyle(store.token.isEmpty ? Theme.secondaryInk : Theme.ink)
-            .lineLimit(1)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(.rect)
-            .onTapGesture { isTokenRevealed = true }
-            .accessibilityLabel("Token")
-            .accessibilityValue(dots)
-            .accessibilityAddTraits(.isButton)
+  /// Apart from Sign Out, so neither is tapped for the other; still one scroll from the top (5.1.1(v)).
+  private var privacyAndDeletion: some View {
+    Section {
+      Button {
+        store.send(.privacyTapped)
+      } label: {
+        HStack {
+          Text("Privacy Policy")
+          Spacer()
+          Image(systemName: "arrow.up.right")
+            .foregroundStyle(Theme.secondaryInk)
         }
       }
-      .privacySensitive()
-      .accessibilityIdentifier("settings.token")
-      Button {
-        isTokenRevealed.toggle()
+      .accessibilityAddTraits(.isLink)
+      .accessibilityIdentifier("settings.privacy")
+      Button(role: .destructive) {
+        store.send(.deleteAccountButtonTapped)
       } label: {
-        Image(systemName: isTokenRevealed ? "eye.slash" : "eye")
-          .foregroundStyle(Theme.secondaryInk)
-          .frame(width: 44, height: 44)
-          .contentShape(.rect)
+        HStack {
+          Text("Delete Account")
+            .foregroundStyle(.red)
+          Spacer()
+          if store.isDeleting {
+            ProgressView()
+          }
+        }
       }
-      // Borderless, so a tap elsewhere in the row doesn't trigger it.
-      .buttonStyle(.borderless)
-      // The 44pt button spans the row's full height instead of growing it.
-      .padding(.vertical, -Theme.Spacing.s)
-      .accessibilityLabel(isTokenRevealed ? "Hide token" : "Show token")
-      .accessibilityIdentifier("settings.token.reveal")
+      .disabled(store.isDeleting)
+      .accessibilityIdentifier("settings.deleteAccount")
+    } footer: {
+      Text("Deletes your account and all its data from the server.")
+        .foregroundStyle(Theme.secondaryInk)
     }
-    .onChange(of: focusedField) { old, new in
-      if old == .token, new != .token { isTokenRevealed = false }
-    }
+    .listRowBackground(Rectangle().fill(Theme.surface))
   }
 
   private var appearance: some View {
@@ -150,4 +163,10 @@ public struct SettingsView: View {
 
 #Preview("Settings") {
   SettingsView(store: Store(initialState: SettingsFeature.State()) { SettingsFeature() })
+}
+
+#Preview("Delete confirmation") {
+  var state = SettingsFeature.State()
+  state.alert = .confirmDelete
+  return SettingsView(store: Store(initialState: state) { SettingsFeature() })
 }

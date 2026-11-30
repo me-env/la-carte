@@ -281,7 +281,7 @@ final class ReportUITests: XCTestCase {
   @MainActor
   func testAsk_copiesCardText() throws {
     let id = "AAAAAAAA-0000-0000-0000-0000000000A1"
-    let expected = "This is the card \(id.lowercased()) in the La Carte flashcard app.\n"
+    let expected = "This is the card \(id.lowercased()) in the Alfred la Carte flashcard app.\n"
       + "Question: \(Self.front)\nAnswer: \(Self.back)\n\n"
     for appearance in Self.appearances {
       XCUIDevice.shared.appearance = appearance

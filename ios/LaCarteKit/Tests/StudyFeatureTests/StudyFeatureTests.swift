@@ -481,6 +481,7 @@ struct StudyFeatureTests {
     await store.send(.onAppear) {
       $0.phase = .notSetUp
     }
+    await store.receive(\.delegate.signInRequired, false)
   }
 
   @Test func losingTheSetupClearsTheCards() async {
@@ -497,6 +498,7 @@ struct StudyFeatureTests {
       $0.isRevealed = false
       $0.phase = .notSetUp
     }
+    await store.receive(\.delegate.signInRequired, false)
   }
 
   @Test func becomingActiveWhenNotSetUpChecksAgainAndLoadsOnceConfigured() async {
@@ -512,6 +514,7 @@ struct StudyFeatureTests {
     }
 
     await store.send(.scenePhaseChanged(.active))
+    await store.receive(\.delegate.signInRequired, false)
     configured.setValue(true)
     await store.send(.scenePhaseChanged(.active))
     await store.receive(\.queueResponse) {
@@ -519,13 +522,6 @@ struct StudyFeatureTests {
       $0.cards = IdentifiedArray(uniqueElements: self.cards)
       $0.phase = .studying
     }
-  }
-
-  @Test func openSettingsAsksTheParent() async {
-    let store = TestStore(initialState: StudyFeature.State()) { StudyFeature() }
-
-    await store.send(.openSettingsTapped)
-    await store.receive(\.delegate.settingsRequested)
   }
 
   @Test func aRejectedTokenSaysSoInsteadOfOffline() async {
@@ -541,6 +537,7 @@ struct StudyFeatureTests {
     await store.receive(\.queueResponse) {
       $0.phase = .unauthorized
     }
+    await store.receive(\.delegate.signInRequired, true)
   }
 
   @Test func aRejectedStatsCallSaysTokenRejected() async {
@@ -556,6 +553,7 @@ struct StudyFeatureTests {
     await store.receive(\.queueResponse) {
       $0.phase = .unauthorized
     }
+    await store.receive(\.delegate.signInRequired, true)
   }
 
   @Test func aForbiddenReviewSaysTokenRejected() async {
@@ -575,6 +573,7 @@ struct StudyFeatureTests {
       $0.isReviewing = false
       $0.phase = .unauthorized
     }
+    await store.receive(\.delegate.signInRequired, true)
   }
 
   @Test func aServerErrorIsStillOffline() async {

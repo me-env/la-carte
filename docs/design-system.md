@@ -167,6 +167,34 @@ kept), and only today's mark is `.widgetAccentable()`; frozen and today stay dis
 | Theme (05) | Settings → Appearance: System / Light / Dark / Forest (spec 004) |
 | Editor, one centered message (01, 02) | **Setup/error message** ("Connect your deck", "Token rejected"): `.body` ink message, `.meta` `secondaryInk` detail, quiet text button ("Open Settings"), centered (spec 008) |
 
+## Web (`api/src/la_carte_api/site/`, spec 030h)
+The landing, privacy and support pages are the app on paper: same tokens, same quiet. `site.css` is the only
+stylesheet; its `:root` block mirrors `Theme.swift` (light, and dark through `prefers-color-scheme`; forest is
+app-only). Rules:
+- **Colours:** tokens only (`--background`, `--surface`, `--ink`, `--ink-secondary`, `--hairline`). One web-only
+  token: `--ink-secondary` light is `#6B6B69` (5.1:1), because `secondaryInk` `#9D9D9B` (2.6:1) is too faint for
+  paragraphs; dark keeps `#8A8A88` (5.0:1). `prefers-contrast: more` turns secondary text into ink.
+- **Pink:** none in the page chrome. The app icon carries the brand's pink; screenshots carry the app's own.
+  Links are ink with a secondary-ink underline, never pink or blue.
+- **Type:** the system font stack (`system-ui, -apple-system, …`), 17 px body (on iPhone Safari the body follows
+  Dynamic Type through `-apple-system-body`), the iOS text styles in rem (`--text-large-title` 34 … `--text-footnote`
+  13). Weights: 600 for headings and bold leads, 700 only for a text page's `h1`.
+- **Layout:** one column, 640 px max, side margin 24 (20 at phone width) plus the safe areas; 72 px between
+  sections (56 on a phone). Text pages are left-aligned; the landing is centred.
+- **Media:** phone screens are frameless, rounded at 12% of their width (`border-radius: 12% / 5.52%`), with a
+  hairline ring and, in light only, a soft shadow (black 6%, blur 24). The widget is rounded at 13% (an iOS small widget). Light and
+  dark stills through `<picture>`; videos are `muted autoplay loop playsinline` with a poster, and under
+  `prefers-reduced-motion` the poster replaces the video (`.motion` / `.still`).
+- **App icon:** `icon.svg` with the iOS icon mask (`border-radius: 22.37%`) and a 1 px `--hairline` ring, never a
+  bare square; the consent page does the same.
+- **Third-party artwork** (since 2026-11-29): official files only, committed byte-for-byte with their SHA-256 pinned
+  in a test, used as their owner's guidelines say: Apple's App Store badge (only when the URL is set) and Sign in
+  with Apple logo, Google's "G". Never redraw, recolour or re-export them; CSS may scale (aspect kept) and crop.
+- **Consent page** (`oauth.py`, `STYLE`): one column centred 48 px above the middle (optical centre). Two 44 px
+  pills: Sign in with Apple (black on light, white on dark) and Continue with Google (Google's Light / Dark button
+  colours, its "G" cropped at 22 px from the bundle's 40 px icon-button SVG scaled 1.1x, 11 px to the title).
+- **No** JavaScript, web fonts, external resources, gradients, banners, carousels, device frames or Vyst icons.
+
 ## QA visual checklist
 Screen visuals are judged on real-view renders (`scripts/ios-test.sh --render`) or UI-test screenshots, never hand-built mocks. Glass is judged only on UI-test screenshots.
 Study screen catalogue: `scripts/ios-test.sh --render -only-testing:ScreenColorTests/StudyRenders` writes

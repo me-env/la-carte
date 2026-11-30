@@ -211,6 +211,7 @@ struct StudyAutoRefreshTests {
     await store.receive(\.queueResponse) {
       $0.phase = .unauthorized
     }
+    await store.receive(\.delegate.signInRequired, true)
     await clock.advance(by: .seconds(300))
 
     configured.setValue(false)
@@ -218,6 +219,7 @@ struct StudyAutoRefreshTests {
       $0.cards = []
       $0.phase = .notSetUp
     }
+    await store.receive(\.delegate.signInRequired, false)
     await clock.advance(by: .seconds(300))
   }
 

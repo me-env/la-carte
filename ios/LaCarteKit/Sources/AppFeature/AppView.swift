@@ -4,6 +4,7 @@ import DeckWidget
 import DesignSystem
 import NoteEditorFeature
 import SettingsFeature
+import SignInFeature
 import StudyFeature
 import SwiftUI
 import WidgetKit
@@ -22,6 +23,11 @@ struct AppView: View {
       .sheet(item: $store.scope(\.$destination, action: \.destination).settings) { settingsStore in
         SettingsView(store: settingsStore)
       }
+      .fullScreenCover(item: $store.scope(\.$destination, action: \.destination).signIn) { signInStore in
+        SignInView(store: signInStore)
+          .interactiveDismissDisabled()
+      }
+      .onAppear { store.send(.onAppear) }
   }
 }
 
@@ -47,7 +53,7 @@ public struct RootView: View {
       #endif
     }
     .appTheme(store.theme)
-    // Reviews, edits, server and theme changes all happen in the app: refresh the widget when leaving it.
+    // Reviews, edits, sign-in and theme changes all happen in the app: refresh the widget when leaving it.
     .onChange(of: scenePhase) { _, phase in
       if phase == .background { WidgetCenter.shared.reloadAllTimelines() }
     }

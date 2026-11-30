@@ -248,8 +248,8 @@ final class LogoUITests: XCTestCase {
   // MARK: - Helpers
 
   /// The launch mark's frame. `gallery.logo.live` sits on an HStack without its own accessibility element, so the
-  /// identifier lands on each mark: the launch mark is the one labelled "la carte", the loading mark "Loading".
-  private func launchMarkRect(_ live: XCUIElement) -> CGRect { liveMark(live, "la carte").frame }
+  /// identifier lands on each mark: the launch mark is the one labelled "Alfred la Carte", the loading mark "Loading".
+  private func launchMarkRect(_ live: XCUIElement) -> CGRect { liveMark(live, "Alfred la Carte").frame }
 
   private func loadingMarkRect(_ live: XCUIElement) -> CGRect { liveMark(live, "Loading").frame }
 

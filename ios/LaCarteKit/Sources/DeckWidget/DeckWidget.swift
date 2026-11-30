@@ -14,7 +14,7 @@ public struct DeckWidget: Widget {
         .containerBackground(Theme.background, for: .widget)
         .widgetTheme(storedTheme)
     }
-    .configurationDisplayName("la carte")
+    .configurationDisplayName("Alfred la Carte")
     .description("Your streak and cards to review.")
     .supportedFamilies([.systemSmall, .systemMedium])
   }

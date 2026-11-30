@@ -14,8 +14,9 @@ You need a paid Apple Developer account. Locally, no tracked file needs editing:
    App Group shared by the app and the widget (settings, cached stats, and the token's keychain access group)
    `group.<prefix>.app`. The same prefix drives all four, so nothing else to rename.
 2. Follow "One-time setup" and "First run" below with your team ID and your iPhone's UDID.
-3. For CI on your fork: the `prod` environment secret `AC_API_KEY_BASE64` (your key), and the variables
-   `ASC_KEY_ID` / `ASC_ISSUER_ID` (`gh variable set ASC_KEY_ID --env prod --body <KEY_ID>`). CI checks out
+3. For CI on your fork: the `prod` environment secret `AC_API_KEY_BASE64` (your key), the variables
+   `ASC_KEY_ID` / `ASC_ISSUER_ID` (`gh variable set ASC_KEY_ID --env prod --body <KEY_ID>`), and your server's
+   `LA_CARTE_DEFAULT_API_URL` (see "The server URL"). CI checks out
    the repo, so the gitignored local file isn't there: commit your values in `ios/Config/Signing.xcconfig`
    on your fork instead.
 
@@ -25,6 +26,7 @@ Where each value comes from:
 |---|---|---|
 | Team ID | `ios/Config/Signing.xcconfig`, overridden by `Signing.local.xcconfig` | Xcode targets (base configuration), `ci/_env.sh` → `ci/archive.sh`, `teamID` added to ExportOptions by `ci/export-ipa.sh` |
 | Bundle ID prefix | same files, `LA_CARTE_BUNDLE_ID_PREFIX` | `PRODUCT_BUNDLE_IDENTIFIER` of every target, the App Group in `ios/Config/*.entitlements` (Xcode expands build settings there); `ci/verify-ipa.sh` checks the bundle IDs and the group against it; `scripts/ios-install-device.sh` reads the bundle ID from the .ipa |
+| Server URL | env `LA_CARTE_DEFAULT_API_URL` (CI: repository variable), else `Signing.local.xcconfig`; empty in `Signing.xcconfig` | `ci/archive.sh` → `LaCarteDefaultAPIURL` in the app's and the widget's Info.plist; `ci/verify-ipa.sh` fails if it's empty or not https |
 | API key ID / issuer | env `ASC_KEY_ID` / `ASC_ISSUER_ID` (CI: GitHub variables), defaults in `ci/_env.sh` are this project's key | `auth_flags` in `ci/_env.sh` |
 
 Simulator builds and tests (`scripts/ios-build.sh`, `ios-test.sh`, `ios-ui-test.sh`, CI) don't need an Apple
@@ -76,6 +78,45 @@ One-time, per team (a fork does the same with its own prefix), before the first 
    A Developer-role key can't create Ad Hoc profiles; expect the same export failure as for the app on
    2026-11-21 ("No profiles for '<bundle ID>' were found"), now for the widget too.
 
+### Sign in with Apple (spec 030f): the capability on the App ID, once
+
+The app (not the widget) signs with `com.apple.developer.applesignin = ["Default"]` from
+`ios/Config/LaCarte.entitlements`. A profile can only carry it once **Sign In with Apple** is on for the App ID
+`fr.lacarte.app`. What Apple documents (checked 2026-11-28):
+
+- [Configuring Sign in with Apple](https://developer.apple.com/documentation/xcode/configuring-sign-in-with-apple):
+  after you add the capability in Xcode's Signing & Capabilities, "If you configure Xcode to automatically manage
+  app signing, then at this point, Xcode also enables Sign in with Apple for your app's App ID". Our entitlement
+  came in as a file edit, not through that pane, and Apple doesn't document `xcodebuild -allowProvisioningUpdates`
+  doing the same from the file alone. The App Store Connect API can (`bundleIdCapabilities`, type
+  `APPLE_ID_AUTH`), so an Admin key or the Xcode account may well do it on the next signed build, but don't rely
+  on it.
+- [Enable app capabilities](https://developer.apple.com/help/account/identifiers/enable-app-capabilities):
+  "Provisioning profiles that contain a modified App ID become invalid. You'll need to regenerate the provisioning
+  profiles that use that App ID." Required role: Account Holder or Admin. Our profiles are Xcode-managed
+  ("iOS Team Ad Hoc Provisioning Profile: …"), so the next `-allowProvisioningUpdates` build regenerates them; nothing
+  to click for the profiles. Same for the App Store and development profiles. The widget's App ID doesn't change.
+- Native sign-in needs no Services ID (that's for Sign in with Apple on the web). The server's Sign in with Apple
+  key is separate (spec 030 "What the user provides").
+
+Steps (Account Holder or Admin; a fork uses its own prefix):
+
+1. [developer.apple.com → Identifiers](https://developer.apple.com/account/resources/identifiers/list) → click
+   `fr.lacarte.app` → tick **Sign In with Apple** (leave its Configure on the default, "Enable as a primary App
+   ID") → **Save** → **Confirm** (the dialog says existing profiles become invalid; that's expected).
+2. Rebuild: `scripts/ios-adhoc.sh` on the Mac, or the CI job. Xcode regenerates the Ad Hoc profiles, and
+   `ci/verify-ipa.sh` prints `✓ Sign in with Apple signed and provisioned on the app only`.
+
+Seen on 2026-11-29, after step 1: the API lists `APPLE_ID_AUTH` on `fr.lacarte.app` (that's the API's name for
+Sign In with Apple) and the old Ad Hoc profile as `INVALID`. Building with our Developer-role key regenerated the
+development profile (the archive signs `applesignin`), but export failed with "Cloud signing permission error" and
+the stale Ad Hoc profile. Regenerating the Ad Hoc profile takes Admin: run step 2 with the Xcode account (Admin),
+or give the key the Admin role. An agent's shell may not see the Xcode account ("No Accounts").
+
+Without step 1, expect the archive to fail with "Provisioning profile … doesn't include the
+com.apple.developer.applesignin entitlement", or, if the old profile is reused, `ci/verify-ipa.sh` to fail
+with "profile doesn't include Sign in with Apple".
+
 ## How it works
 
 ```
@@ -86,7 +127,9 @@ GitHub Actions "iOS Ad Hoc" (.github/workflows/adhoc.yml, macos-26, environment:
   ci/archive.sh     xcodebuild archive, automatic signing via the App Store Connect API key
   ci/export-ipa.sh  export method release-testing (= Ad Hoc) → build/export/LaCarte.ipa
   ci/verify-ipa.sh  for the app and the widget .appex: codesign OK, Ad Hoc profile for the right bundle ID,
-                    same device UDIDs in both profiles, App Group signed + in both profiles
+                    same device UDIDs in both profiles, App Group signed + in both profiles,
+                    Sign in with Apple signed + in the app's profile, absent from the widget,
+                    LaCarteDefaultAPIURL https on every target (value not printed: public logs)
         │  artifact "la-carte-ipa" + GitHub Release asset
         ▼
 scripts/ios-install-device.sh   downloads the latest .ipa (gh) → xcrun devicectl install → launch
@@ -123,6 +166,21 @@ With a key, xcodebuild uses the key's role and ignores the local certificate.
 appearance once with `simctl ui` (otherwise `XCUIDevice.shared.appearance` had no effect on the macos-26 runner and
 every dark screenshot was light). Screenshots are uploaded as the `screenshots` artifact.
 
+### The server URL (spec 030c)
+
+The app talks to one server, baked in at build time as `LaCarteDefaultAPIURL` (build setting
+`LA_CARTE_DEFAULT_API_URL`, empty in the repo). `ci/archive.sh` passes env `LA_CARTE_DEFAULT_API_URL` to
+xcodebuild when it's set (an exported variable alone wouldn't win over the xcconfig); in CI it's required, so
+the archive step fails without it. `ci/verify-ipa.sh` fails if the built app or widget has an empty or non-https
+URL. No real hostname in the repo:
+
+- **CI:** repository variable, read by `adhoc.yml` as `vars.LA_CARTE_DEFAULT_API_URL`:
+  `gh variable set LA_CARTE_DEFAULT_API_URL --body https://<your API host>`.
+- **Mac** (`scripts/ios-adhoc.sh`): one line in the gitignored `ios/Config/Signing.local.xcconfig`
+  (`//` starts a comment in an xcconfig, hence `$()`):
+  `LA_CARTE_DEFAULT_API_URL = https:/$()/<your API host>`.
+  Or for one run: `LA_CARTE_DEFAULT_API_URL=https://<your API host> scripts/ios-adhoc.sh`.
+
 ## One-time setup
 
 1. **Register the iPhone** on your team (developer.apple.com → Devices) with its UDID (Finder → the
@@ -138,7 +196,8 @@ every dark screenshot was light). Screenshots are uploaded as the `screenshots` 
    certificates" and "No profiles for '<bundle ID>' were found". A local Apple Distribution
    certificate doesn't help there. Change the key's role in App Store Connect → Users and Access →
    Integrations, or make a new key with that access.
-4. Developer Mode must be on on the iPhone (Settings → Privacy & Security), for both Ad Hoc and dev installs.
+4. The server URL: the repository variable and your local line (see "The server URL" above).
+5. Developer Mode must be on on the iPhone (Settings → Privacy & Security), for both Ad Hoc and dev installs.
 
 ## First run (needs you)
 
@@ -147,7 +206,7 @@ Apple account, so no agent runs them for you. This is what worked on 2026-11-21.
 
 1. In Xcode → Settings → Accounts → your team → Manage Certificates, create an
    **Apple Distribution** certificate (once, valid about a year).
-2. Plug in the iPhone (Developer Mode on, see one-time setup step 4).
+2. Plug in the iPhone (Developer Mode on, see one-time setup step 5).
    It must be registered on the team (one-time setup step 1).
 3. Build the signed Ad Hoc .ipa with the Xcode account (no API key):
    ```bash
@@ -162,7 +221,7 @@ Apple account, so no agent runs them for you. This is what worked on 2026-11-21.
    ```
    The first launch of an Ad Hoc build may ask you to trust the developer: on the iPhone, Settings →
    General → VPN & Device Management.
-5. For CI: one-time setup steps 2 and 3 (the `prod` secret, an Admin-role key), then tag as below.
+5. For CI: one-time setup steps 2 to 4 (the `prod` secret, an Admin-role key, the server URL variable), then tag as below.
 
 Verified 2026-11-21: signed with the Xcode account, `ci/verify-ipa.sh` passed, installed and launched on
 the iPhone. (That run showed version 0.0.0; local builds now default to the latest `v*` tag, else 0.1.0.)
@@ -177,11 +236,12 @@ the iPhone. (That run showed version 0.0.0; local builds now default to the late
 | reproduce CI signing locally | `AC_API_KEY_PATH=…/AuthKey_<KEY_ID>.p8 ASC_KEY_ID=… ASC_ISSUER_ID=… scripts/ios-adhoc.sh` |
 | install a local .ipa | `scripts/ios-install-device.sh build/export/LaCarte.ipa` |
 | debug on device | open `ios/LaCarte.xcodeproj`, choose the iPhone, Run |
-| upload a TestFlight build | `scripts/ios-testflight.sh` (see "TestFlight" below) |
+| upload a TestFlight build | `gh workflow run testflight.yml --ref main`, or locally `scripts/ios-testflight.sh` (see "TestFlight" below) |
 
-Versioning: in CI, `MARKETING_VERSION` comes from the tag (`v1.2.0` → `1.2.0`, untagged runs `0.0.<run>`);
-the build number is the workflow run number. Locally, `VERSION` defaults to the latest `v*` tag (else
-`0.1.0`) and the build number to a timestamp (`YYYYMMDDHHMM`); override with `VERSION=… BUILD_NUMBER=…`.
+Versioning: in the Ad Hoc workflow, `MARKETING_VERSION` comes from the tag (`v1.2.0` → `1.2.0`, untagged runs
+`0.0.<run>`) and the build number is the workflow run number. Everywhere else (the TestFlight workflow, the Mac),
+`VERSION` defaults to the latest `v*` tag (else `0.1.0`) and the build number to a UTC timestamp
+(`YYYYMMDDHHMM`, `ci/archive.sh`); override with `VERSION=… BUILD_NUMBER=…`.
 
 ## TestFlight
 
@@ -189,9 +249,17 @@ App record: "Alfred la Carte", bundle ID `fr.lacarte.app`, created by the user o
 checklist (privacy, review, external testers) is `docs/release-app-store.md`.
 
 ```bash
-AC_API_KEY_PATH=…/AuthKey_<KEY_ID>.p8 ASC_KEY_ID=<KEY_ID> scripts/ios-testflight.sh   # archive, export, verify, upload
+gh workflow run testflight.yml --ref main                    # CI: latest v* tag (else 0.1.0)
+gh workflow run testflight.yml --ref main -f version=0.2.0   # CI: explicit marketing version
+AC_API_KEY_PATH=…/AuthKey_<KEY_ID>.p8 ASC_KEY_ID=<KEY_ID> scripts/ios-testflight.sh   # Mac: archive, export, verify, upload, groups
 scripts/ios-testflight.sh --no-upload   # stop after verify: App Store-signed build/export/LaCarte.ipa
 ```
+
+The workflow (`.github/workflows/testflight.yml`, Actions → iOS TestFlight) is manual only, on the `prod`
+environment like `adhoc.yml`: same secret `AC_API_KEY_BASE64`, variables `ASC_KEY_ID`/`ASC_ISSUER_ID` and
+`LA_CARTE_DEFAULT_API_URL`, same "Remove API key" `always()` step. It checks out with tags (`fetch-depth: 0`) so
+the version is the same as on the Mac, runs one upload at a time (`concurrency: testflight`), and uploads no
+artifact (an App Store-signed .ipa doesn't install on the phone directly). No local simulator or Xcode needed.
 
 Same steps as Ad Hoc, with `EXPORT_METHOD=appstore`:
 - `ci/archive.sh` unchanged (same archive for both).
@@ -201,14 +269,22 @@ Same steps as Ad Hoc, with `EXPORT_METHOD=appstore`:
   it to App Store Connect with the same `auth_flags` (no altool, no extra secret).
 - `ci/verify-ipa.sh` checks "iOS Team Store Provisioning Profile" on the app and the widget (no device list,
   `beta-reports-active`), plus the App Group, as for Ad Hoc.
+- With `UPLOAD=1`, `ci/export-ipa.sh` uploads (see above).
+- `ci/testflight-groups.sh` (needs the API key; the Mac script runs it when a key is given) waits until App Store
+  Connect has processed the build (`VALID`, up to `WAIT_MINUTES=30`), then adds it to **every internal group**
+  of the app (`POST /v1/betaGroups/<id>/relationships/builds`). It finds the app by bundle ID and the build by
+  version and build number from `build/LaCarte.xcarchive` (or `VERSION`/`BUILD_NUMBER`). It signs a 10-minute
+  ES256 JWT with `openssl` (no extra tool), never prints it, and logs only a group count: group names can be
+  people's names and the CI logs are public.
 
 Automatic signing creates the Store profiles on the first export; the key needs the **Admin** role (cloud
 signing). Without a key, the Xcode account signs, as for Ad Hoc.
 
-**Build numbers must go up** for a given version, or App Store Connect rejects the upload. Use the timestamp
-(the default) for every upload. CI Ad Hoc builds use the run number (small), which is fine because they're never
-uploaded; a future TestFlight workflow must keep the timestamp too, not `run_number`, or its builds would be
-lower than the ones uploaded from the Mac. `VERSION` comes from the latest `v*` tag (else `0.1.0`).
+**Build numbers must go up** for a given version, or App Store Connect rejects the upload. Every upload uses
+the UTC timestamp (`YYYYMMDDHHMM`), in CI and on the Mac, never `run_number`: CI Ad Hoc builds use the run
+number (small), which is fine because they're never uploaded. The first upload (202611292314, 2026-11-29) used
+Mac local time (UTC+1); UTC stamps passed it at 23:14 UTC that day. Two uploads in the same minute collide:
+the workflow's concurrency group queues runs, so that only happens if the Mac uploads at the same minute.
 
 `ITSAppUsesNonExemptEncryption = NO` is in both Info.plists, so builds don't stop at "Missing Compliance".
 After the upload, App Store Connect processes the build (minutes). Internal testers (team members in an
@@ -219,14 +295,16 @@ Verified 2026-11-29 with the Admin key: `scripts/ios-testflight.sh` built 0.1.0 
 on the Store profiles, the upload processed to `VALID` in about 2 minutes, internal state `IN_BETA_TESTING`,
 external `READY_FOR_BETA_SUBMISSION`, no compliance question. The build expires after 90 days.
 
-Internal group **"Owner"** (the account holder) exists since 2026-11-29. It doesn't get every build
-automatically (`hasAccessToAllBuilds` is off): after each upload, add the build in App Store Connect → TestFlight
-→ Owner → Builds (+), or with the API (`POST /v1/betaGroups/<id>/relationships/builds`). Build 202611292314 is in it.
+Internal groups: "Owner" (the account holder) since 2026-11-29, and a second one. They don't get every build
+automatically (`hasAccessToAllBuilds` is off), so `ci/testflight-groups.sh` adds each upload to every internal
+group. Without a key (Mac, Xcode account), add it by hand: App Store Connect → TestFlight → group → Builds (+).
+Build 202611292314 is in "Owner".
 
 CI uses the **Admin key** `NN43S395F6` since 2026-11-29 (`prod` secret `AC_API_KEY_BASE64` and variable
 `ASC_KEY_ID`, also the default in `ci/_env.sh`). Verified with an Ad Hoc run on main: archive, export and
 verify passed ([run 46317389696](https://github.com/me-env/la-carte/actions/runs/46317389696)), so the cloud
-signing failure of 2026-11-21 is fixed. There's no TestFlight workflow yet; locally, `scripts/ios-testflight.sh`.
+signing failure of 2026-11-21 is fixed. The TestFlight workflow was added 2026-11-30; its first run is pending
+(record the run URL here once it passes).
 
 The deployment target is **iOS 26.0**, so the app builds with Xcode 26.x (what the `macos-26` runner has,
 up to 26.6) as well as Xcode 27 (the Mac). Both workflows use `setup-xcode` with `latest-stable`, the newest
@@ -236,4 +314,5 @@ to 90 when saving the project, set it back.
 
 ## The API the phone talks to
 The simulator reaches `127.0.0.1:8000` on the Mac, but a phone can't. Deploy the API with HTTPS
-(`docs/deploy.md`; any Docker host behind an HTTPS reverse proxy works) and enter its URL and token in the app's Settings screen (spec 003, backlog #5).
+(`docs/deploy.md`; any Docker host behind an HTTPS reverse proxy works). Its URL is baked into the build (see
+"The server URL"); the user signs in with Google or Apple (spec 030), no URL or token to type.

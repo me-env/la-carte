@@ -121,7 +121,6 @@ public struct StudyFeature {
     case retryButtonTapped
     case deckButtonTapped
     case addButtonTapped
-    case openSettingsTapped
     case deckChanged
     case scenePhaseChanged(ScenePhase)
     /// The caught-up / empty / offline timer elapsed (spec 018).
@@ -146,7 +145,9 @@ public struct StudyFeature {
 
     @CasePathable
     public enum Delegate {
-      case deckRequested, addCardRequested, settingsRequested
+      case deckRequested, addCardRequested
+      /// No credential, or the server rejected it after a refresh (spec 030c): only signing in helps.
+      case signInRequired(sessionExpired: Bool)
     }
   }
 
@@ -301,9 +302,6 @@ public struct StudyFeature {
       case .addButtonTapped:
         return .merge(endEdit(&state), .send(.delegate(.addCardRequested)))
 
-      case .openSettingsTapped:
-        return .send(.delegate(.settingsRequested))
-
       case .remainingTapped:
         guard state.ladder != nil else { return .none }
         state.isMilestonesShown = true
@@ -348,7 +346,11 @@ public struct StudyFeature {
         // The card and its pan leave the screen, so a held drag may never send its release.
         state.swipeEase = nil
         state.releasedRating = nil
-        state.phase = (error as? APIError)?.isUnauthorized == true ? .unauthorized : .offline
+        guard (error as? APIError)?.isUnauthorized != true else {
+          state.phase = .unauthorized
+          return .merge(armAutoRefresh(state), .send(.delegate(.signInRequired(sessionExpired: true))))
+        }
+        state.phase = .offline
         return armAutoRefresh(state)
 
       case .cardDoubleTapped:
@@ -549,7 +551,7 @@ public struct StudyFeature {
     }
   }
 
-  /// Without a server URL and a token there is nothing to ask, so no request is made (spec 008).
+  /// Without a server URL and a credential there is nothing to ask: no request, sign in first (specs 008, 030c).
   /// Every load shares one cancel id, so a slow response never overwrites a newer one; it also cancels a pending
   /// post-rating ladder, whose older stats would overwrite the load's.
   private func fetchQueue(_ state: inout State, afterRating: Bool = false) -> Effect<Action> {
@@ -557,7 +559,10 @@ public struct StudyFeature {
       state.phase = .notSetUp
       state.cards = []
       state.isRevealed = false
-      return .merge(.cancel(id: CancelID.load), .cancel(id: CancelID.autoRefresh))
+      return .merge(
+        .cancel(id: CancelID.load), .cancel(id: CancelID.autoRefresh),
+        .send(.delegate(.signInRequired(sessionExpired: false)))
+      )
     }
     let load: Effect<Action> = .run { [apiClient] send in
       let queue = await Result {

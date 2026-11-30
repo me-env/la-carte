@@ -22,6 +22,7 @@ extension APIClient {
     )
     /// Reported cards: out of study for good, as no agent closes reports here (spec 015).
     let held = LockIsolated(held)
+    let tokens = LockIsolated([PersonalToken].fixtures(now: now))
 
     /// When a card can be served: once due, and, unless (re)learning, until 6 h after a sibling's last review or that
     /// sibling's due, whichever comes first (spec 014). Only reviews from the last 6 h bury; held siblings don't.
@@ -178,7 +179,31 @@ extension APIClient {
         deck.withValue { $0.removeAll { $0.id == id } }
       },
       sendActivity: { _ in },
-      isConfigured: { true }
+      listTokens: { tokens.value },
+      createToken: { name, expiresInDays in
+        try tokens.withValue { tokens in
+          guard tokens.count < PersonalToken.maxCount else {
+            throw APIError(statusCode: 422, message: "At most 20 access tokens: revoke one first")
+          }
+          let id = UUID()
+          let created = PersonalToken(
+            id: id, name: name, createdAt: now,
+            expiresAt: expiresInDays.map { now.addingTimeInterval(Double($0) * 86_400) }
+          )
+          tokens.insert(created, at: 0)
+          var reply = created
+          reply.token = "lc_pat_mock" + id.uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+          return reply
+        }
+      },
+      revokeToken: { id in
+        try tokens.withValue { tokens in
+          guard tokens.contains(where: { $0.id == id }) else { throw notFound }
+          tokens.removeAll { $0.id == id }
+        }
+      },
+      isConfigured: { true },
+      baseURL: { InMemoryAuth.baseURL }
     )
   }
 }
@@ -408,4 +433,26 @@ extension [Note] {
 
   /// The reported card of `labelFixtures`.
   public static let labelFixturesReported = UUID(uuidString: "00000000-0000-0000-0000-000000000038")!
+}
+
+extension PersonalToken {
+  /// The server's cap on live personal access tokens per user, the widget's included (`MAX_PATS`).
+  static let maxCount = 20
+}
+
+extension [PersonalToken] {
+  /// The mock's tokens (spec 030d decision 5), newest first: the widget's, one never used, one about to expire, one
+  /// that never expires.
+  static func fixtures(now: Date) -> Self {
+    func id(_ suffix: Int) -> UUID { UUID(uuidString: "00000000-0000-0000-0000-0000000000\(suffix)")! }
+    let day: TimeInterval = 86_400
+    return [
+      PersonalToken(id: id(51), name: "Widget", scope: "stats", createdAt: now - day, lastUsedAt: now - 3600),
+      PersonalToken(id: id(52), name: "laptop script", createdAt: now - 2 * day, expiresAt: now + 88 * day),
+      PersonalToken(
+        id: id(53), name: "CI", createdAt: now - 85 * day, expiresAt: now + 5 * day, lastUsedAt: now - 2 * day
+      ),
+      PersonalToken(id: id(54), name: "Claude Desktop", createdAt: now - 120 * day, lastUsedAt: now - 3 * 3600),
+    ]
+  }
 }

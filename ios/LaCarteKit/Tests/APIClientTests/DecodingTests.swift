@@ -194,4 +194,88 @@ struct DecodingTests {
     #expect(json["at"] as? String == "1970-01-01T00:00:00.000Z")
     #expect(try JSONDecoder().decode(ActivityEvent.self, from: data) == event)
   }
+
+  // MARK: Accounts (spec 030c AC 15; shapes from specs 030a/030b)
+
+  @Test func decodesTokenResponse() throws {
+    let json = """
+      {"access_token":"lc_at_Zm9v","token_type":"Bearer","expires_in":3600,"refresh_token":"lc_rt_YmFy","scope":"deck"}
+      """
+    let tokens = try JSONDecoder.api.decode(TokenResponse.self, from: Data(json.utf8))
+    #expect(
+      tokens == TokenResponse(
+        accessToken: "lc_at_Zm9v", tokenType: "Bearer", expiresIn: 3600, refreshToken: "lc_rt_YmFy", scope: "deck"
+      )
+    )
+  }
+
+  @Test func decodesOAuthError() throws {
+    let json = #"{"error":"invalid_grant","error_description":"refresh token is not valid"}"#
+    let error = try JSONDecoder.api.decode(OAuthError.self, from: Data(json.utf8))
+    #expect(error == OAuthError(error: "invalid_grant", errorDescription: "refresh token is not valid"))
+    let bare = try JSONDecoder.api.decode(OAuthError.self, from: Data(#"{"error":"invalid_request"}"#.utf8))
+    #expect(bare.errorDescription == nil)
+  }
+
+  /// Spec 030e: `POST /oauth/apple` refuses an email that already has a Google-backed account.
+  @Test func decodesAppleSignInRefusal() throws {
+    let json = #"{"error":"access_denied","error_description":"use_google"}"#
+    #expect(
+      try JSONDecoder.api.decode(OAuthError.self, from: Data(json.utf8))
+        == OAuthError(error: "access_denied", errorDescription: "use_google")
+    )
+  }
+
+  @Test func decodesMe() throws {
+    let json = """
+      {"id":"8d1f4c3e-2b6a-4f0e-9c7d-5a3b2e1f0d4c","email":"you@example.com","provider":"google",
+       "created_at":"2026-11-28T10:00:00.123456Z"}
+      """
+    let me = try JSONDecoder.api.decode(Me.self, from: Data(json.utf8))
+    #expect(me.id == UUID(uuidString: "8d1f4c3e-2b6a-4f0e-9c7d-5a3b2e1f0d4c"))
+    #expect(me.email == "you@example.com")
+    #expect(me.provider == .google)
+    // The migrated owner before their first sign-in has no identity yet.
+    let owner = #"{"id":"8d1f4c3e-2b6a-4f0e-9c7d-5a3b2e1f0d4c","email":"o@example.com","provider":null,"created_at":"2026-11-28T10:00:00Z"}"#
+    #expect(try JSONDecoder.api.decode(Me.self, from: Data(owner.utf8)).provider == nil)
+    let apple = #"{"id":"8d1f4c3e-2b6a-4f0e-9c7d-5a3b2e1f0d4c","email":"x7@privaterelay.appleid.com","provider":"apple","created_at":"2026-11-28T10:00:00Z"}"#
+    #expect(try JSONDecoder.api.decode(Me.self, from: Data(apple.utf8)).provider == .apple)
+  }
+
+  @Test func decodesPersonalToken() throws {
+    let created = """
+      {"id":"3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c","name":"Widget","scope":"stats","token":"lc_pat_c2VjcmV0",
+       "created_at":"2026-11-28T10:00:00.5Z","expires_at":null,"last_used_at":null}
+      """
+    let token = try JSONDecoder.api.decode(PersonalToken.self, from: Data(created.utf8))
+    #expect(token.id == UUID(uuidString: "3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c"))
+    #expect(token.name == "Widget")
+    #expect(token.scope == "stats")
+    #expect(token.token == "lc_pat_c2VjcmV0")
+    #expect(token.expiresAt == nil)
+    // `GET /me/tokens` lists them without the token.
+    let listed = """
+      {"id":"3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c","name":"CI","scope":"deck","created_at":"2026-11-28T10:00:00Z",
+       "expires_at":"2027-11-28T10:00:00Z","last_used_at":"2026-11-29T08:00:00Z"}
+      """
+    let row = try JSONDecoder.api.decode(PersonalToken.self, from: Data(listed.utf8))
+    #expect(row.token == nil)
+    #expect(row.expiresAt != nil)
+  }
+
+  /// Spec 030d AC 7: `GET /me/tokens` as the API returns it (`PersonalToken` in `api/…/models.py`), newest first.
+  @Test func decodesPersonalTokenList() throws {
+    let json = """
+      [{"id":"3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c","name":"laptop script","scope":"deck",
+        "created_at":"2026-11-28T10:00:00.123456Z","expires_at":"2027-02-26T10:00:00.123456Z","last_used_at":null},
+       {"id":"4a3b2c1d-0e9f-4a8b-9c7d-6e5f4a3b2c1d","name":null,"scope":"stats",
+        "created_at":"2026-11-27T10:00:00Z","expires_at":null,"last_used_at":"2026-11-29T08:00:00Z"}]
+      """
+    let tokens = try JSONDecoder.api.decode([PersonalToken].self, from: Data(json.utf8))
+    #expect(tokens.map(\.name) == ["laptop script", nil])
+    #expect(tokens.map(\.scope) == ["deck", "stats"])
+    #expect(tokens.allSatisfy { $0.token == nil })
+    #expect(tokens[0].lastUsedAt == nil)
+    #expect(tokens[1].expiresAt == nil)
+  }
 }

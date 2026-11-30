@@ -9,6 +9,7 @@ import UIKit
 @testable import DesignSystem
 @testable import NoteEditorFeature
 @testable import SettingsFeature
+@testable import SignInFeature
 @testable import StudyFeature
 
 /// Screens rendered in a window per theme × scheme, checked against the colour tokens. These replace the UI suite's
@@ -268,6 +269,23 @@ struct ScreenColorTests {
     screen.expectNoBlue()
   }
 
+  /// The brand name, "Alfred la Carte" (2026-11-30), stays on one line under the logo on the narrowest iPhone (SE,
+  /// 375 × 667 pt): the header shows exactly three lines of ink, logo, name and "Sign in to get your deck."
+  @Test(arguments: looks)
+  func signInOnTheSmallestIPhone(_ look: Look) throws {
+    let view = SignInView(store: Store(initialState: SignInFeature.State()) { EmptyReducer() })
+      .environment(\._accessibilityReduceMotion, true)
+    let screen = try Screen(view, look, width: 375, pointHeight: 667)
+
+    screen.expectBackground()
+    let header = screen.inkLines(in: screen.band(0, 0.62))
+    #expect(header.count == 3, "header lines: \(header)")
+    if header.count == 3 {
+      #expect(header[1].width < 375 - 2 * Theme.Spacing.l, "name wider than the column: \(header[1])")
+      screen.expectText(in: header[1], screen.palette.ink, "brand name")
+    }
+  }
+
   /// Spec 000 #4: the gallery on the theme's background, with its circle buttons on `surface`.
   @Test(arguments: looks)
   func gallery(_ look: Look) throws {
@@ -329,8 +347,8 @@ struct Palette: Sendable {
     background: 0x0E1913, surface: 0x16241B, ink: 0xEEF2EC, secondaryInk: 0x83938A, recededInk: 0x83938A, accent: 0xED6E8C)
 }
 
-/// A view hosted in a window at iPhone 17 Pro size (402 × 874 pt) and drawn with `CALayer.render` at 3×, sampled in
-/// points. A window, not `ImageRenderer`: the native screens are UIKit-backed (NavigationStack, Form, toolbar,
+/// A view hosted in a window, by default at iPhone 17 Pro size (402 × 874 pt), and drawn with `CALayer.render` at 3×,
+/// sampled in points. A window, not `ImageRenderer`: the native screens are UIKit-backed (NavigationStack, Form, toolbar,
 /// searchable), which `ImageRenderer` can't draw and which crashed the test process when it tried.
 @MainActor
 struct Screen {
@@ -342,10 +360,11 @@ struct Screen {
   private let width: Int, height: Int
 
   /// `pointHeight: nil` lets the content pick its height (the gallery).
-  init(_ view: some View, _ look: Look, pointHeight: CGFloat? = 874, name: String = #function) throws {
+  init(_ view: some View, _ look: Look, width pointWidth: CGFloat = 402, pointHeight: CGFloat? = 874,
+       name: String = #function) throws {
     let host = UIHostingController(rootView: view.environment(\.appTheme, look.theme))
-    let pointHeight = pointHeight ?? host.sizeThatFits(in: CGSize(width: 402, height: CGFloat.infinity)).height
-    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: pointHeight))
+    let pointHeight = pointHeight ?? host.sizeThatFits(in: CGSize(width: pointWidth, height: CGFloat.infinity)).height
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: pointWidth, height: pointHeight))
     window.overrideUserInterfaceStyle = look.scheme == .dark ? .dark : .light
     window.rootViewController = host
     window.makeKeyAndVisible()

@@ -93,6 +93,10 @@ merged into `accounts` (2d619a8); ships with the accounts deploy.
 ## What the user provides (the manager asks once)
 - **U1** Approve putting a new secret `LA_CARTE_DB_KEY` (`openssl rand -hex 32`) in Dokploy, and keep a copy in their
   password manager: if it is lost, every account's data is lost.
-- **U2** After checking the deployed deck: delete the plaintext files `*.pre-030-*.bak` and `*.pre-032-*.bak` on the
-  server volume (the manager can do it with the user's OK), and accept that Dokploy volume backups taken before the
-  deploy hold the plaintext deck until they age out (≤ 30 days).
+- **U2** After the post-deploy checks (030 Rollout step 2): delete the plaintext files on the server volume (the
+  manager can do it with the user's OK): `la-carte.db.pre-032-*.bak` and every older migration backup
+  (`*.pre-012-*.bak`, `*.pre-014-*.bak`, `*.pre-014a-*.bak`, `*.pre-015-*.bak`, `*.pre-021-*.bak`), i.e. every
+  `la-carte.db.pre-*.bak` dated before the encryption. **Not** `*.pre-030-*.bak`: in the same start, 030's
+  `VACUUM INTO` runs through SQLCipher after the encryption, so that copy is encrypted. Deleting `.pre-032` ends the
+  rollback path (`docs/deploy.md`). Also accept that Dokploy volume backups taken before the deploy hold the
+  plaintext deck until they age out (≤ 30 days).

@@ -19,7 +19,8 @@ scheduling logic.
 | `deck.py` | **All behavior.** Plain functions taking a `Session`, returning the read schemas. Testable without HTTP. |
 | `rest.py` | FastAPI routes, thin wrappers over `deck` (consumed by iOS) |
 | `mcp_server.py` | MCP tools, thin wrappers over `deck` (consumed by agents) |
-| `app.py` | Assembly: engine, routes, MCP mount at `/mcp`, bearer-token middleware |
+| `app.py` | Assembly: engine, owner + legacy-token import, routes, MCP mount at `/mcp`, daily activity pruning |
+| `auth.py` | Our bearer tokens (mint, `verify`, PAT list/revoke), the REST `CurrentUser` / `StatsUser` dependencies, the MCP token verifier (spec 030a) |
 | `config.py` | `LA_CARTE_*` env settings |
 
 Rules:
@@ -91,7 +92,7 @@ Rules:
     waiting; both 0 when the total is below `deck.AT_RISK_MIN` (10).
   - Reviews: `reviews_done = reviewed_today - new_today`; `reviews_total` = done + cards in the servable queue now
     whose `last_review` is before `start_of_day` (a card failed today or a learning step doesn't reopen it).
-- **`settings` table** (spec 021): one row, `id = 1`, `new_cards_per_day` = the new-card milestone size M (default
+- **`settings` table** (spec 021; keyed by `user_id` since 030a): one row per user, `new_cards_per_day` = the new-card milestone size M (default
   15, 1–200; a stored 0 reads 15). A missing row means the defaults; `deck.get_milestone` reads it,
   `deck.set_milestone` upserts it (`InvalidSetting` outside 1–200). Migration 021 creates the table on a pre-021
   database (backup `<db>.pre-021-<timestamp>.bak`).
@@ -103,7 +104,7 @@ Rules:
 - **`activityevent` table** (spec 029): what the user did in the app, `{id (client UUID), kind, at (UTC), tz,
   session, card_id, app_version, build, os, data (JSON), received_at}`, indexed on `at`, `card_id`, `kind`. Created by
   `create_all` like `feedback`. Ingest is idempotent on `id` and skips invalid events one by one. Events older than
-  `deck.ACTIVITY_RETENTION` (90 days, by `at`) are pruned once at startup. Never touches the deck.
+  `deck.ACTIVITY_RETENTION` (90 days, by `at`) are pruned at startup and then daily (`app.prune_daily`). Never touches the deck.
 - **Migration 014**: when `card` still has `front`, each card becomes a `basic` note **with the same id** and
   `fields = {front, back}`; `card` is rebuilt with `note_id = id`, `prompt ["front"]`, `answer ["back"]`. Card ids,
   FSRS state and review logs are untouched. Backup `<db>.pre-014-<timestamp>.bak`.
@@ -128,7 +129,7 @@ Principles (non-negotiable):
   migrated owner row (no identity yet) is claimed by the first verified sign-in with `LA_CARTE_OWNER_EMAIL`.
 - **Sign-up mode** `LA_CARTE_SIGNUP`: `open` (default; required for the App Store, App Review uses its own Apple
   ID) or `allowlist` (`LA_CARTE_ALLOWED_EMAILS` + the owner).
-- **Deletion** (`DELETE /me`): revokes Sign in with Apple (best effort), then deletes every row the user owns in
+- **Deletion** (`DELETE /me`, the app's own session only): revokes Sign in with Apple (best effort), then deletes every row the user owns in
   one transaction.
 - **Our tokens, opaque, hashed**: `lc_at_` access (1 h), `lc_rt_` refresh (rotated; reuse revokes the family),
   `lc_pat_` personal access tokens; only SHA-256 stored (`apitoken`), so no signing key. No token passthrough.
@@ -137,14 +138,18 @@ Principles (non-negotiable):
   shown once, revocable, optional expiry. The old `LA_CARTE_API_TOKEN` is imported once as the owner's PAT `legacy`.
 - Cross-user access answers "not found", never "forbidden"; a pytest matrix covers every REST route and MCP tool.
 
-Pieces: `auth.py` (mint/verify tokens, `CurrentUser` dependency, MCP token verification), `oauth.py` (the MCP SDK
-`OAuthAuthorizationServerProvider`: `/authorize`, `/token`, `/register` (DCR), `/revoke`, metadata), `identity.py`
-(providers). Tables `user`, `identity`, `apitoken`, `oauthclient`, `authrequest`, `authcode`; `user_id` on `note`,
+Pieces: `auth.py` (mint/verify tokens: every token is minted by `auth.mint`; `CurrentUser` dependency), `oauth.py`
+(the MCP SDK `OAuthAuthorizationServerProvider`, which also verifies `/mcp` bearer tokens; our `/authorize`,
+`/token`, `/revoke`, metadata, consent and callback routes shadow the SDK's; the SDK serves `/register` (DCR)),
+`identity.py` (Google, Apple and the fake provider for tests/e2e). Tables `user`, `identity`, `apitoken`, `oauthclient`, `authrequest`, `authcode`; `user_id` on `note`,
 `card`, `reviewlog`, `report`, `feedback`, `activityevent`; `settings` keyed by `user_id`. Flow: client →
 `/authorize` → (agents: `/oauth/consent`, Apple or Google) → provider → `/oauth/callback` → our code → client →
-`/token`; the iOS app's Apple path is `POST /oauth/apple` straight to tokens. Public paths: `/health`, icons, the
+`/token` (Apple answers with a cross-site `POST /oauth/callback` (`form_post`); the consent page then reissues the
+`lc_auth` binding cookie `SameSite=None; Secure` so that POST still proves the consenting browser, spec 030g); the
+iOS app's Apple path is `POST /oauth/apple` straight to tokens. Public paths: `/health`, icons, the
 site (`/`, `/privacy`, `/support`, `/site/*`), `/.well-known/*`, `/authorize`, `/token`, `/register`, `/revoke`,
-`/oauth/*`. Detail: specs 030, 030a, 030b, 030e, 030g.
+`/oauth/*`, and FastAPI's `/docs`, `/redoc`, `/openapi.json` (the API's schema, deliberately public: it holds
+no data, and the repo is public anyway). Detail: specs 030, 030a, 030b, 030e, 030g.
 
 ### Encryption (spec 032)
 Encryption at rest, always on: the SQLite file is SQLCipher-encrypted with `LA_CARTE_DB_KEY` (64 hex, required in
@@ -167,7 +172,7 @@ server stores, or to retention updates the privacy page in the same change.
 | GET | `/favicon.ico`, `/icon.png` (512), `/apple-touch-icon.png` (180), `/icon.svg` | — | The la-carte icon (no auth, cached 1 day), from `docs/design/brand/render.py`; MCP serverInfo `icons` points at it when `LA_CARTE_PUBLIC_URL` is set |
 | GET | `/`, `/privacy`, `/support`, `/site/*` | — | The landing page, privacy policy, support page and their assets (HTML, no auth — spec 030h) |
 | POST | `/oauth/apple` | form `client_id=la-carte-ios`, `identity_token`, `authorization_code`, `nonce` | the `/token` body, or 400 `{error, error_description}` (spec 030e) |
-| GET/DELETE | `/me` | — | `{id, email, provider: apple\|google\|null, created_at}` / 204 (revokes Sign in with Apple, deletes the account and everything it owns — specs 030a, 030e) |
+| GET/DELETE | `/me` | DELETE only with an app access token (others: 403, nothing deleted) | `{id, email, provider: apple\|google\|null, created_at}` / 204 (revokes Sign in with Apple, deletes the account and everything it owns — specs 030a, 030e) |
 | GET/POST | `/me/tokens` | POST `{name, scope: deck\|stats, expires_in_days?}` (only with an app access token) | `[PersonalToken]` / `PersonalToken` + `token` once (201) — specs 030a/b |
 | DELETE | `/me/tokens/{id}` | — | 204 (revokes) |
 | GET | `/notes` | `?query=&type=basic\|person&limit=` (≤ 500, default 100; `query` = casefolded substring of any field but `photo`) | `[Note]` newest first. Every `Note` (all note responses, REST and MCP) has `next`: `{card_id, ready_at}` = the card Study serves first for it and when (`ready_at` ≤ now: in the queue now), or `null` when every card is held by a report (spec 028) |
@@ -214,11 +219,13 @@ also `all` or one status). `update_report(report_id, outcome, note)` stores `not
 Feedback (spec 025, MCP only): `send_feedback(message, kind="other")` → `Feedback` (`kind`: bug | confusing |
 missing | friction | other; `message` trimmed, 1–2000 chars, else `ToolError`), `list_feedback(status="open")`
 (open | done | all, oldest first), `close_feedback(feedback_id, note=None)` → `done`, `note` stored as
-`resolution` (unknown or already done → `ToolError`). Feedback is about the app / tools / experience, never one card
+`resolution` (unknown or already done → `ToolError`). `Feedback` carries `user_email` (its sender); the owner
+(`LA_CARTE_OWNER_EMAIL`) lists and closes every user's, everyone else only their own (spec 030a). Feedback is about the app / tools / experience, never one card
 (that's a report), and stays in this server's database: nothing is sent anywhere.
 
-Activity (spec 029): `activity_log(since, until, card_id, kind, session, limit=100)` → `[ActivityEventRead]` newest
-first, the same as `GET /activity`. `list_feedback` / `list_reports` descriptions point to it for correlation.
+Activity (spec 029): `activity_log(since, until, card_id, kind, session, limit=100, user=None)` → `[ActivityEventRead]`
+newest first, the same as `GET /activity`. `user` (an email, owner only, spec 030a): the activity of a user who sent
+feedback; anyone else, or a user with no feedback → `ToolError` "user not found". `list_feedback` / `list_reports` descriptions point to it for correlation.
 
 History (spec 031, MCP only): `review_history(since, until, card_id, note_id, rating, limit=100)` → `[ReviewEntry]`
 = `{card_id, reviewed_at, rating, confidence, card: Card | null}` over `ReviewLog` (app and MCP ratings, never
@@ -307,16 +314,13 @@ Changes flow up as delegates: `CardEditor.saved` → Deck/App; `Settings.serverC
 | `LA_CARTE_ACTIVITY=off` | Activity log disabled (`log` is a no-op; QA baseline, spec 029) |
 | `LA_CARTE_ACTIVITY_URL` | Where activity is sent instead of the API URL; in `mock*` modes activity is sent only when this is set (spec 029) |
 
-On device the URL (`apiURL`) and the theme live in the **App Group suite** `UserDefaults(suiteName: AppGroup.id)`
-(spec 007): `bootstrap()` sets `defaultAppStorage` to it, so `@Shared(.appStorage)` reads and writes there, and the
-widget reads the same values. `AppGroup.id` = `group.$(LA_CARTE_BUNDLE_ID_PREFIX).app`, from the `LaCarteAppGroup`
-Info.plist key (`.standard` when absent, e.g. unit tests). The token is in the Keychain (`TokenStore`, service
-`la-carte`, account `api-token`) in the App Group's **access group**, `kSecAttrAccessibleAfterFirstUnlock`.
-`bootstrap()` migrates pre-007 values once (defaults from `.standard`, the token from the default access group).
-The widget fetches `/stats?tz=<device zone>` itself, caches the last result under `widget.lastStats`, and the app
-reloads its timeline when it goes to the background. The live `APIClient` resolves URL and token **per request**:
-launch env > stored value > none. Without both a URL and a token the app shows "Connect your deck" and makes
-no request (`APIClient.isConfigured`, spec 008); a 401/403 shows "Token rejected".
+On device the theme lives in the **App Group suite** `UserDefaults(suiteName: AppGroup.id)` (spec 007):
+`bootstrap()` sets `defaultAppStorage` to it, so `@Shared(.appStorage)` reads and writes there, and the widget
+reads the same values. `AppGroup.id` = `group.$(LA_CARTE_BUNDLE_ID_PREFIX).app`, from the `LaCarteAppGroup`
+Info.plist key (`.standard` when absent, e.g. unit tests). Keychain items shared with the widget sit in the App
+Group's **access group**, `kSecAttrAccessibleAfterFirstUnlock`; `bootstrap()` migrates pre-007 values once. The
+widget fetches `/stats?tz=<device zone>` itself, caches the last result under `widget.lastStats`, and the app
+reloads its timeline when it goes to the background.
 Accounts (spec 030c): the sign-in session `{baseURL, accessToken, refreshToken, expiresAt}` is Keychain account
 `session` (app only, no access group), refreshed by `SessionStore` (once per 401, shared in-flight refresh; dead
 refresh token → signed out → `SignInFeature`). The widget uses its own `stats`-scoped PAT, account `widget-token`

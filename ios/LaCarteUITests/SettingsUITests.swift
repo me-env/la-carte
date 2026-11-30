@@ -1,14 +1,12 @@
 import XCTest
 
-/// Spec 003: server settings (URL + token), "Test connection", persistence across launches.
-///
-/// Stub checks launch with `APIMode.stored` (no API env at all) and type a `StubAPIServer` URL into Settings, so
-/// they go through the same path as a real phone: stored URL + Keychain token → live `APIClient`.
+/// Settings (specs 003/009b, 016b; spec 030c Account section). The URL, token and "Test connection" of spec 008 are
+/// gone (030c decision 7); the account part on the real live client is `SignInUITests.testSignIn_browserSheetStub`.
 final class SettingsUITests: SettingsTestCase {
   // MARK: - #1 open from the deck, #8 close by button and by swipe
 
-  /// #1: `deck.settings` (gear) sits next to `deck.add` in the title row; it opens the sheet with title, URL field,
-  /// secure token field, "Test connection" and close. #8: close button and swipe-down both return to the deck.
+  /// #1: `deck.settings` (gear) sits next to `deck.add` in the title row and opens the sheet. #8: close button and
+  /// swipe-down both return to the deck.
   @MainActor
   func testSettings_openFromDeckAndClose() {
     XCUIDevice.shared.appearance = .light
@@ -19,113 +17,143 @@ final class SettingsUITests: SettingsTestCase {
 
     openSettings(app)
     assertSettingsScreen(app)
-    assertSettingsColors(app, appearance: .light)
-    XCTAssertFalse(statusText(app).exists && !statusText(app).label.isEmpty,
-                   "settings.status shows '\(statusText(app).label)' before any check")
     snapshot("settings", appearance: .light)
 
-    // #8: close button.
     el(app, "settings.close").tap()
     waitForAbsence(sheetBar(app, "Settings"), "settings still open after settings.close")
     waitForDeckTitle(app)
 
-    // #8: swipe down.
     openSettings(app)
     swipeSheetDown(app, from: sheetBar(app, "Settings"))
     waitForAbsence(sheetBar(app, "Settings"), "settings still open after swiping down")
     waitForDeckTitle(app)
   }
 
-  /// Design checklist: 44pt hit area. "Test connection" is the screen's only action.
+  // MARK: - 030c AC 10, 12, 17 Account section, delete confirmation
+
+  /// AC 10: Account first (mock email, "Signed in with Google", Sign Out), no token/URL/test. Last section: Privacy
+  /// Policy + Delete Account. AC 12: the confirmation's copy, Cancel changes nothing, "Delete Account" → sign-in
+  /// screen, idle.
   @MainActor
-  func testSettings_testButtonHitArea() {
-    XCUIDevice.shared.appearance = .light
-    let app = launch(api: .mock)
-    openDeck(app)
-    openSettings(app)
-    let test = el(app, "settings.test")
-    let b = test.frame
-    // 009b: a Form row button; the whole row (≥ 44pt) is the target. Tap near its bottom, then (after editing to
-    // clear the status) near its top.
-    XCTAssertGreaterThanOrEqual(b.height, 43.5, "settings.test row under 44pt: \(b)")
-    test.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: b.height / 2 - 4)).tap()
-    waitForLabel(statusText(app), "Connected · 3 cards", timeout: 3)
-    let token = el(app, "settings.token")
-    tapEnd(token)
-    token.typeText("x")
-    assertStatusCleared(app, "after editing the token")
-    test.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: 0, dy: -(b.height / 2 - 4))).tap()
-    waitForLabel(statusText(app), "Connected · 3 cards", timeout: 3)
-  }
-
-  // MARK: - #4 test connection
-
-  /// #4 (mock): "Connected · 3 cards" with the in-memory deck.
-  @MainActor
-  func testSettings_testConnectionMock() {
-    XCUIDevice.shared.appearance = .light
-    let app = launch(api: .mock)
-    openDeck(app)
-    openSettings(app)
-    el(app, "settings.test").tap()
-    waitForLabel(statusText(app), "Connected · 3 cards")
-    assertStatusBelowTest(app)
-    snapshot("settings-connected", appearance: .light)
-  }
-
-  // MARK: - #2/#3/#6 persistence across launches (+ spec 004 #5 theme)
-
-  /// URL, token (spec 003) and theme (spec 004 #5) picked in Settings survive a relaunch with no API env and no
-  /// `-theme` argument: the first requests after launch go to the stored URL with the stored token, study opens in
-  /// Forest, and Settings shows them again (token masked, Forest selected). Puts the theme back to System.
-  @MainActor
-  func testSettings_persistAcrossRelaunch() throws {
-    XCUIDevice.shared.appearance = .light
-    addTeardownBlock { @MainActor [self] in  // the test resets the theme itself; only a failure leaves Forest
-      guard testRun?.hasSucceeded == false else { return }
-      let app = launch(api: .mock, theme: nil)
+  func testSettings_accountSectionAndDelete() {
+    continueAfterFailure = true
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = launch(api: .mock)
       openDeck(app)
       openSettings(app)
-      themeSegment(app, "System").tap()
+      assertSettingsScreen(app)
+      assertSettingsColors(app, appearance: appearance)
+      snapshot("settings-account", appearance: appearance)
+
+      let delete = el(app, "settings.deleteAccount")
+      scrollIntoView(app, delete)
+      XCTAssertEqual(delete.label, "Delete Account")
+      // Design note: `Button(role: .destructive)`, system red.
+      let d = delete.frame
+      let samples = ColorProbe(screenOf: app).colors(in: CGRect(x: d.minX, y: d.midY, width: d.width / 2, height: 1), step: 1)
+      XCTAssertTrue(samples.contains { $0.r - max($0.g, $0.b) > 60 }, "Delete Account is not system red (no red pixel)")
+      let privacy = el(app, "settings.privacy")
+      XCTAssertTrue(privacy.exists && privacy.isHittable, "settings.privacy missing")
+      XCTAssertTrue(privacy.label.hasPrefix("Privacy Policy"), "settings.privacy label '\(privacy.label)'")
+      XCTAssertGreaterThan(delete.frame.minY, privacy.frame.minY, "Delete Account not under Privacy Policy")
+      XCTAssertGreaterThan(privacy.frame.minY, el(app, "settings.aiApp").frame.maxY, "Privacy section not last")
+      XCTAssertTrue(app.staticTexts["Deletes your account and all its data from the server."].exists,
+                    "delete footer missing")
+      snapshot("settings-account-bottom", appearance: appearance)
+
+      // Confirmation, Cancel.
+      delete.tap()
+      let alert = app.alerts[Self.deleteTitle]
+      XCTAssertTrue(alert.waitFor(timeout: 5), "no '\(Self.deleteTitle)' alert")
+      XCTAssertTrue(alert.staticTexts[Self.deleteMessage].exists, "alert message differs")
+      XCTAssertTrue(alert.buttons["Cancel"].exists, "no Cancel")
+      let (confirm, byID) = deleteConfirmButton(app)
+      XCTAssertTrue(confirm.exists, "no Delete Account button")
+      note("settings.deleteAccount.confirm on the alert button: \(byID)")
+      XCTAssertTrue(byID, "settings.deleteAccount.confirm is not on the alert's Delete Account button")
+      snapshot("settings-delete-confirm", appearance: appearance)
+      alert.buttons["Cancel"].tap()
+      waitForAbsence(alert)
+      XCTAssertTrue(sheetBar(app, "Settings").exists, "Settings closed by Cancel")
+      waitForLabel(el(app, "settings.account.email"), Self.mockEmail)
+      XCTAssertFalse(el(app, "signIn.google").exists, "signed out by Cancel")
+
+      // Delete.
+      el(app, "settings.deleteAccount").tap()
+      XCTAssertTrue(alert.waitFor(timeout: 5), "no confirmation the second time")
+      deleteConfirmButton(app).button.tap()
+      assertSignInScreen(app, timeout: 10)
+      XCTAssertFalse(sheetBar(app, "Settings").exists, "Settings still open after deleting")
+      XCTAssertFalse(deckTitle(app).exists, "deck still open after deleting")
+      snapshot("signin-after-delete", appearance: appearance)
       app.terminate()
     }
-    let deck = StubDeck([card("b1", "persist", "stays")])
-    let server = try startStub(deck, token: Self.goodToken)
-    var app = launch(api: .stored, theme: nil)
-    openDeck(app)
-    openSettings(app)
-    setText(app, "settings.url", server.url)
-    setText(app, "settings.token", Self.goodToken, secure: true)
-    themeSegment(app, "Forest").tap()
-    XCTAssertTrue(poll(timeout: 3) { themeSegment(app, "Forest").isSelected }, "Forest not selected after tapping it")
-    el(app, "settings.close").tap()
-    waitForAbsence(sheetBar(app, "Settings"))
-    app.terminate()
+  }
 
-    let before = server.requests.count
-    app = launch(api: .stored, theme: nil)
-    waitForLabel(el(app, "study.front"), "persist", timeout: 15)
-    let afterLaunch = server.requests[before...]
-    XCTAssertFalse(afterLaunch.isEmpty, "relaunched app sent nothing to the stored URL")
-    XCTAssertTrue(afterLaunch.allSatisfy { $0.headers["authorization"] == "Bearer \(Self.goodToken)" },
-                  "requests after relaunch without the stored token: \(afterLaunch.map { $0.headers["authorization"] ?? "none" })")
-    let window = app.windows.firstMatch.frame
-    waitForColors(app, [("study background (forest after relaunch)", CGPoint(x: 3, y: window.midY), Palette.forest.background)])
-    snapshot("study-relaunched-forest", appearance: .light)
-    openDeck(app)
-    openSettings(app)
-    XCTAssertEqual(fieldText(app, "settings.url"), server.url, "stored URL not shown after relaunch")
-    let token = el(app, "settings.token")
-    let masked = token.value as? String ?? ""
-    XCTAssertEqual(masked, String(repeating: "•", count: Self.goodToken.count),
-                   "stored token not shown masked (one dot per character) after relaunch")
-    assertTokenNotOnScreen(app, Self.goodToken)
-    XCTAssertEqual(["System", "Light", "Dark", "Forest"].filter { themeSegment(app, $0).isSelected }, ["Forest"],
-                   "stored theme not selected after relaunch")
-    snapshot("settings-relaunched", appearance: .light)
-    themeSegment(app, "System").tap()
-    XCTAssertTrue(poll(timeout: 3) { themeSegment(app, "System").isSelected }, "System not selected after tapping it")
-    server.stop()
+  // MARK: - 030c AC 11 Sign Out
+
+  /// AC 11: Sign Out (no confirmation) → Settings and the deck close, sign-in screen idle; signing in again works.
+  @MainActor
+  func testSettings_signOut() {
+    continueAfterFailure = true
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = launch(api: .mock)
+      openDeck(app)
+      openSettings(app)
+      el(app, "settings.signOut").tap()
+      XCTAssertFalse(app.alerts.firstMatch.waitFor(timeout: 1), "Sign Out asked for confirmation")
+      assertSignInScreen(app, timeout: 10)
+      XCTAssertFalse(sheetBar(app, "Settings").exists, "Settings still open after Sign Out")
+      snapshot("signin-after-signout", appearance: appearance)
+      el(app, "signIn.google").tap()
+      waitForLabel(el(app, "study.front"), "serendipity", timeout: 10)
+      app.terminate()
+    }
+  }
+
+  // MARK: - 030f AC 7, 10 provider caption
+
+  /// 030f AC 7: after the mock Apple sign-in, Settings reads "Signed in with Apple" right under
+  /// `settings.account.email`; after the mock Google sign-in, "Signed in with Google" (and never the other one).
+  /// `null` → "Signed in" has no mock mode: `SettingsFeatureTests` covers it. AC 10: `settings-account-apple`.
+  @MainActor
+  func testSettings_providerCaption() {
+    continueAfterFailure = true
+    for t in Self.themes {
+      XCUIDevice.shared.appearance = t.appearance
+      for (button, provider, other) in [("signIn.apple", "Apple", "Google"), ("signIn.google", "Google", "Apple")] {
+        let app = launch(api: .stored, theme: t.theme, environment: ["LA_CARTE_AUTH": "signed-out"])
+        assertSignInScreen(app)
+        el(app, button).tap()
+        if !el(app, "study.front").waitFor(timeout: 5) {
+          let f = el(app, button).frame
+          app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: f.midX, dy: f.midY)).tap()
+        }
+        guard el(app, "study.front").waitFor(timeout: 5) else {
+          XCTFail("\(button) didn't sign in (element and coordinate taps) [\(t.name)]")
+          app.terminate()
+          continue
+        }
+        waitForLabel(el(app, "study.front"), "serendipity", timeout: 10)
+        openDeck(app)
+        openSettings(app)
+        let email = el(app, "settings.account.email")
+        waitForLabel(email, Self.mockEmail)
+        let caption = app.staticTexts["Signed in with \(provider)"]
+        XCTAssertTrue(caption.waitFor(timeout: 5), "no 'Signed in with \(provider)' [\(t.name)]")
+        XCTAssertFalse(app.staticTexts["Signed in with \(other)"].exists, "'Signed in with \(other)' shown [\(t.name)]")
+        let e = email.frame, c = caption.frame
+        note("[\(t.name)] \(provider): email \(e) caption \(c) signOut \(el(app, "settings.signOut").frame)")
+        XCTAssertGreaterThanOrEqual(c.minY, e.maxY - 1, "caption not under the email [\(t.name)]")
+        XCTAssertLessThan(c.minY - e.maxY, 12, "caption not right under the email [\(t.name)]")
+        XCTAssertLessThan(c.maxY, el(app, "settings.signOut").frame.minY, "caption not above Sign Out [\(t.name)]")
+        Thread.sleep(forTimeInterval: 0.5)
+        shot("settings-account-\(provider.lowercased())", t.name)
+        app.terminate()
+      }
+    }
   }
 
   // MARK: - 016b Ask AI app picker
@@ -173,54 +201,6 @@ final class SettingsUITests: SettingsTestCase {
     app.buttons.matching(NSPredicate(format: "label == %@ OR identifier == %@", title, title)).firstMatch
   }
 
-  // MARK: - #9 live API (scripts/e2e.sh)
-
-  /// #9: no launch env at all; type the e2e URL + token → "Connected · 2 cards"; token "wrong" → "Wrong token";
-  /// `http://127.0.0.1:9` → "Can't reach server". Then back to the real values: study shows the seeded cards.
-  @MainActor
-  func testSettings_setupOnDevice_liveAPI() throws {
-    guard let url = ProcessInfo.processInfo.environment["LA_CARTE_API_URL"], !url.isEmpty,
-          let token = ProcessInfo.processInfo.environment["LA_CARTE_API_TOKEN"], !token.isEmpty else {
-      throw XCTSkip("LA_CARTE_API_URL / LA_CARTE_API_TOKEN not set — run scripts/e2e.sh")
-    }
-    XCUIDevice.shared.appearance = .light
-    var app = launch(api: .stored)
-    openDeck(app)
-    openSettings(app)
-    setText(app, "settings.url", url)
-    setText(app, "settings.token", token, secure: true)
-    el(app, "settings.test").tap()
-    waitForLabel(statusText(app), "Connected · 2 cards")
-    snapshot("settings-live-connected", appearance: .light)
-
-    setText(app, "settings.token", "wrong", secure: true)
-    el(app, "settings.test").tap()
-    waitForLabel(statusText(app), "Wrong token")
-    snapshot("settings-live-wrong-token", appearance: .light)
-
-    setText(app, "settings.token", token, secure: true)
-    setText(app, "settings.url", unreachableAPIURL)
-    el(app, "settings.test").tap()
-    waitForLabel(statusText(app), "Can't reach server", timeout: 20)
-    snapshot("settings-live-unreachable", appearance: .light)
-
-    setText(app, "settings.url", url)
-    el(app, "settings.test").tap()
-    waitForLabel(statusText(app), "Connected · 2 cards")
-    el(app, "settings.close").tap()
-    waitForAbsence(sheetBar(app, "Settings"))
-    swipeSheetDown(app, from: deckTitle(app))
-    waitForAbsence(deckTitle(app))
-    waitForLabel(el(app, "study.front"), "greeting")
-    waitForCounter(app, "2 new")
-    snapshot("study-live-after-settings", appearance: .light)
-
-    // Same values after a relaunch with no env (the real phone path).
-    app.terminate()
-    app = launch(api: .stored)
-    waitForLabel(el(app, "study.front"), "greeting", timeout: 15)
-  }
-
   // MARK: - Helpers
 
   /// Spec 009a #2: gear and add are system toolbar buttons on one line in the top-right, gear left of add,
@@ -239,70 +219,46 @@ final class SettingsUITests: SettingsTestCase {
     XCTAssertTrue(gear.intersection(title).isNull, "gear overlaps the title", file: file, line: line)
   }
 
-  /// Spec 009b #4: native sheet. Inline nav title "Settings", toolbar close (`settings.close`) at the leading edge
-  /// of the bar; Form rows URL, token, test, in that order, under the bar; segmented theme picker below.
+  /// 009b native sheet + 030c: inline title "Settings", close at the leading edge; Account section first (email,
+  /// "Signed in with Google", Sign Out), then Appearance; no spec 008 server UI.
   @MainActor
   private func assertSettingsScreen(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
     let window = app.windows.firstMatch.frame
-    let bar = sheetBar(app, "Settings"), url = el(app, "settings.url"), token = el(app, "settings.token")
-    let test = el(app, "settings.test"), close = el(app, "settings.close")
-    for e in [url, token, test, close] {
+    let close = el(app, "settings.close"), email = el(app, "settings.account.email"), signOut = el(app, "settings.signOut")
+    for e in [close, email, signOut] {
       XCTAssertTrue(e.waitFor(timeout: 5), "\(e.identifier) missing", file: file, line: line)
     }
-    XCTAssertTrue(bar.exists, "no navigation bar titled Settings", file: file, line: line)
-    XCTAssertEqual(url.elementType, .textField, "settings.url is not a text field", file: file, line: line)
-    let shown = token.value as? String ?? ""
-    XCTAssertTrue(shown.allSatisfy { $0 == "•" }, "settings.token not masked at rest: '\(shown)'", file: file, line: line)
-    XCTAssertEqual(test.label, "Test connection", file: file, line: line)
-    XCTAssertTrue(test.isHittable, "settings.test not hittable", file: file, line: line)
-    if fieldText(app, "settings.url").isEmpty {
-      XCTAssertEqual(url.placeholderValue, Self.urlPlaceholder, "settings.url placeholder", file: file, line: line)
-    }
+    XCTAssertTrue(sheetBar(app, "Settings").exists, "no navigation bar titled Settings", file: file, line: line)
+    waitForLabel(email, Self.mockEmail, file: file, line: line)
+    XCTAssertTrue(app.staticTexts["Signed in with Google"].exists, "no 'Signed in with Google' line",
+                  file: file, line: line)
+    XCTAssertEqual(signOut.label, "Sign Out", file: file, line: line)
+    XCTAssertTrue(signOut.isHittable, "settings.signOut not hittable", file: file, line: line)
+    assertNoServerUI(app, file: file, line: line)
     for label in ["System", "Light", "Dark", "Forest"] {
       XCTAssertTrue(themeSegment(app, label).exists, "theme segment \(label) missing", file: file, line: line)
     }
-    let t = sheetTitle(app, "Settings").frame, c = close.frame, u = url.frame, k = token.frame, b = test.frame
-    // System toolbar glass button: 36pt frame, hit area extended by iOS (009b: native toolbar).
-    XCTAssertGreaterThanOrEqual(c.width, 35.5, "settings.close smaller than a system toolbar button: \(c)", file: file, line: line)
-    XCTAssertGreaterThanOrEqual(c.height, 35.5, "settings.close smaller than a system toolbar button: \(c)", file: file, line: line)
+    let t = sheetTitle(app, "Settings").frame, c = close.frame, e = email.frame, s = signOut.frame
     XCTAssertLessThan(c.minX, window.width / 4, "settings.close not in the leading toolbar slot: \(c)", file: file, line: line)
     XCTAssertEqual(t.midX, window.midX, accuracy: 4, "inline title not centred: \(t)", file: file, line: line)
-    XCTAssertEqual(t.midY, c.midY, accuracy: 3, "title not on the close button's line: \(t) / \(c)", file: file, line: line)
-    XCTAssertGreaterThanOrEqual(u.minY, max(t.maxY, c.maxY) - 1, "URL field not under the bar", file: file, line: line)
-    XCTAssertGreaterThanOrEqual(k.minY, u.maxY - 1, "token field not under the URL field", file: file, line: line)
-    XCTAssertGreaterThanOrEqual(b.minY, k.maxY - 1, "test button not under the token field", file: file, line: line)
-    XCTAssertGreaterThan(themeSegment(app, "Forest").frame.minY, b.maxY, "theme picker not under Server", file: file, line: line)
-    // 008 #16: the masked token is a text inside a tappable row; the 44pt eye button spans the row's height.
-    let row = k.union(el(app, "settings.token.reveal").frame)
-    // 009b: native Form rows (≥ 44pt by the system); the URL element is the text itself, the token row is the
-    // text + the 44pt eye.
-    XCTAssertGreaterThanOrEqual(row.height, 43.5, "settings.token row under 44pt: \(row)", file: file, line: line)
-    XCTAssertGreaterThanOrEqual(k.minY - u.maxY, 12, "URL and token rows too tight (row < 44pt?)", file: file, line: line)
-    for (id, f) in [("settings.url", u), ("settings.token row", row)] {
-      XCTAssertGreaterThanOrEqual(f.minX, 12, "\(id) not inset: \(f)", file: file, line: line)
-    }
+    XCTAssertGreaterThanOrEqual(e.minY, max(t.maxY, c.maxY) - 1, "email not under the bar", file: file, line: line)
+    XCTAssertGreaterThan(s.minY, e.maxY, "Sign Out not under the email", file: file, line: line)
+    XCTAssertGreaterThanOrEqual(s.height, 43.5, "Sign Out row under 44 pt: \(s)", file: file, line: line)
+    XCTAssertGreaterThan(themeSegment(app, "Forest").frame.minY, s.maxY, "Appearance not under Account",
+                         file: file, line: line)
   }
 
-  @MainActor
-  private func assertStatusBelowTest(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-    let s = statusText(app).frame, b = el(app, "settings.test").frame
-    XCTAssertGreaterThanOrEqual(s.minY, b.maxY - 1, "status not under the test button: \(s) / \(b)", file: file, line: line)
-  }
-
-  /// Pixel checks: sheet background is `Theme.background`, fields sit on `surface`, the test button text is ink
-  /// (not the default blue).
+  /// Sheet background is `Theme.background`, rows `surface`; Sign Out is ink, not the default blue.
   @MainActor
   private func assertSettingsColors(_ app: XCUIApplication, appearance: XCUIDevice.Appearance,
                                     file: StaticString = #filePath, line: UInt = #line) {
     let p = Palette.of(appearance)
     let window = app.windows.firstMatch.frame
-    let url = el(app, "settings.url").frame, token = el(app, "settings.token").frame
+    let signOut = el(app, "settings.signOut").frame
     waitForColors(app, [
-      ("sheet background left of the URL row", CGPoint(x: 4, y: url.midY), p.background),
-      ("sheet background between test and bottom", CGPoint(x: window.midX, y: window.maxY - 60), p.background),
-      ("URL row fill", CGPoint(x: url.maxX - 4, y: url.midY), p.surface),
-      ("token row fill", CGPoint(x: url.maxX - 4, y: token.midY), p.surface),  // row spans the URL row's width
-    ], timeout: 0, file: file, line: line)
-    assertNotTintedBlue(app, "settings.test", file: file, line: line)
+      ("sheet background left of the Sign Out row", CGPoint(x: 4, y: signOut.midY), p.background),
+      ("Sign Out row fill", CGPoint(x: window.maxX - 40, y: signOut.midY), p.surface),
+    ], timeout: 3, file: file, line: line)
+    assertNotTintedBlue(app, "settings.signOut", file: file, line: line)
   }
 }

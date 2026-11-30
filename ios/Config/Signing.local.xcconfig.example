@@ -4,3 +4,6 @@
 
 DEVELOPMENT_TEAM = YOURTEAMID
 LA_CARTE_BUNDLE_ID_PREFIX = com.example.lacarte
+
+// Your server (spec 030 "Self-hosting"). In an xcconfig `//` starts a comment, hence `$()` between the slashes.
+// LA_CARTE_DEFAULT_API_URL = https:/$()/deck.example.com

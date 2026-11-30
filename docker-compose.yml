@@ -7,13 +7,49 @@ services:
     build: ./api
     restart: unless-stopped
     environment:
-      LA_CARTE_API_TOKEN: ${LA_CARTE_API_TOKEN:?Set LA_CARTE_API_TOKEN (openssl rand -hex 32)}
-      # Optional: the public https URL, so MCP serverInfo can list the icon (/icon.png).
+      # The owner's account email (spec 030a): required before the accounts version starts on a
+      # deck with data, and with LA_CARTE_API_TOKEN.
+      LA_CARTE_OWNER_EMAIL: ${LA_CARTE_OWNER_EMAIL:-}
+      # Optional: imported once as the owner's personal access token `legacy`, then ignored.
+      LA_CARTE_API_TOKEN: ${LA_CARTE_API_TOKEN:-}
+      # The public https URL: OAuth issuer, MCP resource (<url>/mcp), serverInfo icon (/icon.png).
       LA_CARTE_PUBLIC_URL: ${LA_CARTE_PUBLIC_URL:-}
+      # Spec 032a: the SQLCipher key of the whole database file (64 hex, openssl rand -hex 32).
+      # Required with a public URL. Losing it loses every account: keep a copy offline.
+      LA_CARTE_DB_KEY: ${LA_CARTE_DB_KEY:-}
+      # Only to rotate the key: set the new one here, deploy, then move it to LA_CARTE_DB_KEY.
+      LA_CARTE_DB_KEY_NEW: ${LA_CARTE_DB_KEY_NEW:-}
+      # Spec 030b sign-in: a Google "Web application" client (redirect <public url>/oauth/callback).
+      # Both or neither; neither = Google sign-in off (personal access tokens only).
+      LA_CARTE_GOOGLE_CLIENT_ID: ${LA_CARTE_GOOGLE_CLIENT_ID:-}
+      LA_CARTE_GOOGLE_CLIENT_SECRET: ${LA_CARTE_GOOGLE_CLIENT_SECRET:-}
+      # Spec 030e Sign in with Apple (the app's native flow): all four or none; none = off.
+      # The key is the .p8 file on one line: base64 -i AuthKey_<KEYID>.p8 | tr -d '\n' (secret).
+      LA_CARTE_APPLE_TEAM_ID: ${LA_CARTE_APPLE_TEAM_ID:-}
+      LA_CARTE_APPLE_KEY_ID: ${LA_CARTE_APPLE_KEY_ID:-}
+      LA_CARTE_APPLE_PRIVATE_KEY_B64: ${LA_CARTE_APPLE_PRIVATE_KEY_B64:-}
+      LA_CARTE_APPLE_BUNDLE_ID: ${LA_CARTE_APPLE_BUNDLE_ID:-}
+      # Spec 030g: "Continue with Apple" on the agents' consent page. Needs the four above; its Return
+      # URL in the Apple developer account is <public url>/oauth/callback. Unset = Google only on the web.
+      LA_CARTE_APPLE_SERVICES_ID: ${LA_CARTE_APPLE_SERVICES_ID:-}
+      # `open` (any verified account) or `allowlist` (LA_CARTE_ALLOWED_EMAILS + the owner). Defaults
+      # to `open` here: an empty value is not a valid mode and would stop the API from starting.
+      LA_CARTE_SIGNUP: ${LA_CARTE_SIGNUP:-open}
+      LA_CARTE_ALLOWED_EMAILS: ${LA_CARTE_ALLOWED_EMAILS:-}  # comma-separated
+      # Optional: the web pages' support email, operator name and App Store link (spec 030h).
+      LA_CARTE_SUPPORT_EMAIL: ${LA_CARTE_SUPPORT_EMAIL:-}
+      LA_CARTE_OPERATOR_NAME: ${LA_CARTE_OPERATOR_NAME:-}
+      LA_CARTE_APP_STORE_URL: ${LA_CARTE_APP_STORE_URL:-}
     expose:
       - "8000"
     volumes:
       - la-carte-data:/data
+    # The privacy policy promises it (/privacy, "only the newest few megabytes"): change both together.
+    logging:
+      driver: json-file
+      options:
+        max-size: "2m"
+        max-file: "2"
 
 volumes:
   la-carte-data:

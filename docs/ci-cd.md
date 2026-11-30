@@ -10,7 +10,7 @@ Every run starts with `What changed` (`ci/changes.sh`, ≈ 10 s), which decides 
 
 ```
 pull_request ──┬─ API (ruff + pytest)          ubuntu   ~1 min
-               ├─ API (docker build + /health) ubuntu   ~1 min
+               ├─ API (docker compose + /me)   ubuntu   ~30 s
                ├─ iOS unit tests               macos-26
                └─ iOS UI smoke (light, 9 tests) macos-26: simulator boots in the background while the app
                                                 builds, then tests the build      → PR feedback ≈ slowest job
@@ -125,7 +125,7 @@ every test's recording (`recordings/`) and the runner output (`logs/`). No deplo
 
 | What | Gated by | Not gated by |
 |---|---|---|
-| API deploy | `API (ruff + pytest)`, `API (docker build)` and `iOS E2E (live API)` green on that exact commit, which is also the head of `main`; only when the API changed since the last green run | iOS unit tests and UI shards (the app ships separately, via `adhoc.yml`) |
+| API deploy | `API (ruff + pytest)`, `API (docker compose)` and `iOS E2E (live API)` green on that exact commit, which is also the head of `main`; only when the API changed since the last green run | iOS unit tests and UI shards (the app ships separately, via `adhoc.yml`) |
 | PR merge | every job of the PR run that its changes need (unit + API + smoke) | the full UI suite (it runs on `main` and nightly) |
 
 **Smoke set** (in `ci.yml`, job `ios-ui-smoke`): core study, deck, settings/setup and refresh flows in light
@@ -221,6 +221,14 @@ Retry a failed deploy: *Actions → CI → Run workflow* on `main` (it runs ever
    gh secret   set LA_CARTE_LIVE_URL  --env api-prod --body 'https://<your API host>'   # secret: masked in logs
    ```
    Without these values the job prints a notice and skips (forks).
+4. **Before `release-accounts` (accounts, spec 030; encryption, spec 032a) merges:** set the Dokploy env from
+   the upgrade checklist in `docs/deploy.md` (the one list; a setting reaches the container only if
+   `docker-compose.yml` lists it). A missing required value makes the API refuse to start, so the deploy job
+   fails at step 5 and prod stays down until it is set. `/health` stays public (no bearer), so
+   `scripts/api-live-check.sh` and the deploy check need no token. CI's image check boots the API through
+   `docker-compose.yml` with throwaway values (https public URL, random DB key, owner email, token) and calls
+   `/health` and `/me`, so a compose mistake fails CI, not the deploy. A setting it does not pass gets the
+   compose file's default.
 
 ## Rollback
 
@@ -228,8 +236,12 @@ One step, through the same gate: `git revert <bad sha> && git push`. CI tests th
 (about 5 min). Dokploy has no documented "redeploy a previous deployment" for compose services, and with
 auto-deploy off it always builds the head of `main`. The revert is the rollback.
 
-The deck itself lives in the `la-carte-data` volume, and deploys never touch it. Restoring data is covered
-in `deploy.md` → Backups.
+The deck itself lives in the `la-carte-data` volume. Deploys normally leave it alone, but a start can migrate
+it: the accounts release's first start encrypts the database (032a) and migrates it (030a), and the old code
+can't open the result. So reverting that release alone is not a rollback: follow the rollback subsection in
+`docs/deploy.md` (restore `la-carte.db.pre-032-*.bak`, then revert). Data written since the deploy is lost, and
+it is only possible while that `.bak` still exists. Restoring data in general is covered in `deploy.md` →
+Backups.
 
 ## Expected timings
 

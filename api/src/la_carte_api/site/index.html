@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F9FAF5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1A1A1A" media="(prefers-color-scheme: dark)">
+<title>la carte: minimalist flashcards for iPhone</title>
+<meta name="description" content="One deck of flashcards with spaced repetition. Any AI agent can add cards to it.">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/site/site.css">
+</head>
+<body class="landing">
+<div class="page">
+
+<header class="hero">
+  <img class="app-icon" src="/icon.svg" width="96" height="96" alt="">
+  <h1>la carte</h1>
+  <p class="tagline">Minimalist flashcards for iPhone</p>
+  <!-- if app_store_url -->
+  <a class="store" href="{{app_store_url}}">
+    <picture>
+      <source srcset="/site/media/app-store-badge-white.svg" media="(prefers-color-scheme: dark)">
+      <img src="/site/media/app-store-badge-black.svg" width="120" height="40" alt="Download on the App Store">
+    </picture>
+  </a>
+  <!-- else -->
+  <p class="store-soon">Coming soon to the App Store</p>
+  <!-- end -->
+</header>
+
+<main>
+  <figure class="demo">
+    <!-- One video per scheme so the poster follows it too (CSS hides the other; hidden muted videos don't play). -->
+    <video class="screen motion light-only" src="/site/media/app-demo.mp4" poster="/site/media/app-demo-poster.webp"
+           width="300" height="652" muted autoplay loop playsinline preload="metadata"
+           aria-label="la carte in use: tap a card to see its answer, rate it Forgot or Got it by tapping or dragging, until All caught up"></video>
+    <video class="screen motion dark-only" src="/site/media/app-demo-dark.mp4" poster="/site/media/app-demo-dark-poster.webp"
+           width="300" height="652" muted autoplay loop playsinline preload="metadata"
+           aria-label="la carte in use: tap a card to see its answer, rate it Forgot or Got it by tapping or dragging, until All caught up"></video>
+    <picture class="still">
+      <source srcset="/site/media/app-demo-dark-poster.webp" media="(prefers-color-scheme: dark)">
+      <img class="screen" src="/site/media/app-demo-poster.webp" width="300" height="652"
+           alt="A single word, petrichor, alone on the screen">
+    </picture>
+  </figure>
+
+  <section class="shots" aria-label="Screenshots">
+    <picture>
+      <source srcset="/site/media/person-dark.webp" media="(prefers-color-scheme: dark)">
+      <img class="screen" src="/site/media/person-light.webp" width="300" height="652" loading="lazy"
+           alt="A person card, revealed: a silhouette portrait, the name Nora Vale, “runs the corner bakery”, and the Forgot and Got it buttons">
+    </picture>
+    <picture class="widget-slot">
+      <source srcset="/site/media/widget-dark.webp" media="(prefers-color-scheme: dark)">
+      <img class="widget" src="/site/media/widget-light.webp" width="240" height="240" loading="lazy"
+           alt="The small Home Screen widget: 8 to review, and a 9-day streak shown as a grid of dots">
+    </picture>
+  </section>
+
+  <ul class="points">
+    <li><strong>One deck.</strong> Words, facts and people, one card at a time.</li>
+    <li><strong>Spaced repetition.</strong> Each card comes back just before you’d forget it.</li>
+    <li><strong>Your AI agent can add cards.</strong> Ask Claude or any MCP agent: “add these to my deck.”</li>
+  </ul>
+
+  <figure class="how" aria-labelledby="how-title">
+    <h2 id="how-title">How it works</h2>
+    <svg class="diagram" viewBox="0 0 340 324" role="img" aria-labelledby="how-svg-title how-svg-desc">
+      <title id="how-svg-title">How la carte works</title>
+      <desc id="how-svg-desc">The la carte iPhone app and your AI agents (Claude, ChatGPT, Claude Code) reach one
+        deck on the server: the app to study, over the API; the agents to add cards and quiz you, over MCP. The
+        database is encrypted at rest.</desc>
+      <defs>
+        <marker id="how-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7"
+                orient="auto-start-reverse">
+          <path d="M1 1 L8 5 L1 9" class="line"/>
+        </marker>
+      </defs>
+
+      <rect class="node" x="1" y="1" width="150" height="80" rx="12"/>
+      <text class="name" x="76" y="29" text-anchor="middle">la carte</text>
+      <text class="meta" x="76" y="47" text-anchor="middle">iPhone app</text>
+
+      <rect class="node" x="189" y="1" width="150" height="80" rx="12"/>
+      <text class="name" x="264" y="29" text-anchor="middle">Your AI agents</text>
+      <text class="meta" x="264" y="47" text-anchor="middle">Claude, ChatGPT,</text>
+      <text class="meta" x="264" y="63" text-anchor="middle">Claude Code</text>
+
+      <path class="line" d="M76 88 V187" marker-start="url(#how-arrow)" marker-end="url(#how-arrow)"/>
+      <text class="label" x="88" y="132">study</text>
+      <text class="meta" x="88" y="150">over the API</text>
+
+      <path class="line" d="M264 88 V187" marker-start="url(#how-arrow)" marker-end="url(#how-arrow)"/>
+      <text class="label" x="252" y="132" text-anchor="end">add cards, quiz</text>
+      <text class="meta" x="252" y="150" text-anchor="end">over MCP</text>
+
+      <rect class="node" x="1" y="194" width="338" height="129" rx="12"/>
+      <text class="name" x="170" y="222" text-anchor="middle">One deck</text>
+      <text class="meta" x="170" y="240" text-anchor="middle">on our server</text>
+
+      <rect class="inset" x="24" y="256" width="292" height="44" rx="8"/>
+      <g class="glyph" transform="translate(44 270)">
+        <rect x="0" y="7" width="13" height="10" rx="2"/>
+        <path d="M3 7 V5 a3.5 3.5 0 0 1 7 0 V7"/>
+      </g>
+      <text class="label" x="68" y="283">Database, encrypted at rest</text>
+    </svg>
+  </figure>
+</main>
+
+<footer class="site-footer">
+  <nav aria-label="Site">
+    <a href="/privacy">Privacy</a>
+    <a href="/support">Support</a>
+  </nav>
+  <p>© la carte</p>
+</footer>
+
+</div>
+</body>
+</html>

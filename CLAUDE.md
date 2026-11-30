@@ -16,7 +16,7 @@ so any agent can say "add these words to my deck". Monorepo:
 ## Commands
 
 ```bash
-scripts/api-test.sh          # ruff + pytest
+scripts/api-test.sh          # ruff + pytest + fake sign-in
 scripts/api-dev.sh           # API on :8000 (REST + /mcp), auto-reload
 scripts/ios-build.sh         # build app for simulator
 scripts/ios-test.sh          # LaCarteKit unit tests (TestStore)

@@ -5,12 +5,12 @@ import Testing
 @testable import APIClient
 
 /// Spec 007 #13: moving the legacy token into the shared access group never loses it.
-struct TokenMigrationTests {
+struct KeychainMigrationTests {
   let token = Data("s3".utf8)
 
   @Test func anInPlaceMoveOrNoLegacyItemNeedsNothingElse() {
     for status in [errSecSuccess, errSecItemNotFound] {
-      TokenStore.moveLegacyItem(
+      KeychainItem.moveLegacyItem(
         update: { status },
         copy: { Issue.record("copied after \(status)"); return nil },
         add: { _ in Issue.record("added after \(status)"); return errSecSuccess },
@@ -22,7 +22,7 @@ struct TokenMigrationTests {
   @Test func aRefusedMoveCopiesThenDeletesTheLegacyItem() {
     var added: Data?
     var deleted: String?
-    TokenStore.moveLegacyItem(
+    KeychainItem.moveLegacyItem(
       update: { errSecParam },
       copy: { (token, "TEAM.fr.lacarte.app") },
       add: { added = $0; return errSecSuccess },
@@ -33,7 +33,7 @@ struct TokenMigrationTests {
   }
 
   @Test func aFailedCopyKeepsTheLegacyItem() {
-    TokenStore.moveLegacyItem(
+    KeychainItem.moveLegacyItem(
       update: { errSecParam },
       copy: { (token, "TEAM.fr.lacarte.app") },
       add: { _ in errSecMissingEntitlement },

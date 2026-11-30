@@ -9,10 +9,14 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
+    "anyio>=4",
     "fastapi>=0.165.0",
     "fsrs>=6.3.3",
+    "httpx>=0.28.1",
     "mcp>=2.3.0",
     "pydantic-settings>=2.16.3",
+    "pyjwt[crypto]>=2.15.1",
+    "sqlcipher3>=0.6.5",
     "sqlmodel>=0.0.50",
     "tzdata>=2026.6",
     "uvicorn[standard]>=0.54.0",
@@ -27,7 +31,6 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
-    "httpx>=0.28.1",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]

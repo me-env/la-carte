@@ -218,7 +218,9 @@ Nothing here goes in the repo. Values go to Dokploy env (the La Carte project on
    support email, the App Store support contact and TestFlight feedback email. Optionally the **operator name** for
    the privacy policy (`LA_CARTE_OPERATOR_NAME`; a trade name is fine).
 2. **Approve the privacy policy text** (030h "Privacy policy text"), and keep Dokploy volume backups at **30 days or
-   less** (the policy says so; Dokploy → the compose service → Volume Backups → keep the latest 30).
+   less** (the policy says so; Dokploy → the compose service → Volume Backups → keep the latest 30). The policy's
+   server-log promise ("only the newest few megabytes are kept") is the container's log rotation per
+   `docs/deploy.md` (nothing to set by hand).
 3. **Google OAuth client** (console.cloud.google.com, the user's Google account), after 030h is deployed:
    a. Create a project "la-carte".
    b. Google Auth Platform → Branding: app name "la-carte", support email (item 1), privacy policy
@@ -241,7 +243,10 @@ Nothing here goes in the repo. Values go to Dokploy env (the La Carte project on
       → `LA_CARTE_APPLE_SERVICES_ID` in Dokploy.
 5. **Dokploy env for the accounts deploy** (with the values above): `LA_CARTE_OWNER_EMAIL` (the email of the
    user's own Apple or Google account that should own today's deck), `LA_CARTE_PUBLIC_URL` (the https URL, if not
-   set yet). `LA_CARTE_SIGNUP` stays unset (= open). Remove `LA_CARTE_API_TOKEN` after 030a has started once.
+   set yet), `LA_CARTE_DB_KEY` (generate it with `openssl rand -hex 32` and keep an offline copy before the deploy:
+   losing it loses every account; spec 032 U1). `LA_CARTE_SIGNUP` stays unset (= open). Remove `LA_CARTE_API_TOKEN`
+   after 030a has started once. The plaintext backups on the volume are deleted only after the post-deploy checks
+   pass (Rollout step 2, spec 032 U2).
 6. **GitHub repository variable** `LA_CARTE_DEFAULT_API_URL` = the API URL (release-engineer wires it into the
    builds, 030c).
 7. Later, when the app is live: `LA_CARTE_APP_STORE_URL` in Dokploy. App Store Connect itself is the user's job
@@ -272,10 +277,12 @@ external URLs the user (or their agent) typed; la-carte hosts no images.
 ## Rollout (API first)
 1. 030h merged → deploy (no migration). Check `<PUBLIC>/`, `/privacy`, `/support`. Then the user can do "What the
    user provides" 3 (Google branding needs the privacy URL).
-2. 030a + 030b (+ 030e) on the accounts branch, reviewed and QA'd → the user sets items 1–5 in Dokploy → merge and
-   deploy (keep `LA_CARTE_API_TOKEN` for this first start). Check: the user's app, widget and Claude Code still
-   work; `GET /me` answers the owner; Claude Code `claude mcp add --transport http la-carte <PUBLIC>/mcp` signs in
-   with Google. Then remove the token var.
+2. 030a + 030b (+ 030e) and 032a on `release-accounts`, reviewed and QA'd → the user sets items 1–5 in Dokploy
+   (upgrade checklist in `docs/deploy.md`) → merge and deploy (keep `LA_CARTE_API_TOKEN` for this first start; it
+   encrypts the database, then migrates it). Check: the user's app, widget and Claude Code still work; `GET /me`
+   answers the owner; Claude Code `claude mcp add --transport http la-carte <PUBLIC>/mcp` signs in with Google.
+   Then remove the token var. Only after these checks pass, delete the plaintext backups (spec 032 U2): until
+   then `la-carte.db.pre-032-*.bak` is the rollback (`docs/deploy.md`).
 3. 030c + 030f (then 030d) merged + QA PASS → build with the default URL → the user signs in on the iPhone with the
    owner's provider and sees their deck; a second Apple ID with Hide My Email gets an empty deck; Delete Account
    on that test account revokes it (030e AC 13).

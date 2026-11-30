@@ -246,8 +246,7 @@ struct DeckFeatureTests {
     let expected: [(DeckFeature.State.Message, String, String)] = [
       (.noCards, "No cards yet", "rectangle.stack"),
       (.offline, "Can't reach your deck", "wifi.slash"),
-      (.notSetUp, "Connect your deck", "link"),
-      (.unauthorized, "Token rejected", "key"),
+      (.signedOut, "Sign in to get your deck.", "person.crop.circle"),
     ]
     for (message, title, symbol) in expected {
       #expect(message.title == title)
@@ -354,60 +353,23 @@ struct DeckFeatureTests {
     #expect(queries.value == ["ser"])
   }
 
-  @Test func aSuccessfulConnectionTestReloadsTheDeckAndTellsTheParent() async {
-    let other = Array(notes.prefix(1))
-    let store = TestStore(initialState: loaded(notes)) {
+  @Test func signingOutInSettingsAsksTheParentForASignIn() async {
+    var state = loaded(notes)
+    state.destination = .settings(SettingsFeature.State())
+    let store = TestStore(initialState: state) {
       DeckFeature()
     } withDependencies: {
-      $0.apiClient.isConfigured = { true }
-      $0.apiClient.stats = { DeckStats(total: 1, due: 1, new: 1, reviewedToday: 0, nextDue: nil) }
-      $0.apiClient.notes = { _ in other }
+      $0.authClient.signOut = {}
     }
 
-    await store.send(.settingsButtonTapped) {
-      $0.destination = .settings(SettingsFeature.State())
+    await store.send(\.destination.settings.signOutButtonTapped) {
+      $0.destination?.modify(\.settings) { $0.isSigningOut = true }
     }
-    await store.send(\.destination.settings.testButtonTapped) {
-      $0.destination?.modify(\.settings) { $0.connection = .checking }
-    }
-    await store.receive(\.destination.settings.statsResponse.success) {
-      $0.destination?.modify(\.settings) { $0.connection = .connected(total: 1) }
-    }
-    await store.receive(\.destination.settings.delegate.serverChanged)
-    await store.receive(\.delegate.deckChanged)
-    await store.receive(\.notesResponse.success) {
-      $0.notes = IdentifiedArray(uniqueElements: other)
-    }
+    await store.receive(\.destination.settings.delegate.signedOut)
+    await store.receive(\.delegate.signInRequired, false)
   }
 
-  @Test func aTokenEditIsSavedEvenWhenSettingsIsSwipedAwayRightAfter() async {
-    let saved = LockIsolated<[String?]>([])
-    let store = TestStore(initialState: loaded(notes)) {
-      DeckFeature()
-    } withDependencies: {
-      $0.apiClient.isConfigured = { true }
-      $0.apiClient.notes = { _ in [] }
-      $0.tokenStore.save = { token in saved.withValue { $0.append(token) } }
-    }
-
-    await store.send(.settingsButtonTapped) {
-      $0.destination = .settings(SettingsFeature.State())
-    }
-    await store.send(\.destination.settings.binding.token, "s3") {
-      $0.destination?.modify(\.settings) { $0.token = "s3" }
-    }
-    // Dismissal cancels the child's effects; the save already ran.
-    await store.send(\.destination.dismiss) {
-      $0.destination = nil
-    }
-    #expect(saved.value == ["s3"])
-    await store.receive(\.delegate.deckChanged)
-    await store.receive(\.notesResponse.success) {
-      $0.notes = []
-    }
-  }
-
-  @Test func withoutAServerOrTokenTheDeckAsksToConnectWithoutARequest() async {
+  @Test func signedOutTheDeckAsksToSignInWithoutARequest() async {
     // `notes` is unimplemented: calling it fails the test.
     let store = TestStore(initialState: loaded(notes)) {
       DeckFeature()
@@ -419,11 +381,12 @@ struct DeckFeatureTests {
       $0.notes = []
       $0.phase = .notSetUp
     }
-    #expect(store.state.message == .notSetUp)
-    #expect(store.state.showsSettingsButton)
+    await store.receive(\.delegate.signInRequired, false)
+    #expect(store.state.message == .signedOut)
+    #expect(store.state.message?.detail == nil)
   }
 
-  @Test func aRejectedTokenSaysSoAndOffersSettings() async {
+  @Test func aRejectedTokenAsksToSignIn() async {
     let store = TestStore(initialState: loaded(notes)) {
       DeckFeature()
     } withDependencies: {
@@ -436,39 +399,8 @@ struct DeckFeatureTests {
       $0.notes = []
       $0.phase = .unauthorized
     }
-    #expect(store.state.message == .unauthorized)
-    #expect(store.state.showsSettingsButton)
-  }
-
-  @Test func onlySetupProblemsOfferSettings() {
-    var state = DeckFeature.State()
-    for phase in [DeckFeature.State.Phase.loading, .loaded, .offline] {
-      state.phase = phase
-      #expect(!state.showsSettingsButton)
-    }
-  }
-
-  @Test func closingSettingsReloadsWithTheQueryAndTellsTheParent() async {
-    var state = loaded(notes)
-    state.query = "ser"
-    state.destination = .settings(SettingsFeature.State())
-    let store = TestStore(initialState: state) {
-      DeckFeature()
-    } withDependencies: { [notes] in
-      $0.apiClient.isConfigured = { true }
-      $0.apiClient.notes = { query in
-        #expect(query == "ser")
-        return [notes[1]]
-      }
-    }
-
-    await store.send(\.destination.dismiss) {
-      $0.destination = nil
-    }
-    await store.receive(\.delegate.deckChanged)
-    await store.receive(\.notesResponse.success) {
-      $0.notes = [self.notes[1]]
-    }
+    await store.receive(\.delegate.signInRequired, true)
+    #expect(store.state.message == .signedOut)
   }
 
   @Test func closingTheEditorDoesNotReload() async {

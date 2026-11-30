@@ -11,6 +11,9 @@
 	<!-- Read by AppGroup.id (LaCarteKit/APIClient). -->
 	<key>LaCarteAppGroup</key>
 	<string>$(LA_CARTE_APP_GROUP)</string>
+	<!-- The server the app talks to (spec 030c), read through LiveAPIClient.defaultURLKey into APIClient.baseURL. Empty in the repo; CI sets it. -->
+	<key>LaCarteDefaultAPIURL</key>
+	<string>$(LA_CARTE_DEFAULT_API_URL)</string>
 	<!-- Same as the app: plain HTTP to a local la-carte API (dev). -->
 	<key>NSAppTransportSecurity</key>
 	<dict>
