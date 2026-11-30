@@ -54,8 +54,8 @@ describe("api", () => {
       ["POST", "/cards/c1/report", '{"reason":"wrong"}'],
       ["GET", "/notes?query=ada%20lovelace", undefined],
     ]);
-    expect(calls[0][1].headers).toEqual({ Authorization: "Bearer at-1" });
-    expect(calls[1][1].headers).toEqual({ Authorization: "Bearer at-1", "Content-Type": "application/json" });
+    expect(calls[0]![1].headers).toEqual({ Authorization: "Bearer at-1" });
+    expect(calls[1]![1].headers).toEqual({ Authorization: "Bearer at-1", "Content-Type": "application/json" });
   });
 
   it("asks /stats for the device's time zone", async () => {

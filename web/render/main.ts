@@ -13,7 +13,7 @@ import type { Card, DeckStats } from "../src/lib/types";
 import { StudyStore } from "../src/state/study.svelte";
 import portrait from "./portrait.svg";
 
-const [screen, theme] = location.hash.slice(1).replace(/\/$/, "").split(".");
+const [screen = "", theme] = location.hash.slice(1).replace(/\/$/, "").split(".");
 if (theme === "forest") document.documentElement.dataset.theme = "forest";
 
 function card(id: string, front: string, back: string): Card {
@@ -124,4 +124,4 @@ const screens: Record<string, () => unknown> = {
     study(store([short]), () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "?", bubbles: true }))),
 };
 
-(screens[screen] ?? screens["study-front"])();
+(screens[screen] ?? screens["study-front"]!)();

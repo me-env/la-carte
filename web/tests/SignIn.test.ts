@@ -30,4 +30,14 @@ describe("SignIn", () => {
     expect(screen.getByTestId("signIn.google").querySelector(".animate-spin")).not.toBeNull();
     expect((screen.getByTestId("signIn.apple") as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("drops the spinner when Back restores the page from the bfcache", async () => {
+    render(SignIn, { message: null, onSignIn: vi.fn() });
+    await fireEvent.click(screen.getByTestId("signIn.apple"));
+    await fireEvent(window, new PageTransitionEvent("pageshow", { persisted: false }));
+    expect(screen.getByTestId("signIn.apple").getAttribute("aria-busy")).toBe("true");
+    await fireEvent(window, new PageTransitionEvent("pageshow", { persisted: true }));
+    expect(screen.getByTestId("signIn.apple").getAttribute("aria-busy")).toBe("false");
+    expect((screen.getByTestId("signIn.google") as HTMLButtonElement).disabled).toBe(false);
+  });
 });

@@ -13,6 +13,23 @@ export default ts.config(
     files: ["**/*.svelte", "**/*.svelte.ts"],
     languageOptions: { parserOptions: { parser: ts.parser } },
   },
-  // Spec 034 decision 6: text reaches the page only through Svelte's escaping.
+  // Spec 034 decision 6: text reaches the page only through Svelte's escaping, never an HTML sink.
   { rules: { "svelte/no-at-html-tags": "error" } },
+  {
+    files: ["**/*.ts", "**/*.svelte"],
+    rules: {
+      "no-restricted-properties": [
+        "error",
+        ...["innerHTML", "outerHTML", "insertAdjacentHTML"].map((property) => ({
+          property,
+          message: "An HTML sink (spec 034 decision 6): set textContent or render through Svelte.",
+        })),
+        ...["write", "writeln"].map((property) => ({
+          object: "document",
+          property,
+          message: "An HTML sink (spec 034 decision 6).",
+        })),
+      ],
+    },
+  },
 );

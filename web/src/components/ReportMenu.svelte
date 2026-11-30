@@ -22,7 +22,7 @@
 <dialog
   class="mx-auto mb-0 w-full max-w-measure animate-sheet-in p-2 pb-6 backdrop:bg-scrim motion-reduce:animate-fade-in md:mb-auto md:max-w-alert md:p-0"
   aria-label="Report"
-  use:modal={store.isReportMenuShown}
+  {@attach modal(store.isReportMenuShown)}
   onclose={() => (store.isReportMenuShown = false)}
   onclick={(event) => closeOnBackdrop(event, () => (store.isReportMenuShown = false))}
 >
@@ -51,7 +51,7 @@
 <dialog
   class="w-full max-w-alert overflow-hidden rounded-alert bg-surface text-center shadow-alert backdrop:bg-scrim"
   aria-labelledby="report-comment-title"
-  use:modal={store.isReportCommentShown}
+  {@attach modal(store.isReportCommentShown)}
   onclose={() => (store.isReportCommentShown = false)}
 >
   <form

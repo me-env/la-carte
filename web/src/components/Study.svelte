@@ -52,7 +52,8 @@
 
   function onkeydown(event: KeyboardEvent) {
     if (!isShortcut(event) || isOverlayOpen()) return;
-    if (ratingKeys.press(event.key, event.repeat)) {
+    // A rating key before the reveal is nothing: it neither rates nor holds (so its keyup can't rate after a reveal).
+    if (store.isRevealed && ratingKeys.press(event.key, event.repeat)) {
       event.preventDefault();
       heldArrow = ratingKeys.heldArrow;
       return;

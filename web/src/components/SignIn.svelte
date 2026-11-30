@@ -16,7 +16,14 @@
     busy = provider;
     onSignIn(provider);
   }
+
+  // Back from /authorize can restore this page from the bfcache with the spinner still on.
+  function onpageshow(event: PageTransitionEvent) {
+    if (event.persisted) busy = null;
+  }
 </script>
+
+<svelte:window {onpageshow} />
 
 {#snippet spinner()}
   <span

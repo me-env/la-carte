@@ -395,11 +395,15 @@ export class StudyStore {
 
 /** The prompt (front) or answer (back) text of a card with one text field per side. */
 export function text(card: Card, side: Side): string {
-  return card.fields[side === "front" ? card.prompt[0] : card.answer[0]] ?? "";
+  return card.fields[textField(card, side)] ?? "";
+}
+
+/** The field shown on a side; a basic note's fields are named "front" and "back". */
+function textField(card: Card, side: Side): string {
+  return (side === "front" ? card.prompt[0] : card.answer[0]) ?? side;
 }
 
 /** Updates the note's field and the card's rendered side together, as the server would. */
 function withText(card: Card, side: Side, value: string): Card {
-  const field = side === "front" ? card.prompt[0] : card.answer[0];
-  return { ...card, fields: { ...card.fields, [field]: value }, [side]: value };
+  return { ...card, fields: { ...card.fields, [textField(card, side)]: value }, [side]: value };
 }

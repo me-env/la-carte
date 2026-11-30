@@ -1,6 +1,6 @@
 // The design rules of web-app.md §2, enforced (spec 034 decision 10). `npm run lint:design` after `vite build`:
-//   1. no arbitrary values or variants: the built CSS has no escaped `\[` (authoritative); the sources are scanned for
-//      `-[` / `[&` too, for a file and line;
+//   1. no arbitrary values or variants: the built CSS has no escaped `\[` or `\(` (authoritative; `\(` is v4's
+//      parenthesis form, `w-(--x)`); the sources are scanned for `-[` / `[&` / `-(` too, for a file and line;
 //   3. in src/**/*.svelte: no <style>, style=, style:, @apply, max-*: variant, {@html}; text-accent only in Counter;
 //   4. @apply only in app.css's @layer components.
 // Rule 2 (no default palette) holds by the @theme resets. Each rule has a failing fixture in lint-design.test.mjs.
@@ -10,7 +10,9 @@ import { fileURLToPath } from "node:url";
 
 /** Problems in one built CSS file. */
 export function lintBuiltCss(css, file) {
-  return css.includes("\\[") ? [`${file}: arbitrary value or variant in the built CSS (escaped "\\[")`] : [];
+  return ["\\[", "\\("]
+    .filter((escaped) => css.includes(escaped))
+    .map((escaped) => `${file}: arbitrary value or variant in the built CSS (escaped "${escaped}")`);
 }
 
 const svelteRules = [
@@ -28,7 +30,7 @@ export function lintSource(text, file) {
   const lines = text.split("\n");
   lines.forEach((line, index) => {
     const at = `${file}:${index + 1}`;
-    if (/[\w:]-\[|\[&/.test(line)) problems.push(`${at}: arbitrary value or variant ("-[" or "[&")`);
+    if (/[\w:]-\[|\[&|[\w:]-\(/.test(line)) problems.push(`${at}: arbitrary value or variant ("-[", "[&" or "-(")`);
     if (file.endsWith(".svelte")) {
       for (const [pattern, message] of svelteRules) if (pattern.test(line)) problems.push(`${at}: ${message}`);
       if (/\btext-accent\b/.test(line) && basename(file) !== "Counter.svelte") {

@@ -82,7 +82,7 @@ describe("decoding real API responses", () => {
       for (const card of note.cards) expect(sorted(card)).toEqual(noteCardKeys);
     }
     const person = decode<Note>(notePerson);
-    expect(person.next?.card_id).toBe(person.cards[0].id);
+    expect(person.next?.card_id).toBe(person.cards[0]!.id);
   });
 
   it("POST /cards/{id}/report: Report with its card", () => {

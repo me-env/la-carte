@@ -106,7 +106,7 @@ describe("session", () => {
     const { fetch } = browser();
     const session = createSession({ fetch });
     expect(await session.exchange("the-code", "the-verifier")).toBe(true);
-    expect(vi.mocked(fetch).mock.calls[0][1]).toMatchObject({
+    expect(vi.mocked(fetch).mock.calls[0]![1]).toMatchObject({
       method: "POST",
       body: JSON.stringify({ code: "the-code", code_verifier: "the-verifier" }),
       credentials: "same-origin",

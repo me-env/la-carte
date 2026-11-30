@@ -39,6 +39,19 @@
     return () => observer.disconnect();
   });
 
+  /** Whether the card was already revealed when this click sequence began: a double-click on a hidden answer is two
+   *  clicks, the first of which reveals, so it must not also open the report menu. */
+  let revealedBefore = false;
+
+  function onclick(event: MouseEvent) {
+    if (event.detail <= 1) revealedBefore = store.isRevealed;
+    store.reveal();
+  }
+
+  function ondblclick() {
+    if (revealedBefore) store.openReportMenu();
+  }
+
   function editText(side: Side, event: MouseEvent) {
     if (!store.canEditInline) return;
     event.stopPropagation();
@@ -71,7 +84,7 @@
     bind:value={store.editing!.draft}
     onkeydown={onFieldKey}
     onblur={() => store.saveEdit()}
-    use:focus></textarea>
+    {@attach focus}></textarea>
 {/snippet}
 
 <!-- The card's keys are Study's (Space, Enter, E, R): the click and double-click are the pointer's shortcuts. -->
@@ -79,15 +92,17 @@
 <main
   class="grid min-h-0 flex-1 items-center-safe overflow-y-auto px-6"
   data-testid="study.card"
-  onclick={() => store.reveal()}
-  ondblclick={() => store.openReportMenu()}
+  {onclick}
+  {ondblclick}
 >
   {#if card.type === "person"}
-    <PersonCard
-      {card}
-      revealed={store.isRevealed}
-      onPhotoFailed={(url, side) => store.photoFailed(card.id, url, side)}
-    />
+    {#key card.id}
+      <PersonCard
+        {card}
+        revealed={store.isRevealed}
+        onPhotoFailed={(url, side) => store.photoFailed(card.id, url, side)}
+      />
+    {/key}
   {:else}
     {@const questionClasses = [
       "font-medium tracking-title transition-colors",

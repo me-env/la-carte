@@ -31,7 +31,7 @@ export function askText(card: Card): string {
       .filter((name) => names.includes(name) && card.fields[name])
       .map((name) => {
         const value = card.fields[name];
-        return card.type === "person" ? `${name[0].toUpperCase()}${name.slice(1)}: ${value}` : value;
+        return card.type === "person" ? `${name.charAt(0).toUpperCase()}${name.slice(1)}: ${value}` : value;
       })
       .join("; ");
   return (

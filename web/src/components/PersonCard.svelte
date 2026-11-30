@@ -10,11 +10,8 @@
     onPhotoFailed,
   }: { card: Card; revealed: boolean; onPhotoFailed: (url: string, side: "front" | "back") => void } = $props();
 
+  // CardFace renders this inside {#key card.id}, so `failed` starts over with each card.
   let failed = $state(false);
-  $effect(() => {
-    void card.id;
-    failed = false;
-  });
 
   const rows = $derived(
     noteFields.person.filter((name) => card.fields[name] && (card.prompt.includes(name) || card.answer.includes(name))),
@@ -44,7 +41,7 @@
             data-testid="study.photo"
             onerror={() => {
               failed = true;
-              onPhotoFailed(card.fields.photo, isPrompt ? "front" : "back");
+              onPhotoFailed(card.fields.photo ?? "", isPrompt ? "front" : "back");
             }}
           />
         </div>
@@ -53,7 +50,7 @@
       <p
         class={[
           "font-medium tracking-title transition-colors",
-          tierClass[promptTier(card.fields.name)],
+          tierClass[promptTier(card.fields.name ?? "")],
           isPrompt && revealed ? "text-ink-receded" : "text-ink",
           !isPrompt && "animate-fade-in",
         ]}

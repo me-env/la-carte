@@ -23,7 +23,7 @@
   class="size-full animate-sheet-in bg-background backdrop:bg-scrim motion-reduce:animate-fade-in md:h-sheet md:max-h-sheet-max md:max-w-measure md:rounded-sheet md:shadow-sheet"
   aria-labelledby="shortcuts-title"
   data-testid="study.shortcuts"
-  use:modal={open}
+  {@attach modal(open)}
   onclose={onClose}
   onclick={(event) => closeOnBackdrop(event, onClose)}
 >

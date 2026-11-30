@@ -4,18 +4,7 @@
 # dev@example.com). The API runs from a temp dir (api/.env is never read) on its own SQLite file, kept across runs
 # (LA_CARTE_DATABASE_URL overrides it). Ctrl-C stops both.
 set -euo pipefail
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$ROOT/web"
-
-want="$(cat .node-version)"
-if [ "$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null)" != "$want" ]; then
-  for dir in "/opt/homebrew/opt/node@$want/bin" "$(mise where "node@$want" 2>/dev/null)/bin"; do
-    if [ -x "$dir/node" ]; then PATH="$dir:$PATH"; break; fi
-  done
-fi
-if [ ! -f node_modules/.package-lock.json ] || [ package-lock.json -nt node_modules/.package-lock.json ]; then
-  npm ci --no-audit --no-fund
-fi
+source "$(dirname "$0")/_web-env.sh"
 
 port="${LA_CARTE_PORT:-8000}"
 data="${TMPDIR:-/tmp}/la-carte-web-dev"

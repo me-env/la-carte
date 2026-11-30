@@ -48,7 +48,7 @@ describe("Study", () => {
       () => press("Enter"),
       () => fireEvent.click(screen.getByTestId("study.card")),
     ]) {
-      document.body.innerHTML = "";
+      document.body.replaceChildren();
       await shown({ cards: [[basicCard("a")]] });
       await reveal();
       expect(screen.getByTestId("study.back").textContent?.trim()).toBe("back a");
@@ -92,6 +92,15 @@ describe("Study", () => {
     expect(api.review).toHaveBeenCalledTimes(1);
   });
 
+  it("ignores a rating key pressed before the reveal, even when released after it (AC 11)", async () => {
+    const { api } = await shown({ cards: [[basicCard("a")]] });
+    await key("keydown", "3");
+    await press(" ");
+    await key("keyup", "3");
+    await settle();
+    expect(api.review).not.toHaveBeenCalled();
+  });
+
   it("puts key caps under the controls, shown only with keys:sm: (AC 13)", async () => {
     await shown({ cards: [[basicCard("a")]] });
     const hint = screen.getByTestId("study.reveal").querySelector("kbd")!.parentElement!;
@@ -126,6 +135,21 @@ describe("Study", () => {
     await settle();
     expect(api.reportCard).toHaveBeenCalledWith("a", "drop", undefined);
     expect(screen.getByTestId("study.reportNotice").textContent?.trim()).toBe("Reported");
+  });
+
+  it("a double-click on a hidden answer only reveals; on a revealed card it opens the report menu (AC 16)", async () => {
+    await shown({ cards: [[basicCard("a")]] });
+    const card = screen.getByTestId("study.card");
+    const doubleClick = async () => {
+      await fireEvent.click(card, { detail: 1 });
+      await fireEvent.click(card, { detail: 2 });
+      await fireEvent.dblClick(card, { detail: 2 });
+    };
+    await doubleClick();
+    expect(screen.getByTestId("study.back")).toBeTruthy();
+    expect(document.querySelector("dialog[open]")).toBeNull();
+    await doubleClick();
+    expect(document.querySelector("dialog[open]")).not.toBeNull();
   });
 
   it("Other… opens What's wrong? with Report disabled while blank (AC 16)", async () => {
@@ -187,11 +211,11 @@ describe("Study", () => {
     expect(screen.getByTestId("study.message").textContent).toBe("All caught up");
     expect(screen.getByTestId("study.nextDue").textContent?.trim()).toBe("Next card in 23 hours");
     expect(screen.getByTestId("study.logo")).toBeTruthy();
-    document.body.innerHTML = "";
+    document.body.replaceChildren();
     await shown({ cards: [[]], stats: [stats({ total: 0 })] });
     expect(screen.getByTestId("study.message").textContent).toBe("No cards yet");
     expect(screen.getByText("Ask your agent to add some")).toBeTruthy();
-    document.body.innerHTML = "";
+    document.body.replaceChildren();
     await shown({ cards: [new ApiError("offline")] });
     expect(screen.getByTestId("study.message").textContent).toBe("Can't reach your deck");
     expect(screen.getByTestId("study.retry").getAttribute("aria-label")).toBe("Retry");

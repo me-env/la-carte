@@ -5,14 +5,12 @@
   let {
     testid,
     wide = false,
-    disabled = false,
     onclick,
     children,
     hint,
   }: {
     testid: string;
     wide?: boolean;
-    disabled?: boolean;
     onclick: () => void;
     children: Snippet;
     hint?: Snippet;
@@ -26,7 +24,6 @@
     "min-h-11 min-w-11 cursor-pointer flex-col items-center justify-center gap-2 rounded-row px-4 text-title3 text-ink focus-ring hover:bg-hairline",
   ]}
   data-testid={testid}
-  {disabled}
   {onclick}
 >
   {@render children()}
