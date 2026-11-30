@@ -83,5 +83,7 @@ export E2E_SHOTS="$OUT/web"
 echo "web-e2e: playwright → $OUT"
 status=0
 npx playwright test --output "$TMP/test-results" "$@" 2>&1 | tee "$LOG/playwright.log" || status=$?  # pipefail
+# Failures keep their traces and error contexts (the build folder is removed on exit).
+[ "$status" -eq 0 ] || { rm -rf "$LOG/test-results"; cp -R "$TMP/test-results" "$LOG/test-results" 2>/dev/null || true; }
 echo "web-e2e: $(find "$OUT/web" -name '*.png' | wc -l | tr -d ' ') screenshots in $OUT/web"
 exit "$status"

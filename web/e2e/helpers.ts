@@ -224,3 +224,26 @@ export async function shot(page: Page, browser: string, name: string) {
   // No `animations`/`caret` options: those inject a <style>, which the app's CSP (rightly) refuses in WebKit.
   await page.screenshot({ path: join(dir, `${name}.png`), caret: "initial" });
 }
+
+// ---------- Notes (phase 2) ----------
+
+export type Direction = { prompt: string[] };
+
+/** A note through `POST /notes`; no `directions` = the type's default (basic: both). */
+export async function addNote(
+  user: User,
+  type: "basic" | "person",
+  fields: Record<string, string>,
+  directions?: Direction[],
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+): Promise<any> {
+  return rest(user, "POST", "/notes", directions ? { type, fields, directions } : { type, fields });
+}
+
+/** The API status of `GET /notes/{id}` (404 once deleted). */
+export async function noteStatus(user: User, id: string): Promise<number> {
+  const response = await fetch(new URL(`/notes/${id}`, user.base), {
+    headers: { Authorization: `Bearer ${user.token}` },
+  });
+  return response.status;
+}

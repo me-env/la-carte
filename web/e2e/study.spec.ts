@@ -393,15 +393,22 @@ test.describe(() => {
   });
 });
 
-test("study_phase1Keys: no Deck/Add yet, D and N do nothing; ? opens the shortcuts, Esc closes (AC 21)", async ({
+test("study_keys: D opens Cards, N the editor (phase 2, AC 25/28); ? opens the shortcuts, Esc closes (AC 21)", async ({
   page,
 }) => {
   await studyDeck(page, [["greeting", "hello"]]);
-  await expect(page.getByTestId("study.deck")).toHaveCount(0);
-  await expect(page.getByTestId("study.add")).toHaveCount(0);
+  await expect(page.getByTestId("study.deck")).toBeVisible();
+  await expect(page.getByTestId("study.add")).toBeVisible();
   await page.keyboard.press("d");
+  await expect(page).toHaveURL(/\/app\/cards$/);
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\/app\/$/);
+  await page.waitForTimeout(100); // the dialog's close event comes a task after it hides
   await page.keyboard.press("n");
-  expect(new URL(page.url()).pathname).toBe("/app/");
+  await expect(page).toHaveURL(/\/app\/cards\/new$/);
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\/app\/$/);
+  await page.waitForTimeout(100);
   await page.keyboard.press("?");
   const sheet = page.getByTestId("study.shortcuts");
   await expect(sheet).toBeVisible();
