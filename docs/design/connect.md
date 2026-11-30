@@ -121,6 +121,9 @@ row at the block's bottom-right (033c rule: a 72–88 px gutter breaks the URL m
   block, still the heaviest; brightest in dark). Measured ink at 1280 (56 px slot, CSS px): Blossom 46×46, Pi 44×44, Claude 50×50, Mistral 49×35, VS Code
   45×45, Cursor 42×47, OpenCode 33×40; coverage-weighted ink 660–1000 px² in light (was 555–1230). Scaling only,
   aspect kept; a new logo gets its scale from the same measurement.
+  The slot clips (`.mark { overflow: clip }`): a scaled file's transparent box never leaves the slot (it hit the
+  20 px page margin at 320/390 and failed `overflow`), while its ink must stay inside the slot (check: renders
+  pixel-identical with and without the clip; a new scale that crops ink is too big).
 - Tile content is top-aligned (16 px top padding, 24 px from 481 px wide), so the marks of a row stay on one line
   when a name wraps ("Claude Code" at 320). A names-only tile (T3 Code) keeps an empty
   mark slot, so its name sits on the row's name line.
