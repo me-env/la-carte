@@ -141,7 +141,8 @@ public enum ConnectApp: String, CaseIterable, Identifiable, Sendable {
         "Paste the token when it asks and press Return. It isn't shown.",
         "Added la-carte before? Remove it first: vibe mcp remove la-carte.",
       ]
-    default: return export  // OpenCode: `add` replaces an older entry.
+    case .opencode: return export  // `add` replaces an older entry.
+    case .claude, .chatgpt, .vibe, .vscode, .cursor: return []  // Not coding agents: no token setup.
     }
   }
 

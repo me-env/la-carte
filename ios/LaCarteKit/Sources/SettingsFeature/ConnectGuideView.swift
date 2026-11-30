@@ -87,24 +87,19 @@ struct ConnectGuideView: View {
         Label("Share", systemImage: "square.and.arrow.up")
       }
       .accessibilityIdentifier("settings.connect.guide.share")
-      DisclosureGroup("What it changes") {
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-          Text(setup.diff)
-            .font(.meta)
-            .monospaced()
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityIdentifier("settings.connect.guide.diff")
-          Text(setup.diffNote)
-            .font(.meta)
-            .foregroundStyle(Theme.secondaryInk)
-            .accessibilityIdentifier("settings.connect.guide.diffNote")
-        }
-        .padding(.top, Theme.Spacing.s)
-      }
-      .font(.meta)
-      .foregroundStyle(Theme.secondaryInk)
-      .accessibilityIdentifier("settings.connect.guide.changes")
+      Text("What it changes")
+        .font(.meta)
+        .foregroundStyle(Theme.secondaryInk)
+      Text(setup.diff)
+        .font(.meta)
+        .monospaced()
+        .textSelection(.enabled)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("settings.connect.guide.diff")
+      Text(setup.diffNote)
+        .font(.meta)
+        .foregroundStyle(Theme.secondaryInk)
+        .accessibilityIdentifier("settings.connect.guide.diffNote")
     }
   }
 
