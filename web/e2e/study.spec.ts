@@ -332,8 +332,11 @@ test("study_inlineEdit: E edits the question in place, Enter saves, Esc cancels 
   await expect(front(page)).toHaveText("greeting");
   await page.keyboard.press("e");
   await page.keyboard.type("s");
+  // The card shows the edit before the server has it: read the deck only once the PATCH has answered.
+  const saved = page.waitForResponse((response) => response.request().method() === "PATCH");
   await page.keyboard.press("Enter");
   await expect(front(page)).toHaveText("greetings");
+  expect((await saved).ok()).toBe(true);
   const due = await rest(user, "GET", "/cards/due");
   expect(due[0].front).toBe("greetings");
   // After reveal, E edits the answer; a double-click on the answer too.

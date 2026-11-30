@@ -783,6 +783,138 @@ test.describe(() => {
   });
 });
 
+// ---------- Phase 2 QA fixes: the search clear button, sheets focus their title (design web-app.md §12 items 9–10) ----------
+
+/** True when the right part of `field`'s own pixels (where a browser draws its search-cancel button) is one flat
+ *  colour. Decoded in the page with createImageBitmap (no URL load, so the CSP is not involved). */
+async function rightSideIsFlat(page: Page, field: Locator): Promise<boolean> {
+  const png = (await field.screenshot({ caret: "hide" })).toString("base64");
+  return page.evaluate(async (base64) => {
+    const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const context = canvas.getContext("2d")!;
+    context.drawImage(bitmap, 0, 0);
+    const x0 = Math.floor(bitmap.width * 0.6);
+    const { data } = context.getImageData(x0, 0, bitmap.width - x0, bitmap.height);
+    for (let i = 4; i < data.length; i += 4)
+      for (let c = 0; c < 3; c++) if (Math.abs(data[i + c]! - data[c]!) > 8) return false;
+    return true;
+  }, png);
+}
+
+test.describe(() => {
+  // WebKit's element screenshot injects a <style> the CSP refuses (phase 1 measured it; cards-screens.spec.ts too).
+  test.use({
+    allowConsole: {
+      patterns: [
+        expectedSignedOut401,
+        /^style-src-elem blocked inline on \/app\//,
+        /^Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear/,
+      ],
+    },
+  });
+  test("deck_searchClear: one token-coloured clear control; click empties and keeps focus; Esc clears, then closes (§12 item 10)", async ({
+    page,
+  }) => {
+    const user = await newUser();
+    await addCards(user, [
+      ["greeting", "hello"],
+      ["grape", "fruit"],
+      ["gift", "present"],
+    ]);
+    await openCards(page, user);
+    const search = page.getByTestId("deck.search");
+    const clear = page.getByTestId("deck.search.clear");
+    await expect(clear).toHaveCount(0); // empty query: the / cap, no clear
+
+    await search.fill("gra");
+    await expect.poll(() => rowIds(page).then((ids) => ids.length)).toBe(1);
+    await expect(clear).toHaveCount(1);
+    await expect(clear).toBeVisible();
+    // The engine's own cancel button is hidden: the field's right side is flat (Chromium drew a blue ×, WebKit a grey one).
+    expect(await rightSideIsFlat(page, search), "no native search-cancel button in the field").toBe(true);
+    // Positive control: the same check sees the native button when a stylesheet brings it back.
+    await page.evaluate(() => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(
+        'input[type="search"]::-webkit-search-cancel-button { appearance: auto; -webkit-appearance: searchfield-cancel-button; }',
+      );
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    });
+    await search.focus();
+    expect(await rightSideIsFlat(page, search), "positive control: a native cancel button is detected").toBe(false);
+    await page.evaluate(() => (document.adoptedStyleSheets = document.adoptedStyleSheets.slice(0, -1)));
+    // The custom clear is secondary ink (not a system blue).
+    const [clearColor, secondary] = await clear.evaluate((button) => {
+      const probe = document.createElement("span");
+      probe.className = "text-ink-secondary";
+      document.body.append(probe);
+      const colors = [getComputedStyle(button).color, getComputedStyle(probe).color];
+      probe.remove();
+      return colors;
+    });
+    expect(clearColor).toBe(secondary);
+
+    await clear.click();
+    await expect(search).toHaveValue("");
+    await expect(search).toBeFocused();
+    await expect(clear).toHaveCount(0);
+    await expect.poll(() => rowIds(page).then((ids) => ids.length)).toBe(3);
+
+    // Esc with a query empties it and stays in Cards; Esc again closes Cards.
+    await search.fill("gra");
+    await expect.poll(() => rowIds(page).then((ids) => ids.length)).toBe(1);
+    await page.keyboard.press("Escape");
+    await expect(search).toHaveValue("");
+    await expect(search).toBeFocused();
+    await expect(page).toHaveURL(/\/app\/cards$/);
+    await expect(deckSheet(page)).toBeVisible();
+    await expect.poll(() => rowIds(page).then((ids) => ids.length)).toBe(3);
+    await page.keyboard.press("Escape");
+    await expect(page).toHaveURL(`${user.base}/app/`);
+  });
+});
+
+test.describe(() => {
+  test.use({ allowConsole: { patterns: [expectedSignedOut401, failedLoad(404), failedLoad(422)] } });
+  test("sheets_focusOnOpen: Cards, edit and not-found focus their title; a new card its first field (§12 item 9)", async ({
+    page,
+  }) => {
+    const activeId = () => page.evaluate(() => document.activeElement?.id ?? "");
+    const activeTestId = () => page.evaluate(() => document.activeElement?.getAttribute("data-testid") ?? "");
+    const user = await newUser();
+    const note = await addNote(user, "basic", { front: "greeting", back: "hello" });
+    await openCards(page, user);
+    await expect.poll(activeId).toBe("deck-title");
+    await expect(page.locator("#deck-title")).toHaveText("Cards");
+
+    await row(page, note.id).click();
+    await expect(page.getByTestId("editor.front")).toHaveValue("greeting");
+    await expect.poll(activeId).toBe("editor-title");
+    await expect(page.locator("#editor-title")).toHaveText("Edit card");
+    await page.getByTestId("editor.close").click();
+    await expect(page).toHaveURL(/\/app\/cards$/);
+
+    await page.waitForTimeout(150);
+    await page.getByTestId("deck.add").click();
+    await expect(page.getByTestId("editor.front")).toBeFocused();
+    await page.getByTestId("editor.close").click();
+    await expect(page).toHaveURL(/\/app\/cards$/);
+    await page.getByTestId("deck.close").click();
+    await expect(page).toHaveURL(`${user.base}/app/`);
+    await page.keyboard.press("n");
+    await expect(page.getByTestId("editor.front")).toBeFocused();
+
+    for (const id of [randomUUID(), "not-a-note"]) {
+      await page.goto(`${user.base}/app/cards/${id}`);
+      await expect(page.getByTestId("editor.message")).toHaveText(notFound);
+      await expect.poll(activeId).toBe("editor-title");
+      expect(await activeTestId()).not.toBe("editor.close");
+    }
+  });
+});
+
 test("deepLinks_signedOut: a signed-out deep link opens that note after sign-in (Screens & states)", async ({
   page,
 }) => {
