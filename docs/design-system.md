@@ -203,7 +203,8 @@ app-only). Rules:
   the first line, with a 72 px right gutter (its 44 px hit area reaches the block's edge) so wrapped code never runs under it; at phone width on its own row at
   the block's bottom-right (40 px bottom padding), so the code keeps the full width and a URL doesn't break
   mid-word. A note after a block is 16 px below it; consecutive `<details>` rows stack with no extra margin.
-- **Connect page structure:** the text page as is (brand bar, 640 px column, 20 px `h2`, footer); `h3` per client
+- **Connect page structure** (v2 designed 2026-11-30 in `docs/design/connect.md`: a logo grid, one page per app,
+  one button; it replaces this bullet once specced and built): the text page as is (brand bar, 640 px column, 20 px `h2`, footer); `h3` per client
   at 17 px weight 600 with the maker beside it in 13 px `--ink-secondary`; steps in an `ol`; notes in 15 px
   `--ink-secondary`; extras in `<details>` with the system disclosure marker (no custom chevrons), the summary in
   ink with 10 px vertical padding.
