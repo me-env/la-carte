@@ -4,27 +4,28 @@ Owner: design-lead. **Status: exploration, nothing built.** The web version of L
 edit the one deck in a browser. Same feature set as the iOS app, nothing new. When the user has answered the open
 questions (end of this doc), architect turns this into a spec; this doc stays the design reference for it.
 
-**Stack (user, 2026-11-30):** plain **Svelte** (a Vite single-page app calling the existing REST API), not SvelteKit.
-Its own codebase and **its own stylesheet**: no code shared with the static site pages (`api/.../site/`, `site.css`,
-`oauth.py` templates). Same design-system *values* (colours, type scale, spacing) as `Theme.swift` and the site,
-defined again in the app. Writing good CSS twice is cheap; coupling the app to the marketing pages costs more.
+**Stack (user, 2026-11-30):** plain **Svelte** (a Vite single-page app calling the existing REST API), not SvelteKit,
+styled with **Tailwind CSS v4**, **mobile first**. Its own codebase and its own stylesheet: no code shared with the
+static site pages (`api/.../site/`, `site.css`, `oauth.py` templates). Same design-system *values* (colours, type
+scale, spacing) as `Theme.swift` and the site, defined again in the app's Tailwind theme (§2).
 
-Mockups (static HTML/CSS, framework-neutral, not committed): `<scratchpad>/design-lead/webapp/` (`mock/app.css` is the
-proposed stylesheet, `gen.py` writes the pages, `renders/` holds the PNGs). Each screen's HTML marks its Svelte
-component with `data-component`.
+Mockups (static HTML + Tailwind, not committed): `<scratchpad>/design-lead/tw/`: `src/app.css` is the stylesheet of
+§2, `gen.py` writes the pages from the recipes of §6, `build.sh` compiles (Tailwind CLI 4.3) and renders,
+`renders/` holds the PNGs (390, 768, 1440 × light, dark, plus forest). Each page marks its Svelte component with
+`data-component`.
 
 ## 1. Principles: the iOS app's minimalism, in a browser
 
 1. **One thing on screen.** Study is the card's text, centred, large; everything else is quiet. No sidebar, no
    dashboard, no stats. The window is the phone screen.
-2. **Paper, not UI.** Flat `background`, no card surface behind the text (the blind A/B rejected one, §6), no
+2. **Paper, not UI.** Flat `background`, no card surface behind the text (the blind A/B rejected one, §7), no
    gradients, no shadows except a sheet over the window.
-3. **Same composition at every width.** A wide window doesn't get a different layout; Study keeps the phone's
-   composition in a centred column of 640 × 600 px (from 720 px wide), so the eye never travels to the window's
-   corners. Lists and forms use the same 640 px measure.
+3. **Phone first, then the same composition wider.** Every screen is designed at 390 px; wider windows add
+   (`md:`, `lg:`), they never re-lay it out. From 720 px Study keeps the phone's composition in a centred
+   640 × 600 px column, so the eye never travels to the window's corners; lists and forms use the same 640 px measure.
 4. **Keyboard-first, pointer and touch equal.** Every action has a key; key hints show only where there is a
-   keyboard (`(hover: hover) and (pointer: fine)`, from 600 px wide), under the control they trigger, never as a
-   separate instruction line. On touch the screen is exactly the phone app.
+   keyboard and a fine pointer (the `keys:` variant, from 600 px wide), under the control they trigger, never as a
+   separate instruction line. On a phone's touch screen the screen is exactly the phone app.
 5. **The platform's own components first** (the web's "native first"): `<dialog>` for sheets and alerts (focus trap,
    Esc, `::backdrop` for free), the `popover` attribute for the milestones popover, `<select>` for pickers,
    `<input type="search">`, `<details>` where something folds, real `<button>`s and `<a>`s, system fonts. Custom-draw
@@ -32,49 +33,241 @@ component with `data-component`.
    SVG set drawn to match their regular weight (1.6 px stroke at 22 px, round caps): list, plus, gear, xmark,
    checkmark, chevron, back, retry, search.
 6. **Calm motion.** The iOS durations (`standard` 0.25 s ease-in-out), nothing bounces. Every animation has a
-   `prefers-reduced-motion` variant (§4).
+   `motion-reduce:` variant (§4).
 7. **Accessible by default.** 44 px hit targets, visible `:focus-visible` rings (2 px ink), WCAG AA on every text
    (measured by `design-review.py --mode web`), `prefers-contrast: more`, text in rem so browser zoom and iPhone
    Dynamic Type (`-apple-system-body`) scale it, landmarks and labels on every icon button.
 
-## 2. Tokens (the app's own `tokens.css`)
+## 2. Tailwind setup
 
-The values of `Theme.swift`, as CSS custom properties. Themes: **System** (follows `prefers-color-scheme`), Light,
-Dark, Forest, chosen in Settings and stored in `localStorage`; an explicit choice sets `data-theme` on `<html>`
-and wins over the system scheme. Forest forces the dark scheme.
+**Version: Tailwind v4** (CSS-first `@theme`, no `tailwind.config.js`), through the official Vite plugin
+(`tailwindcss` + `@tailwindcss/vite` in the app's own `package.json`; it scans the `.svelte` files itself). No
+reason for v3: v4 is current, needs no PostCSS config, and its theme variables are real CSS variables, which is how
+the runtime themes work. No other CSS framework, no component library, no `tailwind-merge`.
 
-| Token | Light | Dark | Forest | Note |
-|---|---|---|---|---|
-| `--background` | `#F9FAF5` | `#1A1A1A` | `#0E1913` | |
-| `--surface` | `#FFFFFF` | `#252525` | `#16241B` | list rows, form groups, sheets' fields |
-| `--ink` | `#1C1C1C` | `#F2F2F0` | `#EEF2EC` | |
-| `--ink-secondary` | `#6B6B69` | `#8A8A88` | `#83938A` | web value in light (5.1:1), as on the site |
-| `--ink-receded` | **`#737371`** | `#8A8A88` | `#83938A` | web: iOS `#8A8A88` is 3.3:1 in light, and WCAG's "large text" starts at 24 px (not 19 pt medium); `#737371` is 4.5:1 and still a clear step below ink (3.6:1 between them) |
-| `--hairline` | black 8% | white 8% | white 8% | |
-| `--accent` | `#B8325A` | `#ED6E8C` | `#ED6E8C` | the app's accent rules, not the site's (below) |
-| `--destructive` | **`#D70015`** | **`#FF6961`** | **`#FF6961`** | Delete only. iOS system red is 3.55:1 on white on the web's terms; these are Apple's Increase Contrast reds (5.4 / 5.4 / 5.7:1) |
+**One stylesheet**, `src/app.css`, holds everything global: the theme, the four colour themes, two variants, four
+small utilities, the third-party sign-in buttons. Components use utility classes only; **no `<style>` blocks** in
+Svelte components (if a component needs one, the missing piece belongs in `app.css` as a token or utility).
+`prettier-plugin-tailwindcss` sorts the classes.
 
-- **Accent:** the web app is the app, so it follows the app's accent rules (design-system.md, "Accent"): only the
-  number in Study's counter, the text caret/selection, and the logo. No pink anywhere else (not links, buttons,
-  focus rings or hints). The static site's "no pink in chrome" rule stays for the site.
-- `prefers-contrast: more`: `--ink-secondary` becomes ink; `--ink-receded` stays (it carries the weight transfer
-  and is already 4.5:1).
-- **Type:** the system font stack, body 17 px in rem, the iOS text styles (`--text-large-title` 34 … `--text-footnote`
-  13). Card text grows one step on wide windows (`--card-scale: 1.25` from 1024 px: a laptop is read from about 1.5×
-  a phone's distance). Only card text scales; chrome stays at its size.
-- **Spacing** 4/8/16/24/40, radius 12 (rows), 20 (photo, sheet), 44 px controls.
+### The stylesheet
 
-## 3. Layout and widths
+```css
+/* la carte web app: the ONE global stylesheet (docs/design/web-app.md, "Tailwind setup"). Tailwind v4, CSS-first.
+   Everything else is utility classes in the Svelte markup. Values are Theme.swift's (web contrast fixes noted). */
+@import "tailwindcss";
 
-| Width | Study | Deck, editor, settings |
+/* ---------- Theme tokens: the only values utilities may use ---------- */
+@theme {
+  /* Reset Tailwind's defaults so only la carte's tokens exist (text-red-500, rounded-xl, shadow-lg… don't compile). */
+  --color-*: initial;
+  --text-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --breakpoint-*: initial;
+  --container-*: initial;
+
+  /* Breakpoints (rem = 16 px in media queries, whatever the root font size). Mobile first: no prefix = phone. */
+  --breakpoint-sm: 37.5rem;   /* 600: key hints may show (with the keys: variant) */
+  --breakpoint-md: 45rem;     /* 720: Study becomes a centred column, sheets float, four rating buttons */
+  --breakpoint-lg: 64rem;     /* 1024: card text x 1.25, bar inset 24 */
+
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* Spacing: one 4 px step. Design-system steps: 1 xs 4 · 2 s 8 · 4 m 16 · 6 l 24 · 10 xl 40; 11 = the 44 px control. */
+  --spacing: 4px;
+  /* Named layout sizes (h-*, max-h-*, min-h-* …): the only non-step lengths. */
+  --spacing-study: 600px;   /* Study's column height from md */
+  --spacing-sheet: 760px;   /* a floating sheet's height from md */
+  --spacing-dock: 116px;    /* the rating row's reserved height */
+
+  /* iOS text styles over a 17 px body (rem, so zoom and iPhone Dynamic Type scale them). */
+  --text-large-title: 2rem;      --text-large-title--line-height: 1.15;
+  --text-title: 1.647rem;        --text-title--line-height: 1.2;
+  --text-title2: 1.294rem;       --text-title2--line-height: 1.3;
+  --text-title3: 1.176rem;       --text-title3--line-height: 1.2;
+  --text-body: 1rem;             --text-body--line-height: 1.5;
+  --text-subheadline: 0.882rem;  --text-subheadline--line-height: 1.4;
+  --text-footnote: 0.765rem;     --text-footnote--line-height: 1.385;
+  /* Card face (spec 017 tiers). Only these scale on wide windows (--card-scale). */
+  --text-card-1: calc(2rem * var(--card-scale));      --text-card-1--line-height: 1.15;   /* question <= 24 chars */
+  --text-card-2: calc(1.647rem * var(--card-scale));  --text-card-2--line-height: 1.2;    /* question 25-60 */
+  --text-card-3: calc(1.294rem * var(--card-scale));  --text-card-3--line-height: 1.3;    /* question > 60 or a break; short answer */
+  --text-card-body: calc(1rem * var(--card-scale));   --text-card-body--line-height: 1.45; /* long answer */
+  --tracking-title: -0.01em;
+
+  --radius-key: 4px;      /* key caps */
+  --radius-thumb: 8px;    /* segmented control's selected segment */
+  --radius-seg: 10px;     /* segmented control */
+  --radius-row: 12px;     /* list rows, groups, search field, text-button hover */
+  --radius-alert: 16px;
+  --radius-sheet: 20px;   /* sheets, person photo */
+
+  --container-measure: 640px;  /* Study's column, sheets, lists and forms */
+  --container-card: 34rem;     /* the card text column (578 px) */
+  --container-signin: 22rem;
+  --container-alert: 300px;
+
+  --shadow-sheet: 0 0 0 1px var(--hairline), 0 24px 64px rgb(0 0 0 / 0.18);
+  --shadow-alert: 0 0 0 1px var(--hairline), 0 24px 64px rgb(0 0 0 / 0.2);
+  --shadow-thumb: 0 1px 3px rgb(0 0 0 / 0.08);
+
+  --default-transition-duration: 250ms;               /* motion "standard" */
+  --default-transition-timing-function: ease-in-out;
+  --animate-fade-in: fade-in 250ms ease-in-out;
+  --animate-sheet-in: sheet-in 250ms ease-in-out;
+  --animate-pulse-mark: pulse-mark 1.6s ease-in-out infinite;
+  @keyframes fade-in { from { opacity: 0; } }
+  @keyframes sheet-in { from { opacity: 0; transform: translateY(8px); } }
+  @keyframes pulse-mark { 50% { opacity: 0.4; } }
+}
+
+/* Colour utilities point at the runtime theme variables below (inline: bg-ink compiles to var(--ink)). */
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-ink-receded: var(--ink-receded);
+  --color-hairline: var(--hairline);
+  --color-accent: var(--accent);
+  --color-destructive: var(--destructive);
+  --color-scrim: rgb(0 0 0 / 0.25);
+  --color-transparent: transparent;
+}
+
+/* ---------- Themes: System (no attribute, follows the OS), Light, Dark, Forest ---------- */
+@layer base {
+  :root {
+    color-scheme: light dark;
+    --background:    light-dark(#F9FAF5, #1A1A1A);
+    --surface:       light-dark(#FFFFFF, #252525);
+    --ink:           light-dark(#1C1C1C, #F2F2F0);
+    --ink-secondary: light-dark(#6B6B69, #8A8A88);  /* web: 5.1:1 in light, as on the site */
+    --ink-receded:   light-dark(#737371, #8A8A88);  /* web: iOS #8A8A88 is 3.3:1 in light; #737371 is 4.5:1 */
+    --hairline:      light-dark(rgb(0 0 0 / 0.08), rgb(255 255 255 / 0.08));
+    --accent:        light-dark(#B8325A, #ED6E8C);
+    --destructive:   light-dark(#D70015, #FF6961);  /* Apple's Increase Contrast reds: 5.4 / 5.4 / 5.7:1 */
+    --card-scale: 1;
+  }
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
+  :root[data-theme="forest"] {
+    color-scheme: dark;  /* forest forces the dark scheme, as in the app */
+    --background: #0E1913; --surface: #16241B; --ink: #EEF2EC; --ink-secondary: #83938A; --ink-receded: #83938A;
+  }
+  @media (prefers-contrast: more) { :root, :root[data-theme] { --ink-secondary: var(--ink); } }  /* receded stays: 4.5:1, carries 017 #17 */
+  @media (min-width: 64rem) { :root { --card-scale: 1.25; } }               /* a laptop is read from ~1.5x a phone's distance */
+
+  html { font-size: 106.25%; line-height: 1.5; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  @supports (font: -apple-system-body) and (-webkit-touch-callout: none) {
+    html { font: -apple-system-body; line-height: 1.5; }  /* iPhone Safari: follow Dynamic Type */
+  }
+  body { background: var(--background); color: var(--ink); -webkit-font-smoothing: antialiased; }
+  ::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+  input, textarea { caret-color: var(--accent); }  /* accent rule: the text caret */
+}
+
+/* ---------- Variants ---------- */
+/* dark: the dark scheme, whichever way it was chosen (System + OS dark, Dark, Forest). Colours never need it (the
+   tokens switch); it is for assets: the logo files and the third-party sign-in buttons. */
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *, [data-theme="forest"], [data-theme="forest"] *) { @slot; }
+  @media (prefers-color-scheme: dark) { &:where(:root:not([data-theme]), :root:not([data-theme]) *) { @slot; } }
+}
+/* keys: there is a keyboard and a fine pointer (a Mac, a PC, an iPad with a trackpad). Key hints only. */
+@custom-variant keys (@media (hover: hover) and (pointer: fine));
+
+/* ---------- The few utilities Tailwind lacks ---------- */
+@utility focus-ring { &:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; } }
+@utility focus-ring-inset { &:focus-visible { outline-offset: -2px; } }  /* rows inside a clipped group */
+@utility safe-area {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+/* iOS inset-grouped separators: a hairline between children, inset 16 px from the leading edge. */
+@utility separators-inset {
+  & > * { position: relative; }
+  & > * + *::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: 1px solid var(--hairline); }
+}
+
+/* ---------- Third-party buttons: the only literal colours (Apple's and Google's sign-in guidelines) ---------- */
+@layer components {
+  .signin-button {
+    @apply flex h-11 w-full items-center justify-center overflow-hidden rounded-full px-4 font-medium leading-none focus-ring;
+    font-size: 19px;
+    background: light-dark(#fff, #131314); color: light-dark(#1f1f1f, #e3e3e3);   /* Google Light / Dark */
+    border: 1px solid light-dark(#747775, #8e918f);
+  }
+  .signin-button.apple { background: light-dark(#000, #fff); color: light-dark(#fff, #000); border: 0; }
+}
+```
+
+### What it maps
+
+| Design system | Tailwind | Utilities |
 |---|---|---|
-| < 600 (phone) | the iOS screen: bar 16 px from the edges, card text in the full column (24 px margins), row at the bottom; no key hints | full-window views |
-| 600–719 | same, key hints on | full-window views |
-| ≥ 720 | Study in a centred 640 × 600 column (vertically centred when the window is taller) | a 640 px sheet (`<dialog>`, radius 20, max 760 tall) over a dimmed Study, like an iPad form sheet; as wide as Study's column, so it covers its bar and its close button sits over the Deck button |
-| ≥ 1024 | card text × 1.25; bar inset 24 px | same |
+| Colours `background`, `surface`, `ink`, `secondaryInk`, `recededInk`, hairline, accent, destructive | `--color-*` pointing at runtime variables (`@theme inline`) | `bg-background`, `bg-surface`, `text-ink`, `text-ink-secondary`, `text-ink-receded`, `ring-hairline`, `text-accent`, `text-destructive`, `bg-scrim`; opacity modifiers work (`ring-ink/16`, `bg-ink/4`) |
+| Themes System / Light / Dark / Forest | `light-dark()` pairs on `:root` + `data-theme` on `<html>` | nothing: every colour utility switches by itself |
+| iOS text styles | `--text-*` with line heights | `text-large-title` … `text-footnote` |
+| Card face (017) | `--text-card-*` × `--card-scale` | `text-card-1/2/3/body` |
+| Spacing 4/8/16/24/40, 44 control | `--spacing: 4px` | steps `1 2 4 6 10` and `11`; `3` (12) and `2.75` (11) for list rows only |
+| Layout sizes | `--spacing-study/sheet/dock`, `--container-measure/card/signin/alert` | `md:h-study`, `md:h-sheet`, `min-h-dock`, `max-w-measure`, `max-w-card` |
+| Radii 4/8/10/12/16/20 | `--radius-*` | `rounded-key`, `-thumb`, `-seg`, `-row`, `-alert`, `-sheet`, `rounded-full` |
+| Focus ring (2 px ink, 2 px out) | `@utility focus-ring` (+ `focus-ring-inset` inside clipped groups) | on every interactive element |
+| Motion `standard` | default transition 250 ms ease-in-out; `--animate-*` | `transition-colors`, `animate-fade-in`, `animate-sheet-in`, `animate-pulse-mark` |
 
-Safe areas through `env(safe-area-inset-*)` (`viewport-fit=cover`); `100dvh` so mobile Safari's bars don't hide
-the rating row.
+**Themes.** System = no `data-theme`; `color-scheme: light dark` lets `light-dark()` follow the OS. An explicit
+choice in Settings sets `data-theme="light" | "dark" | "forest"` on `<html>` (stored in `localStorage`, applied by
+a tiny blocking `theme.js` before the CSS so dark and forest never flash light). Forest forces the dark scheme and
+overrides five colours; accent and destructive keep their dark values. **Colours never use `dark:`**: the variables
+switch. `dark:` (System + OS dark, Dark, Forest) exists only for assets: the logo files (`dark:hidden` /
+`hidden dark:block`). There is no `forest:` variant; nothing needs one.
+
+**Contrast (web-only values).** `--ink-receded` `#737371` in light (iOS `#8A8A88` is 3.3:1 on the web's terms, and
+WCAG's "large text" starts at 24 px, not 19 pt medium; `#737371` is 4.5:1 and still a clear step below ink).
+`--ink-secondary` `#6B6B69` in light (5.1:1, as on the site). `--destructive` is Apple's Increase Contrast red
+(`#D70015` / `#FF6961`: 5.4 / 5.4 / 5.7:1; system red is 3.55:1 on white). `prefers-contrast: more` turns secondary
+ink into ink in every theme; receded ink stays (it carries the weight transfer and is already 4.5:1).
+
+**Accent:** the web app is the app, so it follows the app's accent rules (design-system.md, "Accent"): only the
+number in Study's counter (`text-accent`), the text caret and selection (base layer), and the logo. No `text-accent`
+anywhere else (links, buttons, focus rings, hints). The static site's "no pink in chrome" rule stays for the site.
+
+**Variants.** `keys:` = `(hover: hover) and (pointer: fine)`: key hints only, always with `sm:` (`keys:sm:block`).
+`hover:` is already hover-capable-only in v4, so touch never sticks a hover state. `motion-reduce:` /
+`motion-safe:` for every animation (§4). `aria-pressed:`, `aria-checked:`, `focus-within:`, `placeholder:`,
+`backdrop:` (on `<dialog>`) are Tailwind's own.
+
+### Rules
+
+1. **Mobile first.** Unprefixed classes are the phone (390). `sm:` `md:` `lg:` only add; never write a phone style
+   behind `max-*:`.
+2. **Tokens only.** The defaults are reset (`--color-*: initial` …), so `text-red-500`, `rounded-xl`, `shadow-lg`
+   don't compile. **No arbitrary values** (`w-[37px]`, `bg-[#fff]`, `grid-cols-[44px_1fr]`) and no arbitrary
+   variants (`[&>*]:`). A missing value becomes a named, commented token in `@theme` or a named `@utility` in
+   `app.css`, reviewed by design-lead. The one exception: the Apple and Google sign-in buttons' literal colours,
+   which those companies' guidelines fix (`.signin-button` in `@layer components`).
+3. **One owner per property.** A recipe never sets a property its variants change: `CELL` sets no colour, so a
+   destructive row adds `text-destructive` without a conflict (two utilities of one property in one class list
+   resolve by stylesheet order, not class order).
+4. **Recipes live in components.** The class lists of §6 are each written once, in their Svelte component; variants
+   are props (`<TextButton wide>`, `<Cell destructive>`), not copied lists.
+5. `@apply` only inside `app.css` (the sign-in buttons), never in components.
+
+## 3. Breakpoints and layout
+
+| Prefix | From | What changes |
+|---|---|---|
+| (none) | 0, designed at **390** | the iOS screens: Study bar 16 px from the edges, card text in the full width (24 px margins), rating row at the bottom with **Forgot · Got it**; sheets fill the window; no key hints |
+| `sm` | 600 | key hints may show (`keys:sm:`): only with a keyboard and a fine pointer |
+| `md` | 720 | **four rating buttons, Forgot · Hard · Got it · Easy** (pointer and touch alike; user, 2026-11-30); Study becomes a centred 640 × 600 column (vertically centred in taller windows, bottom padding 24 instead of 48); sheets float: 640 wide, 760 tall at most, radius 20, 40 px from the window's edges, over a dimmed Study (an iPad form sheet; as wide as Study's column, so it covers its bar and its close button sits over the Deck button) |
+| `lg` | 1024 | wide desktop: card text × 1.25 (`--card-scale`: a laptop is read from about 1.5× a phone's distance; only card text scales, chrome stays its size); Study bar inset 24 px top and bottom |
+
+Nothing more for wide desktops: past 1024 the 640 px column and its 1.25 type stay as they are (an `xl:` step would
+only spread things to the corners, which principle 3 refuses). Breakpoints are in rem (16 px in media queries
+whatever the root size). Safe areas through `safe-area` (`env(safe-area-inset-*)`, `viewport-fit=cover`); `h-dvh`
+so mobile Safari's bars don't hide the rating row.
 
 ## 4. Input and motion
 
@@ -83,9 +276,10 @@ the rating row.
 | Key | Action | iOS equivalent |
 |---|---|---|
 | Space, Enter | Show answer | tap the card / "Show answer" |
-| ← or 1 | Forgot | "Forgot" |
-| → or 2 | Got it | "Got it" |
-| ↓ / ↑ | Hard / Easy | the rating drag's down/left and up/right ends (spec 019): the arrows follow the dial's geometry |
+| 1 or ← | Forgot | "Forgot" |
+| 2 or ↓ | Hard | the rating drag's down/left end (spec 019) |
+| 3 or → | Got it | "Got it" |
+| 4 or ↑ | Easy | the rating drag's up/right end |
 | E | edit the card's text inline (Enter saves, Esc cancels) | double-tap the text (spec 010) |
 | R | the report menu | double-tap elsewhere on the card (spec 015) |
 | D | open Cards (Deck); `/` focuses search there | `list.bullet` |
@@ -93,108 +287,192 @@ the rating row.
 | Esc | close the sheet / popover / edit | close button |
 | ⌘/Ctrl + Enter | Save in the editor | `checkmark` |
 
-Shortcuts are single keys without modifiers only when no text field has focus, and never override browser keys.
+Digits follow the four buttons' reading order (and Anki's 1–4, which keyboard users of flashcard apps know); the
+arrows keep the dial's geometry. Both always work. **Key caps:** with two buttons (below `md`) Forgot and Got it
+show ← and →; with four, 1 2 3 4. Shortcuts are single keys without modifiers only when no text field has focus,
+and never override browser keys.
+
 **Pointer:** click = tap; double-click = double-tap (edit / report, as on iOS); hover shows a hairline circle behind
 icon buttons and a hairline fill behind text buttons. **Touch:** tap to reveal, the same quiet buttons; double-tap as
-on iOS. The 96-dot rating drag (spec 019) is the one iOS interaction not in v1: keys give the four grades on a
-keyboard. From tablet width (about 720 px) the rating row shows all four buttons (Forgot · Hard · Got it · Easy)
-for pointer and touch alike (user, 2026-11-30); below that, a phone browser gets Forgot / Got it. See decision 4.
+on iOS. Below 720 px a phone browser gets Forgot / Got it (the 96-dot rating drag, spec 019, is not in v1; decision 4).
 
-**Motion:** reveal = the answer fades in and the question crossfades to `--ink-receded` (0.25 s ease-in-out); the
-answer's space is reserved before reveal, so the question never moves (017 rule 8); the reveal lift (017 #14) only
-when the question would sit > 40 px above centre. Next card: 0.25 s fade, no slide. Sheets: fade + 8 px rise
-(0.25 s). Logo: the launch mark on "All caught up" and the loading mark after 0.5 s of loading, drawn as inline SVG
-with the brand geometry (`docs/design/brand/logo-*.svg`), animated with CSS (`stroke-dashoffset`; the 3D tilt with
-`transform: rotate3d` + `perspective`). **Reduce Motion:** no lift, no rise, no tilt or draw-in (the finished mark),
-the loading mark pulses opacity; the question's colour crossfade stays (017 #17).
+**Motion:** reveal = the answer fades in (`animate-fade-in`) and the question crossfades to `text-ink-receded`
+(`transition-colors`, 0.25 s ease-in-out); the answer's space is reserved before reveal (`invisible` slot), so the
+question never moves (017 rule 8); the reveal lift (017 #14) only when the question would sit > 40 px above centre
+(`motion-safe:` transform). Next card: 0.25 s fade, no slide. Sheets: `animate-sheet-in` (fade + 8 px rise).
+Logo: the launch mark on "All caught up" and the loading mark after 0.5 s of loading, drawn as inline SVG with the
+brand geometry (`docs/design/brand/logo-*.svg`), animated with CSS (`stroke-dashoffset`; the 3D tilt with
+`transform: rotate3d` + `perspective`). **Reduce Motion** (`motion-reduce:`): no lift, sheets fade without the rise
+(`motion-reduce:animate-fade-in`), no tilt or draw-in (the finished mark), the loading mark pulses opacity
+(`motion-reduce:animate-pulse-mark`); the question's colour crossfade and the answer's fade stay (017 #17: they
+don't move anything).
 
 ## 5. Screens
 
-Copy, states and ids follow the iOS specs cited; ids keep the iOS `accessibilityIdentifier` names as `id`/`data-testid`
-so tests read the same (`study.reveal`, `study.forgot`, `study.gotIt`, `study.remaining`, …).
+Each screen: the phone first, then what `md:` / `lg:` add. Copy, states and ids follow the iOS specs cited; ids keep
+the iOS `accessibilityIdentifier` names as `id`/`data-testid` so tests read the same (`study.reveal`,
+`study.forgot`, `study.hard`, `study.gotIt`, `study.easy`, `study.remaining`, …). Class lists: §6.
 
 ### Sign-in (`SignIn`; specs 030c, 030f, 030g)
-The consent page's column, optically centred (48 px above the middle): the logo mark 72 px (`logo-light`/`logo-dark`
-SVG), "la carte" in title bold, "Sign in to get your deck." in secondary ink, then **Continue with Apple** above
-**Continue with Google**: the two 44 px pills to Apple's and Google's guidelines, official files only (as on the
-consent page), Apple black on light / white on dark, Google's Light / Dark button colours. Under them a two-line
-error slot (030c decision 8 copy) and a "Privacy" link. No server field (the web app talks to its own origin).
-Both buttons start the server's OAuth redirect flow (§7); while it runs the pressed button shows a small spinner.
+**Phone:** the consent page's column, 24 px margins, optically centred (its centre 48 px above the middle): the logo mark 72 px,
+"la carte" in title bold, "Sign in to get your deck." in secondary ink, then **Continue with Apple** above **Continue
+with Google**: the two 44 px pills to Apple's and Google's guidelines, official files only (as on the consent page),
+Apple black on light / white on dark, Google's Light / Dark button colours. Under them a two-line error slot (030c
+decision 8 copy) and a "Privacy" link. No server field (the web app talks to its own origin). Both buttons start the
+server's OAuth redirect flow (§8); while it runs the pressed button shows a small spinner.
+**Wider:** the column stops at 22 rem; nothing else changes.
 
 ### Study (`Study` = `StudyBar` + `CardFace` + `RatingRow`; specs 001, 009c, 011, 014d, 015, 017, 021)
-- **Bar:** Deck (list) left, Add (plus) right, both 44 px; between them the counter "**8** to review" / "**3** at
-  risk" / "**15** new", footnote-size secondary ink with only the number in accent. Click opens the milestones
-  popover (`popover` attribute, anchored under the counter; rows only, as on iOS). The same slot shows the notices
-  ("Reviews done", "Reported", "Couldn't save the edit", …) in secondary ink, no accent.
-- **Card text:** spec 017 unchanged, measured in the web column (≤ 578 px wide, 24 px margins): question ≤ 24 chars
-  large title medium, 25–60 title medium, longer or with a line break title2 medium; the answer one tier below
-  (short: title2, regular under a centred question, medium under a leading one; else body). **Alignment from
-  rendered lines:** 1–2 lines centre (with `text-wrap: balance`), 3+ lines lead; one axis per card (#16): under a
-  leading question the answer leads too. **Weight transfer** (#17, #18): on reveal the question goes
-  `--ink-receded`, the answer is ink. Overlong content scrolls inside the stage; the bar and row never scroll.
-  Line measurement: the same "taller than when clamped to 2 lines" check, done with `-webkit-line-clamp: 2` on a
-  hidden clone (`ResizeObserver` re-runs it on resize).
-- **Row:** before reveal one quiet "Show answer"; after, "Forgot" and "Got it", title3 ink text buttons 40 px apart,
-  each with its key cap 8 px below (18 px tall, hairline 16% ink, radius 4) on keyboards only. While ↓/↑ is held the
-  labels read "Hard"/"Easy" as on iOS (019 #6).
-- **Person cards** (014d): photo 240 px wide 4:5 radius 20 (300 px at × 1.25), hint "Name and description?" under it;
-  revealed layout photo → name → description as on iOS. A failed photo shows the hairline placeholder and files the
-  silent `broken_photo` report.
-- **Report** (015, 016): the iOS confirmation dialog's items, as a small `<dialog>` menu anchored to the card (no
+**Phone:**
+- **Bar:** Deck (list) left, Add (plus) right, both 44 px, 16 px from the edges; between them the counter "**8** to
+  review" / "**3** at risk" / "**15** new", subheadline secondary ink with only the number in accent. Click opens the
+  milestones popover (`popover` attribute, anchored under the counter; rows only, as on iOS). The same slot shows
+  the notices ("Reviews done", "Reported", "Couldn't save the edit", …) in secondary ink, no accent.
+- **Card text:** spec 017 unchanged, measured in the card column (window − 48 px, at most 578 px): question ≤ 24
+  chars `text-card-1` medium, 25–60 `text-card-2` medium, longer or with a line break `text-card-3` medium; the
+  answer one tier below (short: `text-card-3`, regular under a centred question, medium under a leading one; else
+  `text-card-body`). **Alignment from rendered lines:** 1–2 lines centre (`text-center`, balanced wrap), 3+ lines
+  lead (`text-left`, pretty wrap); one axis per card (#16): under a leading question the answer leads too.
+  **Weight transfer** (#17, #18): on reveal the question goes `text-ink-receded`, the answer is ink. Overlong content
+  scrolls inside the stage; the bar and row never scroll. Line measurement: the same "taller than when clamped to 2
+  lines" check, done with `line-clamp-2` on a hidden clone (`ResizeObserver` re-runs it on resize; the tier and axis
+  classes are the only classes the script chooses).
+- **Row:** before reveal one quiet "Show answer"; after, **Forgot** and **Got it**, title3 ink text buttons 40 px
+  apart, 48 px above the bottom edge. While ↓/↑ is held the labels read "Hard"/"Easy" as on iOS (019 #6).
+- **Person cards** (014d): photo 240 px wide 4:5 `rounded-sheet`, hint "Name and description?" under it; revealed
+  layout photo → name → description as on iOS. A failed photo shows the hairline placeholder and files the silent
+  `broken_photo` report.
+- **Report** (015, 016): the iOS confirmation dialog's items, as a `<dialog>` action sheet from the bottom (no
   title): "Ask about this card", "This is wrong", "I don't want this card", "I doubt this is correct", "I want it
   phrased differently", "Other…", Cancel. "Other…" opens "What's wrong?" with a text field and "Report". "Ask about
   this card" opens the chosen AI app's **web** URL with the prompt (Vibe → Le Chat, Claude, ChatGPT, Perplexity, Grok,
   Copy only), in a new tab.
-- **Inline edit** (010): the text becomes a `contenteditable`-free `<textarea>` in the same font, colour and width;
+- **Inline edit** (010): the text becomes a `<textarea>` in the same font, colour and width (`field-sizing-content`);
   caret in accent; Enter saves (optimistic `PATCH /cards/{id}`), Esc cancels.
 
+**`sm:` + `keys:`** each rating button shows its key cap 8 px under the label (18 px tall, `ring-ink/16`,
+`rounded-key`): Space; ← →.
+**`md:`** the whole screen moves into the centred 640 × 600 column, row 24 px above its bottom; the row shows
+**Forgot · Hard · Got it · Easy**, 32 px apart (caps 1 2 3 4); holding ↓/↑ no longer relabels (Hard and Easy are on
+screen). The report menu anchors to the card as a small popover instead of the bottom sheet.
+**`lg:`** card text × 1.25 (person photo 300 px); bar inset 24 px.
+
 ### All caught up, empty, error, loading
-- **All caught up:** the launch mark 64 px (draws in once), "All caught up" in the question's large style, "Next card
-  in 23 hours" in subheadline secondary ink, optically centred; bar keeps Deck and Add, no counter.
+- **All caught up:** the launch mark 64 px (draws in once), "All caught up" in `text-card-1` medium, "Next card in 23
+  hours" in subheadline secondary ink, optically centred (48 px above the middle); bar keeps Deck and Add, no counter.
 - **No cards yet** / "Ask your agent to add some"; **Can't reach your deck** with a retry icon button (001 #5–7).
 - **Loading:** nothing for 0.5 s, then the loading mark (009c #4).
+All follow Study's `md:` column and `lg:` scale.
 
 ### Cards (deck) and search (`Deck`, `SearchField`, `NoteRow`; specs 002, 009a, 014c, 028)
-A sheet (full window on a phone): close (xmark) left, Settings (gear) and Add (plus) right; "Cards" title bold; a
-search field always visible (`/` focuses it; 0.3 s debounce, `GET /notes?query=`); one row per note: `surface`,
-radius 12, hairline ring, 8 px apart; meta line (queue label left from `note.next`, "N directions" right), front in
-ink, back in secondary ink, one line each with an ellipsis; person rows with a 44 px circle photo. Click opens the
-editor. Delete: a row's context menu (right-click / long-press: Edit, Delete) and the Delete key on a focused row;
-both delete at once, as iOS's swipe does. Empty states "No matches", "No cards yet", "Can't reach your deck". A
-`9 notes · 14 cards` footnote closes the list.
+**Phone:** a full-window sheet: close (xmark) left, Settings (gear) and Add (plus) right; "Cards" title bold; a
+search field always visible (0.3 s debounce, `GET /notes?query=`; its focus ring is drawn on the field, not the
+input); one row per note: `surface`, radius 12, hairline ring, 8 px apart; meta line (queue label left from
+`note.next`, "N directions" right), front in ink, back in secondary ink, one line each with an ellipsis; person rows
+with a 44 px circle photo. Tap opens the editor. Delete: a row's context menu (long-press / right-click: Edit,
+Delete) and the Delete key on a focused row; both delete at once, as iOS's swipe does. Empty states "No matches",
+"No cards yet", "Can't reach your deck". A `9 notes · 14 cards` footnote closes the list.
+**`sm:` + `keys:`** the search field shows its `/` cap (`/` focuses it).
+**`md:`** the sheet floats (§3).
 
 ### Note editor (`NoteEditor`; specs 014c, 027, 009b)
-A sheet: Cancel (xmark) left, title centred ("New card" / "Edit card" / "New person" / "Edit person"), Save
-(checkmark) right, disabled until valid. New notes: a Basic | Person segmented control. Fields in one `surface`
-group with a caption label each (Front, Back; or Photo URL with an 88 px circle preview, Name, Description
-"Role, or how you know them"). "Directions" as checkmark rows (`role="checkbox"`, never toggles), footer "Each
-direction is its own card." / "Choose at least one direction". Editing an existing note adds "Delete card" (destructive) at
-the bottom. Closing with changes asks "Discard changes?" (a `<dialog>` alert).
+**Phone:** a full-window sheet: Cancel (xmark) left, title centred ("New card" / "Edit card" / "New person" / "Edit
+person"), Save (checkmark) right, disabled until valid. New notes: a Basic | Person segmented control (220 px,
+centred). Fields in one `surface` group with a caption label each (Front, Back; or Photo URL, Name, Description
+"Role, or how you know them"); once the Photo URL holds a URL, an 88 px circle preview appears above the group (none
+while it's empty: an empty grey disc is noise). "Directions" as checkmark rows (`role="checkbox"`, never toggles),
+footer "Each direction is its own card." / "Choose at least one direction". Editing an existing note adds "Delete
+card" (destructive) at the bottom. Closing with changes asks "Discard changes?" (an alert, below).
+**`md:`** the sheet floats.
 
 ### Settings (`Settings`; specs 003, 004, 016b, 030c, 030d, 033)
-A sheet pushed from Cards (back chevron). Groups as on iOS, in order:
+**Phone:** a full-window sheet pushed from Cards (back chevron). Groups as on iOS, in order:
 1. **Account:** email + "Signed in with Google/Apple"; "Access tokens" ›; "Sign Out".
 2. **Connect an AI App:** one row that opens **`/connect`** (the existing server page, same tab, back returns to
    the app); footer "Let Claude, ChatGPT or Vibe read and add cards in your deck." The app doesn't rebuild it.
-3. **Appearance:** System / Light / Dark / Forest segmented control; applies at once.
-4. **Ask AI:** App picker (`<select>` styled as a value row).
+3. **Appearance:** System / Light / Dark / Forest segmented control in a group; applies at once.
+4. **Ask AI:** App picker (`<select>` styled as a value row with an up/down chevron).
 5. "Privacy Policy" ↗ and **Delete Account** (destructive), footer "Deletes your account and all its data from the
    server."
 
 **Access tokens** (030d): rows with name and "Created · Last used · Expires" footnote, a "Revoke" text button in
 destructive red (the web has no swipe); + opens the form (name, expiry Never / 30 days / 90 days / 1 year); the new
-token is shown once, monospaced, with "Copy" and "You won't see this token again."
+token is shown once, monospaced (`font-mono`), with "Copy" and "You won't see this token again."
+**`md:`** the sheet floats.
 
-### Delete account (030c decision 9)
-An alert `<dialog>` in the system alert's shape (300 px, radius 16, two buttons): "Delete your account?" /
-"Your deck, reviews, activity and feedback are deleted from the server. This can't be undone." / Cancel ·
-**Delete Account** (destructive, bold). Focus starts on Cancel. Then `DELETE /me`; on success, the sign-in screen;
-on failure "Couldn't delete your account. Try again."
+### Alerts: delete account (030c decision 9), discard changes
+At every width the system alert's shape: 300 px (24 px from a phone's edges at most), radius 16, two buttons:
+"Delete your account?" / "Your deck, reviews, activity and feedback are deleted from the server. This can't be
+undone." / Cancel · **Delete Account** (destructive, semibold). Focus starts on Cancel. Then `DELETE /me`; on success,
+the sign-in screen; on failure "Couldn't delete your account. Try again."
 
-## 6. Blind A/B: the study screen
+## 6. Component recipes
 
-Three directions, full viewports at 390 and 1440, light and dark, front and revealed, judged blind by design-critic
-(round 1):
+The class lists, exactly as the mockups use them (`gen.py`). Each is written once, in its Svelte component.
+
+**Shared**
+
+| Component | Classes |
+|---|---|
+| `IconButton` | `grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-ink hover:bg-hairline focus-ring` |
+| `Icon` (`<svg>`) | `size-5.5` + attributes `fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"` |
+| `TextButton` | `inline-flex min-h-11 min-w-11 cursor-pointer flex-col items-center justify-center gap-2 rounded-row px-4 text-title3 text-ink hover:bg-hairline focus-ring`; `wide` prop: `inline-flex` → `hidden md:inline-flex` |
+| `KeyHint` (span around `<kbd>`) | `hidden text-footnote text-ink-secondary keys:sm:block` |
+| `<kbd>` | `inline-block font-sans h-4.5 min-w-4.5 rounded-key px-1.25 text-center leading-4.25 ring-1 ring-ink/16 ring-inset` |
+| `Logo` (asset swap) | `… dark:hidden` + `… hidden dark:block` (the inline-SVG `Logo` component takes `fill-ink` / `fill-accent` and needs neither) |
+
+**Study**
+
+| Component | Classes |
+|---|---|
+| `Study` frame / column | `h-dvh md:grid md:place-items-center` / `safe-area flex h-dvh flex-col md:h-study md:max-h-dvh md:w-full md:max-w-measure` |
+| `StudyBar` | `flex items-center justify-between gap-2 p-4 lg:py-6` |
+| `Counter` / its number | `inline-flex min-h-11 cursor-pointer items-center rounded-full px-4 text-subheadline text-ink-secondary hover:bg-hairline focus-ring` / `font-normal text-accent` |
+| notice | `text-center text-subheadline text-ink-secondary` |
+| `CardFace` stage | `grid min-h-0 flex-1 items-center overflow-y-auto px-6` |
+| `CardText` | `mx-auto flex w-full max-w-card flex-col gap-6` + `text-center *:text-balance` (1–2 lines) or `text-left *:text-pretty` (3+) |
+| question | `font-medium tracking-title transition-colors` + tier + `text-ink` → `text-ink-receded` on reveal |
+| answer / its reserved slot | `text-ink animate-fade-in` + tier / `invisible` + tier |
+| tiers | `text-card-1` · `text-card-2` · `text-card-3` · `text-card-body` |
+| `RatingRow` | `flex min-h-dock items-start justify-center gap-10 px-6 pt-4 pb-12 md:gap-8 md:pb-6` |
+| `CaughtUp` / title / next | `mb-12 grid justify-items-center gap-6 text-center` / `text-card-1 font-medium tracking-title` / `text-subheadline text-ink-secondary` |
+
+**Sheets, lists, forms**
+
+| Component | Classes |
+|---|---|
+| `Sheet` | scrim `fixed inset-0 flex items-center justify-center bg-scrim md:p-10` around the panel `flex size-full flex-col overflow-hidden bg-background animate-sheet-in motion-reduce:animate-fade-in md:h-sheet md:max-h-full md:max-w-measure md:rounded-sheet md:shadow-sheet` (a flex scrim: a grid one leaves `max-h-full` unresolved and the sheet overflows short windows) |
+| `SheetBar` / heading | `flex items-center justify-between gap-2 p-4` / `text-body font-semibold` |
+| pane / inner | `min-h-0 flex-1 overflow-y-auto px-4 pb-10` / `mx-auto max-w-measure` |
+| screen title | `text-title font-bold tracking-title` |
+| `SearchField` (`<label>`) | `my-4 flex min-h-11 items-center gap-2 rounded-row bg-surface px-4 text-ink-secondary ring-1 ring-hairline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink` |
+| its input / `/` cap | `min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-secondary` / `hidden font-sans rounded-key px-1.25 text-footnote ring-1 ring-hairline ring-inset keys:sm:inline` |
+| list | `grid grid-cols-1 gap-2` (`grid-cols-1` is `minmax(0,1fr)`: without it a long truncated row widens the column past the window) |
+| `NoteRow` | `block rounded-row bg-surface px-4 py-3 ring-1 ring-hairline hover:ring-ink/20 focus-ring`; meta `flex justify-between gap-4 text-footnote text-ink-secondary`; front `truncate`; back `truncate text-ink-secondary`; person: `mt-1 flex items-center gap-3` around the avatar and a `min-w-0` text block |
+| avatar | `size-11 shrink-0 rounded-full bg-hairline object-cover` |
+| count footnote | `mt-6 text-center text-footnote text-ink-secondary` |
+| `Group` title / group | `mx-4 mt-6 mb-2 text-body font-semibold first:mt-4` / `overflow-hidden rounded-row bg-surface ring-1 ring-hairline separators-inset` |
+| `Cell` | `flex min-h-11 w-full items-center justify-between gap-4 px-4 py-2.75 text-left` (no colour: ink by inheritance; `destructive` prop adds `text-destructive`) |
+| `Cell` as button/link | the above + `cursor-pointer hover:bg-ink/4 focus-ring focus-ring-inset` |
+| cell detail / value / chevron | `block text-footnote text-ink-secondary` / `inline-flex items-center gap-1.5 text-ink-secondary` / `h-3.25 w-2 shrink-0 text-ink-secondary` |
+| group footnote | `mx-4 mt-2 text-footnote text-ink-secondary` |
+| `Field` / label / input | `grid min-h-11 w-full gap-0.5 px-4 py-2.75 text-left` / `text-footnote text-ink-secondary` / `field-sizing-content min-h-6 resize-none bg-transparent text-ink outline-none placeholder:text-ink-secondary` |
+| `Segmented` / segment | `grid rounded-seg bg-ink/6 p-0.5` + `grid-cols-4 mx-4` (Appearance, inside a `py-2` group) or `grid-cols-2 mx-auto my-4 w-55` (Basic / Person) / `min-h-8 cursor-pointer rounded-thumb text-subheadline text-ink focus-ring aria-pressed:bg-surface aria-pressed:font-semibold aria-pressed:shadow-thumb` |
+| Revoke | `min-h-11 cursor-pointer rounded-row px-4 text-body text-destructive hover:bg-hairline focus-ring` |
+| `Alert` (`<dialog>`) | `w-full max-w-alert overflow-hidden rounded-alert bg-surface text-center shadow-alert backdrop:bg-scrim`; body `px-4 pt-5 pb-4`, title `text-body leading-snug font-semibold`, message `mt-1 text-footnote`; actions `grid grid-cols-2 border-t border-hairline`, buttons `min-h-11 cursor-pointer focus-ring focus-ring-inset`, the second + `border-l border-hairline font-semibold text-destructive` |
+| `SignIn` | `safe-area h-dvh` > `grid h-full place-items-center p-6` > `mb-24 w-full max-w-signin text-center`; mark `mx-auto size-18`; title `mt-6 text-title font-bold tracking-title`; line `mt-2 text-ink-secondary`; buttons `mt-10 grid gap-3` of `.signin-button` (`.apple`); legal `mt-6 text-footnote text-ink-secondary`, link `underline decoration-1 underline-offset-3 focus-ring` |
+
+**`<dialog>` note.** The mockups draw sheets and alerts with a fixed wrapper, because a static page can't open a
+modal. In the app they are `<dialog>`s opened with `showModal()`: the UA's dialog defaults are cleared once in
+`app.css`'s base layer (`dialog { margin: auto; padding: 0; border: 0; max-width: none; max-height: none; color:
+inherit; background: none; }`), `backdrop:bg-scrim` replaces the scrim's background, and the panel classes stay as
+above. The 40 px window margin from `md` then needs a named token (`--spacing-sheet-max: calc(100dvh - 80px)`, used
+as `md:max-h-sheet-max`): engineers add the token, never the arbitrary value.
+
+## 7. Blind A/B
+
+### Round 1–2: the study screen (before Tailwind)
+Three directions, full viewports at 390 and 1440, light and dark, front and revealed, judged blind by design-critic:
 
 | Direction | Score |
 |---|---|
@@ -204,48 +482,71 @@ Three directions, full viewports at 390 and 1440, light and dark, front and reve
 
 The card lost on "one thing on screen" (the slab outweighs the word; dark mode a muddy grey step). The winner took
 the column's centred 640 px bar and its distance to the actions, plus the critic's fixes (8 px cap gap, one cap
-size, reserved answer slot, balanced wrap).
+size, reserved answer slot, balanced wrap). Round 2 (not blind): **Study 8.5/10, other screens 7/10**. Taken after
+it: the study column 600 px tall, sheets 640 px wide, no default button border on form rows, an up/down chevron on
+the Ask AI picker, sign-in 48 px above centre, a 1 px Privacy underline. Declined: a darker receded question (70%
+ink): spec 017 #18 deliberately lightened it on iOS (user, 2026-11-29); `#737371` is the lightest that meets 4.5:1.
 
-Round 2 (not blind: the revised winner and every other screen): **Study 8.5/10, other screens 7/10**, "iterate,
-close". Taken after it: the study column down to 600 px tall (actions closer to the answer), sheets 640 px wide
-(the 560 px sheet let Study's bar show beside it), no default button border on form rows (dark bevel), an iOS-style
-up/down chevron on the Ask AI picker, sign-in 48 px above centre, a 1 px Privacy underline. Declined: a darker
-receded question (70% ink): spec 017 #18 deliberately lightened it on iOS (user, 2026-11-29); the web value
-`#737371` is the lightest that meets 4.5:1, so the two platforms stay as close as WCAG allows. Every render passes
-`design-review.py --mode web` (82 of 82: 14 screens × 390/1440 × light/dark, plus 13 forest).
+### Round 3: hand-written CSS vs Tailwind mobile-first (2026-11-30)
+Does the move to Tailwind change anything a user sees? The current hand-written mockups against the Tailwind
+mobile-first ones, unlabelled (A/B in random order), 36 full-viewport pairs: Study (front, revealed, long card, all
+caught up), Cards, editor, Settings, sign-in at **390 and 768**, light and dark, plus forest. Judged by
+design-critic, key revealed after the verdict.
 
-## 7. Svelte structure, and what is SPA-only
+| Version | Score |
+|---|---|
+| Hand-written CSS (before) | 6.5 |
+| **Tailwind, mobile first** | **7.5** (won) |
+
+- Phone Study screens are pixel-identical. At 768 only the Tailwind version shows the four rating buttons (Forgot ·
+  Hard · Got it · Easy, gaps equal edge to edge, group centred, caps 8 px under the labels); the old one still had two.
+- Lists and forms are 2–4 px denser per row (iOS footnote/subheadline line heights instead of an inherited 1.5):
+  rated slightly better, closer to iOS. Sign-in's title block is tighter: slightly better. No colour, contrast or
+  theme change; no regression.
+- Fixed after the verdict (both versions had them): the deck rows overflowed a phone window (a long truncated row
+  widened the grid column; `grid-cols-1` fixes it, and "N directions" shows again); sign-in sat 25 px above the
+  middle instead of 48 (`mb-24`); footnote line height set to iOS's 13/18 (1.385).
+- Also found while converting: destructive rows rendered in ink when the cell recipe set a colour (rule 3), the
+  sheet overflowed short windows with a grid scrim (now flex), `<kbd>` inherited Tailwind's monospace (now
+  `font-sans`), and forest kept its secondary ink under Increase Contrast (now overridden in every theme).
+
+Every render passes `design-review.py --mode web`: **126 of 126** (14 screens × 390/768/1440 × light/dark, plus 14
+forest screens × 3 widths).
+
+## 8. Svelte structure, and what is SPA-only
 
 Components (each mock page marks them): `App` (theme, auth state, view switch) · `SignIn` · `Study` (`StudyBar`,
 `Counter` + `Milestones` popover, `CardFace` with `CardText`, `RatingRow`, `ReportMenu`, `CaughtUp`, `Message`) ·
-`Sheet` (the `<dialog>` wrapper) · `Deck` (`SearchField`, `NoteRow`) · `NoteEditor` · `Settings` (`Group`, `Row`,
-`Segmented`) · `AccessTokens` · `Alert` · `Logo` (`progress`, launch / loading variants) · `Icon`. One global
-`tokens.css` + base; everything else in component `<style>` blocks.
+`Sheet` (the `<dialog>` wrapper) · `Deck` (`SearchField`, `NoteRow`) · `NoteEditor` · `Settings` (`Group`, `Cell`,
+`Segmented`) · `AccessTokens` · `Alert` · `Logo` (`progress`, launch / loading variants) · `Icon` · `TextButton`,
+`IconButton`, `KeyHint`. Styling: §2 and §6 (one `app.css`, utilities in markup, no component `<style>`).
 
 Nothing here needs SvelteKit-style server rendering. Flags for the architect:
 - **Routing:** client-side. The views are Study (root), Cards, editor, Settings, tokens; sheets are state, not
   pages. If they get URLs (`/app/cards`, `/app/settings`), the server must answer every `/app/*` with `index.html`
   (one SPA fallback route); with hash URLs it needn't. **Deep links are not required by the design.**
-- **First paint:** no SSR, so the shell paints `background` at once (inline-free: theme read by a tiny blocking
-  `theme.js` before the CSS loads, to avoid a light flash in dark/forest) and the loading mark only after 0.5 s.
+- **First paint:** no SSR, so the shell paints `background` at once (theme read by a tiny blocking `theme.js`
+  before the CSS loads, to avoid a light flash in dark/forest) and the loading mark only after 0.5 s.
+- **Build:** Vite + `@tailwindcss/vite` emit one hashed CSS file (unused utilities are never generated); no runtime
+  CSS-in-JS.
 - **OAuth:** a public client with PKCE and an https redirect to `/app/` (the callback is handled client-side). The
   server needs a built-in first-party client (like `la-carte-ios`): a DCR client would get the agents' consent page
   and is refused `DELETE /me` and `POST /me/tokens` (`_app_only`, auth.py). Where the tokens live (memory + refresh
   token in storage vs an httpOnly cookie) is the architect's call; the design doesn't depend on it.
 - **Same origin** avoids CORS (today only `/token` and `/revoke` send CORS headers) and keeps `/connect` and
   `/privacy` one click away.
-- **CSP:** the app needs `script-src 'self'` and `connect-src 'self'`; no inline scripts, no web fonts, no third
-  parties (the Ask AI links open new tabs, they don't fetch).
+- **CSP:** the app needs `script-src 'self'` and `connect-src 'self'`; `style-src 'self'` holds (Tailwind emits a
+  file, no inline styles); no web fonts, no third parties (the Ask AI links open new tabs, they don't fetch).
 
-## 8. Out of v1 by design
+## 9. Out of v1 by design
 Nothing the iOS app lacks (no stats, streaks, decks, import). The widget and the share/Ask-AI native handoffs are
 iOS-only; the rating drag waits on decision 4.
 
-## 9. Open questions for the user
+## 10. Open questions for the user
 1. **Scope of v1:** study only (sign-in, Study, all-caught-up, Settings with sign out / theme / delete account), or
    editing too (Cards, search, editor, access tokens)? The design covers both; study-only halves the work.
 2. **URL:** `/app` on the API's host (the proposal), or a subdomain?
 3. **Same server:** served by the API (same origin: no CORS, one deploy, `/connect` and `/privacy` beside it), or a
    separate static host (needs CORS on the REST routes and a second deploy)?
-4. **Rating drag on the web:** v1 with Forgot / Got it on touch and the four grades on keys (proposal), or port the
-   96-dot dial for pointer and touch?
+4. **Rating on a phone browser:** Forgot / Got it below 720 px (proposal; four buttons from 720 are decided), or port
+   the 96-dot dial for touch at phone width?
