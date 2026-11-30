@@ -4,6 +4,8 @@ Status: ready
 Owners: design-lead (notes below, short) → ios-engineer → code-reviewer → qa-validator
 Depends on: 030b (OAuth + DCR on `/mcp`, deployed), 030c (Settings account section, build-time server URL).
 Backlog #73.
+Amended by: [033d](033d-connect-on-mac.md) (2026-11-30): its "Source of truth" replaces this spec's commands, links
+and config texts; the Config File disclosure becomes a change preview; Editors section; Handoff; /connect privacy rules.
 Design reference: docs/design/reference/04-list-dark.jpg (plain list rows), 03-detail-light.jpg (sheet); Settings →
 Access Tokens (030d) for the pushed screen.
 
