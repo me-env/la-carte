@@ -329,7 +329,15 @@ API notes: a new `appAvailabilities` (v2) needs one inline `territoryAvailabilit
 ids like `${ta0}` (ids named after the territory, `${USA}`, are rejected); `betaAppReviewDetails` can't be
 saved without the contact name, email and phone; "What to Test" is per build (`betaBuildLocalizations.whatsNew`),
 so set it on each new upload (done by hand with the API so far, from the listing's "What to Test"). Not possible through the API: App Privacy (web UI only). A build attaches to the
-App Store version only if its marketing version is the same (`1.0.0`). Nothing has been submitted.
+App Store version only if its marketing version is the same (`1.0.0`).
+
+Submission (2026-11-30): App Review contact and TestFlight beta review contact (name, email, phone; values only
+in App Store Connect), beta `demoAccountRequired` false with the App Review notes, copyright (`2026 <owner name>`)
+and build 202611300537 attached to version 1.0.0. Release type: `AFTER_APPROVAL` (automatic, the default). Submitting
+uses `reviewSubmissions` (platform `IOS`) → `reviewSubmissionItems` (the `appStoreVersion`) → PATCH
+`submitted: true`. Adding the item failed with `STATE_ERROR.APP_DATA_USAGES_REQUIRED` ("You must have published
+answers to your app's data usages."): App Privacy must be **published** in the web UI first (saved isn't enough).
+An empty review submission in `READY_FOR_REVIEW` is left open and gets reused on the next attempt.
 
 ## The API the phone talks to
 The simulator reaches `127.0.0.1:8000` on the Mac, but a phone can't. Deploy the API with HTTPS
