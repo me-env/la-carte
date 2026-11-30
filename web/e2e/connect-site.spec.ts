@@ -1,7 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
 import { BASE } from "./helpers";
 
-// Spec 033e (/connect v2) in real browsers: the primaries copy the right text and the links still navigate.
+// Spec 033e (/connect v2) in real browsers: the primaries copy the right text and the links still navigate. Since
+// 033f these run on the computer setup (desktop browsers detect it); the setups are connect-setups.spec.ts.
 // The API pages are served by the same API as the web app (scripts/web-e2e.sh), so the connector URL here is that
 // server's default (`http://127.0.0.1:8000/mcp`, no LA_CARTE_PUBLIC_URL): each test reads the expected text from the
 // page's own copy target and checks it is the connector URL / command shape. The exact strings are pytest's job.
@@ -47,7 +48,7 @@ test.describe("chromium clipboard", () => {
     await page.goto(`${BASE}/connect/vibe`);
     const app = page.locator("#vibe-app-link");
     await expect(app).toBeVisible(); // pointer device: the app link, not the web link
-    await expect(page.locator("#vibe-web-link")).toBeHidden();
+    await expect(page.locator("#vibe-web-link")).toHaveCount(0); // 033f: one primary
     expect(await app.innerText()).toBe("Copy URL and open Vibe");
     const url = (await page.locator("#vibe-url").textContent()) ?? "";
     // lechat:// has no handler in the test browser: the click must still copy and not throw.
@@ -83,19 +84,20 @@ test.describe("chromium clipboard", () => {
 
 test("testConnectHome_tilesNavigate", async ({ page }) => {
   await page.goto(`${BASE}/connect`);
-  await expect(page.locator("a.tile")).toHaveCount(11);
+  await expect(page.locator(".setup-computer a.tile")).toHaveCount(11);
   await page.locator("#tile-opencode").click();
-  await expect(page).toHaveURL(`${BASE}/connect/opencode`);
-  await expect(page.locator("h1")).toHaveText("OpenCode");
+  // 033f: the computer setup's tiles and back link carry #computer.
+  await expect(page).toHaveURL(`${BASE}/connect/opencode#computer`);
+  await expect(page.locator(".setup-computer h1")).toHaveText("OpenCode");
   await page.locator("#back").click();
-  await expect(page).toHaveURL(`${BASE}/connect`);
+  await expect(page).toHaveURL(`${BASE}/connect#computer`);
 });
 
 test("testConnectT3Code_pointerNavigates", async ({ page }) => {
   await page.goto(`${BASE}/connect/t3-code`);
   await page.locator("#t3-code-link").click();
-  await expect(page).toHaveURL(`${BASE}/connect/claude-code`);
-  await expect(page.locator("h1")).toHaveText("Claude Code");
+  await expect(page).toHaveURL(`${BASE}/connect/claude-code#computer`);
+  await expect(page.locator(".setup-computer h1")).toHaveText("Claude Code");
 });
 
 test("testConnectClaude_addLinkOpensPrefilledURL", async ({ page }) => {
@@ -111,7 +113,8 @@ test("testConnectClaude_addLinkOpensPrefilledURL", async ({ page }) => {
 
 test("testConnectVSCode_addLinkOpensRedirect", async ({ page }) => {
   await page.goto(`${BASE}/connect/vscode`);
-  await expect(page.locator("#vscode-mac-only")).toBeHidden();
+  await expect(page.locator("#vscode-mac-only")).toHaveCount(0); // 033f: removed
+  await expect(page.locator("#vscode-next")).toBeVisible();
   const [popup] = await Promise.all([page.waitForEvent("popup"), page.locator("#vscode-link").click()]);
   expect(popup.url()).toMatch(/^https:\/\/vscode\.dev\/redirect\?url=vscode%3Amcp%2Finstall/);
 });
