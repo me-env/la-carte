@@ -312,7 +312,7 @@ img, video { display: block; max-width: 100%; height: auto; }
 /* Code wraps, never scrolls sideways; one click selects the whole block, even without the script. */
 .snippet { margin-top: var(--space-m); position: relative; }
 .snippet + .note { margin-top: var(--space-m); }
-.snippet pre {
+.snippet pre, .connect pre.diff {
   margin: 0;
   padding: 12px 16px;
   background: var(--surface);
@@ -326,6 +326,28 @@ img, video { display: block; max-width: 100%; height: auto; }
   font-size: var(--text-subheadline);
   user-select: all;
   -webkit-user-select: all;
+}
+/* "What it changes" (spec 033d): a monochrome unified diff in the code-block style. Not a copy target: no Copy
+   button, no select-all, no token wraps. */
+.connect .changes, .connect .meta { margin-top: var(--space-s); font-size: var(--text-footnote);
+  color: var(--ink-secondary); }
+.connect .changes { margin-top: var(--space-m); }
+.connect .changes + pre.diff { margin-top: var(--space-xs); }
+.connect pre.diff code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--text-footnote); }
+.connect .privacy { margin-top: var(--space-xl); }
+/* App and editor links: Claude and Vibe as text links, the browser fallback on the same line; "Add to …" as a
+   bordered text button in ink, no logo. */
+.connect .links { margin-top: var(--space-m); }
+.connect .action {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-m);
+  border-radius: var(--radius-row);
+  box-shadow: inset 0 0 0 1px var(--ink);
+  color: var(--ink);
+  font-weight: 500;
+  text-decoration: none;
 }
 /* site.py wraps each shell token in .tok: a line breaks only at a space, never after a token's `-`. A token wider
    than the block (a long JSON argument) still wraps inside, so nothing scrolls sideways. */

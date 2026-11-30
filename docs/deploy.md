@@ -19,6 +19,7 @@ docker-compose.yml (repo root)
              LA_CARTE_SIGNUP (default open)  → `open`, or `allowlist`: only LA_CARTE_ALLOWED_EMAILS + the owner
              LA_CARTE_ALLOWED_EMAILS (allowlist only) → comma-separated emails
              LA_CARTE_SUPPORT_EMAIL, LA_CARTE_OPERATOR_NAME, LA_CARTE_APP_STORE_URL (optional) → web pages (030h)
+             LA_CARTE_SOURCE_URL (optional) → /connect's privacy note links to the source code (033d)
     auth     Authorization: Bearer <a user's token> on every request except the deliberately public ones:
              /health, the icons, the web pages (/, /privacy, /support, /site/…), the OAuth sign-in
              (/authorize, /token, /revoke, /register, /oauth/*, /.well-known/*) and the API docs
@@ -61,6 +62,7 @@ docker-compose.yml (repo root)
    LA_CARTE_SUPPORT_EMAIL=<contact email>                           # web pages (spec 030h)
    LA_CARTE_OPERATOR_NAME=<who runs the service>
    LA_CARTE_APP_STORE_URL=<App Store link>                          # optional; unset: "Coming soon"
+   LA_CARTE_SOURCE_URL=<public repository URL>                      # optional; unset: no source link (033d)
    ```
    Without both Google values the API starts with Google sign-in off (personal access tokens only); Google
    sign-in also needs `LA_CARTE_PUBLIC_URL` with https. Only variables listed in `docker-compose.yml` reach
@@ -255,7 +257,8 @@ from: its "What the user provides"). Secrets only in Dokploy, never in the repo.
 - The landing page is `<PUBLIC>/`, the privacy policy `<PUBLIC>/privacy`, support `<PUBLIC>/support`, served
   by the same container and filled at startup from `LA_CARTE_SUPPORT_EMAIL` (unset: no contact line),
   `LA_CARTE_OPERATOR_NAME` (unset: "the developer of la carte") and `LA_CARTE_APP_STORE_URL` (unset: "Coming
-  soon to the App Store"): restart after a change.
+  soon to the App Store"): restart after a change. `/connect` (spec 033d) also links its privacy note to
+  `LA_CARTE_SOURCE_URL` (the public repository; unset: no link).
 - The privacy policy's "Last updated" is written in `api/src/la_carte_api/site/privacy.html`: change it with the text.
 - Volume backups: keep **30 days or less** (the privacy policy promises it).
 - Server logs: only the newest few megabytes (the `logging:` rotation in `docker-compose.yml`, see above).

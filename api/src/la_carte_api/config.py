@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     support_email: str | None = None
     operator_name: str | None = None
     app_store_url: str | None = None
+    # The public source code (spec 033d): /connect's privacy note links to it; unset -> no link.
+    source_url: str | None = None
     host: str = "127.0.0.1"
     port: int = 8000
     # Sign-in (spec 030b). Google "Web application" client; neither set and not `fake`: the
