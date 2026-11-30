@@ -1,6 +1,6 @@
 # Web app: design exploration (2026-11-30)
 
-Owner: design-lead. **Status: exploration, nothing built.** The web version of La Carte: sign in, then study and
+Owner: design-lead. **Status: phase 1 (sign-in, Study) built on branch `web-app` and reviewed (§11); phases 2–3 not built.** The web version of La Carte: sign in, then study and
 edit the one deck in a browser. Same feature set as the iOS app, nothing new. When the user has answered the open
 questions (end of this doc), architect turns this into a spec; this doc stays the design reference for it.
 
@@ -55,7 +55,7 @@ Svelte components (if a component needs one, the missing piece belongs in `app.c
 ```css
 /* la carte web app: the ONE global stylesheet (docs/design/web-app.md, "Tailwind setup"). Tailwind v4, CSS-first.
    Everything else is utility classes in the Svelte markup. Values are Theme.swift's (web contrast fixes noted). */
-@import "tailwindcss";
+@import "tailwindcss" source(".");  /* classes come from src/ only (not the lint fixtures) */
 
 /* ---------- Theme tokens: the only values utilities may use ---------- */
 @theme {
@@ -81,6 +81,7 @@ Svelte components (if a component needs one, the missing piece belongs in `app.c
   --spacing-study: 600px;   /* Study's column height from md */
   --spacing-sheet: 760px;   /* a floating sheet's height from md */
   --spacing-dock: 116px;    /* the rating row's reserved height */
+  --spacing-sheet-max: calc(100dvh - 80px);  /* a floating <dialog> sheet: 40 px from the window's edges (§6 note) */
 
   /* iOS text styles over a 17 px body (rem, so zoom and iPhone Dynamic Type scale them). */
   --text-large-title: 2rem;      --text-large-title--line-height: 1.15;
@@ -112,6 +113,7 @@ Svelte components (if a component needs one, the missing piece belongs in `app.c
   --shadow-sheet: 0 0 0 1px var(--hairline), 0 24px 64px rgb(0 0 0 / 0.18);
   --shadow-alert: 0 0 0 1px var(--hairline), 0 24px 64px rgb(0 0 0 / 0.2);
   --shadow-thumb: 0 1px 3px rgb(0 0 0 / 0.08);
+  --shadow-popover: 0 0 0 1px var(--hairline), 0 4px 16px rgb(0 0 0 / 0.08);  /* the milestones popover: no halo on the paper */
 
   --default-transition-duration: 250ms;               /* motion "standard" */
   --default-transition-timing-function: ease-in-out;
@@ -144,12 +146,13 @@ Svelte components (if a component needs one, the missing piece belongs in `app.c
     --background:    light-dark(#F9FAF5, #1A1A1A);
     --surface:       light-dark(#FFFFFF, #252525);
     --ink:           light-dark(#1C1C1C, #F2F2F0);
-    --ink-secondary: light-dark(#6B6B69, #8A8A88);  /* web: 5.1:1 in light, as on the site */
-    --ink-receded:   light-dark(#737371, #8A8A88);  /* web: iOS #8A8A88 is 3.3:1 in light; #737371 is 4.5:1 */
+    --ink-secondary: light-dark(#6B6B69, #8E8E8C);  /* web: 5.1:1 in light, as on the site; dark 4.67:1 on surface */
+    --ink-receded:   light-dark(#737371, #8E8E8C);  /* web: iOS #8A8A88 is 3.3:1 in light (#737371 4.5:1), 4.43 on dark surface */
     --hairline:      light-dark(rgb(0 0 0 / 0.08), rgb(255 255 255 / 0.08));
     --accent:        light-dark(#B8325A, #ED6E8C);
     --destructive:   light-dark(#D70015, #FF6961);  /* Apple's Increase Contrast reds: 5.4 / 5.4 / 5.7:1 */
     --card-scale: 1;
+    --person-text: calc(7rem * var(--card-scale));  /* room a person card keeps under its photo: name + description */
   }
   :root[data-theme="light"] { color-scheme: light; }
   :root[data-theme="dark"] { color-scheme: dark; }
@@ -167,6 +170,8 @@ Svelte components (if a component needs one, the missing piece belongs in `app.c
   body { background: var(--background); color: var(--ink); -webkit-font-smoothing: antialiased; }
   ::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
   input, textarea { caret-color: var(--accent); }  /* accent rule: the text caret */
+  /* <dialog> UA defaults cleared once (§6 "<dialog> note"): sheets and alerts carry their own recipes. */
+  dialog { margin: auto; padding: 0; border: 0; max-width: none; max-height: none; color: inherit; background: none; }
 }
 
 /* ---------- Variants ---------- */
@@ -190,6 +195,25 @@ Svelte components (if a component needs one, the missing piece belongs in `app.c
   & > * { position: relative; }
   & > * + *::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: 1px solid var(--hairline); }
 }
+/* The milestones popover hangs 8 px under the counter (CSS anchor positioning; without it, the UA centres it). */
+@utility anchor-counter { anchor-name: --counter; }
+@utility under-counter {
+  @supports (position-area: bottom) {
+    position-anchor: --counter; position-area: bottom; justify-self: anchor-center; inset: auto; margin: 8px 0 0;
+  }
+}
+/* A <progress> drawn as a 4 px ink bar on a hairline track, the same in every engine. */
+@utility progress-ink {
+  appearance: none; border: 0; border-radius: 9999px; overflow: hidden; background: var(--hairline); color: var(--ink);
+  &::-webkit-progress-bar { background: var(--hairline); }
+  &::-webkit-progress-value { background: var(--ink); border-radius: 9999px; }
+  &::-moz-progress-bar { background: var(--ink); border-radius: 9999px; }
+}
+/* Study's stage measures its own height, so a person photo can fit it (§5 "Person cards"). */
+@utility stage-box { container-type: size; }
+/* A person photo: 240 px wide at most, smaller when the stage can't also hold the name and description under it
+   (never under 120 px: below that the stage scrolls). Height from aspect-4/5. */
+@utility photo-fit { width: clamp(120px, (100cqh - var(--person-text)) * 0.8, 240px); }
 
 /* ---------- Third-party buttons: the only literal colours (Apple's and Google's sign-in guidelines) ---------- */
 @layer components {
@@ -226,7 +250,9 @@ switch. `dark:` (System + OS dark, Dark, Forest) exists only for assets: the log
 
 **Contrast (web-only values).** `--ink-receded` `#737371` in light (iOS `#8A8A88` is 3.3:1 on the web's terms, and
 WCAG's "large text" starts at 24 px, not 19 pt medium; `#737371` is 4.5:1 and still a clear step below ink).
-`--ink-secondary` `#6B6B69` in light (5.1:1, as on the site). `--destructive` is Apple's Increase Contrast red
+`--ink-secondary` `#6B6B69` in light (5.1:1, as on the site). In dark both are `#8E8E8C` (iOS `#8A8A88` is 4.43:1 on
+the dark `surface` #252525, where alerts, popovers and deck rows put secondary text; `#8E8E8C` is 4.67:1 there and
+5.3:1 on `background`; the step is invisible beside iOS). `--destructive` is Apple's Increase Contrast red
 (`#D70015` / `#FF6961`: 5.4 / 5.4 / 5.7:1; system red is 3.55:1 on white). `prefers-contrast: more` turns secondary
 ink into ink in every theme; receded ink stays (it carries the weight transfer and is already 4.5:1).
 
@@ -238,6 +264,17 @@ anywhere else (links, buttons, focus rings, hints). The static site's "no pink i
 `hover:` is already hover-capable-only in v4, so touch never sticks a hover state. `motion-reduce:` /
 `motion-safe:` for every animation (§4). `aria-pressed:`, `aria-checked:`, `focus-within:`, `placeholder:`,
 `backdrop:` (on `<dialog>`) are Tailwind's own.
+
+**Engineer additions reviewed (phase 1, 2026-11-30), all accepted into the stylesheet above:** `source(".")` (only
+`src/` is scanned, so the design lint's fixtures can't leak classes into the build); the `<dialog>` reset in the base
+layer and `--spacing-sheet-max` (as §6's note asked); `anchor-counter` / `under-counter` (CSS anchor positioning for
+the milestones popover, with the UA's centred popover as the fallback where `position-area` is unsupported: fine);
+`progress-ink` (the milestone rows' bar, one look in every engine); the two-line error slot on sign-in as a grid
+stack (`grid *:col-start-1 *:row-start-1`: `*:` is Tailwind's own child variant, not an arbitrary one, so rule 2
+allows it). **Not accepted:** `min-h-19` on Study's bar: it is a border-box height, so it holds 76 px but the `lg`
+bar with the counter is 92 (`lg:py-6`), and the card jumps 16 px when a notice replaces the counter. The bar's
+height comes from a 44 px slot instead (§6 `StudyBar`). Added by design-lead after the review: `stage-box`,
+`photo-fit`, `--person-text` (the person photo, §5) and the dark `#8E8E8C` secondary/receded ink (contrast, below).
 
 ### Rules
 
@@ -300,12 +337,15 @@ on iOS. Below 720 px a phone browser gets Forgot / Got it (the 96-dot rating dra
 (`transition-colors`, 0.25 s ease-in-out); the answer's space is reserved before reveal (`invisible` slot), so the
 question never moves (017 rule 8); the reveal lift (017 #14) only when the question would sit > 40 px above centre
 (`motion-safe:` transform). Next card: 0.25 s fade, no slide. Sheets: `animate-sheet-in` (fade + 8 px rise).
-Logo: the launch mark on "All caught up" and the loading mark after 0.5 s of loading, drawn as inline SVG with the
-brand geometry (`docs/design/brand/logo-*.svg`), animated with CSS (`stroke-dashoffset`; the 3D tilt with
-`transform: rotate3d` + `perspective`). **Reduce Motion** (`motion-reduce:`): no lift, sheets fade without the rise
-(`motion-reduce:animate-fade-in`), no tilt or draw-in (the finished mark), the loading mark pulses opacity
-(`motion-reduce:animate-pulse-mark`); the question's colour crossfade and the answer's fade stay (017 #17: they
-don't move anything).
+Logo (**v1, decided 2026-11-30 after phase 1**): the launch mark on "All caught up" fades in once
+(`motion-safe:animate-fade-in`, 0.25 s); the loading mark, after 0.5 s of loading, pulses opacity
+(`animate-pulse-mark`, 1.6 s, the same with Reduce Motion: it moves nothing). Both are inline SVG with the brand
+geometry (`docs/design/brand/logo-*.svg`), `fill-ink` and `fill-accent`. The iOS draw-in and 3D tilt are not
+ported in v1: the brand mark is two filled shapes, not strokes, so a `stroke-dashoffset` draw-in would need a
+separate stroke geometry, and the tilt is a flourish on a screen seen a few seconds a day. A calm fade is on brand;
+revisit only if the web gets its own launch screen. **Reduce Motion** (`motion-reduce:`): no lift, sheets fade
+without the rise (`motion-reduce:animate-fade-in`), the launch mark appears without the fade; the question's colour
+crossfade and the answer's fade stay (017 #17: they don't move anything).
 
 ## 5. Screens
 
@@ -317,8 +357,10 @@ the iOS `accessibilityIdentifier` names as `data-testid` so tests read the same 
 **Phone:** the consent page's column, 24 px margins, optically centred (its centre 48 px above the middle): the logo mark 72 px,
 "la carte" in title bold, "Sign in to get your deck." in secondary ink, then **Continue with Apple** above **Continue
 with Google**: the two 44 px pills to Apple's and Google's guidelines, official files only (as on the consent page),
-Apple black on light / white on dark, Google's Light / Dark button colours. Under them a two-line error slot (030c
-decision 8 copy) and a "Privacy" link. No server field (the web app talks to its own origin). Both buttons start the
+Apple black on light / white on dark, Google's Light / Dark button colours. Under them a one-line error slot, 16 px
+below Google (030c decision 8 copy, ink, subheadline; reserved so a short error moves nothing, a rare two-line one
+pushes Privacy down one line), then the "Privacy" link 8 px below the slot (44 px under Google in all; decided
+after phase 1: the two-line slot left 64 px of blank paper there, which read as a mistake). No server field (the web app talks to its own origin). Both buttons start the
 server's OAuth redirect flow (§8); while it runs the pressed button shows a small spinner.
 **Wider:** the column stops at 22 rem; nothing else changes.
 
@@ -331,7 +373,7 @@ server's OAuth redirect flow (§8); while it runs the pressed button shows a sma
 - **Card text:** spec 017 unchanged, measured in the card column (window − 48 px, at most 578 px): question ≤ 24
   chars `text-card-1` medium, 25–60 `text-card-2` medium, longer or with a line break `text-card-3` medium; the
   answer one tier below (short: `text-card-3`, regular under a centred question, medium under a leading one; else
-  `text-card-body`). **Alignment from rendered lines:** 1–2 lines centre (`text-center`, balanced wrap), 3+ lines
+  `text-card-body`, always **regular**, as iOS's `.body`). **Alignment from rendered lines:** 1–2 lines centre (`text-center`, balanced wrap), 3+ lines
   lead (`text-left`, pretty wrap); one axis per card (#16): under a leading question the answer leads too.
   **Weight transfer** (#17, #18): on reveal the question goes `text-ink-receded`, the answer is ink. Overlong content
   scrolls inside the stage; the bar and row never scroll. Line measurement: the same "taller than when clamped to 2
@@ -339,14 +381,25 @@ server's OAuth redirect flow (§8); while it runs the pressed button shows a sma
   classes are the only classes the script chooses).
 - **Row:** before reveal one quiet "Show answer"; after, **Forgot** and **Got it**, title3 ink text buttons 40 px
   apart, 48 px above the bottom edge. While ↓/↑ is held the labels read "Hard"/"Easy" as on iOS (019 #6).
-- **Person cards** (014d): photo 240 px wide 4:5 `rounded-sheet`, hint "Name and description?" under it; revealed
-  layout photo → name → description as on iOS. A failed photo shows the hairline placeholder and files the silent
-  `broken_photo` report.
+- **Person cards** (014d): photo 4:5 `rounded-sheet`, **240 px wide at most and capped to the stage's height**, hint
+  "Name and description?" under it; revealed layout photo → name → description as on iOS. The photo yields, never
+  the text: it is as wide as leaves `--person-text` (7 rem × card scale: name + description + gaps) free under it in
+  the stage, between 120 and 240 px (`stage-box` on the stage, `photo-fit aspect-4/5` on the photo). Front and
+  revealed use the same size, so nothing moves on reveal. On a phone the stage is tall and the photo is 240; in
+  Study's 600 px column it is about 225 px at `md` and 185 at `lg` (decided 2026-11-30 after phase 1: the earlier
+  300 px `lg` photo filled the whole stage and pushed the name below the fold; a taller column was refused because
+  laptop windows are often under 750 px, and a fixed smaller size would still break in short windows). A failed
+  photo shows the hairline placeholder and files the silent `broken_photo` report.
 - **Report** (015, 016): the iOS confirmation dialog's items, as a `<dialog>` action sheet from the bottom (no
   title): "Ask about this card", "This is wrong", "I don't want this card", "I doubt this is correct", "I want it
   phrased differently", "Other…", Cancel. "Other…" opens "What's wrong?" with a text field and "Report". "Ask about
   this card" opens the chosen AI app's **web** URL with the prompt (Vibe → Le Chat, Claude, ChatGPT, Perplexity, Grok,
-  Copy only), in a new tab.
+  Copy only), in a new tab. **Notice wording on the web:** iOS's "Copied · X isn't installed" can't happen (a web page
+  always opens, and a `noopener` tab gives no handle to tell whether a blocker stopped it). The clipboard is written
+  first, in the same click or key handler, then the tab opens. Three notices, secondary ink in the bar's slot as
+  every notice: copy succeeded → **"Copied"** (every app, Copy only too, as on iOS); copy rejected (no permission,
+  page not focused) and the app is Claude or ChatGPT, whose prompt travels in the URL → **"Opened in Claude"** /
+  **"Opened in ChatGPT"**; copy rejected otherwise → **"Couldn't copy"**.
 - **Inline edit** (010): the text becomes a `<textarea>` in the same font, colour and width (`field-sizing-content`);
   caret in accent; Enter saves (optimistic `PATCH /cards/{id}`), Esc cancels.
 
@@ -354,8 +407,12 @@ server's OAuth redirect flow (§8); while it runs the pressed button shows a sma
 `rounded-key`): Space; ← →.
 **`md:`** the whole screen moves into the centred 640 × 600 column, row 24 px above its bottom; the row shows
 **Forgot · Hard · Got it · Easy**, 32 px apart (caps 1 2 3 4); holding ↓/↑ no longer relabels (Hard and Easy are on
-screen). The report menu anchors to the card as a small popover instead of the bottom sheet.
-**`lg:`** card text × 1.25 (person photo 300 px); bar inset 24 px.
+screen). The report menu becomes a centred modal action sheet, 300 px (`max-w-alert`), over the scrim (decided
+2026-11-30 after phase 1, replacing "anchored to the card": the card is the whole stage, so there is no small source
+to point at; iPadOS and macOS show a source-less confirmation dialog centred, and a modal `<dialog>` keeps the focus
+trap and Esc for free, which an anchored popover would need rebuilding). The two groups carry **no shadow** at any
+width: the scrim already lifts them, and two shadows overlapped into a dark band between the groups.
+**`lg:`** card text × 1.25 (the person photo stays capped, above); bar inset 24 px.
 
 ### All caught up, empty, error, loading
 - **All caught up:** the launch mark 64 px (draws in once), "All caught up" in `text-card-1` medium, "Next card in 23
@@ -426,10 +483,12 @@ The class lists, exactly as the mockups use them (`gen.py`). Each is written onc
 | Component | Classes |
 |---|---|
 | `Study` frame / column | `h-dvh md:grid md:place-items-center` / `safe-area flex h-dvh flex-col md:h-study md:max-h-dvh md:w-full md:max-w-measure` |
-| `StudyBar` | `flex items-center justify-between gap-2 p-4 lg:py-6` |
+| `StudyBar` / its centre slot | `flex items-center justify-between gap-2 p-4 lg:py-6` / `flex min-h-11 items-center justify-center` (the slot holds the counter or a notice; 44 px whatever is in it, so the card never moves when they swap) |
 | `Counter` / its number | `inline-flex min-h-11 cursor-pointer items-center rounded-full px-4 text-subheadline text-ink-secondary hover:bg-hairline focus-ring` / `font-normal text-accent` |
 | notice | `text-center text-subheadline text-ink-secondary` |
-| `CardFace` stage | `grid min-h-0 flex-1 items-center overflow-y-auto px-6` |
+| `CardFace` stage | `grid min-h-0 flex-1 items-center-safe overflow-y-auto px-6 stage-box` |
+| person photo / placeholder | `photo-fit aspect-4/5 rounded-sheet bg-hairline object-cover` (no `w-*`; §5) |
+| `ReportMenu` (`<dialog>`) / group / item | `mx-auto mb-0 w-full max-w-measure animate-sheet-in p-2 pb-6 backdrop:bg-scrim motion-reduce:animate-fade-in md:mb-auto md:max-w-alert md:p-0` / `overflow-hidden rounded-alert bg-surface separators-inset` (no shadow), Cancel's group + `mt-2` / `flex min-h-11 w-full cursor-pointer items-center justify-center px-4 py-2.75 text-body hover:bg-ink/4 focus-ring focus-ring-inset`, Cancel + `font-semibold` |
 | `CardText` | `mx-auto flex w-full max-w-card flex-col gap-6` + `text-center *:text-balance` (1–2 lines) or `text-left *:text-pretty` (3+) |
 | question | `font-medium tracking-title transition-colors` + tier + `text-ink` → `text-ink-receded` on reveal |
 | answer / its reserved slot | `text-ink animate-fade-in` + tier / `invisible` + tier |
@@ -553,3 +612,54 @@ deploy; 4. Forgot / Got it below 720 px, four buttons from 720, keys 1–4 and t
    separate static host (needs CORS on the REST routes and a second deploy)?
 4. **Rating on a phone browser:** Forgot / Got it below 720 px (proposal; four buttons from 720 are decided), or port
    the 96-dot dial for touch at phone width?
+
+## 11. Phase 1 implementation review (2026-11-30)
+
+Branch `web-app` at c49e39d, renders at 390 / 768 / 1440 × light / dark (+ forest). `design-review.py --mode web`:
+93 of 96 PASS; the 3 FAILs were the dark disabled "Report" button at 4.43:1 (fixed by the dark ink token, §2).
+design-critic, against the mockups, not blind: **fidelity 9/10** (element boxes within a pixel on sign-in, front,
+revealed, long, all caught up at every width), **screens on their own 6/10** (the person card and the popovers).
+Decisions taken: person photo capped to the stage (§5), report menu centred from `md` (§5), logo fade and pulse
+for v1 (§4), web "Ask" notices (§5), app.css additions (§2), the bar's 44 px slot (§6), sign-in's one-line error
+slot (§5), long answers regular (§5).
+
+**Fixes for web-engineer** (each one is the doc's current text; QA re-renders the same screens after):
+1. `web/src/app.css`: take the §2 stylesheet's new lines: dark `--ink-secondary` / `--ink-receded` `#8E8E8C`;
+   `--person-text` in `:root`; `--shadow-popover`; utilities `stage-box` and `photo-fit`.
+2. `PersonCard.svelte` (photo and placeholder): replace `aspect-4/5 w-60 … lg:w-75` with
+   `photo-fit aspect-4/5 rounded-sheet bg-hairline` (+ `object-cover` on the `<img>`). `CardFace.svelte` stage
+   (line ~80): add `stage-box`. Check at 1440 × 800 that name and description sit inside the stage with air above
+   the rating row, and that overlong content scrolls in the stage instead of being clipped.
+3. `PersonCard.svelte`: the photo must not move on reveal (017 rule 8; it rises 29.5 px today). On the front,
+   render the answer fields (name, description) as an `invisible` `aria-hidden` block, and stack the hint over it
+   (`grid *:col-start-1 *:row-start-1`, hint `self-start`), as `CardFace` reserves a text card's answer.
+4. `CardFace.svelte` (answer classes): `text-card-body` answers are regular, drop `font-medium` for that tier;
+   medium stays only for a short `text-card-3` answer under a leading question.
+5. `Study.svelte` header: drop `min-h-19`; wrap the slot's content (counter, notices) in
+   `<div class="flex min-h-11 items-center justify-center">`, rendered even when empty, so the bar is 76 px below
+   `lg` and 92 px from `lg` whatever it holds (today the card shifts 16 px at `lg` when a notice replaces the
+   counter, and caught-up / empty / offline sit 8 px high).
+6. `Study.svelte`, while editing inline: the slot shows `Enter to save · Esc to cancel` (`text-subheadline
+   text-ink-secondary`, `hidden keys:sm:block`) instead of nothing; on touch it stays empty, as on iOS, where the
+   keyboard says it.
+7. `ReportMenu.svelte`: remove `shadow-alert` from both groups (`group` and the Cancel group); the scrim lifts them.
+8. `ReportMenu.svelte`, "What's wrong?" field: `bg-surface ring-1 ring-ink/16` instead of `bg-background
+   ring-hairline` (a field in a white alert reads as a field); no placeholder (iOS has none).
+9. `Counter.svelte` popover: `shadow-sheet` → `shadow-popover`.
+10. `SignIn.svelte`: the error slot reserves one line (`&nbsp;` once, not `&nbsp;<br />&nbsp;`), `mt-4`; Privacy
+    `mt-2`.
+11. `state/study.svelte.ts` + `lib/askAI.ts`: the Ask notices of §5: "Copied"; on a rejected copy "Opened in
+    Claude" / "Opened in ChatGPT" for those two apps, "Couldn't copy" otherwise. Copy before `open`, same handler.
+12. `RatingRow.svelte`, below `md`: while ↓/↑ relabels Forgot → Hard or Got it → Easy, the buttons must not shift.
+    Stack both labels in each button (`grid *:col-start-1 *:row-start-1`), the inactive one `invisible`, so the
+    button is always as wide as its wider label.
+13. `Shortcuts.svelte`: key caps in this sheet `min-w-6` so single-glyph caps line up (arrows and digits wobble by
+    2 px today); the sheet is content-sized from `md` (`md:h-auto` instead of `md:h-sheet`).
+
+Accepted as is: the report action sheet on a phone shows the dimmed rating row through the 8 px gap above Cancel
+(iOS does the same); the counter hides while editing (as iOS, `StudyView` line 87); the milestones popover's done
+step in secondary ink with a check (as iOS).
+
+**For the architect (spec 034):** AC 15's "240 px, 300 from 1024" becomes "at most 240 px, capped to the stage
+(web-app.md §5)"; AC 16's "popover anchored to the card from 720" becomes "a centred action sheet from 720"; AC 17
+adds the rejected-copy notices; the logo ACs read fade-in / pulse (§4).
