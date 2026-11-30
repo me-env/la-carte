@@ -20,8 +20,8 @@ PAGES = {
 }
 # Only /connect runs a script: the same-origin /site/copy.js (spec 033c). The other pages have none.
 CONNECT_CSP = (
-    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; "
-    "form-action 'none'; frame-ancestors 'none'"
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; "
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 PAGE_HEADERS = {
     "/connect": {"Content-Security-Policy": CONNECT_CSP, "X-Content-Type-Options": "nosniff"},

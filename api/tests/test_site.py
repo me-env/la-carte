@@ -229,8 +229,8 @@ CONNECTOR_PAGES = [
     "https://chat.mistral.ai/chat/",
 ]
 CSP = (
-    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; "
-    "form-action 'none'; frame-ancestors 'none'"
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; "
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 APP_URLS = ["connect-url", "claude-url", "chatgpt-url", "vibe-url"]
 VIBE_TOKEN_CONFIG = f"""[[mcp_servers]]
@@ -454,3 +454,24 @@ def test_landing_and_support_link_connect(unset):
         "Follow the steps on the Connect page: it has the address to paste and the command for"
         " each agent."
     )
+
+
+def test_connect_has_no_network_and_no_forms(unset):
+    """033c follow-up: nothing from the user's computer may reach the server from /connect."""
+    response = unset.get("/connect")
+    directives = [d.strip() for d in response.headers["content-security-policy"].split(";")]
+    assert "connect-src 'none'" in directives
+    assert "form-action 'none'" in directives
+    page = response.text.lower()
+    for tag in ["<form", "<input", "<textarea", 'type="file"']:
+        assert tag not in page, tag
+    script = (SITE / "copy.js").read_text()
+    for word in [
+        "fetch",
+        "XMLHttpRequest",
+        "sendBeacon",
+        "WebSocket",
+        "FileReader",
+        "showOpenFilePicker",
+    ]:
+        assert word not in script, word
