@@ -1,8 +1,9 @@
 #!/bin/bash
 # After an upload: waits until App Store Connect has processed build VERSION (BUILD_NUMBER), then adds it to
-# every internal TestFlight group of the app (they don't get builds automatically: hasAccessToAllBuilds is off).
+# every internal TestFlight group of the app that doesn't get all builds automatically. Groups with
+# hasAccessToAllBuilds already have it; Apple rejects adding a build to them (422 "Cannot add internal group").
 #   AC_API_KEY_PATH=…/AuthKey_<KEY_ID>.p8 ci/testflight-groups.sh    the build in build/LaCarte.xcarchive
-#   VERSION=0.1.0 BUILD_NUMBER=202611301200 … ci/testflight-groups.sh  any other build
+#   VERSION=1.0.0 BUILD_NUMBER=202611301200 … ci/testflight-groups.sh  any other build
 # Needs the API key (AC_API_KEY_PATH or AC_API_KEY_BASE64, as for signing); the app is found by bundle ID.
 # Nothing secret is printed: the token stays in a variable, curl runs without -v.
 set -euo pipefail
@@ -65,13 +66,15 @@ done
 BUILD_ID="${build%% *}"
 echo "✓ processed (VALID)"
 
-groups="$(asc GET "/betaGroups?filter%5Bapp%5D=$APP_ID&filter%5BisInternalGroup%5D=true&fields%5BbetaGroups%5D=name&limit=50" \
-  | jq -r '.data[].id')"
+# One line per internal group: "<id> <hasAccessToAllBuilds>".
+groups="$(asc GET "/betaGroups?filter%5Bapp%5D=$APP_ID&filter%5BisInternalGroup%5D=true&fields%5BbetaGroups%5D=hasAccessToAllBuilds&limit=50" \
+  | jq -r '.data[] | "\(.id) \(.attributes.hasAccessToAllBuilds == true)"')"
 [ -n "$groups" ] || { echo "✗ the app has no internal TestFlight group" >&2; exit 1; }
 # Group names stay out of the log (public repo: they can be people's names).
-count=0
-while read -r gid; do
+added=0; automatic=0
+while read -r gid all; do
+  if [ "$all" = true ]; then automatic=$((automatic + 1)); continue; fi
   asc POST "/betaGroups/$gid/relationships/builds" "{\"data\":[{\"type\":\"builds\",\"id\":\"$BUILD_ID\"}]}" >/dev/null
-  count=$((count + 1))
+  added=$((added + 1))
 done <<< "$groups"
-echo "✓ $VERSION ($BUILD_NUMBER) added to $count internal TestFlight group(s)"
+echo "✓ $VERSION ($BUILD_NUMBER) added to $added internal TestFlight group(s); $automatic more get every build automatically"

@@ -1,12 +1,12 @@
 name: iOS TestFlight
 
-# Builds, signs (App Store), uploads to App Store Connect, then adds the build to every internal TestFlight group.
+# Builds, signs (App Store), uploads to App Store Connect, then adds the build to the internal TestFlight groups that need it.
 # Same ci/ scripts as scripts/ios-testflight.sh (the local entry point) and adhoc.yml. docs/release.md "TestFlight".
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Marketing version, e.g. 0.2.0 (empty: latest v* tag, else 0.1.0)'
+        description: 'Marketing version, e.g. 1.0.1; must match the App Store version (empty: latest v* tag, else 1.0.0)'
         required: false
         default: ''
 

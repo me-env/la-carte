@@ -120,7 +120,7 @@ with "profile doesn't include Sign in with Apple".
 ## How it works
 
 ```
-git tag v0.1.0 && git push --tags
+git tag v1.0.0 && git push --tags
         │
         ▼
 GitHub Actions "iOS Ad Hoc" (.github/workflows/adhoc.yml, macos-26, environment: prod)
@@ -224,13 +224,13 @@ Apple account, so no agent runs them for you. This is what worked on 2026-11-21.
 5. For CI: one-time setup steps 2 to 4 (the `prod` secret, an Admin-role key, the server URL variable), then tag as below.
 
 Verified 2026-11-21: signed with the Xcode account, `ci/verify-ipa.sh` passed, installed and launched on
-the iPhone. (That run showed version 0.0.0; local builds now default to the latest `v*` tag, else 0.1.0.)
+the iPhone. (That run showed version 0.0.0; local builds now default to the latest `v*` tag, else 1.0.0.)
 
 ## Everyday
 
 | I want to… | Run |
 |---|---|
-| ship a build to my phone | `git tag v0.1.0 && git push --tags`, then `scripts/ios-install-device.sh` |
+| ship a build to my phone | `git tag v1.0.0 && git push --tags`, then `scripts/ios-install-device.sh` |
 | rebuild without a tag | Actions → iOS Ad Hoc → Run workflow |
 | build the .ipa locally | `scripts/ios-adhoc.sh` (Xcode account) |
 | reproduce CI signing locally | `AC_API_KEY_PATH=…/AuthKey_<KEY_ID>.p8 ASC_KEY_ID=… ASC_ISSUER_ID=… scripts/ios-adhoc.sh` |
@@ -240,7 +240,7 @@ the iPhone. (That run showed version 0.0.0; local builds now default to the late
 
 Versioning: in the Ad Hoc workflow, `MARKETING_VERSION` comes from the tag (`v1.2.0` → `1.2.0`, untagged runs
 `0.0.<run>`) and the build number is the workflow run number. Everywhere else (the TestFlight workflow, the Mac),
-`VERSION` defaults to the latest `v*` tag (else `0.1.0`) and the build number to a UTC timestamp
+`VERSION` defaults to the latest `v*` tag (else `1.0.0`, the App Store version) and the build number to a UTC timestamp
 (`YYYYMMDDHHMM`, `ci/archive.sh`); override with `VERSION=… BUILD_NUMBER=…`.
 
 ## TestFlight
@@ -249,8 +249,8 @@ App record: "Alfred la Carte", bundle ID `fr.lacarte.app`, created by the user o
 checklist (privacy, review, external testers) is `docs/release-app-store.md`.
 
 ```bash
-gh workflow run testflight.yml --ref main                    # CI: latest v* tag (else 0.1.0)
-gh workflow run testflight.yml --ref main -f version=0.2.0   # CI: explicit marketing version
+gh workflow run testflight.yml --ref main                    # CI: latest v* tag (else 1.0.0)
+gh workflow run testflight.yml --ref main -f version=1.0.1    # CI: explicit marketing version
 AC_API_KEY_PATH=…/AuthKey_<KEY_ID>.p8 ASC_KEY_ID=<KEY_ID> scripts/ios-testflight.sh   # Mac: archive, export, verify, upload, groups
 scripts/ios-testflight.sh --no-upload   # stop after verify: App Store-signed build/export/LaCarte.ipa
 ```
@@ -272,7 +272,7 @@ Same steps as Ad Hoc, with `EXPORT_METHOD=appstore`:
 - With `UPLOAD=1`, `ci/export-ipa.sh` uploads (see above).
 - `ci/testflight-groups.sh` (needs the API key; the Mac script runs it when a key is given) waits until App Store
   Connect has processed the build (`VALID`, up to `WAIT_MINUTES=30`), then adds it to **every internal group**
-  of the app (`POST /v1/betaGroups/<id>/relationships/builds`). It finds the app by bundle ID and the build by
+  of the app that doesn't already get all builds (`POST /v1/betaGroups/<id>/relationships/builds`). It finds the app by bundle ID and the build by
   version and build number from `build/LaCarte.xcarchive` (or `VERSION`/`BUILD_NUMBER`). It signs a 10-minute
   ES256 JWT with `openssl` (no extra tool), never prints it, and logs only a group count: group names can be
   people's names and the CI logs are public.
@@ -295,16 +295,18 @@ Verified 2026-11-29 with the Admin key: `scripts/ios-testflight.sh` built 0.1.0 
 on the Store profiles, the upload processed to `VALID` in about 2 minutes, internal state `IN_BETA_TESTING`,
 external `READY_FOR_BETA_SUBMISSION`, no compliance question. The build expires after 90 days.
 
-Internal groups: "Owner" (the account holder) since 2026-11-29, and a second one. They don't get every build
-automatically (`hasAccessToAllBuilds` is off), so `ci/testflight-groups.sh` adds each upload to every internal
-group. Without a key (Mac, Xcode account), add it by hand: App Store Connect → TestFlight → group → Builds (+).
-Build 202611292314 is in "Owner".
+Internal groups: two. One has `hasAccessToAllBuilds` on and gets every build automatically; Apple rejects adding
+a build to such a group (`422 Cannot add internal group to a build`), so `ci/testflight-groups.sh` skips those
+and adds the build to the others, logging both counts (the script is idempotent: re-adding is fine). Without a
+key (Mac, Xcode account), add it by hand: App Store Connect → TestFlight → group → Builds (+). Builds
+202611292314 and 202611300504 are in both groups (checked through the API, `GET /v1/betaGroups/<id>/builds`).
 
 CI uses the **Admin key** `NN43S395F6` since 2026-11-29 (`prod` secret `AC_API_KEY_BASE64` and variable
 `ASC_KEY_ID`, also the default in `ci/_env.sh`). Verified with an Ad Hoc run on main: archive, export and
 verify passed ([run 46317389696](https://github.com/me-env/la-carte/actions/runs/46317389696)), so the cloud
-signing failure of 2026-11-21 is fixed. The TestFlight workflow was added 2026-11-30; its first run is pending
-(record the run URL here once it passes).
+signing failure of 2026-11-21 is fixed. The TestFlight workflow was added 2026-11-30. Its first run
+([46357141555](https://github.com/me-env/la-carte/actions/runs/46357141555)) uploaded 0.1.0 (202611300504) to
+`VALID`, then failed on the 422 above (fixed since).
 
 The deployment target is **iOS 26.0**, so the app builds with Xcode 26.x (what the `macos-26` runner has,
 up to 26.6) as well as Xcode 27 (the Mac). Both workflows use `setup-xcode` with `latest-stable`, the newest
@@ -314,7 +316,7 @@ to 90 when saving the project, set it back.
 
 ## App Store Connect metadata
 
-Set through the App Store Connect API with the Admin key on 2026-11-30 (version 1.0, English (U.S.)), from
+Set through the App Store Connect API with the Admin key on 2026-11-30 (version 1.0, renamed 1.0.0 the same day so it matches the build versions; English (U.S.)), from
 `docs/marketing/app-store-listing.md` with `<PUBLIC>` replaced by the server's public URL: description,
 keywords, promotional text, support and marketing URLs; subtitle and privacy policy URL; categories Education /
 Productivity; age rating declaration (all None / No, 4+); price free (base territory USA) and available in all
@@ -326,8 +328,8 @@ feedback email and "What to Test" on the existing build. Media from `marketing/b
 API notes: a new `appAvailabilities` (v2) needs one inline `territoryAvailabilities` per territory with local
 ids like `${ta0}` (ids named after the territory, `${USA}`, are rejected); `betaAppReviewDetails` can't be
 saved without the contact name, email and phone; "What to Test" is per build (`betaBuildLocalizations.whatsNew`),
-so set it on each new upload. Not possible through the API: App Privacy (web UI only). No build is attached to
-the version and nothing has been submitted.
+so set it on each new upload (done by hand with the API so far, from the listing's "What to Test"). Not possible through the API: App Privacy (web UI only). A build attaches to the
+App Store version only if its marketing version is the same (`1.0.0`). Nothing has been submitted.
 
 ## The API the phone talks to
 The simulator reaches `127.0.0.1:8000` on the Mac, but a phone can't. Deploy the API with HTTPS
