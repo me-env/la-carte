@@ -197,6 +197,71 @@ def test_registration_limits():  # security review
         assert _register(client, name="x" * 100)
 
 
+# Cursor 3.14's Dynamic Client Registration (forum.cursor.com/t/167608): three redirect URIs,
+# one of them its private-use scheme.
+CURSOR_REDIRECT = "cursor://anysphere.cursor-mcp/oauth/callback"
+CURSOR_REGISTRATION = {
+    "client_name": "Cursor",
+    "redirect_uris": [
+        CURSOR_REDIRECT,
+        "https://www.cursor.com/agents/mcp/oauth/callback",
+        "http://localhost:8787/callback",
+    ],
+    "token_endpoint_auth_method": "none",
+    "grant_types": ["authorization_code", "refresh_token"],
+    "response_types": ["code"],
+}
+
+
+def test_native_app_schemes():  # 030b amendment: RFC 8252 §7.1 private-use schemes
+    with _app() as client:
+        response = client.post("/register", json=CURSOR_REGISTRATION)
+        assert response.status_code == 201, response.text
+        cursor = response.json()["client_id"]
+        assert response.json()["redirect_uris"] == CURSOR_REGISTRATION["redirect_uris"]
+
+        response, _ = _authorize(client, cursor, CURSOR_REDIRECT)
+        consent = client.get(_path(response.headers["location"]))
+        assert "you'll return to <strong>cursor://anysphere.cursor-mcp</strong>" in consent.text
+        callback, verifier = _sign_in(client, cursor, CURSOR_REDIRECT)
+        assert callback.headers["location"].startswith(CURSOR_REDIRECT + "?")
+        tokens = _exchange(client, cursor, CURSOR_REDIRECT, callback, verifier)
+        assert tokens.status_code == 200, tokens.text
+
+        reverse_domain = "com.example.app:/oauth2redirect"
+        app = _register(client, name="App", redirect=reverse_domain)
+        callback, _ = _sign_in(client, app, reverse_domain)
+        assert callback.headers["location"].startswith(reverse_domain + "?")
+
+
+def test_dangerous_redirect_schemes_are_refused():  # 030b amendment
+    with _app() as client:
+        for redirect in (
+            "javascript:alert(1)", "data:text/html,<script>alert(1)</script>",
+            "file:///etc/passwd", "vbscript:msgbox(1)", "about:blank", "ftp://evil.example/cb",
+            "http://evil.example/cb", "ms-msdt:/id", "myapp://callback",
+            "lacarte://oauth", "LACARTE://oauth",  # the iOS app's scheme stays ours
+        ):  # fmt: skip
+            response = client.post("/register", json=CURSOR_REGISTRATION | {
+                "redirect_uris": [CURSOR_REDIRECT, redirect]})  # fmt: skip
+            assert response.status_code == 400, redirect
+            assert response.json()["error"] == "invalid_redirect_uri", redirect
+
+
+def test_authorize_refuses_an_unregistered_redirect():  # 030b amendment: exact match
+    with _app() as client:
+        cursor = client.post("/register", json=CURSOR_REGISTRATION).json()["client_id"]
+        for redirect in (
+            "cursor://anysphere.cursor-mcp/oauth/callback/x", "cursor://evil.example/oauth/callback",
+            "cursor://anysphere.cursor-mcp/oauth/callback?next=x", "raycast://oauth",
+            "com.example.app:/oauth2redirect", "https://www.cursor.com/elsewhere",
+            "lacarte://oauth", "https://evil.example/cb",
+        ):  # fmt: skip
+            response, _ = _authorize(client, cursor, redirect)
+            assert response.status_code == 400, redirect
+            assert "location" not in response.headers, redirect
+
+
 def test_authorize_errors_carry_the_issuer():  # RFC 9207, security review
     with _app() as client:
         response, _ = _authorize(client, _register(client), AGENT_REDIRECT, scope="admin")

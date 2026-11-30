@@ -60,7 +60,8 @@ default; a server setting can switch it to a silent allowlist (030 "Sign-up mode
    - Built in, never stored: `la-carte-ios`, public (`none`), redirect URIs exactly `lacarte://oauth`.
    - DCR via the SDK's `/register`: public or confidential, stored as sent. Redirect URIs must be `https://` or
      loopback `http://127.0.0.1|localhost|[::1]`; for loopback URIs the port is ignored when matching (RFC 8252
-     §7.3), everything else matches exactly.
+     §7.3), everything else matches exactly. Native apps' private-use schemes too: see the amendment of
+     2026-11-30 below.
 3. **`authorize(client, params)`** stores a pending request `authrequest {id = random 256-bit state, client_id,
    redirect_uri, redirect_uri_provided_explicitly, code_challenge, scopes, resource, client_state, provider, nonce,
    provider_verifier, created_at}` (10 min TTL; expired rows pruned on insert). `resource`, if sent, must be
@@ -157,6 +158,35 @@ default; a server setting can switch it to a silent allowlist (030 "Sign-up mode
     (`app.strip_query`) logs the path without its query, because queries carry OAuth codes and `state`
     (`/oauth/callback`) and search terms (`/notes?query=`), which `/privacy` says aren't logged (pytest
     `test_the_access_log_has_no_query_strings`).
+
+## Amendment 2026-11-30: private-use redirect schemes (Cursor)
+Cursor registers `cursor://anysphere.cursor-mcp/oauth/callback` next to an https and a loopback URI, and decision 2
+refused the whole registration. Decision 2 now also accepts a native app's private-use scheme (RFC 8252 §7.1):
+- **Reverse-domain** schemes, i.e. any scheme containing a `.` (`com.example.app:/callback`), as RFC 8252 asks of
+  apps.
+- **Known clients without a dot**: `cursor`, `raycast` (`APP_SCHEMES` in `oauth.py`; add one only for a real MCP
+  client we've seen register it).
+- Everything else is refused (`invalid_redirect_uri`), so `javascript:`, `data:`, `file:`, `vbscript:`, `about:`,
+  `blob:`, `ftp:`, non-loopback `http:` and OS handlers (`ms-msdt:`, `search-ms:`) can't be registered; and
+  `lacarte:` stays reserved for the built-in `la-carte-ios` client, whatever its case.
+
+Why an allow-by-shape rule, not "any scheme but a denylist": a denylist of dangerous schemes is never complete (OS
+protocol handlers keep appearing), and the dotted form is what the RFC asks native apps to use.
+Risks weighed:
+- **Open redirect**: none added. `/register` is unauthenticated, so anyone could already register
+  `https://evil.example`; we only ever redirect to a URI the client registered, matched exactly (loopback: any
+  port), and an unregistered `redirect_uri` on `/authorize` is a 400 with no redirect (SDK behaviour, tested).
+- **Code interception** (another app claims the same scheme, RFC 8252 §8.1): PKCE S256 is mandatory, so a code is
+  useless without the verifier held by the app that started the flow.
+- **Impersonation** (a client named "Cursor" registering `cursor:`): the same as with https today; the consent page
+  is the guard. It now names an app redirect by scheme (`you'll return to cursor://anysphere.cursor-mcp`,
+  `com.example.app:` with no host) rather than a bare host that looks like a website.
+
+| # | Criterion | Check |
+|---|---|---|
+| A1 | Cursor's registration (the three URIs above, `none`) → 201; full flow ends at `cursor://…/oauth/callback?code…` and the code exchanges; `com.example.app:/oauth2redirect` works the same | pytest |
+| A2 | Registering `javascript:`, `data:`, `file:`, `vbscript:`, `about:`, `ftp:`, `http://evil.example`, `ms-msdt:`, `myapp://`, `lacarte://`/`LACARTE://` (next to a valid URI) → 400 `invalid_redirect_uri` | pytest |
+| A3 | `/authorize` with a URI the client didn't register (other path, host, query or scheme) → 400, no redirect | pytest |
 
 ## Acceptance criteria
 All with the fake provider or an injected `httpx` transport: no test calls Google.

@@ -86,6 +86,31 @@ def _loopback(uri: str) -> bool:
     return url.scheme == "http" and is_local_host(url.hostname)
 
 
+# Native MCP clients whose private-use scheme has no dot (spec 030b, amendment 2026-11-30).
+APP_SCHEMES = {"cursor", "raycast"}
+IOS_SCHEME = "lacarte"  # reserved for the built-in iOS client
+
+
+def _allowed_redirect(uri: str) -> bool:
+    """What a dynamically registered client may use as a redirect URI: https, loopback http, or
+    a native app's private-use scheme (RFC 8252 §7.1): reverse-domain (`com.example.app:`) or a
+    known client's (`cursor:`). Never `lacarte:` (our app's), never a scheme without a dot
+    otherwise (javascript, data, file, ftp, OS handlers…)."""
+    scheme = urlparse(uri).scheme.lower()
+    if scheme == "https" or _loopback(uri):
+        return True
+    return scheme != IOS_SCHEME and ("." in scheme or scheme in APP_SCHEMES)
+
+
+def _return_to(uri: str) -> str:
+    """Where the consent page says the user returns: the host for web redirects, the scheme
+    (and host) for an app's private-use URI, so `cursor:` is never shown as a website."""
+    url = urlparse(uri)
+    if url.scheme in ("http", "https"):
+        return url.hostname or uri
+    return f"{url.scheme}://{url.hostname}" if url.hostname else f"{url.scheme}:"
+
+
 class LaCarteClient(OAuthClientInformationFull):
     """A client whose loopback redirect URIs match on any port (RFC 8252 §7.3); every other
     URI matches exactly."""
@@ -108,7 +133,7 @@ def _without_port(uri: str) -> ParseResult:
 IOS = LaCarteClient(
     client_id=auth.IOS_CLIENT,
     client_name="la-carte",
-    redirect_uris=[AnyUrl("lacarte://oauth")],
+    redirect_uris=[AnyUrl(f"{IOS_SCHEME}://oauth")],
     token_endpoint_auth_method="none",
     grant_types=["authorization_code", "refresh_token"],
     response_types=["code"],
@@ -235,9 +260,11 @@ class LaCarteOAuth:
                 "invalid_client_metadata", f"At most {MAX_REDIRECT_URIS} redirect_uris"
             )
         for uri in client_info.redirect_uris or []:
-            if not (str(uri).startswith("https://") or _loopback(str(uri))):
+            if not _allowed_redirect(str(uri)):
                 raise RegistrationError(
-                    "invalid_redirect_uri", "Redirect URIs must be https:// or loopback http://"
+                    "invalid_redirect_uri",
+                    "Redirect URIs must be https://, loopback http://, or an app's private-use "
+                    "scheme in reverse-domain form (com.example.app:/callback)",
                 )
         with Session(self.engine) as session:
             info = client_info.model_dump_json()
@@ -620,7 +647,7 @@ def routes(oauth: LaCarteOAuth) -> list[Route]:
                 return choose(session, pending, str(form.get("provider") or ""))
         client = await oauth.get_client(pending.client_id)
         name = html.escape((client and client.client_name) or pending.client_id)
-        host = html.escape(urlparse(pending.redirect_uri).hostname or pending.redirect_uri)
+        host = html.escape(_return_to(pending.redirect_uri))
         sentence = (
             f"<strong>{name}</strong> wants to use your la-carte deck. After you sign in, "
             f"you'll return to <strong>{host}</strong>."
