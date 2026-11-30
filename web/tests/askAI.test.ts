@@ -1,6 +1,6 @@
 // Spec 016 / 016b: the prompt (AskText) and each app's web URL (AIApp.link).
 import { describe, expect, it } from "vitest";
-import { aiLink, askText, storedAIApp } from "../src/lib/askAI";
+import { aiLink, askNotice, askText, storedAIApp } from "../src/lib/askAI";
 import type { Card } from "../src/lib/types";
 import cards from "./fixtures/cards-due.json";
 
@@ -29,6 +29,17 @@ describe("askAI", () => {
     expect(aiLink("perplexity", "x")).toBe("https://www.perplexity.ai/search");
     expect(aiLink("grok", "x")).toBe("https://grok.com/");
     expect(aiLink("copyOnly", "x")).toBeNull();
+  });
+
+  it("says Copied, else Opened in Claude / ChatGPT whose URL holds the text, else Couldn't copy (AC 17)", () => {
+    for (const app of ["vibe", "claude", "chatgpt", "perplexity", "grok", "copyOnly"] as const) {
+      expect(askNotice(app, true)).toBe("Copied");
+    }
+    expect(askNotice("claude", false)).toBe("Opened in Claude");
+    expect(askNotice("chatgpt", false)).toBe("Opened in ChatGPT");
+    for (const app of ["vibe", "perplexity", "grok", "copyOnly"] as const) {
+      expect(askNotice(app, false)).toBe("Couldn't copy");
+    }
   });
 
   it("reads the stored app, Vibe by default", () => {

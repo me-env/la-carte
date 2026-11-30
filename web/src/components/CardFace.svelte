@@ -1,5 +1,14 @@
 <script lang="ts">
-  import { answerTier, centredClass, leadingClass, leads, lineCount, promptTier, tierClass } from "../lib/cardText";
+  import {
+    answerTier,
+    answerWeight,
+    centredClass,
+    leadingClass,
+    leads,
+    lineCount,
+    promptTier,
+    tierClass,
+  } from "../lib/cardText";
   import { text, type Side, type StudyStore } from "../state/study.svelte";
   import PersonCard from "./PersonCard.svelte";
 
@@ -90,7 +99,8 @@
 <!-- The card's keys are Study's (Space, Enter, E, R): the click and double-click are the pointer's shortcuts. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <main
-  class="grid min-h-0 flex-1 items-center-safe overflow-y-auto px-6"
+  id="study-stage"
+  class="stage-box grid min-h-0 flex-1 items-center-safe overflow-y-auto px-6"
   data-testid="study.card"
   {onclick}
   {ondblclick}
@@ -112,7 +122,7 @@
     ].join(" ")}
     {@const answerClasses = [
       answerTierClass,
-      questionLeads ? "font-medium" : "font-normal",
+      answerWeight(answer, questionLeads),
       answerLeads ? leadingClass : centredClass,
     ].join(" ")}
     <div class="mx-auto flex w-full max-w-card flex-col gap-6">

@@ -18,11 +18,22 @@
   } = $props();
 </script>
 
+<!-- Below 720 px both labels share one cell, the inactive one invisible, so the button never changes width. -->
+{#snippet relabelled(label: string, held: string, isHeld: boolean)}
+  <span class="grid *:col-start-1 *:row-start-1">
+    <span class={[isHeld && "invisible md:visible"]}>{label}</span>
+    <span class={["md:hidden", !isHeld && "invisible"]}>{held}</span>
+  </span>
+{/snippet}
+
 {#snippet twoOrFour(arrow: string, digit: string)}
   <span class="md:hidden">{arrow}</span><span class="hidden md:inline">{digit}</span>
 {/snippet}
 
-<footer class="flex min-h-dock items-start justify-center gap-10 px-6 pt-4 pb-12 md:gap-8 md:pb-6">
+<footer
+  id="study-rating-row"
+  class="flex min-h-dock items-start justify-center gap-10 px-6 pt-4 pb-12 md:gap-8 md:pb-6"
+>
   {#if !revealed}
     <TextButton testid="study.reveal" onclick={onReveal}>
       Show answer
@@ -30,8 +41,7 @@
     </TextButton>
   {:else}
     <TextButton testid="study.rate.again" onclick={() => onRate("again")}>
-      <span class="md:hidden">{heldArrow === "hard" ? "Hard" : "Forgot"}</span>
-      <span class="hidden md:inline">Forgot</span>
+      {@render relabelled("Forgot", "Hard", heldArrow === "hard")}
       {#snippet hint()}<KeyHint>{@render twoOrFour("←", "1")}</KeyHint>{/snippet}
     </TextButton>
     <TextButton testid="study.rate.hard" wide onclick={() => onRate("hard")}>
@@ -39,8 +49,7 @@
       {#snippet hint()}<KeyHint>2</KeyHint>{/snippet}
     </TextButton>
     <TextButton testid="study.rate.good" onclick={() => onRate("good")}>
-      <span class="md:hidden">{heldArrow === "easy" ? "Easy" : "Got it"}</span>
-      <span class="hidden md:inline">Got it</span>
+      {@render relabelled("Got it", "Easy", heldArrow === "easy")}
       {#snippet hint()}<KeyHint>{@render twoOrFour("→", "3")}</KeyHint>{/snippet}
     </TextButton>
     <TextButton testid="study.rate.easy" wide onclick={() => onRate("easy")}>

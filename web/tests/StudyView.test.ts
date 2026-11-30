@@ -20,6 +20,12 @@ const press = async (name: string) => {
   await key("keydown", name);
   await key("keyup", name);
 };
+/** A phone's rating button: the label it shows, and the one it keeps invisible for its width. */
+const labels = (rating: string) => {
+  const [first, second] = [...screen.getByTestId(`study.rate.${rating}`).querySelectorAll(".grid > span")];
+  const [shown, reserved] = first!.classList.contains("invisible") ? [second!, first!] : [first!, second!];
+  return { shown: shown.textContent, reserved: reserved.textContent };
+};
 const testids = () => [...document.querySelectorAll("[data-testid]")].map((el) => el.getAttribute("data-testid"));
 
 describe("Study", () => {
@@ -32,6 +38,15 @@ describe("Study", () => {
     expect(screen.queryByTestId("study.back")).toBeNull();
     expect(document.querySelector('[aria-hidden="true"].invisible')?.className).toContain("text-card-body");
     expect(screen.getByTestId("study.reveal").textContent).toContain("Show answer");
+  });
+
+  it("names the bar, the stage and the rating row with stable ids (render crops)", async () => {
+    await shown({ cards: [[basicCard("a")]] });
+    expect(["study-bar", "study-stage", "study-rating-row"].map((id) => document.getElementById(id)?.tagName)).toEqual([
+      "HEADER",
+      "MAIN",
+      "FOOTER",
+    ]);
   });
 
   it("shows the counter's number in accent, only there (AC 8)", async () => {
@@ -61,9 +76,9 @@ describe("Study", () => {
     await press(" ");
     const row = ["again", "hard", "good", "easy"].map((r) => screen.getByTestId(`study.rate.${r}`));
     expect(row.map((b) => b.textContent?.replace(/\s+/g, " ").trim())).toEqual([
-      "Forgot Forgot ←1",
+      "Forgot Hard ←1",
       "Hard 2",
-      "Got it Got it →3",
+      "Got it Easy →3",
       "Easy 4",
     ]);
     expect(row.map((b) => b.className.split(" ").slice(0, 2).join(" "))).toEqual([
@@ -81,7 +96,8 @@ describe("Study", () => {
     await press(" ");
     await key("keydown", "ArrowDown");
     await key("keydown", "ArrowDown", { repeat: true });
-    expect(screen.getByTestId("study.rate.again").textContent).toContain("Hard");
+    expect(labels("again")).toEqual({ shown: "Hard", reserved: "Forgot" });
+    expect(labels("good")).toEqual({ shown: "Got it", reserved: "Easy" });
     expect(api.review).not.toHaveBeenCalled();
     await key("keyup", "ArrowDown");
     await settle();
@@ -90,6 +106,18 @@ describe("Study", () => {
     await key("keydown", "3", { metaKey: true });
     await key("keyup", "3", { metaKey: true });
     expect(api.review).toHaveBeenCalledTimes(1);
+  });
+
+  it("stacks both labels in one cell, the inactive one invisible, so a relabel never shifts the row (AC 11)", async () => {
+    await shown({ cards: [[basicCard("a")]] });
+    await press(" ");
+    expect(labels("again")).toEqual({ shown: "Forgot", reserved: "Hard" });
+    expect(labels("good")).toEqual({ shown: "Got it", reserved: "Easy" });
+    const cell = screen.getByTestId("study.rate.again").querySelector(".grid")!;
+    expect(cell.className).toContain("*:col-start-1 *:row-start-1");
+    await key("keydown", "ArrowUp");
+    expect(labels("good")).toEqual({ shown: "Easy", reserved: "Got it" });
+    expect(screen.getByTestId("study.rate.again").querySelector(".grid")).toBe(cell);
   });
 
   it("ignores a rating key pressed before the reveal, even when released after it (AC 11)", async () => {
@@ -169,8 +197,12 @@ describe("Study", () => {
     const field = screen.getByTestId("study.frontField") as HTMLTextAreaElement;
     expect(field.value).toBe("serendipity");
     expect(field.className).toContain("text-card-1");
+    const editHint = screen.getByText("Enter to save · Esc to cancel");
+    expect(editHint.className).toContain("hidden"); // keys:sm:block: with a keyboard only
+    expect(screen.queryByTestId("study.remaining")).toBeNull();
     await fireEvent.keyDown(field, { key: "Escape" });
     expect(screen.queryByTestId("study.frontField")).toBeNull();
+    expect(screen.queryByText("Enter to save · Esc to cancel")).toBeNull();
     await press(" ");
     await press("e");
     const back = screen.getByTestId("study.backField") as HTMLTextAreaElement;
@@ -198,7 +230,16 @@ describe("Study", () => {
     await shown({ cards: [[personCard("p")]] });
     expect(screen.getByTestId("study.photo").getAttribute("src")).toBe("https://example.com/ada.jpg");
     expect(screen.getByTestId("study.answerHint").textContent).toBe("Name and description?");
+    // The answer is laid out, invisible, under the hint from the start, so the photo never moves on reveal.
+    const reserved = document.querySelector('.invisible[aria-hidden="true"]')!;
+    expect([...reserved.children].map((el) => el.textContent?.trim())).toEqual([
+      "Ada Lovelace",
+      "wrote the first program",
+    ]);
+    expect(screen.queryByTestId("study.back")).toBeNull();
+    const photo = screen.getByTestId("study.photo");
     await press(" ");
+    expect(screen.getByTestId("study.photo")).toBe(photo);
     expect(screen.queryByTestId("study.answerHint")).toBeNull();
     expect(screen.getAllByTestId("study.back").map((el) => el.textContent?.trim())).toEqual([
       "Ada Lovelace",

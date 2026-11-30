@@ -1,6 +1,6 @@
 // Spec 017: the tier from characters (≤ 24, 25–60, longer or a line break), the axis from rendered lines.
 import { describe, expect, it } from "vitest";
-import { answerHint, answerTier, isLong, leads, lineCount, promptTier } from "../src/lib/cardText";
+import { answerHint, answerTier, answerWeight, isLong, leads, lineCount, promptTier } from "../src/lib/cardText";
 
 describe("cardText", () => {
   it("tiers the question by length", () => {
@@ -21,6 +21,14 @@ describe("cardText", () => {
   it("puts the answer a tier below", () => {
     expect(answerTier("memory")).toBe("card-3");
     expect(answerTier("finding something good without looking for it")).toBe("card-body");
+  });
+
+  it("keeps answers regular, medium only for a short answer under a leading question", () => {
+    const long = "finding something good without looking for it";
+    expect(answerWeight("memory", true)).toBe("font-medium");
+    expect(answerWeight("memory", false)).toBe("font-normal");
+    expect(answerWeight(long, true)).toBe("font-normal");
+    expect(answerWeight(long, false)).toBe("font-normal");
   });
 
   it("leads from three rendered lines", () => {

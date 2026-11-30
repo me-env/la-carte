@@ -220,13 +220,32 @@ describe("report and ask (ACs 16, 17)", () => {
     expect(noticeText(store.notice!)).toBe("Couldn't send the report");
   });
 
-  it("ask copies the prompt, opens the chosen app's page and says Copied", async () => {
+  it("ask copies the prompt, then opens the chosen app's page, and says Copied", async () => {
     const { store, env } = await loaded({ cards: [[basicCard("a")]] });
     store.reveal();
     store.ask();
     expect(env.copy).toHaveBeenCalledWith(expect.stringContaining("This is the card a in the Alfred la Carte"));
     expect(env.open).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/claude\.ai\/new\?q=This%20is/));
-    expect(store.notice).toEqual({ kind: "copied" });
+    expect(env.copy.mock.invocationCallOrder[0]!).toBeLessThan(env.open.mock.invocationCallOrder[0]!);
+    await settle();
+    expect(noticeText(store.notice!)).toBe("Copied");
+  });
+
+  it("ask with a rejected copy says Opened in Claude, or Couldn't copy for an app without the text in its URL", async () => {
+    const { store, env } = await loaded({ cards: [[basicCard("a")]] });
+    env.copy.mockRejectedValue(new Error("NotAllowedError"));
+    store.reveal();
+    store.ask();
+    await settle();
+    expect(noticeText(store.notice!)).toBe("Opened in Claude");
+    env.aiApp.mockReturnValue("vibe");
+    env.copy.mockImplementation(() => {
+      throw new TypeError("navigator.clipboard is undefined");
+    });
+    store.ask();
+    await settle();
+    expect(env.open).toHaveBeenLastCalledWith("https://chat.mistral.ai/chat/");
+    expect(noticeText(store.notice!)).toBe("Couldn't copy");
   });
 });
 

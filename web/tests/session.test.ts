@@ -102,6 +102,17 @@ describe("session", () => {
     expect(await offline.accessToken()).toEqual({ failed: "offline" });
   });
 
+  it("signs out on a refused refresh (403 from another origin), with a warning; 5xx and 429 stay offline", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const refused = createSession({ fetch: async () => json(403, { error: "access_denied" }) });
+    expect(await refused.refresh()).toBe("signedOut");
+    expect(warn).toHaveBeenCalledWith("la carte: session refresh refused (HTTP 403)");
+    warn.mockRestore();
+    for (const status of [500, 503, 429, 408]) {
+      expect(await createSession({ fetch: async () => json(status) }).refresh()).toBe("offline");
+    }
+  });
+
   it("exchanges the code with the verifier, and signs out", async () => {
     const { fetch } = browser();
     const session = createSession({ fetch });

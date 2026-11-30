@@ -26,7 +26,7 @@
   onclose={() => (store.isReportMenuShown = false)}
   onclick={(event) => closeOnBackdrop(event, () => (store.isReportMenuShown = false))}
 >
-  <div class="{group} shadow-alert">
+  <div class={group}>
     <button type="button" class={item} data-testid="study.report.ask" onclick={() => store.ask()}>
       Ask about this card
     </button>
@@ -36,7 +36,7 @@
       </button>
     {/each}
   </div>
-  <div class="{group} mt-2 shadow-alert">
+  <div class="{group} mt-2">
     <button
       type="button"
       class="{item} font-semibold"
@@ -63,7 +63,7 @@
     <div class="px-4 pt-5 pb-4">
       <h2 id="report-comment-title" class="text-body leading-snug font-semibold">What's wrong?</h2>
       <input
-        class="mt-3 min-h-11 w-full rounded-row bg-background px-4 text-left text-body ring-1 ring-hairline outline-none placeholder:text-ink-secondary focus-visible:ring-ink"
+        class="mt-3 min-h-11 w-full rounded-row bg-surface px-4 text-left text-body ring-1 ring-ink/16 outline-none focus-visible:ring-ink"
         data-testid="study.report.comment"
         aria-label="What's wrong?"
         maxlength="500"

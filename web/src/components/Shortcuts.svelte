@@ -20,14 +20,14 @@
 </script>
 
 <dialog
-  class="size-full animate-sheet-in bg-background backdrop:bg-scrim motion-reduce:animate-fade-in md:h-sheet md:max-h-sheet-max md:max-w-measure md:rounded-sheet md:shadow-sheet"
+  class="size-full animate-sheet-in bg-background backdrop:bg-scrim motion-reduce:animate-fade-in md:h-fit md:max-h-sheet-max md:max-w-measure md:rounded-sheet md:shadow-sheet"
   aria-labelledby="shortcuts-title"
   data-testid="study.shortcuts"
   {@attach modal(open)}
   onclose={onClose}
   onclick={(event) => closeOnBackdrop(event, onClose)}
 >
-  <div class="flex size-full flex-col safe-area">
+  <div class="flex size-full flex-col safe-area md:h-auto">
     <header class="flex items-center justify-between gap-2 p-4">
       <IconButton icon="xmark" label="Close" testid="study.shortcuts.close" onclick={onClose} />
       <h2 id="shortcuts-title" class="text-body font-semibold">Keyboard shortcuts</h2>
@@ -40,7 +40,7 @@
             <span>{row.action}</span>
             <span class="inline-flex items-center gap-1.5 text-footnote text-ink-secondary">
               {#each row.keys as key (key)}
-                <Kbd>{key}</Kbd>
+                <Kbd wide>{key}</Kbd>
               {/each}
             </span>
           </li>

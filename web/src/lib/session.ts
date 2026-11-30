@@ -58,7 +58,10 @@ export function createSession({ fetch, locks, now = Date.now }: SessionDeps): Se
       store((await response.json()) as SessionToken);
       return "ok";
     }
-    if (response.status === 401) {
+    // Refused (401 a dead cookie; 400/403 a request this server won't take, e.g. another origin): sign in again.
+    // Only no answer, a 5xx, 408 or 429 is "offline", which Study retries.
+    if (response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429) {
+      if (response.status !== 401) console.warn(`la carte: session refresh refused (HTTP ${response.status})`);
       token = null;
       return "signedOut";
     }

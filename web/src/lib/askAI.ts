@@ -40,6 +40,14 @@ export function askText(card: Card): string {
   );
 }
 
+/** The notice after "Ask about this card" (web-app.md §5). A web page always opens, so only the copy can fail; then
+ *  Claude and ChatGPT still have the text, in their URL. */
+export function askNotice(app: AIApp, copied: boolean): string {
+  if (copied) return "Copied";
+  if (app === "claude" || app === "chatgpt") return `Opened in ${aiApps.find((a) => a.id === app)!.title}`;
+  return "Couldn't copy";
+}
+
 /** Only RFC 3986 unreserved characters stay literal. */
 function encoded(text: string): string {
   return encodeURIComponent(text).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);

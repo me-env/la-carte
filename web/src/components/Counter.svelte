@@ -20,7 +20,7 @@
   <div
     id="milestones"
     popover="auto"
-    class="under-counter w-55 rounded-row bg-surface p-4 text-body text-ink shadow-sheet"
+    class="under-counter w-55 rounded-row bg-surface p-4 text-body text-ink shadow-popover"
     data-testid="study.milestones"
   >
     <ul class="grid gap-4">

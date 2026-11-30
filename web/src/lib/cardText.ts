@@ -45,6 +45,11 @@ export function answerTier(answer: string): Tier {
   return isShort(answer) ? "card-3" : "card-body";
 }
 
+/** Answers are regular; only a short (`card-3`) answer under a leading question is medium (web-app.md §11 #4). */
+export function answerWeight(answer: string, questionLeads: boolean): string {
+  return questionLeads && answerTier(answer) === "card-3" ? "font-medium" : "font-normal";
+}
+
 /** Rendered lines of a block from its height and its line height (both in px). */
 export function lineCount(height: number, lineHeight: number): number {
   return lineHeight > 0 ? Math.round(height / lineHeight) : 1;

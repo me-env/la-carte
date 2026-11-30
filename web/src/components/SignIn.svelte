@@ -75,7 +75,7 @@
         </button>
       </div>
       <div class="mt-4 grid text-subheadline *:col-start-1 *:row-start-1">
-        <span class="invisible" aria-hidden="true">&nbsp;<br />&nbsp;</span>
+        <span class="invisible" aria-hidden="true">&nbsp;</span>
         <p data-testid="signIn.error" role="status">{message ?? ""}</p>
       </div>
       <p class="mt-2 text-footnote text-ink-secondary">

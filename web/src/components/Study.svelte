@@ -103,9 +103,13 @@
 
 <div class="h-dvh md:grid md:place-items-center">
   <div class="flex h-dvh flex-col safe-area md:h-study md:max-h-dvh md:w-full md:max-w-measure">
-    <header class="flex min-h-19 items-center justify-center gap-2 p-4 lg:py-6">
-      {#if store.editing === null}
-        {#if store.phase.kind === "studying" && store.editFailed}
+    <header id="study-bar" class="flex items-center justify-center gap-2 p-4 lg:py-6">
+      <!-- The slot is 44 px whatever it holds, so the card never moves when a notice replaces the counter. -->
+      <div class="flex min-h-11 items-center justify-center">
+        {#if store.editing !== null}
+          <!-- With a keyboard only: on touch the on-screen keyboard says it, as on iOS. -->
+          <p class="hidden text-subheadline text-ink-secondary keys:sm:block">Enter to save · Esc to cancel</p>
+        {:else if store.phase.kind === "studying" && store.editFailed}
           <p class="text-center text-subheadline text-ink-secondary" data-testid="study.editError" role="status">
             Couldn't save the edit
           </p>
@@ -120,13 +124,13 @@
         {:else if store.phase.kind === "studying" && store.cards.length > 0}
           <Counter count={store.counter.count} unit={store.counter.unit} ladder={store.ladder} />
         {/if}
-      {/if}
+      </div>
     </header>
 
     {#if store.phase.kind === "studying" && store.card}
       <CardFace {store} />
     {:else}
-      <main class="grid min-h-0 flex-1 place-items-center overflow-y-auto px-6">
+      <main id="study-stage" class="grid min-h-0 flex-1 place-items-center overflow-y-auto px-6">
         <div class="mb-12 grid justify-items-center gap-6 text-center">
           {#if store.phase.kind === "caughtUp"}
             <div data-testid="study.logo"><Logo variant="launch" class="size-16" /></div>

@@ -3,7 +3,7 @@
 // The API decides everything about scheduling; this only shows what it serves.
 
 import { ApiError, type Api } from "../lib/api";
-import { aiLink, askText, type AIApp } from "../lib/askAI";
+import { aiLink, askNotice, askText, type AIApp } from "../lib/askAI";
 import { Ladder } from "../lib/ladder";
 import type { Card, Rating, ReportReason } from "../lib/types";
 
@@ -18,7 +18,8 @@ export type Phase =
 export type Notice =
   | { kind: "reported" }
   | { kind: "failed" }
-  | { kind: "copied" }
+  /** After "Ask about this card": "Copied", "Opened in Claude", "Couldn't copy" (askNotice). */
+  | { kind: "asked"; text: string }
   /** A ladder step a rating just completed: its label ("At risk", "15 new"). */
   | { kind: "stepDone"; label: string };
 
@@ -44,8 +45,8 @@ export const noticeText = (notice: Notice): string => {
       return "Reported";
     case "failed":
       return "Couldn't send the report";
-    case "copied":
-      return "Copied";
+    case "asked":
+      return notice.text;
     case "stepDone":
       return `${notice.label} done`;
   }
@@ -305,11 +306,16 @@ export class StudyStore {
     const card = this.card;
     if (!this.canReport || !card) return;
     this.isReportMenuShown = false;
+    const app = this.env.aiApp();
     const text = askText(card);
-    const url = aiLink(this.env.aiApp(), text);
-    this.show({ kind: "copied" });
-    this.env.copy(text).catch(() => {});
+    const url = aiLink(app, text);
+    // Copy first, then open, both in the click's handler; a copy that throws (no clipboard) counts as rejected.
+    const copied = new Promise<void>((resolve) => resolve(this.env.copy(text))).then(
+      () => true,
+      () => false,
+    );
     if (url) this.env.open(url);
+    copied.then((ok) => this.show({ kind: "asked", text: askNotice(app, ok) }));
   }
 
   /** A photo on the card couldn't load: a broken prompt can't be asked, so the card is skipped; reported once. */
