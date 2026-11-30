@@ -282,9 +282,9 @@ img, video { display: block; max-width: 100%; height: auto; }
   font-weight: 600;
   line-height: 1.3;
 }
-.doc h2 + p, .doc h2 + ul { margin-top: var(--space-s); }
+.doc h2 + p, .doc h2 + ul, .doc h2 + ol { margin-top: var(--space-s); }
 .doc p + p, .doc ul + p, .doc p + ul { margin-top: var(--space-m); }
-.doc ul { padding-left: 1.2em; }
+.doc ul, .doc ol { padding-left: 1.2em; }
 .doc li + li { margin-top: var(--space-s); }
 .doc li::marker { color: var(--ink-secondary); }
 .doc strong { font-weight: 600; }
@@ -292,6 +292,91 @@ img, video { display: block; max-width: 100%; height: auto; }
 .doc th, .doc td { padding: var(--space-s) var(--space-m) var(--space-s) 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--hairline); }
 .doc th { font-weight: 600; }
 .doc .more { margin-top: var(--space-xl); }
+
+/* ---------- Connect page (spec 033c) ---------- */
+
+.connect .toc { margin-top: var(--space-l); font-size: var(--text-subheadline); color: var(--ink-secondary); }
+.connect .toc a { color: inherit; }
+.connect section { margin-top: var(--space-xl); }
+.connect h2 + section { margin-top: var(--space-l); }
+.connect h3 { font-size: var(--text-body); font-weight: 600; line-height: 1.3; }
+.connect h3 .maker { margin-left: var(--space-xs); font-size: var(--text-footnote); font-weight: 400;
+  color: var(--ink-secondary); }
+.connect ol { margin: var(--space-s) 0 0; }
+.connect .note { margin-top: var(--space-s); font-size: var(--text-subheadline); color: var(--ink-secondary); }
+.connect details { margin-top: var(--space-m); }
+.connect details + details { margin-top: 0; }
+.connect summary { cursor: pointer; padding: 10px 0; }
+.connect summary + * { margin-top: var(--space-m); }
+.connect details > * + * { margin-top: var(--space-s); }
+/* Code wraps, never scrolls sideways; one click selects the whole block, even without the script. */
+.snippet { margin-top: var(--space-m); position: relative; }
+.snippet + .note { margin-top: var(--space-m); }
+.snippet pre, .connect pre.diff {
+  margin: 0;
+  padding: 12px 16px;
+  background: var(--surface);
+  border-radius: var(--radius-row);
+  box-shadow: 0 0 0 1px var(--hairline);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.snippet code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--text-subheadline);
+  user-select: all;
+  -webkit-user-select: all;
+}
+/* "What it changes" (spec 033d): a monochrome unified diff in the code-block style. Not a copy target: no Copy
+   button, no select-all. site.py puts each line in .line: a wrapped line hangs 2ch in, past the `+` gutter, so a
+   continuation never reads as an unchanged line. */
+.connect .changes, .connect .meta { margin-top: var(--space-s); font-size: var(--text-footnote);
+  color: var(--ink-secondary); }
+.connect .changes { margin-top: var(--space-m); }
+.connect .changes + pre.diff { margin-top: var(--space-xs); }
+.connect pre.diff code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--text-footnote); }
+.connect pre.diff .line { display: block; padding-left: 2ch; text-indent: -2ch; }
+.connect .privacy { margin-top: var(--space-xl); }
+/* App and editor links: Claude and Vibe as text links, the browser fallback on the same line; "Add to …" as a
+   bordered text button in ink, no logo. */
+.connect .links { margin-top: var(--space-m); }
+.connect .action {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-m);
+  border-radius: var(--radius-row);
+  box-shadow: inset 0 0 0 1px var(--ink);
+  color: var(--ink);
+  font-weight: 500;
+  text-decoration: none;
+}
+/* site.py wraps each token of a code block in .tok: a line breaks only at a space, never after a token's `-`. A
+   token wider than the block (a long JSON argument, a URL at phone width) breaks at the block's edge, not after a
+   `-` that would read as hyphenation, so nothing scrolls sideways. text-indent: a diff line's hanging indent is
+   inherited and would shift a token's own wrapped lines. */
+.tok { display: inline-block; max-width: 100%; word-break: break-all; text-indent: 0; }
+.copy:not([hidden]) {
+  min-height: 44px;
+  padding: 0 var(--space-s);
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-subheadline);
+  font-weight: 500;
+  cursor: pointer;
+}
+/* Copy sits inside its block, top-right on the first line; the code keeps a gutter for it, so wrapped lines never
+   run under it. At phone width it takes its own row at the block's bottom-right, so the code keeps the full width
+   (a URL wraps mid-word otherwise). */
+.snippet:has(.copy:not([hidden])) pre { padding-right: 72px; }
+.copy:not([hidden]) { position: absolute; top: 2px; right: 0; padding: 0 var(--space-m); }
+@media (max-width: 480px) {
+  .snippet:has(.copy:not([hidden])) pre { padding-right: 16px; padding-bottom: 40px; }
+  .copy:not([hidden]) { top: auto; bottom: 0; }
+}
+.copy:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; border-radius: 8px; }
 
 /* ---------- Footer ---------- */
 

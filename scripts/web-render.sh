@@ -2,13 +2,13 @@
 # web-render.sh: full-page WebKit renders of the API's web pages (spec 030h), with a boxes.json per render for
 # `design-review.py --mode web`. Owner: tooling-lead (render method agreed with design-lead and qa-validator).
 #
-#   scripts/web-render.sh --out DIR [--root CHECKOUT] [--only landing|privacy|support] [--width 390[,1280]]
+#   scripts/web-render.sh --out DIR [--root CHECKOUT] [--only landing|privacy|support|connect] [--width 390[,1280]]
 #                         [--scheme light|dark] [--state set|unset] [--reduce-motion] [--viewport] [--jobs N]
 #                         [--details-open]
 #   scripts/web-render.sh --out DIR --url http://127.0.0.1:8000 [--state set] [filters]   # an already running server
 #   scripts/web-render.sh --out DIR --file diagram.svg [--file page.html] [--width 680]    # local files
 #
-# Default: pages / /privacy /support (slugs landing, privacy, support) x widths 320,390,1280 x schemes light,dark x
+# Default: pages / /privacy /support /connect (slugs landing, privacy, support, connect) x widths 320,390,1280 x schemes light,dark x
 # states unset,set = 36 renders. Each state is the REAL API (`uv run --project <root>/api uvicorn ...`) on a free
 # loopback port with a temp SQLite DB, cwd a temp dir (so api/.env is never read) and every inherited LA_CARTE_* var
 # dropped: `unset` = no page settings, `set` = LA_CARTE_SUPPORT_EMAIL=help@example.com,
@@ -136,7 +136,7 @@ add_jobs() {  # add_jobs <url> <slug> <state|""> <source>
 }
 add_pages() {  # add_pages <base> <state> <source>
   local page slug
-  for page in /:landing /privacy:privacy /support:support; do
+  for page in /:landing /privacy:privacy /support:support /connect:connect; do
     slug="${page#*:}"
     [ -z "$ONLY" ] || case ",$ONLY," in *",$slug,"*) ;; *) continue ;; esac
     add_jobs "$1${page%%:*}" "$slug" "$2" "$3"

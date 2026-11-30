@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F9FAF5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1A1A1A" media="(prefers-color-scheme: dark)">
+<title>Connect an AI agent · la carte</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/site/site.css">
+<script src="/site/copy.js" defer></script>
+</head>
+<body>
+<div class="page">
+
+<header class="brandbar">
+  <a href="/"><img class="app-icon" src="/icon.svg" width="32" height="32" alt="">la carte</a>
+</header>
+
+<!-- Spec 033d "Source of truth": every command, link, diff and note here is in that table, and the app's
+     Connect an AI App screen (`ConnectApp`) holds the same: change the table, this page, the app and both tests
+     together. Copy targets hold text only. Never put a token here. -->
+<main class="doc connect">
+  <h1>Connect an AI agent</h1>
+  <p class="lead">Let Claude, ChatGPT, Vibe or a coding agent read and add cards in your deck. Each one asks you to
+    sign in to La Carte in your browser.</p>
+
+  <nav class="toc" aria-label="On this page">
+    <p>Apps: <a href="#claude">Claude</a> · <a href="#chatgpt">ChatGPT</a> · <a href="#vibe">Vibe</a></p>
+    <p>Coding agents: <a href="#claude-code">Claude Code</a> · <a href="#codex">Codex</a> · <a href="#pi">Pi</a> ·
+      <a href="#vibe-cli">Vibe CLI</a></p>
+    <p>Editors: <a href="#vscode">VS Code</a> · <a href="#cursor">Cursor</a></p>
+  </nav>
+
+  <h2>Connector URL</h2>
+  <div class="snippet">
+    <pre><code id="connect-url">{{mcp_url}}</code></pre>
+    <button type="button" class="copy" data-copy="connect-url" hidden>Copy</button>
+  </div>
+  <p class="note">Paste it into any app that supports MCP connectors.</p>
+
+  <h2>Apps</h2>
+
+  <section id="claude">
+    <h3>Claude</h3>
+    <ol>
+      <li>Copy the URL.</li>
+      <li>Open Connectors in the Claude app or in your browser, click + and choose Add custom connector.</li>
+      <li>Name it La Carte, paste the URL and click Add.</li>
+      <li>Click Connect and sign in to La Carte.</li>
+    </ol>
+    <div class="snippet">
+      <pre><code id="claude-url">{{mcp_url}}</code></pre>
+      <button type="button" class="copy" data-copy="claude-url" hidden>Copy</button>
+    </div>
+    <p class="links"><a id="claude-app-link" href="claude://claude.ai/customize/connectors" rel="noreferrer">Open in the Claude app</a> ·
+      <a id="claude-web-link" href="https://claude.ai/customize/connectors" target="_blank" rel="noopener noreferrer">Open in the browser</a></p>
+    <div class="snippet">
+      <pre><code id="claude-open">open 'claude://claude.ai/customize/connectors'</code></pre>
+      <button type="button" class="copy" data-copy="claude-open" hidden>Copy</button>
+    </div>
+    <p class="note">Add it once: it works in Claude on the web, desktop and iPhone, and in Claude Code. The free plan
+      allows one custom connector. On Team and Enterprise plans, an owner adds it.</p>
+  </section>
+
+  <section id="chatgpt">
+    <h3>ChatGPT</h3>
+    <ol>
+      <li>Copy the URL.</li>
+      <li>Open ChatGPT's <a id="chatgpt-web-link" href="https://chatgpt.com/plugins" target="_blank" rel="noopener noreferrer">Plugins page</a>, click + and choose Add custom MCP server.</li>
+      <li>Name it La Carte, paste the URL, choose OAuth and click Create.</li>
+      <li>Install the plugin and sign in to La Carte.</li>
+    </ol>
+    <div class="snippet">
+      <pre><code id="chatgpt-url">{{mcp_url}}</code></pre>
+      <button type="button" class="copy" data-copy="chatgpt-url" hidden>Copy</button>
+    </div>
+    <p class="note">ChatGPT adds MCP servers on the web only. On Business and Enterprise plans, an admin may need to
+      allow it. On Plus and Pro, ChatGPT can't add cards: use <a href="#codex">Codex</a>, below.</p>
+  </section>
+
+  <section id="vibe">
+    <h3>Vibe</h3>
+    <ol>
+      <li>Copy the URL.</li>
+      <li>Open the Vibe app or Vibe in your browser, then Connectors in the sidebar.</li>
+      <li>Click New connector, choose Custom MCP Connector, name it LaCarte and paste the URL.</li>
+      <li>Click Connect, sign in to La Carte, then turn LaCarte on in a chat's tools.</li>
+    </ol>
+    <div class="snippet">
+      <pre><code id="vibe-url">{{mcp_url}}</code></pre>
+      <button type="button" class="copy" data-copy="vibe-url" hidden>Copy</button>
+    </div>
+    <p class="links"><a id="vibe-app-link" href="lechat://app/connections" rel="noreferrer">Open in the Vibe app</a> ·
+      <a id="vibe-web-link" href="https://chat.mistral.ai/chat/" target="_blank" rel="noopener noreferrer">Open in the browser</a></p>
+    <div class="snippet">
+      <pre><code id="vibe-open">open 'lechat://app/connections'</code></pre>
+      <button type="button" class="copy" data-copy="vibe-open" hidden>Copy</button>
+    </div>
+    <p class="note">Add it once: it works in Vibe on the web, the Mac app and your phone. On a Team plan, an admin may
+      need to add it.</p>
+  </section>
+
+  <h2>Coding agents</h2>
+  <p>Run the command on your computer. It opens your browser to sign in to La Carte.</p>
+
+  <section id="claude-code">
+    <h3>Claude Code <span class="maker">Anthropic</span></h3>
+    <ol>
+      <li>Copy the command and run it in a terminal on your computer.</li>
+      <li>Sign in to La Carte in the browser that opens.</li>
+    </ol>
+    <div class="snippet">
+      <pre><code id="claude-code-command">claude mcp add --transport http --scope user la-carte {{mcp_url}} ; claude mcp login la-carte</code></pre>
+      <button type="button" class="copy" data-copy="claude-code-command" hidden>Copy</button>
+    </div>
+    <p class="changes">What it changes</p>
+    <pre class="diff"><code id="claude-code-diff">--- ~/.claude.json
++++ ~/.claude.json
+@@ "mcpServers" @@
++  "la-carte": {
++    "type": "http",
++    "url": "{{mcp_url}}"
++  }</code></pre>
+    <p class="meta" id="claude-code-diff-note">Claude Code adds only this entry to ~/.claude.json, a file it manages. It keeps your sign-in itself, not in this file.</p>
+    <p class="note">Already added the Claude connector and signed in to Claude Code with the same account? Skip this:
+      Claude Code has it.</p>
+    <details>
+      <summary>No browser on that computer?</summary>
+      <p>Create a token in the La Carte app: Settings › Connect an AI App › Claude Code › Create a Token.
+        This page never shows a token.</p>
+      <ol>
+        <li>On your computer, add <code>export LA_CARTE_TOKEN=</code> to <code>~/.zshrc</code> and paste the token after the =.</li>
+        <li>Open a new terminal and run the command.</li>
+        <li>Added la-carte before? Remove it first: <code>claude mcp remove la-carte</code>.</li>
+      </ol>
+      <div class="snippet">
+        <pre><code id="claude-code-token-command">claude mcp add-json --scope user la-carte '{"type":"http","url":"{{mcp_url}}","headers":{"Authorization":"Bearer ${LA_CARTE_TOKEN}"}}'</code></pre>
+        <button type="button" class="copy" data-copy="claude-code-token-command" hidden>Copy</button>
+      </div>
+      <p class="changes">What it changes</p>
+      <pre class="diff"><code id="claude-code-token-diff">--- ~/.claude.json
++++ ~/.claude.json
+@@ "mcpServers" @@
++  "la-carte": {
++    "type": "http",
++    "url": "{{mcp_url}}",
++    "headers": {
++      "Authorization": "Bearer ${LA_CARTE_TOKEN}"
++    }
++  }</code></pre>
+      <p class="meta" id="claude-code-token-diff-note">Claude Code adds only this entry to ~/.claude.json. It names LA_CARTE_TOKEN, never the token.</p>
+    </details>
+  </section>
+
+  <section id="codex">
+    <h3>Codex <span class="maker">OpenAI</span></h3>
+    <ol>
+      <li>Copy the command and run it in a terminal on your computer.</li>
+      <li>Sign in to La Carte in the browser that opens.</li>
+      <li>Using the IDE extension or the ChatGPT desktop app? Restart it.</li>
+    </ol>
+    <div class="snippet">
+      <pre><code id="codex-command">codex mcp add la-carte --url {{mcp_url}}</code></pre>
+      <button type="button" class="copy" data-copy="codex-command" hidden>Copy</button>
+    </div>
+    <p class="changes">What it changes</p>
+    <pre class="diff"><code id="codex-diff">--- ~/.codex/config.toml
++++ ~/.codex/config.toml
+@@ new table @@
++[mcp_servers.la-carte]
++url = "{{mcp_url}}"</code></pre>
+    <p class="meta" id="codex-diff-note">Codex adds only these lines to ~/.codex/config.toml and replaces an older la-carte entry. It keeps your sign-in itself, not in this file.</p>
+    <p class="note">Works in the Codex CLI, the Codex IDE extension and Codex in the ChatGPT desktop app. Codex in the
+      cloud doesn't use it.</p>
+    <details>
+      <summary>No browser on that computer?</summary>
+      <p>Create a token in the La Carte app: Settings › Connect an AI App › Codex › Create a Token.
+        This page never shows a token.</p>
+      <ol>
+        <li>On your computer, add <code>export LA_CARTE_TOKEN=</code> to <code>~/.zshrc</code> and paste the token after the =.</li>
+        <li>Open a new terminal and run the command.</li>
+        <li>Added la-carte before? Remove it first: <code>codex mcp remove la-carte</code>.</li>
+      </ol>
+      <div class="snippet">
+        <pre><code id="codex-token-command">codex mcp add la-carte --url {{mcp_url}} --bearer-token-env-var LA_CARTE_TOKEN</code></pre>
+        <button type="button" class="copy" data-copy="codex-token-command" hidden>Copy</button>
+      </div>
+      <p class="changes">What it changes</p>
+      <pre class="diff"><code id="codex-token-diff">--- ~/.codex/config.toml
++++ ~/.codex/config.toml
+@@ new table @@
++[mcp_servers.la-carte]
++url = "{{mcp_url}}"
++bearer_token_env_var = "LA_CARTE_TOKEN"</code></pre>
+      <p class="meta" id="codex-token-diff-note">Codex adds only these lines to ~/.codex/config.toml. They name LA_CARTE_TOKEN, never the token.</p>
+    </details>
+  </section>
+
+  <section id="pi">
+    <h3>Pi <span class="maker">pi.dev</span></h3>
+    <ol>
+      <li>Copy the command and run it in a terminal on your computer.</li>
+      <li>Sign in to La Carte in the browser that opens.</li>
+    </ol>
+    <div class="snippet">
+      <pre><code id="pi-command">pi mcp add la-carte --url {{mcp_url}} --description "La Carte flashcard deck" ; pi mcp login la-carte</code></pre>
+      <button type="button" class="copy" data-copy="pi-command" hidden>Copy</button>
+    </div>
+    <p class="changes">What it changes</p>
+    <pre class="diff"><code id="pi-diff">--- ~/.pi/agent/mcp.json
++++ ~/.pi/agent/mcp.json
+@@ "mcpServers" @@
++  "la-carte": {
++    "url": "{{mcp_url}}",
++    "description": "La Carte flashcard deck"
++  }</code></pre>
+    <p class="meta" id="pi-diff-note">Pi adds only this entry to ~/.pi/agent/mcp.json and replaces an older la-carte entry. Signing in saves your sign-in in ~/.pi/agent/mcp-auth.json.</p>
+    <p class="note">Needs a recent Pi with built-in MCP. Update Pi if <code>pi mcp</code> isn't found.</p>
+    <details>
+      <summary>No browser on that computer?</summary>
+      <p>Create a token in the La Carte app: Settings › Connect an AI App › Pi › Create a Token.
+        This page never shows a token.</p>
+      <ol>
+        <li>On your computer, add <code>export LA_CARTE_TOKEN=</code> to <code>~/.zshrc</code> and paste the token after the =.</li>
+        <li>Open a new terminal and run the command.</li>
+        <li>Added la-carte before? Remove it first: <code>pi mcp remove la-carte</code>.</li>
+      </ol>
+      <div class="snippet">
+        <pre><code id="pi-token-command">pi mcp add la-carte --url {{mcp_url}} --description "La Carte flashcard deck" --bearer-token-env-var LA_CARTE_TOKEN</code></pre>
+        <button type="button" class="copy" data-copy="pi-token-command" hidden>Copy</button>
+      </div>
+      <p class="changes">What it changes</p>
+      <pre class="diff"><code id="pi-token-diff">--- ~/.pi/agent/mcp.json
++++ ~/.pi/agent/mcp.json
+@@ "mcpServers" @@
++  "la-carte": {
++    "url": "{{mcp_url}}",
++    "description": "La Carte flashcard deck",
++    "headers": {
++      "Authorization": "Bearer ${LA_CARTE_TOKEN}"
++    }
++  }</code></pre>
+      <p class="meta" id="pi-token-diff-note">Pi adds only this entry to ~/.pi/agent/mcp.json. It names LA_CARTE_TOKEN, never the token.</p>
+    </details>
+  </section>
+
+  <section id="vibe-cli">
+    <h3>Vibe CLI <span class="maker">Mistral</span></h3>
+    <ol>
+      <li>Copy the command and run it in a terminal on your computer.</li>
+      <li>Sign in to La Carte in the browser that opens.</li>
+    </ol>
+    <div class="snippet">
+      <pre><code id="vibe-cli-command">vibe mcp add la-carte --url {{mcp_url}}</code></pre>
+      <button type="button" class="copy" data-copy="vibe-cli-command" hidden>Copy</button>
+    </div>
+    <p class="changes">What it changes</p>
+    <pre class="diff"><code id="vibe-cli-diff">--- ~/.vibe/config.toml
++++ ~/.vibe/config.toml
+@@ end of file @@
++[[mcp_servers]]
++name = "la-carte"
++transport = "streamable-http"
++url = "{{mcp_url}}"
++
++[mcp_servers.auth]
++type = "oauth"
++scopes = []</code></pre>
+    <p class="meta" id="vibe-cli-diff-note">Vibe adds this to ~/.vibe/config.toml and saves the file in its own format, so comments in it aren't kept. It keeps your sign-in in the Keychain.</p>
+    <p class="note">Mistral's terminal agent; the Vibe Mac app's Code sessions share its settings. For Vibe chat, use
+      <a href="#vibe">Vibe</a> under Apps.</p>
+    <details>
+      <summary>No browser on that computer?</summary>
+      <p>Create a token in the La Carte app: Settings › Connect an AI App › Vibe CLI › Create a Token.
+        This page never shows a token.</p>
+      <ol>
+        <li>Copy the token, then run the command on your computer.</li>
+        <li>Paste the token when it asks and press Return. It isn't shown.</li>
+        <li>Added la-carte before? Remove it first: <code>vibe mcp remove la-carte</code>.</li>
+      </ol>
+      <div class="snippet">
+        <pre><code id="vibe-cli-token-command">mkdir -p ~/.vibe &amp;&amp; touch ~/.vibe/.env &amp;&amp; chmod 600 ~/.vibe/.env &amp;&amp; printf 'Paste your La Carte token: ' &amp;&amp; read -rs t &amp;&amp; printf 'LA_CARTE_TOKEN=%s\n' "$t" &gt;&gt; ~/.vibe/.env &amp;&amp; unset t &amp;&amp; echo &amp;&amp; vibe mcp add la-carte --url {{mcp_url}} --api-key-env LA_CARTE_TOKEN</code></pre>
+        <button type="button" class="copy" data-copy="vibe-cli-token-command" hidden>Copy</button>
+      </div>
+      <p class="changes">What it changes</p>
+      <pre class="diff"><code id="vibe-cli-token-diff">--- ~/.vibe/config.toml
++++ ~/.vibe/config.toml
+@@ end of file @@
++[[mcp_servers]]
++name = "la-carte"
++transport = "streamable-http"
++url = "{{mcp_url}}"
++
++[mcp_servers.auth]
++type = "static"
++api_key_env = "LA_CARTE_TOKEN"
+--- ~/.vibe/.env
++++ ~/.vibe/.env
+@@ end of file @@
++LA_CARTE_TOKEN=&lt;your token&gt;</code></pre>
+      <p class="meta" id="vibe-cli-token-diff-note">Vibe saves config.toml in its own format, so comments in it aren't kept. The token goes in ~/.vibe/.env, which only you can read.</p>
+    </details>
+  </section>
+
+  <h2>Editors</h2>
+  <p>Run the command on your Mac. The editor asks you to confirm, then to sign in to La Carte.</p>
+
+  <section id="vscode">
+    <h3>VS Code <span class="maker">Microsoft</span></h3>
+    <ol>
+      <li>Click Add to VS Code, or run the command in Terminal.</li>
+      <li>VS Code shows La Carte: click Install, then sign in to La Carte when it asks.</li>
+    </ol>
+    <p class="links"><a class="action" id="vscode-link" href="{{vscode_web_link}}" target="_blank" rel="noopener noreferrer">Add to VS Code</a></p>
+    <div class="snippet">
+      <pre><code id="vscode-command">open '{{vscode_link}}'</code></pre>
+      <button type="button" class="copy" data-copy="vscode-command" hidden>Copy</button>
+    </div>
+    <p class="changes">What it changes</p>
+    <pre class="diff"><code id="vscode-diff">--- ~/Library/Application Support/Code/User/mcp.json
++++ ~/Library/Application Support/Code/User/mcp.json
+@@ "servers" @@
++  "la-carte": {
++    "type": "http",
++    "url": "{{mcp_url}}"
++  }</code></pre>
+    <p class="meta" id="vscode-diff-note">VS Code shows this server and asks before adding it to its mcp.json.</p>
+    <p class="note">Needs VS Code with GitHub Copilot's agent mode.</p>
+  </section>
+
+  <section id="cursor">
+    <h3>Cursor <span class="maker">Anysphere</span></h3>
+    <ol>
+      <li>Click Add to Cursor, or run the command in Terminal.</li>
+      <li>Cursor shows La Carte: click Install, then Connect, and sign in to La Carte.</li>
+    </ol>
+    <p class="links"><a class="action" id="cursor-link" href="{{cursor_link}}" rel="noreferrer">Add to Cursor</a></p>
+    <div class="snippet">
+      <pre><code id="cursor-command">open '{{cursor_link}}'</code></pre>
+      <button type="button" class="copy" data-copy="cursor-command" hidden>Copy</button>
+    </div>
+    <p class="changes">What it changes</p>
+    <pre class="diff"><code id="cursor-diff">--- ~/.cursor/mcp.json
++++ ~/.cursor/mcp.json
+@@ "mcpServers" @@
++  "la-carte": {
++    "url": "{{mcp_url}}"
++  }</code></pre>
+    <p class="meta" id="cursor-diff-note">Cursor shows this server and asks before adding it to ~/.cursor/mcp.json.</p>
+  </section>
+
+  <p class="meta privacy" id="privacy-note">This page sends nothing back. It has no forms, no analytics and no cookies, and its browser policy blocks it from sending data anywhere. The commands run on your computer: every change they make to a config file is shown above, and they talk only to the AI agent and, when you sign in, to La Carte. No file from your computer is sent to La Carte.<!-- if source_url --> This page is connect.html in the <a href="{{source_url}}" target="_blank" rel="noopener noreferrer">La Carte source code</a>.<!-- end --></p>
+</main>
+
+<footer class="site-footer">
+  <nav aria-label="Site">
+    <a href="/connect" aria-current="page">Connect</a>
+    <a href="/privacy">Privacy</a>
+    <a href="/support">Support</a>
+  </nav>
+  <p>© la carte</p>
+</footer>
+
+</div>
+</body>
+</html>

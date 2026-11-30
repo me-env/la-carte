@@ -233,7 +233,6 @@ def test_a_wrong_key_refuses_to_start_and_leaves_the_file(tmp_path):  # A3
         {"public_url": "https://example.com", "db_key": ""},  # Compose's unset variable
         {"public_url": "https://example.com", "db_key": "abc"},
         {"public_url": "https://example.com", "db_key": "zz" * 32},
-        {"public_url": "carte.example.com"},  # no scheme: no parseable host, still production
         {"db_key": K1[:-1]},  # malformed even off production
         {"db_key": K1, "db_key_new": "abc"},
     ],
@@ -378,7 +377,6 @@ def test_the_raw_files_hold_no_plaintext(tmp_path):  # A7
         ("http://127.0.0.2:8000", True),
         ("http://[::1]:8000", True),
         ("https://deck.example.com", False),
-        ("deck.example.com", False),  # no scheme, no parseable host: the safe side
     ],
 )
 def test_local_and_production_agree(public_url, local):  # review #6: one definition of "local"

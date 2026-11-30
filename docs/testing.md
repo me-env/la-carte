@@ -168,7 +168,7 @@ Ad-hoc capture of a running simulator, only when the user is at the Mac (macOS p
 
 ## Web pages
 
-The API's pages (`/`, `/privacy`, `/support`, spec 030h) are rendered by `scripts/web-render.sh` (WebKit, no
+The API's pages (`/`, `/privacy`, `/support`, `/connect`, specs 030h, 033c) are rendered by `scripts/web-render.sh` (WebKit, no
 simulator, no lock) and measured by `design-review.py --mode web`. Don't hand-roll a renderer or a mimic server.
 
 ```bash
