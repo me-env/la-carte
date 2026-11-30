@@ -1,9 +1,9 @@
 <script lang="ts">
   import type { StudyStore } from "../state/study.svelte";
-  import { closeOnBackdrop, modal } from "./modal";
+  import ActionSheet, { actionItem } from "./ActionSheet.svelte";
+  import { modal } from "./modal";
 
-  // The report menu (specs 015, 016): an action sheet from the bottom on a phone, a small centred menu over the card
-  // from 720 px; "Other…" asks "What's wrong?" in an alert.
+  // The report menu (specs 015, 016): an action sheet; "Other…" asks "What's wrong?" in an alert.
   let { store }: { store: StudyStore } = $props();
 
   const reasons = [
@@ -13,40 +13,28 @@
     { id: "rephrase", title: "I want it phrased differently" },
     { id: "other", title: "Other…" },
   ] as const;
-
-  const item =
-    "flex min-h-11 w-full cursor-pointer items-center justify-center px-4 py-2.75 text-body hover:bg-ink/4 focus-ring focus-ring-inset";
-  const group = "overflow-hidden rounded-alert bg-surface separators-inset";
 </script>
 
-<dialog
-  class="mx-auto mb-0 w-full max-w-measure animate-sheet-in p-2 pb-6 backdrop:bg-scrim motion-reduce:animate-fade-in md:mb-auto md:max-w-alert md:p-0"
-  aria-label="Report"
-  {@attach modal(store.isReportMenuShown)}
-  onclose={() => (store.isReportMenuShown = false)}
-  onclick={(event) => closeOnBackdrop(event, () => (store.isReportMenuShown = false))}
+<ActionSheet
+  open={store.isReportMenuShown}
+  label="Report"
+  cancelTestid="study.report.cancel"
+  onClose={() => (store.isReportMenuShown = false)}
 >
-  <div class={group}>
-    <button type="button" class={item} data-testid="study.report.ask" onclick={() => store.ask()}>
-      Ask about this card
-    </button>
-    {#each reasons as reason (reason.id)}
-      <button type="button" class={item} data-testid="study.report.{reason.id}" onclick={() => store.report(reason.id)}>
-        {reason.title}
-      </button>
-    {/each}
-  </div>
-  <div class="{group} mt-2">
+  <button type="button" class={actionItem} data-testid="study.report.ask" onclick={() => store.ask()}>
+    Ask about this card
+  </button>
+  {#each reasons as reason (reason.id)}
     <button
       type="button"
-      class="{item} font-semibold"
-      data-testid="study.report.cancel"
-      onclick={() => (store.isReportMenuShown = false)}
+      class={actionItem}
+      data-testid="study.report.{reason.id}"
+      onclick={() => store.report(reason.id)}
     >
-      Cancel
+      {reason.title}
     </button>
-  </div>
-</dialog>
+  {/each}
+</ActionSheet>
 
 <dialog
   class="w-full max-w-alert overflow-hidden rounded-alert bg-surface text-center shadow-alert backdrop:bg-scrim"

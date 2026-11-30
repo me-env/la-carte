@@ -12,9 +12,9 @@
   import ReportMenu from "./ReportMenu.svelte";
   import Shortcuts from "./Shortcuts.svelte";
 
-  // Study (web-app.md §5): the bar (counter or notice), the card, the rating row, in the phone's composition, moved
-  // into a centred 640 × 600 column from 720 px. Phase 1: no Deck and Add buttons yet (spec 034 AC 21).
-  let { store }: { store: StudyStore } = $props();
+  // Study (web-app.md §5): the bar (Deck, the counter or a notice, Add), the card, the rating row, in the phone's
+  // composition, moved into a centred 640 × 600 column from 720 px. Deck and Add (and D, N) open the sheets' routes.
+  let { store, onDeck, onAdd }: { store: StudyStore; onDeck: () => void; onAdd: () => void } = $props();
 
   const ratingKeys = new RatingKeys();
   let heldArrow = $state<Rating | null>(null);
@@ -40,13 +40,13 @@
     }
   });
 
-  /** A sheet, popover or menu has the keys while it is open. */
+  /** A sheet, popover or menu has the keys while it is open (the Cards and editor sheets too). */
   function isOverlayOpen(): boolean {
     return (
       shortcutsOpen ||
       store.isReportMenuShown ||
       store.isReportCommentShown ||
-      !!document.querySelector(":popover-open")
+      !!document.querySelector("dialog[open], :popover-open")
     );
   }
 
@@ -70,6 +70,14 @@
       case "report":
         event.preventDefault();
         store.openReportMenu();
+        break;
+      case "deck":
+        event.preventDefault();
+        onDeck();
+        break;
+      case "add":
+        event.preventDefault();
+        onAdd();
         break;
       case "shortcuts":
         event.preventDefault();
@@ -103,9 +111,10 @@
 
 <div class="h-dvh md:grid md:place-items-center">
   <div class="flex h-dvh flex-col safe-area md:h-study md:max-h-dvh md:w-full md:max-w-measure">
-    <header id="study-bar" class="flex items-center justify-center gap-2 p-4 lg:py-6">
+    <header id="study-bar" class="flex items-center justify-between gap-2 p-4 lg:py-6">
+      <IconButton icon="list" label="Cards" testid="study.deck" onclick={onDeck} />
       <!-- The slot is 44 px whatever it holds, so the card never moves when a notice replaces the counter. -->
-      <div class="flex min-h-11 items-center justify-center">
+      <div class="flex min-h-11 min-w-0 items-center justify-center">
         {#if store.editing !== null}
           <!-- With a keyboard only: on touch the on-screen keyboard says it, as on iOS. -->
           <p class="hidden text-subheadline text-ink-secondary keys:sm:block">Enter to save · Esc to cancel</p>
@@ -125,6 +134,7 @@
           <Counter count={store.counter.count} unit={store.counter.unit} ladder={store.ladder} />
         {/if}
       </div>
+      <IconButton icon="plus" label="Add card" testid="study.add" onclick={onAdd} />
     </header>
 
     {#if store.phase.kind === "studying" && store.card}

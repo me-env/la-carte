@@ -1,0 +1,133 @@
+// Cards' logic (spec 034 ACs 25–27): the list, the debounced search where the latest request wins, the messages,
+// and delete at once with the row restored on failure.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../src/lib/api";
+import type { Note } from "../src/lib/types";
+import { DeckStore, searchDelay } from "../src/state/deck.svelte";
+import { note, settle } from "./fakes";
+
+afterEach(() => vi.useRealTimers());
+
+function setup(notes: (query?: string) => Promise<Note[]> = async () => [note("a"), note("b")]) {
+  const api = { notes: vi.fn(notes), deleteNote: vi.fn(async (id: string) => void id) };
+  const env = { onSignedOut: vi.fn(), onChanged: vi.fn() };
+  return { store: new DeckStore(api, env), api, env };
+}
+
+describe("DeckStore", () => {
+  it("loads the notes, newest first as the API sends them, and counts notes and cards", async () => {
+    const { store, api } = setup(async () => [note("a"), note("b", {}, [[["front"], ["back"]]])]);
+    expect(store.phase).toBe("loading");
+    store.load();
+    await settle();
+    expect(api.notes).toHaveBeenCalledWith(undefined);
+    expect(store.notes.map((n) => n.id)).toEqual(["a", "b"]);
+    expect(store.message).toBeNull();
+    expect(store.countText).toBe("2 notes · 3 cards");
+  });
+
+  it("singular counts", async () => {
+    const { store } = setup(async () => [note("a", {}, [[["front"], ["back"]]])]);
+    store.load();
+    await settle();
+    expect(store.countText).toBe("1 note · 1 card");
+  });
+
+  it("searches once typing pauses for 0.3 s, one request per pause", async () => {
+    vi.useFakeTimers();
+    const { store, api } = setup();
+    store.search("a");
+    store.search("ad");
+    store.search("ada ");
+    await vi.advanceTimersByTimeAsync(searchDelay - 1);
+    expect(api.notes).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(api.notes.mock.calls).toEqual([["ada"]]);
+  });
+
+  it("the latest request's answer wins, whatever order the answers arrive in", async () => {
+    const answers: ((notes: Note[]) => void)[] = [];
+    const { store } = setup(() => new Promise((resolve) => answers.push(resolve)));
+    store.query = "a";
+    store.load();
+    store.query = "ad";
+    store.load();
+    answers[1]!([note("ad")]);
+    answers[0]!([note("a")]);
+    await settle();
+    expect(store.notes.map((n) => n.id)).toEqual(["ad"]);
+  });
+
+  it("says No cards yet, No matches, or Can't reach your deck", async () => {
+    const empty = setup(async () => []);
+    empty.store.load();
+    await settle();
+    expect(empty.store.message).toEqual({ title: "No cards yet", detail: "Ask your agent to add some" });
+    empty.store.query = "zzz";
+    expect(empty.store.message).toEqual({ title: "No matches" });
+
+    const offline = setup(async () => Promise.reject(new ApiError("offline")));
+    offline.store.load();
+    await settle();
+    expect(offline.store.message).toEqual({ title: "Can't reach your deck" });
+    offline.api.notes.mockImplementation(async () => [note("a")]);
+    offline.store.retry();
+    expect(offline.store.phase).toBe("loading");
+    await settle();
+    expect(offline.store.phase).toBe("loaded");
+  });
+
+  it("an unauthorized load signs out", async () => {
+    const { store, env } = setup(async () => Promise.reject(new ApiError("unauthorized")));
+    store.load();
+    await settle();
+    expect(env.onSignedOut).toHaveBeenCalledOnce();
+  });
+
+  it("deletes at once and tells Study", async () => {
+    const { store, api, env } = setup();
+    store.load();
+    await settle();
+    store.delete("a");
+    expect(store.notes.map((n) => n.id)).toEqual(["b"]);
+    expect(api.deleteNote).toHaveBeenCalledWith("a");
+    await settle();
+    expect(env.onChanged).toHaveBeenCalledOnce();
+    expect(store.deleteFailed).toBe(false);
+  });
+
+  it("a failed delete puts the row back where it was and says so", async () => {
+    const { store, api, env } = setup(async () => [note("a"), note("b"), note("c")]);
+    store.load();
+    await settle();
+    api.deleteNote.mockImplementation(async () => Promise.reject(new ApiError("offline")));
+    store.delete("b");
+    expect(store.notes.map((n) => n.id)).toEqual(["a", "c"]);
+    await settle();
+    expect(store.notes.map((n) => n.id)).toEqual(["a", "b", "c"]);
+    expect(store.deleteFailed).toBe(true);
+    expect(env.onChanged).not.toHaveBeenCalled();
+  });
+
+  it("a load in flight when a row is deleted can't bring it back", async () => {
+    let answer: (notes: Note[]) => void = () => {};
+    const { store } = setup(() => new Promise((resolve) => (answer = resolve)));
+    store.notes = [note("a"), note("b")];
+    store.load();
+    store.delete("a");
+    answer([note("a"), note("b")]);
+    await settle();
+    expect(store.notes.map((n) => n.id)).toEqual(["b"]);
+  });
+
+  it("the editor's save updates a row in place or puts a new note first", () => {
+    const { store } = setup();
+    store.notes = [note("a"), note("b")];
+    store.saved(note("b", { fields: { front: "edited", back: "x" } }));
+    expect(store.notes.map((n) => n.fields.front)).toEqual(["front a", "edited"]);
+    store.saved(note("c"));
+    expect(store.notes.map((n) => n.id)).toEqual(["c", "a", "b"]);
+    store.removed("a");
+    expect(store.notes.map((n) => n.id)).toEqual(["c", "b"]);
+  });
+});

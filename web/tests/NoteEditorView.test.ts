@@ -1,0 +1,152 @@
+// The note editor's markup (spec 034 ACs 28–32): the type control, fields and hint, Save and ⌘/Ctrl+Enter, the photo
+// preview, the directions, Delete card, and "Discard changes?".
+import { fireEvent, render, screen } from "@testing-library/svelte";
+import { describe, expect, it, vi } from "vitest";
+import NoteEditor from "../src/components/NoteEditor.svelte";
+import { ApiError } from "../src/lib/api";
+import type { Note } from "../src/lib/types";
+import { EditorStore } from "../src/state/editor.svelte";
+import { note, settle } from "./fakes";
+
+const ada = note(
+  "ada",
+  { type: "person", fields: { photo: "https://example.com/ada.jpg", name: "Ada Lovelace", description: "x" } },
+  [[["photo"], ["name", "description"]]],
+);
+
+function shown(noteId: string | null = null, known?: Note) {
+  const api = {
+    note: vi.fn(async (): Promise<Note> => Promise.reject(new ApiError("notFound"))),
+    addNote: vi.fn(async () => note("new")),
+    updateNote: vi.fn(async () => note("upd")),
+    deleteNote: vi.fn(async (id: string) => void id),
+  };
+  const env = { onSignedOut: vi.fn(), onSaved: vi.fn(), onDeleted: vi.fn() };
+  const store = new EditorStore(api, env, noteId, known, "http://127.0.0.1:8000");
+  const onLeave = vi.fn();
+  render(NoteEditor, { store, onLeave });
+  return { store, api, env, onLeave };
+}
+
+const type = async (id: string, value: string) => fireEvent.input(screen.getByTestId(id), { target: { value } });
+const save = () => screen.getByTestId("editor.save") as HTMLButtonElement;
+const checked = (id: string) => screen.getByTestId(id).getAttribute("aria-checked");
+
+describe("NoteEditor", () => {
+  it("New card: Basic | Person, front and back, both directions checked (AC 28)", async () => {
+    shown();
+    await settle();
+    expect(screen.getByRole("heading", { name: "New card" })).toBeTruthy();
+    expect(screen.getByTestId("editor.type.basic").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("editor.type.person").getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByTestId("editor.front").tagName).toBe("TEXTAREA");
+    expect(screen.getByTestId("editor.back")).toBeTruthy();
+    expect([checked("editor.direction.front-back"), checked("editor.direction.back-front")]).toEqual(["true", "true"]);
+    expect(document.activeElement).toBe(screen.getByTestId("editor.front"));
+  });
+
+  it("Person: photo URL, name, description with its hint, nothing checked (AC 28)", async () => {
+    shown();
+    await fireEvent.click(screen.getByTestId("editor.type.person"));
+    expect(screen.getByRole("heading", { name: "New person" })).toBeTruthy();
+    expect(screen.getByTestId("editor.photo").getAttribute("type")).toBe("url");
+    expect(screen.getByTestId("editor.name")).toBeTruthy();
+    expect(screen.getByTestId("editor.description").getAttribute("placeholder")).toBe("Role, or how you know them");
+    for (const id of ["photo-name+description", "name-photo+description", "description-name+photo"]) {
+      expect(checked(`editor.direction.${id}`)).toBe("false");
+    }
+    expect(screen.getByTestId("editor.directionsHint").textContent?.trim()).toBe("Choose at least one direction");
+  });
+
+  it("Save is disabled until valid, then posts and reports; ⌘/Ctrl+Enter saves too (AC 29)", async () => {
+    const { api, env } = shown();
+    expect(save().disabled).toBe(true);
+    await type("editor.front", "la carte");
+    await fireEvent.keyDown(window, { key: "Enter", metaKey: true });
+    expect(api.addNote).not.toHaveBeenCalled();
+    await type("editor.back", "the menu");
+    expect(save().disabled).toBe(false);
+    await fireEvent.keyDown(window, { key: "Enter", ctrlKey: true });
+    await settle();
+    expect(api.addNote).toHaveBeenCalledOnce();
+    expect(env.onSaved).toHaveBeenCalledOnce();
+  });
+
+  it("no direction: the hint and Save disabled; a 422's detail shows in editor.error (AC 29)", async () => {
+    const { api } = shown();
+    await type("editor.front", "a");
+    await type("editor.back", "b");
+    await fireEvent.click(screen.getByTestId("editor.direction.front-back"));
+    await fireEvent.click(screen.getByTestId("editor.direction.back-front"));
+    expect(screen.getByTestId("editor.directionsHint")).toBeTruthy();
+    expect(save().disabled).toBe(true);
+    await fireEvent.click(screen.getByTestId("editor.direction.front-back"));
+    api.addNote.mockImplementation(async () => Promise.reject(new ApiError("invalid", "A basic note needs…")));
+    await fireEvent.click(save());
+    await settle();
+    expect(screen.getByTestId("editor.error").textContent?.trim()).toBe("A basic note needs…");
+  });
+
+  it("Edit person: filled, its directions checked, the 88 px preview, Delete card (ACs 30, 31)", async () => {
+    const { env } = shown("ada", ada);
+    expect(screen.getByRole("heading", { name: "Edit person" })).toBeTruthy();
+    expect(screen.queryByTestId("editor.type")).toBeNull();
+    expect((screen.getByTestId("editor.name") as HTMLTextAreaElement).value).toBe("Ada Lovelace");
+    expect(checked("editor.direction.photo-name+description")).toBe("true");
+    const preview = screen.getByTestId("editor.photoPreview") as HTMLImageElement;
+    expect([preview.src, preview.className]).toEqual([
+      "https://example.com/ada.jpg",
+      expect.stringContaining("size-22"),
+    ]);
+    await type("editor.photo", "");
+    expect(screen.queryByTestId("editor.photoPreview")).toBeNull();
+    const remove = screen.getByTestId("editor.delete");
+    expect([remove.textContent?.trim(), remove.className]).toEqual([
+      "Delete card",
+      expect.stringContaining("destructive"),
+    ]);
+    await fireEvent.click(remove);
+    await settle();
+    expect(env.onDeleted).toHaveBeenCalledWith("ada");
+  });
+
+  it("a clean editor closes at once (AC 32)", async () => {
+    const { onLeave } = shown("ada", ada);
+    await fireEvent.click(screen.getByTestId("editor.close"));
+    expect(onLeave).toHaveBeenCalledOnce();
+  });
+
+  it("a dirty one asks Discard changes?, focus on Keep editing (AC 32)", async () => {
+    const { onLeave } = shown("ada", ada);
+    await type("editor.description", "Mathematician");
+    await fireEvent.click(screen.getByTestId("editor.close"));
+    expect(onLeave).not.toHaveBeenCalled();
+    expect(screen.getByText("Discard changes?")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByTestId("editor.keepEditing"));
+    await fireEvent.click(screen.getByTestId("editor.keepEditing"));
+    expect((screen.getByTestId("editor.keepEditing").closest("dialog") as HTMLDialogElement).open).toBe(false);
+    // Esc on the sheet asks too.
+    await fireEvent(screen.getByTestId("editor.close").closest("dialog")!, new Event("cancel", { cancelable: true }));
+    await fireEvent.click(screen.getByTestId("editor.discard"));
+    expect(onLeave).toHaveBeenCalledOnce();
+  });
+
+  it("closing the tab with changes asks the browser to confirm (AC 32)", async () => {
+    shown();
+    const clean = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(clean);
+    expect(clean.defaultPrevented).toBe(false);
+    await type("editor.front", "x");
+    const dirty = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(dirty);
+    expect(dirty.defaultPrevented).toBe(true);
+  });
+
+  it("an unknown note says Couldn't load this card. with the close button (AC 33)", async () => {
+    const { onLeave } = shown("nope");
+    await settle();
+    expect(screen.getByTestId("editor.message").textContent?.trim()).toBe("Couldn't load this card.");
+    await fireEvent.click(screen.getByTestId("editor.close"));
+    expect(onLeave).toHaveBeenCalledOnce();
+  });
+});

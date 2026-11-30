@@ -9,7 +9,7 @@ afterEach(() => vi.useRealTimers());
 
 async function shown(init: Parameters<typeof studyStore>[0]) {
   const setup = studyStore(init);
-  render(Study, { store: setup.store });
+  render(Study, { store: setup.store, onDeck: setup.onDeck, onAdd: setup.onAdd });
   await settle();
   return setup;
 }
@@ -265,19 +265,37 @@ describe("Study", () => {
   it("shows nothing for 0.5 s while loading, then the loading mark (AC 19)", async () => {
     vi.useFakeTimers();
     const { store } = studyStore({ cards: [() => new Promise(() => {}) as never] });
-    const { container } = render(Study, { store });
+    const { container } = render(Study, { store, onDeck() {}, onAdd() {} });
     expect(container.querySelector("main svg")).toBeNull();
     await vi.advanceTimersByTimeAsync(500);
     expect(container.querySelector("main svg")?.getAttribute("class")).toContain("animate-pulse-mark");
   });
 
-  it("phase 1 has no Deck or Add; ? opens the shortcuts sheet (AC 21)", async () => {
+  it("? opens the shortcuts sheet, which lists the phase-2 keys too (AC 21)", async () => {
     await shown({ cards: [[basicCard("a")]] });
-    expect(screen.queryByTestId("study.deck")).toBeNull();
-    expect(screen.queryByTestId("study.add")).toBeNull();
     expect((screen.getByTestId("study.shortcuts") as HTMLDialogElement).open).toBe(false);
     await press("?");
     expect((screen.getByTestId("study.shortcuts") as HTMLDialogElement).open).toBe(true);
+    expect(screen.getByTestId("study.shortcuts").textContent).toContain("New card");
+  });
+
+  it("Deck and Add (buttons, D and N) open Cards and the editor (ACs 25, 28)", async () => {
+    const { onDeck, onAdd } = await shown({ cards: [[basicCard("a")]] });
+    await fireEvent.click(screen.getByTestId("study.deck"));
+    await fireEvent.click(screen.getByTestId("study.add"));
+    await press("d");
+    await press("N");
+    expect(onDeck).toHaveBeenCalledTimes(2);
+    expect(onAdd).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("study.deck").getAttribute("aria-label")).toBe("Cards");
+    expect(screen.getByTestId("study.add").getAttribute("aria-label")).toBe("Add card");
+  });
+
+  it("D and N do nothing while a sheet is open", async () => {
+    const { onDeck } = await shown({ cards: [[basicCard("a")]] });
+    await press("?");
+    await press("d");
+    expect(onDeck).not.toHaveBeenCalled();
   });
 
   it("every phase-1 control has its testid and every icon button a name (AC 23)", async () => {

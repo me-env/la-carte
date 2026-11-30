@@ -135,6 +135,12 @@ export class StudyStore {
     this.stopAutoRefresh();
   }
 
+  /** A note was added, edited or deleted in Cards or the editor: the queue reloads (iOS `deckChanged`). The visible
+   *  card stays first while the server still serves it, with its new text. */
+  deckChanged() {
+    this.fetchQueue(false);
+  }
+
   private fetchQueue(afterRating: boolean) {
     const id = ++this.loadId;
     this.ladderId++;

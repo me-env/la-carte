@@ -1,7 +1,7 @@
 // Test doubles for Study: cards, stats, and a fake `api` whose answers the test queues (the web's TCA dependencies).
 import { vi } from "vitest";
 import { ApiError } from "../src/lib/api";
-import type { Card, DeckStats } from "../src/lib/types";
+import type { Card, DeckStats, Note, NoteCard } from "../src/lib/types";
 import { StudyStore, type StudyEnvironment } from "../src/state/study.svelte";
 
 export function basicCard(id: string, front = `front ${id}`, back = `back ${id}`): Card {
@@ -90,10 +90,43 @@ export function fakeEnvironment() {
 export function studyStore(init: Parameters<typeof fakeApi>[0] = {}) {
   const { api, queues } = fakeApi(init);
   const env = fakeEnvironment();
-  return { store: new StudyStore(api as never, env), api, queues, env };
+  return { store: new StudyStore(api as never, env), api, queues, env, onDeck: vi.fn(), onAdd: vi.fn() };
 }
 
 /** Lets every pending promise settle (fake timers don't run them). */
 export async function settle() {
   for (let i = 0; i < 5; i++) await Promise.resolve();
+}
+
+/** A note as `GET /notes` returns it: one card per direction, `next` the first card, ready now. */
+export function note(id: string, overrides: Partial<Note> = {}, directions: [string[], string[]][] = []): Note {
+  const fields = overrides.fields ?? { front: `front ${id}`, back: `back ${id}` };
+  const type = overrides.type ?? "basic";
+  const pairs: [string[], string[]][] =
+    directions.length > 0
+      ? directions
+      : type === "basic"
+        ? [
+            [["front"], ["back"]],
+            [["back"], ["front"]],
+          ]
+        : [[["photo"], ["name", "description"]]];
+  const cards: NoteCard[] = pairs.map(([prompt, answer], index) => ({
+    id: `${id}-c${index}`,
+    prompt,
+    answer,
+    state: "new",
+    due: "2026-11-30T12:00:00Z",
+    last_review: null,
+  }));
+  return {
+    id,
+    type,
+    fields,
+    cards,
+    next: { card_id: cards[0]!.id, ready_at: "2026-11-30T12:00:00Z" },
+    created_at: "2026-11-30T12:00:00Z",
+    updated_at: "2026-11-30T12:00:00Z",
+    ...overrides,
+  };
 }

@@ -57,6 +57,10 @@ export function createApi(fetchFn: typeof fetch, session: Pick<Session, "accessT
     throw new ApiError("failed");
   }
 
+  async function empty(method: string, path: string): Promise<void> {
+    await send(method, path);
+  }
+
   async function json<T>(method: string, path: string, body?: unknown): Promise<T> {
     return (await (await send(method, path, body)).json()) as T;
   }
@@ -68,17 +72,22 @@ export function createApi(fetchFn: typeof fetch, session: Pick<Session, "accessT
     updateCard: (id: string, front: string, back: string) => json<Card>("PATCH", `/cards/${id}`, { front, back }),
     reportCard: (id: string, reason: ReportReason, comment?: string) =>
       json<Report>("POST", `/cards/${id}/report`, comment === undefined ? { reason } : { reason, comment }),
-    notes: (query?: string) => json<Note[]>("GET", query ? `/notes?query=${encodeURIComponent(query)}` : "/notes"),
+    // 500 is the API's maximum: the list must not be cut at the default 100 (as iOS).
+    notes: (query?: string) =>
+      json<Note[]>("GET", `/notes?limit=500${query ? `&query=${encodeURIComponent(query)}` : ""}`),
+    /** The id may come from the address bar (a deep link): encoded. */
+    note: (id: string) => json<Note>("GET", `/notes/${encodeURIComponent(id)}`),
     addNote: (draft: NoteDraft) => json<Note>("POST", "/notes", draft),
+    /** Fields merge key by key on the server (`""` clears one); `directions` is the full desired set. */
     updateNote: (id: string, draft: Partial<Pick<NoteDraft, "fields" | "directions">>) =>
       json<Note>("PATCH", `/notes/${id}`, draft),
-    deleteNote: async (id: string) => void (await send("DELETE", `/notes/${id}`)),
+    deleteNote: (id: string) => empty("DELETE", `/notes/${id}`),
     me: () => json<Me>("GET", "/me"),
-    deleteMe: async () => void (await send("DELETE", "/me")),
+    deleteMe: () => empty("DELETE", "/me"),
     listTokens: () => json<PersonalToken[]>("GET", "/me/tokens"),
     createToken: (name: string, expiresInDays: number | null) =>
       json<PersonalToken>("POST", "/me/tokens", { name, scope: "deck", expires_in_days: expiresInDays }),
-    revokeToken: async (id: string) => void (await send("DELETE", `/me/tokens/${id}`)),
+    revokeToken: (id: string) => empty("DELETE", `/me/tokens/${id}`),
   };
 }
 

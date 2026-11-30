@@ -5,6 +5,9 @@ import type { Card, DeckStats, Me, Note, NoteCard, PersonalToken, Report } from 
 import cardReviewed from "./fixtures/card-reviewed.json";
 import cardsDue from "./fixtures/cards-due.json";
 import me from "./fixtures/me.json";
+import noteCreated from "./fixtures/note-created.json";
+import noteFetched from "./fixtures/note-fetched.json";
+import noteUpdated from "./fixtures/note-updated.json";
 import noteBasic from "./fixtures/note-basic.json";
 import notePerson from "./fixtures/note-person.json";
 import notes from "./fixtures/notes.json";
@@ -83,6 +86,23 @@ describe("decoding real API responses", () => {
     }
     const person = decode<Note>(notePerson);
     expect(person.next?.card_id).toBe(person.cards[0]!.id);
+  });
+
+  it("POST /notes (both directions by default), PATCH and GET /notes/{id}: Note", () => {
+    const created = decode<Note>(noteCreated);
+    expect(created.cards.map((card) => [card.prompt, card.answer])).toEqual([
+      [["front"], ["back"]],
+      [["back"], ["front"]],
+    ]);
+    expect(created.next?.card_id).toBe(created.cards[0]!.id);
+    const updated = decode<Note>(noteUpdated);
+    expect(updated.id).toBe(created.id);
+    expect(updated.fields).toEqual({ front: "la carte", back: "the menu" });
+    expect(updated.cards).toHaveLength(1);
+    for (const note of [created, updated, decode<Note>(noteFetched)]) {
+      expect(sorted(note)).toEqual(noteKeys);
+      for (const card of note.cards) expect(sorted(card)).toEqual(noteCardKeys);
+    }
   });
 
   it("POST /cards/{id}/report: Report with its card", () => {

@@ -1,4 +1,6 @@
 // The typed client (spec 034 decision 9) and AC 7's unit side: one refresh and one retry on a 401, the error kinds.
+import error404Note from "./fixtures/error-404-note.json";
+import error422Note from "./fixtures/error-422-note.json";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, createApi } from "../src/lib/api";
 import type { RefreshResult } from "../src/lib/session";
@@ -38,13 +40,18 @@ async function kind(promise: Promise<unknown>) {
 
 describe("api", () => {
   it("calls each endpoint as APIClient does", async () => {
-    const { api, fetch } = setup(Array.from({ length: 6 }, () => ok({})));
+    const { api, fetch } = setup([...Array.from({ length: 10 }, () => ok({})), new Response(null, { status: 204 })]);
     await api.dueCards(100);
     await api.review("c1", "good");
     await api.updateCard("c1", "front", "back");
     await api.reportCard("c1", "other", "typo");
     await api.reportCard("c1", "wrong");
     await api.notes("ada lovelace");
+    await api.notes();
+    await api.note("n 1");
+    await api.addNote({ type: "basic", fields: { front: "f", back: "b" }, directions: [{ prompt: ["front"] }] });
+    await api.updateNote("n1", { fields: { back: "" }, directions: [] });
+    await api.deleteNote("n1");
     const calls = fetch.mock.calls as unknown as [string, RequestInit][];
     expect(calls.map(([path, init]) => [init.method, path, init.body])).toEqual([
       ["GET", "/cards/due?limit=100", undefined],
@@ -52,7 +59,12 @@ describe("api", () => {
       ["PATCH", "/cards/c1", '{"front":"front","back":"back"}'],
       ["POST", "/cards/c1/report", '{"reason":"other","comment":"typo"}'],
       ["POST", "/cards/c1/report", '{"reason":"wrong"}'],
-      ["GET", "/notes?query=ada%20lovelace", undefined],
+      ["GET", "/notes?limit=500&query=ada%20lovelace", undefined],
+      ["GET", "/notes?limit=500", undefined],
+      ["GET", "/notes/n%201", undefined],
+      ["POST", "/notes", '{"type":"basic","fields":{"front":"f","back":"b"},"directions":[{"prompt":["front"]}]}'],
+      ["PATCH", "/notes/n1", '{"fields":{"back":""},"directions":[]}'],
+      ["DELETE", "/notes/n1", undefined],
     ]);
     expect(calls[0]![1].headers).toEqual({ Authorization: "Bearer at-1" });
     expect(calls[1]![1].headers).toEqual({ Authorization: "Bearer at-1", "Content-Type": "application/json" });
@@ -96,6 +108,15 @@ describe("api", () => {
     expect(await kind(setup([status(500)]).api.me())).toBe("failed");
     const invalid = setup([status(422, { detail: "You have 20 tokens." })]).api.createToken("x", 90);
     await expect(invalid).rejects.toMatchObject({ kind: "invalid", detail: "You have 20 tokens." });
+  });
+
+  it("reads the notes routes' real 422 and 404 answers", async () => {
+    const draft = { type: "person" as const, fields: { photo: "ftp://x", name: "Ada" }, directions: [] };
+    await expect(setup([status(422, error422Note)]).api.addNote(draft)).rejects.toMatchObject({
+      kind: "invalid",
+      detail: error422Note.detail,
+    });
+    expect(await kind(setup([status(404, error404Note)]).api.note("missing"))).toBe("notFound");
   });
 
   it("doesn't send a request without a token", async () => {

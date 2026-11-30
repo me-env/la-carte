@@ -3,7 +3,7 @@
   import Kbd from "./Kbd.svelte";
   import { closeOnBackdrop, modal } from "./modal";
 
-  // The `?` sheet: web-app.md §4's keys (phase 1; D, N and ⌘/Ctrl+Enter arrive with the deck and the editor).
+  // The `?` sheet: web-app.md §4's keys.
   let { open, onClose }: { open: boolean; onClose: () => void } = $props();
 
   const rows: { keys: string[]; action: string }[] = [
@@ -14,6 +14,10 @@
     { keys: ["4", "↑"], action: "Easy" },
     { keys: ["E"], action: "Edit the card's text" },
     { keys: ["R"], action: "Report or ask about the card" },
+    { keys: ["D"], action: "Cards" },
+    { keys: ["/"], action: "Search the cards" },
+    { keys: ["N"], action: "New card" },
+    { keys: ["⌘ Enter", "Ctrl Enter"], action: "Save the card" },
     { keys: ["Esc"], action: "Close or cancel" },
     { keys: ["?"], action: "Keyboard shortcuts" },
   ];

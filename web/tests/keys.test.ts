@@ -31,16 +31,20 @@ describe("keys", () => {
     expect(ratingFor("toString")).toBeUndefined();
   });
 
-  it("maps Space, Enter, E, R, ? and Esc", () => {
-    expect([" ", "Enter", "e", "R", "?", "Escape"].map(commandFor)).toEqual([
+  it("maps Space, Enter, E, R, D, N, ? and Esc", () => {
+    expect([" ", "Enter", "e", "R", "d", "D", "n", "N", "?", "Escape"].map(commandFor)).toEqual([
       "reveal",
       "reveal",
       "edit",
       "report",
+      "deck",
+      "deck",
+      "add",
+      "add",
       "shortcuts",
       "escape",
     ]);
-    expect(commandFor("d")).toBeUndefined(); // D and N arrive with phase 2
+    expect(commandFor("x")).toBeUndefined();
   });
 
   it("ignores modified keys and keys typed in a text field", () => {

@@ -1,6 +1,6 @@
 <script lang="ts" module>
   // The icon set (web-app.md §1.5): SF Symbols' regular weight redrawn, 1.6 px stroke at 22 px, round caps.
-  export type IconName = "list" | "plus" | "xmark" | "retry";
+  export type IconName = "list" | "plus" | "xmark" | "retry" | "checkmark" | "search";
 </script>
 
 <script lang="ts">
@@ -29,5 +29,9 @@
     <path d="M6 6l12 12M18 6L6 18" />
   {:else if name === "retry"}
     <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" /><path d="M19.5 4v4h-4" />
+  {:else if name === "checkmark"}
+    <path d="M5 12.5l4.5 4.5L19 7" />
+  {:else if name === "search"}
+    <circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5L20 20" />
   {/if}
 </svg>
