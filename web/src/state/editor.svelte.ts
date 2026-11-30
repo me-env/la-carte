@@ -123,7 +123,8 @@ export class EditorStore {
   }
 
   get title(): string {
-    return `${this.note ? "Edit" : "New"} ${this.type === "person" ? "person" : "card"}`;
+    // An existing note keeps "Edit" while it loads or can't be loaded ("Edit card": its type is unknown then).
+    return `${this.noteId === null ? "New" : "Edit"} ${this.type === "person" ? "person" : "card"}`;
   }
 
   /** One direction per field of the type, then any other direction the note already has (e.g. from an agent). */

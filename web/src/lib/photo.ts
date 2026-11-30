@@ -6,7 +6,8 @@ export function displayablePhoto(photo: string | undefined, origin: string): str
   const text = photo?.trim() ?? "";
   try {
     const url = new URL(text);
-    return url.protocol === "https:" || url.origin === origin ? text : null;
+    const sameOrigin = url.origin === origin && (url.protocol === "http:" || url.protocol === "https:");
+    return url.protocol === "https:" || sameOrigin ? text : null;
   } catch {
     return null;
   }

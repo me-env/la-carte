@@ -14,7 +14,8 @@
   const subtitle = $derived(note.fields[isPerson ? "description" : "back"] ?? "");
   const directions = $derived(directionsText(note));
   const photo = $derived(displayablePhoto(note.fields.photo, location.origin));
-  let photoFailed = $state(false);
+  /** The photo URL that failed to load: the placeholder until the note's photo changes. */
+  let failedPhoto = $state<string | null>(null);
 
   /** A long press on a touch screen opens the menu, and the click that ends it doesn't open the editor. */
   const longPress = 500;
@@ -64,13 +65,13 @@
   </span>
   {#if isPerson}
     <span class="mt-1 flex items-center gap-3">
-      {#if photo && !photoFailed}
+      {#if photo && photo !== failedPhoto}
         <img
           class="size-11 shrink-0 rounded-full bg-hairline object-cover"
           src={photo}
           alt=""
           data-testid="deck.row.{note.id}.photo"
-          onerror={() => (photoFailed = true)}
+          onerror={() => (failedPhoto = photo)}
         />
       {:else}
         <span class="size-11 shrink-0 rounded-full bg-hairline" data-testid="deck.row.{note.id}.photo"></span>

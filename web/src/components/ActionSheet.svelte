@@ -9,8 +9,8 @@
   import { closeOnBackdrop, modal } from "./modal";
 
   // A confirmation dialog's action sheet (web-app.md §5 "Report", §6 `ReportMenu`): from the bottom on a phone,
-  // centred and 300 px wide from 720 px, never anchored; the items' group, then Cancel in its own. No shadow: the
-  // scrim lifts them.
+  // centred and 300 px wide from 720 px, never anchored; the items' group, then Cancel in its own. From 720 px the
+  // groups get the alert's shadow: on a dimmed dark list the scrim alone doesn't lift them (§12).
   let {
     open,
     label,
@@ -19,7 +19,7 @@
     children,
   }: { open: boolean; label: string; cancelTestid: string; onClose: () => void; children: Snippet } = $props();
 
-  const group = "overflow-hidden rounded-alert bg-surface separators-inset";
+  const group = "overflow-hidden rounded-alert bg-surface separators-inset md:shadow-alert";
 </script>
 
 <dialog

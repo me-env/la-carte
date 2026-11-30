@@ -60,7 +60,7 @@
       <label
         class="my-4 flex min-h-11 items-center gap-2 rounded-row bg-surface px-4 text-ink-secondary ring-1 ring-hairline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink"
       >
-        <Icon name="search" />
+        <Icon name="search" size="size-4.25" stroke={1.8} />
         <input
           bind:this={search}
           class="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-secondary"
@@ -72,12 +72,14 @@
           value={store.query}
           oninput={(event) => store.search(event.currentTarget.value)}
         />
-        <kbd
-          class="hidden rounded-key px-1.25 font-sans text-footnote ring-1 ring-hairline ring-inset keys:sm:inline"
-          aria-hidden="true"
-        >
-          /
-        </kbd>
+        {#if !store.query}
+          <kbd
+            class="hidden rounded-key px-1.25 font-sans text-footnote ring-1 ring-hairline ring-inset keys:sm:inline"
+            aria-hidden="true"
+          >
+            /
+          </kbd>
+        {/if}
       </label>
 
       {#if store.deleteFailed}

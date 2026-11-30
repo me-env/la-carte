@@ -83,6 +83,15 @@ describe("Deck", () => {
     expect(api.notes).toHaveBeenLastCalledWith("ada");
   });
 
+  it("the / key cap shows only while the query is empty", async () => {
+    await shown();
+    const search = screen.getByTestId("deck.search");
+    const keyCap = () => search.parentElement?.querySelector("kbd");
+    expect(keyCap()?.textContent?.trim()).toBe("/");
+    await fireEvent.input(search, { target: { value: "ada" } });
+    expect(keyCap()).toBeNull();
+  });
+
   it("right-click opens the row's menu: Edit opens it, Delete deletes it (AC 27)", async () => {
     const { onOpenNote, api } = await shown();
     await fireEvent.contextMenu(screen.getByTestId("deck.row.n1"));

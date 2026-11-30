@@ -14,4 +14,7 @@ describe("displayablePhoto", () => {
     }
     expect(displayablePhoto(undefined, origin)).toBeNull();
   });
+  it("refuses a blob: URL even though its origin is this page's", () => {
+    expect(displayablePhoto(`blob:${origin}/0b8a-4f2c`, origin)).toBeNull();
+  });
 });

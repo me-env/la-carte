@@ -50,9 +50,9 @@ describe("App routes", () => {
     expect(screen.queryByTestId("deck.search")).toBeNull();
   });
 
-  it("a cold /app/cards/<unknown> says Couldn't load this card.; closing goes to Cards (AC 33)", async () => {
+  it("a cold /app/cards/<unknown> says Couldn't load this card; closing goes to Cards (AC 33)", async () => {
     await start("/app/cards/nope");
-    expect(screen.getByTestId("editor.message").textContent?.trim()).toBe("Couldn't load this card.");
+    expect(screen.getByTestId("editor.message").textContent?.trim()).toBe("Couldn't load this card");
     await fireEvent.click(screen.getByTestId("editor.close"));
     expect(location.pathname).toBe("/app/cards");
     expect(isOpen("deck.search")).toBe(true);

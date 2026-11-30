@@ -49,20 +49,24 @@
   <header class="flex items-center justify-between gap-2 p-4">
     <IconButton icon="xmark" label="Close" testid="editor.close" onclick={close} />
     <h2 id="editor-title" class="text-body font-semibold">{store.title}</h2>
-    <IconButton
-      icon="checkmark"
-      label="Save"
-      testid="editor.save"
-      disabled={!store.canSave}
-      onclick={() => store.save()}
-    />
+    {#if store.phase === "notFound" || store.phase === "offline"}
+      <span class="size-11 shrink-0"></span><!-- no Save: keeps the title centred -->
+    {:else}
+      <IconButton
+        icon="checkmark"
+        label="Save"
+        testid="editor.save"
+        disabled={!store.canSave}
+        onclick={() => store.save()}
+      />
+    {/if}
   </header>
   <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-10">
     <div class="mx-auto max-w-measure">
       {#if store.phase === "notFound" || store.phase === "offline"}
         <div class="mt-16 grid justify-items-center gap-2 text-center">
           <p class="text-title3 font-semibold" data-testid="editor.message">
-            {store.phase === "notFound" ? "Couldn't load this card." : "Can't reach your deck"}
+            {store.phase === "notFound" ? "Couldn't load this card" : "Can't reach your deck"}
           </p>
           {#if store.phase === "offline"}
             <IconButton icon="retry" label="Retry" testid="editor.retry" onclick={() => store.load()} />
@@ -103,7 +107,7 @@
               <span class="text-footnote text-ink-secondary">{fieldLabels[name]}</span>
               {#if name === "photo"}
                 <input
-                  class="min-h-6 bg-transparent text-ink outline-none placeholder:text-ink-secondary"
+                  class="min-h-6 bg-transparent text-ellipsis text-ink outline-none placeholder:text-ink-secondary"
                   type="url"
                   autocomplete="off"
                   placeholder={fieldPlaceholders[name]}
@@ -165,7 +169,7 @@
         {/if}
 
         {#if store.note}
-          <div class="mt-6 overflow-hidden rounded-row bg-surface ring-1 ring-hairline">
+          <div class="mt-10 overflow-hidden rounded-row bg-surface ring-1 ring-hairline">
             <button
               type="button"
               class="flex min-h-11 w-full cursor-pointer items-center px-4 py-2.75 text-left text-destructive focus-ring focus-ring-inset hover:bg-ink/4"

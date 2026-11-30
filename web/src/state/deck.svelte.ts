@@ -25,6 +25,8 @@ export class DeckStore {
 
   /** Each load gets a number; an answer whose number isn't the latest is dropped. */
   private loadId = 0;
+  /** A load's answer hasn't come back yet. */
+  private loadPending = false;
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
@@ -53,14 +55,17 @@ export class DeckStore {
     clearTimeout(this.searchTimer);
     const id = ++this.loadId;
     const query = this.query.trim();
+    this.loadPending = true;
     this.api.notes(query || undefined).then(
       (notes) => {
         if (id !== this.loadId) return;
+        this.loadPending = false;
         this.notes = notes;
         this.phase = "loaded";
       },
       (error) => {
         if (id !== this.loadId) return;
+        this.loadPending = false;
         this.notes = [];
         if (error instanceof ApiError && error.kind === "unauthorized") return this.env.onSignedOut();
         this.phase = "offline";
@@ -88,16 +93,27 @@ export class DeckStore {
     if (!note) return;
     this.notes = this.notes.filter((other) => other.id !== id);
     this.deleteFailed = false;
-    this.loadId++; // a load in flight may predate the delete and would bring the row back
+    // A load in flight may predate the delete and would bring the row back: drop its answer, and load again once the
+    // delete is done (it may be the search the user is waiting for).
+    const reload = this.loadPending;
+    this.loadPending = false;
+    this.loadId++;
     this.api.deleteNote(id).then(
-      () => this.env.onChanged(),
+      () => {
+        this.env.onChanged();
+        if (reload) this.load();
+      },
       (error) => {
         if (error instanceof ApiError && error.kind === "unauthorized") return this.env.onSignedOut();
-        if (error instanceof ApiError && error.kind === "notFound") return this.env.onChanged(); // already gone
-        const notes = [...this.notes];
-        notes.splice(Math.min(index, notes.length), 0, note);
-        this.notes = notes;
-        this.deleteFailed = true;
+        if (error instanceof ApiError && error.kind === "notFound")
+          this.env.onChanged(); // already gone
+        else {
+          const notes = [...this.notes];
+          notes.splice(Math.min(index, notes.length), 0, note);
+          this.notes = notes;
+          this.deleteFailed = true;
+        }
+        if (reload) this.load();
       },
     );
   }

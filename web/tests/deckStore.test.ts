@@ -120,6 +120,30 @@ describe("DeckStore", () => {
     expect(store.notes.map((n) => n.id)).toEqual(["b"]);
   });
 
+  it("a search in flight when a row is deleted is asked again once the delete is done", async () => {
+    const answers: ((notes: Note[]) => void)[] = [];
+    const { store, api } = setup(() => new Promise((resolve) => answers.push(resolve)));
+    store.notes = [note("a"), note("b")];
+    store.query = "ad";
+    store.load();
+    store.delete("a");
+    answers[0]!([note("a"), note("ada")]); // predates the delete: dropped
+    await settle();
+    expect(api.notes.mock.calls).toEqual([["ad"], ["ad"]]);
+    answers[1]!([note("ada")]);
+    await settle();
+    expect([store.notes.map((n) => n.id), store.phase]).toEqual([["ada"], "loaded"]);
+  });
+
+  it("a delete with no load in flight doesn't reload", async () => {
+    const { store, api } = setup();
+    store.load();
+    await settle();
+    store.delete("a");
+    await settle();
+    expect(api.notes).toHaveBeenCalledOnce();
+  });
+
   it("the editor's save updates a row in place or puts a new note first", () => {
     const { store } = setup();
     store.notes = [note("a"), note("b")];

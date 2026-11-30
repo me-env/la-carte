@@ -4,15 +4,16 @@
 </script>
 
 <script lang="ts">
-  let { name }: { name: IconName } = $props();
+  // `size` and `stroke` default to the icon-button glyph; the search field's glyph is smaller (§5).
+  let { name, size = "size-5.5", stroke = 1.6 }: { name: IconName; size?: string; stroke?: number } = $props();
 </script>
 
 <svg
-  class="size-5.5"
+  class={size}
   viewBox="0 0 24 24"
   fill="none"
   stroke="currentColor"
-  stroke-width="1.6"
+  stroke-width={stroke}
   stroke-linecap="round"
   stroke-linejoin="round"
   aria-hidden="true"

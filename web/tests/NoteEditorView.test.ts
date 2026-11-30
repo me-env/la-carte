@@ -14,9 +14,9 @@ const ada = note(
   [[["photo"], ["name", "description"]]],
 );
 
-function shown(noteId: string | null = null, known?: Note) {
+function shown(noteId: string | null = null, known?: Note, loadError: "notFound" | "offline" = "notFound") {
   const api = {
-    note: vi.fn(async (): Promise<Note> => Promise.reject(new ApiError("notFound"))),
+    note: vi.fn(async (): Promise<Note> => Promise.reject(new ApiError(loadError))),
     addNote: vi.fn(async () => note("new")),
     updateNote: vi.fn(async () => note("upd")),
     deleteNote: vi.fn(async (id: string) => void id),
@@ -142,11 +142,22 @@ describe("NoteEditor", () => {
     expect(dirty.defaultPrevented).toBe(true);
   });
 
-  it("an unknown note says Couldn't load this card. with the close button (AC 33)", async () => {
+  it("an unknown note keeps the edit title, no Save, Couldn't load this card and the close button (AC 33)", async () => {
     const { onLeave } = shown("nope");
     await settle();
-    expect(screen.getByTestId("editor.message").textContent?.trim()).toBe("Couldn't load this card.");
+    expect(screen.getByTestId("editor.message").textContent?.trim()).toBe("Couldn't load this card");
+    expect(screen.getByRole("heading").textContent).toBe("Edit card");
+    expect(screen.queryByTestId("editor.save")).toBeNull();
     await fireEvent.click(screen.getByTestId("editor.close"));
     expect(onLeave).toHaveBeenCalledOnce();
+  });
+
+  it("offline: the edit title, no Save, Can't reach your deck and Retry", async () => {
+    shown("nope", undefined, "offline");
+    await settle();
+    expect(screen.getByTestId("editor.message").textContent?.trim()).toBe("Can't reach your deck");
+    expect(screen.getByRole("heading").textContent).toBe("Edit card");
+    expect(screen.queryByTestId("editor.save")).toBeNull();
+    expect(screen.getByTestId("editor.retry")).toBeTruthy();
   });
 });
