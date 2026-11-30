@@ -171,6 +171,11 @@ public struct APIError: Error, Equatable {
 
   /// The server refused the token (or its absence).
   public var isUnauthorized: Bool { statusCode == 401 || statusCode == 403 }
+
+  /// The API's `TooManyTokens` 422 ("At most 20 access tokens: revoke one first"), not a validation 422.
+  public var isTooManyTokens: Bool {
+    statusCode == 422 && message.contains("access tokens: revoke one first")
+  }
 }
 
 /// `PATCH /notes/{id}` body: the type is fixed at creation, and fields are merged key by key on the server,

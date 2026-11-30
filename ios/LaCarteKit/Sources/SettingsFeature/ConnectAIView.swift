@@ -3,31 +3,29 @@ import DesignSystem
 import SwiftUI
 
 struct ConnectAIView: View {
-  let store: StoreOf<ConnectAIFeature>
+  @Bindable var store: StoreOf<ConnectAIFeature>
 
   var body: some View {
     Form {
       connectorURL
-      apps
+      ForEach(ConnectSection.allCases, id: \.self) { section in
+        clients(section)
+      }
+      openOnMac
     }
     .scrollContentBackground(.hidden)
     .background(Theme.background)
     .foregroundStyle(Theme.ink)
     .navigationTitle("Connect an AI App")
     .navigationBarTitleDisplayMode(.inline)
-    .sheet(item: guide) { app in
-      ConnectGuideView(store: store, app: app)
+    .sheet(item: $store.scope(\.guide, action: \.guide)) { guideStore in
+      ConnectGuideView(store: guideStore)
     }
-  }
-
-  /// The swipe-down dismissal; opening and the close button go through their own actions.
-  private var guide: Binding<ConnectApp?> {
-    Binding(
-      get: { store.guide },
-      set: { app in
-        if app == nil { store.send(.guideDismissed) }
-      }
-    )
+    // Handoff (033d decision 6): a Mac on the same Apple Account offers to open the setup page.
+    .userActivity(NSUserActivityTypeBrowsingWeb) { activity in
+      activity.webpageURL = store.webURL
+      activity.isEligibleForHandoff = true
+    }
   }
 
   private var connectorURL: some View {
@@ -37,7 +35,7 @@ struct ConnectAIView: View {
         .monospaced()
         .textSelection(.enabled)
         .accessibilityIdentifier("settings.connect.url")
-      Button(store.copied == .url ? "Copied" : "Copy URL") {
+      Button(store.urlCopied ? "Copied" : "Copy URL") {
         store.send(.copyURLButtonTapped)
       }
       .accessibilityIdentifier("settings.connect.copyURL")
@@ -50,9 +48,9 @@ struct ConnectAIView: View {
     .listRowBackground(Rectangle().fill(Theme.surface))
   }
 
-  private var apps: some View {
+  private func clients(_ section: ConnectSection) -> some View {
     Section {
-      ForEach(ConnectApp.allCases) { app in
+      ForEach(section.apps) { app in
         Button {
           store.send(.appTapped(app))
         } label: {
@@ -68,9 +66,22 @@ struct ConnectAIView: View {
         .accessibilityIdentifier("settings.connect.app.\(app.rawValue)")
       }
     } header: {
-      Text("Apps")
+      Text(section.title)
     } footer: {
-      Text("Each app asks you to sign in to La Carte. If an app asks for a token instead, create one in Access Tokens.")
+      Text(section.footer)
+        .foregroundStyle(Theme.secondaryInk)
+    }
+    .listRowBackground(Rectangle().fill(Theme.surface))
+  }
+
+  private var openOnMac: some View {
+    Section {
+      ShareLink(item: store.webURL) {
+        Label("Open on Your Mac", systemImage: "laptopcomputer")
+      }
+      .accessibilityIdentifier("settings.connect.openOnMac")
+    } footer: {
+      Text("Sends this setup page to your computer with AirDrop, Messages or Notes. It has every command and no token.")
         .foregroundStyle(Theme.secondaryInk)
     }
     .listRowBackground(Rectangle().fill(Theme.surface))

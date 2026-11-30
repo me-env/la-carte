@@ -55,7 +55,7 @@ struct CreateTokenView: View {
         .tint(Theme.accent)
         .accessibilityIdentifier("tokens.name")
       Picker("Expires", selection: $store.expiry) {
-        ForEach(CreateTokenFeature.Expiry.allCases, id: \.self) { expiry in
+        ForEach(TokenExpiry.allCases, id: \.self) { expiry in
           Text(expiry.title).tag(expiry)
         }
       }
