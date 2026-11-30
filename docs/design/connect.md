@@ -70,16 +70,16 @@ Top to bottom:
 
 | Kind | Apps | Element | Label | On click | Next line |
 |---|---|---|---|---|---|
-| Chat app, paste | Claude, ChatGPT, Vibe | `<a data-copy="<slug>-url" href="<app link>">` | "Copy URL and open <App>" | copies the URL, then the link opens the app (no `preventDefault`) | Claude: "Click Add custom connector, paste the URL and press Add." · ChatGPT: "Click Add custom MCP server, paste the URL and press Create." · Vibe: "Click New connector, paste the URL and press Connect." |
-| Chat app, direct add (if the research finds a link that adds it) | Vibe (and any other) | `<a href="<add link>">` | "Add to <App>" | opens the app on the prefilled connector | "Confirm in <App>, then sign in." |
+| Chat app, direct add | Claude | `<a href="https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=La%20Carte&connectorUrl=<pct url>" target="_blank">` (documented install link; `claude://` drops the parameters, so https on every device) | "Add to Claude" | opens Claude's Add custom connector dialog, name and URL prefilled; copies nothing | "Press Add in Claude, then Connect and sign in." |
+| Chat app, paste | ChatGPT, Vibe | `<a data-copy="<slug>-url" href="<app link>">` | "Copy URL and open <App>" | copies the URL, then the link opens the app (no `preventDefault`) | ChatGPT: "Click Add custom MCP server, paste the URL and press Create." · Vibe: "Paste the URL in New connector › Add custom connector › Server URL." (labels from the Vibe 1.3.0 bundle) |
 | CLI | Claude Code, Codex, Pi, Vibe CLI | `<button data-copy="<slug>-command" hidden>` | "Copy command" → "Copied" 2 s | copies the command | "Paste in Terminal and press Return." |
 | Editor (direct add) | VS Code, Cursor | `<a href="<033d link>">` | "Add to VS Code" / "Add to Cursor" | opens the editor's install dialog | "Click Install in VS Code, then sign in." / "Click Install in Cursor, then sign in." |
 
 - **Which link on which device, without script**: two anchors, one shown per CSS media query. A pointer device
-  (`hover: hover`) gets the app link (`claude://…`, `lechat://…`); a phone (`hover: none and pointer: coarse`)
-  gets the https link (033's iPhone URLs: universal links open the app). Mac only: one 15 px secondary line under
-  the next line, "No <App> app? Open it in the browser" (https, `target="_blank"`), for Claude and Vibe.
-  ChatGPT is https everywhere.
+  (`hover: hover`) gets the app link (`lechat://app/connections`); a phone (`hover: none and pointer: coarse`)
+  gets the https link (`https://chat.mistral.ai/chat/`). Mac only: one 15 px secondary line under the next line,
+  "No Vibe app? Open it in the browser" (https, `target="_blank"`). Claude and ChatGPT are https everywhere.
+- A direct-add page keeps the URL block, labelled "Or paste the connector URL yourself", with its Copy button.
 - Editors on a phone: the button stays (it can't do anything useful there) → show instead one secondary line
   "Open this page on your Mac." and hide the button under `hover: none and pointer: coarse`.
 - **Without JavaScript or clipboard access**: CLI buttons stay `hidden` and the command block (select-all) is the
@@ -137,7 +137,8 @@ Full hashes and download URLs: pin them in `test_site.py` like `test_apple_web.p
 ## Privacy note (all ten pages, one 13 px secondary line above the footer)
 
 - Home: "This page sends nothing back: no forms, no analytics, no cookies."
-- Chat app / editor: "… The button copies and opens <App>, nothing else."
+- Paste chat app: "… The button copies and opens <App>, nothing else."
+- Direct add (Claude, editors): "… The button only opens <App>."
 - CLI: "… The button only copies: nothing runs until you paste."
 - The source-code link (`LA_CARTE_SOURCE_URL`) stays on every page, after the note.
 
@@ -161,11 +162,12 @@ Vibe (the button does it; keep it only if a test needs it), the "Connector URL" 
 2. **Clipboard + navigation in one click.** `writeText` in the click handler, then the link opens a native app.
    QA must verify the clipboard holds the URL after `claude://` and `lechat://` open the app, in Safari and Chrome
    on the Mac (and the https universal links on the iPhone). Fallback recipe above.
-3. **Direct-add links** (parallel research). For any app that accepts a link that adds the connector (as VS Code
-   and Cursor do), the page switches to "Add to <App>" + "Confirm in <App>, then sign in." (mockup: Vibe).
-4. **The next lines name buttons where each deep link lands.** Claude's `customize/connectors`, ChatGPT's
-   `/plugins` and Vibe's `app/connections` must be checked by the user/QA for the exact button text
-   ("Add custom connector", "Add custom MCP server", "New connector" vs "+ Add Connector").
+3. **Direct-add links** (research `connect-research/direct-add.md`, 2026-11-30): Claude (https, documented),
+   VS Code, Cursor, LM Studio (`lmstudio://add_mcp?…`) and Goose (`goose://extension?…`) add the connector from a
+   link; Vibe and ChatGPT don't. LM Studio and Goose (backlog #79) would be two more "Add to <App>" editor-style
+   tiles; their logos need sourcing like the others. The user should confirm the Claude dialog opens prefilled.
+4. **The next lines name buttons.** Vibe's come from its app bundle; ChatGPT's "Add custom MCP server" and
+   Claude's "Add" / "Connect" still need a look by the user or QA.
 5. **The app's Connect an AI App screen** keeps its 033d guides; only the web changes. If the user wants the same
    simplification in the app, that's a separate spec.
 6. **Routes**: `/connect/<slug>` as nine `PAGES` entries generated from one template (site.py), or nine files?
