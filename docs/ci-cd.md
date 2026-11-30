@@ -38,7 +38,12 @@ order (the deploy job also has its own `deploy-api` group). A run per commit is 
 The free plan runs at most 5 macOS jobs at once: unit tests + the UI build start together; when the build ends,
 E2E and 3 shards start (unit tests still run, ≈ 20 min since `ScreenColorTests` takes ≈ 14 min on CI); 2 more
 shards start when the unit job and E2E end (≈ 13 min later), the last 3 when the first 3 end.
-A `pending` run on `main` is waiting for the running one (a full run is ≈ 45–55 min), not stuck. GitHub can also
+A `pending` run on `main` is waiting for the running one (a full run is ≈ 45–55 min), not stuck. The 5 macOS slots
+are per account, not per group: a nightly (own group) and manual runs on `ci-*` branches (one group per ref) start
+next to `main`'s running run and take its slots, so it can sit with queued shards for hours (2026-11-30: main
+46411867687 ran 2 h+ behind a late nightly and two branch runs, with 5345d97 pending behind it and the deploy blocked).
+If `main` has been running or pending for over an hour, `gh run list -s queued` and `-s in_progress`: cancel branch
+runs (re-run them later) and a nightly whose E2E already failed (its deploy is skipped anyway). GitHub can also
 cancel a macOS job it cannot place ("The job was not acquired by Runner of type hosted", run 45692283093): the run
 ends red/cancelled, the next run retests it. While `main` has no green run, `ci/changes.sh` diffs against the last
 green one, so even API-only pushes run the full iOS suite: fix red `main` first.
