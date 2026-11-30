@@ -97,7 +97,8 @@ Shortcuts are single keys without modifiers only when no text field has focus, a
 **Pointer:** click = tap; double-click = double-tap (edit / report, as on iOS); hover shows a hairline circle behind
 icon buttons and a hairline fill behind text buttons. **Touch:** tap to reveal, the same quiet buttons; double-tap as
 on iOS. The 96-dot rating drag (spec 019) is the one iOS interaction not in v1: keys give the four grades on a
-keyboard, and a phone browser gets Forgot / Got it (decision 4 below).
+keyboard. From tablet width (about 720 px) the rating row shows all four buttons (Forgot · Hard · Got it · Easy)
+for pointer and touch alike (user, 2026-11-30); below that, a phone browser gets Forgot / Got it. See decision 4.
 
 **Motion:** reveal = the answer fades in and the question crossfades to `--ink-receded` (0.25 s ease-in-out); the
 answer's space is reserved before reveal, so the question never moves (017 rule 8); the reveal lift (017 #14) only
