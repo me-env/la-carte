@@ -1,7 +1,11 @@
-"""Specs 030h, 033c and 033d: landing, privacy, support and connect pages served by the API."""
+"""Specs 030h, 033c, 033d, 033e: landing, privacy, support and connect pages served by the API."""
 
+import hashlib
 import html
+import json
 import re
+import shutil
+import subprocess
 from html.parser import HTMLParser
 
 import pytest
@@ -9,11 +13,13 @@ from fastapi.testclient import TestClient
 
 from la_carte_api.app import create_app
 from la_carte_api.config import Settings
-from la_carte_api.site import SITE, cursor_link, fill, page_values, vscode_link
+from la_carte_api.site import SITE, claude_add_link, cursor_link, fill, page_values, vscode_link
 
 PAGES = ["/", "/privacy", "/support"]  # no script
-ALL_PAGES = [*PAGES, "/connect"]
-MEDIA = sorted(p.name for p in (SITE / "media").iterdir() if not p.name.startswith("."))
+# Every page, with one per /connect kind (all eleven app pages are in the /connect tests below).
+ALL_PAGES = [*PAGES, "/connect", "/connect/claude", "/connect/vibe", "/connect/codex"]
+ALL_PAGES += ["/connect/vscode", "/connect/t3-code"]
+MEDIA = sorted(p.name for p in (SITE / "media").iterdir() if p.is_file() and p.name[0] != ".")
 CONTENT_TYPES = {".webp": "image/webp", ".mp4": "video/mp4", ".svg": "image/svg+xml"}
 SET = {
     "support_email": "help@example.com",
@@ -199,11 +205,10 @@ def text_files():
 
 def test_committed_site_text_has_no_urls_or_emails():
     for path in text_files():
+        if path.name in LOGO_FILES:  # the owners' bytes, pinned (033e decision 6)
+            continue
         # The SVG namespace is an XML identifier, not a link (Apple badge files keep it).
         text = path.read_text().replace('xmlns="http://www.w3.org/2000/svg"', "")
-        if path.name == "connect.html":  # 033d decision 8: the allowed off-site links
-            for url in FIXED_LINKS:
-                text = text.replace(f'href="{url}"', "")
         assert not re.search(r"https?://", text), path
         assert not re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", text), path
 
@@ -221,16 +226,34 @@ def test_site_size_and_media_rules():
             assert "aria-label=" in video and "poster=" in video, (path, video)
 
 
-# Spec 033c, amended by 033d: /connect. The texts below are 033d's "Source of truth" table, copied
-# word for word with `<url>` as written there; `table()` fills it in.
+# Specs 033c, 033d, 033e: /connect (the grid) and /connect/<slug> (one page per app). The texts
+# below are 033d's "Source of truth" table plus 033e's additions, copied word for word with
+# `<url>` as written there; `table()` fills it in.
 
 MCP_URL = "https://la-carte.example/mcp"
+SLUGS = [
+    "claude", "chatgpt", "vibe",
+    "claude-code", "codex", "opencode", "pi", "vibe-cli", "t3-code", "vscode", "cursor",
+]  # fmt: skip
+APP_PAGES = [f"/connect/{slug}" for slug in SLUGS]
+CONNECT_PAGES = ["/connect", *APP_PAGES]
+CLIS = ["claude-code", "codex", "opencode", "pi", "vibe-cli"]
+EDITORS = ["vscode", "cursor"]
 
 
 def table(texts: dict[str, str]) -> dict[str, str]:
     return {id_: text.replace("<url>", MCP_URL) for id_, text in texts.items()}
 
 
+def slug_of(id_: str) -> str:
+    """The page an element id belongs to: its longest slug prefix (`vibe-cli-diff` → vibe-cli)."""
+    return max((slug for slug in SLUGS if id_.startswith(slug + "-")), key=len)
+
+
+CLAUDE_ADD_LINK = (
+    "https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=La%20Carte"
+    "&connectorUrl=https%3A%2F%2Fla-carte.example%2Fmcp"
+)
 VSCODE_LINK = (
     "vscode:mcp/install?%7B%22name%22%3A%22la-carte%22%2C%22type%22%3A%22http%22%2C%22url%22%3A"
     "%22https%3A%2F%2Fla-carte.example%2Fmcp%22%7D"
@@ -244,37 +267,20 @@ CURSOR_LINK = (
     "cursor://anysphere.cursor-deeplink/mcp/install?name=la-carte&config="
     "eyJ1cmwiOiJodHRwczovL2xhLWNhcnRlLmV4YW1wbGUvbWNwIn0%3D"
 )
-# 033d decision 8: the only off-site links, in connect.html only (plus `{{source_url}}`).
-FIXED_LINKS = [
-    "https://claude.ai/customize/connectors",
-    "https://chatgpt.com/plugins",
-    "https://chat.mistral.ai/chat/",
-    "claude://claude.ai/customize/connectors",
-    "lechat://app/connections",
-]
-ALLOWED_LINKS = [*FIXED_LINKS, VSCODE_WEB_LINK, CURSOR_LINK]
-LINKS = {
-    "claude-app-link": "claude://claude.ai/customize/connectors",
-    "claude-web-link": "https://claude.ai/customize/connectors",
-    "chatgpt-web-link": "https://chatgpt.com/plugins",
-    "vibe-app-link": "lechat://app/connections",
-    "vibe-web-link": "https://chat.mistral.ai/chat/",
-    "vscode-link": VSCODE_WEB_LINK,
-    "cursor-link": CURSOR_LINK,
-}
-LINK_TEXTS = {
-    "claude-app-link": "Open in the Claude app",
-    "claude-web-link": "Open in the browser",
-    "vibe-app-link": "Open in the Vibe app",
-    "vibe-web-link": "Open in the browser",
-    "vscode-link": "Add to VS Code",
-    "cursor-link": "Add to Cursor",
+# 033e "Links": the only off-site links, per page (plus `{{source_url}}`). The home and every other
+# page: none.
+OFF_SITE = {
+    "claude": [CLAUDE_ADD_LINK],
+    "chatgpt": ["https://chatgpt.com/plugins"],
+    "vibe": ["lechat://app/connections", "https://chat.mistral.ai/chat/"],
+    "vscode": [VSCODE_WEB_LINK],
+    "cursor": [CURSOR_LINK],
 }
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; "
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
-APP_URLS = ["connect-url", "claude-url", "chatgpt-url", "vibe-url"]
+URLS = ["claude-url", "chatgpt-url", "vibe-url"]
 VIBE_TOKEN_COMMAND = (
     "mkdir -p ~/.vibe && touch ~/.vibe/.env && chmod 600 ~/.vibe/.env && printf 'Paste your"
     " La Carte token: ' && read -rs t && printf 'LA_CARTE_TOKEN=%s\\n' \"$t\" >> ~/.vibe/.env"
@@ -283,8 +289,6 @@ VIBE_TOKEN_COMMAND = (
 # Every copy target besides the URLs: the commands.
 COMMANDS = table(
     {
-        "claude-open": "open 'claude://claude.ai/customize/connectors'",
-        "vibe-open": "open 'lechat://app/connections'",
         "claude-code-command": "claude mcp add --transport http --scope user la-carte <url> ;"
         " claude mcp login la-carte",
         "claude-code-token-command": "claude mcp add-json --scope user la-carte"
@@ -293,6 +297,10 @@ COMMANDS = table(
         "codex-command": "codex mcp add la-carte --url <url>",
         "codex-token-command": "codex mcp add la-carte --url <url> --bearer-token-env-var"
         " LA_CARTE_TOKEN",
+        "opencode-command": "opencode mcp add la-carte --global --url <url> &&"
+        " opencode mcp auth la-carte",
+        "opencode-token-command": "opencode mcp add la-carte --global --url <url> --header"
+        " 'Authorization=Bearer {env:LA_CARTE_TOKEN}'",
         "pi-command": 'pi mcp add la-carte --url <url> --description "La Carte flashcard deck" ;'
         " pi mcp login la-carte",
         "pi-token-command": 'pi mcp add la-carte --url <url> --description "La Carte'
@@ -333,6 +341,23 @@ DIFFS = table(
 +[mcp_servers.la-carte]
 +url = "<url>"
 +bearer_token_env_var = "LA_CARTE_TOKEN\"""",
+        "opencode-diff": """--- ~/.config/opencode/opencode.json
++++ ~/.config/opencode/opencode.json
+@@ "mcp" › "servers" @@
++  "la-carte": {
++    "type": "remote",
++    "url": "<url>"
++  }""",
+        "opencode-token-diff": """--- ~/.config/opencode/opencode.json
++++ ~/.config/opencode/opencode.json
+@@ "mcp" › "servers" @@
++  "la-carte": {
++    "type": "remote",
++    "url": "<url>",
++    "headers": {
++      "Authorization": "Bearer {env:LA_CARTE_TOKEN}"
++    }
++  }""",
         "pi-diff": """--- ~/.pi/agent/mcp.json
 +++ ~/.pi/agent/mcp.json
 @@ "mcpServers" @@
@@ -400,6 +425,11 @@ DIFF_NOTES = {
     " la-carte entry. It keeps your sign-in itself, not in this file.",
     "codex-token-diff-note": "Codex adds only these lines to ~/.codex/config.toml. They name"
     " LA_CARTE_TOKEN, never the token.",
+    "opencode-diff-note": "OpenCode adds only this entry to ~/.config/opencode/opencode.json"
+    " (opencode.jsonc if that is the file you have) and replaces an older la-carte entry. It keeps"
+    " your comments, and keeps your sign-in itself, not in this file.",
+    "opencode-token-diff-note": "OpenCode adds only this entry to"
+    " ~/.config/opencode/opencode.json. It names LA_CARTE_TOKEN, never the token.",
     "pi-diff-note": "Pi adds only this entry to ~/.pi/agent/mcp.json and replaces an older la-carte"
     " entry. Signing in saves your sign-in in ~/.pi/agent/mcp-auth.json.",
     "pi-token-diff-note": "Pi adds only this entry to ~/.pi/agent/mcp.json. It names"
@@ -411,73 +441,162 @@ DIFF_NOTES = {
     "vscode-diff-note": "VS Code shows this server and asks before adding it to its mcp.json.",
     "cursor-diff-note": "Cursor shows this server and asks before adding it to ~/.cursor/mcp.json.",
 }
-# Section id -> its note (none for Cursor), as the reader sees it.
+# Slug -> its note (none for Cursor), as the reader sees it.
 NOTES = {
     "claude": "Add it once: it works in Claude on the web, desktop and iPhone, and in Claude Code."
     " The free plan allows one custom connector. On Team and Enterprise plans, an owner adds it.",
     "chatgpt": "ChatGPT adds MCP servers on the web only. On Business and Enterprise plans, an"
-    " admin may need to allow it. On Plus and Pro, ChatGPT can't add cards: use Codex, below.",
+    " admin may need to allow it. On Plus and Pro, ChatGPT can't add cards: use Codex.",
     "vibe": "Add it once: it works in Vibe on the web, the Mac app and your phone. On a Team plan,"
     " an admin may need to add it.",
     "claude-code": "Already added the Claude connector and signed in to Claude Code with the same"
     " account? Skip this: Claude Code has it.",
     "codex": "Works in the Codex CLI, the Codex IDE extension and Codex in the ChatGPT desktop app."
     " Codex in the cloud doesn't use it.",
+    "opencode": "For OpenCode 2. On OpenCode 1, leave out --global.",
     "pi": "Needs a recent Pi with built-in MCP. Update Pi if pi mcp isn't found.",
     "vibe-cli": "Mistral's terminal agent; the Vibe Mac app's Code sessions share its settings. For"
-    " Vibe chat, use Vibe under Apps.",
+    " Vibe chat, use Vibe.",
+    "t3-code": "T3 Code runs the agents you already use and loads the MCP servers each one has."
+    " Add La Carte to that agent once.",
     "vscode": "Needs VS Code with GitHub Copilot's agent mode.",
 }
-OAUTH_STEPS = [
-    "Copy the command and run it in a terminal on your computer.",
-    "Sign in to La Carte in the browser that opens.",
+NOTE_LINKS = {"chatgpt": "/connect/codex", "vibe-cli": "/connect/vibe"}
+ENV_STEPS = [
+    "On your computer, add export LA_CARTE_TOKEN= to ~/.zshrc and paste the token after the =.",
+    "Open a new terminal and run the command.",
 ]
-# Section id -> its first list of steps (the page's wording: "click", step 1 "Copy the URL.").
-STEPS = {
-    "claude": [
-        "Copy the URL.",
-        "Open Connectors in the Claude app or in your browser, click + and choose Add custom"
-        " connector.",
-        "Name it La Carte, paste the URL and click Add.",
-        "Click Connect and sign in to La Carte.",
+TOKEN_STEPS = {
+    "claude-code": [
+        *ENV_STEPS,
+        "Added la-carte before? Remove it first: claude mcp remove la-carte.",
     ],
-    "vibe": [
-        "Copy the URL.",
-        "Open the Vibe app or Vibe in your browser, then Connectors in the sidebar.",
-        "Click New connector, choose Custom MCP Connector, name it LaCarte and paste the URL.",
-        "Click Connect, sign in to La Carte, then turn LaCarte on in a chat's tools.",
-    ],
-    "claude-code": OAUTH_STEPS,
-    "codex": [*OAUTH_STEPS, "Using the IDE extension or the ChatGPT desktop app? Restart it."],
-    "pi": OAUTH_STEPS,
-    "vibe-cli": OAUTH_STEPS,
-    "vscode": [
-        "Click Add to VS Code, or run the command in Terminal.",
-        "VS Code shows La Carte: click Install, then sign in to La Carte when it asks.",
-    ],
-    "cursor": [
-        "Click Add to Cursor, or run the command in Terminal.",
-        "Cursor shows La Carte: click Install, then Connect, and sign in to La Carte.",
+    "codex": [*ENV_STEPS, "Added la-carte before? Remove it first: codex mcp remove la-carte."],
+    "opencode": ENV_STEPS,
+    "pi": [*ENV_STEPS, "Added la-carte before? Remove it first: pi mcp remove la-carte."],
+    "vibe-cli": [
+        "Copy the token, then run the command on your computer.",
+        "Paste the token when it asks and press Return. It isn't shown.",
+        "Added la-carte before? Remove it first: vibe mcp remove la-carte.",
     ],
 }
-VIBE_TOKEN_STEPS = [
-    "Copy the token, then run the command on your computer.",
-    "Paste the token when it asks and press Return. It isn't shown.",
-    "Added la-carte before? Remove it first: vibe mcp remove la-carte.",
-]
-PRIVACY_NOTE = (
-    "This page sends nothing back. It has no forms, no analytics and no cookies, and its browser"
-    " policy blocks it from sending data anywhere. The commands run on your computer: every change"
-    " they make to a config file is shown above, and they talk only to the AI agent and, when you"
-    " sign in, to La Carte. No file from your computer is sent to La Carte."
+APP_NAMES = {
+    "claude-code": "Claude Code", "codex": "Codex", "opencode": "OpenCode", "pi": "Pi",
+    "vibe-cli": "Vibe CLI",
+}  # fmt: skip
+# 033e "Per-page texts": slug -> (name, caption, subtitle, next line).
+PAGE_TEXTS = {
+    "claude": ("Claude", "", "Web, desktop and iPhone",
+               "Press Add in Claude, then Connect and sign in."),
+    "chatgpt": ("ChatGPT", "", "Web",
+                "Click Add custom MCP server, paste the URL and press Create."),
+    "vibe": ("Vibe", "", "Mistral · web, Mac and phone",
+             "Paste the URL in New connector › Add custom connector."),
+    "claude-code": ("Claude Code", "Terminal", "Anthropic · terminal",
+                    "Paste in Terminal and press Return."),
+    "codex": ("Codex", "Terminal", "OpenAI · terminal and IDE",
+              "Paste in Terminal and press Return."),
+    "opencode": ("OpenCode", "Terminal", "Anomaly · terminal",
+                 "Paste in Terminal and press Return."),
+    "pi": ("Pi", "Terminal", "pi.dev · terminal", "Paste in Terminal and press Return."),
+    "vibe-cli": ("Vibe CLI", "Terminal", "Mistral · terminal",
+                 "Paste in Terminal and press Return."),
+    "t3-code": ("T3 Code", "App", "Runs your coding agents",
+                "Then restart the agent's session in T3 Code."),
+    "vscode": ("VS Code", "Editor", "Microsoft · with GitHub Copilot",
+               "Click Install in VS Code, then sign in."),
+    "cursor": ("Cursor", "Editor", "Anysphere", "Click Install in Cursor, then sign in."),
+}  # fmt: skip
+VIBE_NEXT_TOUCH = "In Connectors, add a custom connector and paste the URL."
+PRIVACY = "This page sends nothing back: no forms, no analytics, no cookies."
+PRIVACY_NOTES = {
+    "/connect": PRIVACY,
+    **{f"/connect/{slug}": f"{PRIVACY} The button only opens {PAGE_TEXTS[slug][0]}."
+       for slug in ["claude", *EDITORS]},
+    **{f"/connect/{slug}": f"{PRIVACY} The button copies and opens {PAGE_TEXTS[slug][0]},"
+       " nothing else." for slug in ["chatgpt", "vibe"]},
+    **{f"/connect/{slug}": f"{PRIVACY} The button only copies: nothing runs until you paste."
+       for slug in CLIS},
+    "/connect/t3-code": f"{PRIVACY} The button only opens another page of this site.",
+}  # fmt: skip
+SOURCE_SENTENCE = " This page is part of the La Carte source code."
+TRADEMARKS = (
+    "Claude, Claude Code, ChatGPT, Codex, Mistral, Vibe, Cursor, Pi, OpenCode and T3 Code are"
+    " trademarks of their respective owners. Visual Studio Code, VS Code, and the Visual Studio"
+    " Code icon are trademarks of Microsoft Corporation. La Carte isn’t affiliated with or endorsed"
+    " by them."
 )
-SOURCE_SENTENCE = " This page is connect.html in the La Carte source code."
+# The owners' files under site/media/logos/, byte for byte (design note docs/design/connect.md,
+# "Logos"; owner's decision 2026-11-30: ship the marks with a trademark line). Renamed only where
+# the published name has spaces. File -> (SHA-256, source).
+LOGO_FILES = {
+    "Claude-Spark-Clay.svg": (
+        "6d53db4be375e899c937c26cf16684a80d6e869b1928d72b37748bef2560e219",
+        "anthropic.com/press-kit zip: Claude logos/3 Claude Spark/SVG/Claude Spark - Clay.svg",
+    ),
+    "OAI_OpenAI-Blossom_Black.svg": (
+        "75c1e9fffa5e8c437bec1d67197a73992bca45d166c6ff23215185dea8fae92a",
+        "cdn.openai.com/brand/openai-logos.zip (openai.com/brand): OpenAI-logos/SVGs/",
+    ),
+    "OAI_OpenAI-Blossom_White.svg": (
+        "01d158767c4eec0e47bd617e67759c33da0accd1438be1a8d29dfdb99ce87285",
+        "cdn.openai.com/brand/openai-logos.zip (openai.com/brand): OpenAI-logos/SVGs/",
+    ),
+    "Mistral-Icon-Gradient-RGB.svg": (
+        "5aa0534fb52009c3ef9321544cd14d4b84ba34d4ee041abb3bdde9c3f2e765ca",
+        "mistral.ai/brand Mistral_Logos_2026.zip: Icon/Gradient/RGB/SVG/",
+    ),
+    "pi-logo-auto.svg": (
+        "abd66e7868b2d24f0f0895f9237ee8a6dcb22337583b0dc54aeb595acecb4d6b",
+        "pi.dev/logo-auto.svg (pi.dev 'Download SVG')",
+    ),
+    "vscode.svg": (
+        "74ad401c6487a0dc5af1f6b2935556ab2d3553ae45effc7e1697b4d117d046b6",
+        "code.visualstudio.com/brand visual-studio-code-icons.zip",
+    ),
+    "CUBE_2D_LIGHT.svg": (
+        "c483c02f78eb2619778fdd959e72a9adfac4844854472cd2653d4cbfd60e4d71",
+        "cursor.com/brand cursor-brand-assets.zip: General Logos/Cube/SVG/",
+    ),
+    "CUBE_2D_DARK.svg": (
+        "cd0e3e5d8991a4cdd4577f8896cd063105207665165c73e25a1ff918dd367eb7",
+        "cursor.com/brand cursor-brand-assets.zip: General Logos/Cube/SVG/",
+    ),
+    "opencode-logo-transparent-light.svg": (
+        "8fb1cffb7171c85d4c12a8219250f31a397e316b53e94ca14c171452eb3efed7",
+        "opencode.ai/brand/files/ (the Default logo)",
+    ),
+    "opencode-logo-transparent-dark.svg": (
+        "502ff18efbef0432d8a702481669767c0738d744d18c45d6c3bd3b776d2d6a8e",
+        "opencode.ai/brand/files/ (the Default logo)",
+    ),
+}
+# Slug -> (light file, dark file or None); absent: names only (decision 6, as the owner decided).
+LOGOS = {
+    "claude": ("Claude-Spark-Clay.svg", None),
+    "claude-code": ("Claude-Spark-Clay.svg", None),
+    "chatgpt": ("OAI_OpenAI-Blossom_Black.svg", "OAI_OpenAI-Blossom_White.svg"),
+    "codex": ("OAI_OpenAI-Blossom_Black.svg", "OAI_OpenAI-Blossom_White.svg"),
+    "vibe": ("Mistral-Icon-Gradient-RGB.svg", None),
+    "vibe-cli": ("Mistral-Icon-Gradient-RGB.svg", None),
+    "pi": ("pi-logo-auto.svg", None),
+    "vscode": ("vscode.svg", None),
+    "cursor": ("CUBE_2D_LIGHT.svg", "CUBE_2D_DARK.svg"),
+    "opencode": ("opencode-logo-transparent-light.svg", "opencode-logo-transparent-dark.svg"),
+}
 
 
 @pytest.fixture
 def public():
     with make_client(public_url="https://la-carte.example", db_key="0" * 64) as client:
         yield client
+
+
+@pytest.fixture(scope="module")
+def pages() -> dict[str, str]:
+    """Every /connect page as served, with the test URL."""
+    with make_client(public_url="https://la-carte.example", db_key="0" * 64) as client:
+        return {path: client.get(path).text for path in CONNECT_PAGES}
 
 
 def text_of(page: str, id_: str) -> str:
@@ -491,34 +610,97 @@ def plain(fragment: str) -> str:
     return " ".join(html.unescape(re.sub(r"<[^>]+>", "", fragment)).split())
 
 
-def section(page: str, id_: str) -> str:
-    return re.search(rf'<section id="{id_}">(.*?)</section>', page, re.DOTALL)[1]
-
-
 def tag_with_id(page: str, id_: str) -> str:
     return re.search(rf'<\w+\b[^>]*\bid="{id_}"[^>]*>', page)[0]
 
 
-def connect_page(**settings: str) -> str:
-    with make_client(public_url="https://la-carte.example", db_key="0" * 64, **settings) as client:
-        return client.get("/connect").text
+def attribute(tag: str, name: str) -> str | None:
+    found = re.search(rf'\s{name}="([^"]*)"', tag)
+    return html.unescape(found[1]) if found else None
 
 
-# 033c AC 1, 033d AC 11
+def main_of(page: str) -> str:
+    return re.search(r"<main\b.*?</main>", page, re.DOTALL)[0]
 
 
-def test_connect_headers_and_copy_script(unset):
-    page = unset.get("/connect")
+def page_of(pages: dict[str, str], id_: str) -> str:
+    return pages[f"/connect/{slug_of(id_)}"]
+
+
+# 033e AC 1: the home
+
+
+def test_home(pages):
+    home = main_of(pages["/connect"])
+    assert text_of(home, "privacy-note") == PRIVACY
+    assert re.findall(r"<h1>(.*?)</h1>", home) == ["Connect an AI agent"]
+    assert plain(re.search(r'<p class="lead">(.*?)</p>', home, re.S)[1]) == (
+        "Let your AI read and add cards in your deck. Pick your app."
+    )
+    groups = re.findall(r"<h2[^>]*>(.*?)</h2>\s*<div class=\"tiles\">(.*?)</div>", home, re.S)
+    assert [title for title, _ in groups] == ["Chat apps", "Coding agents and editors"]
+    in_groups = [re.findall(r'<a class="tile" id="tile-([\w-]+)"', tiles) for _, tiles in groups]
+    assert in_groups == [SLUGS[:3], SLUGS[3:]]
+    for slug in SLUGS:
+        tile = re.search(rf'<a class="tile" id="tile-{slug}" href="([^"]*)">(.*?)</a>', home)
+        assert tile[1] == f"/connect/{slug}"
+        name, caption, _, _ = PAGE_TEXTS[slug]
+        assert re.findall(r'<span class="name">(.*?)</span>', tile[2]) == [name]
+        assert re.findall(r'<span class="caption">(.*?)</span>', tile[2]) == (
+            [caption] if caption else []
+        )
+    for banned in ["<pre", "<code", "<ol", 'class="toc"', "la-carte.example", "://"]:
+        assert banned not in home, banned
+
+
+# 033e AC 2: one page per app, back link and header
+
+
+@pytest.mark.parametrize("slug", SLUGS)
+def test_app_page_header(pages, slug):
+    page = main_of(pages[f"/connect/{slug}"])
+    name, _, subtitle, _ = PAGE_TEXTS[slug]
+    back = re.search(r'<a class="back" id="back" href="/connect">(.*?)</a>', page)[1]
+    assert back == '<span aria-hidden="true">‹</span> All apps'
+    assert re.findall(r"<h1>(.*?)</h1>", page) == [html.escape(name)]
+    assert re.findall(r'<p class="subtitle">(.*?)</p>', page) == [html.escape(subtitle)]
+    assert '<header class="brandbar">' in pages[f"/connect/{slug}"]
+
+
+@pytest.mark.parametrize(
+    "path", ["/connect/foo", "/connect/claude/x", "/connect/", "/connect/x.html"]
+)
+def test_unknown_app_is_a_404(unset, path):
+    assert unset.get(path).status_code == 404
+
+
+# 033e AC 3 (033d AC 11, 22 on every /connect page)
+
+
+@pytest.mark.parametrize("path", CONNECT_PAGES)
+def test_connect_headers(unset, path):
+    page = unset.get(path)
+    assert page.status_code == 200
     assert page.headers["content-security-policy"] == CSP
     assert page.headers["x-content-type-options"] == "nosniff"
     assert page.headers["referrer-policy"] == "no-referrer"
     assert page.headers["permissions-policy"] == (
         "camera=(), microphone=(), geolocation=(), clipboard-read=()"
     )
+    assert page.headers["cache-control"] == "public, max-age=300"
     assert "set-cookie" not in page.headers
+    assert unset.head(path).status_code == 200
+    for method in ["post", "put", "patch", "delete"]:
+        assert getattr(unset, method)(path).status_code in {404, 405}, method
+
+
+def test_csp_allows_nothing_loose():
     for directive in CSP.split(";"):
         for banned in ["unsafe-inline", "unsafe-eval", "*", "data:", "http"]:
             assert banned not in directive, directive
+
+
+def test_copy_script_is_served(unset):
     script = unset.get("/site/copy.js")
     assert script.status_code == 200
     assert script.headers["content-type"].startswith("text/javascript")
@@ -530,40 +712,107 @@ def test_other_pages_have_no_csp(unset, path):
     assert "content-security-policy" not in unset.get(path).headers
 
 
-# 033c AC 2
+# 033e AC 4: no input, one script, links on the page's allow-list only
 
 
-def test_connector_url_is_the_mcp_resource(public):
-    page = public.get("/connect").text
-    resource = public.get("/.well-known/oauth-protected-resource/mcp").json()["resource"]
-    assert resource == MCP_URL
-    for id_ in APP_URLS:
-        assert text_of(page, id_) == MCP_URL, id_
-    assert "{{" not in page and "<!-- if" not in page
+@pytest.mark.parametrize("path", CONNECT_PAGES)
+def test_connect_loads_nothing_external(pages, path):
+    page = pages[path]
+    assert re.findall(r"<script\b[^>]*>.*?</script>", page, re.DOTALL) == [
+        '<script src="/site/copy.js" defer></script>'
+    ]
+    assert not re.search(r"\son\w+=", page)
+    for src in re.findall(r'\b(?:src|srcset|poster)="([^"]*)"', page):
+        assert src.startswith("/") and not src.startswith("//"), src
+    for tag in re.findall(r"<link\b[^>]*>", page):
+        assert not re.search(r"\brel=\"[^\"]*(?:preload|prefetch|preconnect)", tag), tag
+        assert attribute(tag, "href").startswith("/") and not attribute(tag, "href").startswith(
+            "//"
+        )
+    allowed = OFF_SITE.get(path.removeprefix("/connect/"), [])
+    external = []
+    for tag in re.findall(r"<a\b[^>]*>", page):
+        href = attribute(tag, "href")
+        if href.startswith("#") or (href.startswith("/") and not href.startswith("//")):
+            assert "target=" not in tag, tag
+            continue
+        assert href in allowed, (path, href)
+        if href.startswith("https://"):
+            assert 'target="_blank"' in tag and 'rel="noopener noreferrer"' in tag, tag
+        else:
+            assert 'rel="noreferrer"' in tag and "target=" not in tag, tag
+        external.append(href)
+    assert sorted(set(external)) == sorted(allowed)
 
 
-def test_connector_url_unset_is_the_local_address(unset):
-    page = unset.get("/connect").text
-    base = unset.app.state.settings.base_url
-    for id_ in APP_URLS:
-        assert text_of(page, id_) == f"{base}/mcp", id_
+@pytest.mark.parametrize("path", CONNECT_PAGES)
+def test_connect_has_no_input(pages, path):
+    page = pages[path].lower()
+    for banned in [
+        "<form", "<input", "<textarea", "<select", "contenteditable", "<iframe", "<object",
+        "<embed", " ping=", 'type="file"', "dropzone", "draggable",
+    ]:  # fmt: skip
+        assert banned not in page, banned
 
 
-# 033d AC 3, 5: the page equals the table
+# 033e AC 5: the primary action
 
 
-@pytest.mark.parametrize("id_", [*COMMANDS, *DIFFS, *DIFF_NOTES])
-def test_texts_match_033d(public, id_):
-    assert text_of(public.get("/connect").text, id_) == {**COMMANDS, **DIFFS, **DIFF_NOTES}[id_]
+def primaries(page: str) -> list[str]:
+    return re.findall(r'<(?:a|button)\b[^>]*class="primary[^"]*"[^>]*>.*?</(?:a|button)>', page)
 
 
-def test_links_match_033d(public):
-    page = public.get("/connect").text
-    for id_, href in LINKS.items():
-        tag = tag_with_id(page, id_)
-        assert html.unescape(re.search(r'href="([^"]*)"', tag)[1]) == href, id_
-    for id_, text in LINK_TEXTS.items():
-        assert text_of(page, id_) == text, id_
+@pytest.mark.parametrize("slug", SLUGS)
+def test_primary_action(pages, slug):
+    page = pages[f"/connect/{slug}"]
+    found = primaries(page)
+    if slug == "vibe":
+        assert len(found) == 2
+        assert re.search(r'class="primary on-pointer" id="vibe-app-link"', found[0])
+        assert re.search(r'class="primary on-touch" id="vibe-web-link"', found[1])
+    else:
+        assert len(found) == 1, slug
+    for element in found:
+        tag = re.match(r"<[^>]*>", element)[0]
+        label = plain(element)
+        if slug == "claude":
+            assert attribute(tag, "id") == "claude-add-link" and label == "Add to Claude"
+            assert attribute(tag, "href") == CLAUDE_ADD_LINK
+            assert attribute(tag, "data-copy") is None
+        elif slug in ("chatgpt", "vibe"):
+            assert attribute(tag, "data-copy") == f"{slug}-url"
+            name = PAGE_TEXTS[slug][0]
+            spans = re.findall(r'<span class="(if-copy|no-copy)">(.*?)</span>', element)
+            assert spans == [("if-copy", "Copy URL and open"), ("no-copy", "Open")]
+            assert element.endswith(f"</span> {name}</a>")
+            ids = {"chatgpt": ["chatgpt-link"], "vibe": ["vibe-app-link", "vibe-web-link"]}
+            assert attribute(tag, "id") in ids[slug]
+        elif slug in CLIS:
+            assert element.startswith(
+                f'<button type="button" class="primary" id="{slug}-copy"'
+                f' data-copy="{slug}-command" hidden>'
+            )
+            assert label == "Copy command"
+        elif slug in EDITORS:
+            assert attribute(tag, "id") == f"{slug}-link"
+            assert attribute(tag, "class") == "primary on-pointer"
+            assert label == {"vscode": "Add to VS Code", "cursor": "Add to Cursor"}[slug]
+            assert attribute(tag, "data-copy") is None
+        else:
+            assert tag == '<a class="primary" id="t3-code-link" href="/connect/claude-code">'
+            assert label == "Set up Claude Code"
+    hrefs = {
+        "chatgpt": ["https://chatgpt.com/plugins"],
+        "vibe": ["lechat://app/connections", "https://chat.mistral.ai/chat/"],
+        "vscode": [VSCODE_WEB_LINK],
+        "cursor": [CURSOR_LINK],
+    }
+    if slug in hrefs:
+        assert [attribute(element, "href") for element in found] == hrefs[slug]
+
+
+def test_claude_add_link_builder():
+    assert claude_add_link(MCP_URL) == CLAUDE_ADD_LINK
 
 
 def test_link_builders_match_033d():
@@ -573,70 +822,117 @@ def test_link_builders_match_033d():
     assert values["vscode_web_link"] == VSCODE_WEB_LINK
 
 
-def test_notes_and_steps_match_033d(public):
-    page = public.get("/connect").text
-    for id_, note in NOTES.items():
-        found = re.findall(r'<p class="note">(.*?)</p>', section(page, id_), re.DOTALL)
-        assert [plain(found[0])] == [note], id_
-    assert '<p class="note">' not in section(page, "cursor")
-    for id_, steps in STEPS.items():
-        first = re.search(r"<ol>(.*?)</ol>", section(page, id_), re.DOTALL)[1]
-        assert [plain(step) for step in re.findall(r"<li>(.*?)</li>", first, re.DOTALL)] == steps
-    token = re.search(r"<details>.*?<ol>(.*?)</ol>", section(page, "vibe-cli"), re.DOTALL)[1]
-    assert [plain(step) for step in re.findall(r"<li>(.*?)</li>", token, re.DOTALL)] == (
-        VIBE_TOKEN_STEPS
+# 033e AC 6: the next line
+
+
+@pytest.mark.parametrize("slug", SLUGS)
+def test_next_line(pages, slug):
+    page = pages[f"/connect/{slug}"]
+    next_line = PAGE_TEXTS[slug][3]
+    assert text_of(page, f"{slug}-next") == next_line
+    assert len(next_line) <= 60
+    if slug == "vibe":
+        assert text_of(page, "vibe-next-touch") == VIBE_NEXT_TOUCH
+        assert len(VIBE_NEXT_TOUCH) <= 60
+    else:
+        assert f'id="{slug}-next-touch"' not in page
+
+
+# 033e AC 7: the texts equal the table
+
+
+@pytest.mark.parametrize("id_", [*COMMANDS, *DIFFS, *DIFF_NOTES])
+def test_texts_match_the_table(pages, id_):
+    assert text_of(page_of(pages, id_), id_) == {**COMMANDS, **DIFFS, **DIFF_NOTES}[id_]
+
+
+@pytest.mark.parametrize("slug", SLUGS)
+def test_url_blocks(pages, slug):
+    page = pages[f"/connect/{slug}"]
+    if f"{slug}-url" in URLS:
+        assert text_of(page, f"{slug}-url") == MCP_URL
+        label = {"claude": "Or paste the connector URL yourself"}.get(slug, "Connector URL")
+        block = f'<p class="label">{label}</p>\n  <div class="snippet">\n    <pre><code id='
+        assert block + f'"{slug}-url">' in page
+    else:
+        assert f'id="{slug}-url"' not in page and "Connector URL" not in page
+
+
+def test_connector_url_is_the_mcp_resource(public):
+    resource = public.get("/.well-known/oauth-protected-resource/mcp").json()["resource"]
+    assert resource == MCP_URL
+
+
+def test_connector_url_unset_is_the_local_address(unset):
+    base = unset.app.state.settings.base_url
+    for id_ in URLS:
+        assert text_of(unset.get(f"/connect/{slug_of(id_)}").text, id_) == f"{base}/mcp", id_
+
+
+@pytest.mark.parametrize("slug", SLUGS)
+def test_notes(pages, slug):
+    page = pages[f"/connect/{slug}"]
+    found = re.findall(r'<p class="note" id="([\w-]+)">(.*?)</p>', page, re.DOTALL)
+    if slug not in NOTES:
+        assert found == []
+        return
+    assert [(id_, plain(note)) for id_, note in found] == [(f"{slug}-note", NOTES[slug])]
+    links = re.findall(r'<a href="([^"]*)">', found[0][1])
+    assert links == ([NOTE_LINKS[slug]] if slug in NOTE_LINKS else [])
+
+
+@pytest.mark.parametrize("slug", SLUGS)
+def test_what_it_changes_and_the_token_disclosure(pages, slug):
+    page = pages[f"/connect/{slug}"]
+    changes = re.search(rf'<details id="{slug}-changes">(.*?)</details>', page, re.DOTALL)
+    token = re.search(rf'<details id="{slug}-token">(.*?)</details>', page, re.DOTALL)
+    if slug in CLIS + EDITORS:
+        assert changes[1].strip().startswith("<summary>What it changes</summary>")
+        assert f'id="{slug}-diff"' in changes[1] and f'id="{slug}-diff-note"' in changes[1]
+        assert page.index(f'id="{slug}-command"') < page.index(f'id="{slug}-changes"')
+    else:
+        assert changes is None
+    if slug in CLIS:
+        body = token[1]
+        assert body.strip().startswith("<summary>No browser on that computer?</summary>")
+        intro = re.search(r"</summary>\s*<p>(.*?)</p>", body, re.DOTALL)[1]
+        assert plain(intro) == (
+            f"Create a token in the La Carte app: Settings › Connect an AI App ›"
+            f" {APP_NAMES[slug]} › Create a Token. This page never shows a token."
+        )
+        steps = re.findall(r"<li>(.*?)</li>", body, re.DOTALL)
+        assert [plain(step) for step in steps] == TOKEN_STEPS[slug]
+        order = [f'id="{slug}-token-command"', "What it changes", f'id="{slug}-token-diff"']
+        positions = [body.index(marker) for marker in [*order, f'id="{slug}-token-diff-note"']]
+        assert positions == sorted(positions)
+        assert page.index(f'id="{slug}-changes"') < page.index(f'id="{slug}-token"')
+    else:
+        assert token is None
+
+
+def test_editor_and_pointer_extras(pages):
+    for slug in EDITORS:
+        page = pages[f"/connect/{slug}"]
+        assert '<p class="label">Or run this in Terminal</p>' in page
+        assert re.search(rf'<p class="meta on-touch" id="{slug}-mac-only">Open this page on your'
+                         r" Mac\.</p>", page)  # fmt: skip
+    t3 = pages["/connect/t3-code"]
+    other = re.search(r'<p class="meta" id="t3-code-other">(.*?)</p>', t3)[1]
+    assert plain(other) == "Using Codex or OpenCode in T3 Code? Set up Codex or OpenCode."
+    assert re.findall(r'<a href="([^"]*)">', other) == ["/connect/codex", "/connect/opencode"]
+    for banned in ["<pre", "<details", "data-copy"]:
+        assert banned not in main_of(t3), banned
+    vibe = pages["/connect/vibe"]
+    line = re.search(r'<p class="meta on-pointer" id="vibe-browser-line">(.*?)</p>', vibe)[1]
+    assert plain(line) == "No Vibe app? Open it in the browser"
+    assert attribute(tag_with_id(vibe, "vibe-browser-link"), "href") == (
+        "https://chat.mistral.ai/chat/"
     )
-    for id_ in ["vscode", "cursor"]:  # editors: no token mode
-        assert "<details>" not in section(page, id_)
+    for slug in set(SLUGS) - {"vibe"}:
+        assert "browser-line" not in pages[f"/connect/{slug}"], slug
 
 
-def test_diffs_follow_their_commands(public):
-    """Each command is followed by "What it changes", its diff, then the diff note (033d AC 10)."""
-    page = public.get("/connect").text
-    for diff in DIFFS:
-        command = diff.replace("-diff", "-command")
-        after = page[page.index(f'id="{command}"') :]
-        label, block = after.index("What it changes"), after.index(f'id="{diff}"')
-        assert label < block < after.index(f'id="{diff}-note"'), diff
-
-
-def test_toc_lists_editors(public):
-    toc = re.search(r'<nav class="toc".*?</nav>', public.get("/connect").text, re.DOTALL)[0]
-    assert '<p>Editors: <a href="#vscode">VS Code</a> · <a href="#cursor">Cursor</a></p>' in toc
-
-
-# 033c AC 4, 033d AC 4: no token anywhere
-
-
-def test_connect_shows_no_token(public):
-    page = html.unescape(re.sub(r"<[^>]+>", "", public.get("/connect").text))
-    assert "lc_pat_" not in page
-    bearers = [page[match.end() :] for match in re.finditer("Bearer ", page)]
-    assert bearers
-    for rest in bearers:
-        assert rest.startswith("${LA_CARTE_TOKEN}"), rest[:40]
-    for id_, text in {**COMMANDS, **DIFFS}.items():
-        if "-token-" in id_:
-            assert "LA_CARTE_TOKEN" in text, id_
-    assert DIFFS["vibe-cli-token-diff"].endswith("+LA_CARTE_TOKEN=<your token>")
-
-
-# 033d AC 6, 7
-
-
-def test_copied_text_is_one_safe_line():
-    for id_, text in COMMANDS.items():
-        for banned in ["cat >>", "<<", "curl", "| sh", "\n", "\r"]:
-            assert banned not in text, (id_, banned)
-
-
-def test_config_disclosure_is_gone(public):
-    page = public.get("/connect").text
-    assert not re.search(r'id="[\w-]+-(?:config|config-path|token-config)"', page)
-    assert "Config file" not in page and "&lt;&lt;" not in page
-
-
-# 033d AC 13: pastejacking
+# 033e AC 8 (033d AC 13): pastejacking, no token
 
 
 class CopyTargets(HTMLParser):
@@ -665,20 +961,28 @@ class CopyTargets(HTMLParser):
             self.text[self.open[0][0]] += data
 
 
-def test_copy_targets_copy_exactly_their_visible_text(public):
+def copy_targets(page: str) -> set[str]:
+    return set(re.findall(r'data-copy="([^"]+)"', page))
+
+
+def test_copy_targets_copy_exactly_their_visible_text(pages):
     """The text the copy script copies is the table's, and nothing inside a copy target is hidden
     (no pastejacking): its only elements are the bare `<span class="tok">` token wraps, whose only
     CSS rule sets layout and wrapping, and no rule about code blocks hides or replaces text."""
-    expected = {**dict.fromkeys(APP_URLS, MCP_URL), **COMMANDS}
-    parser = CopyTargets(list(expected))
-    parser.feed(public.get("/connect").text)
-    assert parser.text == expected
-    for id_, inner in parser.inner.items():
-        assert inner, id_  # token-wrapped
-        assert {(tag, tuple(attrs.items())) for tag, attrs in inner} == {
-            ("span", (("class", "tok"),))
-        }
-        assert not parser.text[id_].endswith("\n"), id_
+    expected = {**dict.fromkeys(URLS, MCP_URL), **COMMANDS}
+    found = {}
+    for path, page in pages.items():
+        parser = CopyTargets(sorted(copy_targets(page)))
+        parser.feed(page)
+        assert set(parser.text) == copy_targets(page), path
+        for id_, inner in parser.inner.items():
+            assert inner, id_  # token-wrapped
+            assert {(tag, tuple(attrs.items())) for tag, attrs in inner} == {
+                ("span", (("class", "tok"),))
+            }
+            assert not parser.text[id_].endswith("\n"), id_
+        found |= parser.text
+    assert found == expected
     css = (SITE / "site.css").read_text()
     rules = re.findall(r"([^{}]*\.tok\b[^{}]*)\{([^}]*)\}", css)
     assert [selector.split("*/")[-1].strip() for selector, _ in rules] == [".tok"]
@@ -691,105 +995,92 @@ def test_copy_targets_copy_exactly_their_visible_text(public):
             assert not re.search(hides, body), selector
 
 
-def test_diffs_are_not_copy_targets(public):
-    page = public.get("/connect").text
+def test_copied_text_is_one_safe_line():
+    for id_, text in COMMANDS.items():
+        for banned in ["cat >>", "<<", "curl", "| sh", "\n", "\r"]:
+            assert banned not in text, (id_, banned)
+
+
+def test_connect_shows_no_token(pages):
+    for path, page in pages.items():
+        text = html.unescape(re.sub(r"<[^>]+>", "", page))
+        assert "lc_pat_" not in text, path
+        for match in re.finditer("Bearer ", text):
+            rest = text[match.end() :]
+            assert rest.startswith(("${LA_CARTE_TOKEN}", "{env:LA_CARTE_TOKEN}")), rest[:40]
+    for id_, text in {**COMMANDS, **DIFFS}.items():
+        if "-token-" in id_:
+            assert "LA_CARTE_TOKEN" in text, id_
+    assert DIFFS["vibe-cli-token-diff"].endswith("+LA_CARTE_TOKEN=<your token>")
+
+
+def test_diffs_are_not_copy_targets(pages):
     for id_ in DIFFS:
+        page = page_of(pages, id_)
         assert f'data-copy="{id_}"' not in page
         assert f'<pre class="diff"><code id="{id_}">' in page  # no select-all
 
 
-def test_diff_lines_wrap_with_their_gutter(public):
+def test_diff_lines_wrap_with_their_gutter(pages):
     """QA 033cd bug 1: each diff line is its own `.line` (hanging indent past the `+`), its
     newline inside, so the diff's text is unchanged."""
-    page = public.get("/connect").text
     for id_, diff in DIFFS.items():
-        block = re.search(rf'id="{id_}">(.*?)</code>', page, re.S)[1]
+        block = re.search(rf'id="{id_}">(.*?)</code>', page_of(pages, id_), re.S)[1]
         lines = re.findall(r'<span class="line">(.*?)</span>(?=<span class="line">|$)', block, re.S)
         assert [html.unescape(re.sub(r"<[^>]+>", "", line)) for line in lines] == (
             diff.splitlines(keepends=True)
         ), id_
-    block = re.search(r'id="claude-code-diff">(.*?)</code>', page, re.S)[1]
-    assert '<span class="tok">"https://la-carte.example/mcp"</span>' in block
+    block = re.search(r'id="claude-code-diff">(.*?)</code>', pages["/connect/claude-code"], re.S)[1]
+    assert '<span class="tok">&quot;https://la-carte.example/mcp&quot;</span>' in block
     css = (SITE / "site.css").read_text()
     hanging = r"pre\.diff \.line \{ display: block; padding-left: 2ch; text-indent: -2ch;"
     assert re.search(hanging, css)
 
 
-def test_code_blocks_wrap_only_at_spaces(public):
-    page = public.get("/connect").text
+def test_code_blocks_wrap_only_at_spaces(pages):
+    page = pages["/connect/claude-code"]
     block = re.search(r'<code id="claude-code-command">(.*?)</code>', page)[1]
     assert block.startswith('<span class="tok">claude</span> <span class="tok">mcp</span>')
-    assert (
-        '<span class="tok">la-carte</span>' in block
-        and '<span class="tok">--transport</span>' in block
-    )
+    assert '<span class="tok">la-carte</span>' in block
+    assert '<span class="tok">--transport</span>' in block
 
 
-# 033c AC 5
+def test_config_disclosure_is_gone(pages):
+    for page in pages.values():
+        assert not re.search(r'id="[\w-]+-(?:config|config-path|token-config)"', page)
+        assert "Config file" not in page and "&lt;&lt;" not in page
 
 
-def test_copy_buttons(unset):
-    page = unset.get("/connect").text
-    buttons = re.findall(r"<button\b([^>]*)>(.*?)</button>", page, re.DOTALL)
-    targets = []
-    for attributes, label in buttons:
+# 033e AC 9: copy controls
+
+
+@pytest.mark.parametrize("path", CONNECT_PAGES)
+def test_copy_controls(pages, path):
+    page = pages[path]
+    for target in copy_targets(page):
+        assert len(re.findall(rf'\bid="{target}"', page)) == 1, target
+    for attributes, label in re.findall(r"<button\b([^>]*)>(.*?)</button>", page, re.DOTALL):
         assert 'type="button"' in attributes and re.search(r"\bhidden\b", attributes), attributes
-        assert label == "Copy"
-        target = re.search(r'data-copy="([^"]+)"', attributes)[1]
-        assert f'id="{target}"' in page, target
-        targets.append(target)
-    assert sorted(targets) == sorted([*APP_URLS, *COMMANDS])
+        assert label == ("Copy command" if 'class="primary"' in attributes else "Copy")
+    slug = path.removeprefix("/connect/")
+    copy_buttons = re.findall(r'<button type="button" class="copy" data-copy="([^"]+)"', page)
+    expected = {
+        "claude": ["claude-url"], "chatgpt": ["chatgpt-url"], "vibe": ["vibe-url"],
+        "vscode": ["vscode-command"], "cursor": ["cursor-command"],
+        **{cli: [f"{cli}-token-command"] for cli in CLIS},
+    }.get(slug, [])  # fmt: skip
+    assert copy_buttons == expected
 
 
-# 033d AC 10, 12: links, scripts, no input
+def test_copy_label_css():
+    css = (SITE / "site.css").read_text()
+    assert re.search(r"(?m)^\.if-copy \{ display: none; \}", css)
+    assert re.search(r"(?m)^\.can-copy \.if-copy \{ display: inline; \}", css)
+    assert re.search(r"(?m)^\.can-copy \.no-copy \{ display: none; \}", css)
+    assert re.search(r"(?m)^\.primary\[hidden\] \{ display: none; \}", css)
 
 
-def test_connect_loads_nothing_external(public):
-    page = public.get("/connect").text
-    assert re.findall(r"<script\b[^>]*>.*?</script>", page, re.DOTALL) == [
-        '<script src="/site/copy.js" defer></script>'
-    ]
-    assert not re.search(r"\son\w+=", page)
-    for src in re.findall(r'\b(?:src|srcset|poster)="([^"]*)"', page):
-        assert src.startswith("/") and not src.startswith("//"), src
-    for tag in re.findall(r"<link\b[^>]*>", page):
-        assert not re.search(r"\brel=\"[^\"]*(?:preload|prefetch|preconnect)", tag), tag
-        href = re.search(r'href="([^"]*)"', tag)[1]
-        assert href.startswith("/") and not href.startswith("//"), href
-    external = []
-    for tag in re.findall(r"<a\b[^>]*>", page):
-        href = html.unescape(re.search(r'href="([^"]*)"', tag)[1])
-        if href.startswith("#") or (href.startswith("/") and not href.startswith("//")):
-            continue
-        assert href in ALLOWED_LINKS, href
-        if href.startswith("https://"):
-            assert 'target="_blank"' in tag and 'rel="noopener noreferrer"' in tag, tag
-        else:
-            assert 'rel="noreferrer"' in tag and "target=" not in tag, tag
-        external.append(href)
-    assert sorted(set(external)) == sorted(ALLOWED_LINKS)
-
-
-def test_connect_has_no_input(public):
-    page = public.get("/connect").text.lower()
-    for banned in [
-        "<form",
-        "<input",
-        "<textarea",
-        "<select",
-        "contenteditable",
-        "<iframe",
-        "<object",
-        "<embed",
-        " ping=",
-        'type="file"',
-        "dropzone",
-        "draggable",
-    ]:
-        assert banned not in page, banned
-
-
-# 033d AC 14
+# 033e AC 10 (033d AC 14): the copy script
 
 
 def test_copy_script_rules():
@@ -799,46 +1090,191 @@ def test_copy_script_rules():
     banned += ["sessionStorage", "indexedDB", "cookie", "http", "sendBeacon", "WebSocket"]
     banned += ["EventSource", "postMessage", "Worker", "open(", "location", "innerHTML"]
     banned += ["outerHTML", "insertAdjacentHTML", "document.write", "src", "href", "readText"]
-    banned += [".read(", "FileReader", "showOpenFilePicker"]
+    banned += [".read(", "FileReader", "showOpenFilePicker", "preventDefault"]
     for word in banned:
         assert word not in script, word
+    code = "\n".join(line for line in script.splitlines() if not line.startswith("//"))
+    assert code.startswith("if (navigator.clipboard) {\n")
+    assert 'document.documentElement.classList.add("can-copy");' in code
+    assert 'querySelectorAll("[data-copy]")' in code
+    # Written inside the click handler, not after an await (the link leaves right after).
+    handler = code[code.index('addEventListener("click", () => {') :]
+    assert "await" not in code
+    assert handler.index("navigator.clipboard.writeText(block.textContent)") < handler.index(
+        ".then("
+    )
 
 
-# 033d AC 15
+# 033e AC 11: which control a device gets, by CSS media queries only
 
 
-@pytest.mark.parametrize("path", ALL_PAGES)
-def test_links_to_connect_have_no_query(unset, path):
-    for href in re.findall(r'href="(/connect[^"]*)"', unset.get(path).text):
-        assert "?" not in href, href
+def test_pointer_and_touch_css():
+    css = (SITE / "site.css").read_text()
+    assert re.search(
+        r"@media not all and \(hover: none\) and \(pointer: coarse\) \{\s*\.on-touch \{ display:"
+        r" none; \}\s*\}",
+        css,
+    )
+    assert re.search(
+        r"@media \(hover: none\) and \(pointer: coarse\) \{\s*\.on-pointer \{ display: none; \}"
+        r"\s*\}",
+        css,
+    )
+    # Both after .primary, so they win over its display.
+    assert css.index(".primary {") < css.index("@media not all and (hover: none)")
 
 
-# 033d AC 16
+def test_pointer_and_touch_elements(pages):
+    vibe = pages["/connect/vibe"]
+    for id_ in ["vibe-app-link", "vibe-next", "vibe-browser-line"]:
+        assert "on-pointer" in attribute(tag_with_id(vibe, id_), "class"), id_
+    for id_ in ["vibe-web-link", "vibe-next-touch"]:
+        assert "on-touch" in attribute(tag_with_id(vibe, id_), "class"), id_
+    for slug in EDITORS:
+        page = pages[f"/connect/{slug}"]
+        assert "on-pointer" in attribute(tag_with_id(page, f"{slug}-link"), "class")
+        assert "on-touch" in attribute(tag_with_id(page, f"{slug}-mac-only"), "class")
+    for slug in set(SLUGS) - {"vibe", *EDITORS}:
+        assert "on-touch" not in pages[f"/connect/{slug}"], slug
+        assert "on-pointer" not in pages[f"/connect/{slug}"], slug
 
 
-def test_privacy_note_without_source_url(public):
-    page = public.get("/connect").text
-    assert text_of(page, "privacy-note") == PRIVACY_NOTE
+# 033e AC 12: logos
+
+
+def marks(fragment: str) -> list[str]:
+    return re.findall(r'<span class="mark">(.*?)</span>', fragment)
+
+
+def expected_mark(slug: str) -> list[tuple[str, str | None]]:
+    return [LOGOS[slug]] if slug in LOGOS else []
+
+
+def mark_files(mark: str) -> tuple[str, str | None]:
+    light = re.search(r'<img class="scale-\d+" src="/site/media/logos/([^"]+)" alt="">', mark)[1]
+    dark = re.search(
+        r'<source media="\(prefers-color-scheme: dark\)" srcset="/site/media/logos/([^"]+)">', mark
+    )
+    if dark:
+        assert mark.startswith("<picture><source") and mark.endswith("</picture>")
+    return light, dark[1] if dark else None
+
+
+def test_tiles_and_headers_show_the_marks(pages):
+    home = pages["/connect"]
+    for slug in SLUGS:
+        tile = re.search(rf'<a class="tile" id="tile-{slug}"[^>]*>(.*?)</a>', home)[1]
+        header = re.search(r'<header class="app-head">(.*?)</header>', pages[f"/connect/{slug}"],
+                           re.DOTALL)[1]  # fmt: skip
+        for fragment in [tile, header]:
+            found = [mark_files(mark) for mark in marks(fragment)]
+            assert found == expected_mark(slug), slug
+            if slug not in LOGOS:
+                assert "<img" not in fragment and "<picture" not in fragment
+
+
+def test_logo_files_are_the_owners_and_all_used(unset):
+    folder = SITE / "media" / "logos"
+    assert sorted(p.name for p in folder.iterdir()) == sorted(LOGO_FILES)
+    for name, (digest, _) in LOGO_FILES.items():
+        assert hashlib.sha256((folder / name).read_bytes()).hexdigest() == digest, name
+        response = unset.get(f"/site/media/logos/{name}")
+        assert response.status_code == 200, name
+        assert response.headers["content-type"] == "image/svg+xml"
+        assert response.headers["cache-control"] == "public, max-age=86400"
+        assert response.headers["content-security-policy"] == (
+            "default-src 'none'; style-src 'unsafe-inline'"
+        )
+    used = {file for files in LOGOS.values() for file in files if file}
+    assert used == set(LOGO_FILES)
+    assert set(LOGOS) == set(SLUGS) - {"t3-code"}  # T3 Code: names only (an app-icon square)
+
+
+# Logos are served same-origin with /app: nothing in them may run script or load anything.
+UNSAFE_SVG = re.compile(
+    r"<script|\son\w+=|href=|<foreignObject|<!ENTITY|<!DOCTYPE|url\(http", re.IGNORECASE
+)
+
+
+def test_logo_files_hold_no_script_links_or_entities():
+    for path in (SITE / "media" / "logos").iterdir():
+        found = UNSAFE_SVG.search(path.read_text())
+        assert found is None, f"{path.name}: {found and found[0]}"
+
+
+def test_only_svgs_get_the_svg_csp(unset):
+    png = next(name for name in MEDIA if not name.endswith(".svg"))
+    assert "content-security-policy" not in unset.get(f"/site/media/{png}").headers
+
+
+def test_every_logo_scale_has_a_css_rule(pages):
+    css = (SITE / "site.css").read_text()
+    for scale in set(re.findall(r'class="(scale-\d+)"', pages["/connect"])):
+        assert f".mark .{scale} {{ transform: scale(" in css, scale
+
+
+# 033e AC 13: privacy note and source link
+
+
+@pytest.mark.parametrize("path", CONNECT_PAGES)
+def test_privacy_note_without_source_url(pages, path):
+    page = pages[path]
+    assert text_of(page, "privacy-note") == PRIVACY_NOTES[path]
     assert "source code" not in page and "{{" not in page and "<!-- if" not in page
-    footer = page.index('<footer class="site-footer">')
-    assert page.index('id="cursor"') < page.index('id="privacy-note"') < footer
+    main_end = page.index("</main>")
+    assert page.index('id="privacy-note"') < main_end
+    assert not re.search(
+        r"<(?:p|details|div|pre)\b", page[page.index('id="privacy-note"') : main_end]
+    )
 
 
-def test_privacy_note_with_source_url():
-    page = connect_page(source_url="https://example.com/src")
-    assert text_of(page, "privacy-note") == PRIVACY_NOTE + SOURCE_SENTENCE
+@pytest.mark.parametrize("path", ["/connect", "/connect/codex", "/connect/claude"])
+def test_privacy_note_with_source_url(path):
+    with make_client(
+        public_url="https://la-carte.example", db_key="0" * 64, source_url="https://example.com/src"
+    ) as client:
+        page = client.get(path).text
+    assert text_of(page, "privacy-note") == PRIVACY_NOTES[path] + SOURCE_SENTENCE
     note = re.search(r'id="privacy-note">(.*?)</p>', page, re.DOTALL)[1]
     assert re.findall(r"<a\b[^>]*>", note) == [
         '<a href="https://example.com/src" target="_blank" rel="noopener noreferrer">'
     ]
 
 
-# 033d AC 22: nothing is ever sent back
+@pytest.mark.parametrize("path", CONNECT_PAGES)
+def test_trademark_line(pages, path):
+    footer = re.search(r"<footer\b.*?</footer>", pages[path], re.DOTALL)[0]
+    assert text_of(footer, "trademarks") == TRADEMARKS
 
 
-@pytest.mark.parametrize("method", ["post", "put", "patch", "delete"])
-def test_connect_takes_only_get(unset, method):
-    assert getattr(unset, method)("/connect").status_code in {404, 405}
+# 033e AC 14 (033d AC 15): no query, flat blocks, raw placeholders only for built HTML
+
+
+@pytest.mark.parametrize("path", [*PAGES, *CONNECT_PAGES])
+def test_links_to_connect_have_no_query(unset, path):
+    for href in re.findall(r'href="(/connect[^"]*)"', unset.get(path).text):
+        assert "?" not in href, href
+
+
+def test_templates_have_flat_blocks_and_known_raw_placeholders():
+    raw = {
+        "connect.html": ["tiles_chat", "tiles_coding"],
+        # Built by site.py (mark, every value escaped) or committed in connect_pages.py.
+        "connect-app.html": ["mark", "token_steps", "note"],
+    }
+    for path in SITE.glob("*.html"):
+        template = path.read_text()
+        assert re.findall(r"\{\{\{(\w+)\}\}\}", template) == raw.get(path.name, []), path.name
+        assert "{{{{" not in template
+        depth = 0
+        for marker in re.findall(r"<!-- (if \w+|else|end) -->", template):
+            depth += 1 if marker.startswith("if ") else -1 if marker == "end" else 0
+            assert depth in (0, 1), path.name
+        assert depth == 0, path.name
+
+
+def test_fill_raw_and_escaped():
+    assert fill("{{{a}}}|{{a}}", {"a": "<b>"}) == "<b>|&lt;b&gt;"
 
 
 # 033c AC 8
@@ -865,3 +1301,73 @@ def test_landing_and_support_link_connect(unset):
         "Follow the steps on the Connect page: it has the address to paste and the command for"
         " each agent."
     )
+
+
+# 033e AC 10: copy.js's behaviour, run in Node against a stub DOM (skipped where Node is missing;
+# QA checks the real browsers, AC 18).
+
+COPY_JS_HARNESS = r"""
+const vm = require("vm");
+const script = require("fs").readFileSync(process.argv[1], "utf8");
+function run(clipboard) {
+  const copied = [], classes = [], timers = [];
+  let prevented = false;
+  const control = (tagName, text, copy) => ({
+    tagName, textContent: text, hidden: tagName === "BUTTON", dataset: { copy }, on: {},
+    addEventListener(type, handler) { this.on[type] = handler; },
+  });
+  const button = control("BUTTON", "Copy command", "x-command");
+  const link = control("A", "Copy URL and open X", "x-url");
+  const blocks = { "x-command": { textContent: "cmd" }, "x-url": { textContent: "url" } };
+  const context = {
+    navigator: clipboard ? { clipboard: { writeText: (text) => {
+      copied.push(text); return Promise.resolve(); } } } : {},
+    document: {
+      documentElement: { classList: { add: (name) => classes.push(name) } },
+      querySelectorAll: () => [button, link],
+      getElementById: (id) => blocks[id],
+    },
+    setTimeout: (handler, ms) => { timers.push([handler, ms]); return timers.length; },
+    clearTimeout: () => {},
+  };
+  vm.runInNewContext(script, context);
+  const click = (target) => target.on.click &&
+    target.on.click({ preventDefault: () => { prevented = true; } });
+  click(link);
+  const afterLink = [...copied];
+  click(button);
+  const afterButton = [...copied];
+  return Promise.resolve().then(() => null).then(() => {
+    const shown = button.textContent;
+    const delays = timers.map(([, ms]) => ms);
+    timers.forEach(([handler]) => handler());
+    return { classes, buttonHidden: button.hidden, afterLink, afterButton, prevented, shown,
+      delays, restored: button.textContent, linkText: link.textContent };
+  });
+}
+Promise.all([run(true), run(false)]).then((r) => console.log(JSON.stringify(r)));
+"""
+
+
+def test_copy_script_behaviour():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    out = subprocess.run(
+        [node, "-e", COPY_JS_HARNESS, str(SITE / "copy.js")],
+        capture_output=True, text=True, check=True, timeout=30,
+    )  # fmt: skip
+    with_clipboard, without = json.loads(out.stdout)
+    assert with_clipboard == {
+        "classes": ["can-copy"],
+        "buttonHidden": False,
+        "afterLink": ["url"],  # copied inside the click, before the link leaves
+        "afterButton": ["url", "cmd"],
+        "prevented": False,
+        "shown": "Copied",
+        "delays": [2000],
+        "restored": "Copy command",  # the button's own label comes back
+        "linkText": "Copy URL and open X",  # a link's label never changes
+    }
+    assert without["classes"] == [] and without["buttonHidden"] is True
+    assert without["afterLink"] == [] and without["afterButton"] == []

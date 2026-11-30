@@ -164,7 +164,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Web pages (specs 030h, 033c): filled from config once, here.
     for path, body in render_pages(settings).items():
         route = page_route(body, PAGE_HEADERS.get(path, {}))
-        app.add_api_route(path, route, include_in_schema=False)
+        app.add_api_route(path, route, methods=["GET", "HEAD"], include_in_schema=False)
     css = file_route(SITE / "site.css", "text/css; charset=utf-8")
     app.add_api_route("/site/site.css", css, include_in_schema=False)
     script = file_route(SITE / "copy.js", "text/javascript; charset=utf-8")

@@ -116,8 +116,17 @@ row at the block's bottom-right (033c rule: a 72–88 px gutter breaks the URL m
   variant. One file per scheme otherwise.
 - Bare marks only, no app-icon squares (the Codex app icon's baked light square glared in dark and failed
   `capture edges`). Each mark sits in a 44 / 56 / 64 px box (`object-fit: contain`), then a per-file
-  `transform: scale()` evens out the owners' built-in clear space: OpenAI Blossom 1.4, Pi 1.25, Claude spark,
-  VS Code and Cursor 0.88, Mistral 1. Scaling only, aspect kept.
+  `transform: scale()` aims for equal optical weight, not equal boxes: open, thin marks get bigger, solid ones
+  smaller. OpenAI Blossom 1.65, Pi 1.33, Mistral 1, Claude spark 0.9, Cursor 0.84, VS Code 0.8, OpenCode 0.72 (a solid
+  block, still the heaviest; brightest in dark). Measured ink at 1280 (56 px slot, CSS px): Blossom 46×46, Pi 44×44, Claude 50×50, Mistral 49×35, VS Code
+  45×45, Cursor 42×47, OpenCode 33×40; coverage-weighted ink 660–1000 px² in light (was 555–1230). Scaling only,
+  aspect kept; a new logo gets its scale from the same measurement.
+  The slot clips (`.mark { overflow: clip }`): a scaled file's transparent box never leaves the slot (it hit the
+  20 px page margin at 320/390 and failed `overflow`), while its ink must stay inside the slot (check: renders
+  pixel-identical with and without the clip; a new scale that crops ink is too big).
+- Tile content is top-aligned (16 px top padding, 24 px from 481 px wide), so the marks of a row stay on one line
+  when a name wraps ("Claude Code" at 320). A names-only tile (T3 Code) keeps an empty
+  mark slot, so its name sits on the row's name line.
 - Per-app sourcing: see the table below.
 
 | Tile | File (as published) | SHA-256 | Source | Status, rules |
@@ -153,7 +162,9 @@ Vibe (the button does it; keep it only if a test needs it), the "Connector URL" 
 
 ## Open questions (for the architect)
 
-1. **Trademark permission (blocking, owner's call).** Anthropic asks for prior approval, OpenAI for co-branding
+1. **Closed 2026-11-30: option (b).** The user: "Ship logos now with a trademark line". Logos on every tile
+   except T3 Code (app-icon square only); footer line `TRADEMARKS` in `site.py`, with Microsoft's VS Code
+   attribution (spec 033e decision 6). Original question: **Trademark permission (owner's call).** Anthropic asks for prior approval, OpenAI for co-branding
    approval, and Microsoft forbids the VS Code icon "to promote your own product" (a how-to page is arguably
    documentation). Options: (a) ask Anthropic, OpenAI and Microsoft by email and ship logos once they say yes;
    (b) ship now with the logos as nominative "connect to X" use, plus a one-line trademark attribution in the

@@ -186,6 +186,20 @@ def test_dynamic_client_registration():  # AC 3
             assert response.json()["error"] == "invalid_redirect_uri"
 
 
+def test_opencode_registrations():  # spec 033e AC 15: loopback http, any port, both hosts
+    v2 = ["http://127.0.0.1:53124/callback", "http://localhost:53124/callback"]
+    v1 = ["http://127.0.0.1:19876/mcp/oauth/callback"]
+    with _app() as client:
+        for redirects in (v2, v1):
+            response = client.post("/register", json={
+                "client_name": "OpenCode", "redirect_uris": redirects,
+                "token_endpoint_auth_method": "none",
+                "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"],
+            })  # fmt: skip
+            assert response.status_code == 201, response.text
+            assert response.json()["redirect_uris"] == redirects
+
+
 def test_registration_limits():  # security review
     with _app() as client:
         for metadata in (
