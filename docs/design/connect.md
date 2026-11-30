@@ -75,7 +75,8 @@ Top to bottom:
 | CLI | Claude Code, Codex, Pi, Vibe CLI | `<button data-copy="<slug>-command" hidden>` | "Copy command" → "Copied" 2 s | copies the command | "Paste in Terminal and press Return." |
 | Editor (direct add) | VS Code, Cursor | `<a href="<033d link>">` | "Add to VS Code" / "Add to Cursor" | opens the editor's install dialog | "Click Install in VS Code, then sign in." / "Click Install in Cursor, then sign in." |
 
-- **Which link on which device, without script**: two anchors, one shown per CSS media query. A pointer device
+- *Superseded by "Phone and computer setups" below (the setup picks the link, no more per-pointer swaps).*
+  **Which link on which device, without script**: two anchors, one shown per CSS media query. A pointer device
   (`hover: hover`) gets the app link (`lechat://app/connections`); a phone (`hover: none and pointer: coarse`)
   gets the https link (`https://chat.mistral.ai/chat/`). Mac only: one 15 px secondary line under the next line,
   "No Vibe app? Open it in the browser" (https, `target="_blank"`). Claude and ChatGPT are https everywhere.
@@ -106,6 +107,134 @@ Top to bottom:
 
 The existing 033c `Copy` button inside the URL block. Above 480 px a 104 px right gutter; at phone width its own
 row at the block's bottom-right (033c rule: a 72–88 px gutter breaks the URL mid-word at 390).
+
+## Phone and computer setups (2026-11-30, after 033e)
+
+The user: "Do we have a different setup when we detect the page is opened on phone vs PC? Because the apps
+aren't the same. With a button like: you are following setup for phone, open on laptop for laptop setup."
+
+Every /connect page holds **two setups**, a phone one and a computer one. The page picks one by CSS, the page shows
+which one you see (a Phone | Computer segmented control), and one tap switches. No script, no User-Agent, no query.
+
+### What a phone can actually do (facts, 2026-11-30)
+
+| App | Add the connector on a phone? | Phone setup |
+|---|---|---|
+| Claude | **Probably, in the app (beta).** Anthropic: "Installing connectors on mobile is currently in beta—Claude Desktop and web remain the primary path for custom connectors" (support.claude.com 11176164); the custom-connector article documents web steps only. The Claude iOS app (`com.anthropic.claude`) claims exactly our link as a universal link: claude.ai's AASA lists `/customize/connectors` with `?modal=add-custom-connector`. So "Add to Claude" on an iPhone with Claude installed opens the app's add dialog; without the app, Safari's web dialog. Added once, it works in the app ("available … the next time you log in … on Claude for iOS or Android"). | Same "Add to Claude" link. Under it: "Opens the Claude app if you have it. Fields empty? Add it in the browser", the second link = the same URL + `#no_universal_links` (excluded in claude.ai's AASA, so it stays in Safari). |
+| ChatGPT | **No, web only.** help.openai.com 12584461: "Can I connect custom MCP servers on mobile? No - web only." `chatgpt.com/plugins` **is** a universal link (ChatGPT's AASA), so today's link opens the iPhone app, which can't add one. | "Copy URL and open ChatGPT" → `https://chatgpt.com/plugins#no_universal_links` (excluded in ChatGPT's AASA: stays in Safari). Line: "ChatGPT adds MCP servers on the web only, so this opens your browser." |
+| Vibe (Mistral) | **Undocumented in the app.** Docs describe web steps only ("Open the Connectors page from the sidebar", docs.mistral.ai/vibe/work/web/connectors/mcp-connectors). `chat.mistral.ai/chat/*` is a universal link (opens the Vibe app, where adding is undocumented). Account connectors then work in the app (research `vibe.md`, inferred). | "Copy URL and open Vibe" → `https://chat.mistral.ai/connections` (not claimed by the app: stays in Safari; **QA verifies it lands on Connectors**, else `https://chat.mistral.ai/`). Line: "Opens in your browser. Once added, it works in the Vibe app too." |
+| Claude Code, Codex, OpenCode, Pi, Vibe CLI, T3 Code, VS Code, Cursor | No: they run on a computer. | Not listed one by one. Home: one line naming them (below). Their own pages: "Runs on your computer. Set it up there." + "Send this page to your computer". |
+
+Mistral's AASA has no `no_universal_links` exclusion, hence a path it doesn't claim. These AASA facts were read
+from the live files on 2026-11-30; they can change, so `test_site.py` pins only our links, and QA checks the
+three chat links on the iPhone once.
+
+### Choosing the setup
+
+- **CSS, not User-Agent.** Phone = `(hover: none) and (pointer: coarse) and ((max-width: 500px) or (max-height:
+  500px))`. The size clause keeps every iPad (shortest side ≥ 744) on the computer setup, as asked, and catches a phone
+  in landscape (height ≤ 440). UA sniffing was rejected: iPadOS sends a Mac UA, Chrome's UA reduction blurs the rest,
+  and a UA-varied page needs `Vary: User-Agent` on a `max-age=300` page. CSS also lets the renders show both setups.
+- **The switch is a fragment, `#phone` / `#computer`**, read by `:target` (`body:has(#phone:target)` beats the media
+  query). Two empty `<span class="setup-target" id="phone|computer">` sit at the very top of `.page`
+  (`position: absolute; top: 0`), so following the switch scrolls to the top, not to a section. No JS, no reload,
+  Back undoes it, nothing reaches the server (fragments are never sent: the 033d privacy rule holds).
+- Both setups are in the HTML; the hidden one is `display: none` (out of the accessibility tree too).
+- **The choice follows you**: tiles in the phone setup link to `/connect/<slug>#phone`, in the computer setup to
+  `#computer`; each setup's `‹ All apps` goes back to `/connect#phone` / `#computer`. A fresh visit (no fragment) is
+  detected again.
+- Browsers without `:has()` (Safari < 15.4) get the media query only; the switch does nothing there. Accepted.
+- The app's "Open on Your Mac" and Handoff URL stays `<base>/connect` (no fragment): on the Mac it lands on the
+  computer setup by itself.
+
+### The switch: a segmented control (every page, both setups)
+
+`<nav class="seg" aria-label="Setup">` with two anchors, **Phone** (`href="#phone"`) and **Computer**
+(`href="#computer"`); the current one has `aria-current="true"`. Each setup holds its own copy with its own segment
+selected, so the selection needs no script. iOS segmented-control look: track `--hairline` fill, radius 9,
+padding 2; segments min 84 × 32, radius 7, 13 px weight 500; the selected one `--surface` with a 1 px soft shadow
+(dark: `color-mix(--ink 24%, --surface)`, no shadow), weight 600. Each segment's hit area is extended to 44 px
+(`::after`, inset -6px 0). Place: one place on every page, left-aligned, 24 px under the title block (home: the lead; app pages: the
+header), then 24 px to the button. (Round 2 put it top-right on the `‹ All apps` row: it moved around between pages
+and crowded that row at 390.)
+Why a segmented control and not a sentence bar: the first prototype had a bordered bar "Showing the phone setup ·
+Laptop setup ›"; the critic read it as a text field or a tile, and at 1280 it was the noisiest thing above the grid.
+A segmented control is the native "which view am I in / switch it" control: it states the current setup (selected)
+and the other one in one tap.
+**One word for the computer: "Computer"** (desktops aren't laptops). "Mac" only where it is Mac-only.
+
+### Phone setup
+
+**Home:** h1, lead, switch, "Chat apps" + the same 3 tiles, then "Coding agents and editors" and, with no card:
+1. one 17 px ink line, regular: "Claude Code, Codex, OpenCode, Pi, Vibe CLI, T3 Code, VS Code and Cursor run on your
+   computer." (names from `connect_pages.py`, so a new tile appears here too; no mark strip: unlabelled marks read as
+   decoration and T3 Code has none),
+2. **"Send this page to your computer"**: full-width 52 px, **outlined** (1 px inset ink ring, ink text): on the
+   home the tiles are the main path, so no filled control there,
+3. one 15 px secondary line: "Or open `<base>/connect` on your computer." (the address in ink, a `<wbr>` after each
+   `/` so it only breaks there; the no-JS path, and the share button's source text). A boxed field here read as a
+   second handoff.
+
+**App page, chat apps:** switch, header, then the primary (filled, as today), the phone next line, one secondary
+line (table below), the URL block ("Connector URL" / "Or paste the connector URL yourself") with Copy, the note.
+Next lines on a phone: ChatGPT "Tap Add custom MCP server, paste the URL, tap Create."; Vibe "Paste the URL in New
+connector › Add custom connector." (the app's own labels; a no-break space before `›` so it never starts a line);
+Claude "Press Add, then Connect and sign in." Notes on a phone: ChatGPT "On Business and Enterprise plans, an admin
+may need to allow it. On Plus and Pro, ChatGPT can't add cards: use Claude or Vibe." (links to their `#phone` pages;
+Codex is no answer on a phone); Vibe "On a Team plan, an admin may need to add it."; Claude its 033e note.
+
+**App page, coding agents and editors:** switch, header, then "Runs on your computer. Set it up there." (the
+next-line style, first: the why before the action; the h1 already names the app), the **filled** "Send this page
+to your computer" (the page's one action), then the same "Or open `<base>/connect/<slug>` on your computer." line. No command, diff, token block or note on the phone: those wait on the computer. Privacy note: "… The button
+only shares this page's address."
+
+**"Send this page to your computer"** (`data-share="<id of the address span>"`, `hidden` until copy.js): with
+`navigator.share` it opens the system share sheet (`{ url }`: AirDrop, Messages, Mail, Notes: the native way to
+move a link to another device); without it, it copies the URL and reads "Link copied" for 2 s. The URL is the
+page's own text (`<base>/connect[/<slug>]`, no fragment, so the computer detects its own setup), never `location`:
+the copy.js deny-list holds (`<wbr>` adds no text). Without JS the button stays hidden and the line is the way. Handoff (Safari on
+the Mac offers the page in the Dock) works by itself and isn't mentioned: it needs the same Apple Account, Safari
+and Bluetooth, and the critic called it jargon.
+
+### Computer setup
+
+Today's 033e pages, unchanged, plus the switch on the `‹ All apps` row (home: under the lead). The per-pointer swaps inside a page (`on-touch`/`on-pointer`:
+Vibe's app link vs https, editors' "Open this page on your Mac.") are gone: the setup decides now. Vibe keeps
+"No Vibe app? Open it in the browser" (an iPad or a Mac without the app).
+
+### For the engineer (api)
+
+- `connect_pages.py`: per chat app, the phone fields: `phone_link` (ChatGPT, Vibe; Claude = its link),
+  `phone_next`, `phone_line`; drop `next_touch` (becomes Vibe's `phone_next`).
+- Templates: both setups in `connect.html` and `connect-app.html` (one template still), the two fragment targets,
+  the switch, the home's coding block; privacy note per setup. `site.py` `tiles(group, setup)`.
+- `copy.js`: `[data-share]` as above (≤ 1.5 KB, no `location`/`open(`/`http`).
+- CSS: the setup rules, `.seg`, `.toprow`, `.primary.secondary` (outlined).
+- Prototype that produced the renders: branch `scratch/connect-phone-proto` (not for merge: proto-quality
+  `site.py`, no tests; it still says `#laptop` where this note says `#computer`).
+- Tests: both setups present on every page; phone links carry `#no_universal_links` (Claude's fallback,
+  ChatGPT); no query anywhere; the switch hrefs; each setup's tile/back fragments.
+
+### Review record
+
+Blind A/B with design-critic against the 033e build (3106bef), five full-page pairs (home 390 and 1280; ChatGPT,
+Vibe, Claude Code at 390), letters shuffled per pair:
+- Round 1 (bordered "Showing the phone setup · Laptop setup ›" bar): proposed **7.6**, current **5.4**; wins all five.
+- Round 2 (segmented switch, "computer", copy fixes): proposed **8**, current **5**; wins all five
+  (home-390 8/5, home-1280 8/7, ChatGPT 8/5, Vibe 7/6, Claude Code 8/4). Round-3 fixes (switch in one place,
+  address as a plain line breaking at `/`, "your browser" not "Safari") were checked by design-review (60/60 PASS),
+  not re-scored.
+- Not fixed here, both versions: the T3 Code tile has no mark (owner decision 033e: names only; the critic calls it
+  the one thing that looks broken); Copy sits on its own row under the URL at phone width (033c rule).
+
+### For QA
+
+- Renders: `--path '/connect#phone'` shows the phone setup in the WebKit renderer (its media is a Mac's); the
+  automatic pick needs a phone: iPhone simulator Safari or the device (left for the user if it needs the device).
+- On an iPhone, once: Claude link opens the app's prefilled dialog (with the app) and the web dialog (without, or
+  the Safari link); ChatGPT link stays in Safari and the clipboard holds the URL; Vibe link lands on Connectors.
+- Share sheet appears from "Send this page to your computer" in iPhone Safari; AirDrop to the Mac opens
+  `/connect` on the computer setup.
 
 ## Logos
 
