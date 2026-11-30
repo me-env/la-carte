@@ -464,9 +464,14 @@ this card" or "Can't reach your deck" + retry (state titles have no full stop). 
 5. "Privacy Policy" ↗ and **Delete Account** (destructive), footer "Deletes your account and all its data from the
    server."
 
-**Access tokens** (030d): rows with name and "Created · Last used · Expires" footnote, a "Revoke" text button in
-destructive red (the web has no swipe); + opens the form (name, expiry Never / 30 days / 90 days / 1 year); the new
-token is shown once, monospaced (`font-mono`), with "Copy" and "You won't see this token again."
+**Access Tokens** (030d; titles in Title Case as iOS: "Access Tokens", "New Token", "Token Created"): rows with name
+and a "Created · Last used · Expires" footnote, a "Revoke" text button in destructive red (the web has no swipe)
+that asks first (alert "Revoke “<name>”?" / "Scripts and agents using it stop working." / Cancel · **Revoke**);
++ opens the form (name, expiry Never / 30 days / 90 days / 1 year); the new token is shown once, monospaced
+(`font-mono`), with "Copy" and "You won't see this token again." Footnote copy: dates "12 Nov" in the current
+year, "10 Feb 2027" otherwise (Apple's Mail/Files convention); "Last used" relative ("today", "2 hours ago", iOS
+`.relative(.named)`) or "Never used"; "Expires 10 Feb" only when the token expires (no "Never expires", as iOS).
+Each part is a `whitespace-nowrap` span, so lines break only at the " · " separators.
 **`md:`** the sheet floats.
 
 ### Alerts: delete account (030c decision 9), discard changes
@@ -528,10 +533,10 @@ the same surface and needs the lift), Cancel's group + `mt-2` / `flex min-h-11 w
 | `Cell` | `flex min-h-11 w-full items-center justify-between gap-4 px-4 py-2.75 text-left` (no colour: ink by inheritance; `destructive` prop adds `text-destructive`) |
 | `Cell` as button/link | the above + `cursor-pointer hover:bg-ink/4 focus-ring focus-ring-inset` |
 | cell detail / value / chevron | `block text-footnote text-ink-secondary` / `inline-flex items-center gap-1.5 text-ink-secondary` / `h-3.25 w-2 shrink-0 text-ink-secondary` |
-| group footnote | `mx-4 mt-2 text-footnote text-ink-secondary` |
+| group footnote | `mx-4 mt-2 text-footnote text-pretty text-ink-secondary` |
 | `Field` / label / input | `grid min-h-11 w-full gap-0.5 px-4 py-2.75 text-left` / `text-footnote text-ink-secondary` / `field-sizing-content min-h-6 resize-none bg-transparent text-ink outline-none placeholder:text-ink-secondary`; single-line inputs (Photo URL) + `text-ellipsis` |
 | `Segmented` / segment | `grid rounded-seg bg-ink/6 p-0.5` + `grid-cols-4 mx-4` (Appearance, inside a `py-2` group) or `grid-cols-2 mx-auto my-4 w-55` (Basic / Person) / `min-h-8 cursor-pointer rounded-thumb text-subheadline text-ink focus-ring aria-pressed:bg-thumb aria-pressed:font-semibold aria-pressed:shadow-thumb` |
-| Revoke | `min-h-11 cursor-pointer rounded-row px-4 text-body text-destructive hover:bg-hairline focus-ring` |
+| Revoke | `-mr-4 min-h-11 shrink-0 cursor-pointer rounded-row px-4 text-body text-destructive hover:bg-hairline focus-ring` (`-mr-4`: the button sits in a `px-4` cell; its text ends 16 px from the group edge like every chevron and value; the hover pill runs to the edge and the group's `overflow-hidden` clips it) |
 | `Alert` (`<dialog>`) | `w-full max-w-alert overflow-hidden rounded-alert bg-surface-raised text-center shadow-alert backdrop:bg-scrim`; body `px-4 pt-5 pb-4`, title `text-body leading-snug font-semibold`, message `mt-1 text-footnote`; actions `grid grid-cols-2 border-t border-hairline`, buttons `min-h-11 cursor-pointer focus-ring focus-ring-inset`, the second + `border-l border-hairline font-semibold text-destructive` |
 | `SignIn` | `safe-area h-dvh` > `grid h-full place-items-center p-6` > `mb-24 w-full max-w-signin text-center`; mark `mx-auto size-18`; title `mt-6 text-title font-bold tracking-title`; line `mt-2 text-ink-secondary`; buttons `mt-10 grid gap-3` of `.signin-button` (`.apple`); legal `mt-6 text-footnote text-ink-secondary`, link `underline decoration-1 underline-offset-3 focus-ring` |
 
@@ -751,3 +756,33 @@ PNGs, contrast as WCAG ratios):
      glyph's 16 px on the left. The input's `gap-2` stays.
    - Click: set the query to "" (results come back at once, no debounce needed for empty) and focus the input. Esc
      in a non-empty field clears it as before.
+
+## 13. Phase 3 implementation review (2026-11-30)
+
+Branch `web-app-3` at ea9b48b: Settings (+ forest, delete alert, delete error), Access Tokens (list, empty, create,
+created), 390 / 768×1024 / 1440×900 × light / dark. `design-review.py --mode web`: **48 of 48 PASS** (contrast min
+4.67). design-critic, against the mockups, not blind: **fidelity 8.5/10, screens on their own 7.5/10**. Measured as
+drawn: group titles and cells to the pixel (47 px cells, 16 px insets, `mt-10` = 40 px before Privacy), account line,
+Appearance thumb dark `#5B5B5A` on `#323231` 1.89:1 (§12 item 7), Ask AI value + up/down chevron, the 300 px alert on
+`surface-raised` (1.41:1 on the dim), create form and shown-once block as iOS. Accepted from iOS: Title Case titles,
+the Ask AI footnote, the tokens footnote "A token lets a script or an MCP client use your deck. Keep it secret, like
+a password." (§5 updated).
+
+**Fixes for web-engineer** (QA re-renders `web-settings-error-*`, `web-tokens-list-*`, `web-settings-*` after):
+1. `Settings.svelte` delete failure: the `settings.error` footnote lands below the fold at every width (390: y 831,
+   viewport 844; 1440: outside the floating sheet), so a failed delete looks like nothing happened. Replace it
+   with an `Alert` as iOS (`SettingsView.swift:48`): title "Couldn't delete your account. Try again.", one **OK**
+   button (single-button variant: `grid-cols-1`, OK `font-semibold`, no destructive). Keep its test id on the alert.
+2. `AccessTokens.svelte` Revoke button: + **`-mr-4`** (§6 Revoke). Today its text ends 32 px from the group's edge,
+   every other trailing element 16 px.
+3. `lib/format.ts` `tokenDetail` → return the parts (array); `AccessTokens.svelte` renders each in a
+   `<span class="whitespace-nowrap">` joined by " · " (today "Last used 2 / hours ago" breaks inside a phrase).
+   Copy (§5): drop the year for dates in the current year ("Created 12 Nov"), keep it otherwise ("Expires 10 Feb
+   2027"); drop "Never expires" (iOS omits it; Never is the default, so it would sit on almost every row). Unit-test
+   both date cases.
+4. Group footnote recipe (Settings' and AccessTokens' footnote class): + **`text-pretty`** ("app." widowed on the
+   Ask AI footnote at 390).
+5. Revoke asks first: one tap on the web is one gesture (iOS needs swipe + tap). Reuse `Alert`: "Revoke “<name>”?" /
+   "Scripts and agents using it stop working." / Cancel · **Revoke** (destructive, semibold); focus starts on
+   Cancel. Test ids `tokens.revoke.confirm` / `tokens.revoke.cancel`.
+
