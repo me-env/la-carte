@@ -312,6 +312,23 @@ non-beta Xcode on the image, and pick Xcode 27 automatically once the image ship
 format at `objectVersion = 77` (Xcode 16 format) so Xcode 26 can open it. If Xcode 27 on the Mac bumps it
 to 90 when saving the project, set it back.
 
+## App Store Connect metadata
+
+Set through the App Store Connect API with the Admin key on 2026-11-30 (version 1.0, English (U.S.)), from
+`docs/marketing/app-store-listing.md` with `<PUBLIC>` replaced by the server's public URL: description,
+keywords, promotional text, support and marketing URLs; subtitle and privacy policy URL; categories Education /
+Productivity; age rating declaration (all None / No, 4+); price free (base territory USA) and available in all
+175 territories plus new ones; App Review notes with "sign-in required" off; TestFlight beta description,
+feedback email and "What to Test" on the existing build. Media from `marketing/build-app-store.py`
+(`docs/marketing/app-store-media.md`): 5 screenshots in the `APP_IPHONE_67` set (Apple's 6.9" type, accepts
+1320×2868) and the App Preview in `IPHONE_67`, poster frame `00:00:01:00`.
+
+API notes: a new `appAvailabilities` (v2) needs one inline `territoryAvailabilities` per territory with local
+ids like `${ta0}` (ids named after the territory, `${USA}`, are rejected); `betaAppReviewDetails` can't be
+saved without the contact name, email and phone; "What to Test" is per build (`betaBuildLocalizations.whatsNew`),
+so set it on each new upload. Not possible through the API: App Privacy (web UI only). No build is attached to
+the version and nothing has been submitted.
+
 ## The API the phone talks to
 The simulator reaches `127.0.0.1:8000` on the Mac, but a phone can't. Deploy the API with HTTPS
 (`docs/deploy.md`; any Docker host behind an HTTPS reverse proxy works). Its URL is baked into the build (see

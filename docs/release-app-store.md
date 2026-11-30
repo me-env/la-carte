@@ -3,7 +3,7 @@
 Owner: `release-engineer`. This is the checklist for going from today's Ad Hoc builds (`docs/release.md`) to
 TestFlight (a small group of friends as **external testers**) and then App Store review. It's an audit, written
 2026-11-25, updated 2026-11-28 for the user's App Store decisions and 2026-11-29 for what branch
-`release-accounts` contains: nothing here has been done in the Apple account yet. Apple requirements were checked that day on
+`release-accounts` contains, and 2026-11-30 for the listing set in App Store Connect. Apple requirements were checked that day on
 developer.apple.com (links next to each item). Out of scope for now: VoiceOver, Dynamic Type, localisation.
 
 Status: **done**, **missing** (an agent can do it), **needs the user** (Apple account, App Store Connect,
@@ -83,7 +83,7 @@ legal answers; the smallest action is given).
 | Open sign-up | **built** (030b) | `LA_CARTE_SIGNUP=open` is the default; it must stay open for review (a reviewer's Apple ID, often a Hide My Email address, can't be allowlisted). |
 | In-app account deletion | **built** (030a, 030c, 030e) | Settings → Delete Account; `DELETE /me` accepts only the app's own session. Checked on device after the deploy (030 Rollout step 3). Guideline 5.1.1(v): apps that create accounts "must also let people initiate deletion of their account within the app"; deactivation alone "is insufficient". It must delete the deck, review logs, notes, activity events and feedback, and say how long that takes if it isn't immediate. A link to a web page that finishes the deletion is allowed. Revoking the Google grant is good practice. Sign in with Apple tokens are revoked through Apple's REST API on deletion (030e); Google's access token is revoked right after each sign-in, so no Google grant is left. Deletion is immediate; backups age out within 30 days (said in `/privacy`). [Offering account deletion](https://developer.apple.com/support/offering-account-deletion-in-your-app/) |
 | Reviewer demo account | **not needed** | Decision 2026-11-28: the reviewer uses the App Store build and signs in with their own Apple ID (open sign-up), getting an empty deck. In App Store Connect → App Review Information, leave "Sign-in required" unchecked or explain in the notes that Sign in with Apple creates an account. If review asks for a demo account anyway, fall back to a dedicated Google account seeded with marketing's demo deck. |
-| Review notes | **missing** (agent drafts) | Up to 4000 bytes: what the app does; "Sign in with Apple (or Google) creates a free account; there is no demo account"; how to add a first card (Deck → +) and study it; account deletion in Settings → Delete Account; that the MCP server and "Ask AI" are optional extras; that the widget needs a signed-in app. |
+| Review notes | **done** 2026-11-30 (API, from `docs/marketing/app-store-listing.md`); "Sign-in required" unchecked | Up to 4000 bytes: what the app does; "Sign in with Apple (or Google) creates a free account; there is no demo account"; how to add a first card (Deck → +) and study it; account deletion in Settings → Delete Account; that the MCP server and "Ask AI" are optional extras; that the widget needs a signed-in app. |
 
 ### Guideline 4.8 (Sign in with Apple)
 
@@ -105,17 +105,17 @@ account deletion (030e). Apple's button sits above Google's, same size (030c des
 |---|---|---|
 | App icon | **done** | `AppIcon.appiconset`: light, dark and tinted 1024×1024, no alpha (checked with `sips`). design-lead may move to an Icon Composer icon later (HIG recommendation, not required). |
 | Launch screen | **done** | `INFOPLIST_KEY_UILaunchScreen_Generation = YES` (generated launch screen). Nothing else required. |
-| Screenshots | **missing** | iPhone only (`TARGETED_DEVICE_FAMILY = 1`). Upload the large Dynamic Island set (6.9", e.g. 1320×2868 portrait); smaller sizes are scaled from it. Then the 6.5" set isn't required. 1 to 10 PNG/JPEG, no alpha. Owner: marketing (demo deck, simulator `iPhone 17 Pro Max`), light mode, no real URLs or tokens. [Screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications) |
-| Name, subtitle, description, keywords, category | **needs the user** (marketing drafts) | Category: Education. |
-| Age rating | **needs the user** | Answer the updated questionnaire (tiers 4+, 9+, 13+, 16+, 18+; the new questions had a 2026-01-31 deadline). Expected answers: no user-generated content shared with others (each deck is private), no messaging, no ads. "Unrestricted web access": no, because "Ask AI" opens the AI site or app outside la-carte and there's no in-app browser. Likely **4+**. [Age ratings](https://developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions) |
-| Copyright, contact for App Review | **needs the user** | Name, email and phone for App Review ([App Review information](https://developer.apple.com/help/app-store-connect/reference/app-review-information)). |
+| Screenshots and App Preview | **done** 2026-11-30: 5 screenshots (`APP_IPHONE_67`, 1320×2868, the 6.9" type) and the App Preview (`IPHONE_67`, poster frame 00:01) uploaded with the API, all `COMPLETE` | iPhone only (`TARGETED_DEVICE_FAMILY = 1`). Upload the large Dynamic Island set (6.9", e.g. 1320×2868 portrait); smaller sizes are scaled from it. Then the 6.5" set isn't required. 1 to 10 PNG/JPEG, no alpha. Owner: marketing (demo deck, simulator `iPhone 17 Pro Max`), light mode, no real URLs or tokens. [Screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications) |
+| Name, subtitle, description, keywords, promotional text, URLs, category | **done** 2026-11-30 (API, from `docs/marketing/app-store-listing.md`, approved by the user) | Primary Education, secondary Productivity. Support `<PUBLIC>/support`, marketing `<PUBLIC>/`, privacy policy `<PUBLIC>/privacy`. Copyright left blank. |
+| Age rating | **done** 2026-11-30 (API: every answer None / No, result **4+**) | Answer the updated questionnaire (tiers 4+, 9+, 13+, 16+, 18+; the new questions had a 2026-01-31 deadline). Expected answers: no user-generated content shared with others (each deck is private), no messaging, no ads. "Unrestricted web access": no, because "Ask AI" opens the AI site or app outside la-carte and there's no in-app browser. Likely **4+**. [Age ratings](https://developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions) |
+| Copyright, contact for App Review | **needs the user** (left blank on purpose) | Name, email and phone for App Review ([App Review information](https://developer.apple.com/help/app-store-connect/reference/app-review-information)). |
 
 ### TestFlight (external testers)
 
 | Item | Status | Notes / smallest action |
 |---|---|---|
 | Internal group | **needs the user** | An internal group must exist before an external one. The user alone is enough. [Invite external testers](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers) |
-| Test Information | **needs the user** (agent drafts) | Beta App Description (required), feedback email, contact info, and sign-in details (none needed: Sign in with Apple creates an account, see "Reviewer demo account") for TestFlight App Review. [Provide test information](https://developer.apple.com/help/app-store-connect/test-a-beta-version/provide-test-information) |
+| Test Information | **partly done** 2026-11-30: beta description, feedback email (the support email), "What to Test" on build 202611292314; **needs the user**: the beta review contact (name, email, phone: the API refuses the beta review details without them) | Beta App Description (required), feedback email, contact info, and sign-in details (none needed: Sign in with Apple creates an account, see "Reviewer demo account") for TestFlight App Review. [Provide test information](https://developer.apple.com/help/app-store-connect/test-a-beta-version/provide-test-information) |
 | External group and public link | **needs the user** | Up to 10,000 external testers; the public link can be capped (e.g. 20). The first build goes through TestFlight App Review; later builds may not. Builds expire after **90 days**. Testers can't be paid or rewarded (guideline 2.2). |
 | Export compliance answered | **done** | Covered by `ITSAppUsesNonExemptEncryption = NO` (above). Otherwise each build shows "Missing Compliance". |
 
@@ -135,7 +135,8 @@ actions, when the build is ready:
 
 1. Make the CI API key **Admin** (App Store Connect → Users and Access → Integrations). This also fixes Ad Hoc CI.
 2. Accept the agreements and **create the app record** (fields above).
-3. Approve the drafted App Privacy answers, age rating, review notes and Test Information, and paste them into
-   App Store Connect; Privacy Policy URL `<PUBLIC>/privacy`, Support URL `<PUBLIC>/support`, Marketing URL
-   `<PUBLIC>/`.
+3. Listing, URLs, categories, age rating, price (free, all territories), media, review notes and TestFlight
+   Test Information were set through the API on 2026-11-30 (`docs/release.md` "App Store Connect metadata").
+   Left for the user in the web UI: **App Privacy** (answers in `docs/marketing/app-store-listing.md`), the
+   **App Review contact** (name, email, phone) and the TestFlight beta review contact.
 4. Once the app is live: set `LA_CARTE_APP_STORE_URL` in Dokploy so the landing page shows the badge.
