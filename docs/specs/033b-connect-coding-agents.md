@@ -3,7 +3,8 @@
 Status: ready
 Owners: design-lead (short note on the CLI sheet) → ios-engineer → code-reviewer → qa-validator
 Amends: [033](033-connect-ai-app.md). Build it **after 033 merges**, on top of the `connect-ai` code; 033's build is
-not changed mid-flight. Backlog #75.
+not changed mid-flight. Backlog #75. Updated 2026-11-30 with the user's decisions: Pi is pi.dev; tokens
+default to no expiry, with 030d's picker; the public `/connect` page is spec 033c.
 Depends on: 033 (`ConnectAIFeature`), 030d (`apiClient.createToken`, 20-token limit message), 030b (OAuth + DCR,
 loopback redirects on any port, already in `LaCarteClient.validate_redirect_uri`).
 Design reference: docs/design/reference/03-detail-light.jpg (sheet), 04-list-dark.jpg (list rows); 030d's token
@@ -13,7 +14,8 @@ screen for the shown-once token.
 From the iPhone, the user gets La Carte into a terminal coding agent on their computer with one paste. Every
 supported CLI signs in through the browser (OAuth), so the default needs no token. The app gives one command to
 copy or share to the Mac, the config file and its path for people who prefer files, and a token in an env var
-only for computers with no browser (SSH, CI).
+only for computers with no browser (SSH, CI). Its expiry defaults to Never (user decision 2026-11-30), with 030d's
+picker to choose one. The same commands are on the public web page `/connect` ([033c](033c-connect-web-page.md)).
 
 ## User stories
 - As the user, I open Codex in Connect an AI App, tap Copy Command on my iPhone, paste on my Mac (Universal
@@ -21,7 +23,8 @@ only for computers with no browser (SSH, CI).
 - As the user, I tap Share and AirDrop the command to my Mac, or send it to myself in Messages or Notes.
 - As the user with a config-file setup, I open "Config File", copy the file path and the snippet, and paste
   them on my Mac.
-- As the user on a headless server, I tap "Create a Token for Codex". I copy the token once, put it in
+- As the user on a headless server, I tap "Create a Token for Codex" (it never expires unless I pick an expiry
+  first). I copy the token once, put it in
   `LA_CARTE_TOKEN`, and run the token version of the command. My config file references the env var and never
   holds the token.
 
@@ -76,10 +79,10 @@ Consequences:
   config file is a secondary disclosure. The token is a fallback for computers with no browser.
 - **Tokens only through env vars.** Every token variant references `LA_CARTE_TOKEN`; no command or config holds
   the literal. So the command and config can still be shared freely, and the token is copied once with an expiry.
-- **A web page on our server (`/connect`) is not needed.** The Mac only needs a non-secret one-liner, which
-  Universal Clipboard and AirDrop already carry. With OAuth nothing secret is involved, so a page behind sign-in
-  would add a web session for no gain. A public static page with the commands is a nice-to-have for people
-  without an iPhone at hand: backlog #76, only if users ask.
+- **No sign-in web page.** The Mac only needs a non-secret one-liner, which Universal Clipboard and AirDrop
+  already carry. With OAuth nothing secret is involved, so a page behind sign-in would add a web session for no
+  gain. A **public** page with the same commands, `/connect`, is spec [033c](033c-connect-web-page.md) (user
+  decision 2026-11-30): it lets someone set up a Mac entirely in the Mac's browser.
 
 ## Decisions
 1. **Two sections** on the Connect an AI App screen (amends 033 decision 3 and AC 4):
@@ -104,8 +107,9 @@ Consequences:
       (`settings.connect.guide.configText`), with a "Copy Config" button (`settings.connect.guide.copyConfig`).
       Each button reads "Copied" for 2 s. Below them, a `.meta` line from the CLI's data (`configHint`).
    6. The `.meta` note.
-   7. A last section headed "No browser on that computer?", with a plain button "Create a Token for <CLI>"
-      (`settings.connect.guide.createToken`).
+   7. A last section headed "No browser on that computer?": an "Expires" picker (`settings.connect.guide.expiry`,
+      030d's options `Never` | `30 days` | `90 days` | `1 year`, **default `Never`**), then a plain button
+      "Create a Token for <CLI>" (`settings.connect.guide.createToken`).
 3. **Exact text** (`<url>` = the connector URL, e.g. `https://la-carte.example/mcp`):
 
    **Claude Code**
@@ -164,16 +168,21 @@ Consequences:
      type = "oauth"
      ```
 4. **Token fallback** ("Create a Token for <CLI>"):
-   - The button calls `apiClient.createToken(name: <CLI title>, expiresInDays: 90)`, i.e.
-     `POST /me/tokens {name: "Codex", scope: "deck", expires_in_days: 90}`. This is 030d's create call made
-     inline, with no form: the name is the CLI's title ("Claude Code", "Codex", "Pi", "Vibe CLI"). While the
-     call runs, the button shows a `ProgressView` and is disabled.
+   - The button calls `apiClient.createToken(name: <CLI title>, expiresInDays: <picker days>)`, i.e.
+     `POST /me/tokens {name: "Codex", scope: "deck", expires_in_days: null}` with the default `Never` (30, 90 or
+     365 otherwise, as 030d). This is 030d's create call made inline: the name is the CLI's title ("Claude Code",
+     "Codex", "Pi", "Vibe CLI"), the expiry is the picker. While the call runs, the button shows a `ProgressView`
+     and the button and picker are disabled.
+   - Why Never by default (user decision 2026-11-30): a coding agent on a server should keep working; an expiring
+     token breaks it silently months later. The token is deck-scoped, shown once, never in a file (env var only),
+     and revocable in Access Tokens, which lists it under the CLI's name.
    - Success puts the sheet in **token mode**:
      - The last section shows the token, monospaced (`settings.connect.guide.token`), and a "Copy Token" button
        (`settings.connect.guide.copyToken`, "Copied" for 2 s).
-     - It also shows the `.meta` line "You won't see this token again. It expires in 90 days; revoke it in
-       Access Tokens. Copies clear from this iPhone after 2 minutes."
-     - The create button is gone.
+     - It also shows the `.meta` line "You won't see this token again. It never expires; revoke it in Access
+       Tokens. Copies clear from this iPhone after 2 minutes." With an expiry, "It never expires" reads "It expires
+       in 30 days" / "in 90 days" / "in 1 year".
+     - The picker and the create button are gone.
    - In token mode the steps, command and config switch to the token variants below. Copy Command, Share and the
      config buttons copy or share those variants, and **none of them holds the token**. Token-mode steps (all
      CLIs):
@@ -226,7 +235,7 @@ Consequences:
      activity log (029) doesn't instrument this screen.
    - It is never logged: no `print`, `Logger` or `_printChanges` on this reducer, and error texts never include it.
    - The server never logs `Authorization` headers (030a).
-   - Tokens are deck-scoped and expire in 90 days.
+   - Tokens are deck-scoped. They never expire unless the user picks an expiry; Access Tokens revokes them.
 7. **No API change.** `POST /me/tokens` (030d) and OAuth/DCR (030b) already serve everything. The server already
    accepts loopback redirect URIs on any port (RFC 8252 §7.3, `LaCarteClient.validate_redirect_uri`), which
    Claude Code, Codex and Pi need because their callback ports are random.
@@ -243,11 +252,11 @@ Mock = `LA_CARTE_API=mock`, signed in (base `https://la-carte.example`, connecto
 | 4 | `settings.connect.guide.open` ("Copy Command") copies exactly the shown command with `askAI.copy`, reads "Copied" for 2 s, keeps the sheet up and opens nothing | unit (`TestClock`) + UI (title) |
 | 5 | `settings.connect.guide.share` is a share link whose item is exactly the shown command | UI (exists, enabled); item checked by unit test on the `ConnectApp` data |
 | 6 | `settings.connect.guide.config` starts collapsed. Opening it shows `configPath` and `configText`. `copyPath` and `copyConfig` copy exactly those strings with `askAI.copy` and read "Copied" for 2 s | unit + UI |
-| 7 | `settings.connect.guide.createToken` sends `createToken(name: "Codex", expiresInDays: 90)` (each CLI: its title) and shows a progress state. On success `settings.connect.guide.token` shows the mock `lc_pat_mock…` value, the create button is gone, and the steps, command and config are the token variants of decision 4 | unit + UI (Codex) |
+| 7 | `settings.connect.guide.expiry` shows `Never` when the guide opens. `settings.connect.guide.createToken` then sends `createToken(name: "Codex", expiresInDays: nil)` (each CLI: its title); with `90 days` picked it sends `expiresInDays: 90` (each option: 030d's days). It shows a progress state. On success `settings.connect.guide.token` shows the mock `lc_pat_mock…` value, the picker and create button are gone, the `.meta` line reads "It never expires" (or "It expires in 90 days"), and the steps, command and config are the token variants of decision 4 | unit + UI (Codex, default Never) |
 | 8 | In token mode, no copied or shared string other than Copy Token's contains the token (checked for the command, config and share item of all four CLIs); each references `LA_CARTE_TOKEN` | unit |
 | 9 | `settings.connect.guide.copyToken` calls `askAI.copySecret` with exactly the token (never `askAI.copy`) and reads "Copied" for 2 s. The live `copySecret` sets `.expirationDate` about 120 s ahead, sets no `.localOnly`, and adds the two nspasteboard marker types | unit (reducer) + code review (live value) |
 | 10 | A 422 "At most 20 access tokens: revoke one first" shows "You have 20 tokens. Revoke one first." in `settings.connect.guide.error`; any other failure shows "Couldn't create the token. Try again."; the create button is enabled again | unit |
-| 11 | Dismissing the sheet (close or swipe) clears the token and the error, and cancels an in-flight create. Reopening the same guide shows OAuth mode | unit |
+| 11 | Dismissing the sheet (close or swipe) clears the token and the error, resets the expiry to `Never`, and cancels an in-flight create. Reopening the same guide shows OAuth mode | unit |
 | 12 | The screen sends only `createToken`, and only on that button (amends 033 AC 9) | unit |
 | 13 | 030d's `tokens.copy` now calls `askAI.copySecret` | unit (030d test updated) |
 | 14 | Screenshots, light + dark: `connect-list` (re-shot with both sections), `connect-guide-claudecode` (re-shot), `connect-guide-codex`, `connect-guide-codex-config` (disclosure open), `connect-guide-codex-token` (token mode) | UI |
@@ -276,9 +285,15 @@ would be more code than it saves.
   - `func steps(token: Bool) -> [String]`.
   - `title` doubles as the token name.
   - 033's `command(for:)` and `steps` become these.
-- **State** additions: `var token: String?`, `var isCreatingToken = false`, `var tokenError: String?`.
-  `Copied` gains `.path`, `.config`, `.token`. `appTapped` and `guideDismissed` reset the three new fields.
-- **Actions** additions: `copyPathButtonTapped`, `copyConfigButtonTapped`, `createTokenButtonTapped`,
+- **State** additions: `var token: String?`, `var isCreatingToken = false`, `var tokenError: String?`,
+  `var tokenExpiry: TokenExpiry = .never`. `Copied` gains `.path`, `.config`, `.token`. `appTapped` and
+  `guideDismissed` reset the four new fields.
+- **`TokenExpiry`**: 030d's `CreateTokenFeature.Expiry` (`never`, `days30`, `days90`, `year`, with `title` and
+  `days`) moves to a `public enum TokenExpiry` in `AccessTokensFeature` (which `SettingsFeature` already depends
+  on), used by both screens. No copy of the enum. The shown-once line's "It expires in …" uses the same titles
+  ("30 days", "90 days", "1 year").
+- **Actions** additions: `tokenExpiryChanged(TokenExpiry)` (the picker's binding; a plain action, the reducer has
+  no other binding), `copyPathButtonTapped`, `copyConfigButtonTapped`, `createTokenButtonTapped`,
   `createTokenResponse(Result<String, any Error>)` (only the token value travels), `copyTokenButtonTapped`.
   `openButtonTapped` for a coding agent copies `command(for:token: state.token != nil)`.
 - **Effects**: `createTokenButtonTapped` is `.cancellable(id: CancelID.createToken)`, and `guideDismissed`
@@ -301,7 +316,7 @@ New:
 - Rows: `settings.connect.app.codex`, `settings.connect.app.pi`, `settings.connect.app.vibeCLI`.
 - Guide sheet: `settings.connect.guide.share`, `settings.connect.guide.config`, `settings.connect.guide.configPath`,
   `settings.connect.guide.configText`, `settings.connect.guide.copyPath`, `settings.connect.guide.copyConfig`,
-  `settings.connect.guide.createToken`, `settings.connect.guide.token`, `settings.connect.guide.copyToken`,
+  `settings.connect.guide.expiry`, `settings.connect.guide.createToken`, `settings.connect.guide.token`, `settings.connect.guide.copyToken`,
   `settings.connect.guide.error`.
 
 Kept from 033: `settings.connect.app.claudeCode`, `settings.connect.guide`, `settings.connect.guide.steps`,
@@ -313,13 +328,14 @@ Kept from 033: `settings.connect.app.claudeCode`, `settings.connect.guide`, `set
   Copy Config and Copy Token are plain ink text buttons, like 030d's `tokens.copy`. Share uses the
   `square.and.arrow.up` symbol with its label.
 - Monospaced blocks wrap; they never scroll sideways. The config may need the large detent.
-- "No browser on that computer?" is a quiet section header. Token mode mirrors 030d's shown-once screen.
+- "No browser on that computer?" is a quiet section header. The "Expires" picker is a native `Picker` row
+  (menu style, as 030d's form). Token mode mirrors 030d's shown-once screen.
 
 ## Out of scope
-- `/connect` web page (backlog #76), QR codes, Handoff/`NSUserActivity` to the Mac.
+- The `/connect` web page and the "Open on Your Mac" row: spec 033c. QR codes, Handoff/`NSUserActivity` to the
+  Mac.
 - Cursor and VS Code one-click links, Gemini CLI, other MCP clients (backlog #74, now without the Vibe CLI).
 - Setup entirely on the phone (no CLI supports it). Detecting which CLIs are installed on the Mac.
-- A token expiry picker here (fixed at 90 days; Access Tokens offers the others). Project-scope (`-s project`)
-  commands. Windows/Linux paths (the same `~` paths apply; the copy says "your computer").
+- Project-scope (`-s project`) commands. Windows/Linux paths (the same `~` paths apply; the copy says "your computer").
 - Writing to the Mac's files or shell profile for the user.
 - Accessibility (VoiceOver, text size) tests: deferred until release.

@@ -147,7 +147,7 @@ Pieces: `auth.py` (mint/verify tokens: every token is minted by `auth.mint`; `Cu
 `/token` (Apple answers with a cross-site `POST /oauth/callback` (`form_post`); the consent page then reissues the
 `lc_auth` binding cookie `SameSite=None; Secure` so that POST still proves the consenting browser, spec 030g); the
 iOS app's Apple path is `POST /oauth/apple` straight to tokens. Public paths: `/health`, icons, the
-site (`/`, `/privacy`, `/support`, `/site/*`), `/.well-known/*`, `/authorize`, `/token`, `/register`, `/revoke`,
+site (`/`, `/privacy`, `/support`, `/connect`, `/site/*`), `/.well-known/*`, `/authorize`, `/token`, `/register`, `/revoke`,
 `/oauth/*`, and FastAPI's `/docs`, `/redoc`, `/openapi.json` (the API's schema, deliberately public: it holds
 no data, and the repo is public anyway). Detail: specs 030, 030a, 030b, 030e, 030g.
 
@@ -158,9 +158,13 @@ backup is unreadable; the server and its operator can read the data (not end-to-
 key was rejected (2026-11-28, backlog #72): remote MCP agents need the server to hold it.
 
 ### Web pages (spec 030h)
-The API serves a small static site from `api/src/la_carte_api/site/` (no JavaScript, no external resources, no
-cookies): the landing page `/`, `/privacy`, `/support`, and `/site/*` assets. Placeholders (`{{support_email}}`,
-`{{app_store_url}}`, `{{operator}}`) are filled from env at startup, so no hostname or personal data is committed.
+The API serves a small static site from `api/src/la_carte_api/site/` (no external resources, no cookies): the
+landing page `/`, `/privacy`, `/support`, the public setup page `/connect` (spec 033c), and `/site/*` assets.
+Placeholders (`{{support_email}}`, `{{app_store_url}}`, `{{operator}}`, `{{mcp_url}}`) are filled from env at
+startup, so no hostname or personal data is committed. No JavaScript, except `/site/copy.js` on `/connect` (Copy
+buttons; no network, no storage), which `/connect`'s CSP limits to `script-src 'self'`. `/connect` repeats the
+commands and configs of the app's Connect an AI App screen (033b `ConnectApp`): **change one, change the other in
+the same change**. It never shows a token.
 **`/privacy` must match what is actually collected**: any change to `ios/LaCarte/PrivacyInfo.xcprivacy`, to what the
 server stores, or to retention updates the privacy page in the same change.
 
@@ -170,7 +174,7 @@ server stores, or to retention updates the privacy page in the same change.
 |---|---|---|---|
 | GET | `/health` | — | `{status, build}` (no auth); `build` = 12-hex sha256 of the API's `.py` source (`build.py`) |
 | GET | `/favicon.ico`, `/icon.png` (512), `/apple-touch-icon.png` (180), `/icon.svg` | — | The la-carte icon (no auth, cached 1 day), from `docs/design/brand/render.py`; MCP serverInfo `icons` points at it when `LA_CARTE_PUBLIC_URL` is set |
-| GET | `/`, `/privacy`, `/support`, `/site/*` | — | The landing page, privacy policy, support page and their assets (HTML, no auth — spec 030h) |
+| GET | `/`, `/privacy`, `/support`, `/connect`, `/site/*` | — | The landing page, privacy policy, support page, setup page for AI clients and their assets (HTML, no auth — specs 030h, 033c) |
 | POST | `/oauth/apple` | form `client_id=la-carte-ios`, `identity_token`, `authorization_code`, `nonce` | the `/token` body, or 400 `{error, error_description}` (spec 030e) |
 | GET/DELETE | `/me` | DELETE only with an app access token (others: 403, nothing deleted) | `{id, email, provider: apple\|google\|null, created_at}` / 204 (revokes Sign in with Apple, deletes the account and everything it owns — specs 030a, 030e) |
 | GET/POST | `/me/tokens` | POST `{name, scope: deck\|stats, expires_in_days?}` (only with an app access token) | `[PersonalToken]` / `PersonalToken` + `token` once (201) — specs 030a/b |
