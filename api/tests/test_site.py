@@ -1182,9 +1182,29 @@ def test_logo_files_are_the_owners_and_all_used(unset):
         assert response.status_code == 200, name
         assert response.headers["content-type"] == "image/svg+xml"
         assert response.headers["cache-control"] == "public, max-age=86400"
+        assert response.headers["content-security-policy"] == (
+            "default-src 'none'; style-src 'unsafe-inline'"
+        )
     used = {file for files in LOGOS.values() for file in files if file}
     assert used == set(LOGO_FILES)
     assert set(LOGOS) == set(SLUGS) - {"t3-code"}  # T3 Code: names only (an app-icon square)
+
+
+# Logos are served same-origin with /app: nothing in them may run script or load anything.
+UNSAFE_SVG = re.compile(
+    r"<script|\son\w+=|href=|<foreignObject|<!ENTITY|<!DOCTYPE|url\(http", re.IGNORECASE
+)
+
+
+def test_logo_files_hold_no_script_links_or_entities():
+    for path in (SITE / "media" / "logos").iterdir():
+        found = UNSAFE_SVG.search(path.read_text())
+        assert found is None, f"{path.name}: {found and found[0]}"
+
+
+def test_only_svgs_get_the_svg_csp(unset):
+    png = next(name for name in MEDIA if not name.endswith(".svg"))
+    assert "content-security-policy" not in unset.get(f"/site/media/{png}").headers
 
 
 def test_every_logo_scale_has_a_css_rule(pages):

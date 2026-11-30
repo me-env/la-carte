@@ -162,21 +162,24 @@ def privacy_note(page: ConnectPage) -> str:
     return "This page sends nothing back: no forms, no analytics, no cookies. " + button
 
 
+LINK_FIELD = re.compile(r"<(url|claude_add_link|vscode_link|vscode_web_link|cursor_link)>")
+
+
 def app_values(page: ConnectPage, values: dict[str, str]) -> dict[str, str]:
     """The app template's values for one row: its texts with `<url>` and the links filled in,
     and which of the template's blocks show."""
-    names = ["claude_add_link", "vscode_link", "vscode_web_link", "cursor_link"]
-    links = {"<url>": values["mcp_url"], **{f"<{name}>": values[name] for name in names}}
+    links = values | {"url": values["mcp_url"]}
 
     def text(field: str) -> str:
-        for name, value in links.items():
-            field = field.replace(name, value)
-        return field
+        return LINK_FIELD.sub(lambda match: links[match[1]], field)
 
     kind, link, web_link = page.kind, text(page.link), page.web_link
     opens = kind in ("direct", "editor")
-    on_touch_too = not (kind == "editor" or page.next_touch)
-    flag = {True: "1", False: ""}
+    next_everywhere = not (kind == "editor" or page.next_touch)
+
+    def flag(on: bool) -> str:
+        return "1" if on else ""
+
     return values | {
         "slug": page.slug,
         "name": page.name,
@@ -187,18 +190,18 @@ def app_values(page: ConnectPage, values: dict[str, str]) -> dict[str, str]:
         "primary_class": "primary on-pointer" if kind == "editor" else "primary",
         "primary_id": f"{page.slug}-add-link" if kind == "direct" else f"{page.slug}-link",
         "primary_label": page.label,
-        "open_web": flag[opens and link.startswith("https://")],
-        "open_app": flag[opens and not link.startswith("https://")],
-        "paste_app": flag[kind == "paste" and bool(link)],
-        "paste_web": flag[kind == "paste"],
+        "open_web": flag(opens and link.startswith("https://")),
+        "open_app": flag(opens and not link.startswith("https://")),
+        "paste_app": flag(kind == "paste" and bool(link)),
+        "paste_web": flag(kind == "paste"),
         "paste_web_class": "primary on-touch" if link else "primary",
         "paste_web_id": f"{page.slug}-web-link" if link else f"{page.slug}-link",
-        "browser_line": flag[kind == "paste" and bool(link)],
-        "cli": flag[kind == "cli"],
-        "editor": flag[kind == "editor"],
-        "pointer": flag[kind == "pointer"],
+        "browser_line": flag(kind == "paste" and bool(link)),
+        "cli": flag(kind == "cli"),
+        "editor": flag(kind == "editor"),
+        "pointer": flag(kind == "pointer"),
         "next": page.next,
-        "next_class": "next" if on_touch_too else "next on-pointer",
+        "next_class": "next" if next_everywhere else "next on-pointer",
         "next_touch": page.next_touch,
         "url_label": {
             "direct": "Or paste the connector URL yourself",
@@ -251,10 +254,16 @@ def render_pages(settings: Settings) -> dict[str, str]:
     return {path: keep_tokens(body) for path, body in pages.items()}
 
 
+SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'"
+
+
 class MediaFiles(StaticFiles):
-    """`site/media/*`, cacheable for a day."""
+    """`site/media/*`, cacheable for a day; SVGs under a CSP that blocks script and fetches."""
 
     def file_response(self, full_path, stat_result, scope: Scope, status_code: int = 200):
         response = super().file_response(full_path, stat_result, scope, status_code)
         response.headers["Cache-Control"] = "public, max-age=86400"
+        if str(full_path).endswith(".svg"):
+            # Same origin as /app: an SVG opened directly must not run script or load anything.
+            response.headers["Content-Security-Policy"] = SVG_CSP
         return response

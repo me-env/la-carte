@@ -25,6 +25,13 @@
   --measure: 640px;
   --radius-row: 12px;
 
+  /* /connect: app tiles and the one filled button */
+  --space-tile-gap: 12px;
+  --tile-height: 112px;              /* 140 from 481 px wide */
+  --radius-tile: 16px;
+  --radius-button: 14px;
+  --button-padding-y: 14px;          /* 24 px line + 2 x 14 = a 52 px button */
+
   /* iOS text styles at their default sizes, in rem over a 17 px body */
   --text-large-title: 2rem;          /* 34 */
   --text-title: 1.647rem;            /* 28 */
@@ -299,9 +306,9 @@ img, video { display: block; max-width: 100%; height: auto; }
 .connect .lead { text-wrap: pretty; }
 .connect h2.group { margin-top: var(--space-xl); font-size: var(--text-footnote); font-weight: 400;
   line-height: 1.3; color: var(--ink-secondary); }
-.tiles { margin-top: var(--space-s); display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.tiles { margin-top: var(--space-s); display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-tile-gap); }
 .tile {
-  min-height: 112px;
+  min-height: var(--tile-height);
   padding: var(--space-m) var(--space-xs);
   display: flex;
   flex-direction: column;
@@ -309,13 +316,13 @@ img, video { display: block; max-width: 100%; height: auto; }
   justify-content: center;
   gap: var(--space-s);
   background: var(--surface);
-  border-radius: 16px;
+  border-radius: var(--radius-tile);
   box-shadow: 0 0 0 1px var(--hairline);
   text-align: center;
   text-decoration: none;
 }
 .tile:hover { box-shadow: 0 0 0 1px var(--ink-secondary); }
-.tile:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 16px; }
+.tile:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: var(--radius-tile); }
 .tile .name { font-size: var(--text-subheadline); font-weight: 500; line-height: 1.25; }
 .tile .caption { margin-top: calc(-1 * var(--space-s) + 2px); font-size: var(--text-footnote);
   line-height: 1.25; color: var(--ink-secondary); }
@@ -330,7 +337,7 @@ img, video { display: block; max-width: 100%; height: auto; }
 .mark .scale-125 { transform: scale(1.25); }
 .mark .scale-140 { transform: scale(1.4); }
 @media (min-width: 481px) {
-  .tile { min-height: 140px; }
+  .tile { --tile-height: 140px; }
   .tile .mark { width: 56px; height: 56px; }
   .tile .name { font-size: var(--text-body); }
 }
@@ -356,10 +363,10 @@ img, video { display: block; max-width: 100%; height: auto; }
   display: block;
   width: 100%;
   min-height: 52px;
-  padding: 14px var(--space-m);
+  padding: var(--button-padding-y) var(--space-m);
   line-height: 24px;
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--radius-button);
   background: var(--ink);
   color: var(--background);
   font: inherit;
@@ -370,7 +377,7 @@ img, video { display: block; max-width: 100%; height: auto; }
   cursor: pointer;
 }
 .primary[hidden] { display: none; }
-.primary:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 14px; }
+.primary:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: var(--radius-button); }
 .connect .next { margin-top: var(--space-m); font-weight: 600; text-wrap: balance; }
 .act .meta { margin-top: var(--space-s); font-size: var(--text-subheadline); }
 /* The label of a copy-then-open link: "Copy URL and open" only once copy.js has found the
