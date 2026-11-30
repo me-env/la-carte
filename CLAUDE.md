@@ -7,6 +7,7 @@ so any agent can say "add these words to my deck". Monorepo:
 |---|---|---|
 | `api/` | Source of truth: cards, scheduling, REST for the app, MCP for agents | Python 3.13, FastAPI, SQLModel/SQLite, `fsrs`, `mcp` 2.x, uv |
 | `ios/` | The app: thin Xcode shell + `LaCarteKit` Swift package (all code lives there) | Swift 6, SwiftUI, TCA 1.26, iOS 26+ |
+| `web/` | Web app at `/app` (spec 034), served by the API | Svelte 5, Vite, Tailwind v4, TypeScript, vitest, Playwright |
 | `docs/` | Architecture, conventions, design system, specs | — |
 | `qa/` | QA reports + exported UI-test screenshots | — |
 | `scripts/` | The only way to build/test (agents: use these, don't improvise xcodebuild) | bash |
@@ -18,6 +19,8 @@ so any agent can say "add these words to my deck". Monorepo:
 ```bash
 scripts/api-test.sh          # ruff + pytest + fake sign-in
 scripts/api-dev.sh           # API on :8000 (REST + /mcp), auto-reload
+scripts/web-test.sh          # web: format, lint, svelte-check, vitest, build, lint:design
+scripts/web-e2e.sh <run>     # web: fresh API + built app → Playwright → qa/screenshots/<run>/web/
 scripts/ios-build.sh         # build app for simulator
 scripts/ios-test.sh          # LaCarteKit unit tests (TestStore)
 scripts/ios-ui-test.sh <run> # XCUITest (mock API) → qa/screenshots/<run>/
@@ -44,10 +47,11 @@ account or installing on the iPhone. No CodeGraph in this repo: don't offer to i
 | Agent | Owns | Never |
 |---|---|---|
 | `architect` | Specs in `docs/specs/`, API ↔ app contracts, architecture docs | Writes feature code |
-| `ios-engineer` | `ios/LaCarteKit/**`, `ios/LaCarte/**` + unit tests | Touches `LaCarteUITests/`, `api/` |
-| `api-engineer` | `api/**` (REST, MCP, scheduling) + pytest | Touches `ios/` |
+| `ios-engineer` | `ios/LaCarteKit/**`, `ios/LaCarte/**` + unit tests | Touches `LaCarteUITests/`, `api/`, `web/` |
+| `api-engineer` | `api/**` (REST, MCP, scheduling) + pytest | Touches `ios/`, `web/` |
+| `web-engineer` | `web/**` except `web/e2e/**` + vitest | Touches `web/e2e/`, `api/`, `ios/` |
 | `code-reviewer` | Read-only review for simplicity/clarity/conventions | Edits code |
-| `qa-validator` | **Independent** E2E: `ios/LaCarteUITests/**`, `qa/**`, screenshots, verdict | Edits app or API code |
+| `qa-validator` | **Independent** E2E: `ios/LaCarteUITests/**`, `web/e2e/**`, `qa/**`, screenshots, verdict | Edits app or API code |
 | `release-engineer` | Signing, Ad Hoc builds (`adhoc.yml`, signing `ci/` scripts), installing on the iPhone | Changes features; touches the Apple account/repo without the user's OK |
 | `design-lead` | Design system + brand: native feel (Apple components first), `docs/design-system.md`, `DesignSystem` module, dynamic SwiftUI logo, app icon, brand kit (`docs/design/brand*`) for marketing | Edits feature code (writes design notes into specs instead) |
 | `design-critic` | Independent judge of design-lead's visuals (logo, icon, screens) against the reference app (Vyst) and Apple apps; feedback to design-lead until it's good enough to show the user | Designs or edits files |
@@ -60,7 +64,7 @@ account or installing on the iPhone. No CodeGraph in this repo: don't offer to i
 | `marketing` | Demo deck content, demo videos (app + widget, agent-adds-cards via MCP), README visuals (`docs/marketing/`, `marketing/`) | Touches app/API code; shows real URLs, tokens or personal data |
 
 `scripts/` owners: dev-velocity `_ios-env.sh` `_lock.sh` `_proc.sh` `_sim-service.sh` `unstick.sh` `ios-build.sh` `ios-test.sh` · qa-validator `ios-ui-test.sh` `ios-ui-test-split.sh`
-`e2e.sh` (lock/scratch mechanics agreed with dev-velocity) · api-engineer `api-*.sh` · release-engineer `ios-adhoc.sh`
+`e2e.sh` `web-e2e.sh` (lock/scratch mechanics agreed with dev-velocity) · api-engineer `api-*.sh` · web-engineer `web-test.sh` `web-dev.sh` · release-engineer `ios-adhoc.sh`
 `ios-install-device.sh` · tooling-lead `design-review.py` `brandkit.py` `web-render.sh` (render methods agreed with design-lead) ·
 design-lead `fetch-design-refs.sh`.
 
@@ -112,6 +116,6 @@ A feature is **not done** until `qa-validator` has written a PASS report with sc
 - **Simple and readable beats clever.** Smallest change that fully solves the spec. No speculative abstractions.
 - iOS follows `docs/tca-conventions.md` (latest Point-Free practices). API follows `docs/architecture.md`.
 - Visual work follows `docs/design-system.md`; tokens live in `ios/LaCarteKit/Sources/DesignSystem`.
-- Any API contract change updates **both** sides in the same feature: `api/` models + `APIClient` + `DecodingTests`.
+- Any API contract change updates **all** sides in the same feature: `api/` models + `APIClient` + `DecodingTests` + `web/src/lib/types.ts`, `api.ts`, `decoding.test.ts`.
 - Every interactive view element gets an `accessibilityIdentifier("<feature>.<element>")` (UI tests depend on it).
 - Run the relevant `scripts/*` before reporting work as finished, and report failures honestly.
