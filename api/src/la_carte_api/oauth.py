@@ -17,6 +17,7 @@ emails are never logged.
 
 import html
 import logging
+import re
 import secrets
 from collections.abc import Callable
 from datetime import datetime, timedelta
@@ -37,7 +38,7 @@ from mcp.server.auth.provider import (
     construct_redirect_uri,
 )
 from mcp.server.auth.routes import cors_middleware
-from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
+from mcp.shared.auth import InvalidRedirectUriError, OAuthClientInformationFull, OAuthToken
 from pydantic import AnyUrl
 from sqlalchemy import update
 from sqlalchemy.engine import Engine
@@ -86,20 +87,34 @@ def _loopback(uri: str) -> bool:
     return url.scheme == "http" and is_local_host(url.hostname)
 
 
-# Native MCP clients whose private-use scheme has no dot (spec 030b, amendment 2026-11-30).
-APP_SCHEMES = {"cursor", "raycast"}
+# Native MCP clients whose private-use scheme isn't reverse-DNS (spec 030b, amendment 2026-11-30):
+# exact prefixes, so their other deeplink routes (`cursor://vscode.git/…`) stay out.
+APP_REDIRECTS = ("cursor://anysphere.cursor-mcp/",)
 IOS_SCHEME = "lacarte"  # reserved for the built-in iOS client
+MAX_REDIRECT_URI = 512
+REVERSE_DNS = re.compile(r"[a-z][a-z0-9-]*(\.[a-z0-9-]+)+")
+# OS URL handlers live here: a redirect to them would launch system apps or settings.
+PLATFORM_SCHEMES = ("com.apple.", "x-apple.", "apple.", "microsoft.", "windows.", f"{IOS_SCHEME}.")
 
 
 def _allowed_redirect(uri: str) -> bool:
-    """What a dynamically registered client may use as a redirect URI: https, loopback http, or
-    a native app's private-use scheme (RFC 8252 §7.1): reverse-domain (`com.example.app:`) or a
-    known client's (`cursor:`). Never `lacarte:` (our app's), never a scheme without a dot
-    otherwise (javascript, data, file, ftp, OS handlers…)."""
-    scheme = urlparse(uri).scheme.lower()
-    if scheme == "https" or _loopback(uri):
+    """What a dynamically registered client may use as a redirect URI (no fragment, at most
+    `MAX_REDIRECT_URI` characters): https, loopback http, a known app's exact prefix
+    (`APP_REDIRECTS`), or a native app's reverse-DNS private-use scheme with a path,
+    `com.example.app:/callback` (RFC 8252 §7.1), outside the platforms' namespaces. Never
+    `lacarte:` (our app's), never anything else (javascript, data, file, OS handlers…)."""
+    if len(uri) > MAX_REDIRECT_URI or "#" in uri:
+        return False
+    if urlparse(uri).scheme.lower() == "https" or _loopback(uri):
         return True
-    return scheme != IOS_SCHEME and ("." in scheme or scheme in APP_SCHEMES)
+    if uri.startswith(APP_REDIRECTS):
+        return True
+    scheme, colon, rest = uri.partition(":")
+    return (
+        bool(colon and REVERSE_DNS.fullmatch(scheme))
+        and not scheme.startswith(PLATFORM_SCHEMES)
+        and rest.startswith("/")
+    )
 
 
 def _return_to(uri: str) -> str:
@@ -116,6 +131,14 @@ class LaCarteClient(OAuthClientInformationFull):
     URI matches exactly."""
 
     def validate_redirect_uri(self, redirect_uri: AnyUrl | None) -> AnyUrl:
+        uri = self._registered(redirect_uri)
+        if self.client_id != auth.IOS_CLIENT and not _allowed_redirect(str(uri)):
+            # Defence in depth: a client stored before a shape rule tightened never gets a
+            # redirect, not even an error one (the SDK shows a 400 instead).
+            raise InvalidRedirectUriError(f"Redirect URI '{uri}' is not allowed")
+        return uri
+
+    def _registered(self, redirect_uri: AnyUrl | None) -> AnyUrl:
         if redirect_uri is not None and _loopback(str(redirect_uri)):
             asked = _without_port(str(redirect_uri))
             for registered in self.redirect_uris or []:
@@ -263,8 +286,9 @@ class LaCarteOAuth:
             if not _allowed_redirect(str(uri)):
                 raise RegistrationError(
                     "invalid_redirect_uri",
-                    "Redirect URIs must be https://, loopback http://, or an app's private-use "
-                    "scheme in reverse-domain form (com.example.app:/callback)",
+                    f"Redirect URIs must be https://, loopback http://, or an app's private-use "
+                    f"scheme in reverse-domain form (com.example.app:/callback); no fragment, at "
+                    f"most {MAX_REDIRECT_URI} characters",
                 )
         with Session(self.engine) as session:
             info = client_info.model_dump_json()

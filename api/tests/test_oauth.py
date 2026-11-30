@@ -14,11 +14,12 @@ import pytest
 from conftest import add_user, app_token_for, bearer, token_for
 from fastapi.testclient import TestClient
 from mcp.server.auth.provider import TokenError
+from mcp.shared.auth import OAuthClientInformationFull
 from pydantic import ValidationError
 from sqlalchemy import inspect, text
 from sqlmodel import Session, select
 
-from la_carte_api import deck
+from la_carte_api import deck, oauth
 from la_carte_api.app import create_app
 from la_carte_api.config import Settings
 from la_carte_api.identity import GoogleProvider, IdentityError, pkce_challenge
@@ -28,6 +29,7 @@ from la_carte_api.models import (
     AuthRequest,
     Identity,
     NoteCreate,
+    OAuthClient,
     TokenKind,
     TokenScope,
     User,
@@ -241,11 +243,46 @@ def test_dangerous_redirect_schemes_are_refused():  # 030b amendment
             "file:///etc/passwd", "vbscript:msgbox(1)", "about:blank", "ftp://evil.example/cb",
             "http://evil.example/cb", "ms-msdt:/id", "myapp://callback",
             "lacarte://oauth", "LACARTE://oauth",  # the iOS app's scheme stays ours
+            # Platform namespaces: OS URL handlers (security review, 2026-11-30)
+            "x-apple.systempreferences:com.apple.preference.security",
+            "x-apple.systempreferences:/com.apple.preference.security", "com.apple.x:/cb",
+            "apple.x:/cb", "microsoft.windows.x:/cb", "windows.x:/cb", "lacarte.x:/cb",
+            # Other deeplink routes of known apps: only their OAuth callback is allowed
+            "cursor://vscode.git/clone?url=https://evil.example/x.git", "cursor://evil.example/cb",
+            "raycast://oauth", "raycast://extensions/x",
+            "com.example.app:cb",  # RFC 8252 §7.1: scheme:/path
+            "com.example.app:/cb#frag", "https://example.com/cb#frag",  # RFC 6749 §3.1.2
+            "https://example.com/" + "x" * 600,
         ):  # fmt: skip
             response = client.post("/register", json=CURSOR_REGISTRATION | {
                 "redirect_uris": [CURSOR_REDIRECT, redirect]})  # fmt: skip
             assert response.status_code == 400, redirect
             assert response.json()["error"] == "invalid_redirect_uri", redirect
+
+
+def test_allowed_redirect_shapes():  # 030b amendment, security review
+    for redirect in (
+        "com.example.app:/oauth2redirect", "com.example.app:///cb", "io.github.my-app:/cb",
+        "cursor://anysphere.cursor-mcp/oauth/callback", "https://example.com/" + "x" * 480,
+    ):  # fmt: skip
+        assert oauth._allowed_redirect(redirect), redirect
+
+
+def test_a_refused_shape_client_gets_no_redirect():  # security review: defence in depth
+    """A client stored before the shape rule tightened: /authorize errors (here a bad scope,
+    before consent) show a 400 page, never a 302 to its URI."""
+    launcher = "x-apple.systempreferences:com.apple.preference.security"
+    with _app() as client:
+        info = OAuthClientInformationFull.model_validate(CURSOR_REGISTRATION | {
+            "client_id": "old-client", "redirect_uris": [launcher]})  # fmt: skip
+        with Session(client.app.state.engine) as session:
+            stored = info.model_dump_json()
+            session.add(OAuthClient(client_id="old-client", info=stored, created_at=utcnow()))
+            session.commit()
+        for extra in ({"scope": "admin"}, {}):
+            response, _ = _authorize(client, "old-client", launcher, **extra)
+            assert response.status_code == 400, extra
+            assert "location" not in response.headers, extra
 
 
 def test_authorize_refuses_an_unregistered_redirect():  # 030b amendment: exact match
