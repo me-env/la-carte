@@ -240,7 +240,8 @@ codegen, no runtime schema library: the same origin serves both sides of one com
 `DecodingTests` **+ `web/src/lib/types.ts` + `api.ts` + `decoding.test.ts`** in the same feature.
 Stores take the `api` object as a constructor argument: tests pass a fake (the web's equivalent of TCA
 dependencies). Device-only preferences live in `localStorage`: `theme` (`system|light|dark|forest`, the iOS
-storage key) and `aiApp` (`vibe` default, as on iOS).
+storage key) and `aiApp` (`vibe` default, as on iOS). They belong to the device, not the account: sign out and
+delete account leave them in place.
 
 ### 10. The design rules, enforced in CI
 `npm run lint:design` (`web/scripts/lint-design.mjs`, part of `scripts/web-test.sh`), each rule from web-app.md §2:
@@ -351,10 +352,10 @@ Screenshots: `web-deck-list`, `web-deck-search`, `web-deck-nomatch`, `web-deck-m
 | 37 | `settings.connect` navigates the same tab to `/connect`; the browser's Back returns to `/app/settings`, still signed in | UI |
 | 38 | `settings.theme` segments `settings.theme.system`, `.light`, `.dark`, `.forest` apply at once (`data-theme` on `<html>`, none for System) and persist in `localStorage.theme`; a reload in dark/forest never paints light first (theme.js before the CSS) | UI |
 | 39 | `settings.aiApp` (`<select>`: Vibe, Claude, ChatGPT, Perplexity, Grok, Copy only; default Vibe) persists in `localStorage.aiApp` and drives AC 17 | unit + UI |
-| 40 | `settings.signOut` (no confirmation) calls `DELETE /oauth/session` and shows the sign-in screen; a reload stays signed out | UI |
-| 41 | `settings.deleteAccount` opens the alert "Delete your account?" / "Your deck, reviews, activity and feedback are deleted from the server. This can't be undone." with `settings.deleteAccount.cancel` (focused) and `settings.deleteAccount.confirm` "Delete Account"; confirm → `DELETE /me` → 204 → cookie cleared → sign-in screen, and signing in again with the same fake email starts an empty deck; a failure shows "Couldn't delete your account. Try again." and nothing changes | unit + UI |
+| 40 | `settings.signOut` (no confirmation) calls `DELETE /oauth/session` and shows the sign-in screen; a reload stays signed out; `localStorage.theme` and `localStorage.aiApp` survive (device preferences, decision 9) | UI |
+| 41 | `settings.deleteAccount` opens the alert "Delete your account?" / "Your deck, reviews, activity and feedback are deleted from the server. This can't be undone." with `settings.deleteAccount.cancel` (focused) and `settings.deleteAccount.confirm` "Delete Account"; confirm → `DELETE /me` → 204 → cookie cleared → sign-in screen, and signing in again with the same fake email starts an empty deck; a failure shows "Couldn't delete your account. Try again." (`settings.error`) and nothing changes; `localStorage.theme` and `localStorage.aiApp` survive (device preferences, decision 9) | unit + UI |
 | 42 | `settings.tokens` opens `/app/settings/tokens` (030d): rows `tokens.row.<id>` with name and "Created … · Last used …/Never used · Expires …"; `scope = stats` tokens (the iOS widget's) not listed; `tokens.row.<id>.revoke` "Revoke" (destructive text button) sends `DELETE /me/tokens/{id}` and removes the row; a failure restores it with "Couldn't revoke the token. Try again." | unit + UI |
-| 43 | `tokens.add` → form `tokens.name` (1–60, Create disabled while blank), `tokens.expiry` (`<select>` Never / 30 days / 90 days / 1 year, default 90 days), `tokens.create` → `POST /me/tokens {name, scope: "deck", expires_in_days}` (null for Never) → the token once in `tokens.value` (monospace) with `tokens.copy` ("Copied") and "You won't see this token again."; `tokens.done` returns to the list, which never shows the value again; 422 → "You have 20 tokens. Revoke one first."; other errors "Couldn't create the token. Try again." | unit + UI |
+| 43 | `tokens.add` → form `tokens.name` (1–60, Create disabled while blank), `tokens.expiry` (`<select>` Never / 30 days / 90 days / 1 year, default Never: user decision 2026-11-30, as 030d amended), `tokens.create` → `POST /me/tokens {name, scope: "deck", expires_in_days}` (null for Never) → the token once in `tokens.value` (monospace) with `tokens.copy` ("Copied") and "You won't see this token again."; `tokens.done` returns to the list, which never shows the value again; 422 → "You have 20 tokens. Revoke one first."; other errors "Couldn't create the token. Try again." | unit + UI |
 | 44 | The token created on the web works as a PAT (`GET /notes` with it in the e2e script) | UI (e2e) |
 | 45 | Zero CSP violations and console errors in phase-3 tests; new testids present; `scripts/web-test.sh` passes | UI + script |
 Screenshots: `web-settings`, `web-settings-forest` (the forest theme selected), `web-settings-delete`,
@@ -409,7 +410,7 @@ element (this replaces web-app.md §5's illustrative `study.forgot`/`study.gotIt
   failure), `editor.retry`, `editor.delete`, `editor.discard`, `editor.keepEditing`.
 - Settings: `settings.back`, `settings.account.email`, `settings.tokens`, `settings.signOut`, `settings.connect`,
   `settings.theme` (+ `.system|.light|.dark|.forest`), `settings.aiApp`, `settings.privacy`,
-  `settings.deleteAccount`, `settings.deleteAccount.confirm`, `settings.deleteAccount.cancel`.
+  `settings.deleteAccount`, `settings.deleteAccount.confirm`, `settings.deleteAccount.cancel`, `settings.error`.
 - Tokens: `tokens.back`, `tokens.add`, `tokens.row.<id>`, `tokens.row.<id>.revoke`, `tokens.name`, `tokens.expiry`,
   `tokens.create`, `tokens.cancel`, `tokens.value`, `tokens.copy`, `tokens.done`, `tokens.error`.
 
