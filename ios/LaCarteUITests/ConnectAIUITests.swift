@@ -101,7 +101,7 @@ final class ConnectAIUITests: SettingsTestCase {
       copy.tap()
       waitForLabel(copy, "Copied", timeout: 3)
       snapshot("connect-url-copied", appearance: appearance)
-      waitForLabel(copy, "Copy URL", timeout: 6)
+      waitForLabel(copy, "Copy URL", timeout: 10)
       assertHeld(since: copyTappedAt, "Copy URL")
 
       // AC 5: every guide's title, steps, button and note (screenshots: Claude and Claude Code).
@@ -123,7 +123,7 @@ final class ConnectAIUITests: SettingsTestCase {
           XCTAssertTrue(el(app, "settings.connect.guide").exists, "guide gone after Copy Command")
           XCTAssertEqual(app.state, .runningForeground, "Copy Command left the app")
           snapshot("connect-guide-claudecode-copied", appearance: appearance)
-          waitForLabel(open, "Copy Command", timeout: 6)
+          waitForLabel(open, "Copy Command", timeout: 10)
           assertHeld(since: commandTappedAt, "Copy Command")
 
           // Closing the guide while it reads "Copied" clears it: reopened, it reads "Copy Command".
@@ -190,13 +190,15 @@ final class ConnectAIUITests: SettingsTestCase {
 
   // MARK: - Helpers
 
-  /// "Copied" reverted 2 s after the tap: never sooner (1.9 s floor for clock skew), and well before 5 s.
+  /// "Copied" reverted 2 s after the tap: never sooner (1.9 s floor for clock skew), and it does revert. The upper
+  /// bound is loose: a loaded CI runner observed the revert up to 6.2 s after the tap (run 46446310669); the exact 2 s
+  /// is `ConnectAIFeatureTests` (TestClock).
   @MainActor
   private func assertHeld(since tappedAt: Date, _ button: String, file: StaticString = #filePath, line: UInt = #line) {
     let held = Date().timeIntervalSince(tappedAt)
     note("\(button): back \(String(format: "%.1f", held)) s after the tap (2 s + runner latency)")
     XCTAssertGreaterThanOrEqual(held, 1.9, "\(button): Copied reverted after \(held) s, before 2 s", file: file, line: line)
-    XCTAssertLessThan(held, 5, "\(button): Copied held \(held) s, expected 2 s", file: file, line: line)
+    XCTAssertLessThan(held, 10, "\(button): Copied held \(held) s, expected 2 s", file: file, line: line)
   }
 
   @MainActor
