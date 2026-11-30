@@ -45,8 +45,8 @@ docker-compose.yml (repo root)
    lost, the volume and every backup are unreadable without it, for every account. Nobody can recover it.
 2. **Create the service.** In a project → *Create Service* → **Compose** (type *Docker Compose*, not *Stack*).
 3. **Provider** (General tab): GitHub (or Git with the SSH URL for a private repo), branch `main`,
-   **Compose Path** `./docker-compose.yml`. The compose file sits at the repo root and builds `./api`, so
-   nothing else is needed for the monorepo. Turn **Auto Deploy off**: CI deploys only after the API tests
+   **Compose Path** `./docker-compose.yml`. The compose file sits at the repo root and builds from the repo root
+   (`api/Dockerfile`, which also builds `web/`), so nothing else is needed for the monorepo. Turn **Auto Deploy off**: CI deploys only after the API tests
    pass on that commit (`ci-cd.md`).
 4. **Environment** tab: add
    ```
