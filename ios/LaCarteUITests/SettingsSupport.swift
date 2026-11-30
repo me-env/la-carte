@@ -85,7 +85,8 @@ class SettingsTestCase: XCTestCase {
                           file: StaticString = #filePath, line: UInt = #line) {
     let google = el(app, "signIn.google")
     XCTAssertTrue(google.waitFor(timeout: timeout), "signIn.google missing", file: file, line: line)
-    XCTAssertTrue(poll(timeout: 5) { google.isHittable }, "signIn.google not hittable", file: file, line: line)
+    // After the web-auth sheet, it can take longer than 5 s on CI before the sheet's view is gone: wait on `timeout`.
+    XCTAssertTrue(poll(timeout: max(5, timeout)) { google.isHittable }, "signIn.google not hittable", file: file, line: line)
     XCTAssertEqual(google.isEnabled, hasServer, "signIn.google enabled = \(google.isEnabled)", file: file, line: line)
     XCTAssertEqual(el(app, "signIn.privacy").exists, hasServer, "signIn.privacy shown = \(!hasServer)",
                    file: file, line: line)
@@ -183,7 +184,6 @@ final class StubAccountServer: @unchecked Sendable {
   private let lock = NSLock()
   private var _authorize = Authorize.page
   private var _deleteStatus = 500
-  private var _deleteDelay: TimeInterval = 0
 
   var url: String { server.url }
   var authorize: Authorize {
@@ -195,10 +195,25 @@ final class StubAccountServer: @unchecked Sendable {
     set { lock.withLock { _deleteStatus = newValue } }
   }
 
-  /// Holds `DELETE /me` open so the in-progress row (spinner, disabled) can be captured.
-  var deleteDelay: TimeInterval {
-    get { lock.withLock { _deleteDelay } }
-    set { lock.withLock { _deleteDelay = newValue } }
+  /// While held, `DELETE /me` stays open so the in-progress row (spinner, disabled) can be captured; `releaseDelete()`
+  /// answers it.
+  private let deleteGate = DispatchGroup()
+  private var _deleteHeld = false
+
+  func holdDelete() {
+    lock.withLock {
+      guard !_deleteHeld else { return }
+      _deleteHeld = true
+      deleteGate.enter()
+    }
+  }
+
+  func releaseDelete() {
+    lock.withLock {
+      guard _deleteHeld else { return }
+      _deleteHeld = false
+      deleteGate.leave()
+    }
   }
 
   init(deck: StubDeck) throws {
@@ -207,7 +222,10 @@ final class StubAccountServer: @unchecked Sendable {
     server.handler = { [unowned self] in self.handle($0) }
   }
 
-  func stop() { server.stop() }
+  func stop() {
+    releaseDelete()
+    server.stop()
+  }
 
   func requests(_ method: String, _ route: String) -> [StubAPIServer.Request] {
     server.requests.filter { $0.method == method && StubDeck.route($0.path) == route }
@@ -252,7 +270,7 @@ final class StubAccountServer: @unchecked Sendable {
     case ("DELETE", "/me"):
       let status = deleteStatus
       var response = StubAPIServer.Response(status: status, body: status == 204 ? "" : #"{"detail":"boom"}"#)
-      response.delay = deleteDelay
+      response.hold = deleteGate
       return response
     case ("DELETE", _) where route.hasPrefix("/me/tokens/"):
       return .init(status: 204)

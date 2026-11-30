@@ -174,6 +174,7 @@ simulator, no lock) and measured by `design-review.py --mode web`. Don't hand-ro
 ```bash
 scripts/web-render.sh --out qa/screenshots/<run>/web/ [--root <worktree>]   # 3 pages x 320,390,1280 x light,dark x unset,set
 scripts/web-render.sh --out DIR --only landing --width 390 --scheme dark --state set [--reduce-motion] [--viewport]
+scripts/web-render.sh --out DIR --only connect --details-open      # also a -open render with every <details> open
 scripts/web-render.sh --out DIR --url http://127.0.0.1:8000        # a server that is already running (one state)
 scripts/web-render.sh --out DIR --file diagram.svg --width 680     # a local SVG / HTML file (pick the SVG's width)
 uv run scripts/design-review.py --mode web DIR/*.png [--json]      # PASS/FAIL per check; exit 1 on any FAIL
@@ -190,6 +191,10 @@ uv run scripts/design-review.py --mode web --make-synthetic DIR    # regression:
   byte-identical: videos sit on their poster, animations finished). 36 renders take ~7 s.
 - Exit 1 when a render overflows horizontally or has a broken image (printed after all PNGs are written).
 - `--reduce-motion` forces `prefers-reduced-motion: reduce` (WebKit has no switch): a `-reduce` render per case.
+- `--details-open` adds a `-open` render per case (`-reduce-open` with `--reduce-motion`) with every `<details>` opened
+  by a user script: render-only, never edit the page to add `open`. A page without `<details>` prints `skipped` and
+  writes nothing. `boxes.json` says `details_open` and lists `pre`/`code`/`details`/`summary` (`overflow_x` on
+  `pre`/`code`); content of a closed `<details>` is left out.
 - Checks (`--mode web`): media siblings of the same size, no distorted images, even gaps in rows/columns, no band
   along a raster capture's edge, WCAG contrast (4.5:1, 3:1 large), overflow, broken images; INFO: lines over 80
   characters at >= 1024 px, which picture/badge images swap between the light and dark render. Limits and details:

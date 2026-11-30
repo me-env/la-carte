@@ -163,8 +163,11 @@ landing page `/`, `/privacy`, `/support`, the public setup page `/connect` (spec
 Placeholders (`{{support_email}}`, `{{app_store_url}}`, `{{operator}}`, `{{mcp_url}}`) are filled from env at
 startup, so no hostname or personal data is committed. No JavaScript, except `/site/copy.js` on `/connect` (Copy
 buttons; no network, no storage), which `/connect`'s CSP limits to `script-src 'self'`. `/connect` repeats the
-commands and configs of the app's Connect an AI App screen (033b `ConnectApp`): **change one, change the other in
-the same change**. It never shows a token.
+commands, links and change previews of the app's Connect an AI App screen (`ConnectApp`); both match the
+"Source of truth" table in spec 033d, each with its own test: **change the table, the page, the app and both
+tests in the same change**. It never shows a token, has no input of any kind, and sends `connect-src 'none'`,
+`Referrer-Policy: no-referrer` and a `Permissions-Policy` (033d decision 7). Anything per-user in a `/connect`
+URL goes in the `#fragment` only.
 **`/privacy` must match what is actually collected**: any change to `ios/LaCarte/PrivacyInfo.xcprivacy`, to what the
 server stores, or to retention updates the privacy page in the same change.
 
@@ -298,7 +301,7 @@ Feature tree (specs 001–004, 030c/d):
 AppFeature ── study: StudyFeature                      (home, always on screen)
            └─ destination: .deck(DeckFeature)          ── destination: .editor(NoteEditorFeature)
                            .addNote(NoteEditorFeature)                 .settings(SettingsFeature)
-                           .settings(SettingsFeature)  ── AccessTokensFeature (030d), ConnectAIFeature (033)
+                           .settings(SettingsFeature)  ── AccessTokensFeature (030d), ConnectAIFeature (033) ── ConnectGuideFeature (033d)
                            .signIn(SignInFeature)      (full-screen cover while signed out — 030c)
 ```
 Changes flow up as delegates: `CardEditor.saved` → Deck/App; `Settings.serverChanged` → Deck;

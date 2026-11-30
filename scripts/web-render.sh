@@ -4,6 +4,7 @@
 #
 #   scripts/web-render.sh --out DIR [--root CHECKOUT] [--only landing|privacy|support|connect] [--width 390[,1280]]
 #                         [--scheme light|dark] [--state set|unset] [--reduce-motion] [--viewport] [--jobs N]
+#                         [--details-open]
 #   scripts/web-render.sh --out DIR --url http://127.0.0.1:8000 [--state set] [filters]   # an already running server
 #   scripts/web-render.sh --out DIR --file diagram.svg [--file page.html] [--width 680]    # local files
 #
@@ -15,13 +16,17 @@
 # --root: the checkout whose api/ is served (default this repo); printed with its short HEAD (+ "-dirty" when api/ has
 # uncommitted changes) and stored in every boxes.json. QA writes to qa/screenshots/<run>/web/.
 #
-# Output: DIR/<slug>-<width>-<scheme>-<state>[-reduce].png at exactly 2x CSS px (whatever the screen), the whole
+# Output: DIR/<slug>-<width>-<scheme>-<state>[-reduce][-open].png at exactly 2x CSS px (whatever the screen), the whole
 # document height (--viewport: just the first screen: 844 tall at 390, 693 at 320, 800 from 600 wide), plus
 # <same name>.boxes.json (url, root, head, css size, scrollWidth/clientWidth, every img/picture/video/svg/figure/
 # section/header/footer/nav/h1-h3/p/li/a/button: CSS path, rect, natural size, currentSrc, object-fit, colour, effective
 # background, font, lines and max characters per line; overflow and broken images). --file: <stem>-<width>-<scheme>.
 # --reduce-motion adds a -reduce render of each case with prefers-reduced-motion: reduce forced on (matchMedia shim +
 # CSSMediaRule rewrite; WebKit has no switch for it).
+# --details-open adds an -open render of each case with every <details> opened by a user script (render-only: the page
+# file and what the API serves are unchanged); boxes.json says details_open. A page without <details> prints
+# "<name>-open: no <details>, skipped" and writes nothing. boxes.json also lists pre/code/details/summary (pre/code with
+# overflow_x: content wider than the box).
 # Per case: fresh non-persistent WebKit store (no HTTP cache: the pages are max-age=300), waits for load, fonts,
 # images, videos (paused on the poster), animations finished, 2 animation frames; 10 s timeout (WEB_RENDER_TIMEOUT).
 # One WebKit process renders every case, --jobs at a time (default 4). The Swift half (scripts/web-render.swift) is
@@ -34,7 +39,7 @@ REPO="$(dirname "$HERE")"
 usage() { sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit "${1:-64}"; }
 
 OUT="" ROOT="$REPO" URL="" FILES=() ONLY="" WIDTHS="320,390,1280" SCHEMES="light,dark" STATES="" REDUCE=0 VIEWPORT=0
-JOBS="${WEB_RENDER_JOBS:-4}"
+OPEN=0 JOBS="${WEB_RENDER_JOBS:-4}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) OUT="$2"; shift 2 ;;
@@ -47,6 +52,7 @@ while [ $# -gt 0 ]; do
     --state) STATES="$2"; shift 2 ;;
     --reduce-motion) REDUCE=1; shift ;;
     --viewport) VIEWPORT=1; shift ;;
+    --details-open) OPEN=1; shift ;;
     --jobs) JOBS="$2"; shift 2 ;;
     -h|--help) usage 0 ;;
     *) echo "web-render: unknown argument $1" >&2; usage ;;
@@ -111,15 +117,19 @@ fi
 JOBFILE="$TMP/jobs.tsv"
 : >"$JOBFILE"
 add_jobs() {  # add_jobs <url> <slug> <state|""> <source>
-  local url="$1" slug="$2" state="$3" src="$4" w s r name reduces=0
+  local url="$1" slug="$2" state="$3" src="$4" w s r o name reduces=0 opens=0
   [ "$REDUCE" = 1 ] && reduces="0 1"
+  [ "$OPEN" = 1 ] && opens="0 1"
   for w in ${WIDTHS//,/ }; do
     for s in ${SCHEMES//,/ }; do
       for r in $reduces; do
-        name="$slug-$w-$s${state:+-$state}"
-        [ "$r" = 0 ] || name="$name-reduce"
-        printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$url" "$w" "$s" "$r" "$VIEWPORT" "$OUT/$name.png" \
-          "$ROOT" "$HEAD" "${state:-file}" "$src" >>"$JOBFILE"
+        for o in $opens; do
+          name="$slug-$w-$s${state:+-$state}"
+          [ "$r" = 0 ] || name="$name-reduce"
+          [ "$o" = 0 ] || name="$name-open"
+          printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$url" "$w" "$s" "$r" "$VIEWPORT" "$OUT/$name.png" \
+            "$ROOT" "$HEAD" "${state:-file}" "$src" "$o" >>"$JOBFILE"
+        done
       done
     done
   done

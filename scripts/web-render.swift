@@ -3,6 +3,7 @@
 //
 //   web-render JOBS.tsv [--jobs N] [--timeout SECS]
 //   JOBS.tsv, one case per line, tab-separated: url width light|dark reduce(0|1) viewport(0|1) out.png root head state
+//             source details_open(0|1)
 //
 // One process renders every case, N at a time (default 4). Per case: a fresh WKWebView with a non-persistent data
 // store (no HTTP cache, cookies or storage from an earlier case), the request ignores local cache, the view's
@@ -11,7 +12,8 @@
 // frames; then it grows the view to the document height (unless viewport) and captures the whole page into a bitmap of
 // exactly 2x CSS px (tiles of 2048 CSS px; whatever the screen's scale). Writes <out>.png and <out stem>.boxes.json.
 // stdout: one line per case, then OVERFLOW / BROKEN / ERROR lines. Exit 0 clean, 1 overflow or broken image (all
-// PNGs still written), 2 a case failed (timeout, HTTP error, snapshot).
+// PNGs still written), 2 a case failed (timeout, HTTP error, snapshot). details_open: every <details> is opened by a
+// user script at document end (render-only, before settling); a page without <details> is skipped (no PNG, no failure).
 import AppKit
 import ImageIO
 import UniformTypeIdentifiers
@@ -23,6 +25,7 @@ struct Job {
   let dark: Bool
   let reduce: Bool
   let viewport: Bool
+  let detailsOpen: Bool
   let out: String
   let meta: [String: String]
 }
@@ -45,6 +48,9 @@ const __wrFix = q => q.replace(/\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)/gi
 let reduceShim = reduceRewrite + #"""
 (() => { const mm = window.matchMedia.bind(window); window.matchMedia = q => mm(__wrFix(String(q))); })();
 """#
+
+// --details-open: open every <details> (render-only: the page and what the server sends are unchanged).
+let detailsOpenScript = "for (const d of document.querySelectorAll('details')) d.open = true;"
 
 // Function body for callAsyncJavaScript; args: reduce (bool), budget (ms). Returns {height} or {timeout: what}.
 let settleJS = reduceRewrite + #"""
@@ -90,7 +96,8 @@ const cx = cv.getContext('2d', {willReadFrequently: true});
 const rgba = s => { cx.clearRect(0, 0, 1, 1); cx.fillStyle = 'rgba(0,0,0,0)'; cx.fillStyle = s; cx.fillRect(0, 0, 1, 1);
   const d = cx.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], +(d[3] / 255).toFixed(3)]; };
 const over = (top, bot) => { const a = top[3]; return [0, 1, 2].map(k => Math.round(top[k] * a + bot[k] * (1 - a))).concat([1]); };
-const rendered = el => el.getClientRects().length > 0;
+// (WebKit gives the content of a closed <details> boxes although it isn't painted: left out.)
+const rendered = el => el.getClientRects().length > 0 && !el.closest('details:not([open]) > :not(summary)');
 const SKIP = new Set(['source', 'track', 'script', 'style', 'template', 'title', 'desc', 'defs']);
 const kids = p => [...p.children].filter(c => !SKIP.has(c.localName) && rendered(c));
 const name = el => el.localName + (el.id ? '#' + el.id : '') +
@@ -129,8 +136,8 @@ function lineStats(el, fs) {
   }
   return {lines: n, max_chars: Math.max(max, count)};
 }
-const TAGS = 'img,picture,video,svg,figure,section,header,footer,nav,h1,h2,h3,p,li,a,button';
-const TEXT = new Set(['h1', 'h2', 'h3', 'p', 'li', 'a', 'button']);
+const TAGS = 'img,picture,video,svg,figure,section,header,footer,nav,h1,h2,h3,p,li,a,button,pre,code,details,summary';
+const TEXT = new Set(['h1', 'h2', 'h3', 'p', 'li', 'a', 'button', 'pre', 'code', 'summary']);
 const elements = [];
 for (const el of document.querySelectorAll(TAGS)) {
   if (el.localName === 'svg' && el.parentElement && el.parentElement.closest('svg')) continue;
@@ -158,6 +165,8 @@ for (const el of document.querySelectorAll(TAGS)) {
       font_weight: parseInt(cs.fontWeight) || 400, own_text: own, text: el.textContent.trim().replace(/\s+/g, ' ').slice(0, 60)});
     if (own) Object.assign(e, lineStats(el, fs));
   }
+  // Content wider than its box (scrolls sideways); an inline <code> has no box of its own (clientWidth 0): false.
+  if (el.localName === 'pre' || el.localName === 'code') e.overflow_x = cs.display !== 'inline' && el.scrollWidth > el.clientWidth;
   elements.push(e);
 }
 // Overflow: past the right or left edge of the layout viewport, not clipped by an ancestor (overflow != visible);
@@ -248,7 +257,8 @@ final class Flag: @unchecked Sendable { var done = false }
     return CGFloat(h)
   }
 
-  func render(_ job: Job, deadline: Date) async throws -> [String] {
+  // nil: skipped (--details-open on a page without <details>).
+  func render(_ job: Job, deadline: Date) async throws -> [String]? {
     stage = "page load"
     let cfg = WKWebViewConfiguration()
     cfg.websiteDataStore = .nonPersistent()
@@ -256,6 +266,10 @@ final class Flag: @unchecked Sendable { var done = false }
     if job.reduce {
       cfg.userContentController.addUserScript(
         WKUserScript(source: reduceShim, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+    }
+    if job.detailsOpen {
+      cfg.userContentController.addUserScript(
+        WKUserScript(source: detailsOpenScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
     }
     let w = CGFloat(job.width), vh = viewportHeight(job.width)
     let web = WKWebView(frame: NSRect(x: 0, y: 0, width: w, height: vh), configuration: cfg)
@@ -277,6 +291,9 @@ final class Flag: @unchecked Sendable { var done = false }
       }
     }
     if status != 0 && !(200..<300).contains(status) { throw Fail(msg: "HTTP \(status)") }
+    if job.detailsOpen, (try await js("return document.querySelectorAll('details').length", [:]) as? NSNumber)?.intValue == 0 {
+      return nil
+    }
     stage = "settle"
     var h = try await settle(job, until: deadline)
     var height = vh
@@ -292,6 +309,7 @@ final class Flag: @unchecked Sendable { var done = false }
     meta["png"] = (job.out as NSString).lastPathComponent
     meta["scheme"] = job.dark ? "dark" : "light"
     meta["reduce_motion"] = job.reduce
+    meta["details_open"] = job.detailsOpen
     meta["viewport_only"] = job.viewport
     meta["viewport_height"] = Int(vh)
     guard let boxes = try await js(collectJS, ["meta": meta]) as? String else { throw Fail(msg: "no boxes") }
@@ -342,11 +360,11 @@ final class Flag: @unchecked Sendable { var done = false }
   }
 
   // Each case gets `timeout` seconds; a hung load is abandoned (its view torn down) so the next case can run.
-  func run(_ job: Job, timeout: Double) async -> Result<[String], Fail> {
+  func run(_ job: Job, timeout: Double) async -> Result<[String]?, Fail> {
     let flag = Flag()
-    return await withCheckedContinuation { (c: CheckedContinuation<Result<[String], Fail>, Never>) in
+    return await withCheckedContinuation { (c: CheckedContinuation<Result<[String]?, Fail>, Never>) in
       let task = Task { @MainActor in
-        let r: Result<[String], Fail>
+        let r: Result<[String]?, Fail>
         do { r = .success(try await self.render(job, deadline: Date().addingTimeInterval(timeout))) } catch let f as Fail {
           r = .failure(f)
         } catch {
@@ -375,16 +393,17 @@ final class Flag: @unchecked Sendable { var done = false }
   var next = 0
   var problems = 0
   var failures = 0
+  var skipped = 0
 }
 
 func parseJobs(_ path: String) -> [Job] {
   guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { fatalError("can't read \(path)") }
   return text.split(separator: "\n").map { line in
     let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
-    precondition(f.count == 10, "bad job line: \(line)")
+    precondition(f.count == 11, "bad job line: \(line)")
     let url = f[0].hasPrefix("/") ? URL(fileURLWithPath: f[0]) : URL(string: f[0])!
     return Job(url: url, width: Int(f[1])!, dark: f[2] == "dark", reduce: f[3] == "1", viewport: f[4] == "1",
-               out: f[5], meta: ["root": f[6], "head": f[7], "state": f[8], "source": f[9]])
+               detailsOpen: f[10] == "1", out: f[5], meta: ["root": f[6], "head": f[7], "state": f[8], "source": f[9]])
   }
 }
 
@@ -412,7 +431,10 @@ Task { @MainActor in
           let t = Date()
           let name = (job.out as NSString).lastPathComponent
           switch await slot.run(job, timeout: timeout) {
-          case .success(let lines):
+          case .success(nil):
+            q.skipped += 1
+            print("  \((name as NSString).deletingPathExtension): no <details>, skipped")
+          case .success(let lines?):
             let size = (NSImage(contentsOfFile: job.out)?.representations.first).map { "\($0.pixelsWide)x\($0.pixelsHigh) px" } ?? "?"
             print(String(format: "  %@  %@  %.1fs", name, size, Date().timeIntervalSince(t)))
             q.problems += lines.isEmpty ? 0 : 1
@@ -425,8 +447,9 @@ Task { @MainActor in
       }
     }
   }
-  print(String(format: "web-render: %d case(s) in %.1fs, %d with overflow/broken images, %d failed",
-               q.jobs.count, Date().timeIntervalSince(t0), q.problems, q.failures))
+  print(String(format: "web-render: %d case(s) in %.1fs, %d with overflow/broken images, %d failed%@",
+               q.jobs.count, Date().timeIntervalSince(t0), q.problems, q.failures,
+               q.skipped > 0 ? ", \(q.skipped) skipped (no <details>)" : ""))
   exit(q.failures > 0 ? 2 : q.problems > 0 ? 1 : 0)
 }
 app.run()
