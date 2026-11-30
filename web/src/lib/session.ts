@@ -26,10 +26,8 @@ export interface Session {
   refresh(): Promise<RefreshResult>;
   /** `POST /oauth/session`: the callback's code for the first access token (and the cookie). */
   exchange(code: string, verifier: string): Promise<boolean>;
-  /** `DELETE /oauth/session`; always signs out locally. */
+  /** `DELETE /oauth/session`, after any refresh in flight; always signs out locally. */
   signOut(): Promise<void>;
-  /** Drops the memory token (after the account is deleted). */
-  forget(): void;
 }
 
 const refreshMargin = 60_000;
@@ -92,10 +90,9 @@ export function createSession({ fetch, locks, now = Date.now }: SessionDeps): Se
       return true;
     },
     async signOut() {
-      token = null;
+      // A refresh landing after the DELETE would store a token again: let it land first, then drop the token.
+      if (inFlight) await inFlight.catch(() => undefined);
       await post("/oauth/session", { method: "DELETE" });
-    },
-    forget() {
       token = null;
     },
   };

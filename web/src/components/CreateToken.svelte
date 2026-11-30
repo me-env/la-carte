@@ -98,7 +98,7 @@
             {form.copyNotice ?? "Copy"}
           </button>
         </div>
-        <p class="mx-4 mt-2 text-footnote text-ink-secondary">You won't see this token again.</p>
+        <p class="mx-4 mt-2 text-footnote text-pretty text-ink-secondary">You won't see this token again.</p>
       {/if}
     </div>
   </div>

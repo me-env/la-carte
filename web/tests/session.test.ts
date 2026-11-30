@@ -27,7 +27,11 @@ function browser() {
       return json(200, tokenBody(server.issued));
     }
     if (path === "/oauth/session" && init?.method === "POST") return json(200, tokenBody(99));
-    if (path === "/oauth/session" && init?.method === "DELETE") return json(204);
+    if (path === "/oauth/session" && init?.method === "DELETE") {
+      server.revoked = true;
+      jar.cookie = null;
+      return json(204);
+    }
     throw new Error(`unexpected ${String(path)}`);
   }) as unknown as typeof globalThis.fetch;
   return { server, jar, fetch };
@@ -125,6 +129,17 @@ describe("session", () => {
     expect(await session.accessToken()).toEqual({ token: "at-99" });
     await session.signOut();
     expect(vi.mocked(fetch).mock.calls[1]).toEqual(["/oauth/session", expect.objectContaining({ method: "DELETE" })]);
+  });
+
+  it("signs out after a refresh in flight, so a refresh landing late can't bring a token back", async () => {
+    const { fetch } = browser();
+    const session = createSession({ fetch });
+    const refreshing = session.refresh();
+    await session.signOut();
+    expect(await refreshing).toBe("ok");
+    const calls = vi.mocked(fetch).mock.calls.map(([path, init]) => `${init?.method} ${String(path)}`);
+    expect(calls).toEqual(["POST /oauth/session/refresh", "DELETE /oauth/session"]);
+    expect(await session.accessToken()).toEqual({ failed: "signedOut" });
   });
 });
 

@@ -1,5 +1,5 @@
-// Access tokens' logic (spec 034 ACs 42–43, 030d): the list without the widget's tokens, revoke at once with the row
-// restored on failure, and the New Token form: validity, the request, the value shown once, copy, the errors.
+// Access tokens' logic (spec 034 ACs 42–43, 030d): the list without the widget's tokens, revoke after it asks, with
+// the row restored on failure, and the New Token form: validity, the request, the value shown once, copy, the errors.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../src/lib/api";
 import type { PersonalToken } from "../src/lib/types";
@@ -51,6 +51,22 @@ describe("TokensStore", () => {
     expect(failed.store.phase).toBe("failed");
     const signedOut = await loaded(async () => Promise.reject(new ApiError("unauthorized")));
     expect(signedOut.env.onSignedOut).toHaveBeenCalledOnce();
+  });
+
+  it("asks before revoking: Cancel keeps the token, confirm revokes it (web-app.md §13)", async () => {
+    const { store, api } = await loaded();
+    const b = store.tokens[1]!;
+    store.requestRevoke(b);
+    expect(store.revoking).toBe(b);
+    store.cancelRevoke();
+    expect(store.revoking).toBeNull();
+    expect(store.tokens).toHaveLength(3);
+    store.requestRevoke(b);
+    store.confirmRevoke();
+    expect(store.revoking).toBeNull();
+    expect(store.tokens.map((t) => t.id)).toEqual(["a", "c"]);
+    await settle();
+    expect(api.revokeToken).toHaveBeenCalledExactlyOnceWith("b");
   });
 
   it("revokes at once (AC 42)", async () => {

@@ -23,11 +23,16 @@ describe("format", () => {
     expect(relative(now, now, "named")).toBe("now");
   });
 
-  it("writes an access token's footnote: created, last used or never, expiry or never (AC 42)", () => {
+  it("writes an access token's footnote parts: created, last used or never, the expiry if any (AC 42)", () => {
     const token = { created_at: "2026-11-12T12:00:00Z", last_used_at: null, expires_at: null };
-    expect(tokenDetail(token, now)).toBe("Created 12 Nov 2026 · Never used · Never expires");
+    expect(tokenDetail(token, now)).toEqual(["Created 12 Nov", "Never used"]);
     expect(
       tokenDetail({ ...token, last_used_at: later(-7200).toISOString(), expires_at: "2027-02-10T12:00:00Z" }, now),
-    ).toBe("Created 12 Nov 2026 · Last used 2 hours ago · Expires 10 Feb 2027");
+    ).toEqual(["Created 12 Nov", "Last used 2 hours ago", "Expires 10 Feb 2027"]);
+  });
+
+  it("drops the year of a date in the current year only (web-app.md §13)", () => {
+    const token = { created_at: "2025-12-31T12:00:00Z", last_used_at: null, expires_at: "2026-12-01T12:00:00Z" };
+    expect(tokenDetail(token, now)).toEqual(["Created 31 Dec 2025", "Never used", "Expires 1 Dec"]);
   });
 });

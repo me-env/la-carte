@@ -28,7 +28,7 @@
   const group = "separators-inset overflow-hidden rounded-row bg-surface ring-1 ring-hairline";
   const cell = "flex min-h-11 w-full items-center justify-between gap-4 px-4 py-2.75 text-left";
   const action = `${cell} cursor-pointer focus-ring focus-ring-inset hover:bg-ink/4 disabled:cursor-default`;
-  const footnote = "mx-4 mt-2 text-footnote text-ink-secondary";
+  const footnote = "mx-4 mt-2 text-footnote text-pretty text-ink-secondary";
   const value = "inline-flex items-center gap-1.5 text-ink-secondary";
 </script>
 
@@ -125,13 +125,7 @@
           Delete Account
         </button>
       </div>
-      {#if store.deleteFailed}
-        <p class="mx-4 mt-2 text-footnote text-ink" role="alert" data-testid="settings.error">
-          Couldn't delete your account. Try again.
-        </p>
-      {:else}
-        <p class={footnote}>Deletes your account and all its data from the server.</p>
-      {/if}
+      <p class={footnote}>Deletes your account and all its data from the server.</p>
     </div>
   </div>
 </Sheet>
@@ -145,4 +139,12 @@
   testid={{ cancel: "settings.deleteAccount.cancel", confirm: "settings.deleteAccount.confirm" }}
   onCancel={() => store.cancelDelete()}
   onConfirm={() => store.deleteAccount()}
+/>
+
+<Alert
+  open={store.deleteFailed}
+  title="Couldn't delete your account. Try again."
+  confirm="OK"
+  testid={{ alert: "settings.error", confirm: "settings.error.ok" }}
+  onConfirm={() => store.dismissDeleteError()}
 />

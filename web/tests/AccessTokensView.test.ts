@@ -41,8 +41,20 @@ const isOpen = (id: string) => (screen.getByTestId(id).closest("dialog") as HTML
 
 describe("Access tokens", () => {
   it("lists each token with its name and footnote (AC 42)", async () => {
-    await shown();
-    expect(text("tokens.row.t1")).toBe("Laptop script Created 12 Nov 2026 · Never used · Expires 10 Feb 2027 Revoke");
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-30T12:00:00Z") });
+    try {
+      await shown();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(text("tokens.row.t1")).toBe("Laptop script Created 12 Nov · Never used · Expires 10 Feb 2027 Revoke");
+    // Each part stays on one line.
+    const parts = [...screen.getByTestId("tokens.row.t1").querySelectorAll("small span")];
+    expect(parts.map((span) => [span.className, span.textContent])).toEqual([
+      ["whitespace-nowrap", "Created 12 Nov"],
+      ["whitespace-nowrap", "Never used"],
+      ["whitespace-nowrap", "Expires 10 Feb 2027"],
+    ]);
   });
 
   it("says when there are none, or when they couldn't load", async () => {
@@ -50,17 +62,33 @@ describe("Access tokens", () => {
     expect(document.body.textContent).toContain("No access tokens.");
   });
 
-  it("Back calls up; Revoke removes the row, a failure restores it with the message (AC 42)", async () => {
+  it("Revoke asks first with Cancel focused; Cancel keeps the token (web-app.md §13)", async () => {
+    const { api } = await shown();
+    await fireEvent.click(screen.getByTestId("tokens.row.t1.revoke"));
+    const dialog = screen.getByTestId("tokens.revoke.confirm").closest("dialog")!;
+    expect(dialog.open).toBe(true);
+    expect(dialog.textContent).toContain("Revoke “Laptop script”?");
+    expect(dialog.textContent).toContain("Scripts and agents using it stop working.");
+    expect(document.activeElement).toBe(screen.getByTestId("tokens.revoke.cancel"));
+    await fireEvent.click(screen.getByTestId("tokens.revoke.cancel"));
+    expect(dialog.open).toBe(false);
+    expect(api.revokeToken).not.toHaveBeenCalled();
+    expect(screen.getByTestId("tokens.row.t1")).toBeTruthy();
+  });
+
+  it("Back calls up; confirmed Revoke removes the row, a failure restores it with the message (AC 42)", async () => {
     const { api, onBack } = await shown();
     await fireEvent.click(screen.getByTestId("tokens.back"));
     expect(onBack).toHaveBeenCalledOnce();
     api.revokeToken.mockRejectedValueOnce(new ApiError("offline"));
     await fireEvent.click(screen.getByTestId("tokens.row.t1.revoke"));
+    await fireEvent.click(screen.getByTestId("tokens.revoke.confirm"));
     expect(api.revokeToken).toHaveBeenCalledWith("t1");
     await settle();
     expect(screen.getByTestId("tokens.row.t1")).toBeTruthy();
     expect(text("tokens.error")).toBe("Couldn't revoke the token. Try again.");
     await fireEvent.click(screen.getByTestId("tokens.row.t1.revoke"));
+    await fireEvent.click(screen.getByTestId("tokens.revoke.confirm"));
     await settle();
     expect(screen.queryByTestId("tokens.row.t1")).toBeNull();
     expect(screen.queryByTestId("tokens.error")).toBeNull();

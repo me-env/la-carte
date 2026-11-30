@@ -1,12 +1,13 @@
 <script lang="ts">
   import { tokenDetail } from "../lib/format";
   import type { TokensStore } from "../state/tokens.svelte";
+  import Alert from "./Alert.svelte";
   import CreateToken from "./CreateToken.svelte";
   import IconButton from "./IconButton.svelte";
   import Sheet from "./Sheet.svelte";
 
   // Access tokens (web-app.md §5, spec 030d): the sheet at /app/settings/tokens. One row per token with its name and
-  // "Created · Last used · Expires", a Revoke text button (the web has no swipe); + opens "New Token".
+  // "Created · Last used · Expires", a Revoke text button (the web has no swipe) that asks first; + opens "New Token".
   let { store, onBack }: { store: TokensStore; onBack: () => void } = $props();
 
   const now = new Date();
@@ -29,14 +30,18 @@
             >
               <div class="min-w-0">
                 <span class="block truncate">{token.name}</span>
-                <small class="block text-footnote text-ink-secondary">{tokenDetail(token, now)}</small>
+                <small class="block text-footnote text-ink-secondary">
+                  {#each tokenDetail(token, now) as part, index (part)}
+                    {index > 0 ? " · " : ""}<span class="whitespace-nowrap">{part}</span>
+                  {/each}
+                </small>
               </div>
               <button
                 type="button"
-                class="min-h-11 shrink-0 cursor-pointer rounded-row px-4 text-body text-destructive focus-ring hover:bg-hairline"
+                class="-mr-4 min-h-11 shrink-0 cursor-pointer rounded-row px-4 text-body text-destructive focus-ring hover:bg-hairline"
                 aria-label="Revoke {token.name}"
                 data-testid="tokens.row.{token.id}.revoke"
-                onclick={() => store.revoke(token.id)}
+                onclick={() => store.requestRevoke(token)}
               >
                 Revoke
               </button>
@@ -53,15 +58,24 @@
           Couldn't revoke the token. Try again.
         </p>
       {/if}
-      <p class="mx-4 mt-2 text-footnote text-ink-secondary">
+      <p class="mx-4 mt-2 text-footnote text-pretty text-ink-secondary">
         A token lets a script or an MCP client use your deck. Keep it secret, like a password.
       </p>
     </div>
   </div>
 </Sheet>
 
+<Alert
+  open={store.revoking !== null}
+  title="Revoke “{store.revoking?.name ?? ''}”?"
+  message="Scripts and agents using it stop working."
+  cancel="Cancel"
+  confirm="Revoke"
+  testid={{ cancel: "tokens.revoke.cancel", confirm: "tokens.revoke.confirm" }}
+  onCancel={() => store.cancelRevoke()}
+  onConfirm={() => store.confirmRevoke()}
+/>
+
 {#if store.form}
-  {#key store.form}
-    <CreateToken form={store.form} onClose={() => store.closeForm()} />
-  {/key}
+  <CreateToken form={store.form} onClose={() => store.closeForm()} />
 {/if}

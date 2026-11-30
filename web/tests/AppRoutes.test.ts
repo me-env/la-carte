@@ -4,9 +4,13 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../src/App.svelte";
 import { ApiError, type Api } from "../src/lib/api";
+import { aiAppStorageKey } from "../src/lib/askAI";
 import type { Session } from "../src/lib/session";
-import type { Note } from "../src/lib/types";
+import { themeStorageKey } from "../src/lib/theme";
+import { autoRefreshInterval } from "../src/state/study.svelte";
+import type { Note, PersonalToken } from "../src/lib/types";
 import { note, settle, stats } from "./fakes";
+import tokenCreated from "./fixtures/token-created.json";
 
 afterEach(() => {
   history.replaceState(null, "", "/app/");
@@ -27,6 +31,7 @@ async function start(path: string, notes: Note[] = [note("n1"), note("n2")]) {
     me: vi.fn(async () => ({ id: "u", email: "ada@example.com", provider: "google", created_at: "" })),
     deleteMe: vi.fn(async () => {}),
     listTokens: vi.fn(async () => []),
+    createToken: vi.fn(async () => tokenCreated as PersonalToken),
   };
   const session = { refresh: async () => "ok", signOut: vi.fn(async () => {}) };
   render(App, { session: session as unknown as Session, api: api as unknown as Api });
@@ -163,8 +168,10 @@ describe("App routes", () => {
     expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
   });
 
-  it("Sign Out revokes the session and shows sign-in with no message, at /app/ (AC 40)", async () => {
+  it("Sign Out revokes the session and shows sign-in with no message, at /app/; preferences stay (ACs 40, 38, 39)", async () => {
     const api = await start("/app/settings");
+    await fireEvent.click(screen.getByTestId("settings.theme.dark"));
+    localStorage.setItem(aiAppStorageKey, "claude");
     await fireEvent.click(screen.getByTestId("settings.signOut"));
     await settle();
     expect(api.session.signOut).toHaveBeenCalledOnce();
@@ -172,15 +179,61 @@ describe("App routes", () => {
     expect(screen.queryByTestId("study.deck")).toBeNull();
     expect(screen.getByTestId("signIn.error").textContent?.trim()).toBe("");
     expect(location.pathname).toBe("/app/");
+    expect(localStorage.getItem(themeStorageKey)).toBe("dark");
+    expect(localStorage.getItem(aiAppStorageKey)).toBe("claude");
   });
 
-  it("Delete Account: DELETE /me, then the session is revoked and sign-in shows (AC 41)", async () => {
+  it("Delete Account: DELETE /me, then the session is revoked and sign-in shows; preferences stay (AC 41)", async () => {
     const api = await start("/app/settings");
+    await fireEvent.click(screen.getByTestId("settings.theme.dark"));
+    localStorage.setItem(aiAppStorageKey, "claude");
     await fireEvent.click(screen.getByTestId("settings.deleteAccount"));
     await fireEvent.click(screen.getByTestId("settings.deleteAccount.confirm"));
     await settle();
     expect(api.deleteMe).toHaveBeenCalledOnce();
     expect(api.session.signOut).toHaveBeenCalledOnce();
     expect(screen.getByTestId("signIn.google")).toBeTruthy();
+    expect(localStorage.getItem(themeStorageKey)).toBe("dark");
+    expect(localStorage.getItem(aiAppStorageKey)).toBe("claude");
+  });
+
+  it("signed out, Study never loads again: not on visibility, not on its timer, not after the DELETE", async () => {
+    vi.useFakeTimers();
+    try {
+      const api = await start("/app/settings");
+      let revoked = () => {};
+      api.session.signOut.mockImplementation(() => new Promise<void>((resolve) => (revoked = resolve)));
+      const loads = api.dueCards.mock.calls.length;
+      await fireEvent.click(screen.getByTestId("settings.signOut"));
+      expect(screen.getByTestId("signIn.google")).toBeTruthy(); // at once, before the DELETE answers
+      document.dispatchEvent(new Event("visibilitychange"));
+      vi.advanceTimersByTime(autoRefreshInterval * 3);
+      revoked();
+      await settle();
+      vi.advanceTimersByTime(autoRefreshInterval * 3);
+      await settle();
+      expect(api.dueCards.mock.calls.length).toBe(loads);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Back while a new token is shown keeps it; Done then closes it (030d)", async () => {
+    await start("/app/settings");
+    await fireEvent.click(screen.getByTestId("settings.tokens"));
+    await settle();
+    await fireEvent.click(screen.getByTestId("tokens.add"));
+    await fireEvent.input(screen.getByTestId("tokens.name"), { target: { value: "Laptop" } });
+    await fireEvent.click(screen.getByTestId("tokens.create"));
+    await settle();
+    expect(screen.getByTestId("tokens.value").textContent).toBe(tokenCreated.token);
+    await back();
+    expect(location.pathname).toBe("/app/settings/tokens");
+    expect(screen.getByTestId("tokens.value").textContent).toBe(tokenCreated.token);
+    await fireEvent.click(screen.getByTestId("tokens.done"));
+    expect(screen.queryByTestId("tokens.value")).toBeNull();
+    await back();
+    expect(location.pathname).toBe("/app/settings");
+    expect(isOpen("settings.signOut")).toBe(true);
   });
 });

@@ -24,7 +24,7 @@ export class SettingsStore {
   isSigningOut = $state(false);
   isDeleteShown = $state(false);
   isDeleting = $state(false);
-  /** "Couldn't delete your account. Try again.", until the next try. */
+  /** The alert "Couldn't delete your account. Try again.", until OK. */
   deleteFailed = $state(false);
 
   constructor(
@@ -82,6 +82,10 @@ export class SettingsStore {
 
   cancelDelete() {
     this.isDeleteShown = false;
+  }
+
+  dismissDeleteError() {
+    this.deleteFailed = false;
   }
 
   /** `DELETE /me` through the first-party session; on 204 the session is revoked too and the sign-in screen shows. */

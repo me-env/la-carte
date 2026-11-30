@@ -55,6 +55,8 @@ describe("Settings", () => {
       "settings.deleteAccount",
       "settings.deleteAccount.cancel",
       "settings.deleteAccount.confirm",
+      "settings.error",
+      "settings.error.ok",
     ]);
     expect(text("settings.account.email")).toBe("ada@example.com");
     expect(document.body.textContent).toContain("Signed in with Google");
@@ -126,12 +128,19 @@ describe("Settings", () => {
     expect(env.signOut).toHaveBeenCalledOnce();
   });
 
-  it("a failed delete says so in place of the footer (AC 41)", async () => {
+  it("a failed delete says so in an alert with one OK, focused; OK closes it (AC 41, web-app.md §13)", async () => {
     const { env } = await shown(vi.fn(async () => Promise.reject(new Error("offline"))));
+    const alert = () => screen.getByTestId("settings.error") as HTMLDialogElement;
+    expect(alert().open).toBe(false);
     await fireEvent.click(screen.getByTestId("settings.deleteAccount"));
     await fireEvent.click(screen.getByTestId("settings.deleteAccount.confirm"));
     await settle();
-    expect(text("settings.error")).toBe("Couldn't delete your account. Try again.");
+    expect(alert().open).toBe(true);
+    expect(text("settings.error")).toBe("Couldn't delete your account. Try again. OK");
+    expect(alert().querySelectorAll("button")).toHaveLength(1);
+    expect(document.activeElement).toBe(screen.getByTestId("settings.error.ok"));
     expect(env.signOut).not.toHaveBeenCalled();
+    await fireEvent.click(screen.getByTestId("settings.error.ok"));
+    expect(alert().open).toBe(false);
   });
 });

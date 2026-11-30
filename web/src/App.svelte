@@ -31,19 +31,24 @@
   /** The editor is closing on purpose (saved, deleted, discarded, clean): the Back this makes isn't questioned. */
   let leaving = false;
 
-  const signedOut = () => (auth = { kind: "signedOut", message: signInMessages.sessionExpired });
+  function signedOut() {
+    study?.stop();
+    auth = { kind: "signedOut", message: signInMessages.sessionExpired };
+  }
   const copy = (text: string) => navigator.clipboard.writeText(text);
 
-  /** Sign Out, or the account was deleted: the session family is revoked (`DELETE /oauth/session`, which also clears
-   *  the cookie), the memory token and every store with the deck's data are dropped, and the sign-in screen shows. */
+  /** Sign Out, or the account was deleted: every store with the deck's data is dropped and the sign-in screen shows
+   *  at once (Study unmounts, so nothing reloads signed out); then the session family is revoked
+   *  (`DELETE /oauth/session`, which also clears the cookie) and the memory token goes. */
   async function endSession() {
-    study?.hidden(); // no auto-refresh may run signed out
-    await session.signOut();
+    study?.stop();
+    tokens?.closeForm();
     study = deck = undefined;
     editor = settings = tokens = null;
     route = { name: "study" };
     auth = { kind: "signedOut", message: null };
     replace("/app/");
+    await session.signOut();
   }
 
   function signedIn() {
@@ -101,6 +106,7 @@
       tokens = new TokensStore(api, { onSignedOut: signedOut, copy });
       tokens.load();
     } else if (next.name !== "tokens") {
+      tokens?.closeForm();
       tokens = null;
     }
     if (next.name === "cards" && route.name !== "cards") deck?.load();
@@ -116,6 +122,11 @@
     // Back from a dirty editor: its entry comes back and "Discard changes?" asks (AC 32).
     if (leavesEditor && route.name === "editor" && editor && !leaving && !editor.requestClose()) {
       restore(editorPath(route.noteId));
+      return;
+    }
+    // Back while a new token is shown: it stays (it can't be seen again); Done closes it.
+    if (route.name === "tokens" && next.name !== "tokens" && tokens?.form?.value) {
+      restore("/app/settings/tokens");
       return;
     }
     leaving = false;

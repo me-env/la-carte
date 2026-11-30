@@ -171,6 +171,17 @@ describe("auto-refresh (AC 20)", () => {
     vi.advanceTimersByTime(autoRefreshInterval * 2);
     expect(api.dueCards).toHaveBeenCalledTimes(1);
   });
+
+  it("is inert once stopped (signed out): a load in flight lands nowhere and nothing reloads", async () => {
+    const { store, api } = await loaded({ cards: [[], [basicCard("a")]] });
+    store.deckChanged(); // in flight
+    store.stop();
+    await settle();
+    expect(store.cards).toEqual([]);
+    vi.advanceTimersByTime(autoRefreshInterval * 3);
+    await settle();
+    expect(api.dueCards).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("report and ask (ACs 16, 17)", () => {

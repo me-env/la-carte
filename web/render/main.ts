@@ -5,7 +5,8 @@
 // study-person-revealed, study-milestones, study-report, study-report-other, study-edit, study-caughtup, study-empty,
 // study-offline, study-shortcuts; deck-list, deck-search, deck-nomatch, deck-menu, deck-empty, deck-offline,
 // editor-new-basic, editor-new-person, editor-edit-person, editor-invalid, editor-discard, editor-notfound;
-// settings, settings-forest, settings-delete, settings-error, tokens-list, tokens-empty, tokens-create, tokens-created.
+// settings, settings-forest, settings-delete, settings-error, tokens-list, tokens-empty, tokens-revoke, tokens-create,
+// tokens-created.
 import { mount, tick } from "svelte";
 import "../src/app.css";
 import AccessTokens from "../src/components/AccessTokens.svelte";
@@ -232,7 +233,7 @@ async function tokens(list: PersonalToken[], then?: (s: TokensStore) => void | P
         created_at: new Date().toISOString(),
         expires_at: days === null ? null : new Date(Date.now() + days * day).toISOString(),
         last_used_at: null,
-        token: "lc_pat_rEnDeR0nLy9fQ2xVb7KpZt4WmA1sYcH8uLgN3eJdT6oXi",
+        token: "lc_pat_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
       }),
       revokeToken: async () => {},
     },
@@ -345,6 +346,7 @@ const screens: Record<string, () => unknown> = {
     }),
   "tokens-list": () => tokens(tokenList),
   "tokens-empty": () => tokens([]),
+  "tokens-revoke": () => tokens(tokenList, (s) => s.requestRevoke(tokenList[0]!)),
   "tokens-create": () =>
     tokens(tokenList, (s) => {
       s.openForm();

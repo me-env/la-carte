@@ -1,5 +1,5 @@
 // Access tokens (spec 030d), the web port of iOS `AccessTokensFeature` + `CreateTokenFeature`: the list (the widget's
-// `stats` tokens left out), revoke at once (restored on failure), and the "New Token" sheet that shows a new token
+// `stats` tokens left out), revoke after "Revoke …?" (restored on failure), and the "New Token" sheet that shows a new token
 // once. The token's value lives only in that sheet's `CreateTokenForm`: never stored, never logged; closing the sheet
 // drops the form and the value with it.
 
@@ -18,6 +18,8 @@ export type TokensPhase = "loading" | "loaded" | "failed";
 export class TokensStore {
   tokens = $state<PersonalToken[]>([]);
   phase = $state<TokensPhase>("loading");
+  /** The token "Revoke “<name>”?" asks about (web-app.md §13: one tap on the web is one gesture, so it asks). */
+  revoking = $state<PersonalToken | null>(null);
   /** "Couldn't revoke the token. Try again.", until the next revoke. */
   revokeFailed = $state(false);
   /** The "New Token" sheet, while it is open. */
@@ -39,6 +41,20 @@ export class TokensStore {
         this.phase = "failed";
       },
     );
+  }
+
+  requestRevoke(token: PersonalToken) {
+    this.revoking = token;
+  }
+
+  cancelRevoke() {
+    this.revoking = null;
+  }
+
+  confirmRevoke() {
+    const token = this.revoking;
+    this.revoking = null;
+    if (token) this.revoke(token.id);
   }
 
   /** Revokes at once; a failure puts the row back where it was and says so. */

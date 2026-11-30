@@ -135,6 +135,12 @@ export class StudyStore {
     this.stopAutoRefresh();
   }
 
+  /** Signed out: the store is dropped. A load still in flight is ignored and no reload is scheduled. */
+  stop() {
+    this.loadId++;
+    this.stopAutoRefresh();
+  }
+
   /** A note was added, edited or deleted in Cards or the editor: the queue reloads (iOS `deckChanged`). The visible
    *  card stays first while the server still serves it, with its new text. */
   deckChanged() {

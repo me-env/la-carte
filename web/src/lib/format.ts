@@ -30,17 +30,24 @@ export function nextDueText(nextDue: string, now: Date): string {
   return `Next card ${relative(new Date(nextDue), now)}`;
 }
 
-/** iOS `.dateTime.day().month().year()`: "12 Nov 2026". */
-const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
+/** iOS `.dateTime.day().month()`, plus `.year()` outside the current year: "12 Nov", "10 Feb 2027". */
+const dayMonth = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
+const dayMonthYear = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
-/** An access token's footnote (030d): "Created 12 Nov 2026 · Last used 2 hours ago · Expires 10 Feb 2027". */
+function day(date: Date, now: Date): string {
+  return (date.getFullYear() === now.getFullYear() ? dayMonth : dayMonthYear).format(date);
+}
+
+/** An access token's footnote parts (030d, web-app.md §5): "Created 12 Nov", "Last used 2 hours ago" or "Never used",
+ *  and "Expires 10 Feb 2027" when it expires. The view keeps each part on one line. */
 export function tokenDetail(
   token: { created_at: string; last_used_at: string | null; expires_at: string | null },
   now: Date,
-): string {
-  return [
-    `Created ${day.format(new Date(token.created_at))}`,
+): string[] {
+  const parts = [
+    `Created ${day(new Date(token.created_at), now)}`,
     token.last_used_at ? `Last used ${relative(new Date(token.last_used_at), now, "named")}` : "Never used",
-    token.expires_at ? `Expires ${day.format(new Date(token.expires_at))}` : "Never expires",
-  ].join(" · ");
+  ];
+  if (token.expires_at) parts.push(`Expires ${day(new Date(token.expires_at), now)}`);
+  return parts;
 }
