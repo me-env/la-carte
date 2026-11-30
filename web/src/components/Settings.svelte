@@ -1,0 +1,148 @@
+<script lang="ts">
+  import { aiApps } from "../lib/askAI";
+  import { themes } from "../lib/theme";
+  import type { SettingsStore } from "../state/settings.svelte";
+  import Alert from "./Alert.svelte";
+  import IconButton from "./IconButton.svelte";
+  import PickerRow from "./PickerRow.svelte";
+  import Segmented from "./Segmented.svelte";
+  import Sheet from "./Sheet.svelte";
+
+  // Settings (web-app.md §5, specs 003, 004, 016b, 030c, 030d): the sheet at /app/settings, pushed from Cards (back
+  // chevron). Groups in iOS order: Account, Connect an AI App (the server's /connect page, same tab), Appearance,
+  // Ask AI, then Privacy Policy and Delete Account behind its alert.
+  let {
+    store,
+    open,
+    onBack,
+    onTokens,
+  }: {
+    store: SettingsStore;
+    /** False while Access tokens is on top: the sheet stays mounted (and scrolled) under it. */
+    open: boolean;
+    onBack: () => void;
+    onTokens: () => void;
+  } = $props();
+
+  const groupTitle = "mx-4 mt-6 mb-2 text-body font-semibold first:mt-4";
+  const group = "separators-inset overflow-hidden rounded-row bg-surface ring-1 ring-hairline";
+  const cell = "flex min-h-11 w-full items-center justify-between gap-4 px-4 py-2.75 text-left";
+  const action = `${cell} cursor-pointer focus-ring focus-ring-inset hover:bg-ink/4 disabled:cursor-default`;
+  const footnote = "mx-4 mt-2 text-footnote text-ink-secondary";
+  const value = "inline-flex items-center gap-1.5 text-ink-secondary";
+</script>
+
+{#snippet chevron()}
+  <svg
+    class="h-3.25 w-2 shrink-0 text-ink-secondary"
+    viewBox="0 0 8 13"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.8"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M1.5 1.5l5 5-5 5" />
+  </svg>
+{/snippet}
+
+<Sheet {open} labelledby="settings-title" onClose={onBack}>
+  <header class="flex items-center justify-between gap-2 p-4">
+    <IconButton icon="back" label="Cards" testid="settings.back" onclick={onBack} />
+    <h2 id="settings-title" class="text-body font-semibold outline-none" tabindex="-1">Settings</h2>
+    <span class="size-11 shrink-0"></span><!-- keeps the title centred -->
+  </header>
+  <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-10">
+    <div class="mx-auto max-w-measure">
+      <h3 class={groupTitle}>Account</h3>
+      <div class={group}>
+        <div class={cell}>
+          <div>
+            <span data-testid="settings.account.email">{store.accountTitle}</span>
+            {#if store.accountDetail}
+              <small class="block text-footnote text-ink-secondary">{store.accountDetail}</small>
+            {/if}
+          </div>
+        </div>
+        <button type="button" class={action} data-testid="settings.tokens" onclick={onTokens}>
+          Access Tokens{@render chevron()}
+        </button>
+        <button
+          type="button"
+          class={action}
+          data-testid="settings.signOut"
+          disabled={store.isSigningOut}
+          onclick={() => store.signOut()}
+        >
+          Sign Out
+        </button>
+      </div>
+
+      <h3 class={groupTitle}>Connect an AI App</h3>
+      <div class={group}>
+        <a class={action} href="/connect" data-testid="settings.connect">
+          Claude, ChatGPT, Vibe, coding agents{@render chevron()}
+        </a>
+      </div>
+      <p class={footnote}>Let Claude, ChatGPT or Vibe read and add cards in your deck.</p>
+
+      <h3 class={groupTitle}>Appearance</h3>
+      <div class="{group} py-2">
+        <Segmented
+          options={themes}
+          value={store.theme}
+          label="Appearance"
+          testid="settings.theme"
+          class="mx-4 grid-cols-4"
+          onChange={(theme) => store.setTheme(theme)}
+        />
+      </div>
+
+      <h3 class={groupTitle}>Ask AI</h3>
+      <div class={group}>
+        <PickerRow
+          label="App"
+          options={aiApps.map((app) => ({ value: app.id, label: app.title }))}
+          value={store.aiApp}
+          testid="settings.aiApp"
+          onChange={(app) => store.setAIApp(app)}
+        />
+      </div>
+      <p class={footnote}>Ask about this card copies the card and opens this app.</p>
+
+      <div class="{group} mt-10">
+        <a class={action} href="/privacy" target="_blank" rel="noopener noreferrer" data-testid="settings.privacy">
+          Privacy Policy<span class={value} aria-hidden="true">↗</span>
+        </a>
+        <button
+          type="button"
+          class="{action} text-destructive"
+          data-testid="settings.deleteAccount"
+          disabled={store.isDeleting}
+          onclick={() => store.requestDelete()}
+        >
+          Delete Account
+        </button>
+      </div>
+      {#if store.deleteFailed}
+        <p class="mx-4 mt-2 text-footnote text-ink" role="alert" data-testid="settings.error">
+          Couldn't delete your account. Try again.
+        </p>
+      {:else}
+        <p class={footnote}>Deletes your account and all its data from the server.</p>
+      {/if}
+    </div>
+  </div>
+</Sheet>
+
+<Alert
+  open={store.isDeleteShown}
+  title="Delete your account?"
+  message="Your deck, reviews, activity and feedback are deleted from the server. This can't be undone."
+  cancel="Cancel"
+  confirm="Delete Account"
+  testid={{ cancel: "settings.deleteAccount.cancel", confirm: "settings.deleteAccount.confirm" }}
+  onCancel={() => store.cancelDelete()}
+  onConfirm={() => store.deleteAccount()}
+/>

@@ -7,13 +7,17 @@ export type Route =
   | { name: "callback" }
   | { name: "cards" }
   /** The note editor: `noteId` null for a new note. */
-  | { name: "editor"; noteId: string | null };
+  | { name: "editor"; noteId: string | null }
+  | { name: "settings" }
+  | { name: "tokens" };
 
 /** The route of a path, or null for an unknown `/app/*` path (the app replaces it with `/app/`). */
 export function parse(pathname: string): Route | null {
   if (pathname === "/app/" || pathname === "/app") return { name: "study" };
   if (pathname === "/app/callback") return { name: "callback" };
   if (pathname === "/app/cards") return { name: "cards" };
+  if (pathname === "/app/settings") return { name: "settings" };
+  if (pathname === "/app/settings/tokens") return { name: "tokens" };
   if (pathname === "/app/cards/new") return { name: "editor", noteId: null };
   const note = /^\/app\/cards\/([^/]+)$/.exec(pathname);
   if (note) return { name: "editor", noteId: decodeURIComponent(note[1]!) };
@@ -22,7 +26,9 @@ export function parse(pathname: string): Route | null {
 
 /** Where closing a route's sheet goes when Back would leave the app. */
 export function parentPath(route: Route): string {
-  return route.name === "editor" ? "/app/cards" : "/app/";
+  if (route.name === "editor" || route.name === "settings") return "/app/cards";
+  if (route.name === "tokens") return "/app/settings";
+  return "/app/";
 }
 
 export function editorPath(noteId: string | null): string {

@@ -15,14 +15,19 @@ describe("router", () => {
     expect(parse("/app/cards")).toEqual({ name: "cards" });
     expect(parse("/app/cards/new")).toEqual({ name: "editor", noteId: null });
     expect(parse("/app/cards/1a2b")).toEqual({ name: "editor", noteId: "1a2b" });
+    expect(parse("/app/settings")).toEqual({ name: "settings" });
+    expect(parse("/app/settings/tokens")).toEqual({ name: "tokens" });
+    expect(parse("/app/settings/other")).toBeNull();
     expect(parse("/app/cards/1/2")).toBeNull();
     expect(parse("/app/elsewhere")).toBeNull();
     expect(parse(editorPath("a b"))).toEqual({ name: "editor", noteId: "a b" });
   });
 
-  it("closes the editor to Cards and Cards to Study", () => {
+  it("closes the editor and Settings to Cards, Cards to Study, Access tokens to Settings (AC 36)", () => {
     expect(parentPath({ name: "editor", noteId: "1" })).toBe("/app/cards");
     expect(parentPath({ name: "cards" })).toBe("/app/");
+    expect(parentPath({ name: "settings" })).toBe("/app/cards");
+    expect(parentPath({ name: "tokens" })).toBe("/app/settings");
   });
 
   it("navigate adds an entry of ours; close goes Back over it", () => {

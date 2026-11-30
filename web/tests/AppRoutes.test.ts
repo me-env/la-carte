@@ -8,7 +8,11 @@ import type { Session } from "../src/lib/session";
 import type { Note } from "../src/lib/types";
 import { note, settle, stats } from "./fakes";
 
-afterEach(() => history.replaceState(null, "", "/app/"));
+afterEach(() => {
+  history.replaceState(null, "", "/app/");
+  delete document.documentElement.dataset.theme;
+  localStorage.clear();
+});
 
 async function start(path: string, notes: Note[] = [note("n1"), note("n2")]) {
   history.replaceState(null, "", path);
@@ -20,12 +24,15 @@ async function start(path: string, notes: Note[] = [note("n1"), note("n2")]) {
     addNote: vi.fn(async () => note("new")),
     updateNote: vi.fn(async (id: string) => note(id)),
     deleteNote: vi.fn(async () => {}),
+    me: vi.fn(async () => ({ id: "u", email: "ada@example.com", provider: "google", created_at: "" })),
+    deleteMe: vi.fn(async () => {}),
+    listTokens: vi.fn(async () => []),
   };
-  const session = { refresh: async () => "ok" } as unknown as Session;
-  render(App, { session, api: api as unknown as Api });
+  const session = { refresh: async () => "ok", signOut: vi.fn(async () => {}) };
+  render(App, { session: session as unknown as Session, api: api as unknown as Api });
   await settle();
   await settle();
-  return api;
+  return Object.assign(api, { session });
 }
 
 const isOpen = (testid: string) => (screen.getByTestId(testid).closest("dialog") as HTMLDialogElement).open;
@@ -108,5 +115,72 @@ describe("App routes", () => {
   it("an unknown /app/* path becomes /app/", async () => {
     await start("/app/nowhere");
     expect(location.pathname).toBe("/app/");
+  });
+
+  it("the gear opens Settings over Cards; Back returns to Cards (AC 36)", async () => {
+    await start("/app/cards");
+    await fireEvent.click(screen.getByTestId("deck.settings"));
+    await settle();
+    expect(location.pathname).toBe("/app/settings");
+    expect(isOpen("settings.signOut")).toBe(true);
+    expect(isOpen("deck.search")).toBe(false); // Cards waits under Settings
+    expect(screen.getByTestId("settings.account.email").textContent).toBe("ada@example.com");
+    await back();
+    expect(location.pathname).toBe("/app/cards");
+    expect(screen.queryByTestId("settings.signOut")).toBeNull();
+    expect(isOpen("deck.search")).toBe(true);
+  });
+
+  it("a cold /app/settings closes to /app/cards; a cold /app/settings/tokens closes to Settings (ACs 36, 42)", async () => {
+    const api = await start("/app/settings/tokens");
+    expect(isOpen("tokens.add")).toBe(true);
+    expect(api.listTokens).toHaveBeenCalledOnce();
+    await fireEvent.click(screen.getByTestId("tokens.back"));
+    expect(location.pathname).toBe("/app/settings");
+    expect(isOpen("settings.signOut")).toBe(true);
+    expect(screen.queryByTestId("tokens.add")).toBeNull();
+    await fireEvent.click(screen.getByTestId("settings.back"));
+    expect(location.pathname).toBe("/app/cards");
+    expect(isOpen("deck.search")).toBe(true);
+  });
+
+  it("Access Tokens pushes /app/settings/tokens; Back returns to Settings (AC 42)", async () => {
+    await start("/app/settings");
+    await fireEvent.click(screen.getByTestId("settings.tokens"));
+    await settle();
+    expect(location.pathname).toBe("/app/settings/tokens");
+    expect(isOpen("settings.signOut")).toBe(false);
+    await back();
+    expect(location.pathname).toBe("/app/settings");
+    expect(isOpen("settings.signOut")).toBe(true);
+  });
+
+  it("the theme applies to <html> at once (AC 38)", async () => {
+    await start("/app/settings");
+    await fireEvent.click(screen.getByTestId("settings.theme.dark"));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    await fireEvent.click(screen.getByTestId("settings.theme.system"));
+    expect(document.documentElement.hasAttribute("data-theme")).toBe(false);
+  });
+
+  it("Sign Out revokes the session and shows sign-in with no message, at /app/ (AC 40)", async () => {
+    const api = await start("/app/settings");
+    await fireEvent.click(screen.getByTestId("settings.signOut"));
+    await settle();
+    expect(api.session.signOut).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("signIn.google")).toBeTruthy();
+    expect(screen.queryByTestId("study.deck")).toBeNull();
+    expect(screen.getByTestId("signIn.error").textContent?.trim()).toBe("");
+    expect(location.pathname).toBe("/app/");
+  });
+
+  it("Delete Account: DELETE /me, then the session is revoked and sign-in shows (AC 41)", async () => {
+    const api = await start("/app/settings");
+    await fireEvent.click(screen.getByTestId("settings.deleteAccount"));
+    await fireEvent.click(screen.getByTestId("settings.deleteAccount.confirm"));
+    await settle();
+    expect(api.deleteMe).toHaveBeenCalledOnce();
+    expect(api.session.signOut).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("signIn.google")).toBeTruthy();
   });
 });

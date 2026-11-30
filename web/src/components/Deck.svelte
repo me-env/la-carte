@@ -8,7 +8,7 @@
   import NoteRow from "./NoteRow.svelte";
   import Sheet from "./Sheet.svelte";
 
-  // Cards (web-app.md §5, specs 002, 009a, 014c, 028): the sheet at /app/cards. Close, Add, the title, the search
+  // Cards (web-app.md §5, specs 002, 009a, 014c, 028): the sheet at /app/cards. Close, Settings, Add, the title, the search
   // field (always visible; `/` focuses it), one row per note, newest first, and the "9 notes · 14 cards" footnote.
   let {
     store,
@@ -16,6 +16,7 @@
     onClose,
     onOpenNote,
     onAdd,
+    onSettings,
   }: {
     store: DeckStore;
     /** False while the editor is on top: the sheet stays mounted (and scrolled) under it. */
@@ -23,6 +24,7 @@
     onClose: () => void;
     onOpenNote: (id: string) => void;
     onAdd: () => void;
+    onSettings: () => void;
   } = $props();
 
   let search = $state<HTMLInputElement>();
@@ -64,7 +66,10 @@
 <Sheet {open} labelledby="deck-title" {onClose}>
   <header class="flex items-center justify-between gap-2 p-4">
     <IconButton icon="xmark" label="Close" testid="deck.close" onclick={onClose} />
-    <IconButton icon="plus" label="Add card" testid="deck.add" onclick={onAdd} />
+    <div class="flex">
+      <IconButton icon="gear" label="Settings" testid="deck.settings" onclick={onSettings} />
+      <IconButton icon="plus" label="Add card" testid="deck.add" onclick={onAdd} />
+    </div>
   </header>
   <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-10">
     <div class="mx-auto max-w-measure">

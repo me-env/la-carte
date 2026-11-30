@@ -6,9 +6,13 @@
   import { readCallback, signInMessages, signInURL, type Provider, type Session } from "./lib/session";
   import { DeckStore } from "./state/deck.svelte";
   import { EditorStore } from "./state/editor.svelte";
+  import { SettingsStore } from "./state/settings.svelte";
   import { StudyStore } from "./state/study.svelte";
+  import { TokensStore } from "./state/tokens.svelte";
+  import AccessTokens from "./components/AccessTokens.svelte";
   import Deck from "./components/Deck.svelte";
   import NoteEditor from "./components/NoteEditor.svelte";
+  import Settings from "./components/Settings.svelte";
   import SignIn from "./components/SignIn.svelte";
   import Study from "./components/Study.svelte";
 
@@ -21,17 +25,32 @@
   let study = $state<StudyStore>();
   let deck = $state<DeckStore>();
   let editor = $state<EditorStore | null>(null);
+  let settings = $state<SettingsStore | null>(null);
+  let tokens = $state<TokensStore | null>(null);
   let route = $state<Route>({ name: "study" });
   /** The editor is closing on purpose (saved, deleted, discarded, clean): the Back this makes isn't questioned. */
   let leaving = false;
 
   const signedOut = () => (auth = { kind: "signedOut", message: signInMessages.sessionExpired });
+  const copy = (text: string) => navigator.clipboard.writeText(text);
+
+  /** Sign Out, or the account was deleted: the session family is revoked (`DELETE /oauth/session`, which also clears
+   *  the cookie), the memory token and every store with the deck's data are dropped, and the sign-in screen shows. */
+  async function endSession() {
+    study?.hidden(); // no auto-refresh may run signed out
+    await session.signOut();
+    study = deck = undefined;
+    editor = settings = tokens = null;
+    route = { name: "study" };
+    auth = { kind: "signedOut", message: null };
+    replace("/app/");
+  }
 
   function signedIn() {
     study = new StudyStore(api, {
       onSignedOut: signedOut,
       aiApp: () => storedAIApp(localStorage),
-      copy: (text) => navigator.clipboard.writeText(text),
+      copy,
       open: (url) => void window.open(url, "_blank", "noopener"),
     });
     deck = new DeckStore(api, { onSignedOut: signedOut, onChanged: () => study?.deckChanged() });
@@ -65,6 +84,24 @@
       }
     } else {
       editor = null;
+    }
+    const inSettings = next.name === "settings" || next.name === "tokens";
+    if (inSettings && !settings) {
+      settings = new SettingsStore(api, {
+        storage: localStorage,
+        root: document.documentElement,
+        signOut: endSession,
+        onSignedOut: signedOut,
+      });
+      settings.load();
+    } else if (!inSettings) {
+      settings = null;
+    }
+    if (next.name === "tokens" && !tokens) {
+      tokens = new TokensStore(api, { onSignedOut: signedOut, copy });
+      tokens.load();
+    } else if (next.name !== "tokens") {
+      tokens = null;
     }
     if (next.name === "cards" && route.name !== "cards") deck?.load();
     route = next;
@@ -122,14 +159,26 @@
   <SignIn message={auth.message} onSignIn={signIn} />
 {:else if auth.kind === "signedIn" && study && deck}
   <Study store={study} onDeck={() => navigate("/app/cards")} onAdd={() => navigate(editorPath(null))} />
-  {#if route.name === "cards" || route.name === "editor"}
+  {#if route.name !== "study" && route.name !== "callback"}
     <Deck
       store={deck}
       open={route.name === "cards"}
       onClose={() => close("/app/")}
       onOpenNote={(id) => navigate(editorPath(id))}
       onAdd={() => navigate(editorPath(null))}
+      onSettings={() => navigate("/app/settings")}
     />
+  {/if}
+  {#if settings}
+    <Settings
+      store={settings}
+      open={route.name === "settings"}
+      onBack={() => close("/app/cards")}
+      onTokens={() => navigate("/app/settings/tokens")}
+    />
+  {/if}
+  {#if tokens}
+    <AccessTokens store={tokens} onBack={() => close("/app/settings")} />
   {/if}
   {#if route.name === "editor" && editor}
     {#key editor}

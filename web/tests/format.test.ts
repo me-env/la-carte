@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextDueText, relative } from "../src/lib/format";
+import { nextDueText, relative, tokenDetail } from "../src/lib/format";
 
 const now = new Date("2026-11-30T12:00:00Z");
 const later = (seconds: number) => new Date(now.getTime() + seconds * 1000);
@@ -15,5 +15,19 @@ describe("format", () => {
 
   it("says when the next card is due", () => {
     expect(nextDueText(later(23 * 3600).toISOString(), now)).toBe("Next card in 23 hours");
+  });
+
+  it("names yesterday and now in the named presentation", () => {
+    expect(relative(later(-86_400), now, "named")).toBe("yesterday");
+    expect(relative(later(-7200), now, "named")).toBe("2 hours ago");
+    expect(relative(now, now, "named")).toBe("now");
+  });
+
+  it("writes an access token's footnote: created, last used or never, expiry or never (AC 42)", () => {
+    const token = { created_at: "2026-11-12T12:00:00Z", last_used_at: null, expires_at: null };
+    expect(tokenDetail(token, now)).toBe("Created 12 Nov 2026 · Never used · Never expires");
+    expect(
+      tokenDetail({ ...token, last_used_at: later(-7200).toISOString(), expires_at: "2027-02-10T12:00:00Z" }, now),
+    ).toBe("Created 12 Nov 2026 · Last used 2 hours ago · Expires 10 Feb 2027");
   });
 });

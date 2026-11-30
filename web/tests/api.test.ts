@@ -1,6 +1,7 @@
 // The typed client (spec 034 decision 9) and AC 7's unit side: one refresh and one retry on a 401, the error kinds.
 import error404Note from "./fixtures/error-404-note.json";
 import error422Note from "./fixtures/error-422-note.json";
+import error422Tokens from "./fixtures/error-422-tokens.json";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, createApi } from "../src/lib/api";
 import type { RefreshResult } from "../src/lib/session";
@@ -75,6 +76,31 @@ describe("api", () => {
     await api.stats();
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     expect(fetch.mock.calls[0]).toEqual([`/stats?tz=${encodeURIComponent(zone)}`, expect.anything()]);
+  });
+
+  it("calls the account and token endpoints as APIClient does (ACs 41–43)", async () => {
+    const noContent = () => new Response(null, { status: 204 });
+    const { api, fetch } = setup([ok({}), noContent(), ok([]), ok({}, 201), noContent()]);
+    await api.me();
+    await api.deleteMe();
+    await api.listTokens();
+    await api.createToken("Laptop script", 90);
+    await api.revokeToken("t1");
+    const calls = fetch.mock.calls as unknown as [string, RequestInit][];
+    expect(calls.map(([path, init]) => [init.method, path, init.body])).toEqual([
+      ["GET", "/me", undefined],
+      ["DELETE", "/me", undefined],
+      ["GET", "/me/tokens", undefined],
+      ["POST", "/me/tokens", '{"name":"Laptop script","scope":"deck","expires_in_days":90}'],
+      ["DELETE", "/me/tokens/t1", undefined],
+    ]);
+  });
+
+  it("reads the real 'At most 20 access tokens' 422 as invalid (AC 43)", async () => {
+    await expect(setup([status(422, error422Tokens)]).api.createToken("x", null)).rejects.toMatchObject({
+      kind: "invalid",
+      detail: error422Tokens.detail,
+    });
   });
 
   it("creates deck tokens only", async () => {

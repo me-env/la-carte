@@ -20,7 +20,7 @@ const ada = note(
 async function shown(notes: () => Promise<Note[]> = async () => [note("n1"), ada]) {
   const api = { notes: vi.fn(notes), deleteNote: vi.fn(async (id: string) => void id) };
   const store = new DeckStore(api, { onSignedOut: vi.fn(), onChanged: vi.fn() });
-  const props = { store, open: true, onClose: vi.fn(), onOpenNote: vi.fn(), onAdd: vi.fn() };
+  const props = { store, open: true, onClose: vi.fn(), onOpenNote: vi.fn(), onAdd: vi.fn(), onSettings: vi.fn() };
   render(Deck, props);
   store.load();
   await settle();
@@ -60,12 +60,13 @@ describe("Deck", () => {
     expect(text("deck.row.x")).toContain("<img src=x onerror=alert(1)>");
   });
 
-  it("Close, Add and a row's click call up (AC 25, 27)", async () => {
-    const { onClose, onAdd, onOpenNote } = await shown();
+  it("Close, Settings, Add and a row's click call up (AC 25, 27, 36)", async () => {
+    const { onClose, onAdd, onSettings, onOpenNote } = await shown();
     await fireEvent.click(screen.getByTestId("deck.close"));
+    await fireEvent.click(screen.getByTestId("deck.settings"));
     await fireEvent.click(screen.getByTestId("deck.add"));
     await fireEvent.click(screen.getByTestId("deck.row.ada"));
-    expect([onClose.mock.calls.length, onAdd.mock.calls.length]).toEqual([1, 1]);
+    expect([onClose.mock.calls.length, onSettings.mock.calls.length, onAdd.mock.calls.length]).toEqual([1, 1, 1]);
     expect(onOpenNote).toHaveBeenCalledWith("ada");
   });
 

@@ -4,18 +4,23 @@
 // Screens: signin-idle, signin-error, study-front, study-revealed, study-long, study-person-front,
 // study-person-revealed, study-milestones, study-report, study-report-other, study-edit, study-caughtup, study-empty,
 // study-offline, study-shortcuts; deck-list, deck-search, deck-nomatch, deck-menu, deck-empty, deck-offline,
-// editor-new-basic, editor-new-person, editor-edit-person, editor-invalid, editor-discard, editor-notfound.
+// editor-new-basic, editor-new-person, editor-edit-person, editor-invalid, editor-discard, editor-notfound;
+// settings, settings-forest, settings-delete, settings-error, tokens-list, tokens-empty, tokens-create, tokens-created.
 import { mount, tick } from "svelte";
 import "../src/app.css";
+import AccessTokens from "../src/components/AccessTokens.svelte";
 import Deck from "../src/components/Deck.svelte";
 import NoteEditor from "../src/components/NoteEditor.svelte";
+import Settings from "../src/components/Settings.svelte";
 import SignIn from "../src/components/SignIn.svelte";
 import Study from "../src/components/Study.svelte";
 import { ApiError } from "../src/lib/api";
-import type { Card, DeckStats, Note } from "../src/lib/types";
+import type { Card, DeckStats, Note, PersonalToken } from "../src/lib/types";
 import { DeckStore } from "../src/state/deck.svelte";
 import { EditorStore } from "../src/state/editor.svelte";
+import { SettingsStore } from "../src/state/settings.svelte";
 import { StudyStore } from "../src/state/study.svelte";
+import { TokensStore } from "../src/state/tokens.svelte";
 import portrait from "./portrait.svg";
 
 const [screen = "", theme] = location.hash.slice(1).replace(/\/$/, "").split(".");
@@ -153,7 +158,7 @@ async function deck(deckStore: DeckStore, then?: () => void) {
   await study(store([short]));
   mount(Deck, {
     target: document.body,
-    props: { store: deckStore, open: true, onClose() {}, onOpenNote() {}, onAdd() {} },
+    props: { store: deckStore, open: true, onClose() {}, onOpenNote() {}, onAdd() {}, onSettings() {} },
   });
   for (let i = 0; i < 5; i++) await tick();
   then?.();
@@ -176,6 +181,69 @@ const editorApi = {
   deleteNote: () => Promise.resolve(),
 };
 const editorEnv = { onSignedOut() {}, onSaved() {}, onDeleted() {} };
+
+// ---------- Settings and access tokens (phase 3) ----------
+
+async function settings(theme: string | null, then?: (s: SettingsStore) => void) {
+  await study(store([short]));
+  const saved = new Map(theme ? [["theme", theme]] : []);
+  const s = new SettingsStore(
+    {
+      me: async () => ({ id: "u", email: "ada@example.com", provider: "google", created_at: "" }),
+      deleteMe: () => Promise.reject(new ApiError("offline")),
+    },
+    {
+      storage: { getItem: (key) => saved.get(key) ?? null, setItem: (key, value) => void saved.set(key, value) },
+      root: document.documentElement,
+      signOut: async () => {},
+      onSignedOut() {},
+    },
+  );
+  s.load();
+  mount(Settings, { target: document.body, props: { store: s, open: true, onBack() {}, onTokens() {} } });
+  for (let i = 0; i < 5; i++) await tick();
+  then?.(s);
+  await tick();
+}
+
+const ago = (days: number) => new Date(Date.now() - days * day).toISOString();
+const tokenList: PersonalToken[] = [
+  {
+    id: "t1",
+    name: "Laptop script",
+    scope: "deck",
+    created_at: ago(18),
+    expires_at: new Date(Date.now() + 72 * day).toISOString(),
+    last_used_at: ago(0.1),
+  },
+  { id: "t2", name: "Home server", scope: "deck", created_at: ago(59), expires_at: null, last_used_at: null },
+  { id: "t3", name: "Widget", scope: "stats", created_at: ago(30), expires_at: null, last_used_at: ago(0.01) },
+];
+
+async function tokens(list: PersonalToken[], then?: (s: TokensStore) => void | Promise<void>) {
+  await study(store([short]));
+  const s = new TokensStore(
+    {
+      listTokens: async () => list,
+      createToken: async (name, days) => ({
+        id: "t9",
+        name,
+        scope: "deck",
+        created_at: new Date().toISOString(),
+        expires_at: days === null ? null : new Date(Date.now() + days * day).toISOString(),
+        last_used_at: null,
+        token: "lc_pat_rEnDeR0nLy9fQ2xVb7KpZt4WmA1sYcH8uLgN3eJdT6oXi",
+      }),
+      revokeToken: async () => {},
+    },
+    { onSignedOut() {}, copy: async () => {} },
+  );
+  s.load();
+  mount(AccessTokens, { target: document.body, props: { store: s, onBack() {} } });
+  for (let i = 0; i < 5; i++) await tick();
+  await then?.(s);
+  for (let i = 0; i < 5; i++) await tick();
+}
 
 const screens: Record<string, () => unknown> = {
   "signin-idle": () =>
@@ -266,6 +334,28 @@ const screens: Record<string, () => unknown> = {
       },
     ),
   "editor-notfound": () => editor(() => new EditorStore(editorApi, editorEnv, "missing")),
+  settings: () => settings(null),
+  // The forest theme selected in Settings (the hash's ".forest" sets data-theme; the store reads the stored choice).
+  "settings-forest": () => settings("forest"),
+  "settings-delete": () => settings(null, (s) => s.requestDelete()),
+  "settings-error": () =>
+    settings(null, (s) => {
+      s.requestDelete();
+      void s.deleteAccount();
+    }),
+  "tokens-list": () => tokens(tokenList),
+  "tokens-empty": () => tokens([]),
+  "tokens-create": () =>
+    tokens(tokenList, (s) => {
+      s.openForm();
+      s.form!.setName("Laptop script");
+    }),
+  "tokens-created": () =>
+    tokens(tokenList, async (s) => {
+      s.openForm();
+      s.form!.setName("Home server");
+      await s.form!.create();
+    }),
 };
 
 (screens[screen] ?? screens["study-front"]!)();

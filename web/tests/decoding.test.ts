@@ -13,7 +13,9 @@ import notePerson from "./fixtures/note-person.json";
 import notes from "./fixtures/notes.json";
 import report from "./fixtures/report.json";
 import stats from "./fixtures/stats.json";
+import tokenCreated from "./fixtures/token-created.json";
 import tokens from "./fixtures/tokens.json";
+import tokensWithStats from "./fixtures/tokens-with-stats.json";
 
 /** What `response.json()` gives the client: untyped JSON, read as the declared type. */
 const decode = <T>(json: unknown) => json as T;
@@ -127,10 +129,20 @@ describe("decoding real API responses", () => {
 
   it("GET /me and /me/tokens", () => {
     expect(sorted(decode<Me>(me))).toEqual(keys<Me>("id", "email", "provider", "created_at"));
-    for (const token of tokens as PersonalToken[]) {
+    for (const token of [...tokens, ...tokensWithStats] as PersonalToken[]) {
       expect(sorted(token)).toEqual(
         keys<PersonalToken>("id", "name", "scope", "created_at", "expires_at", "last_used_at"),
       );
     }
+    expect(tokensWithStats.map((token) => token.scope)).toEqual(["stats", "deck"]);
+  });
+
+  it("POST /me/tokens: the list's keys plus the value, once", () => {
+    const created = decode<PersonalToken>(tokenCreated);
+    expect(sorted(created)).toEqual(
+      keys<PersonalToken>("id", "name", "scope", "created_at", "expires_at", "last_used_at", "token"),
+    );
+    expect(created.token).toMatch(/^lc_pat_/);
+    expect(created.expires_at).not.toBeNull();
   });
 });
