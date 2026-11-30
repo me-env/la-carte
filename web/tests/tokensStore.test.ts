@@ -87,9 +87,9 @@ describe("CreateTokenForm", () => {
     return { ...context, form: context.store.form! };
   }
 
-  it("starts blank with 90 days; Create needs a name (AC 43)", async () => {
+  it("starts blank with Never; Create needs a name (AC 43)", async () => {
     const { form } = await opened();
-    expect([form.name, form.expiry, form.canCreate]).toEqual(["", "90", false]);
+    expect([form.name, form.expiry, form.canCreate]).toEqual(["", "never", false]);
     form.setName("   ");
     expect(form.canCreate).toBe(false);
     form.setName("Laptop script");
@@ -102,16 +102,16 @@ describe("CreateTokenForm", () => {
     expect(form.name).toHaveLength(60);
   });
 
-  it("creates a deck token with the trimmed name and the expiry in days, null for Never (AC 43)", async () => {
+  it("creates a deck token with the trimmed name: null (Never) by default, else the expiry in days (AC 43)", async () => {
     const { form, api } = await opened();
-    form.setName("  Laptop script ");
+    form.setName("  Home server ");
     await form.create();
-    expect(api.createToken).toHaveBeenLastCalledWith("Laptop script", 90);
-    const never = await opened();
-    never.form.setName("Home server");
-    never.form.expiry = "never";
-    await never.form.create();
-    expect(never.api.createToken).toHaveBeenLastCalledWith("Home server", null);
+    expect(api.createToken).toHaveBeenLastCalledWith("Home server", null);
+    const days = await opened();
+    days.form.setName("Laptop script");
+    days.form.expiry = "90";
+    await days.form.create();
+    expect(days.api.createToken).toHaveBeenLastCalledWith("Laptop script", 90);
   });
 
   it("shows the value once; the list gets the token without it; Done drops it (AC 43)", async () => {

@@ -86,8 +86,8 @@ export const expiries: { value: Expiry; label: string; days: number | null }[] =
   { value: "365", label: "1 year", days: 365 },
 ];
 
-/** 030d decision 2 and spec 034 AC 43 (as iOS `CreateTokenFeature`). */
-export const defaultExpiry: Expiry = "90";
+/** Tokens don't expire unless the user picks an expiry (user, 2026-11-30; amends spec 034 AC 43 and iOS's 90 days). */
+export const defaultExpiry: Expiry = "never";
 export const maxNameLength = 60;
 /** How long "Copied" / "Couldn't copy" replaces "Copy". */
 export const copyNoticeDuration = 2000;

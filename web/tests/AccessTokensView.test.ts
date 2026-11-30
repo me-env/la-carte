@@ -66,7 +66,7 @@ describe("Access tokens", () => {
     expect(screen.queryByTestId("tokens.error")).toBeNull();
   });
 
-  it("+ opens New Token: name, expiry 90 days, Create disabled while blank (AC 43)", async () => {
+  it("+ opens New Token: name, expiry Never, Create disabled while blank (AC 43)", async () => {
     await shown();
     await fireEvent.click(screen.getByTestId("tokens.add"));
     await settle();
@@ -75,7 +75,7 @@ describe("Access tokens", () => {
     expect(document.activeElement).toBe(screen.getByTestId("tokens.name"));
     const expiry = screen.getByTestId("tokens.expiry") as HTMLSelectElement;
     expect([...expiry.options].map((o) => o.text)).toEqual(["Never", "30 days", "90 days", "1 year"]);
-    expect(expiry.value).toBe("90");
+    expect(expiry.value).toBe("never");
     expect((screen.getByTestId("tokens.create") as HTMLButtonElement).disabled).toBe(true);
     await fireEvent.input(screen.getByTestId("tokens.name"), { target: { value: "Laptop script" } });
     expect((screen.getByTestId("tokens.create") as HTMLButtonElement).disabled).toBe(false);
@@ -85,10 +85,10 @@ describe("Access tokens", () => {
     const { api, env } = await shown();
     await fireEvent.click(screen.getByTestId("tokens.add"));
     await fireEvent.input(screen.getByTestId("tokens.name"), { target: { value: "Home server" } });
-    await fireEvent.change(screen.getByTestId("tokens.expiry"), { target: { value: "never" } });
+    await fireEvent.change(screen.getByTestId("tokens.expiry"), { target: { value: "30" } });
     await fireEvent.click(screen.getByTestId("tokens.create"));
     await settle();
-    expect(api.createToken).toHaveBeenCalledWith("Home server", null);
+    expect(api.createToken).toHaveBeenCalledWith("Home server", 30);
     expect(text("tokens.value")).toBe(tokenCreated.token);
     expect(document.body.textContent).toContain("You won't see this token again.");
     expect(screen.queryByTestId("tokens.create")).toBeNull();
