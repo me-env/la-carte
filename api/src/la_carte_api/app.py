@@ -11,7 +11,7 @@ from sqlmodel import Session
 from starlette.responses import FileResponse, HTMLResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from la_carte_api import auth, deck, oauth
+from la_carte_api import auth, deck, oauth, webapp
 from la_carte_api.build import source_hash
 from la_carte_api.config import Settings
 from la_carte_api.db import open_database
@@ -39,9 +39,10 @@ ICONS = {
     "/google-logo-dark.svg": ("google-logo-dark.svg", "image/svg+xml"),
 }
 # Served without a bearer token: clients fetch them anonymously (plus all of /site/media/, a mount).
-# Every other REST route needs one. (The OAuth routes of `oauth.routes` are public too; they are
-# Starlette routes, not REST.) test_accounts.py checks every other REST route (token, scope and
-# cross-user cases) by excluding these.
+# Every other REST route needs one. (Public too, as Starlette routes rather than REST: the OAuth
+# routes of `oauth.routes`, the web app's cookie-authenticated `/oauth/session*` and its files at
+# `/app*`, spec 034.) test_accounts.py checks every other REST route (token, scope and cross-user
+# cases) by excluding these, and lists the public Starlette routes.
 PUBLIC_PATHS = {"/health", *ICONS, *PAGES, "/site/site.css", "/site/copy.js"}
 PRUNE_EVERY = 24 * 60 * 60  # seconds: activity older than 90 days goes at start, then daily
 
@@ -172,6 +173,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(router)
     app.router.routes.extend(oauth.routes(authorization))  # before the mount: ours win
+    app.router.routes.extend(oauth.session_routes(authorization))  # spec 034
+    app.router.routes.extend(webapp.routes(settings.web_root))  # spec 034
     # Serves /mcp (bearer-checked by the SDK) and /register; mounted last.
     app.mount("/", with_scope_challenge(mcp_app))
     return app

@@ -1,0 +1,180 @@
+/* la carte web app: the ONE global stylesheet (docs/design/web-app.md, "Tailwind setup"). Tailwind v4, CSS-first.
+   Everything else is utility classes in the Svelte markup. Values are Theme.swift's (web contrast fixes noted). */
+@import "tailwindcss" source(".");  /* classes come from src/ only (not the lint fixtures) */
+
+/* ---------- Theme tokens: the only values utilities may use ---------- */
+@theme {
+  /* Reset Tailwind's defaults so only la carte's tokens exist (text-red-500, rounded-xl, shadow-lg… don't compile). */
+  --color-*: initial;
+  --text-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --breakpoint-*: initial;
+  --container-*: initial;
+
+  /* Breakpoints (rem = 16 px in media queries, whatever the root font size). Mobile first: no prefix = phone. */
+  --breakpoint-sm: 37.5rem;   /* 600: key hints may show (with the keys: variant) */
+  --breakpoint-md: 45rem;     /* 720: Study becomes a centred column, sheets float, four rating buttons */
+  --breakpoint-lg: 64rem;     /* 1024: card text x 1.25, bar inset 24 */
+
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* Spacing: one 4 px step. Design-system steps: 1 xs 4 · 2 s 8 · 4 m 16 · 6 l 24 · 10 xl 40; 11 = the 44 px control. */
+  --spacing: 4px;
+  /* Named layout sizes (h-*, max-h-*, min-h-* …): the only non-step lengths. */
+  --spacing-study: 600px;   /* Study's column height from md */
+  --spacing-sheet: 760px;   /* a floating sheet's height from md */
+  --spacing-dock: 116px;    /* the rating row's reserved height */
+  --spacing-sheet-max: calc(100dvh - 80px);  /* a floating <dialog> sheet: 40 px from the window's edges (§6 note) */
+
+  /* iOS text styles over a 17 px body (rem, so zoom and iPhone Dynamic Type scale them). */
+  --text-large-title: 2rem;      --text-large-title--line-height: 1.15;
+  --text-title: 1.647rem;        --text-title--line-height: 1.2;
+  --text-title2: 1.294rem;       --text-title2--line-height: 1.3;
+  --text-title3: 1.176rem;       --text-title3--line-height: 1.2;
+  --text-body: 1rem;             --text-body--line-height: 1.5;
+  --text-subheadline: 0.882rem;  --text-subheadline--line-height: 1.4;
+  --text-footnote: 0.765rem;     --text-footnote--line-height: 1.385;
+  /* Card face (spec 017 tiers). Only these scale on wide windows (--card-scale). */
+  --text-card-1: calc(2rem * var(--card-scale));      --text-card-1--line-height: 1.15;   /* question <= 24 chars */
+  --text-card-2: calc(1.647rem * var(--card-scale));  --text-card-2--line-height: 1.2;    /* question 25-60 */
+  --text-card-3: calc(1.294rem * var(--card-scale));  --text-card-3--line-height: 1.3;    /* question > 60 or a break; short answer */
+  --text-card-body: calc(1rem * var(--card-scale));   --text-card-body--line-height: 1.45; /* long answer */
+  --tracking-title: -0.01em;
+
+  --radius-key: 4px;      /* key caps */
+  --radius-thumb: 8px;    /* segmented control's selected segment */
+  --radius-seg: 10px;     /* segmented control */
+  --radius-row: 12px;     /* list rows, groups, search field, text-button hover */
+  --radius-alert: 16px;
+  --radius-sheet: 20px;   /* sheets, person photo */
+
+  --container-measure: 640px;  /* Study's column, sheets, lists and forms */
+  --container-card: 34rem;     /* the card text column (578 px) */
+  --container-signin: 22rem;
+  --container-alert: 300px;
+
+  --shadow-sheet: 0 0 0 1px var(--hairline), 0 24px 64px rgb(0 0 0 / 0.18);
+  --shadow-alert: 0 0 0 1px var(--hairline), 0 24px 64px rgb(0 0 0 / 0.2);
+  --shadow-thumb: 0 1px 3px rgb(0 0 0 / 0.08);
+  --shadow-popover: 0 0 0 1px var(--hairline), 0 4px 16px rgb(0 0 0 / 0.08);  /* the milestones popover: no halo on the paper */
+
+  --default-transition-duration: 250ms;               /* motion "standard" */
+  --default-transition-timing-function: ease-in-out;
+  --animate-fade-in: fade-in 250ms ease-in-out;
+  --animate-sheet-in: sheet-in 250ms ease-in-out;
+  --animate-pulse-mark: pulse-mark 1.6s ease-in-out infinite;
+  @keyframes fade-in { from { opacity: 0; } }
+  @keyframes sheet-in { from { opacity: 0; transform: translateY(8px); } }
+  @keyframes pulse-mark { 50% { opacity: 0.4; } }
+}
+
+/* Colour utilities point at the runtime theme variables below (inline: bg-ink compiles to var(--ink)). */
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-thumb: var(--thumb);
+  --color-ink: var(--ink);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-ink-receded: var(--ink-receded);
+  --color-hairline: var(--hairline);
+  --color-accent: var(--accent);
+  --color-destructive: var(--destructive);
+  --color-scrim: rgb(0 0 0 / 0.25);
+  --color-transparent: transparent;
+}
+
+/* ---------- Themes: System (no attribute, follows the OS), Light, Dark, Forest ---------- */
+@layer base {
+  :root {
+    color-scheme: light dark;
+    --background:    light-dark(#F9FAF5, #1A1A1A);
+    --surface:       light-dark(#FFFFFF, #252525);
+    --surface-raised: light-dark(#FFFFFF, #303030); /* alerts, action sheets: dark lifts what floats (1.29:1 on dimmed rows) */
+    --thumb:         light-dark(#FFFFFF, rgb(255 255 255 / 0.2));  /* segmented thumb: dark 1.9:1 on its track (surface was 1.03) */
+    --ink:           light-dark(#1C1C1C, #F2F2F0);
+    --ink-secondary: light-dark(#6B6B69, #8E8E8C);  /* web: 5.1:1 in light, as on the site; dark 4.67:1 on surface */
+    --ink-receded:   light-dark(#737371, #8E8E8C);  /* web: iOS #8A8A88 is 3.3:1 in light (#737371 4.5:1), 4.43 on dark surface */
+    --hairline:      light-dark(rgb(0 0 0 / 0.08), rgb(255 255 255 / 0.08));
+    --accent:        light-dark(#B8325A, #ED6E8C);
+    --destructive:   light-dark(#D70015, #FF6961);  /* Apple's Increase Contrast reds: 5.4 / 5.4 / 5.7:1 */
+    --card-scale: 1;
+    --person-text: calc(7rem * var(--card-scale));  /* room a person card keeps under its photo: name + description */
+  }
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
+  :root[data-theme="forest"] {
+    color-scheme: dark;  /* forest forces the dark scheme, as in the app */
+    --background: #0E1913; --surface: #16241B; --ink: #EEF2EC; --ink-secondary: #83938A; --ink-receded: #83938A;
+    --surface-raised: #22362A;  /* 1.37:1 on dimmed forest rows */
+  }
+  @media (prefers-contrast: more) { :root, :root[data-theme] { --ink-secondary: var(--ink); } }  /* receded stays: 4.5:1, carries 017 #17 */
+  @media (min-width: 64rem) { :root { --card-scale: 1.25; } }               /* a laptop is read from ~1.5x a phone's distance */
+
+  html { font-size: 106.25%; line-height: 1.5; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+  @supports (font: -apple-system-body) and (-webkit-touch-callout: none) {
+    html { font: -apple-system-body; line-height: 1.5; }  /* iPhone Safari: follow Dynamic Type */
+  }
+  body { background: var(--background); color: var(--ink); -webkit-font-smoothing: antialiased; }
+  ::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+  input, textarea { caret-color: var(--accent); }  /* accent rule: the text caret */
+  /* <dialog> UA defaults cleared once (§6 "<dialog> note"): sheets and alerts carry their own recipes. */
+  dialog { margin: auto; padding: 0; border: 0; max-width: none; max-height: none; color: inherit; background: none; }
+  /* One clear control everywhere (§6 `SearchField`): the engines' own (Chromium blue, WebKit grey) are hidden. */
+  input[type="search"]::-webkit-search-cancel-button, input[type="search"]::-webkit-search-decoration { appearance: none; }
+}
+
+/* ---------- Variants ---------- */
+/* dark: the dark scheme, whichever way it was chosen (System + OS dark, Dark, Forest). Colours never need it (the
+   tokens switch); it is for assets: the logo files and the third-party sign-in buttons. */
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *, [data-theme="forest"], [data-theme="forest"] *) { @slot; }
+  @media (prefers-color-scheme: dark) { &:where(:root:not([data-theme]), :root:not([data-theme]) *) { @slot; } }
+}
+/* keys: there is a keyboard and a fine pointer (a Mac, a PC, an iPad with a trackpad). Key hints only. */
+@custom-variant keys (@media (hover: hover) and (pointer: fine));
+
+/* ---------- The few utilities Tailwind lacks ---------- */
+@utility focus-ring { &:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; } }
+@utility focus-ring-inset { &:focus-visible { outline-offset: -2px; } }  /* rows inside a clipped group */
+@utility safe-area {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+/* iOS inset-grouped separators: a hairline between children, inset 16 px from the leading edge. */
+@utility separators-inset {
+  & > * { position: relative; }
+  & > * + *::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; border-top: 1px solid var(--hairline); }
+}
+
+/* The milestones popover hangs 8 px under the counter (CSS anchor positioning; without it, the UA centres it). */
+@utility anchor-counter { anchor-name: --counter; }
+@utility under-counter {
+  @supports (position-area: bottom) {
+    position-anchor: --counter; position-area: bottom; justify-self: anchor-center; inset: auto; margin: 8px 0 0;
+  }
+}
+/* A <progress> drawn as a 4 px ink bar on a hairline track, the same in every engine. */
+@utility progress-ink {
+  appearance: none; border: 0; border-radius: 9999px; overflow: hidden; background: var(--hairline); color: var(--ink);
+  &::-webkit-progress-bar { background: var(--hairline); }
+  &::-webkit-progress-value { background: var(--ink); border-radius: 9999px; }
+  &::-moz-progress-bar { background: var(--ink); border-radius: 9999px; }
+}
+/* Study's stage measures its own height, so a person photo can fit it (§5 "Person cards"). */
+@utility stage-box { container-type: size; }
+/* A person photo: 240 px wide at most, smaller when the stage can't also hold the name and description under it
+   (never under 120 px: below that the stage scrolls). Height from aspect-4/5. */
+@utility photo-fit { width: clamp(120px, (100cqh - var(--person-text)) * 0.8, 240px); }
+
+/* ---------- Third-party buttons: the only literal colours (Apple's and Google's sign-in guidelines) ---------- */
+@layer components {
+  .signin-button {
+    @apply flex h-11 w-full items-center justify-center overflow-hidden rounded-full px-4 font-medium leading-none focus-ring;
+    font-size: 19px;
+    background: light-dark(#fff, #131314); color: light-dark(#1f1f1f, #e3e3e3);   /* Google Light / Dark */
+    border: 1px solid light-dark(#747775, #8e918f);
+  }
+  .signin-button.apple { background: light-dark(#000, #fff); color: light-dark(#fff, #000); border: 0; }
+}

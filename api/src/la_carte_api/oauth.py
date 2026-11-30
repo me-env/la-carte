@@ -10,6 +10,9 @@ provider's callback and the fake provider. Sign-in goes:
 On the consent page an agent's user picks Google (or the fake provider) or, when configured,
 Apple (spec 030g: Apple answers with a cross-site `POST /oauth/callback`). The app also signs in
 with Apple natively: `POST /oauth/apple` (spec 030e) answers like `/token`.
+The web app (spec 034, client `la-carte-web`) skips consent like the app, and exchanges its code at
+`POST /oauth/session` instead of `/token`: its refresh token lives in the HttpOnly `lc_web` cookie
+(`session_routes`), never in a response body.
 Codes and tokens are ours, opaque and stored hashed (`auth.mint`). The only identity provider token
 kept is Apple's refresh token, to revoke it on account deletion. Token values, codes, nonces and
 emails are never logged.
@@ -19,9 +22,10 @@ import html
 import logging
 import re
 import secrets
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from datetime import datetime, timedelta
-from urllib.parse import ParseResult, parse_qs, urlparse
+from urllib.parse import ParseResult, parse_qs, urlparse, urlsplit
 from uuid import UUID, uuid4
 
 from mcp.server.auth.handlers.authorize import AuthorizationHandler
@@ -76,6 +80,8 @@ CODE_PREFIX = "lc_ac_"
 REQUEST_TTL = timedelta(minutes=10)
 CODE_TTL = timedelta(minutes=5)
 NO_STORE = {"Cache-Control": "no-store"}
+WEB_COOKIE = "lc_web"  # the web app's refresh token (spec 034): HttpOnly, never seen by script
+WEB_COOKIE_PATH = "/oauth/session"  # the only routes that ever receive it
 MAX_CLIENT_NAME, MAX_REDIRECT_URIS = 100, 10  # DCR limits: a registration is unauthenticated
 
 
@@ -139,7 +145,12 @@ class LaCarteClient(OAuthClientInformationFull):
         return uri
 
     def _registered(self, redirect_uri: AnyUrl | None) -> AnyUrl:
-        if redirect_uri is not None and _loopback(str(redirect_uri)):
+        # The web app's one redirect is on our own origin: exact, even on loopback (spec 034).
+        if (
+            redirect_uri is not None
+            and self.client_id != auth.WEB_CLIENT
+            and _loopback(str(redirect_uri))
+        ):
             asked = _without_port(str(redirect_uri))
             for registered in self.redirect_uris or []:
                 if _loopback(str(registered)) and _without_port(str(registered)) == asked:
@@ -162,6 +173,25 @@ IOS = LaCarteClient(
     response_types=["code"],
     scope=SCOPE,
 )
+
+
+def web_client(base: str) -> LaCarteClient:
+    """The web app (spec 034): built in, public (PKCE, no secret), one redirect URI, exactly
+    `<base>/app/callback`."""
+    return LaCarteClient(
+        client_id=auth.WEB_CLIENT,
+        client_name="la-carte",
+        redirect_uris=[AnyUrl(f"{base}/app/callback")],
+        token_endpoint_auth_method="none",
+        grant_types=["authorization_code", "refresh_token"],
+        response_types=["code"],
+        scope=SCOPE,
+    )
+
+
+# `provider=apple` on `/authorize` for the web app (spec 034): the SDK's handler drops unknown
+# parameters, so the `/authorize` route hands it to `LaCarteOAuth.authorize` through this.
+requested_provider: ContextVar[str] = ContextVar("requested_provider", default="")
 
 
 # --- What the SDK's handlers get back from us --------------------------------------------------
@@ -263,12 +293,15 @@ class LaCarteOAuth:
         self.clock = clock  # tests move it forward
         self.base = settings.base_url
         self.resource = f"{self.base}/mcp"
+        self.web = web_client(self.base)
 
     # Clients
 
     async def get_client(self, client_id: str) -> OAuthClientInformationFull | None:
         if client_id == auth.IOS_CLIENT:
             return IOS
+        if client_id == auth.WEB_CLIENT:
+            return self.web
         with Session(self.engine) as session:
             row = session.get(OAuthClient, client_id)
         return LaCarteClient.model_validate_json(row.info) if row else None
@@ -306,13 +339,18 @@ class LaCarteOAuth:
         resource = params.resource or self.resource
         if resource not in (self.resource, self.base):
             raise AuthorizeError("invalid_target", f"Unknown resource; use {self.resource}")
+        provider = self.identity.name
+        if client.client_id == auth.WEB_CLIENT and requested_provider.get() == AppleProvider.name:
+            if self.web_provider(AppleProvider.name) is None:
+                raise AuthorizeError("temporarily_unavailable", "Sign in with Apple is not set up")
+            provider = AppleProvider.name
         now, verifier = self.clock(), secrets.token_urlsafe(48)
         request = AuthRequest(
             id=secrets.token_urlsafe(32), client_id=client.client_id or "",
             redirect_uri=str(params.redirect_uri),
             redirect_uri_provided_explicitly=params.redirect_uri_provided_explicitly,
             code_challenge=params.code_challenge, scopes=" ".join(params.scopes or [SCOPE]),
-            resource=resource, client_state=params.state, provider=self.identity.name,
+            resource=resource, client_state=params.state, provider=provider,
             nonce=secrets.token_urlsafe(16), provider_verifier=verifier, created_at=now,
         )  # fmt: skip
         with Session(self.engine) as session:
@@ -320,7 +358,7 @@ class LaCarteOAuth:
             session.exec(delete(AuthRequest).where(stale))
             session.add(request)
             session.commit()
-            if client.client_id == auth.IOS_CLIENT:  # the app: straight to the provider
+            if client.client_id in auth.FIRST_PARTY:  # la-carte itself: straight to the provider
                 return self._provider_url(request)
             return f"{self.base}/oauth/consent?request={request.id}"
 
@@ -621,7 +659,12 @@ def routes(oauth: LaCarteOAuth) -> list[Route]:
     consent_prefix = f"{oauth.base}/oauth/consent?request="
 
     async def authorize(request: Request) -> Response:
-        response = await authorize_handler(request)
+        params = await request.form() if request.method == "POST" else request.query_params
+        chosen = requested_provider.set(str(params.get("provider") or ""))
+        try:
+            response = await authorize_handler(request)  # the form is cached on `request`
+        finally:
+            requested_provider.reset(chosen)
         location = response.headers.get("location", "")
         if "error" in parse_qs(urlparse(location).query):  # RFC 9207, which we advertise
             response.headers["location"] = construct_redirect_uri(location, iss=oauth.base)
@@ -633,7 +676,11 @@ def routes(oauth: LaCarteOAuth) -> list[Route]:
         return response
 
     async def token(request: Request) -> Response:
-        if error := oauth.token_resource_error(dict(await request.form())):
+        form = dict(await request.form())
+        if form.get("client_id") == auth.WEB_CLIENT:  # its codes go to /oauth/session (spec 034)
+            body = {"error": "unauthorized_client", "error_description": "Use /oauth/session"}
+            return JSONResponse(body, status_code=400, headers=NO_STORE)
+        if error := oauth.token_resource_error(form):
             body = {"error": "invalid_target", "error_description": error}
             return JSONResponse(body, status_code=400, headers=NO_STORE)
         return await token_handler(request)  # the form is cached on `request`
@@ -684,7 +731,7 @@ def routes(oauth: LaCarteOAuth) -> list[Route]:
             ]
         else:
             buttons = [('id="continue"', default, "Continue")]
-        if pending.client_id != auth.IOS_CLIENT and oauth.web_provider(AppleProvider.name):
+        if pending.client_id not in auth.FIRST_PARTY and oauth.web_provider(AppleProvider.name):
             apple = ('id="continue-apple" class="apple"', AppleProvider.name,
                      f"{APPLE_LOGO}Continue with Apple")  # fmt: skip
             buttons.insert(0, apple)
@@ -731,9 +778,11 @@ def routes(oauth: LaCarteOAuth) -> list[Route]:
             if request.method == "POST" and pending.provider != AppleProvider.name:
                 return expired()  # only Apple answers with a form
             # An agent's sign-in must come back to the browser that consented (else an attacker
-            # could send a victim the provider URL of their own request). The app skips consent;
-            # a stale cookie from an abandoned agent sign-in must not break it.
-            if pending.client_id != auth.IOS_CLIENT and cookie != state:
+            # could send a victim the provider URL of their own request). The app and the web app
+            # skip consent; a stale cookie from an abandoned agent sign-in must not break them.
+            # (The web app's redirect is our own origin, and its code is useless without the
+            # `state` and PKCE verifier its tab stored: spec 034 decision 5.)
+            if pending.client_id not in auth.FIRST_PARTY and cookie != state:
                 return expired()  # not this browser's request: we can't trust where to send it
 
             def back(**params: str) -> Response:
@@ -828,3 +877,112 @@ def routes(oauth: LaCarteOAuth) -> list[Route]:
     if isinstance(oauth.identity, FakeProvider):
         listed.append(Route("/oauth/fake/authorize", fake_authorize, methods=["GET"]))
     return listed
+
+
+# --- The web app's session (spec 034) ----------------------------------------------------------
+
+
+def origin_of(url: str) -> str:
+    """The browser `Origin` of `url`: scheme, host and a non-default port (no path)."""
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    host = f"[{host}]" if ":" in host else host
+    default = {"http": 80, "https": 443}.get(parts.scheme)
+    port = f":{parts.port}" if parts.port and parts.port != default else ""
+    return f"{parts.scheme}://{host}{port}"
+
+
+def session_routes(oauth: LaCarteOAuth) -> list[Route]:
+    """`/oauth/session`: the web app's token-mediating routes. The browser keeps the refresh
+    token in the `lc_web` cookie (HttpOnly, `SameSite=Strict`, `Path=/oauth/session`); script
+    only ever sees access tokens. Each route requires `Origin` to be this server's (403
+    otherwise) and sends no CORS headers, so no other site can drive them."""
+    origin = origin_of(oauth.base)
+    secure = not oauth.settings.is_loopback
+    cookie = {"path": WEB_COOKIE_PATH, "secure": secure, "httponly": True, "samesite": "Strict"}
+    max_age = int(auth.REFRESH_IDLE.total_seconds())
+
+    def reply(status: int, body: dict | None = None) -> Response:
+        if body is None:
+            return Response(status_code=status, headers=NO_STORE)
+        return JSONResponse(body, status_code=status, headers=NO_STORE)
+
+    def error(status: int, code: str, description: str) -> Response:
+        return reply(status, {"error": code, "error_description": description})
+
+    def signed_in(token: OAuthToken) -> Response:
+        body = {"access_token": token.access_token, "token_type": "Bearer",
+                "expires_in": token.expires_in, "scope": token.scope}  # fmt: skip
+        response = reply(200, body)
+        response.set_cookie(WEB_COOKIE, token.refresh_token or "", max_age=max_age, **cookie)
+        return response
+
+    def signed_out(response: Response) -> Response:
+        response.delete_cookie(WEB_COOKIE, **cookie)
+        return response
+
+    def same_origin(
+        handler: Callable[[Request], Awaitable[Response]],
+    ) -> Callable[[Request], Awaitable[Response]]:
+        async def guarded(request: Request) -> Response:
+            if request.headers.get("origin") != origin:
+                return error(403, "access_denied", "Only this server's web app may call this")
+            return await handler(request)
+
+        return guarded
+
+    async def live_refresh(request: Request) -> Refresh | None:
+        """The cookie's refresh token when it is live and the web app's. A rotated one revokes
+        its family (`load_refresh_token`)."""
+        raw = request.cookies.get(WEB_COOKIE)
+        current = await oauth.load_refresh_token(oauth.web, raw) if raw else None
+        return current if current is not None and current.client_id == auth.WEB_CLIENT else None
+
+    async def exchange(request: Request) -> Response:
+        """`{code, code_verifier}` → tokens: `/token`'s `authorization_code` grant for the web
+        app (single-use code, 5 min, its redirect URI, PKCE S256)."""
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+        code, verifier = (body.get(k) if isinstance(body, dict) else None
+                          for k in ("code", "code_verifier"))  # fmt: skip
+        if not (isinstance(code, str) and code and isinstance(verifier, str) and verifier):
+            return error(400, "invalid_request", "Required: code, code_verifier")
+        loaded = await oauth.load_authorization_code(oauth.web, code)  # spent from here on
+        if (
+            loaded is None
+            or loaded.client_id != auth.WEB_CLIENT
+            or str(loaded.redirect_uri) != str(oauth.web.redirect_uris[0])
+            or not secrets.compare_digest(pkce_challenge(verifier), loaded.code_challenge)
+        ):
+            return error(400, "invalid_grant", "Invalid, expired or used code, or wrong verifier")
+        return signed_in(await oauth.exchange_authorization_code(oauth.web, loaded))
+
+    async def refresh(request: Request) -> Response:
+        """Rotates the cookie's refresh token, as `/token`'s `refresh_token` grant (030b
+        decision 7: a reused one revokes its family)."""
+
+        def dead() -> Response:
+            return signed_out(error(401, "invalid_grant", "Sign in again"))
+
+        current = await live_refresh(request)
+        if current is None:
+            return dead()
+        try:
+            token = await oauth.exchange_refresh_token(oauth.web, current, current.scopes)
+        except TokenError:  # spent concurrently: that is reuse, the family is revoked
+            return dead()
+        return signed_in(token)
+
+    async def sign_out(request: Request) -> Response:
+        """Revokes the cookie's refresh token family; always succeeds."""
+        if current := await live_refresh(request):
+            await oauth.revoke_token(current)
+        return signed_out(reply(204))
+
+    return [
+        Route("/oauth/session", same_origin(exchange), methods=["POST"]),
+        Route("/oauth/session", same_origin(sign_out), methods=["DELETE"]),
+        Route("/oauth/session/refresh", same_origin(refresh), methods=["POST"]),
+    ]

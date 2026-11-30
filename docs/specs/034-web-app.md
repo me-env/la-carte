@@ -81,10 +81,11 @@ revalidated on every load, so a deploy reaches every user on their next load.
   lockfile; `npm ci` everywhere.
 - **Docker** (multi-stage, `api/Dockerfile`): a first stage `FROM node:26-trixie-slim AS web` copies
   `web/package.json` + `package-lock.json`, runs `npm ci` (cached layer), copies `web/`, runs `npm run build`;
-  the runtime stage copies `/web/dist` to `/app/web` (owned by `lacarte`) and sets `LA_CARTE_WEB_DIR=/app/web`. The
+  the runtime stage copies `/web/dist` to `/app/web` (owned by root and read-only: `chmod -R a-w`, so a compromised
+  API process can't rewrite the JS it serves) and sets `LA_CARTE_WEB_DIR=/app/web`. The
   build context becomes the repo root: `docker-compose.yml` `build: {context: ., dockerfile: api/Dockerfile}`, and
-  a root `.dockerignore` (allow-list style: `api/` sources and `web/` sources only; never `ios/`, `qa/`, `docs/`,
-  `marketing/`, `node_modules`, `.env`, `*.db`). `api/.dockerignore` moves into it. Dokploy builds the compose
+  a root `.dockerignore` (allow-list style: `api/` sources and `web/`'s build inputs file by file; never `ios/`,
+  `qa/`, `docs/`, `marketing/`, `node_modules`, `.npmrc`, `.env`, `*.db`, tests or e2e). `api/.dockerignore` moves into it. Dokploy builds the compose
   file as before (cicd-lead confirms on a test deploy).
 - **Checks** (`scripts/web-test.sh`, the one command for engineers and CI): `npm ci` (if `node_modules` is stale) →
   `prettier --check` (with `prettier-plugin-svelte` + `prettier-plugin-tailwindcss`) → `eslint` (typescript-eslint,
@@ -239,7 +240,8 @@ codegen, no runtime schema library: the same origin serves both sides of one com
 `DecodingTests` **+ `web/src/lib/types.ts` + `api.ts` + `decoding.test.ts`** in the same feature.
 Stores take the `api` object as a constructor argument: tests pass a fake (the web's equivalent of TCA
 dependencies). Device-only preferences live in `localStorage`: `theme` (`system|light|dark|forest`, the iOS
-storage key) and `aiApp` (`vibe` default, as on iOS).
+storage key) and `aiApp` (`vibe` default, as on iOS). They belong to the device, not the account: sign out and
+delete account leave them in place.
 
 ### 10. The design rules, enforced in CI
 `npm run lint:design` (`web/scripts/lint-design.mjs`, part of `scripts/web-test.sh`), each rule from web-app.md §2:
@@ -296,7 +298,7 @@ Theme: System by default; `theme.js` honours `localStorage.theme` already (QA se
 Settings control is phase 3).
 | # | Criterion (observable) | Validated by |
 |---|---|---|
-| 1 | Signed out, `/app/` shows the sign-in screen: logo mark, "la carte", "Sign in to get your deck.", `signIn.apple` above `signIn.google` (44 px pills to Apple's and Google's colours, web-app.md §5), the error slot reserved, `signIn.privacy` linking `/privacy`; no other control | UI |
+| 1 | Signed out, `/app/` shows the sign-in screen: logo mark, "la carte", "Sign in to get your deck.", `signIn.apple` above `signIn.google` (44 px pills to Apple's and Google's colours, web-app.md §5), the error slot reserving one line (an error never moves the buttons; Privacy sits 8 px under it), `signIn.privacy` linking `/privacy`; no other control | UI |
 | 2 | `signIn.google` shows a spinner in that button, goes through the fake provider and lands on Study at `/app/`; the address bar never keeps `code` or `state`; sessionStorage holds nothing afterwards | UI |
 | 3 | Callback errors show in `signIn.error` with the iOS copy: `not_allowed` "This account can't be used yet."; `unverified_email` "Use a Google account with a verified email."; `use_google` "This email already has an account. Use Continue with Google."; `use_apple` "… Use Continue with Apple."; `cancelled` → no message; `temporarily_unavailable` "This sign-in isn't available on this server."; anything else, or a `state`/`iss` mismatch, "Couldn't sign in. Try again." (no request sent on a mismatch) | unit + UI (`not_allowed` via `LA_CARTE_SIGNUP=allowlist`) |
 | 4 | The built app raises **zero** `securitypolicyviolation` events and zero console errors through every phase-1 test, in Chromium and WebKit | UI |
@@ -310,14 +312,14 @@ Settings control is phase 3).
 | 12 | A rating posts `POST /cards/{id}/review {rating}`, then shows the next card (question only) and refreshes the counter with one `/stats`; a failure → "Can't reach your deck" (as iOS); a notice from the ladder ("At risk done", "Reviews done", "15 new done") shows for its time in `study.milestoneNotice` | unit + UI |
 | 13 | Key caps show only with a fine pointer and ≥ 600 px (`keys:sm:`): Space under Show answer, ← → under two buttons, 1 2 3 4 under four; never on a touch-emulated 390 px page | UI (Playwright `hasTouch` vs mouse) |
 | 14 | `study.remaining` (or the click) opens `study.milestones` (a `popover`) with the 021 rows `study.milestone.*`; Esc and an outside click close it; with no ladder yet it does nothing | unit + UI |
-| 15 | Person cards (014d): the photo (240 px, 300 from 1024) with `study.answerHint` under it before reveal; revealed: photo → name → description; a photo that fails to load shows the placeholder and files `POST /cards/{id}/report {reason: broken_photo}` once, silently | unit + UI |
-| 16 | After reveal, R or a double-click on the card outside the text opens the report menu (`<dialog>` action sheet below 720 px, popover anchored to the card from 720): `study.report.ask`, `.wrong`, `.drop`, `.doubt`, `.rephrase`, `.other`, Cancel, with the iOS titles; a reason posts the report, the card leaves, notice "Reported" (`study.reportNotice`); `.other` opens "What's wrong?" with `study.report.comment` and `study.report.send` (disabled while blank) | unit + UI |
-| 17 | `study.report.ask` copies the spec 016 prompt (`AskText`) to the clipboard, opens the chosen AI app's web URL (iOS `AIApp.link`: Claude and ChatGPT with `?q=`, Vibe / Perplexity / Grok their home page, Copy only none) in a new tab with `noopener`, and shows "Copied" | unit (`askAI`) + UI (clipboard permission granted in Chromium) |
+| 15 | Person cards (014d): the photo (at most 240 px wide, capped to the stage height, never under 120 px: below that the stage scrolls; web-app.md §5 `photo-fit`) with `study.answerHint` under it before reveal; revealed: photo → name → description; a photo that fails to load shows the placeholder and files `POST /cards/{id}/report {reason: broken_photo}` once, silently | unit + UI |
+| 16 | After reveal, R or a double-click on the card outside the text opens the report menu (a `<dialog>` action sheet: at the bottom below 720 px, centred from 720 px, never anchored to the card; web-app.md §5): `study.report.ask`, `.wrong`, `.drop`, `.doubt`, `.rephrase`, `.other`, Cancel, with the iOS titles; a reason posts the report, the card leaves, notice "Reported" (`study.reportNotice`); `.other` opens "What's wrong?" with `study.report.comment` and `study.report.send` (disabled while blank) | unit + UI |
+| 17 | `study.report.ask` copies the spec 016 prompt (`AskText`) to the clipboard, opens the chosen AI app's web URL (iOS `AIApp.link`: Claude and ChatGPT with `?q=`, Vibe / Perplexity / Grok their home page, Copy only none) in a new tab with `noopener`, copying first in the same handler; the notice in `study.reportNotice` (web-app.md §5): copy succeeded → "Copied" (every app, Copy only too); copy rejected and the app is Claude or ChatGPT (the prompt travels in the URL) → "Opened in Claude" / "Opened in ChatGPT"; copy rejected otherwise → "Couldn't copy" | unit (`askAI`, all three notices) + UI ("Copied" with clipboard permission granted in Chromium) |
 | 18 | Inline edit (010): E (question before reveal, answer after) or a double-click on a single-field text turns it into `study.frontField`/`study.backField` in the same font and place; Enter saves (`PATCH /cards/{id}`), Shift+Enter is a newline, Esc cancels; a failure restores the text with `study.editError` "Couldn't save the edit"; multi-field sides (person) are not editable | unit + UI |
-| 19 | All caught up: launch mark (`study.logo`), "All caught up", `study.nextDue` "Next card in …" (iOS wording); No cards yet: "No cards yet" / "Ask your agent to add some"; offline: "Can't reach your deck" + `study.retry`; loading shows nothing for 0.5 s, then the loading mark | unit + UI (the empty API for "No cards yet") |
+| 19 | All caught up: launch mark (`study.logo`, fades in once, 0.25 s; no draw-in, no tilt, web-app.md §4), "All caught up", `study.nextDue` "Next card in …" (iOS wording); No cards yet: "No cards yet" / "Ask your agent to add some"; offline: "Can't reach your deck" + `study.retry`; loading shows nothing for 0.5 s, then the loading mark pulsing its opacity (1.6 s loop) | unit + UI (the empty API for "No cards yet") |
 | 20 | Auto-refresh (018): the queue reloads when the tab becomes visible, at `next_due`, and every 30 s while caught up / empty / offline; the visible card is never swapped | unit (fake clock) |
 | 21 | In phase 1 the bar's Deck and Add buttons and the D / N keys don't exist yet (they arrive with phase 2); `?` opens `study.shortcuts` listing web-app.md §4's table (phase-2 keys added in phase 2); Esc closes any sheet, popover or edit | UI |
-| 22 | `prefers-reduced-motion: reduce`: no reveal lift, no sheet rise, the finished logo mark; the colour crossfade and answer fade remain | UI (emulated) |
+| 22 | `prefers-reduced-motion: reduce`: no reveal lift, no sheet rise, the launch mark appears without its fade; the loading mark's opacity pulse, the colour crossfade and the answer fade remain (they move nothing) | UI (emulated) |
 | 23 | Every phase-1 interactive element has its `data-testid` (list below); every icon button has an accessible name; Tab reaches every control in visual order with the 2 px ink focus ring | UI |
 | 24 | `scripts/web-test.sh` passes (format, lint, svelte-check, vitest, build, `lint:design` with its failing fixtures) | script |
 Screenshots (each at the 3 widths × light/dark, Chromium; WebKit at 390 and 1440 light): `web-signin-idle`,
@@ -329,7 +331,7 @@ Screenshots (each at the 3 widths × light/dark, Chromium; WebKit at 390 and 144
 ### Phase 2 — Cards and the note editor (web-engineer)
 | # | Criterion (observable) | Validated by |
 |---|---|---|
-| 25 | `study.deck` or D opens `/app/cards` (Back or `deck.close` closes it to Study): "Cards" title, `deck.search` always visible, one `deck.row.<id>` per note from `GET /notes` newest first: meta line with the 028 queue label (`deck.row.<id>.state`) and "N directions", front in ink, back in secondary ink, one line each with an ellipsis; person rows with `deck.row.<id>.photo` (44 px circle); footnote `deck.count` "9 notes · 14 cards" | unit (`queueLabel` = 028's table) + UI |
+| 25 | `study.deck` or D opens `/app/cards` (Back or `deck.close` closes it to Study): "Cards" title, `deck.search` always visible, one `deck.row.<id>` per note from `GET /notes` newest first: meta line with the 028 queue label (`deck.row.<id>.due`) and "N directions" (`deck.row.<id>.state`, only for notes with 2+ cards, as iOS), front in ink, back in secondary ink, one line each with an ellipsis; person rows with `deck.row.<id>.photo` (44 px circle); footnote `deck.count` "9 notes · 14 cards"; the `deck.settings` gear is not in phase 2 (it arrives with Settings in phase 3, AC 36) | unit (`queueLabel` = 028's table) + UI |
 | 26 | Typing in `deck.search` queries `GET /notes?query=` after 0.3 s of no typing (one request per pause, the last answer wins); `/` focuses it (cap shown with `keys:sm:`); empty results "No matches"; empty deck "No cards yet"; failure "Can't reach your deck" + `deck.retry` | unit + UI |
 | 27 | A row's click opens `/app/cards/<id>`; right-click or long-press opens its menu with `deck.row.<id>.edit` and `deck.row.<id>.delete`; Delete/Backspace on a focused row deletes; delete is immediate (`DELETE /notes/{id}`, as iOS's swipe), the row leaves, a failure restores it with "Couldn't delete the card. Try again." | unit + UI |
 | 28 | `study.add`, `deck.add` or N opens the editor "New card" with `editor.type` Basic \| Person (`aria-pressed`); Basic fields `editor.front`, `editor.back`; both directions `editor.direction.front-back` and `editor.direction.back-front` checked by default (027); Person fields `editor.photo` (URL), `editor.name`, `editor.description` with the hint "Role, or how you know them", no direction checked (014c) | unit + UI |
@@ -350,10 +352,10 @@ Screenshots: `web-deck-list`, `web-deck-search`, `web-deck-nomatch`, `web-deck-m
 | 37 | `settings.connect` navigates the same tab to `/connect`; the browser's Back returns to `/app/settings`, still signed in | UI |
 | 38 | `settings.theme` segments `settings.theme.system`, `.light`, `.dark`, `.forest` apply at once (`data-theme` on `<html>`, none for System) and persist in `localStorage.theme`; a reload in dark/forest never paints light first (theme.js before the CSS) | UI |
 | 39 | `settings.aiApp` (`<select>`: Vibe, Claude, ChatGPT, Perplexity, Grok, Copy only; default Vibe) persists in `localStorage.aiApp` and drives AC 17 | unit + UI |
-| 40 | `settings.signOut` (no confirmation) calls `DELETE /oauth/session` and shows the sign-in screen; a reload stays signed out | UI |
-| 41 | `settings.deleteAccount` opens the alert "Delete your account?" / "Your deck, reviews, activity and feedback are deleted from the server. This can't be undone." with `settings.deleteAccount.cancel` (focused) and `settings.deleteAccount.confirm` "Delete Account"; confirm → `DELETE /me` → 204 → cookie cleared → sign-in screen, and signing in again with the same fake email starts an empty deck; a failure shows "Couldn't delete your account. Try again." and nothing changes | unit + UI |
+| 40 | `settings.signOut` (no confirmation) calls `DELETE /oauth/session` and shows the sign-in screen; a reload stays signed out; `localStorage.theme` and `localStorage.aiApp` survive (device preferences, decision 9) | UI |
+| 41 | `settings.deleteAccount` opens the alert "Delete your account?" / "Your deck, reviews, activity and feedback are deleted from the server. This can't be undone." with `settings.deleteAccount.cancel` (focused) and `settings.deleteAccount.confirm` "Delete Account"; confirm → `DELETE /me` → 204 → cookie cleared → sign-in screen, and signing in again with the same fake email starts an empty deck; a failure shows "Couldn't delete your account. Try again." (`settings.error`) and nothing changes; `localStorage.theme` and `localStorage.aiApp` survive (device preferences, decision 9) | unit + UI |
 | 42 | `settings.tokens` opens `/app/settings/tokens` (030d): rows `tokens.row.<id>` with name and "Created … · Last used …/Never used · Expires …"; `scope = stats` tokens (the iOS widget's) not listed; `tokens.row.<id>.revoke` "Revoke" (destructive text button) sends `DELETE /me/tokens/{id}` and removes the row; a failure restores it with "Couldn't revoke the token. Try again." | unit + UI |
-| 43 | `tokens.add` → form `tokens.name` (1–60, Create disabled while blank), `tokens.expiry` (`<select>` Never / 30 days / 90 days / 1 year, default 90 days), `tokens.create` → `POST /me/tokens {name, scope: "deck", expires_in_days}` (null for Never) → the token once in `tokens.value` (monospace) with `tokens.copy` ("Copied") and "You won't see this token again."; `tokens.done` returns to the list, which never shows the value again; 422 → "You have 20 tokens. Revoke one first."; other errors "Couldn't create the token. Try again." | unit + UI |
+| 43 | `tokens.add` → form `tokens.name` (1–60, Create disabled while blank), `tokens.expiry` (`<select>` Never / 30 days / 90 days / 1 year, default Never: user decision 2026-11-30, as 030d amended), `tokens.create` → `POST /me/tokens {name, scope: "deck", expires_in_days}` (null for Never) → the token once in `tokens.value` (monospace) with `tokens.copy` ("Copied") and "You won't see this token again."; `tokens.done` returns to the list, which never shows the value again; 422 → "You have 20 tokens. Revoke one first."; other errors "Couldn't create the token. Try again." | unit + UI |
 | 44 | The token created on the web works as a PAT (`GET /notes` with it in the e2e script) | UI (e2e) |
 | 45 | Zero CSP violations and console errors in phase-3 tests; new testids present; `scripts/web-test.sh` passes | UI + script |
 Screenshots: `web-settings`, `web-settings-forest` (the forest theme selected), `web-settings-delete`,
@@ -397,15 +399,18 @@ element (this replaces web-app.md §5's illustrative `study.forgot`/`study.gotIt
   `study.rate.again|hard|good|easy`, `study.report.ask|wrong|drop|doubt|rephrase|other`, `study.report.comment`,
   `study.report.send`, `study.report.cancel`, `study.message`, `study.nextDue`, `study.retry`, `study.logo`,
   `study.shortcuts` (the `?` sheet).
-- Cards: `deck.close`, `deck.settings`, `deck.add`, `deck.search`, `deck.row.<noteId>`, `deck.row.<id>.state`,
-  `deck.row.<id>.photo`, `deck.row.<id>.edit`, `deck.row.<id>.delete`, `deck.message`, `deck.retry`, `deck.count`.
+- Cards: `deck.close`, `deck.settings` (phase 3, AC 36), `deck.add`, `deck.search`, `deck.row.<noteId>`,
+  `deck.row.<id>.due` (queue label), `deck.row.<id>.state` ("N directions", 2+ cards only), `deck.row.<id>.photo`,
+  `deck.row.<id>.edit`, `deck.row.<id>.delete`, `deck.menu.cancel` (closes the row menu), `deck.message`,
+  `deck.error` (delete failure), `deck.retry`, `deck.count`.
 - Editor: `editor.close`, `editor.save`, `editor.type` (segments `editor.type.basic|person`), `editor.<field>`
   (`front`, `back`, `photo`, `name`, `description`), `editor.photoPreview`, `editor.direction.<prompt>-<answer>`
-  (`front-back`, `back-front`, `photo-name+description`, `name-photo+description`, `description-photo+name`, as iOS),
-  `editor.directionsHint`, `editor.error`, `editor.delete`, `editor.discard`, `editor.keepEditing`.
+  (`front-back`, `back-front`, `photo-name+description`, `name-photo+description`, `description-name+photo`, as iOS: answer
+  fields in name, photo, description order), `editor.directionsHint`, `editor.error`, `editor.message` (note load
+  failure), `editor.retry`, `editor.delete`, `editor.discard`, `editor.keepEditing`.
 - Settings: `settings.back`, `settings.account.email`, `settings.tokens`, `settings.signOut`, `settings.connect`,
   `settings.theme` (+ `.system|.light|.dark|.forest`), `settings.aiApp`, `settings.privacy`,
-  `settings.deleteAccount`, `settings.deleteAccount.confirm`, `settings.deleteAccount.cancel`.
+  `settings.deleteAccount`, `settings.deleteAccount.confirm`, `settings.deleteAccount.cancel`, `settings.error`.
 - Tokens: `tokens.back`, `tokens.add`, `tokens.row.<id>`, `tokens.row.<id>.revoke`, `tokens.name`, `tokens.expiry`,
   `tokens.create`, `tokens.cancel`, `tokens.value`, `tokens.copy`, `tokens.done`, `tokens.error`.
 

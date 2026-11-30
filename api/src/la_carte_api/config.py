@@ -1,10 +1,13 @@
 import re
 from ipaddress import ip_address
+from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPO = Path(__file__).resolve().parents[3]  # in a checkout: api/src/la_carte_api -> the repo
 
 
 def is_local_host(host: str | None) -> bool:
@@ -67,6 +70,13 @@ class Settings(BaseSettings):
     # Sign in with Apple for agents on the web consent page (spec 030g): the Services ID, grouped
     # with the app's App ID (same `sub`). Needs the four above; unset: Google only on the web.
     apple_services_id: str = ""
+    # The built web app (spec 034), served at /app. Unset: `<repo>/web/dist` (a checkout); the
+    # Docker image sets /app/web. No folder there: /app answers 404 "The web app isn't built."
+    web_dir: str = ""
+
+    @property
+    def web_root(self) -> Path:
+        return Path(self.web_dir.strip()) if self.web_dir.strip() else REPO / "web" / "dist"
 
     @field_validator("public_url")
     @classmethod

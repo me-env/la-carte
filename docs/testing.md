@@ -222,6 +222,31 @@ uv run scripts/design-review.py --mode web --make-synthetic DIR    # regression:
 - It renders while the Mac's display sleeps or is locked (WebKit's window-occlusion detection is switched off) and
   shows nothing on screen. No privacy prompt.
 
+## Web app E2E (Playwright)
+
+The web app (`web/`, spec 034) is tested end to end by Playwright in `web/e2e/` (qa-validator), Chromium and WebKit:
+
+```bash
+scripts/web-e2e.sh <run> [playwright args]   # e.g. scripts/web-e2e.sh 034-web --project=webkit -g study_
+scripts/web-e2e.sh ci                         # CI: installs the browsers with their system packages
+```
+
+- It builds `web/` into a temp folder (never `web/dist`), starts three fresh APIs on free loopback ports with the fake
+  identity provider (main: the owner's seeded deck; empty; denied: `LA_CARTE_SIGNUP=allowlist`), runs the tests, and
+  stops everything on exit. Screenshots: `qa/screenshots/<run>/web/<browser>/web-<screen>-<state>-<width>-<scheme>.png`;
+  logs (APIs, build, Playwright) in `qa/screenshots/<run>/logs/`.
+- Every test signs in through the UI (`signIn.google` → fake provider → `/app/`). Tests that need their own deck make
+  a fresh user (`newUser()` in `web/e2e/helpers.ts`: PAT over HTTP, then the UI sign-in routed to that email), so
+  tests run in parallel without sharing state.
+- `test` from `helpers.ts` fails any test whose page raised a CSP violation or a console error (AC 4); a test lists
+  the console lines it expects with `test.use({ allowConsole: { patterns: [...] } })`.
+- Browsers go to `$LA_CARTE_SCRATCH/ms-playwright` when that disk answers, else Playwright's default; set
+  `PLAYWRIGHT_BROWSERS_PATH=0` to keep them in `web/node_modules`. Chromium runs as the full browser in new headless
+  mode (`channel: "chromium"`): the headless shell never fires `requestAnimationFrame` on this Mac.
+- WebKit gotchas: `page.screenshot` injects a `<style>` the app's CSP refuses (only the screenshot test allows those
+  reports); a navigation can't be fulfilled with a 302 (the fake-identity hop is a meta refresh there); Tab skips
+  buttons and links (use Alt+Tab).
+
 ## Simulator
 
 Defaults to `iPhone 17 Pro` (same as the user's phone) on the latest installed iOS (27). The scripts create it (and

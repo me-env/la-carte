@@ -1,0 +1,48 @@
+[
+  {
+    "id": "72a21122-280c-4a46-a2d0-417af93c7d91",
+    "note_id": "18faad1c-909d-47ba-91d1-444eb00fd466",
+    "type": "basic",
+    "prompt": [
+      "front"
+    ],
+    "answer": [
+      "back"
+    ],
+    "fields": {
+      "front": "serendipity",
+      "back": "finding something good without looking for it"
+    },
+    "front": "serendipity",
+    "back": "finding something good without looking for it",
+    "state": "new",
+    "due": "2026-11-30T13:01:19.410874Z",
+    "last_review": null,
+    "created_at": "2026-11-30T13:01:19.410874Z",
+    "updated_at": "2026-11-30T13:01:19.410874Z"
+  },
+  {
+    "id": "125b100c-6da9-41f7-b566-564a2f986cb1",
+    "note_id": "1200c18b-f625-4205-8452-d3ce68c459b9",
+    "type": "person",
+    "prompt": [
+      "photo"
+    ],
+    "answer": [
+      "name",
+      "description"
+    ],
+    "fields": {
+      "photo": "https://example.com/ada.jpg",
+      "name": "Ada Lovelace",
+      "description": "wrote the first program"
+    },
+    "front": "https://example.com/ada.jpg",
+    "back": "Ada Lovelace\nwrote the first program",
+    "state": "new",
+    "due": "2026-11-30T13:01:19.427116Z",
+    "last_review": null,
+    "created_at": "2026-11-30T13:01:19.427116Z",
+    "updated_at": "2026-11-30T13:01:19.427116Z"
+  }
+]

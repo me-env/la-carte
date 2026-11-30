@@ -1,0 +1,40 @@
+{
+  "id": "71be24dc-c6e8-40ae-b796-3d82c8c9a0c1",
+  "type": "basic",
+  "fields": {
+    "front": "la carte",
+    "back": "the map"
+  },
+  "cards": [
+    {
+      "id": "fdf64448-d4e7-47b8-9ee5-fac2c946ef64",
+      "prompt": [
+        "front"
+      ],
+      "answer": [
+        "back"
+      ],
+      "state": "new",
+      "due": "2026-11-30T14:31:42.984091Z",
+      "last_review": null
+    },
+    {
+      "id": "bbe3b415-cdf6-4654-9e5a-645a0c3b5037",
+      "prompt": [
+        "back"
+      ],
+      "answer": [
+        "front"
+      ],
+      "state": "new",
+      "due": "2026-11-30T14:31:42.984091Z",
+      "last_review": null
+    }
+  ],
+  "next": {
+    "card_id": "fdf64448-d4e7-47b8-9ee5-fac2c946ef64",
+    "ready_at": "2026-11-30T14:31:42.984091Z"
+  },
+  "created_at": "2026-11-30T14:31:42.984091Z",
+  "updated_at": "2026-11-30T14:31:42.984091Z"
+}

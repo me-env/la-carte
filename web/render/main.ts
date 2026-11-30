@@ -1,0 +1,363 @@
+// Render harness (never in dist/): mounts one screen in one state with a fake api, for scripts/web-render.sh.
+//   vite build --mode render && vite preview --mode render --outDir dist-render
+//   http://127.0.0.1:<port>/app/render.html#<screen>[.forest]   (a trailing "/" is ignored)
+// Screens: signin-idle, signin-error, study-front, study-revealed, study-long, study-person-front,
+// study-person-revealed, study-milestones, study-report, study-report-other, study-edit, study-caughtup, study-empty,
+// study-offline, study-shortcuts; deck-list, deck-search, deck-nomatch, deck-menu, deck-empty, deck-offline,
+// editor-new-basic, editor-new-person, editor-edit-person, editor-invalid, editor-discard, editor-notfound;
+// settings, settings-forest, settings-delete, settings-error, tokens-list, tokens-empty, tokens-revoke, tokens-create,
+// tokens-created.
+import { mount, tick } from "svelte";
+import "../src/app.css";
+import AccessTokens from "../src/components/AccessTokens.svelte";
+import Deck from "../src/components/Deck.svelte";
+import NoteEditor from "../src/components/NoteEditor.svelte";
+import Settings from "../src/components/Settings.svelte";
+import SignIn from "../src/components/SignIn.svelte";
+import Study from "../src/components/Study.svelte";
+import { ApiError } from "../src/lib/api";
+import type { Card, DeckStats, Note, PersonalToken } from "../src/lib/types";
+import { DeckStore } from "../src/state/deck.svelte";
+import { EditorStore } from "../src/state/editor.svelte";
+import { SettingsStore } from "../src/state/settings.svelte";
+import { StudyStore } from "../src/state/study.svelte";
+import { TokensStore } from "../src/state/tokens.svelte";
+import portrait from "./portrait.svg";
+
+const [screen = "", theme] = location.hash.slice(1).replace(/\/$/, "").split(".");
+if (theme === "forest") document.documentElement.dataset.theme = "forest";
+
+function card(id: string, front: string, back: string): Card {
+  return {
+    id,
+    note_id: `n-${id}`,
+    type: "basic",
+    prompt: ["front"],
+    answer: ["back"],
+    fields: { front, back },
+    front,
+    back,
+    state: "review",
+    due: "2026-11-30T12:00:00Z",
+    last_review: null,
+    created_at: "2026-11-30T12:00:00Z",
+    updated_at: "2026-11-30T12:00:00Z",
+  };
+}
+
+function person(prompt: string[]): Card {
+  const fields = { photo: portrait, name: "Ada Lovelace", description: "Wrote the first program" };
+  const answer = ["photo", "name", "description"].filter((name) => !prompt.includes(name));
+  return { ...card("p", "", ""), type: "person", prompt, answer, fields };
+}
+
+const short = card("a", "serendipity", "finding something good without looking for it");
+const long = card(
+  "l",
+  "In the forgetting curve, what happens to how quickly you forget a fact each time you successfully review it " +
+    "just before you would have lost it?",
+  "You forget it more slowly: each well-timed review makes the memory more stable, so the next interval can be longer.",
+);
+
+const ladder: DeckStats = {
+  total: 120,
+  due: 64,
+  new: 40,
+  reviewed_today: 52,
+  next_due: null,
+  new_today: 9,
+  milestone: 15,
+  streak: 4,
+  streak_start: "2026-11-27",
+  history_start: "2026-11-01",
+  history: "ssss",
+  due_new: 40,
+  at_risk_total: 14,
+  at_risk_done: 14,
+  reviews_total: 52,
+  reviews_done: 30,
+};
+
+function store(cards: Card[] | ApiError, stats: Partial<DeckStats> = {}) {
+  const answer = <T>(value: T | ApiError) =>
+    value instanceof ApiError ? Promise.reject(value) : Promise.resolve(value);
+  const api = {
+    dueCards: () => answer(cards),
+    stats: () => answer({ ...ladder, ...stats }),
+    review: () => answer(short),
+    updateCard: () => answer(short),
+    reportCard: () => answer({}),
+  };
+  const env = { onSignedOut() {}, aiApp: () => "vibe" as const, copy: async () => {}, open() {} };
+  return new StudyStore(api as never, env);
+}
+
+async function study(s: StudyStore, then?: (s: StudyStore) => void) {
+  mount(Study, { target: document.getElementById("app")!, props: { store: s, onDeck() {}, onAdd() {} } });
+  for (let i = 0; i < 5; i++) await tick();
+  then?.(s);
+  await tick();
+}
+
+// ---------- Cards and the note editor (phase 2) ----------
+
+const day = 86_400_000;
+function note(id: string, fields: Record<string, string>, cards: number, readyIn = 0, state = "new"): Note {
+  const type = "name" in fields ? "person" : "basic";
+  const ready = new Date(Date.now() + readyIn * day).toISOString();
+  const all = (type === "person" ? ["photo", "name", "description"] : ["front", "back"]).filter((f) => fields[f]);
+  const list = all.slice(0, cards).map((prompt, index) => ({
+    id: `${id}-${index}`,
+    prompt: [prompt],
+    answer: all.filter((f) => f !== prompt),
+    state: state as Note["cards"][number]["state"],
+    due: ready,
+    last_review: null,
+  }));
+  const at = "2026-11-30T12:00:00Z";
+  return {
+    id,
+    type,
+    fields,
+    cards: list,
+    next: { card_id: `${id}-0`, ready_at: ready },
+    created_at: at,
+    updated_at: at,
+  };
+}
+
+const photo = new URL(portrait, location.href).href;
+const ada = note("ada", { photo, name: "Ada Lovelace", description: "Wrote the first program" }, 2, 3, "review");
+const notes: Note[] = [
+  note("n1", { front: "serendipity", back: "finding something good without looking for it" }, 2),
+  ada,
+  note("n2", { front: "la carte", back: "the menu" }, 1, 0, "review"),
+  note("n3", { front: "What is the capital of Australia?", back: "Canberra" }, 1, 1, "review"),
+  note(
+    "n4",
+    { front: "forgetting curve", back: "how memory of a fact decays over time when it is not reviewed or used again" },
+    2,
+    20,
+    "review",
+  ),
+  note("n5", { front: "Mise en place", back: "everything in its place before cooking" }, 2, 125, "review"),
+  { ...note("n6", { front: "ephemeral", back: "lasting a very short time" }, 1), next: null },
+];
+
+function deckStore(answer: Note[] | ApiError, query = "") {
+  const api = {
+    notes: () => (answer instanceof ApiError ? Promise.reject(answer) : Promise.resolve(answer)),
+    deleteNote: () => Promise.resolve(),
+  };
+  const store = new DeckStore(api, { onSignedOut() {}, onChanged() {} });
+  store.query = query;
+  store.load();
+  return store;
+}
+
+async function deck(deckStore: DeckStore, then?: () => void) {
+  await study(store([short]));
+  mount(Deck, {
+    target: document.body,
+    props: { store: deckStore, open: true, onClose() {}, onOpenNote() {}, onAdd() {}, onSettings() {} },
+  });
+  for (let i = 0; i < 5; i++) await tick();
+  then?.();
+  await tick();
+}
+
+async function editor(make: () => EditorStore, then?: (s: EditorStore) => void) {
+  await study(store([short]));
+  const s = make();
+  mount(NoteEditor, { target: document.body, props: { store: s, onLeave() {} } });
+  for (let i = 0; i < 5; i++) await tick();
+  then?.(s);
+  await tick();
+}
+
+const editorApi = {
+  note: () => Promise.reject(new ApiError("notFound")),
+  addNote: () => new Promise<Note>(() => {}),
+  updateNote: () => new Promise<Note>(() => {}),
+  deleteNote: () => Promise.resolve(),
+};
+const editorEnv = { onSignedOut() {}, onSaved() {}, onDeleted() {} };
+
+// ---------- Settings and access tokens (phase 3) ----------
+
+async function settings(theme: string | null, then?: (s: SettingsStore) => void) {
+  await study(store([short]));
+  const saved = new Map(theme ? [["theme", theme]] : []);
+  const s = new SettingsStore(
+    {
+      me: async () => ({ id: "u", email: "ada@example.com", provider: "google", created_at: "" }),
+      deleteMe: () => Promise.reject(new ApiError("offline")),
+    },
+    {
+      storage: { getItem: (key) => saved.get(key) ?? null, setItem: (key, value) => void saved.set(key, value) },
+      root: document.documentElement,
+      signOut: async () => {},
+      onSignedOut() {},
+    },
+  );
+  s.load();
+  mount(Settings, { target: document.body, props: { store: s, open: true, onBack() {}, onTokens() {} } });
+  for (let i = 0; i < 5; i++) await tick();
+  then?.(s);
+  await tick();
+}
+
+const ago = (days: number) => new Date(Date.now() - days * day).toISOString();
+const tokenList: PersonalToken[] = [
+  {
+    id: "t1",
+    name: "Laptop script",
+    scope: "deck",
+    created_at: ago(18),
+    expires_at: new Date(Date.now() + 72 * day).toISOString(),
+    last_used_at: ago(0.1),
+  },
+  { id: "t2", name: "Home server", scope: "deck", created_at: ago(59), expires_at: null, last_used_at: null },
+  { id: "t3", name: "Widget", scope: "stats", created_at: ago(30), expires_at: null, last_used_at: ago(0.01) },
+];
+
+async function tokens(list: PersonalToken[], then?: (s: TokensStore) => void | Promise<void>) {
+  await study(store([short]));
+  const s = new TokensStore(
+    {
+      listTokens: async () => list,
+      createToken: async (name, days) => ({
+        id: "t9",
+        name,
+        scope: "deck",
+        created_at: new Date().toISOString(),
+        expires_at: days === null ? null : new Date(Date.now() + days * day).toISOString(),
+        last_used_at: null,
+        token: "lc_pat_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      }),
+      revokeToken: async () => {},
+    },
+    { onSignedOut() {}, copy: async () => {} },
+  );
+  s.load();
+  mount(AccessTokens, { target: document.body, props: { store: s, onBack() {} } });
+  for (let i = 0; i < 5; i++) await tick();
+  await then?.(s);
+  for (let i = 0; i < 5; i++) await tick();
+}
+
+const screens: Record<string, () => unknown> = {
+  "signin-idle": () =>
+    mount(SignIn, { target: document.getElementById("app")!, props: { message: null, onSignIn() {} } }),
+  "signin-error": () =>
+    mount(SignIn, {
+      target: document.getElementById("app")!,
+      props: { message: "This account can't be used yet.", onSignIn() {} },
+    }),
+  "study-front": () => study(store([short])),
+  "study-revealed": () => study(store([short]), (s) => s.reveal()),
+  "study-long": () => study(store([long]), (s) => s.reveal()),
+  "study-person-front": () => study(store([person(["photo"])])),
+  "study-person-revealed": () => study(store([person(["photo"])]), (s) => s.reveal()),
+  "study-milestones": () => study(store([short]), () => document.getElementById("milestones")?.showPopover()),
+  "study-report": () =>
+    study(store([short]), (s) => {
+      s.reveal();
+      s.openReportMenu();
+    }),
+  "study-report-other": () =>
+    study(store([short]), (s) => {
+      s.reveal();
+      s.report("other");
+    }),
+  "study-edit": () =>
+    study(store([short]), (s) => {
+      s.reveal();
+      s.startEdit("back");
+    }),
+  "study-caughtup": () => study(store([], { next_due: new Date(Date.now() + 23.5 * 3600e3).toISOString() })),
+  "study-empty": () => study(store([], { total: 0 })),
+  "study-offline": () => study(store(new ApiError("offline"))),
+  "study-shortcuts": () =>
+    study(store([short]), () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "?", bubbles: true }))),
+  "deck-list": () => deck(deckStore(notes)),
+  "deck-search": () =>
+    deck(
+      deckStore(
+        notes.filter((n) => n.id === "n1" || n.id === "n4"),
+        "or",
+      ),
+      () => {
+        (document.querySelector('[data-testid="deck.search"]') as HTMLInputElement).value = "or";
+      },
+    ),
+  "deck-nomatch": () =>
+    deck(deckStore([], "xylophone"), () => {
+      (document.querySelector('[data-testid="deck.search"]') as HTMLInputElement).value = "xylophone";
+    }),
+  "deck-menu": () =>
+    deck(deckStore(notes), () =>
+      document
+        .querySelector('[data-testid="deck.row.n1"]')!
+        .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true })),
+    ),
+  "deck-empty": () => deck(deckStore([])),
+  "deck-offline": () => deck(deckStore(new ApiError("offline"))),
+  "editor-new-basic": () =>
+    editor(
+      () => new EditorStore(editorApi, editorEnv, null),
+      (s) => {
+        s.setField("front", "serendipity");
+        s.setField("back", "finding something good without looking for it");
+      },
+    ),
+  "editor-new-person": () =>
+    editor(
+      () => new EditorStore(editorApi, editorEnv, null),
+      (s) => s.setType("person"),
+    ),
+  "editor-edit-person": () => editor(() => new EditorStore(editorApi, editorEnv, "ada", ada)),
+  "editor-invalid": () =>
+    editor(
+      () => new EditorStore(editorApi, editorEnv, null),
+      (s) => {
+        s.setField("front", "serendipity");
+        s.toggle(s.catalog[0]!);
+        s.toggle(s.catalog[1]!);
+      },
+    ),
+  "editor-discard": () =>
+    editor(
+      () => new EditorStore(editorApi, editorEnv, "ada", ada),
+      (s) => {
+        s.setField("description", "Mathematician");
+        s.requestClose();
+      },
+    ),
+  "editor-notfound": () => editor(() => new EditorStore(editorApi, editorEnv, "missing")),
+  settings: () => settings(null),
+  // The forest theme selected in Settings (the hash's ".forest" sets data-theme; the store reads the stored choice).
+  "settings-forest": () => settings("forest"),
+  "settings-delete": () => settings(null, (s) => s.requestDelete()),
+  "settings-error": () =>
+    settings(null, (s) => {
+      s.requestDelete();
+      void s.deleteAccount();
+    }),
+  "tokens-list": () => tokens(tokenList),
+  "tokens-empty": () => tokens([]),
+  "tokens-revoke": () => tokens(tokenList, (s) => s.requestRevoke(tokenList[0]!)),
+  "tokens-create": () =>
+    tokens(tokenList, (s) => {
+      s.openForm();
+      s.form!.setName("Laptop script");
+    }),
+  "tokens-created": () =>
+    tokens(tokenList, async (s) => {
+      s.openForm();
+      s.form!.setName("Home server");
+      await s.form!.create();
+    }),
+};
+
+(screens[screen] ?? screens["study-front"]!)();

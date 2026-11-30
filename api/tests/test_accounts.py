@@ -14,6 +14,7 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect, text
 from sqlmodel import Session, select
+from starlette.routing import Route
 
 from la_carte_api import app as app_module
 from la_carte_api import auth, deck, rest
@@ -123,6 +124,29 @@ def test_every_rest_route_needs_a_valid_token():  # AC 1
                 assert response.headers["www-authenticate"] == "Bearer"
         assert client.get("/health").status_code == 200
         assert client.get("/icon.png").status_code == 200
+
+
+# Every non-REST route (Starlette routes, not checked by the REST matrix): all public by design.
+PUBLIC_ROUTES = {
+    "/authorize", "/token", "/revoke", "/oauth/consent", "/oauth/callback", "/oauth/apple",
+    "/.well-known/oauth-authorization-server", "/.well-known/oauth-protected-resource",
+    "/.well-known/oauth-protected-resource/mcp",
+    "/oauth/session", "/oauth/session/refresh",  # spec 034: authenticated by the lc_web cookie
+    "/app", "/app/assets/{file:path}", "/app/{path:path}",  # spec 034: files, no data
+}  # fmt: skip
+
+
+def test_every_non_rest_route_is_a_listed_public_one():  # 034 A12
+    with _app() as client:
+        starlette_routes = {
+            route.path
+            for route in client.app.routes
+            if isinstance(route, Route) and not isinstance(route, APIRoute)
+        }
+        assert starlette_routes - DOCS == PUBLIC_ROUTES
+        for path in ("/app/", "/app/cards/12"):  # no bearer token needed (404: no build here)
+            assert client.get(path).status_code in (200, 404)
+        assert client.post("/oauth/session/refresh").status_code == 403  # Origin first, no 401
 
 
 def test_mcp_needs_a_deck_token_and_lists_tools_over_http():  # AC 2

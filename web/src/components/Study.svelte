@@ -1,0 +1,179 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { nextDueText } from "../lib/format";
+  import { commandFor, isShortcut, RatingKeys } from "../lib/keys";
+  import type { Rating } from "../lib/types";
+  import { noticeText, type StudyStore } from "../state/study.svelte";
+  import CardFace from "./CardFace.svelte";
+  import Counter from "./Counter.svelte";
+  import IconButton from "./IconButton.svelte";
+  import Logo from "./Logo.svelte";
+  import RatingRow from "./RatingRow.svelte";
+  import ReportMenu from "./ReportMenu.svelte";
+  import Shortcuts from "./Shortcuts.svelte";
+
+  // Study (web-app.md §5): the bar (Deck, the counter or a notice, Add), the card, the rating row, in the phone's
+  // composition, moved into a centred 640 × 600 column from 720 px. Deck and Add (and D, N) open the sheets' routes.
+  let { store, onDeck, onAdd }: { store: StudyStore; onDeck: () => void; onAdd: () => void } = $props();
+
+  const ratingKeys = new RatingKeys();
+  let heldArrow = $state<Rating | null>(null);
+  let shortcutsOpen = $state(false);
+  /** Loading shows nothing for 0.5 s, then the loading mark (009c #4). */
+  let showLoadingMark = $state(false);
+
+  onMount(() => store.load());
+
+  $effect(() => {
+    showLoadingMark = false;
+    if (store.phase.kind !== "loading") return;
+    const timer = setTimeout(() => (showLoadingMark = true), 500);
+    return () => clearTimeout(timer);
+  });
+
+  // A new card or a closed reveal drops a held key, so its keyup can't rate the next card.
+  $effect(() => {
+    void store.card?.id;
+    if (!store.isRevealed) {
+      ratingKeys.reset();
+      heldArrow = null;
+    }
+  });
+
+  /** A sheet, popover or menu has the keys while it is open (the Cards and editor sheets too). */
+  function isOverlayOpen(): boolean {
+    return (
+      shortcutsOpen ||
+      store.isReportMenuShown ||
+      store.isReportCommentShown ||
+      !!document.querySelector("dialog[open], :popover-open")
+    );
+  }
+
+  function onkeydown(event: KeyboardEvent) {
+    if (!isShortcut(event) || isOverlayOpen()) return;
+    // A rating key before the reveal is nothing: it neither rates nor holds (so its keyup can't rate after a reveal).
+    if (store.isRevealed && ratingKeys.press(event.key, event.repeat)) {
+      event.preventDefault();
+      heldArrow = ratingKeys.heldArrow;
+      return;
+    }
+    switch (commandFor(event.key)) {
+      case "reveal":
+        event.preventDefault();
+        store.reveal();
+        break;
+      case "edit":
+        event.preventDefault();
+        store.startEdit(store.isRevealed ? "back" : "front");
+        break;
+      case "report":
+        event.preventDefault();
+        store.openReportMenu();
+        break;
+      case "deck":
+        event.preventDefault();
+        onDeck();
+        break;
+      case "add":
+        event.preventDefault();
+        onAdd();
+        break;
+      case "shortcuts":
+        event.preventDefault();
+        shortcutsOpen = true;
+        break;
+      case "escape":
+        store.cancelEdit();
+        break;
+    }
+  }
+
+  function onkeyup(event: KeyboardEvent) {
+    const rating = ratingKeys.release(event.key);
+    heldArrow = ratingKeys.heldArrow;
+    if (rating) store.rate(rating);
+  }
+
+  function onvisibilitychange() {
+    if (document.visibilityState === "visible") store.refresh();
+    else store.hidden();
+  }
+</script>
+
+<svelte:window {onkeydown} {onkeyup} />
+<svelte:document {onvisibilitychange} />
+
+{#snippet message(title: string, detail?: string)}
+  <h1 class="text-card-1 font-medium tracking-title" data-testid="study.message">{title}</h1>
+  {#if detail}<p class="text-subheadline text-ink-secondary">{detail}</p>{/if}
+{/snippet}
+
+<div class="h-dvh md:grid md:place-items-center">
+  <div class="flex h-dvh flex-col safe-area md:h-study md:max-h-dvh md:w-full md:max-w-measure">
+    <header id="study-bar" class="flex items-center justify-between gap-2 p-4 lg:py-6">
+      <IconButton icon="list" label="Cards" testid="study.deck" onclick={onDeck} />
+      <!-- The slot is 44 px whatever it holds, so the card never moves when a notice replaces the counter. -->
+      <div class="flex min-h-11 min-w-0 items-center justify-center">
+        {#if store.editing !== null}
+          <!-- With a keyboard only: on touch the on-screen keyboard says it, as on iOS. -->
+          <p class="hidden text-subheadline text-ink-secondary keys:sm:block">Enter to save · Esc to cancel</p>
+        {:else if store.phase.kind === "studying" && store.editFailed}
+          <p class="text-center text-subheadline text-ink-secondary" data-testid="study.editError" role="status">
+            Couldn't save the edit
+          </p>
+        {:else if store.notice}
+          <p
+            class="text-center text-subheadline text-ink-secondary"
+            data-testid={store.notice.kind === "stepDone" ? "study.milestoneNotice" : "study.reportNotice"}
+            role="status"
+          >
+            {noticeText(store.notice)}
+          </p>
+        {:else if store.phase.kind === "studying" && store.cards.length > 0}
+          <Counter count={store.counter.count} unit={store.counter.unit} ladder={store.ladder} />
+        {/if}
+      </div>
+      <IconButton icon="plus" label="Add card" testid="study.add" onclick={onAdd} />
+    </header>
+
+    {#if store.phase.kind === "studying" && store.card}
+      <CardFace {store} />
+    {:else}
+      <main id="study-stage" class="grid min-h-0 flex-1 place-items-center overflow-y-auto px-6">
+        <div class="mb-12 grid justify-items-center gap-6 text-center">
+          {#if store.phase.kind === "caughtUp"}
+            <div data-testid="study.logo"><Logo variant="launch" class="size-16" /></div>
+            <h1 class="text-card-1 font-medium tracking-title" data-testid="study.message">All caught up</h1>
+            {#if store.phase.nextDue}
+              <p class="text-subheadline text-ink-secondary" data-testid="study.nextDue">
+                {nextDueText(store.phase.nextDue, new Date())}
+              </p>
+            {/if}
+          {:else if store.phase.kind === "empty"}
+            {@render message("No cards yet", "Ask your agent to add some")}
+          {:else if store.phase.kind === "offline"}
+            {@render message("Can't reach your deck")}
+            <IconButton icon="retry" label="Retry" testid="study.retry" onclick={() => store.retry()} />
+          {:else if store.phase.kind === "loading" && showLoadingMark}
+            <Logo variant="loading" class="size-16" />
+          {/if}
+        </div>
+      </main>
+    {/if}
+
+    {#if store.phase.kind === "studying" && store.card}
+      <RatingRow
+        revealed={store.isRevealed}
+        {heldArrow}
+        onReveal={() => store.reveal()}
+        onRate={(rating) => store.rate(rating)}
+      />
+    {:else}
+      <footer class="min-h-dock"></footer>
+    {/if}
+  </div>
+</div>
+
+<ReportMenu {store} />
+<Shortcuts open={shortcutsOpen} onClose={() => (shortcutsOpen = false)} />
