@@ -5,7 +5,11 @@ if (navigator.clipboard) {
     button.hidden = false;
     button.addEventListener("click", async () => {
       const block = document.getElementById(button.dataset.copy);
-      await navigator.clipboard.writeText(block.textContent);
+      try {
+        await navigator.clipboard.writeText(block.textContent);
+      } catch {
+        return; // denied or unavailable: the label stays "Copy"
+      }
       button.textContent = "Copied";
       clearTimeout(button.reset);
       button.reset = setTimeout(() => {

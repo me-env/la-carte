@@ -328,12 +328,14 @@ img, video { display: block; max-width: 100%; height: auto; }
   -webkit-user-select: all;
 }
 /* "What it changes" (spec 033d): a monochrome unified diff in the code-block style. Not a copy target: no Copy
-   button, no select-all, no token wraps. */
+   button, no select-all. site.py puts each line in .line: a wrapped line hangs 2ch in, past the `+` gutter, so a
+   continuation never reads as an unchanged line. */
 .connect .changes, .connect .meta { margin-top: var(--space-s); font-size: var(--text-footnote);
   color: var(--ink-secondary); }
 .connect .changes { margin-top: var(--space-m); }
 .connect .changes + pre.diff { margin-top: var(--space-xs); }
 .connect pre.diff code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--text-footnote); }
+.connect pre.diff .line { display: block; padding-left: 2ch; text-indent: -2ch; }
 .connect .privacy { margin-top: var(--space-xl); }
 /* App and editor links: Claude and Vibe as text links, the browser fallback on the same line; "Add to …" as a
    bordered text button in ink, no logo. */
@@ -349,9 +351,11 @@ img, video { display: block; max-width: 100%; height: auto; }
   font-weight: 500;
   text-decoration: none;
 }
-/* site.py wraps each shell token in .tok: a line breaks only at a space, never after a token's `-`. A token wider
-   than the block (a long JSON argument) still wraps inside, so nothing scrolls sideways. */
-.snippet .tok { display: inline-block; max-width: 100%; }
+/* site.py wraps each token of a code block in .tok: a line breaks only at a space, never after a token's `-`. A
+   token wider than the block (a long JSON argument, a URL at phone width) breaks at the block's edge, not after a
+   `-` that would read as hyphenation, so nothing scrolls sideways. text-indent: a diff line's hanging indent is
+   inherited and would shift a token's own wrapped lines. */
+.tok { display: inline-block; max-width: 100%; word-break: break-all; text-indent: 0; }
 .copy:not([hidden]) {
   min-height: 44px;
   padding: 0 var(--space-s);

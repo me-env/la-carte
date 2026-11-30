@@ -38,8 +38,9 @@ PAGE_HEADERS = {
 # `<!-- if name -->kept when name is set<!-- else -->kept when unset<!-- end -->` (else optional).
 BLOCK = re.compile(r"<!-- if (\w+) -->(.*?)(?:<!-- else -->(.*?))?<!-- end -->", re.DOTALL)
 PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
-# A copy target's code block (/connect). Its text holds no tags, only entities.
-CODE_BLOCK = re.compile(r'(<pre><code id="[^"]+">)(.*?)(</code></pre>)', re.DOTALL)
+# A code block of /connect: a copy target, or a diff (`class="diff"`). Its text holds no tags, only
+# entities.
+CODE_BLOCK = re.compile(r'(<pre( class="diff")?><code id="[^"]+">)(.*?)(</code></pre>)', re.DOTALL)
 
 
 def pct(text: str) -> str:
@@ -56,23 +57,23 @@ def vscode_link(mcp_url: str) -> str:
 def cursor_link(mcp_url: str) -> str:
     """Cursor's MCP install deep link for the connector (spec 033d "Links")."""
     config = base64.b64encode(json.dumps({"url": mcp_url}, separators=(",", ":")).encode())
-    return "cursor://anysphere.cursor-deeplink/mcp/install?name=la-carte&config=" + pct(
-        config.decode()
-    )
+    base = "cursor://anysphere.cursor-deeplink/mcp/install?name=la-carte&config="
+    return base + pct(config.decode())
 
 
 def page_values(settings: Settings) -> dict[str, str]:
     """Placeholder values from config. An unset (or empty) value is '', except the operator,
     which falls back to DEFAULT_OPERATOR. `mcp_url` is the MCP resource clients type (030b)."""
     mcp_url = settings.base_url + "/mcp"
+    vscode = vscode_link(mcp_url)
     return {
         "support_email": settings.support_email or "",
         "app_store_url": settings.app_store_url or "",
         "operator": settings.operator_name or DEFAULT_OPERATOR,
         "source_url": settings.source_url or "",
         "mcp_url": mcp_url,
-        "vscode_link": vscode_link(mcp_url),
-        "vscode_web_link": "https://vscode.dev/redirect?url=" + pct(vscode_link(mcp_url)),
+        "vscode_link": vscode,
+        "vscode_web_link": "https://vscode.dev/redirect?url=" + pct(vscode),
         "cursor_link": cursor_link(mcp_url),
     }
 
@@ -88,14 +89,23 @@ def fill(template: str, values: dict[str, str]) -> str:
     return PLACEHOLDER.sub(lambda match: html.escape(values[match[1]]), resolved)
 
 
+def tokens(text: str) -> str:
+    """Wraps each space-free run in `<span class="tok">`, so a line wraps only at spaces (browsers
+    also break after `-`: `la-` / `carte`)."""
+    return re.sub(r"\S+", r'<span class="tok">\g<0></span>', text)
+
+
 def keep_tokens(page: str) -> str:
-    """Wraps each space-free run of a code block in `<span class="tok">`, so lines wrap only at
-    spaces (browsers also break after `-`: `la-` / `carte`). Only text goes in the spans: the
-    `textContent` the copy script copies stays byte-identical."""
+    """Token-wraps every code block of the page; in a diff, each line (with its newline) also
+    goes in a `<span class="line">`, so a wrapped line keeps a hanging indent past the `+`. Only
+    text goes in the spans: the `textContent` the copy script copies stays byte-identical."""
 
     def block(match: re.Match[str]) -> str:
-        start, text, end = match.groups()
-        return start + re.sub(r"\S+", r'<span class="tok">\g<0></span>', text) + end
+        start, diff, text, end = match.groups()
+        if not diff:
+            return start + tokens(text) + end
+        lines = text.splitlines(keepends=True)
+        return start + "".join(f'<span class="line">{tokens(line)}</span>' for line in lines) + end
 
     return CODE_BLOCK.sub(block, page)
 

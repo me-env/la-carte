@@ -668,7 +668,7 @@ class CopyTargets(HTMLParser):
 def test_copy_targets_copy_exactly_their_visible_text(public):
     """The text the copy script copies is the table's, and nothing inside a copy target is hidden
     (no pastejacking): its only elements are the bare `<span class="tok">` token wraps, whose only
-    CSS rule sets `display` and `max-width`."""
+    CSS rule sets layout and wrapping, and no rule about code blocks hides or replaces text."""
     expected = {**dict.fromkeys(APP_URLS, MCP_URL), **COMMANDS}
     parser = CopyTargets(list(expected))
     parser.feed(public.get("/connect").text)
@@ -681,18 +681,38 @@ def test_copy_targets_copy_exactly_their_visible_text(public):
         assert not parser.text[id_].endswith("\n"), id_
     css = (SITE / "site.css").read_text()
     rules = re.findall(r"([^{}]*\.tok\b[^{}]*)\{([^}]*)\}", css)
-    assert [selector.split("*/")[-1].strip() for selector, _ in rules] == [".snippet .tok"]
+    assert [selector.split("*/")[-1].strip() for selector, _ in rules] == [".tok"]
     properties = [d.split(":")[0].strip() for d in rules[0][1].split(";") if d.strip()]
-    assert properties == ["display", "max-width"]
+    assert properties == ["display", "max-width", "word-break", "text-indent"]
     assert re.search(r"display:\s*inline-block", rules[0][1])
+    for selector, body in re.findall(r"([^{}]*)\{([^}]*)\}", css):
+        if re.search(r"\.snippet|\bcode\b", selector.split("*/")[-1]):
+            hides = r"display:\s*none|visibility|content\s*:|font-size:\s*0(?![.\d])|opacity"
+            assert not re.search(hides, body), selector
 
 
 def test_diffs_are_not_copy_targets(public):
     page = public.get("/connect").text
     for id_ in DIFFS:
         assert f'data-copy="{id_}"' not in page
-        assert f'<pre class="diff"><code id="{id_}">' in page  # no token wraps, no select-all
-        assert '<span class="tok">' not in re.search(rf'id="{id_}">(.*?)</code>', page, re.S)[1]
+        assert f'<pre class="diff"><code id="{id_}">' in page  # no select-all
+
+
+def test_diff_lines_wrap_with_their_gutter(public):
+    """QA 033cd bug 1: each diff line is its own `.line` (hanging indent past the `+`), its
+    newline inside, so the diff's text is unchanged."""
+    page = public.get("/connect").text
+    for id_, diff in DIFFS.items():
+        block = re.search(rf'id="{id_}">(.*?)</code>', page, re.S)[1]
+        lines = re.findall(r'<span class="line">(.*?)</span>(?=<span class="line">|$)', block, re.S)
+        assert [html.unescape(re.sub(r"<[^>]+>", "", line)) for line in lines] == (
+            diff.splitlines(keepends=True)
+        ), id_
+    block = re.search(r'id="claude-code-diff">(.*?)</code>', page, re.S)[1]
+    assert '<span class="tok">"https://la-carte.example/mcp"</span>' in block
+    css = (SITE / "site.css").read_text()
+    hanging = r"pre\.diff \.line \{ display: block; padding-left: 2ch; text-indent: -2ch;"
+    assert re.search(hanging, css)
 
 
 def test_code_blocks_wrap_only_at_spaces(public):

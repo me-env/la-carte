@@ -68,6 +68,27 @@ class Settings(BaseSettings):
     # with the app's App ID (same `sub`). Needs the four above; unset: Google only on the web.
     apple_services_id: str = ""
 
+    @field_validator("public_url")
+    @classmethod
+    def _shell_safe_url(cls, url: str | None) -> str | None:
+        """http(s), host, optional port and path, no query: /connect pastes it unquoted into shell
+        commands, so no quotes, whitespace, `;`, `$`, `&` or backticks. Empty (Compose) = unset."""
+        url = (url or "").strip() or None
+        if url and not PUBLIC_URL.fullmatch(url):
+            raise ValueError(
+                "LA_CARTE_PUBLIC_URL: http(s)://host[:port][/path], e.g. https://carte.example.com"
+            )
+        return url
+
+    @field_validator("source_url")
+    @classmethod
+    def _https_url(cls, url: str | None) -> str | None:
+        """https only, RFC 3986 characters only (/connect links to it). Empty (Compose) = unset."""
+        url = (url or "").strip() or None
+        if url and not SOURCE_URL.fullmatch(url):
+            raise ValueError("LA_CARTE_SOURCE_URL: an https:// URL")
+        return url
+
     @field_validator("owner_email")
     @classmethod
     def _casefolded(cls, email: str | None) -> str | None:
@@ -91,8 +112,7 @@ class Settings(BaseSettings):
 
     @property
     def is_production(self) -> bool:
-        """`public_url` is set and not local (`is_loopback`). Set without a parseable host, e.g.
-        no scheme, counts as production: the safe side."""
+        """`public_url` is set and not local (`is_loopback`)."""
         return bool(self.public_url) and not self.is_loopback
 
     def database_keys(self) -> tuple[str | None, str | None]:
@@ -110,6 +130,12 @@ class Settings(BaseSettings):
         return key, new_key
 
 
+# RFC 3986 subsets. The public URL: unreserved characters, `%` and `/` in the path; an IPv6 host
+# in brackets. The source URL: any RFC 3986 character but `'` (it goes in an href).
+PUBLIC_URL = re.compile(
+    r"https?://(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]{1,5})?(?:/[A-Za-z0-9._~%/-]*)?"
+)
+SOURCE_URL = re.compile(r"https://[A-Za-z0-9._~%:/?#\[\]@!$&()*+,;=-]+")
 HEX_KEY = re.compile(r"[0-9a-fA-F]{64}")
 DB_KEY_HELP = "Set LA_CARTE_DB_KEY: 64 hex characters, e.g. openssl rand -hex 32"
 
