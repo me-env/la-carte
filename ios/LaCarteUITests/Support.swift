@@ -19,11 +19,21 @@ let unreachableAPIURL = "http://127.0.0.1:9"
 
 /// Checks `condition` right away, then every 0.1 s until `timeout`. XCTWaiter (behind `waitForExistence` and
 /// predicate expectations) polls once per second, so an element already on screen still cost about 1 s.
+/// A single check that stalls for `stall` s or more (an element query normally takes 0.05-0.5 s) is the accessibility
+/// service hanging, not the app being slow: CI saw one query block 50-60 s (kAXErrorIPCTimeout on the web-auth
+/// sheet's remote view, run 46380869391), which used up a 20 s wait the app had met seconds later. Such a stall
+/// doesn't count against `timeout`: the deadline moves by its length (logged), so the condition is checked again.
 @MainActor
-func poll(timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
-  let deadline = Date().addingTimeInterval(timeout)
+func poll(timeout: TimeInterval, stall: TimeInterval = 5, _ condition: () -> Bool) -> Bool {
+  var deadline = Date().addingTimeInterval(timeout)
   while true {
+    let checked = Date()
     if condition() { return true }
+    let took = Date().timeIntervalSince(checked)
+    if took >= stall {
+      deadline += took
+      print(String(format: "poll: one check stalled %.1f s (accessibility), not counted against the %.0f s timeout", took, timeout))
+    }
     if Date() >= deadline { return false }
     Thread.sleep(forTimeInterval: 0.1)
   }

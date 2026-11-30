@@ -34,19 +34,11 @@ final class SignInUITests: SettingsTestCase {
       let google = el(app, "signIn.google")
       let frameBefore = google.frame
       google.tap()
-      // The mock signs in after 0.3 s: the spinner is in the button meanwhile.
-      // The frame is read while the spinner shows: once signed in, the cover slides off and takes the button with it.
-      var busyFrame: CGRect?
-      let spinner = poll(timeout: 0.3) {
-        guard google.activityIndicators.firstMatch.exists || app.activityIndicators.firstMatch.exists else { return false }
-        busyFrame = google.frame
-        return true
-      }
-      snapshot("signin-signing-in", appearance: appearance)
-      XCTAssertTrue(spinner, "no progress indicator after tapping signIn.google")
-      if let busyFrame {
-        assertSameRect(busyFrame, frameBefore, "signIn.google moved while signing in")
-      }
+      // The mock signs in after 0.3 s: the spinner is in the button meanwhile. One element-tree snapshot (not separate
+      // queries, which take ~0.4 s each on CI and read the cover as it slides off) with the button on screen.
+      let theme = appearance == .dark ? "dark" : "light"
+      let busy = captureBusy(app, tapped: "signIn.google", shot: "signin-signing-in", theme)
+      assertBusy(busy, tapped: "signIn.google", other: "signIn.apple", idleFrame: frameBefore, theme)
       waitForLabel(el(app, "study.front"), Self.firstFront, timeout: 10)
       waitForAbsence(el(app, "signIn.google"), "sign-in screen still shown after signing in")
       snapshot("signin-signed-in-study", appearance: appearance)
@@ -184,23 +176,27 @@ final class SignInUITests: SettingsTestCase {
     scrollIntoView(app, el(app, "settings.deleteAccount"))
     el(app, "settings.deleteAccount").tap()
     XCTAssertTrue(app.alerts.firstMatch.waitFor(timeout: 5), "no delete confirmation")
-    stub.deleteDelay = 4
+    stub.holdDelete()  // answered below, once the in-progress row is checked (a fixed delay ran out on slow CI)
     deleteConfirmButton(app).button.tap()
     // In progress: spinner in the row, row disabled and dimmed (no longer the full system red).
     let deleting = el(app, "settings.deleteAccount")
     let spinner = app.activityIndicators.firstMatch
-    XCTAssertTrue(spinner.waitFor(timeout: 3), "no spinner while deleting")
+    XCTAssertTrue(spinner.waitFor(timeout: 10), "no spinner while deleting")
     XCTAssertTrue(deleting.frame.insetBy(dx: 0, dy: -4).contains(CGPoint(x: spinner.frame.midX, y: spinner.frame.midY)),
                   "spinner not in the Delete Account row (\(spinner.frame) vs \(deleting.frame))")
     XCTAssertFalse(deleting.isEnabled, "Delete Account still enabled while deleting")
     let d = deleting.frame
-    let probe = ColorProbe(screenOf: app)
-    let reds = probe.colors(in: CGRect(x: d.minX, y: d.midY, width: d.width / 2, height: 1), step: 1)
-      .filter { $0.r - max($0.g, $0.b) > 30 }
+    // The row dims with an animation: sample until it settles (the request is held, so the row stays in progress).
+    var reds: [RGB] = []
+    _ = poll(timeout: 5) {
+      reds = ColorProbe(screenOf: app).colors(in: CGRect(x: d.minX, y: d.midY, width: d.width / 2, height: 1), step: 1)
+        .filter { $0.r - max($0.g, $0.b) > 30 }
+      return !reds.contains { $0.r - max($0.g, $0.b) > 150 }
+    }
     note("deleting row reddish pixels: \(reds.count), strongest \(reds.max { $0.r - max($0.g, $0.b) < $1.r - max($1.g, $1.b) }.map(\.description) ?? "none")")
     XCTAssertFalse(reds.contains { $0.r - max($0.g, $0.b) > 150 }, "deleting row still full red (looks tappable)")
     snapshot("settings-deleting", appearance: .light)
-    stub.deleteDelay = 0
+    stub.releaseDelete()
     let failed = app.alerts[Self.deleteFailed]
     XCTAssertTrue(failed.waitFor(timeout: 10), "no '\(Self.deleteFailed)' alert after a 500")
     XCTAssertEqual(stub.requests("DELETE", "/me").count, 1, "DELETE /me not sent once")
@@ -276,13 +272,13 @@ final class SignInUITests: SettingsTestCase {
       let idle = apple.frame
       note("[\(t.name)] signIn.apple isHittable \(apple.isHittable) isEnabled \(apple.isEnabled)")
       apple.tap()
-      var busy = captureBusy(app, shot: "signin-apple-signing-in", t.name)
+      var busy = captureBusy(app, tapped: "signIn.apple", shot: "signin-apple-signing-in", t.name)
       if busy == nil {
         // Rule out XCUITest's element resolution: a plain coordinate tap at the button's centre, then its leading end.
         for dx in [0.5, 0.1] {
           app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: idle.minX + idle.width * dx, dy: idle.midY)).tap()
-          busy = captureBusy(app, shot: "signin-apple-coordinate-tap-\(Int(dx * 100))", t.name)
+          busy = captureBusy(app, tapped: "signIn.apple", shot: "signin-apple-coordinate-tap-\(Int(dx * 100))", t.name)
           note("[\(t.name)] coordinate tap at \(Int(dx * 100)) % of signIn.apple: progress \(busy != nil)")
           if busy != nil { break }
         }
@@ -313,7 +309,7 @@ final class SignInUITests: SettingsTestCase {
       let google = el(app, "signIn.google")
       let idle = google.frame
       google.tap()
-      let busy = captureBusy(app, shot: "signin-google-signing-in", t.name)
+      let busy = captureBusy(app, tapped: "signIn.google", shot: "signin-google-signing-in", t.name)
       assertBusy(busy, tapped: "signIn.google", other: "signIn.apple", idleFrame: idle, t.name)
       waitForLabel(el(app, "study.front"), Self.firstFront, timeout: 10)
       app.terminate()
@@ -411,9 +407,10 @@ final class SignInUITests: SettingsTestCase {
     var frames: [String: CGRect] = [:]
   }
 
-  /// One element-tree snapshot as soon as an activity indicator shows (the mock signs in after 0.3 s), then a screenshot.
+  /// One element-tree snapshot as soon as an activity indicator shows inside the on-screen `tapped` button (the mock
+  /// signs in after 0.3 s), then a screenshot.
   @MainActor
-  private func captureBusy(_ app: XCUIApplication, shot name: String, _ theme: String) -> BusyState? {
+  private func captureBusy(_ app: XCUIApplication, tapped: String, shot name: String, _ theme: String) -> BusyState? {
     var found: BusyState?
     _ = poll(timeout: 1.5) {
       guard let root = try? app.snapshot() else { return false }
@@ -427,10 +424,16 @@ final class SignInUITests: SettingsTestCase {
         e.children.forEach(walk)
       }
       walk(root)
-      if s.indicators.isEmpty { return false }
-      // CI (iOS 26) once returned a tree shifted down by exactly the screen height while the screenshot showed
-      // every button in place: a transient accessibility frame, not a move. Wait for an on-screen tree.
-      if s.frames.values.contains(where: { !root.frame.contains(CGPoint(x: $0.midX, y: $0.midY)) }) {
+      // Only a tree where the tapped button is on screen with its spinner counts. CI (iOS 26) also returns trees with
+      // the cover shifted down by exactly the screen height (sliding off once signed in, while the screenshot can
+      // still show it in place) or already gone with Study's own spinner: not a move, so wait for an on-screen tree.
+      let onScreen = { (r: CGRect) in root.frame.contains(CGPoint(x: r.midX, y: r.midY)) }
+      guard let button = s.frames[tapped], onScreen(button),
+            s.indicators.contains(where: { button.contains(CGPoint(x: $0.midX, y: $0.midY)) }) else {
+        if !s.indicators.isEmpty { note("[\(theme)] busy tree without an on-screen \(tapped) spinner, retrying: \(s.frames)") }
+        return false
+      }
+      if s.frames.values.contains(where: { !onScreen($0) }) {
         note("[\(theme)] off-screen busy tree, retrying: \(s.frames)")
         return false
       }

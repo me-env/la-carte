@@ -10,6 +10,9 @@ final class StubAPIServer: @unchecked Sendable {
     var status = 200
     var body = ""
     var delay: TimeInterval = 0
+    /// When set, the response is sent only once this group is empty (after `delay`): holds a request open until the
+    /// test has seen the in-progress state, however slow the machine.
+    var hold: DispatchGroup? = nil
     /// Binary body (e.g. a PNG photo); wins over `body` when set.
     var data: Data? = nil
     var contentType = "application/json"
@@ -128,10 +131,14 @@ final class StubAPIServer: @unchecked Sendable {
     let extra = response.headers.map { "\($0.key): \($0.value)\r\n" }.joined()
     let head = "HTTP/1.1 \(response.status) Stub\r\nContent-Type: \(response.contentType)\r\n" + extra
       + "Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+    let queue = queue, hold = response.hold
     queue.asyncAfter(deadline: .now() + response.delay) {
-      connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in
-        connection.cancel()
-      })
+      let send: @Sendable () -> Void = {
+        connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in
+          connection.cancel()
+        })
+      }
+      if let hold { hold.notify(queue: queue, execute: send) } else { send() }
     }
   }
 }
