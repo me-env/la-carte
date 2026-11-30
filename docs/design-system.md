@@ -190,6 +190,8 @@ app-only). Rules:
 - **Third-party artwork** (since 2026-11-29): official files only, committed byte-for-byte with their SHA-256 pinned
   in a test, used as their owner's guidelines say: Apple's App Store badge (only when the URL is set) and Sign in
   with Apple logo, Google's "G". Never redraw, recolour or re-export them; CSS may scale (aspect kept) and crop.
+  One exception (user decision 2026-11-30, spec 033f): T3 Code's mark on `/connect`, cut out of its app icon (the
+  square removed, nothing else changed), our file's hash pinned with the source commit.
 - **Consent page** (`oauth.py`, `STYLE`): one column centred 48 px above the middle (optical centre). Two 44 px
   pills: Sign in with Apple (black on light, white on dark) and Continue with Google (Google's Light / Dark button
   colours, its "G" cropped at 22 px from the bundle's 40 px icon-button SVG scaled 1.1x, 11 px to the title).

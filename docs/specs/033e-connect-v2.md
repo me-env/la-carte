@@ -6,6 +6,8 @@ Owners: design-lead (logo files, last-row check) → api-engineer (web) → code
 Amends: [033d](033d-connect-on-mac.md) (and through it 033, 033b, 033c). Where they disagree, 033e wins. 033d's
 "Source of truth" table stays the source of truth for every command, link, diff and note. This spec **extends** it
 (OpenCode, Claude's install link, the new per-page texts) and changes only the web page's structure. Backlog #83.
+Amended by: [033f](033f-connect-phone-computer.md) (phone and computer setups, T3 Code mark, "Using another tool?"):
+where they disagree, 033f wins.
 Design: [`docs/design/connect.md`](../design/connect.md) (design-lead, feadc0e + b39bcb0; blind A/B 8/10 vs 4/10).
 Design reference: the current `/connect` render (033c/033d), `docs/design/reference/04-list-dark.jpg` (grouped tiles
 on a surface), 030h's text pages.
@@ -89,8 +91,8 @@ opens the app's own add dialog), one line saying what to do next, and the 033d d
    - `Logo(light: str, dark: str | None, scale: float)` (file names under `site/media/logos/`) or `None`. `None` =
      the tile and the page header show the name only: the mark slot collapses, the tile keeps its size.
    - **Logos** for Claude, Claude Code, ChatGPT, Codex, Vibe, Vibe CLI, Pi, VS Code, Cursor and OpenCode (files in
-     the table under "Logo files"). **Name only** for T3 Code: its only mark is an app-icon square, which the design
-     rejects (and its `TRADEMARK.md` forbids implying endorsement).
+     the table under "Logo files"). T3 Code: the mark cut out of its app icon (the user's decision, 2026-11-30;
+     033f decision 10). Was: name only.
    - **Trademark line** (`p#trademarks` in the footer of every `/connect*` page, a secondary line): the exact text
      is the `TRADEMARKS` constant in `site.py` (`test_site.py` pins the same literal):
      "Claude, Claude Code, ChatGPT, Codex, Mistral, Vibe, Cursor, Pi, OpenCode and T3 Code are trademarks of their
@@ -309,7 +311,7 @@ Committed byte for byte from the owners' files; only the file names were changed
 | VS Code | `vscode.svg` | `74ad401c6487a0dc5af1f6b2935556ab2d3553ae45effc7e1697b4d117d046b6` | code.visualstudio.com/brand (icons zip) |
 | Cursor | `CUBE_2D_LIGHT.svg` / `CUBE_2D_DARK.svg` (dark) | `c483c02f78eb2619778fdd959e72a9adfac4844854472cd2653d4cbfd60e4d71` / `cd0e3e5d8991a4cdd4577f8896cd063105207665165c73e25a1ff918dd367eb7` | cursor.com/brand (brand-assets zip) |
 | OpenCode | `opencode-logo-transparent-light.svg` / `opencode-logo-transparent-dark.svg` (dark) | `8fb1cffb7171c85d4c12a8219250f31a397e316b53e94ca14c171452eb3efed7` / `502ff18efbef0432d8a702481669767c0738d744d18c45d6c3bd3b776d2d6a8e` | opencode.ai/brand/files/ ("Default" logo; 4:5, min 16×20, no recolour; the suffix names the **background**: `-light` is dark ink) |
-| T3 Code | none (name only) | — | its only mark, `assets/prod/logo.svg` in pingdotgg/t3code, is an app-icon square |
+| T3 Code | `t3code-mark*.svg` (design-lead) | pinned in `test_site.py` (our file: the owner's mark with the app-icon square removed, nothing else changed) | `assets/prod/logo.svg` in pingdotgg/t3code (commit recorded with the hash). User decision 2026-11-30, spec 033f decision 10; was: name only |
 
 ## Deviations recorded (api-engineer, 6472c0e; accepted)
 - **HEAD on every site route**, not only `/connect*`: `render_pages()` pages all take GET and HEAD (one route
