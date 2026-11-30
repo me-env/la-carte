@@ -305,14 +305,15 @@ img, video { display: block; max-width: 100%; height: auto; }
 .connect ol { margin: var(--space-s) 0 0; }
 .connect .note { margin-top: var(--space-s); font-size: var(--text-subheadline); color: var(--ink-secondary); }
 .connect details { margin-top: var(--space-m); }
+.connect details + details { margin-top: 0; }
 .connect summary { cursor: pointer; padding: 10px 0; }
 .connect summary + * { margin-top: var(--space-m); }
 .connect details > * + * { margin-top: var(--space-s); }
 /* Code wraps, never scrolls sideways; one click selects the whole block, even without the script. */
-.snippet { margin-top: var(--space-m); display: flex; flex-direction: column; align-items: flex-end; }
+.snippet { margin-top: var(--space-m); position: relative; }
+.snippet + .note { margin-top: var(--space-m); }
 .snippet pre {
   margin: 0;
-  align-self: stretch;
   padding: 12px 16px;
   background: var(--surface);
   border-radius: var(--radius-row);
@@ -329,7 +330,6 @@ img, video { display: block; max-width: 100%; height: auto; }
 .copy:not([hidden]) {
   min-height: 44px;
   padding: 0 var(--space-s);
-  margin-right: calc(-1 * var(--space-s));
   border: 0;
   background: none;
   color: var(--ink);
@@ -337,6 +337,15 @@ img, video { display: block; max-width: 100%; height: auto; }
   font-size: var(--text-subheadline);
   font-weight: 500;
   cursor: pointer;
+}
+/* Copy sits inside its block, top-right on the first line; the code keeps a gutter for it, so wrapped lines never
+   run under it. At phone width it takes its own row at the block's bottom-right, so the code keeps the full width
+   (a URL wraps mid-word otherwise). */
+.snippet:has(.copy:not([hidden])) pre { padding-right: 72px; }
+.copy:not([hidden]) { position: absolute; top: 2px; right: 0; padding: 0 var(--space-m); }
+@media (max-width: 480px) {
+  .snippet:has(.copy:not([hidden])) pre { padding-right: 16px; padding-bottom: 40px; }
+  .copy:not([hidden]) { top: auto; bottom: 0; }
 }
 .copy:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; border-radius: 8px; }
 

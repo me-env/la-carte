@@ -193,11 +193,24 @@ app-only). Rules:
 - **Consent page** (`oauth.py`, `STYLE`): one column centred 48 px above the middle (optical centre). Two 44 px
   pills: Sign in with Apple (black on light, white on dark) and Continue with Google (Google's Light / Dark button
   colours, its "G" cropped at 22 px from the bundle's 40 px icon-button SVG scaled 1.1x, 11 px to the title).
-- **Code blocks and Copy buttons** (`/connect`, spec 033c): monospaced system stack, `--surface` fill, hairline
-  ring, radius 12; they wrap, never scroll sideways; `user-select: all`. Copy is a plain ink text button ("Copy" →
-  "Copied" for 2 s), hidden until `/site/copy.js` runs.
-- **No** JavaScript (one exception: `/site/copy.js` on `/connect`, spec 033c), web fonts, external resources,
-  gradients, banners, carousels, device frames or Vyst icons.
+- **Code blocks** (`/connect`, spec 033c): `pre > code` (inline `code` in running text), monospaced system stack
+  (`ui-monospace, SFMono-Regular, Menlo, monospace`) at 15 px (`--text-subheadline`), `--surface` fill, 1 px
+  `--hairline` ring, radius 12, padding 12 × 16, 16 px above. They wrap (`pre-wrap`, `overflow-wrap: anywhere`),
+  never scroll sideways; `user-select: all`, so one click selects the block even without the script.
+- **Copy buttons:** a plain ink text button, 15 px weight 500, 44 px tall hit area; "Copy" → "Copied" for 2 s. No
+  icon, no pink, no system blue. Hidden until `/site/copy.js` runs (select-all is the fallback). It always sits
+  inside its block, never floating between a block and the next line: wider than a phone (481 px up) top-right on
+  the first line, with a 72 px right gutter (its 44 px hit area reaches the block's edge) so wrapped code never runs under it; at phone width on its own row at
+  the block's bottom-right (40 px bottom padding), so the code keeps the full width and a URL doesn't break
+  mid-word. A note after a block is 16 px below it; consecutive `<details>` rows stack with no extra margin.
+- **Connect page structure:** the text page as is (brand bar, 640 px column, 20 px `h2`, footer); `h3` per client
+  at 17 px weight 600 with the maker beside it in 13 px `--ink-secondary`; steps in an `ol`; notes in 15 px
+  `--ink-secondary`; extras in `<details>` with the system disclosure marker (no custom chevrons), the summary in
+  ink with 10 px vertical padding.
+- **No** JavaScript, web fonts, external resources, gradients, banners, carousels, device frames or Vyst icons.
+  One JavaScript exception: `/site/copy.js`, a same-origin file loaded (`defer`) only by `/connect` under CSP
+  `script-src 'self'` there alone; it only shows the Copy buttons and writes to the clipboard (no network, no
+  storage). Never inline scripts, never a second script without a spec.
 
 ## QA visual checklist
 Screen visuals are judged on real-view renders (`scripts/ios-test.sh --render`) or UI-test screenshots, never hand-built mocks. Glass is judged only on UI-test screenshots.
