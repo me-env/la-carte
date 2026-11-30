@@ -26,6 +26,14 @@ function recordRatings(page: Page): string[] {
 const front = (page: Page) => page.getByTestId("study.front");
 const back = (page: Page) => page.getByTestId("study.back");
 
+/** After a sheet hides: its close event comes a task later, and its Close button had focus (Space on a focused
+ *  button is the button's own). Linux WebKit keeps focus on the hidden button for 100–500 ms (CI run 46462521511
+ *  measured it), so also wait for focus to leave the closed sheet. */
+async function sheetClosed(page: Page) {
+  await page.waitForTimeout(100);
+  await expect.poll(() => page.evaluate(() => !document.activeElement?.closest("dialog"))).toBe(true);
+}
+
 async function studyDeck(page: Page, pairs: [string, string][]): Promise<User> {
   const user = await newUser();
   await addCards(user, pairs);
@@ -427,7 +435,7 @@ test("study_keys: D opens Cards, N the editor (phase 2, AC 25/28); ? opens the s
     await expect(sheet.getByRole("listitem").getByText(action, { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();
-  await page.waitForTimeout(100); // the dialog's close event comes a task after it hides
+  await sheetClosed(page);
   // Keys work again after the sheet closed.
   await page.keyboard.press("Space");
   await expect(back(page)).toHaveText("hello");
@@ -446,7 +454,7 @@ for (const reduce of [true, false]) {
       expect(await animation("study.shortcuts")).toBe(reduce ? "fade-in" : "sheet-in");
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("study.shortcuts")).toBeHidden();
-      await page.waitForTimeout(100); // the dialog's close event comes a task after it hides
+      await sheetClosed(page);
       await page.keyboard.press("Space");
       // The answer fade and the colour crossfade stay.
       expect(await animation("study.back")).toBe("fade-in");

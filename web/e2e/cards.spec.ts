@@ -719,7 +719,10 @@ test("editor_beforeunload: closing the tab with a dirty editor asks; a clean one
   // Let the first page go.
   page.removeAllListeners("dialog");
   page.on("dialog", (dialog) => void dialog.accept());
+  // close({ runBeforeUnload }) returns before the page is gone: wait, so the prompt isn't answered after the test ends.
+  const closed = page.waitForEvent("close");
   await page.close({ runBeforeUnload: true });
+  await closed;
 });
 
 // ---------- AC 33: deep links ----------
@@ -834,11 +837,12 @@ test.describe(() => {
     await expect(clear).toBeVisible();
     // The engine's own cancel button is hidden: the field's right side is flat (Chromium drew a blue ×, WebKit a grey one).
     expect(await rightSideIsFlat(page, search), "no native search-cancel button in the field").toBe(true);
-    // Positive control: the same check sees the native button when a stylesheet brings it back.
+    // Positive control: the same check sees the native button when a stylesheet brings it back (whichever way the app
+    // hides it: appearance, display, or the background/mask Linux WebKit draws the glyph with).
     await page.evaluate(() => {
       const sheet = new CSSStyleSheet();
       sheet.replaceSync(
-        'input[type="search"]::-webkit-search-cancel-button { appearance: auto; -webkit-appearance: searchfield-cancel-button; }',
+        'input[type="search"]::-webkit-search-cancel-button { appearance: auto; -webkit-appearance: searchfield-cancel-button; display: revert; visibility: revert; background: revert; -webkit-mask: revert; mask: revert; }',
       );
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     });
