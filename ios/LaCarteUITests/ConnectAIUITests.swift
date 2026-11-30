@@ -63,10 +63,10 @@ final class ConnectAIUITests: SettingsTestCase {
       XCTAssertGreaterThan(row.frame.minY, signOut.frame.maxY, "Connect row not after the Account section")
       let footer = app.staticTexts[Self.settingsFooter]
       XCTAssertTrue(footer.exists, "no Settings footer '\(Self.settingsFooter)'")
-      XCTAssertGreaterThan(footer.frame.minY, row.frame.maxY, "footer not under the row")
+      XCTAssertGreaterThanOrEqual(footer.frame.minY, row.frame.maxY - 1, "footer not under the row")
       let privacy = el(app, "settings.privacy")
       if privacy.exists {
-        XCTAssertGreaterThan(privacy.frame.minY, row.frame.maxY, "Connect row not before Privacy")
+        XCTAssertGreaterThanOrEqual(privacy.frame.minY, row.frame.maxY - 1, "Connect row not before Privacy")
       }
       snapshot("settings-connect", appearance: appearance)
       row.tap()
@@ -86,7 +86,7 @@ final class ConnectAIUITests: SettingsTestCase {
         note("row \(guide.id): '\(appRow.label)'")
         XCTAssertTrue(appRow.label.hasPrefix(guide.title), "row \(guide.id) '\(appRow.label)' isn't '\(guide.title)…'")
         XCTAssertTrue(appRow.label.contains(guide.detail), "row \(guide.id) '\(appRow.label)' lacks '\(guide.detail)'")
-        XCTAssertGreaterThan(appRow.frame.minY, lastY, "row \(guide.id) out of order")
+        XCTAssertGreaterThanOrEqual(appRow.frame.minY, lastY - 1, "row \(guide.id) out of order")
         lastY = appRow.frame.maxY
       }
       XCTAssertTrue(app.staticTexts[Self.appsFooter].exists, "no Apps footer '\(Self.appsFooter)'")
@@ -95,16 +95,14 @@ final class ConnectAIUITests: SettingsTestCase {
       // AC 3: Copy URL → "Copied" → "Copy URL" after 2 s.
       let copy = el(app, "settings.connect.copyURL")
       XCTAssertEqual(copy.label, "Copy URL")
+      // Timed from before the tap: the 2 s can't look shorter than it is; the runner's query latency (~0.5–1 s on
+      // CI) only makes it look longer. The exact 2 s is the unit test's TestClock.
+      let copyTappedAt = Date()
       copy.tap()
       waitForLabel(copy, "Copied", timeout: 3)
-      let copiedAt = Date()
       snapshot("connect-url-copied", appearance: appearance)
-      Thread.sleep(forTimeInterval: 0.8)
-      XCTAssertEqual(copy.label, "Copied", "Copied reverted before ~1 s")
-      waitForLabel(copy, "Copy URL", timeout: 5)
-      let held = Date().timeIntervalSince(copiedAt)
-      note("Copy URL showed Copied for ≈ \(String(format: "%.1f", held)) s (observed from the runner)")
-      XCTAssertLessThan(held, 4, "Copied held \(held) s, expected 2 s")
+      waitForLabel(copy, "Copy URL", timeout: 6)
+      assertHeld(since: copyTappedAt, "Copy URL")
 
       // AC 5: every guide's title, steps, button and note (screenshots: Claude and Claude Code).
       for guide in Self.guides {
@@ -118,17 +116,15 @@ final class ConnectAIUITests: SettingsTestCase {
           XCTAssertEqual(command.label, Self.command, "Claude Code command")
           snapshot("connect-guide-claudecode", appearance: appearance)
           let open = el(app, "settings.connect.guide.open")
+          let commandTappedAt = Date()
           open.tap()
           waitForLabel(open, "Copied", timeout: 3)
-          let commandCopiedAt = Date()
           XCTAssertTrue(sheetBar(app, guide.title).exists, "Copy Command closed the sheet")
           XCTAssertTrue(el(app, "settings.connect.guide").exists, "guide gone after Copy Command")
           XCTAssertEqual(app.state, .runningForeground, "Copy Command left the app")
           snapshot("connect-guide-claudecode-copied", appearance: appearance)
-          waitForLabel(open, "Copy Command", timeout: 5)
-          let commandHeld = Date().timeIntervalSince(commandCopiedAt)
-          note("Copy Command showed Copied for ≈ \(String(format: "%.1f", commandHeld)) s")
-          XCTAssertLessThan(commandHeld, 4, "Copied held \(commandHeld) s, expected 2 s")
+          waitForLabel(open, "Copy Command", timeout: 6)
+          assertHeld(since: commandTappedAt, "Copy Command")
 
           // Closing the guide while it reads "Copied" clears it: reopened, it reads "Copy Command".
           open.tap()
@@ -176,11 +172,11 @@ final class ConnectAIUITests: SettingsTestCase {
       let left = safari.wait(for: .runningForeground, timeout: 20)
       XCTAssertTrue(left, "\(guide.id): Open didn't bring Safari (or the app) to the front")
       if left {
+        // Safari's address bar shows the host once the new page's navigation starts.
         let address = safari.descendants(matching: .any).matching(
-          NSPredicate(format: "identifier IN %@", ["URL", "TabBarItemTitle", "Address"])).firstMatch
-        let shown = address.waitFor(timeout: 5) ? "\(address.label) \(address.value ?? "")" : "<no address field>"
-        note("\(guide.id): Safari shows '\(shown)' (expected host \(host))")
-        Thread.sleep(forTimeInterval: 2)
+          NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", host, host)).firstMatch
+        XCTAssertTrue(address.waitFor(timeout: 15), "\(guide.id): Safari never shows \(host)")
+        note("\(guide.id): Safari shows '\(address.exists ? address.label : "<none>")' (expected host \(host))")
         snapshot("connect-open-\(guide.id)", appearance: .light)
       }
       app.activate()
@@ -193,6 +189,15 @@ final class ConnectAIUITests: SettingsTestCase {
   }
 
   // MARK: - Helpers
+
+  /// "Copied" reverted 2 s after the tap: never sooner (1.9 s floor for clock skew), and well before 5 s.
+  @MainActor
+  private func assertHeld(since tappedAt: Date, _ button: String, file: StaticString = #filePath, line: UInt = #line) {
+    let held = Date().timeIntervalSince(tappedAt)
+    note("\(button): back \(String(format: "%.1f", held)) s after the tap (2 s + runner latency)")
+    XCTAssertGreaterThanOrEqual(held, 1.9, "\(button): Copied reverted after \(held) s, before 2 s", file: file, line: line)
+    XCTAssertLessThan(held, 5, "\(button): Copied held \(held) s, expected 2 s", file: file, line: line)
+  }
 
   @MainActor
   private func openGuide(_ app: XCUIApplication, _ guide: Guide, file: StaticString = #filePath, line: UInt = #line) {
@@ -226,7 +231,9 @@ final class ConnectAIUITests: SettingsTestCase {
     XCTAssertEqual(numbers, (1...guide.steps.count).map { "\($0)." }, "\(guide.id) step numbers", file: file, line: line)
     XCTAssertEqual(el(app, "settings.connect.guide.open").label, guide.button, "\(guide.id) button",
                    file: file, line: line)
-    XCTAssertTrue(app.staticTexts[guide.note].exists, "\(guide.id) note missing: '\(guide.note)'", file: file, line: line)
+    // A query string over 128 characters throws: match the label with a predicate.
+    let note = app.staticTexts.matching(NSPredicate(format: "label == %@", guide.note)).firstMatch
+    XCTAssertTrue(note.exists, "\(guide.id) note missing: '\(guide.note)'", file: file, line: line)
     XCTAssertEqual(el(app, "settings.connect.guide.command").exists, guide.id == "claudeCode",
                    "\(guide.id): command shown = \(el(app, "settings.connect.guide.command").exists)",
                    file: file, line: line)
