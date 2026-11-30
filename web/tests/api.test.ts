@@ -1,0 +1,109 @@
+// The typed client (spec 034 decision 9) and AC 7's unit side: one refresh and one retry on a 401, the error kinds.
+import { describe, expect, it, vi } from "vitest";
+import { ApiError, createApi } from "../src/lib/api";
+import type { RefreshResult } from "../src/lib/session";
+
+type Answer = Response | Error;
+
+function setup(answers: Answer[], refreshes: RefreshResult[] = ["ok"]) {
+  let token = 1;
+  const session = {
+    accessToken: vi.fn(async () => ({ token: `at-${token}` })),
+    refresh: vi.fn(async () => {
+      const result = refreshes.shift() ?? "ok";
+      if (result === "ok") token++;
+      return result;
+    }),
+  };
+  const fetch = vi.fn(async () => {
+    const answer = answers.shift()!;
+    if (answer instanceof Error) throw answer;
+    return answer;
+  });
+  return { api: createApi(fetch as unknown as typeof globalThis.fetch, session), fetch, session };
+}
+
+const ok = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+const status = (code: number, body?: unknown) =>
+  new Response(body === undefined ? null : JSON.stringify(body), { status: code });
+
+async function kind(promise: Promise<unknown>) {
+  try {
+    await promise;
+    return "resolved";
+  } catch (error) {
+    return error instanceof ApiError ? error.kind : String(error);
+  }
+}
+
+describe("api", () => {
+  it("calls each endpoint as APIClient does", async () => {
+    const { api, fetch } = setup(Array.from({ length: 6 }, () => ok({})));
+    await api.dueCards(100);
+    await api.review("c1", "good");
+    await api.updateCard("c1", "front", "back");
+    await api.reportCard("c1", "other", "typo");
+    await api.reportCard("c1", "wrong");
+    await api.notes("ada lovelace");
+    const calls = fetch.mock.calls as unknown as [string, RequestInit][];
+    expect(calls.map(([path, init]) => [init.method, path, init.body])).toEqual([
+      ["GET", "/cards/due?limit=100", undefined],
+      ["POST", "/cards/c1/review", '{"rating":"good"}'],
+      ["PATCH", "/cards/c1", '{"front":"front","back":"back"}'],
+      ["POST", "/cards/c1/report", '{"reason":"other","comment":"typo"}'],
+      ["POST", "/cards/c1/report", '{"reason":"wrong"}'],
+      ["GET", "/notes?query=ada%20lovelace", undefined],
+    ]);
+    expect(calls[0][1].headers).toEqual({ Authorization: "Bearer at-1" });
+    expect(calls[1][1].headers).toEqual({ Authorization: "Bearer at-1", "Content-Type": "application/json" });
+  });
+
+  it("asks /stats for the device's time zone", async () => {
+    const { api, fetch } = setup([ok({})]);
+    await api.stats();
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    expect(fetch.mock.calls[0]).toEqual([`/stats?tz=${encodeURIComponent(zone)}`, expect.anything()]);
+  });
+
+  it("creates deck tokens only", async () => {
+    const { api, fetch } = setup([ok({}, 201)]);
+    await api.createToken("script", null);
+    expect((fetch.mock.calls[0] as unknown as [string, RequestInit])[1].body).toBe(
+      '{"name":"script","scope":"deck","expires_in_days":null}',
+    );
+  });
+
+  it("retries a 401 once after a refresh, with the new token", async () => {
+    const { api, fetch, session } = setup([status(401), ok([])]);
+    expect(await api.dueCards()).toEqual([]);
+    expect(session.refresh).toHaveBeenCalledTimes(1);
+    const calls = fetch.mock.calls as unknown as [string, RequestInit][];
+    expect(calls.map(([, init]) => (init.headers as Record<string, string>).Authorization)).toEqual([
+      "Bearer at-1",
+      "Bearer at-2",
+    ]);
+  });
+
+  it("is unauthorized when the retry or the refresh answers 401; offline when the refresh can't connect", async () => {
+    expect(await kind(setup([status(401), status(401)]).api.dueCards())).toBe("unauthorized");
+    expect(await kind(setup([status(401)], ["signedOut"]).api.dueCards())).toBe("unauthorized");
+    expect(await kind(setup([status(401)], ["offline"]).api.dueCards())).toBe("offline");
+  });
+
+  it("maps the failures to one kind each", async () => {
+    expect(await kind(setup([new TypeError("Failed to fetch")]).api.dueCards())).toBe("offline");
+    expect(await kind(setup([status(404)]).api.deleteNote("n"))).toBe("notFound");
+    expect(await kind(setup([status(500)]).api.me())).toBe("failed");
+    const invalid = setup([status(422, { detail: "You have 20 tokens." })]).api.createToken("x", 90);
+    await expect(invalid).rejects.toMatchObject({ kind: "invalid", detail: "You have 20 tokens." });
+  });
+
+  it("doesn't send a request without a token", async () => {
+    const { api, fetch, session } = setup([]);
+    session.accessToken.mockResolvedValueOnce({ failed: "offline" } as never);
+    expect(await kind(api.dueCards())).toBe("offline");
+    session.accessToken.mockResolvedValueOnce({ failed: "signedOut" } as never);
+    expect(await kind(api.dueCards())).toBe("unauthorized");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});

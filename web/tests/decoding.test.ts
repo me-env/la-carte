@@ -1,0 +1,116 @@
+// The web's DecodingTests (spec 034 decision 9): real API responses (tests/fixtures, captured from a local API)
+// carry exactly the keys `lib/types.ts` declares. A contract change fails here until the types follow.
+import { describe, expect, it } from "vitest";
+import type { Card, DeckStats, Me, Note, NoteCard, PersonalToken, Report } from "../src/lib/types";
+import cardReviewed from "./fixtures/card-reviewed.json";
+import cardsDue from "./fixtures/cards-due.json";
+import me from "./fixtures/me.json";
+import noteBasic from "./fixtures/note-basic.json";
+import notePerson from "./fixtures/note-person.json";
+import notes from "./fixtures/notes.json";
+import report from "./fixtures/report.json";
+import stats from "./fixtures/stats.json";
+import tokens from "./fixtures/tokens.json";
+
+/** What `response.json()` gives the client: untyped JSON, read as the declared type. */
+const decode = <T>(json: unknown) => json as T;
+const keys = <T>(...names: (keyof T)[]) => [...names].map(String).sort();
+const sorted = (value: object) => Object.keys(value).sort();
+
+const cardKeys = keys<Card>(
+  "id",
+  "note_id",
+  "type",
+  "prompt",
+  "answer",
+  "fields",
+  "front",
+  "back",
+  "state",
+  "due",
+  "last_review",
+  "created_at",
+  "updated_at",
+);
+const noteKeys = keys<Note>("id", "type", "fields", "cards", "next", "created_at", "updated_at");
+const noteCardKeys = keys<NoteCard>("id", "prompt", "answer", "state", "due", "last_review");
+
+describe("decoding real API responses", () => {
+  it("GET /cards/due: [Card], basic and person", () => {
+    const cards = decode<Card[]>(cardsDue);
+    for (const card of cards) expect(sorted(card)).toEqual(cardKeys);
+    expect(cards.map((card) => card.type)).toContain("person");
+    const person = cards.find((card) => card.prompt.includes("photo"))!;
+    expect(person.answer).toEqual(["name", "description"]);
+    expect(person.fields.photo).toMatch(/^https:/);
+  });
+
+  it("POST /cards/{id}/review: the rescheduled Card", () => {
+    const card = decode<Card>(cardReviewed);
+    expect(sorted(card)).toEqual(cardKeys);
+    expect(card.last_review).not.toBeNull();
+  });
+
+  it("GET /stats: DeckStats", () => {
+    const value = decode<DeckStats>(stats);
+    expect(sorted(value)).toEqual(
+      keys<DeckStats>(
+        "total",
+        "due",
+        "new",
+        "reviewed_today",
+        "next_due",
+        "new_today",
+        "milestone",
+        "streak",
+        "streak_start",
+        "history_start",
+        "history",
+        "due_new",
+        "at_risk_total",
+        "at_risk_done",
+        "reviews_total",
+        "reviews_done",
+      ),
+    );
+    expect(Number.isNaN(Date.parse(value.next_due!))).toBe(false);
+  });
+
+  it("notes: Note with nested cards and next", () => {
+    for (const note of decode<Note[]>([noteBasic, notePerson, ...notes])) {
+      expect(sorted(note)).toEqual(noteKeys);
+      for (const card of note.cards) expect(sorted(card)).toEqual(noteCardKeys);
+    }
+    const person = decode<Note>(notePerson);
+    expect(person.next?.card_id).toBe(person.cards[0].id);
+  });
+
+  it("POST /cards/{id}/report: Report with its card", () => {
+    const value = decode<Report>(report);
+    expect(sorted(value)).toEqual(
+      keys<Report>(
+        "id",
+        "card_id",
+        "note_id",
+        "reason",
+        "comment",
+        "status",
+        "resolution",
+        "created_at",
+        "updated_at",
+        "resolved_at",
+        "card",
+      ),
+    );
+    expect(sorted(value.card!)).toEqual(cardKeys);
+  });
+
+  it("GET /me and /me/tokens", () => {
+    expect(sorted(decode<Me>(me))).toEqual(keys<Me>("id", "email", "provider", "created_at"));
+    for (const token of tokens as PersonalToken[]) {
+      expect(sorted(token)).toEqual(
+        keys<PersonalToken>("id", "name", "scope", "created_at", "expires_at", "last_used_at"),
+      );
+    }
+  });
+});

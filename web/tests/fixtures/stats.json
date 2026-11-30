@@ -1,0 +1,18 @@
+{
+  "total": 4,
+  "due": 1,
+  "new": 3,
+  "reviewed_today": 1,
+  "next_due": "2026-11-30T13:11:19.466066Z",
+  "new_today": 1,
+  "milestone": 15,
+  "streak": 1,
+  "streak_start": "2026-11-30",
+  "history_start": "2026-11-30",
+  "history": "s",
+  "due_new": 1,
+  "at_risk_total": 0,
+  "at_risk_done": 0,
+  "reviews_total": 0,
+  "reviews_done": 0
+}

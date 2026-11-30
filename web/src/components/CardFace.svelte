@@ -1,0 +1,132 @@
+<script lang="ts">
+  import { answerTier, centredClass, leadingClass, leads, lineCount, promptTier, tierClass } from "../lib/cardText";
+  import { text, type Side, type StudyStore } from "../state/study.svelte";
+  import PersonCard from "./PersonCard.svelte";
+
+  // The card (spec 017; web-app.md §5): the question, and the answer in a slot reserved before reveal so the question
+  // never moves. Tier from characters, axis from rendered lines. Click reveals; a double-click on a text edits it
+  // (spec 010), elsewhere on the card it opens the report menu (spec 015).
+  let { store }: { store: StudyStore } = $props();
+
+  const card = $derived(store.card!);
+  const question = $derived(text(card, "front"));
+  const answer = $derived(text(card, "back"));
+  const questionTier = $derived(tierClass[promptTier(question)]);
+  const answerTierClass = $derived(tierClass[answerTier(answer)]);
+
+  let questionEl = $state<HTMLElement>();
+  let answerEl = $state<HTMLElement>();
+  let questionLines = $state(1);
+  let answerLines = $state(1);
+  const questionLeads = $derived(leads(questionLines));
+  const answerLeads = $derived(questionLeads || leads(answerLines));
+
+  function lines(el: HTMLElement | undefined): number {
+    if (!el) return 1;
+    return lineCount(el.getBoundingClientRect().height, parseFloat(getComputedStyle(el).lineHeight));
+  }
+
+  // Re-measured when the card, its text or the window changes.
+  $effect(() => {
+    void [question, answer, questionEl, answerEl];
+    const measure = () => {
+      questionLines = lines(questionEl);
+      answerLines = lines(answerEl);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    if (questionEl) observer.observe(questionEl.parentElement!);
+    return () => observer.disconnect();
+  });
+
+  function editText(side: Side, event: MouseEvent) {
+    if (!store.canEditInline) return;
+    event.stopPropagation();
+    store.startEdit(side);
+  }
+
+  function onFieldKey(event: KeyboardEvent) {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      store.saveEdit();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      store.cancelEdit();
+    }
+  }
+
+  function focus(node: HTMLTextAreaElement) {
+    node.focus();
+    node.setSelectionRange(node.value.length, node.value.length);
+  }
+</script>
+
+{#snippet field(side: Side, classes: string)}
+  <textarea
+    class="{classes} field-sizing-content w-full resize-none bg-transparent outline-none"
+    data-testid={side === "front" ? "study.frontField" : "study.backField"}
+    aria-label={side === "front" ? "Front" : "Back"}
+    rows="1"
+    bind:value={store.editing!.draft}
+    onkeydown={onFieldKey}
+    onblur={() => store.saveEdit()}
+    use:focus></textarea>
+{/snippet}
+
+<!-- The card's keys are Study's (Space, Enter, E, R): the click and double-click are the pointer's shortcuts. -->
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+<main
+  class="grid min-h-0 flex-1 items-center-safe overflow-y-auto px-6"
+  data-testid="study.card"
+  onclick={() => store.reveal()}
+  ondblclick={() => store.openReportMenu()}
+>
+  {#if card.type === "person"}
+    <PersonCard
+      {card}
+      revealed={store.isRevealed}
+      onPhotoFailed={(url, side) => store.photoFailed(card.id, url, side)}
+    />
+  {:else}
+    {@const questionClasses = [
+      "font-medium tracking-title transition-colors",
+      questionTier,
+      questionLeads ? leadingClass : centredClass,
+      store.isRevealed ? "text-ink-receded" : "text-ink",
+    ].join(" ")}
+    {@const answerClasses = [
+      answerTierClass,
+      questionLeads ? "font-medium" : "font-normal",
+      answerLeads ? leadingClass : centredClass,
+    ].join(" ")}
+    <div class="mx-auto flex w-full max-w-card flex-col gap-6">
+      {#if store.editing?.side === "front"}
+        {@render field("front", questionClasses)}
+      {:else}
+        <p
+          bind:this={questionEl}
+          class={questionClasses}
+          data-testid="study.front"
+          ondblclick={(event) => editText("front", event)}
+        >
+          {question}
+        </p>
+      {/if}
+      {#if store.editing?.side === "back"}
+        {@render field("back", `${answerClasses} text-ink`)}
+      {:else if store.isRevealed}
+        <p
+          bind:this={answerEl}
+          class="{answerClasses} animate-fade-in text-ink"
+          data-testid="study.back"
+          ondblclick={(event) => editText("back", event)}
+        >
+          {answer}
+        </p>
+      {:else}
+        <p bind:this={answerEl} class="{answerClasses} invisible" aria-hidden="true">{answer}</p>
+      {/if}
+    </div>
+  {/if}
+</main>

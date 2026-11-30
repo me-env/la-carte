@@ -1,0 +1,5 @@
+node_modules
+dist
+dist-render
+test-results
+playwright-report

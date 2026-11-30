@@ -1,0 +1,33 @@
+<script lang="ts" module>
+  // The icon set (web-app.md §1.5): SF Symbols' regular weight redrawn, 1.6 px stroke at 22 px, round caps.
+  export type IconName = "list" | "plus" | "xmark" | "retry";
+</script>
+
+<script lang="ts">
+  let { name }: { name: IconName } = $props();
+</script>
+
+<svg
+  class="size-5.5"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.6"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  aria-hidden="true"
+>
+  {#if name === "list"}
+    <path d="M9 6h11M9 12h11M9 18h11" /><circle cx="4.5" cy="6" r=".6" /><circle cx="4.5" cy="12" r=".6" /><circle
+      cx="4.5"
+      cy="18"
+      r=".6"
+    />
+  {:else if name === "plus"}
+    <path d="M12 4v16M4 12h16" />
+  {:else if name === "xmark"}
+    <path d="M6 6l12 12M18 6L6 18" />
+  {:else if name === "retry"}
+    <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" /><path d="M19.5 4v4h-4" />
+  {/if}
+</svg>
