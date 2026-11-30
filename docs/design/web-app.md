@@ -129,6 +129,8 @@ Svelte components (if a component needs one, the missing piece belongs in `app.c
 @theme inline {
   --color-background: var(--background);
   --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-thumb: var(--thumb);
   --color-ink: var(--ink);
   --color-ink-secondary: var(--ink-secondary);
   --color-ink-receded: var(--ink-receded);
@@ -145,6 +147,8 @@ Svelte components (if a component needs one, the missing piece belongs in `app.c
     color-scheme: light dark;
     --background:    light-dark(#F9FAF5, #1A1A1A);
     --surface:       light-dark(#FFFFFF, #252525);
+    --surface-raised: light-dark(#FFFFFF, #303030); /* alerts, action sheets: dark lifts what floats (1.29:1 on dimmed rows) */
+    --thumb:         light-dark(#FFFFFF, rgb(255 255 255 / 0.2));  /* segmented thumb: dark 1.9:1 on its track (surface was 1.03) */
     --ink:           light-dark(#1C1C1C, #F2F2F0);
     --ink-secondary: light-dark(#6B6B69, #8E8E8C);  /* web: 5.1:1 in light, as on the site; dark 4.67:1 on surface */
     --ink-receded:   light-dark(#737371, #8E8E8C);  /* web: iOS #8A8A88 is 3.3:1 in light (#737371 4.5:1), 4.43 on dark surface */
@@ -159,6 +163,7 @@ Svelte components (if a component needs one, the missing piece belongs in `app.c
   :root[data-theme="forest"] {
     color-scheme: dark;  /* forest forces the dark scheme, as in the app */
     --background: #0E1913; --surface: #16241B; --ink: #EEF2EC; --ink-secondary: #83938A; --ink-receded: #83938A;
+    --surface-raised: #22362A;  /* 1.37:1 on dimmed forest rows */
   }
   @media (prefers-contrast: more) { :root, :root[data-theme] { --ink-secondary: var(--ink); } }  /* receded stays: 4.5:1, carries 017 #17 */
   @media (min-width: 64rem) { :root { --card-scale: 1.25; } }               /* a laptop is read from ~1.5x a phone's distance */
@@ -172,6 +177,8 @@ Svelte components (if a component needs one, the missing piece belongs in `app.c
   input, textarea { caret-color: var(--accent); }  /* accent rule: the text caret */
   /* <dialog> UA defaults cleared once (§6 "<dialog> note"): sheets and alerts carry their own recipes. */
   dialog { margin: auto; padding: 0; border: 0; max-width: none; max-height: none; color: inherit; background: none; }
+  /* One clear control everywhere (§6 `SearchField`): the engines' own (Chromium blue, WebKit grey) are hidden. */
+  input[type="search"]::-webkit-search-cancel-button, input[type="search"]::-webkit-search-decoration { appearance: none; }
 }
 
 /* ---------- Variants ---------- */
@@ -493,7 +500,7 @@ The class lists, exactly as the mockups use them (`gen.py`). Each is written onc
 | notice | `text-center text-subheadline text-ink-secondary` |
 | `CardFace` stage | `grid min-h-0 flex-1 items-center-safe overflow-y-auto px-6 stage-box` |
 | person photo / placeholder | `photo-fit aspect-4/5 rounded-sheet bg-hairline object-cover` (no `w-*`; §5) |
-| `ReportMenu` (`<dialog>`) / group / item | `mx-auto mb-0 w-full max-w-measure animate-sheet-in p-2 pb-6 backdrop:bg-scrim motion-reduce:animate-fade-in md:mb-auto md:max-w-alert md:p-0` / `overflow-hidden rounded-alert bg-surface separators-inset md:shadow-alert` (from `md` it floats over dimmed rows of
+| `ReportMenu` (`<dialog>`) / group / item | `mx-auto mb-0 w-full max-w-measure animate-sheet-in p-2 pb-6 backdrop:bg-scrim motion-reduce:animate-fade-in md:mb-auto md:max-w-alert md:p-0 overflow-visible` (`overflow-visible`: a modal dialog is `overflow: auto` by the UA, which clips the groups' shadow) / `overflow-hidden rounded-alert bg-surface-raised separators-inset md:shadow-alert` (from `md` it floats over dimmed rows of
 the same surface and needs the lift), Cancel's group + `mt-2` / `flex min-h-11 w-full cursor-pointer items-center justify-center px-4 py-2.75 text-body hover:bg-ink/4 focus-ring focus-ring-inset`, Cancel + `font-semibold` |
 | `CardText` | `mx-auto flex w-full max-w-card flex-col gap-6` + `text-center *:text-balance` (1–2 lines) or `text-left *:text-pretty` (3+) |
 | question | `font-medium tracking-title transition-colors` + tier + `text-ink` → `text-ink-receded` on reveal |
@@ -511,6 +518,7 @@ the same surface and needs the lift), Cancel's group + `mt-2` / `flex min-h-11 w
 | pane / inner | `min-h-0 flex-1 overflow-y-auto px-4 pb-10` / `mx-auto max-w-measure` |
 | screen title | `text-title font-bold tracking-title` |
 | `SearchField` (`<label>`) | `my-4 flex min-h-11 items-center gap-2 rounded-row bg-surface px-4 text-ink-secondary ring-1 ring-hairline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink`; glyph `size-4.25` stroke 1.8 (the placeholder's weight, not an icon button's 22 px) |
+| its clear button (with a query, in place of the `/` cap) | `<button type="button" aria-label="Clear search" data-testid="deck.search.clear">` `-mr-3.5 grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-ink-secondary hover:text-ink focus-ring`; glyph `xmark.circle.fill` drawn at `size-4.25` (17 px, the search glyph's size): `<circle cx=8.5 cy=8.5 r=8.5 fill=currentColor>` + an x from 6 to 11 on both axes, `stroke-surface` 1.6 round caps. The 44 px box centres the glyph, `-mr-3.5` puts its right edge 16 px from the field's edge, mirroring the search glyph. Click: empty the query, keep focus in the input |
 | its input / `/` cap | `min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-secondary` / `hidden font-sans rounded-key px-1.25 text-footnote ring-1 ring-hairline ring-inset keys:sm:inline` |
 | list | `grid grid-cols-1 gap-2` (`grid-cols-1` is `minmax(0,1fr)`: without it a long truncated row widens the column past the window) |
 | `NoteRow` | `block rounded-row bg-surface px-4 py-3 ring-1 ring-hairline hover:ring-ink/20 focus-ring`; meta `flex justify-between gap-4 text-footnote text-ink-secondary`; front `truncate`; back `truncate text-ink-secondary`; person: `mt-1 flex items-center gap-3` around the avatar and a `min-w-0` text block |
@@ -522,9 +530,9 @@ the same surface and needs the lift), Cancel's group + `mt-2` / `flex min-h-11 w
 | cell detail / value / chevron | `block text-footnote text-ink-secondary` / `inline-flex items-center gap-1.5 text-ink-secondary` / `h-3.25 w-2 shrink-0 text-ink-secondary` |
 | group footnote | `mx-4 mt-2 text-footnote text-ink-secondary` |
 | `Field` / label / input | `grid min-h-11 w-full gap-0.5 px-4 py-2.75 text-left` / `text-footnote text-ink-secondary` / `field-sizing-content min-h-6 resize-none bg-transparent text-ink outline-none placeholder:text-ink-secondary`; single-line inputs (Photo URL) + `text-ellipsis` |
-| `Segmented` / segment | `grid rounded-seg bg-ink/6 p-0.5` + `grid-cols-4 mx-4` (Appearance, inside a `py-2` group) or `grid-cols-2 mx-auto my-4 w-55` (Basic / Person) / `min-h-8 cursor-pointer rounded-thumb text-subheadline text-ink focus-ring aria-pressed:bg-surface aria-pressed:font-semibold aria-pressed:shadow-thumb` |
+| `Segmented` / segment | `grid rounded-seg bg-ink/6 p-0.5` + `grid-cols-4 mx-4` (Appearance, inside a `py-2` group) or `grid-cols-2 mx-auto my-4 w-55` (Basic / Person) / `min-h-8 cursor-pointer rounded-thumb text-subheadline text-ink focus-ring aria-pressed:bg-thumb aria-pressed:font-semibold aria-pressed:shadow-thumb` |
 | Revoke | `min-h-11 cursor-pointer rounded-row px-4 text-body text-destructive hover:bg-hairline focus-ring` |
-| `Alert` (`<dialog>`) | `w-full max-w-alert overflow-hidden rounded-alert bg-surface text-center shadow-alert backdrop:bg-scrim`; body `px-4 pt-5 pb-4`, title `text-body leading-snug font-semibold`, message `mt-1 text-footnote`; actions `grid grid-cols-2 border-t border-hairline`, buttons `min-h-11 cursor-pointer focus-ring focus-ring-inset`, the second + `border-l border-hairline font-semibold text-destructive` |
+| `Alert` (`<dialog>`) | `w-full max-w-alert overflow-hidden rounded-alert bg-surface-raised text-center shadow-alert backdrop:bg-scrim`; body `px-4 pt-5 pb-4`, title `text-body leading-snug font-semibold`, message `mt-1 text-footnote`; actions `grid grid-cols-2 border-t border-hairline`, buttons `min-h-11 cursor-pointer focus-ring focus-ring-inset`, the second + `border-l border-hairline font-semibold text-destructive` |
 | `SignIn` | `safe-area h-dvh` > `grid h-full place-items-center p-6` > `mb-24 w-full max-w-signin text-center`; mark `mx-auto size-18`; title `mt-6 text-title font-bold tracking-title`; line `mt-2 text-ink-secondary`; buttons `mt-10 grid gap-3` of `.signin-button` (`.apple`); legal `mt-6 text-footnote text-ink-secondary`, link `underline decoration-1 underline-offset-3 focus-ring` |
 
 **`<dialog>` note.** The mockups draw sheets and alerts with a fixed wrapper, because a static page can't open a
@@ -694,3 +702,52 @@ footnote under search results (§5).
 6. `ActionSheet.svelte` and `ReportMenu.svelte` action group: + `md:shadow-alert` (dark, 1440: the menu's `#252525`
    sat on dimmed `#1C1C1C` rows at about 1.1:1 and read as another row).
 
+
+**QA follow-ups** (`qa/reports/034-phase2.md`, screens in `qa/screenshots/034-phase2/web/`; measured on the Chromium
+PNGs, contrast as WCAG ratios):
+7. **Basic | Person in dark.** Measured (`web-editor-new-person-390-dark`): thumb `#252525` on track `#272726`,
+   **1.03:1**, and the thumb is the *darker* one (`surface` is darker than `ink/6` over `background`). iOS lifts the
+   thumb in dark (grey thumb on a near-black track). New token `--thumb: light-dark(#FFFFFF, rgb(255 255 255 / 0.2))`
+   + `--color-thumb` (§2; translucent so forest tints itself); segment `aria-pressed:bg-surface` →
+   **`aria-pressed:bg-thumb`** (§6). Dark: 1.91:1 on the sheet's track, 1.89:1 inside a Settings group; ink on the
+   thumb 6.97 / 6.15:1. Light is unchanged (`#FFFFFF`). Appearance's segmented control gets it too (same component).
+8. **Action sheet at 1440.** The shadow never rendered: no ring, no shadow pixel at the group's edge in light or dark
+   (`web-deck-menu-1440-*`, row `y 806`: `#1C1C1C` straight to `#252525`). A modal `<dialog>` is `overflow: auto`
+   (HTML rendering defaults) and `ActionSheet`'s dialog wraps the groups exactly from `md` (`md:p-0`), so it clips
+   their `md:shadow-alert`. Two changes:
+   - `ActionSheet.svelte` dialog: + **`overflow-visible`**.
+   - Shadow alone is too little in dark (black on near-black; tone stays 1.11:1, `#252525` on dimmed `#1C1C1C`).
+     New token `--surface-raised: light-dark(#FFFFFF, #303030)`, forest `#22362A` (§2): what floats over content
+     is lighter in dark, as iOS's elevated colours. `ActionSheet.svelte` `group`, `ReportMenu.svelte` and
+     `Alert.svelte` dialogs: **`bg-surface` → `bg-surface-raised`**. Dark 1.29:1 on dimmed rows plus the hairline
+     ring and shadow; forest 1.37:1; ink 11.8:1, destructive 4.68:1 on it. Rule: no `ink-secondary` text on
+     `surface-raised` (4.0:1); the alert's message stays `ink`.
+9. **Focus ring on Close in the not-found editor.** The browser is right by its own rules: after a page load with no
+   pointer input, programmatic focus matches `:focus-visible`, and `showModal()` focuses the first control. But the
+   design is wrong: an iOS sheet opens with nothing highlighted, and Close is not where the user's attention
+   belongs. Decision: **a sheet focuses its title on open**, not its first control (the APG pattern when the
+   first control isn't the natural start; VoiceOver reads the title, Tab goes to Close next).
+   - `Sheet.svelte`: after `showModal()`, focus `#{labelledby}` (`dialog.querySelector<HTMLElement>("#" + labelledby)?.focus()`
+     in the `modal` attach or an `onopen` step; Sheet only).
+   - The titles it points at (`NoteEditor.svelte` `#editor-title`, `Deck.svelte` `#deck-title`, later Settings):
+     + **`tabindex="-1"`** and **`outline-none`** (a heading is not a control: no ring, ever).
+   - Unchanged: a new card still focuses its first field (`focusFirstField` runs after, in a microtask); `/` still
+     focuses search; `Alert` still focuses Keep editing (a default button is the right start there); a real Tab
+     still shows the ring on Close.
+   QA: re-render `web-editor-notfound-*`, `web-editor-edit-*`, `web-deck-list-*` (no ring); assert
+   `document.activeElement` is the title in the edit and not-found cases and the first textarea in new.
+10. **Search clear button** (`deck.search.clear`), recipe in §6 `SearchField`:
+   - app.css base: hide `::-webkit-search-cancel-button` and `::-webkit-search-decoration` (§2), both engines,
+     so ours is the only one.
+   - Rendered only while the query is non-empty, in the `/` cap's place (§5: one trailing control).
+   - `<button type="button" aria-label="Clear search" data-testid="deck.search.clear"
+     class="-mr-3.5 grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-ink-secondary hover:text-ink focus-ring">`.
+     44 × 44 hit area, exactly the field's height, so the field doesn't grow.
+   - Glyph: `xmark.circle.fill` at 17 px (`size-4.25`, the search glyph's size): a `currentColor` disc
+     (`r = 8.5`) with an x from 6 to 11 on both axes in a 17-unit viewBox, `stroke-surface`, width 1.6, round caps.
+     `ink-secondary` disc: 5.1:1 light, 4.67:1 dark on the field.
+   - Position: `-mr-3.5` (14 px) into the field's 16 px right padding; the 44 px box centres the 17 px glyph with
+     13.5 px either side, so the glyph's right edge sits 15.5 ≈ 16 px from the field's edge, mirroring the search
+     glyph's 16 px on the left. The input's `gap-2` stays.
+   - Click: set the query to "" (results come back at once, no debounce needed for empty) and focus the input. Esc
+     in a non-empty field clears it as before.
