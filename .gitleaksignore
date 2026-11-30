@@ -1,0 +1,3 @@
+# Known fake tokens (reviewed by secrets-guard): render harness mock PAT, UI-test stub token
+ea9b48b73a988407513b525f8f2b5d08b230c5f6:web/render/main.ts:generic-api-key:235
+6743c9f215d2231082857e60a43c8f189da19361:ios/LaCarteUITests/SettingsSupport.swift:generic-api-key:162
