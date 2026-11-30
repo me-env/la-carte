@@ -22,6 +22,8 @@ export interface User {
   /** A personal access token for seeding and checking the deck. */
   token: string;
   base: string;
+  /** The first-party (`la-carte-ios`) access token, valid one hour: `POST /me/tokens` accepts only these. */
+  access: string;
 }
 
 const b64url = (buffer: Buffer) => buffer.toString("base64url");
@@ -68,7 +70,7 @@ export async function newUser(baseURL = BASE, email = `u-${b64url(randomBytes(6)
       body: JSON.stringify({ name: "e2e" }),
     }),
   );
-  return { email, token: pat.token as string, base: baseURL };
+  return { email, token: pat.token as string, base: baseURL, access: tokens.access_token as string };
 }
 
 async function location(url: string): Promise<string> {
@@ -94,6 +96,15 @@ export async function rest(user: User, method: string, path: string, body?: unkn
   });
   if (response.status === 204) return null;
   return json(response);
+}
+
+/** Calls the REST API as `user`'s first-party app session (the only caller `POST /me/tokens` accepts). */
+export async function asApp(user: User, method: string, path: string, body?: unknown): Promise<Response> {
+  return fetch(new URL(path, user.base), {
+    method,
+    headers: { Authorization: `Bearer ${user.access}`, "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
 }
 
 /** Basic one-direction cards, due in this order (creation order). */
