@@ -81,10 +81,11 @@ revalidated on every load, so a deploy reaches every user on their next load.
   lockfile; `npm ci` everywhere.
 - **Docker** (multi-stage, `api/Dockerfile`): a first stage `FROM node:26-trixie-slim AS web` copies
   `web/package.json` + `package-lock.json`, runs `npm ci` (cached layer), copies `web/`, runs `npm run build`;
-  the runtime stage copies `/web/dist` to `/app/web` (owned by `lacarte`) and sets `LA_CARTE_WEB_DIR=/app/web`. The
+  the runtime stage copies `/web/dist` to `/app/web` (owned by root and read-only: `chmod -R a-w`, so a compromised
+  API process can't rewrite the JS it serves) and sets `LA_CARTE_WEB_DIR=/app/web`. The
   build context becomes the repo root: `docker-compose.yml` `build: {context: ., dockerfile: api/Dockerfile}`, and
-  a root `.dockerignore` (allow-list style: `api/` sources and `web/` sources only; never `ios/`, `qa/`, `docs/`,
-  `marketing/`, `node_modules`, `.env`, `*.db`). `api/.dockerignore` moves into it. Dokploy builds the compose
+  a root `.dockerignore` (allow-list style: `api/` sources and `web/`'s build inputs file by file; never `ios/`,
+  `qa/`, `docs/`, `marketing/`, `node_modules`, `.npmrc`, `.env`, `*.db`, tests or e2e). `api/.dockerignore` moves into it. Dokploy builds the compose
   file as before (cicd-lead confirms on a test deploy).
 - **Checks** (`scripts/web-test.sh`, the one command for engineers and CI): `npm ci` (if `node_modules` is stale) →
   `prettier --check` (with `prettier-plugin-svelte` + `prettier-plugin-tailwindcss`) → `eslint` (typescript-eslint,

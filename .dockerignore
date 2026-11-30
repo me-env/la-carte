@@ -7,13 +7,19 @@
 !api/.python-version
 !api/README.md
 !api/src/
-!web/
-# Inside the allowed folders: no installs, builds, test output, caches, env files or databases.
-web/node_modules
-web/dist
-web/dist-render
-web/test-results
-web/playwright-report
+# web/: only what `npm ci` + `npm run build` read, file by file (no dotfiles like .npmrc, no tests,
+# e2e, fixtures, node_modules or build output). A new build input must be added here.
+!web/package.json
+!web/package-lock.json
+!web/.node-version
+!web/index.html
+!web/vite.config.ts
+!web/svelte.config.js
+!web/tsconfig.json
+!web/src/
+!web/public/
+# Inside the allowed folders: no auth files, caches, env files or databases.
+**/.npmrc
 **/__pycache__
 **/.DS_Store
 **/.env*

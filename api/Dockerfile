@@ -36,8 +36,10 @@ FROM python:3.13-slim-trixie
 RUN useradd --system --uid 10001 --no-create-home lacarte \
  && mkdir /data && chown lacarte:lacarte /data
 COPY --from=build --chown=lacarte:lacarte /app/.venv /app/.venv
-# Only the build output: no node_modules, no sources.
-COPY --from=web --chown=lacarte:lacarte /web/dist /app/web
+# Only the build output: no node_modules, no sources. Root-owned and read-only, so a compromised API
+# process can't rewrite the JS it serves.
+COPY --from=web --chown=root:root /web/dist /app/web
+RUN chmod -R a-w /app/web
 ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     LA_CARTE_DATABASE_URL=sqlite:////data/la-carte.db \

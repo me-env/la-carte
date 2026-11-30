@@ -276,6 +276,12 @@ only works on `LA_CARTE_PUBLIC_URL`'s exact origin: its OAuth redirect is `<publ
 session routes (`/oauth/session*`) refuse any other `Origin`. Building the image needs Node only inside Docker
 (the `web` stage); the build output is never committed.
 
+**Don't host the API next to untrusted subdomains.** The web app's refresh token lives in the `lc_web` cookie
+(HttpOnly, `SameSite=Strict`, `Path=/oauth/session`). It can't use the `__Host-` prefix (that requires `Path=/`),
+so a sibling subdomain under the same parent domain (e.g. someone else's app on `*.example.com`) could set a
+look-alike `lc_web` cookie for our host ("cookie tossing") and pin the web app to an attacker's session. Give the
+API a domain whose other subdomains you control.
+
 ## Run the production image locally
 
 ```bash
