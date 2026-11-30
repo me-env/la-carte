@@ -45,9 +45,11 @@ opens the app's own add dialog), one line saying what to do next, and the 033d d
    - Template mechanics: `fill()`'s `<!-- if name -->` blocks do not nest (the regex is non-greedy), so every
      optional part of the page (each kind's primary action, the URL block, the command block, the diff, the token
      disclosure, the note, the Mac-only browser line, the phone next line) is **one top-level block**. No nesting.
-   - The home's tiles are HTML that `site.py` builds (every value `html.escape`d) and inserts through one raw
-     placeholder `{{{tiles_chat}}}` / `{{{tiles_coding}}}`. `fill()` gains triple-brace raw placeholders for
-     site-built fragments only; a pytest asserts no committed template uses `{{{` except these two.
+   - `fill()` gains triple-brace raw placeholders `{{{name}}}`. The allowed list is **exactly five**:
+     `tiles_chat`, `tiles_coding` (`connect.html`) and `mark` (`connect-app.html`), HTML that `site.py` builds with
+     every value `html.escape`d; `note` and `token_steps` (`connect-app.html`), committed string constants from
+     `connect_pages.py` only, never a deployment value (no URL, env var or setting reaches them unescaped). A pytest
+     enforces the list: any other `{{{…}}}` in a committed template fails.
 3. **Kinds** (the primary action; design note table, extended):
 
    | Kind | Apps | Primary element | Label | Click |
@@ -81,15 +83,21 @@ opens the app's own add dialog), one line saying what to do next, and the 033d d
    next line, caption, privacy note). Dropped from the page (the app keeps them): the steps (`ol`), the `open`
    commands for Claude and Vibe (`claude-open`, `vibe-open`; the primary does it), the Claude/Vibe "Open in the
    browser" links (Vibe keeps a Mac-only one), the in-page index, the top "Connector URL" section.
-6. **Logos: a per-tile `logo` field with a names-only fallback** (the owner's decision on trademarks is pending).
+6. **Logos on, with a trademark line** (the user's decision, 2026-11-30, answering "Logos on /connect: Anthropic,
+   OpenAI and Microsoft restrict using their logos. How to ship?": "Ship logos now with a trademark line"; design
+   note open question 1, option b).
    - `Logo(light: str, dark: str | None, scale: float)` (file names under `site/media/logos/`) or `None`. `None` =
      the tile and the page header show the name only: the mark slot collapses, the tile keeps its size.
-   - **Default now**: logos for Vibe and Vibe CLI (Mistral), Pi, Cursor. **Names only** for Claude, Claude Code,
-     ChatGPT, Codex, VS Code (approval-restricted, design note open question 1), OpenCode (its guidelines: "put no
-     other words next to the logo" and "never logo and wordmark together"; a tile is logo + name + caption, so it
-     needs the owner's reading) and T3 Code (its `TRADEMARK.md` forbids implying endorsement, and its only mark is an
-     app-icon square, which the design rejects). The manager flips a tile by adding its files + hashes; nothing else
-     changes.
+   - **Logos** for Claude, Claude Code, ChatGPT, Codex, Vibe, Vibe CLI, Pi, VS Code, Cursor and OpenCode (files in
+     the table under "Logo files"). **Name only** for T3 Code: its only mark is an app-icon square, which the design
+     rejects (and its `TRADEMARK.md` forbids implying endorsement).
+   - **Trademark line** (`p#trademarks` in the footer of every `/connect*` page, a secondary line): the exact text
+     is the `TRADEMARKS` constant in `site.py` (`test_site.py` pins the same literal):
+     "Claude, Claude Code, ChatGPT, Codex, Mistral, Vibe, Cursor, Pi, OpenCode and T3 Code are trademarks of their
+     respective owners. Visual Studio Code, VS Code, and the Visual Studio Code icon are trademarks of Microsoft
+     Corporation. La Carte isn’t affiliated with or endorsed by them." The second sentence is Microsoft's attribution
+     wording from its VS Code brand guidelines, word for word. A new app or mark on `/connect` adds its name here
+     in the same change.
    - Only files in use are committed. Each is the owner's file, byte for byte, its SHA-256 pinned in `test_site.py`
      (the `test_apple_web.py` pattern); never redrawn, recoloured or re-exported; CSS scales only (aspect kept),
      per-file `transform: scale()` from the design note. `<picture><source media="(prefers-color-scheme: dark)">`
@@ -238,14 +246,15 @@ every `/connect*` page.
 | 9 | Every `data-copy` points at an existing copy target on the same page; CLI primaries and Copy buttons are `hidden` in the HTML; paste primaries hold `span.if-copy` "Copy URL and open" and `span.no-copy` "Open", and `site.css` shows `.if-copy` only under `html.can-copy` | pytest |
 | 10 | `copy.js` ≤ 1.5 KB, free of 033d decision 8's deny-list, adds `can-copy` to `<html>` only when `navigator.clipboard` exists, and handles `a[data-copy]` without `preventDefault` | pytest (text) + QA (browser, AC 18) |
 | 11 | Editors: under `(hover: none) and (pointer: coarse)` the primary is hidden and `<slug>-mac-only` "Open this page on your Mac." shows; under `(hover: hover)` the reverse. Vibe: `vibe-app-link` + `vibe-next` + `vibe-browser-line` on pointer, `vibe-web-link` + `vibe-next-touch` on touch. The rules are CSS media queries only | pytest (CSS rules present) + QA render (AC 18) |
-| 12 | Logos: a tile with `logo=None` has no `<img>`/`<picture>`; a tile with a logo has `<img alt="">` (plus a dark `<source>` when the row has one) pointing at `/site/media/logos/<file>`. Every file in `site/media/logos/` is referenced by a row and has a pinned SHA-256; every pinned hash matches. Default set per decision 6 | pytest |
+| 12 | Logos: every tile and app-page header except T3 Code has `<img alt="">` (plus a dark `<source>` when the row has one) pointing at `/site/media/logos/<file>`, per the "Logo files" table; T3 Code's has no `<img>`/`<picture>`. Every file in `site/media/logos/` is referenced by a row and has a pinned SHA-256; every pinned hash matches. The footer of every `/connect*` page holds `#trademarks` whose text equals `TRADEMARKS` (decision 6) | pytest |
 | 13 | The privacy note on each page equals its kind's text; with `LA_CARTE_SOURCE_URL` unset no source sentence and no `{{` remain; set, it links there with `target="_blank" rel="noopener noreferrer"` | pytest |
-| 14 | No link to `/connect…` on any page carries `?`; the template uses no nested if-blocks; `{{{` appears only as `{{{tiles_chat}}}` and `{{{tiles_coding}}}` in `connect.html` | pytest |
+| 14 | No link to `/connect…` on any page carries `?`; the templates use no nested if-blocks; the only raw placeholders in committed templates are `{{{tiles_chat}}}`, `{{{tiles_coding}}}` (`connect.html`), `{{{mark}}}`, `{{{note}}}` and `{{{token_steps}}}` (`connect-app.html`), and `note`/`token_steps` values come only from `connect_pages.py` constants (decision 2) | pytest |
 | 15 | DCR accepts OpenCode v2's registration (`http://127.0.0.1:53124/callback`, `http://localhost:53124/callback`) and v1's (`http://127.0.0.1:19876/mcp/oauth/callback`) | pytest |
 | 16 | OpenCode diff fidelity (QA Mac, opencode installed in a throwaway HOME only; `OPENCODE_CONFIG_DIR` in the scratchpad, never the real `~/.config`): run both OpenCode commands (`auth` skipped) and compare the written entry with the diff. Report matched / differs (with the real hunk) / not installed | QA (report) |
 | 17 | App (phase 3): `ConnectApp.opencode` in Coding Agents after Codex, with the row detail "Anomaly", the commands, diffs and notes of the table (`ConnectTextsTests` case); 033d's app ACs hold for it | unit + UI (list re-shot) |
 | 18 | Screenshots (light + dark, `web-render.sh --path`): `web-connect-home` at 320, 390, 1280; `web-connect-claude`, `web-connect-chatgpt`, `web-connect-vibe`, `web-connect-codex`, `web-connect-opencode`, `web-connect-t3-code`, `web-connect-vscode` at 390 and 1280; `-open` variants of `codex` with both `<details>` open. `design-review.py --mode web` passes on all. In Safari and Chrome on the Mac (no app needed): clicking ChatGPT's primary leaves the URL on the clipboard after the tab opens; the Copy command primary reads "Copied" then "Copy command" | QA |
 | 19 | Left for the user: the checklist below | manual |
+| 20 | Logo safety: no file in `site/media/logos/` contains `<script`, an `on…=` attribute, `href=` (incl. `xlink:href=`), `<foreignObject`, `<!ENTITY` or `<!DOCTYPE`, or `url(http` (case-insensitive); a pytest scans every file. Every `.svg` response under `/site/media/` carries a restrictive `Content-Security-Policy` (`SVG_CSP` in `site.py`: `default-src 'none'; style-src 'unsafe-inline'`; it is same-origin with `/app`), so an SVG opened directly runs nothing and loads nothing | pytest |
 
 ## Left for the user (Mac + iPhone, real server; about 10 minutes)
 1. [ ] **Claude's prefilled dialog**: on `/connect/claude`, "Add to Claude" opens claude.ai with "La Carte" and the
@@ -258,11 +267,12 @@ every `/connect*` page.
 5. [ ] OpenCode: run the command, sign in in the browser, and `opencode mcp list` shows la-carte connected.
 6. [ ] T3 Code (if installed): after `claude mcp add` + sign-in from `/connect/claude-code`, a new Claude thread in
    T3 Code lists La Carte's tools without a second sign-in.
-7. [ ] **Logos** (the owner's call, design note open question 1): which tiles may carry their mark.
+7. [x] **Logos**: decided 2026-11-30, "Ship logos now with a trademark line" (decision 6). Left: glance at the
+   live home and say if any mark looks off.
 
 ## Screens & states
-- Home: one state (light, dark; 320 / 390 / 1280). Names-only tiles must look intentional, not broken: design-lead
-  checks a render with every tile names-only and with the default set.
+- Home: one state (light, dark; 320 / 390 / 1280). The one names-only tile (T3 Code) must look intentional, not
+  broken, next to the logo tiles: design-lead checks the render.
 - App page: one state per kind (direct, paste, cli, editor, pointer), plus Vibe's touch variant and an editor's
   touch variant. `web-render.sh` renders with a mouse pointer; the touch variants are judged on the iPhone (user
   check 3) unless tooling adds touch emulation (see Tooling request).
@@ -283,24 +293,32 @@ now (backlog #83 note). If the 033d iOS work on `connect-ai` hasn't started when
     home + eleven pages; headers for `/connect/*`.
   - `copy.js` per decision 4; `site.css` per the design note (tiles, header, `.primary`, `.on-pointer`/`.on-touch`,
     `.if-copy`/`.no-copy`, disclosures).
-  - `site/media/logos/`: the default-set files (sources and hashes below).
-  - `test_site.py`: ACs 1–15; 033d's page tests move to per-page assertions (same table constants).
+  - `site/media/logos/`: the files below (sources and hashes); `MediaFiles` adds AC 20's CSP to `.svg`.
+  - `TRADEMARKS` in `site.py`, shown in every `/connect*` footer (decision 6).
+  - `test_site.py`: ACs 1–15 and 20; 033d's page tests move to per-page assertions (same table constants).
 
-### Logo files (default set; full hashes pinned in the test)
+### Logo files (full hashes pinned in `test_site.py`)
+Committed byte for byte from the owners' files; only the file names were changed (see Deviations).
+
 | Tile(s) | File | SHA-256 | Source |
 |---|---|---|---|
+| Claude, Claude Code | `Claude-Spark-Clay.svg` | `6d53db4be375e899c937c26cf16684a80d6e869b1928d72b37748bef2560e219` | anthropic.com/press-kit (zip › Claude logos › 3 Claude Spark › `Claude Spark - Clay.svg`) |
+| ChatGPT, Codex | `OAI_OpenAI-Blossom_Black.svg` / `OAI_OpenAI-Blossom_White.svg` (dark) | `75c1e9fffa5e8c437bec1d67197a73992bca45d166c6ff23215185dea8fae92a` / `01d158767c4eec0e47bd617e67759c33da0accd1438be1a8d29dfdb99ce87285` | cdn.openai.com/brand/openai-logos.zip (openai.com/brand) |
 | Vibe, Vibe CLI | `Mistral-Icon-Gradient-RGB.svg` | `5aa0534fb52009c3ef9321544cd14d4b84ba34d4ee041abb3bdde9c3f2e765ca` | mistral.ai/brand (Mistral_Logos_2026.zip) |
-| Pi | `logo-auto.svg` | `abd66e7868b2d24f0f0895f9237ee8a6dcb22337583b0dc54aeb595acecb4d6b` | pi.dev ("Download SVG") |
-| Cursor | `CUBE_2D_LIGHT.svg` / `CUBE_2D_DARK.svg` | `c483c02f78eb2619778fdd959e72a9adfac4844854472cd2653d4cbfd60e4d71` / `cd0e3e5d8991a4cdd4577f8896cd063105207665165c73e25a1ff918dd367eb7` | cursor.com/brand (brand-assets zip) |
+| Pi | `pi-logo-auto.svg` | `abd66e7868b2d24f0f0895f9237ee8a6dcb22337583b0dc54aeb595acecb4d6b` | pi.dev ("Download SVG", published as `logo-auto.svg`) |
+| VS Code | `vscode.svg` | `74ad401c6487a0dc5af1f6b2935556ab2d3553ae45effc7e1697b4d117d046b6` | code.visualstudio.com/brand (icons zip) |
+| Cursor | `CUBE_2D_LIGHT.svg` / `CUBE_2D_DARK.svg` (dark) | `c483c02f78eb2619778fdd959e72a9adfac4844854472cd2653d4cbfd60e4d71` / `cd0e3e5d8991a4cdd4577f8896cd063105207665165c73e25a1ff918dd367eb7` | cursor.com/brand (brand-assets zip) |
+| OpenCode | `opencode-logo-transparent-light.svg` / `opencode-logo-transparent-dark.svg` (dark) | `8fb1cffb7171c85d4c12a8219250f31a397e316b53e94ca14c171452eb3efed7` / `502ff18efbef0432d8a702481669767c0738d744d18c45d6c3bd3b776d2d6a8e` | opencode.ai/brand/files/ ("Default" logo; 4:5, min 16×20, no recolour; the suffix names the **background**: `-light` is dark ink) |
+| T3 Code | none (name only) | — | its only mark, `assets/prod/logo.svg` in pingdotgg/t3code, is an app-icon square |
 
-Ready when approved (not committed now): OpenCode `opencode-logo-transparent-light.svg` /
-`opencode-logo-transparent-dark.svg` (`8fb1cffb7171c85d4c12a8219250f31a397e316b53e94ca14c171452eb3efed7` /
-`502ff18efbef0432d8a702481669767c0738d744d18c45d6c3bd3b776d2d6a8e`; opencode.ai/brand/files/, the "Default"
-logo; 4:5, min 16×20, clear space 2 strokes, no recolour, no implied endorsement; file suffix names the
-**background**: `-light` is dark ink); Claude, ChatGPT/Codex, VS Code per `docs/design/connect.md`'s table; T3 Code
-`assets/prod/logo.svg` (`fbceddbceeb75136fb8e2c702cf0fe459d153b629abbda6262a63d7c4c65e673`, github.com/pingdotgg/t3code,
-an app-icon square: needs design-lead's call even if approved). design-lead downloads the files from the owners'
-URLs and hands them to api-engineer; the test pins the bytes.
+## Deviations recorded (api-engineer, 6472c0e; accepted)
+- **HEAD on every site route**, not only `/connect*`: `render_pages()` pages all take GET and HEAD (one route
+  helper in `app.py`). Harmless (HEAD = GET without a body) and matches AC 3 for `/connect*`.
+- **Editors' next line hidden on phones**: on `/connect/vscode` and `/connect/cursor` the `<slug>-next` line
+  ("Click Install in …") carries `on-pointer`, so under the touch query only `<slug>-mac-only` shows. It names a
+  button the phone can't press. AC 11 reads with that: touch shows `-mac-only` only; pointer shows primary + next.
+- **Logo files renamed, bytes unchanged**: `Claude Spark - Clay.svg` → `Claude-Spark-Clay.svg` (no spaces in URLs),
+  Pi's `logo-auto.svg` → `pi-logo-auto.svg` (says whose it is). The pinned hashes are the owners' bytes.
 
 ## OpenCode findings (2026-11-30)
 - Two lines ship: **v2** (`@opencode/cli` 2.4.3, tag v2.4.3 2026-11-29, `opencode.ai/v2/install`, brew
@@ -340,7 +358,7 @@ URLs and hands them to api-engineer; the test pins the bytes.
 
 ## Accessibility identifiers (web element ids)
 - Home: `tile-<slug>` (11).
-- Every app page: `back`, `<slug>-next`, `privacy-note`; the primary per the Kinds table (`claude-add-link`,
+- Every `/connect*` page: `trademarks`. Every app page: `back`, `<slug>-next`, `privacy-note`; the primary per the Kinds table (`claude-add-link`,
   `chatgpt-link`, `vibe-app-link`, `vibe-web-link`, `<slug>-copy` for CLIs, `vscode-link`, `cursor-link`,
   `t3-code-link`).
 - Kept from 033d: `<slug>-url` (claude, chatgpt, vibe), `<slug>-command`, `<slug>-token-command`, `<slug>-diff`,
@@ -363,8 +381,7 @@ of 033d holds.
    three default logo sets to api-engineer.
 1. **api-engineer** (`connect-v2`): everything under "API / MCP changes". → code-reviewer → qa-validator (ACs 1–16,
    18; renders; design-critic only if design-lead asks).
-2. **The user**: the checklist (1–7). The manager sends the logo decision; flipping a tile is a data + file + hash
-   change.
+2. **The user**: the checklist (1–6, and a glance for 7).
 3. **ios-engineer**: AC 17 (with or after 033d's iOS work). → code-reviewer → qa-validator.
 
 ## Out of scope

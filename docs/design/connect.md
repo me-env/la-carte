@@ -153,7 +153,9 @@ Vibe (the button does it; keep it only if a test needs it), the "Connector URL" 
 
 ## Open questions (for the architect)
 
-1. **Trademark permission (blocking, owner's call).** Anthropic asks for prior approval, OpenAI for co-branding
+1. **Closed 2026-11-30: option (b).** The user: "Ship logos now with a trademark line". Logos on every tile
+   except T3 Code (app-icon square only); footer line `TRADEMARKS` in `site.py`, with Microsoft's VS Code
+   attribution (spec 033e decision 6). Original question: **Trademark permission (owner's call).** Anthropic asks for prior approval, OpenAI for co-branding
    approval, and Microsoft forbids the VS Code icon "to promote your own product" (a how-to page is arguably
    documentation). Options: (a) ask Anthropic, OpenAI and Microsoft by email and ship logos once they say yes;
    (b) ship now with the logos as nominative "connect to X" use, plus a one-line trademark attribution in the
