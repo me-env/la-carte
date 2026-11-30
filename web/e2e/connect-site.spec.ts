@@ -11,7 +11,9 @@ const OFFSITE = /^https:\/\/(chatgpt\.com|chat\.mistral\.ai|claude\.ai|vscode\.d
 
 test.beforeEach(async ({ context }) => {
   // Never reach the real apps: off-site https pages answer with a stub.
-  await context.route(OFFSITE, (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<p>stub</p>" }));
+  await context.route(OFFSITE, (route) =>
+    route.fulfill({ status: 200, contentType: "text/html", body: "<p>stub</p>" }),
+  );
 });
 
 /** The clipboard, read from a separate stub origin: the /connect pages' Permissions-Policy forbids clipboard-read. */

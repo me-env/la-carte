@@ -8,7 +8,9 @@ import { BASE } from "./helpers";
 const OFFSITE = /^https:\/\/(chatgpt\.com|chat\.mistral\.ai|claude\.ai|vscode\.dev)\//;
 
 test.beforeEach(async ({ context }) => {
-  await context.route(OFFSITE, (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<p>stub</p>" }));
+  await context.route(OFFSITE, (route) =>
+    route.fulfill({ status: 200, contentType: "text/html", body: "<p>stub</p>" }),
+  );
 });
 
 /** Which setup is on screen: exactly one must be visible. */
@@ -176,9 +178,15 @@ test("testConnectSend_noAPIStaysHidden", async ({ page }) => {
 
 // ---------- Detection by the media query (device emulation) ----------
 
-const { defaultBrowserType: _a, ...iPhone } = devices["iPhone 15"];
-const { defaultBrowserType: _b, ...iPhoneLandscape } = devices["iPhone 15 landscape"];
-const { defaultBrowserType: _c, ...iPad } = devices["iPad (gen 7)"];
+// Drop defaultBrowserType so the device can run in either browser project.
+const withoutBrowser = (d: (typeof devices)[string]) => {
+  const copy = { ...d } as Partial<typeof d>;
+  delete copy.defaultBrowserType;
+  return copy;
+};
+const iPhone = withoutBrowser(devices["iPhone 15"]);
+const iPhoneLandscape = withoutBrowser(devices["iPhone 15 landscape"]);
+const iPad = withoutBrowser(devices["iPad (gen 7)"]);
 
 for (const [name, device, setup] of [
   ["iPhone", iPhone, "phone"],
@@ -200,7 +208,10 @@ for (const [name, device, setup] of [
       await expectSetup(page, other);
       if (process.env.E2E_SHOTS) {
         await page.goto(`${BASE}/connect`);
-        await page.screenshot({ path: `${process.env.E2E_SHOTS}/connect-detect-${name}-${browserName}.png`, fullPage: false });
+        await page.screenshot({
+          path: `${process.env.E2E_SHOTS}/connect-detect-${name}-${browserName}.png`,
+          fullPage: false,
+        });
       }
     });
   });
