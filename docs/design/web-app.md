@@ -654,7 +654,8 @@ slot (§5), long answers regular (§5).
     Stack both labels in each button (`grid *:col-start-1 *:row-start-1`), the inactive one `invisible`, so the
     button is always as wide as its wider label.
 13. `Shortcuts.svelte`: key caps in this sheet `min-w-6` so single-glyph caps line up (arrows and digits wobble by
-    2 px today); the sheet is content-sized from `md` (`md:h-auto` instead of `md:h-sheet`).
+    2 px today); the sheet is content-sized from `md`: `md:h-fit` (on the `<dialog>`, which
+    is the panel here; `md:max-h-sheet-max` still caps it) instead of `md:h-sheet`, and its inner column `md:h-auto`.
 
 Accepted as is: the report action sheet on a phone shows the dimmed rating row through the 8 px gap above Cancel
 (iOS does the same); the counter hides while editing (as iOS, `StudyView` line 87); the milestones popover's done
