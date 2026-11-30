@@ -294,7 +294,7 @@ Feature tree (specs 001–004, 030c/d):
 AppFeature ── study: StudyFeature                      (home, always on screen)
            └─ destination: .deck(DeckFeature)          ── destination: .editor(NoteEditorFeature)
                            .addNote(NoteEditorFeature)                 .settings(SettingsFeature)
-                           .settings(SettingsFeature)  ── AccessTokensFeature (030d)
+                           .settings(SettingsFeature)  ── AccessTokensFeature (030d), ConnectAIFeature (033)
                            .signIn(SignInFeature)      (full-screen cover while signed out — 030c)
 ```
 Changes flow up as delegates: `CardEditor.saved` → Deck/App; `Settings.serverChanged` → Deck;
