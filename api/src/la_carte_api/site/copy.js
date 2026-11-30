@@ -1,20 +1,25 @@
-// Spec 033c: the Copy buttons of /connect. Shows them, then copies a block's text on click.
-// No network, no storage. Without the clipboard API the buttons stay hidden (select-all still works).
+// Spec 033e: the copy controls of the /connect pages. With the clipboard API: marks <html> with
+// "can-copy" (a link's label then reads "Copy URL and open …"), shows the hidden buttons, and on a
+// click copies the target block's text, synchronously, before a link leaves. A link then follows
+// itself: this script never navigates. A button reads "Copied" for 2 s. No network, no storage.
+// Without the clipboard API nothing changes: buttons stay hidden, select-all still works.
 if (navigator.clipboard) {
-  for (const button of document.querySelectorAll("button[data-copy]")) {
-    button.hidden = false;
-    button.addEventListener("click", async () => {
-      const block = document.getElementById(button.dataset.copy);
-      try {
-        await navigator.clipboard.writeText(block.textContent);
-      } catch {
-        return; // denied or unavailable: the label stays "Copy"
-      }
-      button.textContent = "Copied";
-      clearTimeout(button.reset);
-      button.reset = setTimeout(() => {
-        button.textContent = "Copy";
-      }, 2000);
+  document.documentElement.classList.add("can-copy");
+  for (const control of document.querySelectorAll("[data-copy]")) {
+    const label = control.textContent;
+    const isButton = control.tagName === "BUTTON";
+    control.hidden = false;
+    control.addEventListener("click", () => {
+      const block = document.getElementById(control.dataset.copy);
+      const copied = navigator.clipboard.writeText(block.textContent);
+      copied.then(() => {
+        if (!isButton) return;
+        control.textContent = "Copied";
+        clearTimeout(control.reset);
+        control.reset = setTimeout(() => {
+          control.textContent = label;
+        }, 2000);
+      }, () => {}); // denied or unavailable: the label stays
     });
   }
 }

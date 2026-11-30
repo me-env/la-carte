@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F9FAF5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1A1A1A" media="(prefers-color-scheme: dark)">
+<title>Connect {{name}} · la carte</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/site/site.css">
+<script src="/site/copy.js" defer></script>
+</head>
+<body>
+<div class="page">
+
+<header class="brandbar">
+  <a href="/"><img class="app-icon" src="/icon.svg" width="32" height="32" alt="">la carte</a>
+</header>
+
+<!-- Spec 033e: one page per app, filled from its row in connect_pages.py (spec 033d's "Source of
+     truth"). Each optional part is one top-level if-block: blocks don't nest. Copy targets hold
+     text only. Never put a token here. -->
+<main class="doc connect">
+  <a class="back" id="back" href="/connect"><span aria-hidden="true">‹</span> All apps</a>
+  <header class="app-head">
+    {{{mark}}}
+    <div>
+      <h1>{{name}}</h1>
+      <p class="subtitle">{{subtitle}}</p>
+    </div>
+  </header>
+
+  <div class="act">
+<!-- if open_web -->
+    <a class="{{primary_class}}" id="{{primary_id}}" href="{{link}}" target="_blank" rel="noopener noreferrer">{{primary_label}}</a>
+<!-- end --><!-- if open_app -->
+    <a class="{{primary_class}}" id="{{primary_id}}" href="{{link}}" rel="noreferrer">{{primary_label}}</a>
+<!-- end --><!-- if paste_app -->
+    <a class="primary on-pointer" id="{{slug}}-app-link" data-copy="{{slug}}-url" href="{{link}}" rel="noreferrer"><span class="if-copy">Copy URL and open</span><span class="no-copy">Open</span> {{name}}</a>
+<!-- end --><!-- if paste_web -->
+    <a class="{{paste_web_class}}" id="{{paste_web_id}}" data-copy="{{slug}}-url" href="{{web_link}}" target="_blank" rel="noopener noreferrer"><span class="if-copy">Copy URL and open</span><span class="no-copy">Open</span> {{name}}</a>
+<!-- end --><!-- if cli -->
+    <button type="button" class="primary" id="{{slug}}-copy" data-copy="{{slug}}-command" hidden>Copy command</button>
+<!-- end --><!-- if pointer -->
+    <a class="primary" id="{{primary_id}}" href="{{link}}">{{primary_label}}</a>
+<!-- end -->
+    <p class="{{next_class}}" id="{{slug}}-next">{{next}}</p>
+<!-- if next_touch -->
+    <p class="next on-touch" id="{{slug}}-next-touch">{{next_touch}}</p>
+<!-- end --><!-- if editor -->
+    <p class="meta on-touch" id="{{slug}}-mac-only">Open this page on your Mac.</p>
+<!-- end --><!-- if browser_line -->
+    <p class="meta on-pointer" id="{{slug}}-browser-line">No {{name}} app? <a id="{{slug}}-browser-link" href="{{web_link}}" target="_blank" rel="noopener noreferrer">Open it in the browser</a></p>
+<!-- end --><!-- if pointer -->
+    <p class="meta" id="{{slug}}-other">Using Codex or OpenCode in {{name}}? Set up <a href="/connect/codex">Codex</a> or <a href="/connect/opencode">OpenCode</a>.</p>
+<!-- end -->
+  </div>
+
+<!-- if url_label -->
+  <p class="label">{{url_label}}</p>
+  <div class="snippet">
+    <pre><code id="{{slug}}-url">{{mcp_url}}</code></pre>
+    <button type="button" class="copy" data-copy="{{slug}}-url" hidden>Copy</button>
+  </div>
+<!-- end --><!-- if cli -->
+  <div class="snippet">
+    <pre><code id="{{slug}}-command">{{command}}</code></pre>
+  </div>
+<!-- end --><!-- if editor -->
+  <p class="label">Or run this in Terminal</p>
+  <div class="snippet">
+    <pre><code id="{{slug}}-command">{{command}}</code></pre>
+    <button type="button" class="copy" data-copy="{{slug}}-command" hidden>Copy</button>
+  </div>
+<!-- end --><!-- if diff -->
+  <details id="{{slug}}-changes">
+    <summary>What it changes</summary>
+    <pre class="diff"><code id="{{slug}}-diff">{{diff}}</code></pre>
+    <p class="meta" id="{{slug}}-diff-note">{{diff_note}}</p>
+  </details>
+<!-- end --><!-- if token_command -->
+  <details id="{{slug}}-token">
+    <summary>No browser on that computer?</summary>
+    <p>Create a token in the La Carte app: Settings › Connect an AI App › {{name}} › Create a Token.
+      This page never shows a token.</p>
+    <ol>{{{token_steps}}}</ol>
+    <div class="snippet">
+      <pre><code id="{{slug}}-token-command">{{token_command}}</code></pre>
+      <button type="button" class="copy" data-copy="{{slug}}-token-command" hidden>Copy</button>
+    </div>
+    <p class="changes">What it changes</p>
+    <pre class="diff"><code id="{{slug}}-token-diff">{{token_diff}}</code></pre>
+    <p class="meta" id="{{slug}}-token-diff-note">{{token_diff_note}}</p>
+  </details>
+<!-- end --><!-- if note -->
+  <p class="note" id="{{slug}}-note">{{{note}}}</p>
+<!-- end -->
+
+  <p class="meta privacy" id="privacy-note">{{privacy_note}}<!-- if source_url --> This page is part of the <a href="{{source_url}}" target="_blank" rel="noopener noreferrer">La Carte source code</a>.<!-- end --></p>
+</main>
+
+<footer class="site-footer">
+  <nav aria-label="Site">
+    <a href="/connect">Connect</a>
+    <a href="/privacy">Privacy</a>
+    <a href="/support">Support</a>
+  </nav>
+  <p>© la carte</p>
+  <p class="trademarks" id="trademarks">{{trademarks}}</p>
+</footer>
+
+</div>
+</body>
+</html>

@@ -1,5 +1,5 @@
-"""The public web pages (specs 030h, 033c, 033d): landing, privacy policy, support and the connect
-page, filled once at startup."""
+"""The public web pages (specs 030h, 033c, 033d, 033e): landing, privacy policy, support, and the
+connect home with one page per app, filled once at startup."""
 
 import base64
 import html
@@ -12,32 +12,49 @@ from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
 
 from la_carte_api.config import Settings
+from la_carte_api.connect_pages import CONNECT_PAGES, ConnectPage, Logo
 
 SITE = Path(__file__).parent / "site"
 DEFAULT_OPERATOR = "the developer of la carte"
+APP_TEMPLATE = "connect-app.html"  # every /connect/<slug>, filled from its row (spec 033e)
 PAGES = {
     "/": "index.html",
     "/privacy": "privacy.html",
     "/support": "support.html",
     "/connect": "connect.html",
+    **{f"/connect/{page.slug}": APP_TEMPLATE for page in CONNECT_PAGES},
 }
-# Only /connect runs a script: the same-origin /site/copy.js (spec 033c). The other pages have none.
+# Only the /connect pages run a script: the same-origin /site/copy.js (spec 033c). The others have
+# none.
 CONNECT_CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; "
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
-PAGE_HEADERS = {
-    "/connect": {
-        "Content-Security-Policy": CONNECT_CSP,
-        "X-Content-Type-Options": "nosniff",
-        "Referrer-Policy": "no-referrer",
-        "Permissions-Policy": "camera=(), microphone=(), geolocation=(), clipboard-read=()",
-    },
+CONNECT_HEADERS = {
+    "Content-Security-Policy": CONNECT_CSP,
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), clipboard-read=()",
 }
+PAGE_HEADERS = {
+    path: CONNECT_HEADERS for path in PAGES if path == "/connect" or path.startswith("/connect/")
+}
+LOGOS = "/site/media/logos/"
+# The /connect pages' footer line: they show other companies' names and marks (owner's decision,
+# 2026-11-30). Microsoft's wording is the one its VS Code brand guidelines ask for.
+TRADEMARKS = (
+    "Claude, Claude Code, ChatGPT, Codex, Mistral, Vibe, Cursor, Pi, OpenCode and T3 Code are"
+    " trademarks of their respective owners. Visual Studio Code, VS Code, and the Visual Studio"
+    " Code icon are trademarks of Microsoft Corporation. La Carte isn’t affiliated with or endorsed"
+    " by them."
+)
 
 # `<!-- if name -->kept when name is set<!-- else -->kept when unset<!-- end -->` (else optional).
+# Blocks don't nest.
 BLOCK = re.compile(r"<!-- if (\w+) -->(.*?)(?:<!-- else -->(.*?))?<!-- end -->", re.DOTALL)
-PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
+# `{{name}}`: the value, HTML-escaped. `{{{name}}}`: raw, only for HTML that this module builds
+# (every value in it escaped) or that `connect_pages.py` commits.
+PLACEHOLDER = re.compile(r"\{\{\{(\w+)\}\}\}|\{\{(\w+)\}\}")
 # A code block of /connect: a copy target, or a diff (`class="diff"`). Its text holds no tags, only
 # entities.
 CODE_BLOCK = re.compile(r'(<pre( class="diff")?><code id="[^"]+">)(.*?)(</code></pre>)', re.DOTALL)
@@ -61,6 +78,12 @@ def cursor_link(mcp_url: str) -> str:
     return base + pct(config.decode())
 
 
+def claude_add_link(mcp_url: str) -> str:
+    """Claude's custom connector install link, name and URL prefilled (spec 033e "Links")."""
+    base = "https://claude.ai/customize/connectors?modal=add-custom-connector"
+    return base + "&connectorName=La%20Carte&connectorUrl=" + pct(mcp_url)
+
+
 def page_values(settings: Settings) -> dict[str, str]:
     """Placeholder values from config. An unset (or empty) value is '', except the operator,
     which falls back to DEFAULT_OPERATOR. `mcp_url` is the MCP resource clients type (030b)."""
@@ -72,21 +95,125 @@ def page_values(settings: Settings) -> dict[str, str]:
         "operator": settings.operator_name or DEFAULT_OPERATOR,
         "source_url": settings.source_url or "",
         "mcp_url": mcp_url,
+        "claude_add_link": claude_add_link(mcp_url),
         "vscode_link": vscode,
         "vscode_web_link": "https://vscode.dev/redirect?url=" + pct(vscode),
         "cursor_link": cursor_link(mcp_url),
+        "trademarks": TRADEMARKS,
+        "tiles_chat": tiles("chat"),
+        "tiles_coding": tiles("coding"),
     }
 
 
 def fill(template: str, values: dict[str, str]) -> str:
-    """Resolves the if/else blocks, then replaces `{{name}}` with its HTML-escaped value."""
+    """Resolves the if/else blocks, then replaces `{{name}}` with its HTML-escaped value and
+    `{{{name}}}` with its raw value."""
 
     def block(match: re.Match[str]) -> str:
         name, then, otherwise = match.groups()
         return then if values[name] else otherwise or ""
 
-    resolved = BLOCK.sub(block, template)
-    return PLACEHOLDER.sub(lambda match: html.escape(values[match[1]]), resolved)
+    def placeholder(match: re.Match[str]) -> str:
+        raw, escaped = match.groups()
+        return values[raw] if raw else html.escape(values[escaped])
+
+    return PLACEHOLDER.sub(placeholder, BLOCK.sub(block, template))
+
+
+def mark(logo: Logo | None) -> str:
+    """An app's mark: the owner's file at its scale class, with the dark file in a `<picture>`
+    when the owner ships one; '' for a names-only app."""
+    if logo is None:
+        return ""
+    scale = f"scale-{round(logo.scale * 100)}"
+    img = f'<img class="{scale}" src="{html.escape(LOGOS + logo.light)}" alt="">'
+    if logo.dark:
+        dark = html.escape(LOGOS + logo.dark)
+        source = f'<source media="(prefers-color-scheme: dark)" srcset="{dark}">'
+        img = f"<picture>{source}{img}</picture>"
+    return f'<span class="mark">{img}</span>'
+
+
+def tiles(group: str) -> str:
+    """The home grid's tiles of one group (spec 033e "Home texts")."""
+    rows = []
+    for page in CONNECT_PAGES:
+        if page.group != group:
+            continue
+        slug = html.escape(page.slug)
+        caption = (
+            f'<span class="caption">{html.escape(page.caption)}</span>' if page.caption else ""
+        )
+        rows.append(
+            f'<a class="tile" id="tile-{slug}" href="/connect/{slug}">{mark(page.logo)}'
+            f'<span class="name">{html.escape(page.name)}</span>{caption}</a>'
+        )
+    return "\n".join(rows)
+
+
+def privacy_note(page: ConnectPage) -> str:
+    button = {
+        "direct": f"The button only opens {page.name}.",
+        "editor": f"The button only opens {page.name}.",
+        "paste": f"The button copies and opens {page.name}, nothing else.",
+        "cli": "The button only copies: nothing runs until you paste.",
+        "pointer": "The button only opens another page of this site.",
+    }[page.kind]
+    return "This page sends nothing back: no forms, no analytics, no cookies. " + button
+
+
+def app_values(page: ConnectPage, values: dict[str, str]) -> dict[str, str]:
+    """The app template's values for one row: its texts with `<url>` and the links filled in,
+    and which of the template's blocks show."""
+    names = ["claude_add_link", "vscode_link", "vscode_web_link", "cursor_link"]
+    links = {"<url>": values["mcp_url"], **{f"<{name}>": values[name] for name in names}}
+
+    def text(field: str) -> str:
+        for name, value in links.items():
+            field = field.replace(name, value)
+        return field
+
+    kind, link, web_link = page.kind, text(page.link), page.web_link
+    opens = kind in ("direct", "editor")
+    on_touch_too = not (kind == "editor" or page.next_touch)
+    flag = {True: "1", False: ""}
+    return values | {
+        "slug": page.slug,
+        "name": page.name,
+        "subtitle": page.subtitle,
+        "mark": mark(page.logo),
+        "link": link,
+        "web_link": web_link,
+        "primary_class": "primary on-pointer" if kind == "editor" else "primary",
+        "primary_id": f"{page.slug}-add-link" if kind == "direct" else f"{page.slug}-link",
+        "primary_label": page.label,
+        "open_web": flag[opens and link.startswith("https://")],
+        "open_app": flag[opens and not link.startswith("https://")],
+        "paste_app": flag[kind == "paste" and bool(link)],
+        "paste_web": flag[kind == "paste"],
+        "paste_web_class": "primary on-touch" if link else "primary",
+        "paste_web_id": f"{page.slug}-web-link" if link else f"{page.slug}-link",
+        "browser_line": flag[kind == "paste" and bool(link)],
+        "cli": flag[kind == "cli"],
+        "editor": flag[kind == "editor"],
+        "pointer": flag[kind == "pointer"],
+        "next": page.next,
+        "next_class": "next" if on_touch_too else "next on-pointer",
+        "next_touch": page.next_touch,
+        "url_label": {
+            "direct": "Or paste the connector URL yourself",
+            "paste": "Connector URL",
+        }.get(kind, ""),
+        "command": text(page.command),
+        "diff": text(page.diff),
+        "diff_note": page.diff_note,
+        "token_command": text(page.token_command),
+        "token_steps": "".join(f"<li>{step}</li>" for step in page.token_steps),
+        "token_diff": text(page.token_diff),
+        "token_diff_note": page.token_diff_note,
+        "note": page.note,
+        "privacy_note": privacy_note(page),
+    }
 
 
 def tokens(text: str) -> str:
@@ -111,11 +238,17 @@ def keep_tokens(page: str) -> str:
 
 
 def render_pages(settings: Settings) -> dict[str, str]:
-    """Route path -> filled HTML for every page."""
+    """Route path -> filled HTML for every page; each /connect/<slug> from its row."""
     values = page_values(settings)
-    return {
-        path: keep_tokens(fill((SITE / name).read_text(), values)) for path, name in PAGES.items()
+    pages = {
+        path: fill((SITE / name).read_text(), values)
+        for path, name in PAGES.items()
+        if name != APP_TEMPLATE
     }
+    template = (SITE / APP_TEMPLATE).read_text()
+    for page in CONNECT_PAGES:
+        pages[f"/connect/{page.slug}"] = fill(template, app_values(page, values))
+    return {path: keep_tokens(body) for path, body in pages.items()}
 
 
 class MediaFiles(StaticFiles):
