@@ -20,14 +20,19 @@ Google sign-in, not passwords.
 1. Settings → Account → "Access tokens" row (`settings.tokens`) pushes `AccessTokensFeature` (child of
    `SettingsFeature`): a list from `GET /me/tokens`, excluding the app's own `Widget` token (`scope = stats`);
    swipe or context menu "Revoke" → `DELETE /me/tokens/{id}`; toolbar "+" (`tokens.add`).
-2. "+" opens a form: name (required, 1–60), expiry picker `Never` | `30 days` | `90 days` | `1 year` (default 90
-   days), Create (`tokens.create`). Scope is always `deck` (the widget's `stats` token is not user-made).
+2. "+" opens a form: name (required, 1–60), expiry picker `Never` | `30 days` | `90 days` | `1 year` (default
+   Never, amended 2026-11-30), Create (`tokens.create`). Scope is always `deck` (the widget's `stats` token is not user-made).
 3. After creation, one screen shows the token in monospaced text with "Copy" (`tokens.copy`, copies to the
    pasteboard, shows "Copied") and the line "You won't see this token again." Done (`tokens.done`) returns to the
    list. The token is never stored on the device or logged.
 4. Errors: 403 ("Create access tokens from the la-carte app") can't happen from the app; 422 (20 tokens) shows
    "You have 20 tokens. Revoke one first."; others "Couldn't create the token. Try again."
 5. Mock: three tokens (one never used, one expiring); create returns `lc_pat_mock…`.
+
+## Amendments
+- 2026-11-30 (user decision): tokens default to **never expiring**; the expiry picker stays. The form opens on
+  `Never` (was `90 days`). Applies to 034's web form (AC 43) and 033b's inline create too. Backlog #82 switches the
+  shipped iOS default.
 
 ## Acceptance criteria
 | # | Criterion (observable) | Validated by |
