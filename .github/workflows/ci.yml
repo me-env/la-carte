@@ -267,7 +267,6 @@ jobs:
               -only-testing:LaCarteUITests/ThemeUITests
               -only-testing:LaCarteUITests/RatingsUITests
               -only-testing:LaCarteUITests/ReportUITests
-              -only-testing:LaCarteUITests/StudyAnswerAlignUITests
           - name: notes-logo-milestones
             tests: >-
               -only-testing:LaCarteUITests/NotesUITests
@@ -294,7 +293,6 @@ jobs:
               -skip-testing:LaCarteUITests/StudyMilestonesUITests
               -skip-testing:LaCarteUITests/MarketingUITests
               -skip-testing:LaCarteUITests/StudyEditUITests
-              -skip-testing:LaCarteUITests/StudyAnswerAlignUITests
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90  # v1.7.0

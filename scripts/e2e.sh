@@ -25,7 +25,7 @@ EMPTY_PID="" ACTIVITY_PID=""
 # The trap keeps the exit code: e2e.sh exits with ios-ui-test.sh's (xcodebuild's).
 trap 'kill $API_PID $EMPTY_PID $ACTIVITY_PID 2>/dev/null; rm -rf "$TMP"' EXIT
 wait_healthy() {
-  for _ in $(seq 1 50); do curl -sf "$1/health" >/dev/null && return 0; sleep 0.2; done
+  for _ in $(seq 1 300); do curl -sf "$1/health" >/dev/null && return 0; sleep 0.2; done
   echo "e2e: API at $1 did not start" >&2; return 1
 }
 wait_healthy "$LA_CARTE_API_URL" || { tail -20 "$TMP/api.log" >&2; exit 1; }
