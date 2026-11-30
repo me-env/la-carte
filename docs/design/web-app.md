@@ -310,8 +310,8 @@ don't move anything).
 ## 5. Screens
 
 Each screen: the phone first, then what `md:` / `lg:` add. Copy, states and ids follow the iOS specs cited; ids keep
-the iOS `accessibilityIdentifier` names as `id`/`data-testid` so tests read the same (`study.reveal`,
-`study.forgot`, `study.hard`, `study.gotIt`, `study.easy`, `study.remaining`, …). Class lists: §6.
+the iOS `accessibilityIdentifier` names as `data-testid` so tests read the same (`study.reveal`,
+`study.rate.again|hard|good|easy`, `study.remaining`, …; the full list is in spec 034). Class lists: §6.
 
 ### Sign-in (`SignIn`; specs 030c, 030f, 030g)
 **Phone:** the consent page's column, 24 px margins, optically centred (its centre 48 px above the middle): the logo mark 72 px,
@@ -543,6 +543,9 @@ Nothing the iOS app lacks (no stats, streaks, decks, import). The widget and the
 iOS-only; the rating drag waits on decision 4.
 
 ## 10. Open questions for the user
+**Answered by the user, 2026-11-30** (spec [034](../specs/034-web-app.md)): 1. study **and** editing (sign-in, Study,
+Cards + search, editor, Settings with tokens); 2. `/app` on the API's host; 3. served by the API, same origin, one
+deploy; 4. Forgot / Got it below 720 px, four buttons from 720, keys 1–4 and the arrows; the dial is not ported.
 1. **Scope of v1:** study only (sign-in, Study, all-caught-up, Settings with sign out / theme / delete account), or
    editing too (Cards, search, editor, access tokens)? The design covers both; study-only halves the work.
 2. **URL:** `/app` on the API's host (the proposal), or a subdomain?
