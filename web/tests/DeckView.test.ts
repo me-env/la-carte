@@ -92,6 +92,33 @@ describe("Deck", () => {
     expect(keyCap()).toBeNull();
   });
 
+  it("a non-empty search shows Clear in the key cap's place; it and Esc empty the field, not close (AC 26)", async () => {
+    const { onClose, api } = await shown();
+    const search = screen.getByTestId("deck.search") as HTMLInputElement;
+    expect(screen.queryByTestId("deck.search.clear")).toBeNull();
+    expect(search.className).toContain("search-plain"); // no browser clear button (Chromium's is blue)
+
+    vi.useFakeTimers();
+    await fireEvent.input(search, { target: { value: "ada" } });
+    await fireEvent.click(screen.getByTestId("deck.search.clear"));
+    expect([search.value, document.activeElement]).toEqual(["", search]);
+    expect(screen.queryByTestId("deck.search.clear")).toBeNull();
+    await vi.advanceTimersByTimeAsync(300);
+    expect(api.notes).toHaveBeenLastCalledWith(undefined);
+
+    await fireEvent.input(search, { target: { value: "ada" } });
+    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    search.dispatchEvent(escape);
+    await settle();
+    vi.useRealTimers();
+    expect([search.value, escape.defaultPrevented]).toEqual(["", true]); // the dialog doesn't see a close request
+    expect(onClose).not.toHaveBeenCalled();
+
+    const second = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    search.dispatchEvent(second);
+    expect(second.defaultPrevented).toBe(false); // an empty search lets Esc close the sheet
+  });
+
   it("right-click opens the row's menu: Edit opens it, Delete deletes it (AC 27)", async () => {
     const { onOpenNote, api } = await shown();
     await fireEvent.contextMenu(screen.getByTestId("deck.row.n1"));

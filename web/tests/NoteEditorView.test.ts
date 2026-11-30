@@ -153,7 +153,7 @@ describe("NoteEditor", () => {
   });
 
   it("offline: the edit title, no Save, Can't reach your deck and Retry", async () => {
-    shown("nope", undefined, "offline");
+    shown("72a21122-280c-4a46-a2d0-417af93c7d91", undefined, "offline");
     await settle();
     expect(screen.getByTestId("editor.message").textContent?.trim()).toBe("Can't reach your deck");
     expect(screen.getByRole("heading").textContent).toBe("Edit card");

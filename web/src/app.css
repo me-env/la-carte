@@ -156,6 +156,12 @@
   &::-moz-progress-bar { background: var(--ink); border-radius: 9999px; }
 }
 /* Study's stage measures its own height, so a person photo can fit it (§5 "Person cards"). */
+/* A search field without the browser's own clear button (Chromium's is blue) or decoration: Cards draws its own. */
+@utility search-plain {
+  appearance: none;
+  &::-webkit-search-cancel-button, &::-webkit-search-decoration { appearance: none; display: none; }
+}
+
 @utility stage-box { container-type: size; }
 /* A person photo: 240 px wide at most, smaller when the stage can't also hold the name and description under it
    (never under 120 px: below that the stage scrolls). Height from aspect-4/5. */

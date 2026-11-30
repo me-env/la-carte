@@ -22,6 +22,9 @@ export interface DirectionRow {
   answer: string[] | null;
 }
 
+/** A note id is a UUID (with or without hyphens, as the API reads it): anything else, e.g. a truncated link, is no note. */
+const uuid = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
+
 /** The order of a catalog direction's answer fields in its label and id (spec 014c): name before photo. */
 const answerOrder: Record<NoteType, string[]> = { basic: ["front", "back"], person: ["name", "photo", "description"] };
 
@@ -104,12 +107,18 @@ export class EditorStore {
 
   load() {
     if (this.noteId === null) return;
+    if (!uuid.test(this.noteId)) {
+      this.phase = "notFound";
+      return;
+    }
     this.phase = "loading";
     this.api.note(this.noteId).then(
       (note) => this.edit(note),
       (error) => {
-        if (error instanceof ApiError && error.kind === "unauthorized") return this.env.onSignedOut();
-        this.phase = error instanceof ApiError && error.kind === "notFound" ? "notFound" : "offline";
+        const kind = error instanceof ApiError ? error.kind : "offline";
+        if (kind === "unauthorized") return this.env.onSignedOut();
+        // 422: the API rejected the id itself; like 404, retrying can't help.
+        this.phase = kind === "notFound" || kind === "invalid" ? "notFound" : "offline";
       },
     );
   }

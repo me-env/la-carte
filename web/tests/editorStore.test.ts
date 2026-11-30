@@ -190,19 +190,35 @@ describe("EditorStore: an existing note", () => {
   });
 
   it("loads a deep-linked note; an unknown id says so", async () => {
-    const found = setup("ada");
+    const id = "72a21122-280c-4a46-a2d0-417af93c7d91";
+    const found = setup(id);
     expect(found.store.phase).toBe("loading");
     await settle();
     expect([found.store.phase, found.store.fields.name]).toEqual(["editing", "Ada Lovelace"]);
 
-    const missing = setup("nope", undefined, async () => Promise.reject(new ApiError("notFound")));
+    const missing = setup(id, undefined, async () => Promise.reject(new ApiError("notFound")));
     await settle();
     expect(missing.store.phase).toBe("notFound");
     expect(missing.store.isDirty).toBe(false);
 
-    const offline = setup("ada", undefined, async () => Promise.reject(new ApiError("offline")));
+    const offline = setup(id, undefined, async () => Promise.reject(new ApiError("offline")));
     await settle();
     expect(offline.store.phase).toBe("offline");
+  });
+
+  it("a malformed id is not found: a 422 is, and a non-UUID never reaches the API (AC 33)", async () => {
+    const rejected = setup("72a21122280c4a46a2d0417af93c7d91", undefined, async () =>
+      Promise.reject(new ApiError("invalid", "value is not a valid uuid")),
+    );
+    await settle();
+    expect(rejected.api.note).toHaveBeenCalledOnce();
+    expect(rejected.store.phase).toBe("notFound");
+
+    const malformed = setup("not-a-note");
+    expect(malformed.store.phase).toBe("notFound");
+    await settle();
+    expect(malformed.api.note).not.toHaveBeenCalled();
+    expect(malformed.store.phase).toBe("notFound");
   });
 
   it("Delete card deletes the note; a failure says so", async () => {

@@ -45,6 +45,18 @@
       onAdd();
     }
   }
+
+  function clearSearch() {
+    store.search("");
+    search?.focus();
+  }
+
+  /** Esc empties a non-empty search (as the browsers' own clear does); an empty one lets Esc close the sheet. */
+  function onSearchKeydown(event: KeyboardEvent) {
+    if (event.key !== "Escape" || !store.query) return;
+    event.preventDefault();
+    clearSearch();
+  }
 </script>
 
 <svelte:window {onkeydown} />
@@ -63,7 +75,7 @@
         <Icon name="search" size="size-4.25" stroke={1.8} />
         <input
           bind:this={search}
-          class="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-secondary"
+          class="search-plain min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-secondary"
           type="search"
           placeholder="Search"
           aria-label="Search"
@@ -71,8 +83,13 @@
           data-testid="deck.search"
           value={store.query}
           oninput={(event) => store.search(event.currentTarget.value)}
+          onkeydown={onSearchKeydown}
         />
-        {#if !store.query}
+        {#if store.query}
+          <span class="-mr-3">
+            <IconButton icon="xmark" label="Clear search" testid="deck.search.clear" onclick={clearSearch} />
+          </span>
+        {:else}
           <kbd
             class="hidden rounded-key px-1.25 font-sans text-footnote ring-1 ring-hairline ring-inset keys:sm:inline"
             aria-hidden="true"
