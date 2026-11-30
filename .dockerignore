@@ -1,0 +1,22 @@
+# The image's build context is the repo root (api/Dockerfile, spec 034). Allow-list: only the API's
+# and the web app's sources get in; never ios/, qa/, docs/, marketing/, secrets, databases or
+# dependency folders.
+*
+!api/pyproject.toml
+!api/uv.lock
+!api/.python-version
+!api/README.md
+!api/src/
+!web/
+# Inside the allowed folders: no installs, builds, test output, caches, env files or databases.
+web/node_modules
+web/dist
+web/dist-render
+web/test-results
+web/playwright-report
+**/__pycache__
+**/.DS_Store
+**/.env*
+**/*.db
+**/*.db-*
+**/*.sqlite*

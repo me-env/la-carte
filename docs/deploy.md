@@ -2,11 +2,14 @@
 
 Owner: `cicd-lead` agent. The API (`api/`) runs as a single container behind Dokploy's Traefik,
 with HTTPS on your domain and the SQLite deck on a persistent named volume. The phone (Ad Hoc build,
-see `release.md`) and any MCP agent talk to the same deck.
+see `release.md`), the web app (`/app`, spec 034) and any MCP agent talk to the same deck.
 
 ```
 docker-compose.yml (repo root)
-  service "api"  build ./api  (api/Dockerfile: uv, Python 3.13 slim, non-root)
+  service "api"  build: context . (repo root), dockerfile api/Dockerfile
+                 (stage web: Node, `npm ci` + `npm run build` of web/; runtime: uv-built venv, Python 3.13 slim,
+                 non-root, the web build in /app/web = LA_CARTE_WEB_DIR, no Node and no node_modules)
+                 The root .dockerignore is an allow-list: only api/ and web/ sources reach the build.
     listens 0.0.0.0:8000, not published on the host, Traefik reaches it on the Docker network
     env      LA_CARTE_OWNER_EMAIL (required with data or a token) → the account that owns the deck (spec 030a)
              LA_CARTE_API_TOKEN (optional)  → imported at the first accounts start as the owner's PAT `legacy`
@@ -21,8 +24,9 @@ docker-compose.yml (repo root)
              LA_CARTE_SUPPORT_EMAIL, LA_CARTE_OPERATOR_NAME, LA_CARTE_APP_STORE_URL (optional) → web pages (030h)
              LA_CARTE_SOURCE_URL (optional) → /connect's privacy note links to the source code (033d)
     auth     Authorization: Bearer <a user's token> on every request except the deliberately public ones:
-             /health, the icons, the web pages (/, /privacy, /support, /connect, /site/…), the OAuth sign-in
-             (/authorize, /token, /revoke, /register, /oauth/*, /.well-known/*) and the API docs
+             /health, the icons, the web pages (/, /privacy, /support, /connect, /site/…), the web app's files
+             (/app, /app/*), the OAuth sign-in (/authorize, /token, /revoke, /register, /oauth/*, including the
+             web app's cookie session /oauth/session*, /.well-known/*) and the API docs
              (/docs, /redoc, /openapi.json)
     volume   la-carte-data → /data/la-carte.db
     logging  json-file, rotated: 2 files of 2 MB at most (/privacy: "only the newest few megabytes")
@@ -263,12 +267,21 @@ from: its "What the user provides"). Secrets only in Dokploy, never in the repo.
 - Volume backups: keep **30 days or less** (the privacy policy promises it).
 - Server logs: only the newest few megabytes (the `logging:` rotation in `docker-compose.yml`, see above).
 
+## Web app (`/app`, spec 034)
+
+The image builds `web/` and the API serves it at `https://carte.example.com/app` (same origin, same deploy): no
+extra env var, no extra Dokploy service, no new provider setting (Google and Apple still return to
+`<public url>/oauth/callback`; "Continue with Apple" on the web needs `LA_CARTE_APPLE_SERVICES_ID`). The web app
+only works on `LA_CARTE_PUBLIC_URL`'s exact origin: its OAuth redirect is `<public url>/app/callback` and its
+session routes (`/oauth/session*`) refuse any other `Origin`. Building the image needs Node only inside Docker
+(the `web` stage); the build output is never committed.
+
 ## Run the production image locally
 
 ```bash
 LA_CARTE_OWNER_EMAIL=dev@example.com LA_CARTE_API_TOKEN=$(openssl rand -hex 32) \
   LA_CARTE_DB_KEY=$(openssl rand -hex 32) docker compose up --build   # a throwaway key: local data only
-docker build -t la-carte-api api/ && docker run --rm -p 8000:8000 -e LA_CARTE_OWNER_EMAIL=dev@example.com \
+docker build -f api/Dockerfile -t la-carte-api . && docker run --rm -p 8000:8000 -e LA_CARTE_OWNER_EMAIL=dev@example.com \
   -e LA_CARTE_API_TOKEN=dev -e LA_CARTE_DB_KEY=$(openssl rand -hex 32) la-carte-api   # no host port in compose: add one to test
 ```
 CI (`.github/workflows/ci.yml`, job *API (docker compose)*) boots the API through `docker-compose.yml` with

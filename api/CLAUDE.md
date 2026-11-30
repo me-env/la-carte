@@ -11,7 +11,10 @@
   sign-in (spec 030b) `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, `SIGNUP` (`open`|`allowlist`), `ALLOWED_EMAILS`,
   `IDENTITY_PROVIDER` (`fake` for tests/e2e), `FAKE_EMAIL`, and Sign in with Apple (spec 030e, all four or none)
   `APPLE_TEAM_ID`/`APPLE_KEY_ID`/`APPLE_PRIVATE_KEY_B64`/`APPLE_BUNDLE_ID`, plus `APPLE_SERVICES_ID` for "Continue
-  with Apple" on the agents' consent page (spec 030g, `tests/test_apple_web.py`).
+  with Apple" on the agents' consent page (spec 030g, `tests/test_apple_web.py`); `WEB_DIR`: the built web app
+  served at `/app` (`webapp.py`, spec 034; default `<repo>/web/dist`, tests use a temp folder, never Node).
+- Web app session (spec 034): client `la-carte-web` exchanges codes at `/oauth/session*` (`oauth.session_routes`,
+  refresh token only in the `lc_web` cookie, Origin-checked), never at `/token` (`tests/test_web_session.py`).
 - OAuth (spec 030b): `oauth.py` is the MCP SDK's provider plus our routes (they shadow the SDK's `/authorize`,
   `/token`, `/revoke`, metadata); `identity.py` the providers. Every token is minted by `auth.mint`. Tests use the
   fake provider or an `httpx.MockTransport` for Google (`tests/test_oauth.py`) and Apple (`tests/test_apple.py`: test
