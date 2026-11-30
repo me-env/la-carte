@@ -168,9 +168,11 @@ key was rejected (2026-11-28, backlog #72): remote MCP agents need the server to
 The API serves a small static site from `api/src/la_carte_api/site/` (no external resources, no cookies): the
 landing page `/`, `/privacy`, `/support`, the public setup pages `/connect` (a grid of apps) and `/connect/<slug>`
 (one page per app, all from one template and the rows in `connect_pages.py`; specs 033c, 033e), and `/site/*` assets.
+Every `/connect*` page holds a phone and a computer setup (spec 033f): CSS picks one, the `#phone` / `#computer`
+fragment overrides it (no User-Agent, no query).
 Placeholders (`{{support_email}}`, `{{app_store_url}}`, `{{operator}}`, `{{mcp_url}}`) are filled from env at
 startup, so no hostname or personal data is committed. No JavaScript, except `/site/copy.js` on `/connect` (Copy
-buttons; no network, no storage), which `/connect`'s CSP limits to `script-src 'self'`. `/connect` repeats the
+buttons and "Send this page to your computer" via `navigator.share`; no network, no storage), which `/connect`'s CSP limits to `script-src 'self'`. `/connect` repeats the
 commands, links and change previews of the app's Connect an AI App screen (`ConnectApp`); both match the
 "Source of truth" table in spec 033d (extended by 033e), each with its own test: **change the table, the page, the app and both
 tests in the same change**. It never shows a token, has no input of any kind, and sends `connect-src 'none'`,

@@ -1,4 +1,5 @@
-"""Specs 030h, 033c, 033d, 033e: landing, privacy, support and connect pages served by the API."""
+"""Specs 030h, 033c, 033d, 033e, 033f: landing, privacy, support and connect pages served by the
+API."""
 
 import hashlib
 import html
@@ -269,10 +270,13 @@ CURSOR_LINK = (
 )
 # 033e "Links": the only off-site links, per page (plus `{{source_url}}`). The home and every other
 # page: none.
-OFF_SITE = {
-    "claude": [CLAUDE_ADD_LINK],
-    "chatgpt": ["https://chatgpt.com/plugins"],
-    "vibe": ["lechat://app/connections", "https://chat.mistral.ai/chat/"],
+CLAUDE_BROWSER_LINK = CLAUDE_ADD_LINK + "#no_universal_links"
+CHATGPT_PHONE_LINK = "https://chatgpt.com/plugins#no_universal_links"
+VIBE_PHONE_LINK = "https://chat.mistral.ai/connections"
+OFF_SITE = {  # 033f "Phone links" added
+    "claude": [CLAUDE_ADD_LINK, CLAUDE_BROWSER_LINK],
+    "chatgpt": ["https://chatgpt.com/plugins", CHATGPT_PHONE_LINK],
+    "vibe": ["lechat://app/connections", "https://chat.mistral.ai/chat/", VIBE_PHONE_LINK],
     "vscode": [VSCODE_WEB_LINK],
     "cursor": [CURSOR_LINK],
 }
@@ -461,7 +465,7 @@ NOTES = {
     " Add La Carte to that agent once.",
     "vscode": "Needs VS Code with GitHub Copilot's agent mode.",
 }
-NOTE_LINKS = {"chatgpt": "/connect/codex", "vibe-cli": "/connect/vibe"}
+NOTE_LINKS = {"chatgpt": "/connect/codex#computer", "vibe-cli": "/connect/vibe#computer"}
 ENV_STEPS = [
     "On your computer, add export LA_CARTE_TOKEN= to ~/.zshrc and paste the token after the =.",
     "Open a new terminal and run the command.",
@@ -507,7 +511,6 @@ PAGE_TEXTS = {
                "Click Install in VS Code, then sign in."),
     "cursor": ("Cursor", "Editor", "Anysphere", "Click Install in Cursor, then sign in."),
 }  # fmt: skip
-VIBE_NEXT_TOUCH = "In Connectors, add a custom connector and paste the URL."
 PRIVACY = "This page sends nothing back: no forms, no analytics, no cookies."
 PRIVACY_NOTES = {
     "/connect": PRIVACY,
@@ -570,8 +573,20 @@ LOGO_FILES = {
         "502ff18efbef0432d8a702481669767c0738d744d18c45d6c3bd3b776d2d6a8e",
         "opencode.ai/brand/files/ (the Default logo)",
     ),
+    # The one derived file (033f decision 10): the glyph of github.com/pingdotgg/t3code
+    # assets/prod/logo.svg (same at 7380d2a and 163c174), SHA-256
+    # fbceddbceeb75136fb8e2c702cf0fe459d153b629abbda6262a63d7c4c65e673; its square removed,
+    # viewBox cropped, fill #000 / #fff.
+    "t3code-mark-black.svg": (
+        "48a72a56b8577e7d86c1e527d14029a4de3e2ed0edf0b6546335111b6847fd44",
+        "derived from github.com/pingdotgg/t3code assets/prod/logo.svg (7380d2a)",
+    ),
+    "t3code-mark-white.svg": (
+        "359eccf96e76a0bcd8985584b38c0cafd96de71bd5312d30507ac93e8d054071",
+        "derived from github.com/pingdotgg/t3code assets/prod/logo.svg (7380d2a)",
+    ),
 }
-# Slug -> (light file, dark file or None); absent: names only (decision 6, as the owner decided).
+# Slug -> (light file, dark file or None). Every app has one (033f: T3 Code's derived glyph).
 LOGOS = {
     "claude": ("Claude-Spark-Clay.svg", None),
     "claude-code": ("Claude-Spark-Clay.svg", None),
@@ -583,6 +598,7 @@ LOGOS = {
     "vscode": ("vscode.svg", None),
     "cursor": ("CUBE_2D_LIGHT.svg", "CUBE_2D_DARK.svg"),
     "opencode": ("opencode-logo-transparent-light.svg", "opencode-logo-transparent-dark.svg"),
+    "t3-code": ("t3code-mark-black.svg", "t3code-mark-white.svg"),
 }
 
 
@@ -627,23 +643,36 @@ def page_of(pages: dict[str, str], id_: str) -> str:
     return pages[f"/connect/{slug_of(id_)}"]
 
 
+def setup(page: str, name: str) -> str:
+    """The page's `<div class="setup setup-<name>">` region (spec 033f), nested divs included."""
+    start = page.index(f'<div class="setup setup-{name}">')
+    depth = 0
+    for tag in re.finditer(r"<(/?)div\b[^>]*>", page[start:]):
+        depth += -1 if tag[1] else 1
+        if depth == 0:
+            return page[start : start + tag.end()]
+    raise AssertionError(name)
+
+
 # 033e AC 1: the home
 
 
 def test_home(pages):
-    home = main_of(pages["/connect"])
-    assert text_of(home, "privacy-note") == PRIVACY
-    assert re.findall(r"<h1>(.*?)</h1>", home) == ["Connect an AI agent"]
-    assert plain(re.search(r'<p class="lead">(.*?)</p>', home, re.S)[1]) == (
+    main = main_of(pages["/connect"])
+    assert re.findall(r"<h1>(.*?)</h1>", main) == ["Connect an AI agent"]
+    assert plain(re.search(r'<p class="lead">(.*?)</p>', main, re.S)[1]) == (
         "Let your AI read and add cards in your deck. Pick your app."
     )
+    computer = setup(pages["/connect"], "computer")
+    assert text_of(computer, "privacy-note") == PRIVACY
+    home = computer[: computer.index('<section class="other"')]  # the grid
     groups = re.findall(r"<h2[^>]*>(.*?)</h2>\s*<div class=\"tiles\">(.*?)</div>", home, re.S)
     assert [title for title, _ in groups] == ["Chat apps", "Coding agents and editors"]
     in_groups = [re.findall(r'<a class="tile" id="tile-([\w-]+)"', tiles) for _, tiles in groups]
     assert in_groups == [SLUGS[:3], SLUGS[3:]]
     for slug in SLUGS:
         tile = re.search(rf'<a class="tile" id="tile-{slug}" href="([^"]*)">(.*?)</a>', home)
-        assert tile[1] == f"/connect/{slug}"
+        assert tile[1] == f"/connect/{slug}#computer"
         name, caption, _, _ = PAGE_TEXTS[slug]
         assert re.findall(r'<span class="name">(.*?)</span>', tile[2]) == [name]
         assert re.findall(r'<span class="caption">(.*?)</span>', tile[2]) == (
@@ -658,12 +687,14 @@ def test_home(pages):
 
 @pytest.mark.parametrize("slug", SLUGS)
 def test_app_page_header(pages, slug):
-    page = main_of(pages[f"/connect/{slug}"])
     name, _, subtitle, _ = PAGE_TEXTS[slug]
-    back = re.search(r'<a class="back" id="back" href="/connect">(.*?)</a>', page)[1]
-    assert back == '<span aria-hidden="true">‹</span> All apps'
-    assert re.findall(r"<h1>(.*?)</h1>", page) == [html.escape(name)]
-    assert re.findall(r'<p class="subtitle">(.*?)</p>', page) == [html.escape(subtitle)]
+    for part, back_id in [("computer", "back"), ("phone", "back-phone")]:
+        page = setup(pages[f"/connect/{slug}"], part)
+        back = re.search(rf'<a class="back" id="{back_id}" href="/connect#{part}">(.*?)</a>', page)
+        back = back[1]
+        assert back == '<span aria-hidden="true">‹</span> All apps'
+        assert re.findall(r"<h1>(.*?)</h1>", page) == [html.escape(name)]
+        assert re.findall(r'<p class="subtitle">(.*?)</p>', page) == [html.escape(subtitle)]
     assert '<header class="brandbar">' in pages[f"/connect/{slug}"]
 
 
@@ -764,14 +795,9 @@ def primaries(page: str) -> list[str]:
 
 @pytest.mark.parametrize("slug", SLUGS)
 def test_primary_action(pages, slug):
-    page = pages[f"/connect/{slug}"]
+    page = setup(pages[f"/connect/{slug}"], "computer")
     found = primaries(page)
-    if slug == "vibe":
-        assert len(found) == 2
-        assert re.search(r'class="primary on-pointer" id="vibe-app-link"', found[0])
-        assert re.search(r'class="primary on-touch" id="vibe-web-link"', found[1])
-    else:
-        assert len(found) == 1, slug
+    assert len(found) == 1, slug  # 033f: Vibe too
     for element in found:
         tag = re.match(r"<[^>]*>", element)[0]
         label = plain(element)
@@ -785,8 +811,8 @@ def test_primary_action(pages, slug):
             spans = re.findall(r'<span class="(if-copy|no-copy)">(.*?)</span>', element)
             assert spans == [("if-copy", "Copy URL and open"), ("no-copy", "Open")]
             assert element.endswith(f"</span> {name}</a>")
-            ids = {"chatgpt": ["chatgpt-link"], "vibe": ["vibe-app-link", "vibe-web-link"]}
-            assert attribute(tag, "id") in ids[slug]
+            ids = {"chatgpt": "chatgpt-link", "vibe": "vibe-app-link"}
+            assert attribute(tag, "id") == ids[slug]
         elif slug in CLIS:
             assert element.startswith(
                 f'<button type="button" class="primary" id="{slug}-copy"'
@@ -795,15 +821,17 @@ def test_primary_action(pages, slug):
             assert label == "Copy command"
         elif slug in EDITORS:
             assert attribute(tag, "id") == f"{slug}-link"
-            assert attribute(tag, "class") == "primary on-pointer"
+            assert attribute(tag, "class") == "primary"
             assert label == {"vscode": "Add to VS Code", "cursor": "Add to Cursor"}[slug]
             assert attribute(tag, "data-copy") is None
         else:
-            assert tag == '<a class="primary" id="t3-code-link" href="/connect/claude-code">'
+            assert tag == (
+                '<a class="primary" id="t3-code-link" href="/connect/claude-code#computer">'
+            )
             assert label == "Set up Claude Code"
     hrefs = {
         "chatgpt": ["https://chatgpt.com/plugins"],
-        "vibe": ["lechat://app/connections", "https://chat.mistral.ai/chat/"],
+        "vibe": ["lechat://app/connections"],
         "vscode": [VSCODE_WEB_LINK],
         "cursor": [CURSOR_LINK],
     }
@@ -831,11 +859,8 @@ def test_next_line(pages, slug):
     next_line = PAGE_TEXTS[slug][3]
     assert text_of(page, f"{slug}-next") == next_line
     assert len(next_line) <= 60
-    if slug == "vibe":
-        assert text_of(page, "vibe-next-touch") == VIBE_NEXT_TOUCH
-        assert len(VIBE_NEXT_TOUCH) <= 60
-    else:
-        assert f'id="{slug}-next-touch"' not in page
+    assert "next-touch" not in page  # 033f: the setup decides
+    assert "class" not in tag_with_id(page, f"{slug}-next").replace('class="next"', "")
 
 
 # 033e AC 7: the texts equal the table
@@ -855,7 +880,7 @@ def test_url_blocks(pages, slug):
         block = f'<p class="label">{label}</p>\n  <div class="snippet">\n    <pre><code id='
         assert block + f'"{slug}-url">' in page
     else:
-        assert f'id="{slug}-url"' not in page and "Connector URL" not in page
+        assert f'id="{slug}-url' not in page and "Connector URL" not in page
 
 
 def test_connector_url_is_the_mcp_resource(public):
@@ -871,7 +896,7 @@ def test_connector_url_unset_is_the_local_address(unset):
 
 @pytest.mark.parametrize("slug", SLUGS)
 def test_notes(pages, slug):
-    page = pages[f"/connect/{slug}"]
+    page = setup(pages[f"/connect/{slug}"], "computer")
     found = re.findall(r'<p class="note" id="([\w-]+)">(.*?)</p>', page, re.DOTALL)
     if slug not in NOTES:
         assert found == []
@@ -914,16 +939,18 @@ def test_editor_and_pointer_extras(pages):
     for slug in EDITORS:
         page = pages[f"/connect/{slug}"]
         assert '<p class="label">Or run this in Terminal</p>' in page
-        assert re.search(rf'<p class="meta on-touch" id="{slug}-mac-only">Open this page on your'
-                         r" Mac\.</p>", page)  # fmt: skip
+        assert "mac-only" not in page and "Open this page on your Mac" not in page
     t3 = pages["/connect/t3-code"]
     other = re.search(r'<p class="meta" id="t3-code-other">(.*?)</p>', t3)[1]
     assert plain(other) == "Using Codex or OpenCode in T3 Code? Set up Codex or OpenCode."
-    assert re.findall(r'<a href="([^"]*)">', other) == ["/connect/codex", "/connect/opencode"]
+    assert re.findall(r'<a href="([^"]*)">', other) == [
+        "/connect/codex#computer",
+        "/connect/opencode#computer",
+    ]
     for banned in ["<pre", "<details", "data-copy"]:
         assert banned not in main_of(t3), banned
     vibe = pages["/connect/vibe"]
-    line = re.search(r'<p class="meta on-pointer" id="vibe-browser-line">(.*?)</p>', vibe)[1]
+    line = re.search(r'<p class="meta" id="vibe-browser-line">(.*?)</p>', vibe)[1]
     assert plain(line) == "No Vibe app? Open it in the browser"
     assert attribute(tag_with_id(vibe, "vibe-browser-link"), "href") == (
         "https://chat.mistral.ai/chat/"
@@ -969,7 +996,8 @@ def test_copy_targets_copy_exactly_their_visible_text(pages):
     """The text the copy script copies is the table's, and nothing inside a copy target is hidden
     (no pastejacking): its only elements are the bare `<span class="tok">` token wraps, whose only
     CSS rule sets layout and wrapping, and no rule about code blocks hides or replaces text."""
-    expected = {**dict.fromkeys(URLS, MCP_URL), **COMMANDS}
+    urls = [*URLS, *(f"{id_}-phone" for id_ in URLS), "other-url", "other-url-phone"]
+    expected = {**dict.fromkeys(urls, MCP_URL), **COMMANDS, **OTHER_SNIPPETS}
     found = {}
     for path, page in pages.items():
         parser = CopyTargets(sorted(copy_targets(page)))
@@ -1007,7 +1035,9 @@ def test_connect_shows_no_token(pages):
         assert "lc_pat_" not in text, path
         for match in re.finditer("Bearer ", text):
             rest = text[match.end() :]
-            assert rest.startswith(("${LA_CARTE_TOKEN}", "{env:LA_CARTE_TOKEN}")), rest[:40]
+            # 033f's token line names "a Bearer header" in prose.
+            allowed = ("${LA_CARTE_TOKEN}", "{env:LA_CARTE_TOKEN}", "header. ")
+            assert rest.startswith(allowed), rest[:40]
     for id_, text in {**COMMANDS, **DIFFS}.items():
         if "-token-" in id_:
             assert "LA_CARTE_TOKEN" in text, id_
@@ -1046,8 +1076,8 @@ def test_code_blocks_wrap_only_at_spaces(pages):
 
 
 def test_config_disclosure_is_gone(pages):
-    for page in pages.values():
-        assert not re.search(r'id="[\w-]+-(?:config|config-path|token-config)"', page)
+    for page in pages.values():  # 033f's home "Using another tool?" snippets aside
+        assert not re.search(r'id="(?!other-)[\w-]+-(?:config|config-path|token-config)"', page)
         assert "Config file" not in page and "&lt;&lt;" not in page
 
 
@@ -1061,15 +1091,23 @@ def test_copy_controls(pages, path):
         assert len(re.findall(rf'\bid="{target}"', page)) == 1, target
     for attributes, label in re.findall(r"<button\b([^>]*)>(.*?)</button>", page, re.DOTALL):
         assert 'type="button"' in attributes and re.search(r"\bhidden\b", attributes), attributes
-        assert label == ("Copy command" if 'class="primary"' in attributes else "Copy")
+        if "data-share=" in attributes:
+            assert label == "Send this page to your computer"
+        else:
+            assert label == ("Copy command" if 'class="primary"' in attributes else "Copy")
     slug = path.removeprefix("/connect/")
-    copy_buttons = re.findall(r'<button type="button" class="copy" data-copy="([^"]+)"', page)
-    expected = {
-        "claude": ["claude-url"], "chatgpt": ["chatgpt-url"], "vibe": ["vibe-url"],
-        "vscode": ["vscode-command"], "cursor": ["cursor-command"],
-        **{cli: [f"{cli}-token-command"] for cli in CLIS},
-    }.get(slug, [])  # fmt: skip
-    assert copy_buttons == expected
+    other = ["other-url", "other-config", "other-token-config"]
+    chat = {slug: [f"{slug}-url"] for slug in ["claude", "chatgpt", "vibe"]}
+    computer = {
+        **chat, "vscode": ["vscode-command"], "cursor": ["cursor-command"],
+        **{cli: [f"{cli}-token-command"] for cli in CLIS}, "/connect": other,
+    }  # fmt: skip
+    phone = {**chat, "/connect": other}  # a coding page's phone setup copies nothing
+    for part, expected in [("computer", computer), ("phone", phone)]:
+        suffix = "-phone" if part == "phone" else ""
+        region = setup(page, part)
+        copy_buttons = re.findall(r'<button type="button" class="copy" data-copy="([^"]+)"', region)
+        assert copy_buttons == [id_ + suffix for id_ in expected.get(slug, [])], part
 
 
 def test_copy_label_css():
@@ -1094,7 +1132,8 @@ def test_copy_script_rules():
     for word in banned:
         assert word not in script, word
     code = "\n".join(line for line in script.splitlines() if not line.startswith("//"))
-    assert code.startswith("if (navigator.clipboard) {\n")
+    assert code.startswith("const flash = ")  # 033f: the label helper, then the copy controls
+    assert code.index("if (navigator.clipboard) {\n") < code.index("[data-share]")
     assert 'document.documentElement.classList.add("can-copy");' in code
     assert 'querySelectorAll("[data-copy]")' in code
     # Written inside the click handler, not after an await (the link leaves right after).
@@ -1105,38 +1144,36 @@ def test_copy_script_rules():
     )
 
 
-# 033e AC 11: which control a device gets, by CSS media queries only
+# 033f AC 2 (replaces 033e AC 11): the setup, by CSS and the fragment only
+
+PHONE_MEDIA = (
+    "@media (hover: none) and (pointer: coarse) and ((max-width: 500px) or (max-height: 500px))"
+)
 
 
-def test_pointer_and_touch_css():
+def test_setup_css():
     css = (SITE / "site.css").read_text()
     assert re.search(
-        r"@media not all and \(hover: none\) and \(pointer: coarse\) \{\s*\.on-touch \{ display:"
-        r" none; \}\s*\}",
+        re.escape(PHONE_MEDIA) + r" \{\s*\.setup-phone \{ display: block; \}\s*"
+        r"\.setup-computer \{ display: none; \}\s*\}",
         css,
     )
-    assert re.search(
-        r"@media \(hover: none\) and \(pointer: coarse\) \{\s*\.on-pointer \{ display: none; \}"
-        r"\s*\}",
-        css,
-    )
-    # Both after .primary, so they win over its display.
-    assert css.index(".primary {") < css.index("@media not all and (hover: none)")
+    assert re.search(r"(?m)^\.setup-phone \{ display: none; \}", css)
+    assert css.index(".setup-phone { display: none; }") < css.index(PHONE_MEDIA)
+    for shown, hidden in [("phone", "computer"), ("computer", "phone")]:
+        assert f"body:has(#{shown}:target) .setup-{shown} {{ display: block; }}" in css
+        assert f"body:has(#{shown}:target) .setup-{hidden} {{ display: none; }}" in css
+    assert re.search(r"(?m)^\.setup-target \{ position: absolute; top: 0; \}", css)
+    assert "on-touch" not in css and "on-pointer" not in css
 
 
-def test_pointer_and_touch_elements(pages):
-    vibe = pages["/connect/vibe"]
-    for id_ in ["vibe-app-link", "vibe-next", "vibe-browser-line"]:
-        assert "on-pointer" in attribute(tag_with_id(vibe, id_), "class"), id_
-    for id_ in ["vibe-web-link", "vibe-next-touch"]:
-        assert "on-touch" in attribute(tag_with_id(vibe, id_), "class"), id_
-    for slug in EDITORS:
-        page = pages[f"/connect/{slug}"]
-        assert "on-pointer" in attribute(tag_with_id(page, f"{slug}-link"), "class")
-        assert "on-touch" in attribute(tag_with_id(page, f"{slug}-mac-only"), "class")
-    for slug in set(SLUGS) - {"vibe", *EDITORS}:
-        assert "on-touch" not in pages[f"/connect/{slug}"], slug
-        assert "on-pointer" not in pages[f"/connect/{slug}"], slug
+def test_no_pointer_or_touch_classes(pages):
+    for path in SITE.glob("*.html"):
+        assert "on-touch" not in path.read_text() and "on-pointer" not in path.read_text(), path
+    for path, page in pages.items():
+        assert "on-touch" not in page and "on-pointer" not in page, path
+        for gone in ["vibe-web-link", "vibe-next-touch", "vscode-mac-only", "cursor-mac-only"]:
+            assert f'id="{gone}"' not in page, (path, gone)
 
 
 # 033e AC 12: logos
@@ -1187,7 +1224,7 @@ def test_logo_files_are_the_owners_and_all_used(unset):
         )
     used = {file for files in LOGOS.values() for file in files if file}
     assert used == set(LOGO_FILES)
-    assert set(LOGOS) == set(SLUGS) - {"t3-code"}  # T3 Code: names only (an app-icon square)
+    assert set(LOGOS) == set(SLUGS)  # 033f: no names-only tile any more
 
 
 # Logos are served same-origin with /app: nothing in them may run script or load anything.
@@ -1257,14 +1294,17 @@ def test_links_to_connect_have_no_query(unset, path):
 
 
 def test_templates_have_flat_blocks_and_known_raw_placeholders():
-    raw = {
-        "connect.html": ["tiles_chat", "tiles_coding"],
-        # Built by site.py (mark, every value escaped) or committed in connect_pages.py.
-        "connect-app.html": ["mark", "token_steps", "note"],
+    raw = {  # 033f decision 11: 033e's five plus tiles_chat_phone, page_link_wbr, phone_note
+        "connect.html": {"tiles_chat_phone", "page_link_wbr", "tiles_chat", "tiles_coding"},
+        # Built by site.py (mark, page_link_wbr: every value escaped) or committed in
+        # connect_pages.py (token_steps, note, phone_note).
+        "connect-app.html": {"mark", "page_link_wbr", "token_steps", "note", "phone_note"},
     }
+    assert len(set().union(*raw.values())) == 8
     for path in SITE.glob("*.html"):
         template = path.read_text()
-        assert re.findall(r"\{\{\{(\w+)\}\}\}", template) == raw.get(path.name, []), path.name
+        found = set(re.findall(r"\{\{\{(\w+)\}\}\}", template))
+        assert found == raw.get(path.name, set()), path.name
         assert "{{{{" not in template
         depth = 0
         for marker in re.findall(r"<!-- (if \w+|else|end) -->", template):
@@ -1303,28 +1343,40 @@ def test_landing_and_support_link_connect(unset):
     )
 
 
-# 033e AC 10: copy.js's behaviour, run in Node against a stub DOM (skipped where Node is missing;
-# QA checks the real browsers, AC 18).
+# 033e AC 10, 033f AC 11: copy.js's behaviour, run in Node against a stub DOM (skipped where Node
+# is missing; QA checks the real browsers).
 
 COPY_JS_HARNESS = r"""
 const vm = require("vm");
 const script = require("fs").readFileSync(process.argv[1], "utf8");
-function run(clipboard) {
-  const copied = [], classes = [], timers = [];
-  let prevented = false;
-  const control = (tagName, text, copy) => ({
-    tagName, textContent: text, hidden: tagName === "BUTTON", dataset: { copy }, on: {},
+let unhandled = 0;
+process.on("unhandledRejection", () => { unhandled += 1; });
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+async function run({ clipboard, share }) {
+  const copied = [], shared = [], classes = [];
+  let timers = [], prevented = false;
+  const control = (tagName, text, dataset) => ({
+    tagName, textContent: text, hidden: tagName === "BUTTON", dataset, on: {},
     addEventListener(type, handler) { this.on[type] = handler; },
   });
-  const button = control("BUTTON", "Copy command", "x-command");
-  const link = control("A", "Copy URL and open X", "x-url");
-  const blocks = { "x-command": { textContent: "cmd" }, "x-url": { textContent: "url" } };
+  const button = control("BUTTON", "Copy command", { copy: "x-command" });
+  const link = control("A", "Copy URL and open X", { copy: "x-url" });
+  const send = control("BUTTON", "Send this page to your computer", { share: "x-address" });
+  const blocks = { "x-command": { textContent: "cmd" }, "x-url": { textContent: "url" },
+    "x-address": { textContent: "https://la-carte.example/connect" } };
+  const navigator = {};
+  if (clipboard) navigator.clipboard = { writeText: (text) => {
+    copied.push(text); return Promise.resolve(); } };
+  if (share) navigator.share = (data) => {
+    shared.push(data);
+    return share === "reject" ? Promise.reject(new Error("abort")) : Promise.resolve();
+  };
+  const lists = { "[data-copy]": [button, link], "[data-share]": [send] };
   const context = {
-    navigator: clipboard ? { clipboard: { writeText: (text) => {
-      copied.push(text); return Promise.resolve(); } } } : {},
+    navigator,
     document: {
       documentElement: { classList: { add: (name) => classes.push(name) } },
-      querySelectorAll: () => [button, link],
+      querySelectorAll: (selector) => lists[selector] || [],
       getElementById: (id) => blocks[id],
     },
     setTimeout: (handler, ms) => { timers.push([handler, ms]); return timers.length; },
@@ -1337,19 +1389,36 @@ function run(clipboard) {
   const afterLink = [...copied];
   click(button);
   const afterButton = [...copied];
-  return Promise.resolve().then(() => null).then(() => {
-    const shown = button.textContent;
-    const delays = timers.map(([, ms]) => ms);
-    timers.forEach(([handler]) => handler());
-    return { classes, buttonHidden: button.hidden, afterLink, afterButton, prevented, shown,
-      delays, restored: button.textContent, linkText: link.textContent };
-  });
+  await flush();
+  const shown = button.textContent;
+  const delays = timers.map(([, ms]) => ms);
+  timers.forEach(([handler]) => handler());
+  const copyResult = { classes, buttonHidden: button.hidden, afterLink, afterButton, prevented,
+    shown, delays, restored: button.textContent, linkText: link.textContent };
+  timers = [];
+  copied.length = 0;
+  let threw = false;
+  try { click(send); } catch (error) { threw = true; }
+  await flush();
+  const sendShown = send.textContent;
+  const sendDelays = timers.map(([, ms]) => ms);
+  timers.forEach(([handler]) => handler());
+  const shareResult = { sendHidden: send.hidden, shared, sendCopied: [...copied], sendShown,
+    sendDelays, sendRestored: send.textContent, threw, unhandled };
+  return { ...copyResult, ...shareResult };
 }
-Promise.all([run(true), run(false)]).then((r) => console.log(JSON.stringify(r)));
+(async () => {
+  const results = [];
+  for (const nav of [{ clipboard: true }, {}, { clipboard: true, share: "ok" },
+    { share: "reject" }, { clipboard: true, share: "reject" }]) results.push(await run(nav));
+  console.log(JSON.stringify(results));
+})();
 """
+SEND = "Send this page to your computer"
+HOME_ADDRESS = "https://la-carte.example/connect"
 
 
-def test_copy_script_behaviour():
+def copy_js_results() -> list[dict]:
     node = shutil.which("node")
     if not node:
         pytest.skip("node not installed")
@@ -1357,8 +1426,12 @@ def test_copy_script_behaviour():
         [node, "-e", COPY_JS_HARNESS, str(SITE / "copy.js")],
         capture_output=True, text=True, check=True, timeout=30,
     )  # fmt: skip
-    with_clipboard, without = json.loads(out.stdout)
-    assert with_clipboard == {
+    return json.loads(out.stdout)
+
+
+def test_copy_script_behaviour():
+    with_clipboard, without, *_ = copy_js_results()
+    assert {key: with_clipboard[key] for key in list(with_clipboard)[:9]} == {
         "classes": ["can-copy"],
         "buttonHidden": False,
         "afterLink": ["url"],  # copied inside the click, before the link leaves
@@ -1371,3 +1444,361 @@ def test_copy_script_behaviour():
     }
     assert without["classes"] == [] and without["buttonHidden"] is True
     assert without["afterLink"] == [] and without["afterButton"] == []
+
+
+def test_share_script_behaviour():
+    """033f AC 11: (a) share: the sheet with the address, no copy, a rejection swallowed;
+    (b) clipboard only: a copy and "Link copied" for 2 s; (c) neither: hidden, nothing called."""
+    clipboard_only, neither, share, share_rejects, both_rejects = copy_js_results()
+    for result in [share, share_rejects, both_rejects]:
+        assert result["sendHidden"] is False
+        assert result["shared"] == [{"url": HOME_ADDRESS}]
+        assert result["sendCopied"] == [] and result["sendDelays"] == []
+        assert result["sendShown"] == SEND and result["threw"] is False
+        assert result["unhandled"] == 0
+    assert clipboard_only["sendHidden"] is False and clipboard_only["shared"] == []
+    assert clipboard_only["sendCopied"] == [HOME_ADDRESS]
+    assert clipboard_only["sendShown"] == "Link copied"
+    assert clipboard_only["sendDelays"] == [2000]
+    assert clipboard_only["sendRestored"] == SEND
+    assert neither["sendHidden"] is True and neither["shared"] == []
+    assert neither["sendCopied"] == [] and neither["sendShown"] == SEND
+    assert neither["threw"] is False and neither["sendDelays"] == []
+
+
+# Spec 033f: phone and computer setups on every /connect page, and "Using another tool?".
+
+CHAT = ["claude", "chatgpt", "vibe"]
+REMOTE = [slug for slug in SLUGS if slug not in CHAT]  # coding agents and editors (8)
+URL_SLUGS = CHAT
+OTHER_CONFIG = """{
+  "mcpServers": {
+    "la-carte": {
+      "url": "https://la-carte.example/mcp"
+    }
+  }
+}"""
+OTHER_TOKEN_CONFIG = """{
+  "mcpServers": {
+    "la-carte": {
+      "url": "https://la-carte.example/mcp",
+      "headers": {
+        "Authorization": "Bearer ${LA_CARTE_TOKEN}"
+      }
+    }
+  }
+}"""
+OTHER_SNIPPETS = {
+    "other-config": OTHER_CONFIG,
+    "other-config-phone": OTHER_CONFIG,
+    "other-token-config": OTHER_TOKEN_CONFIG,
+    "other-token-config-phone": OTHER_TOKEN_CONFIG,
+}
+# 033f "Phone texts, chat apps": slug -> (primary id, label, href, data-copy, next, line, note).
+PHONE_CHAT = {
+    "claude": (
+        "claude-add-link-phone", "Add to Claude", CLAUDE_ADD_LINK, None,
+        "Press Add, then Connect and sign in.",
+        "Opens the Claude app if you have it. Fields empty? Add it in the browser",
+        NOTES["claude"],
+    ),
+    "chatgpt": (
+        "chatgpt-link-phone", "Copy URL and open ChatGPT", CHATGPT_PHONE_LINK, "chatgpt-url-phone",
+        "Tap Add custom MCP server, paste the URL, tap Create.",
+        "ChatGPT adds MCP servers on the web only, so this opens your browser.",
+        "On Business and Enterprise plans, an admin may need to allow it. On Plus and Pro, ChatGPT"
+        " can't add cards: use Claude or Vibe.",
+    ),
+    "vibe": (
+        "vibe-link-phone", "Copy URL and open Vibe", VIBE_PHONE_LINK, "vibe-url-phone",
+        "Paste the URL in New connector › Add custom connector.",
+        "Opens in your browser. Once added, it works in the Vibe app too.",
+        "On a Team plan, an admin may need to add it.",
+    ),
+}  # fmt: skip
+PHONE_PRIVACY = {
+    "/connect": f"{PRIVACY} The Send button only shares this page's address.",
+    "/connect/claude": f"{PRIVACY} The button only opens Claude.",
+    "/connect/chatgpt": f"{PRIVACY} The button copies and opens ChatGPT, nothing else.",
+    "/connect/vibe": f"{PRIVACY} The button copies and opens Vibe, nothing else.",
+    **{f"/connect/{slug}": f"{PRIVACY} The button only shares this page's address."
+       for slug in REMOTE},
+}  # fmt: skip
+CODING_NAMES = (
+    "Claude Code, Codex, OpenCode, Pi, Vibe CLI, T3 Code, VS Code and Cursor run on your computer."
+)
+OTHER_TEXTS = {
+    "other-next": "Add the URL as a remote MCP server. If your tool offers OAuth or sign-in with"
+    " your browser, choose it.",
+    "other-token-meta": "${LA_CARTE_TOKEN} is how many tools read an environment variable; check"
+    " how yours does.",
+}
+TOKEN_LINE = (
+    "Create a token in the La Carte app: Settings › Access Tokens. Put it in LA_CARTE_TOKEN on your"
+    " computer and send it as a Bearer header. This page never shows a token."
+)
+SUFFIX = {"phone": "-phone", "computer": ""}
+
+
+# 033f AC 1: both setups, the fragment targets first, unique ids
+
+
+@pytest.mark.parametrize("path", CONNECT_PAGES)
+def test_both_setups_and_unique_ids(pages, path):
+    page = pages[path]
+    assert re.search(
+        r'<div class="page">\s*<span class="setup-target" id="phone"></span>'
+        r'<span class="setup-target" id="computer"></span>\s*<header class="brandbar">',
+        page,
+    )
+    for name in ["phone", "computer"]:
+        assert len(re.findall(rf'class="[^"]*\bsetup-{name}\b', page)) == 1, name
+        assert setup(page, name).count('id="privacy-note') == 1
+    ids = re.findall(r'\bid="([^"]+)"', page)
+    assert len(ids) == len(set(ids)), [id_ for id_ in ids if ids.count(id_) > 1]
+    phone = setup(page, "phone")
+    for id_ in re.findall(r'\bid="([^"]+)"', phone):
+        assert id_.endswith("-phone"), id_
+    for part in ["phone", "computer"]:  # data-copy / data-share point inside their own setup
+        region = setup(page, part)
+        for target in re.findall(r'data-(?:copy|share)="([^"]+)"', region):
+            assert f'id="{target}"' in region, (part, target)
+
+
+# 033f AC 3: the switch
+
+
+@pytest.mark.parametrize("path", CONNECT_PAGES)
+def test_setup_switch(pages, path):
+    for name in ["phone", "computer"]:
+        region = setup(pages[path], name)
+        navs = re.findall(r"<nav\b([^>]*)>(.*?)</nav>", region, re.DOTALL)
+        assert len(navs) == 1
+        attributes, links = navs[0]
+        assert attributes == f' class="seg" id="seg-in-{name}" aria-label="Setup"'
+        anchors = re.findall(r"<a ([^>]*)>(.*?)</a>", links)
+        current = ' aria-current="true"'
+        assert anchors == [
+            ('href="#phone"' + (current if name == "phone" else ""), "Phone"),
+            ('href="#computer"' + (current if name == "computer" else ""), "Computer"),
+        ]
+    # One place: under the lead (home) or the header (app pages), before the first action.
+    for name in ["phone", "computer"]:
+        region = setup(pages[path], name)
+        before = "</header>" if path != "/connect" else ""
+        assert region.index(before) < region.index('class="seg"')
+        after = '<h2 class="group">' if path == "/connect" else '<div class="act">'
+        assert region.index('class="seg"') < region.index(after)
+
+
+# 033f AC 4: the choice carries through links
+
+
+@pytest.mark.parametrize("path", CONNECT_PAGES)
+def test_links_keep_the_setup(pages, path):
+    page = pages[path]
+    for name in ["phone", "computer"]:
+        for href in re.findall(r'href="(/connect/[^"]*)"', setup(page, name)):
+            assert href.endswith(f"#{name}"), (name, href)
+        for href in re.findall(r'href="(/connect[^"]*)"', page):
+            assert "?" not in href, href
+    if path == "/connect":
+        phone, computer = setup(page, "phone"), setup(page, "computer")
+        tiles = re.findall(r'<a class="tile" id="tile-([\w-]+)" href="([^"]*)"', phone)
+        assert tiles == [(f"{slug}-phone", f"/connect/{slug}#phone") for slug in CHAT]
+        tiles = re.findall(r'<a class="tile" id="tile-([\w-]+)" href="([^"]*)"', computer)
+        assert tiles == [(slug, f"/connect/{slug}#computer") for slug in SLUGS]
+    else:
+        assert attribute(tag_with_id(page, "back"), "href") == "/connect#computer"
+        assert attribute(tag_with_id(page, "back-phone"), "href") == "/connect#phone"
+
+
+# 033f AC 5: the phone home
+
+
+def test_phone_home(pages):
+    phone = setup(pages["/connect"], "phone")
+    assert re.findall(r'<h2 class="group">(.*?)</h2>', phone) == [
+        "Chat apps",
+        "Coding agents and editors",
+    ]
+    assert text_of(phone, "coding-names-phone") == CODING_NAMES
+    send = tag_with_id(phone, "send-phone")
+    assert send == (
+        '<button type="button" class="primary secondary" id="send-phone"'
+        ' data-share="address-phone" hidden>'
+    )
+    assert text_of(phone, "send-phone") == SEND
+    assert text_of(phone, "address-phone") == HOME_ADDRESS
+    assert text_of(phone, "address-line-phone") == f"Or open {HOME_ADDRESS} on your computer."
+    for slug in REMOTE:
+        assert f"tile-{slug}" not in phone, slug
+    order = ['id="coding-names-phone"', 'id="send-phone"', 'id="address-line-phone"']
+    order += ['id="other-phone"', 'id="privacy-note-phone"']
+    assert [phone.index(marker) for marker in order] == sorted(phone.index(m) for m in order)
+
+
+def test_coding_names_follow_the_rows():
+    """Built from the rows, so a new coding tile is named on the phone too."""
+    from la_carte_api.connect_pages import CONNECT_PAGES as ROWS
+    from la_carte_api.site import and_list
+
+    names = [row.name for row in ROWS if row.group == "coding"]
+    assert and_list(names) + " run on your computer." == CODING_NAMES
+    assert and_list(["A", "B", "C"]) == "A, B and C"
+
+
+# 033f AC 6: the phone chat pages
+
+
+@pytest.mark.parametrize("slug", CHAT)
+def test_phone_chat_page(pages, slug):
+    phone = setup(pages[f"/connect/{slug}"], "phone")
+    id_, label, href, copy, next_line, line, note = PHONE_CHAT[slug]
+    found = primaries(phone)
+    assert len(found) == 1
+    tag = re.match(r"<[^>]*>", found[0])[0]
+    assert attribute(tag, "id") == id_ and attribute(tag, "class") == "primary"
+    assert attribute(tag, "href") == href
+    assert attribute(tag, "target") == "_blank" and attribute(tag, "rel") == "noopener noreferrer"
+    assert attribute(tag, "data-copy") == copy
+    if copy:
+        spans = re.findall(r'<span class="(if-copy|no-copy)">(.*?)</span>', found[0])
+        assert spans == [("if-copy", "Copy URL and open"), ("no-copy", "Open")]
+        assert plain(found[0].replace('<span class="no-copy">Open</span>', "")) == label
+    else:
+        assert plain(found[0]) == label
+    assert text_of(phone, f"{slug}-next-phone") == next_line and len(next_line) <= 60
+    assert plain(re.search(rf'id="{slug}-line-phone">(.*?)</p>', phone, re.S)[1]) == line
+    assert plain(re.search(rf'id="{slug}-note-phone">(.*?)</p>', phone, re.S)[1]) == note
+    assert text_of(phone, f"{slug}-url-phone") == MCP_URL
+    label_text = "Or paste the connector URL yourself" if slug == "claude" else "Connector URL"
+    assert f'<p class="label">{label_text}</p>' in phone
+    assert f'<button type="button" class="copy" data-copy="{slug}-url-phone" hidden>' in phone
+    if slug == "claude":
+        browser = tag_with_id(phone, "claude-browser-link-phone")
+        assert attribute(browser, "href") == CLAUDE_BROWSER_LINK
+        assert 'target="_blank" rel="noopener noreferrer"' in browser
+    if slug == "vibe":
+        assert " ›" in next_line
+    if slug == "chatgpt":
+        note_html = re.search(r'id="chatgpt-note-phone">(.*?)</p>', phone, re.S)[1]
+        assert re.findall(r'<a href="([^"]*)">', note_html) == [
+            "/connect/claude#phone",
+            "/connect/vibe#phone",
+        ]
+    assert "<details" not in phone and "data-share" not in phone
+
+
+# 033f AC 7: the phone coding and editor pages
+
+
+@pytest.mark.parametrize("slug", REMOTE)
+def test_phone_remote_page(pages, slug):
+    phone = setup(pages[f"/connect/{slug}"], "phone")
+    assert text_of(phone, f"{slug}-remote-phone") == "Runs on your computer. Set it up there."
+    assert tag_with_id(phone, f"{slug}-send-phone") == (
+        f'<button type="button" class="primary" id="{slug}-send-phone"'
+        f' data-share="{slug}-address-phone" hidden>'
+    )
+    assert text_of(phone, f"{slug}-send-phone") == SEND
+    address = f"{HOME_ADDRESS}/{slug}"
+    assert text_of(phone, f"{slug}-address-phone") == address
+    assert text_of(phone, f"{slug}-address-line-phone") == f"Or open {address} on your computer."
+    for banned in ["<pre", "<code", "<details", 'class="diff"', "data-copy", 'class="note"']:
+        assert banned not in phone, banned
+    assert "-other" not in phone and "Using Codex" not in phone
+    assert len(primaries(phone)) == 1
+
+
+@pytest.mark.parametrize("path", CONNECT_PAGES)
+def test_address_spans(pages, path):
+    """033f AC 12: the address the share button sends is the page's own, no fragment or query."""
+    for id_ in re.findall(r'data-share="([^"]+)"', pages[path]):
+        span = re.search(rf'<span class="address" id="{id_}">(.*?)</span>', pages[path])[1]
+        assert span.replace("/<wbr>", "/") == path.replace("/connect", HOME_ADDRESS, 1)
+        assert not re.search(r"[<#?]", span.replace("<wbr>", ""))
+
+
+def test_address_is_escaped():
+    from la_carte_api.site import address
+
+    assert address('https://x.example/a"<b>') == "https:/<wbr>/<wbr>x.example/<wbr>a&quot;&lt;b&gt;"
+
+
+# 033f AC 8: the computer setup is 033e's page
+
+
+@pytest.mark.parametrize("slug", SLUGS)
+def test_computer_setup_holds_033e(pages, slug):
+    computer = setup(pages[f"/connect/{slug}"], "computer")
+    ids = [*COMMANDS, *DIFFS, *DIFF_NOTES, *URLS, f"{slug}-next", f"{slug}-note"]
+    for id_ in ids:
+        if id_ == f"{slug}-note" and slug not in NOTES:
+            continue
+        if slug_of(id_) == slug:
+            assert f'id="{id_}"' in computer, id_
+    if slug == "vibe":
+        assert 'id="vibe-app-link"' in computer and 'id="vibe-browser-line"' in computer
+
+
+# 033f AC 9: the phone privacy notes
+
+
+@pytest.mark.parametrize("path", CONNECT_PAGES)
+def test_phone_privacy_note(pages, path):
+    phone = setup(pages[path], "phone")
+    assert text_of(phone, "privacy-note-phone") == PHONE_PRIVACY[path]
+
+
+@pytest.mark.parametrize("path", ["/connect", "/connect/codex", "/connect/claude"])
+def test_phone_privacy_note_with_source_url(path):
+    with make_client(
+        public_url="https://la-carte.example", db_key="0" * 64, source_url="https://example.com/src"
+    ) as client:
+        page = client.get(path).text
+    assert text_of(page, "privacy-note-phone") == PHONE_PRIVACY[path] + SOURCE_SENTENCE
+
+
+# 033f AC 10: "Using another tool?"
+
+
+@pytest.mark.parametrize("name", ["phone", "computer"])
+def test_using_another_tool(pages, name):
+    region = setup(pages["/connect"], name)
+    sfx = SUFFIX[name]
+    if name == "computer":
+        section = re.search(r'<section class="other" id="other">(.*)</section>', region, re.S)[1]
+        assert section.strip().startswith('<h2 class="group">Using another tool?</h2>')
+    else:
+        section = re.search(r'<details class="other" id="other-phone">(.*)</details>', region, re.S)
+        section = section[1]
+        assert section.strip().startswith("<summary>Using another tool?</summary>")
+        assert "open" not in tag_with_id(region, "other-phone")
+    for id_, text in OTHER_TEXTS.items():
+        assert text_of(section, id_ + sfx) == text
+    assert text_of(section, "other-url" + sfx) == MCP_URL
+    assert json.loads(text_of(section, "other-config" + sfx)) == json.loads(OTHER_CONFIG)
+    assert text_of(section, "other-config" + sfx) == OTHER_CONFIG
+    assert text_of(section, "other-token-config" + sfx) == OTHER_TOKEN_CONFIG
+    token = re.search(rf'<details id="other-token{sfx}">(.*?)</details>', section, re.S)[1]
+    assert token.strip().startswith("<summary>No browser sign-in in your tool?</summary>")
+    assert plain(re.search(r"</summary>\s*<p>(.*?)</p>", token, re.S)[1]) == TOKEN_LINE
+    assert 'id="other-token-config' in token and 'id="other-token-meta' in token
+    labels = re.findall(r'<p class="label">(.*?)</p>', section)
+    assert labels == ["Connector URL", "Or in a config file"]
+    for snippet in [OTHER_CONFIG, OTHER_TOKEN_CONFIG]:
+        for banned in ["lc_pat_", "cat >>", "<<", "curl", "| sh"]:
+            assert banned not in snippet, banned
+    assert "Bearer ${LA_CARTE_TOKEN}" in OTHER_TOKEN_CONFIG and "Bearer" not in OTHER_CONFIG
+
+
+def test_other_snippets_are_the_constants():
+    from la_carte_api import connect_pages
+
+    for constant, expected in [
+        (connect_pages.OTHER_CONFIG, OTHER_CONFIG),
+        (connect_pages.OTHER_TOKEN_CONFIG, OTHER_TOKEN_CONFIG),
+    ]:
+        assert constant.replace("<url>", MCP_URL) == expected
+        assert not constant.endswith("\n")

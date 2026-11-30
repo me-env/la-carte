@@ -1,5 +1,6 @@
-"""The public web pages (specs 030h, 033c, 033d, 033e): landing, privacy policy, support, and the
-connect home with one page per app, filled once at startup."""
+"""The public web pages (specs 030h, 033c, 033d, 033e, 033f): landing, privacy policy, support,
+and the connect home with one page per app, each with a phone and a computer setup, filled once at
+startup."""
 
 import base64
 import html
@@ -12,7 +13,13 @@ from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
 
 from la_carte_api.config import Settings
-from la_carte_api.connect_pages import CONNECT_PAGES, ConnectPage, Logo
+from la_carte_api.connect_pages import (
+    CONNECT_PAGES,
+    OTHER_CONFIG,
+    OTHER_TOKEN_CONFIG,
+    ConnectPage,
+    Logo,
+)
 
 SITE = Path(__file__).parent / "site"
 DEFAULT_OPERATOR = "the developer of la carte"
@@ -100,8 +107,14 @@ def page_values(settings: Settings) -> dict[str, str]:
         "vscode_web_link": "https://vscode.dev/redirect?url=" + pct(vscode),
         "cursor_link": cursor_link(mcp_url),
         "trademarks": TRADEMARKS,
-        "tiles_chat": tiles("chat"),
-        "tiles_coding": tiles("coding"),
+        "tiles_chat": tiles("chat", "computer"),
+        "tiles_coding": tiles("coding", "computer"),
+        "tiles_chat_phone": tiles("chat", "phone"),
+        "public_base": settings.base_url,
+        "page_link_wbr": address(settings.base_url + "/connect"),
+        "coding_names": and_list([page.name for page in CONNECT_PAGES if page.group == "coding"]),
+        "other_config": OTHER_CONFIG.replace("<url>", mcp_url),
+        "other_token_config": OTHER_TOKEN_CONFIG.replace("<url>", mcp_url),
     }
 
 
@@ -120,11 +133,9 @@ def fill(template: str, values: dict[str, str]) -> str:
     return PLACEHOLDER.sub(placeholder, BLOCK.sub(block, template))
 
 
-def mark(logo: Logo | None) -> str:
+def mark(logo: Logo) -> str:
     """An app's mark: the owner's file at its scale class, with the dark file in a `<picture>`
-    when the owner ships one; '' for a names-only app."""
-    if logo is None:
-        return ""
+    when the owner ships one."""
     scale = f"scale-{round(logo.scale * 100)}"
     img = f'<img class="{scale}" src="{html.escape(LOGOS + logo.light)}" alt="">'
     if logo.dark:
@@ -134,8 +145,10 @@ def mark(logo: Logo | None) -> str:
     return f'<span class="mark">{img}</span>'
 
 
-def tiles(group: str) -> str:
-    """The home grid's tiles of one group (spec 033e "Home texts")."""
+def tiles(group: str, setup: str) -> str:
+    """The home grid's tiles of one group in one setup (spec 033e "Home texts"): each links to its
+    page in the same setup (spec 033f decision 4); the phone setup's ids end in `-phone`."""
+    suffix = "-phone" if setup == "phone" else ""
     rows = []
     for page in CONNECT_PAGES:
         if page.group != group:
@@ -145,10 +158,34 @@ def tiles(group: str) -> str:
             f'<span class="caption">{html.escape(page.caption)}</span>' if page.caption else ""
         )
         rows.append(
-            f'<a class="tile" id="tile-{slug}" href="/connect/{slug}">{mark(page.logo)}'
+            f'<a class="tile" id="tile-{slug}{suffix}" href="/connect/{slug}#{setup}">'
+            f"{mark(page.logo)}"
             f'<span class="name">{html.escape(page.name)}</span>{caption}</a>'
         )
     return "\n".join(rows)
+
+
+def and_list(names: list[str]) -> str:
+    """`a, b and c`."""
+    return ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def address(url: str) -> str:
+    """A page address to read (spec 033f decision 8): every part escaped, a `<wbr>` after each `/`
+    so it only breaks there. Its text stays the address: the share button sends it."""
+    return "/<wbr>".join(html.escape(part) for part in url.split("/"))
+
+
+PRIVACY = "This page sends nothing back: no forms, no analytics, no cookies. "
+
+
+def phone_privacy_note(page: ConnectPage) -> str:
+    """The phone setup's privacy note (spec 033f "Privacy notes per setup")."""
+    button = {
+        "direct": f"The button only opens {page.name}.",
+        "paste": f"The button copies and opens {page.name}, nothing else.",
+    }.get(page.kind, "The button only shares this page's address.")
+    return PRIVACY + button
 
 
 def privacy_note(page: ConnectPage) -> str:
@@ -159,7 +196,7 @@ def privacy_note(page: ConnectPage) -> str:
         "cli": "The button only copies: nothing runs until you paste.",
         "pointer": "The button only opens another page of this site.",
     }[page.kind]
-    return "This page sends nothing back: no forms, no analytics, no cookies. " + button
+    return PRIVACY + button
 
 
 LINK_FIELD = re.compile(r"<(url|claude_add_link|vscode_link|vscode_web_link|cursor_link)>")
@@ -167,7 +204,8 @@ LINK_FIELD = re.compile(r"<(url|claude_add_link|vscode_link|vscode_web_link|curs
 
 def app_values(page: ConnectPage, values: dict[str, str]) -> dict[str, str]:
     """The app template's values for one row: its texts with `<url>` and the links filled in,
-    and which of the template's blocks show."""
+    and which of the template's blocks show in each setup (spec 033f: the computer setup is
+    033e's page, the phone setup a chat app's phone link or, for the rest, "send it over")."""
     links = values | {"url": values["mcp_url"]}
 
     def text(field: str) -> str:
@@ -175,7 +213,7 @@ def app_values(page: ConnectPage, values: dict[str, str]) -> dict[str, str]:
 
     kind, link, web_link = page.kind, text(page.link), page.web_link
     opens = kind in ("direct", "editor")
-    next_everywhere = not (kind == "editor" or page.next_touch)
+    chat = kind in ("direct", "paste")
 
     def flag(on: bool) -> str:
         return "1" if on else ""
@@ -187,22 +225,17 @@ def app_values(page: ConnectPage, values: dict[str, str]) -> dict[str, str]:
         "mark": mark(page.logo),
         "link": link,
         "web_link": web_link,
-        "primary_class": "primary on-pointer" if kind == "editor" else "primary",
         "primary_id": f"{page.slug}-add-link" if kind == "direct" else f"{page.slug}-link",
         "primary_label": page.label,
         "open_web": flag(opens and link.startswith("https://")),
         "open_app": flag(opens and not link.startswith("https://")),
         "paste_app": flag(kind == "paste" and bool(link)),
-        "paste_web": flag(kind == "paste"),
-        "paste_web_class": "primary on-touch" if link else "primary",
-        "paste_web_id": f"{page.slug}-web-link" if link else f"{page.slug}-link",
+        "paste_web": flag(kind == "paste" and not link),
         "browser_line": flag(kind == "paste" and bool(link)),
         "cli": flag(kind == "cli"),
         "editor": flag(kind == "editor"),
         "pointer": flag(kind == "pointer"),
         "next": page.next,
-        "next_class": "next" if next_everywhere else "next on-pointer",
-        "next_touch": page.next_touch,
         "url_label": {
             "direct": "Or paste the connector URL yourself",
             "paste": "Connector URL",
@@ -216,6 +249,16 @@ def app_values(page: ConnectPage, values: dict[str, str]) -> dict[str, str]:
         "token_diff_note": page.token_diff_note,
         "note": page.note,
         "privacy_note": privacy_note(page),
+        "phone_direct": flag(kind == "direct"),
+        "phone_paste": flag(kind == "paste"),
+        "phone_remote": flag(not chat),
+        "phone_link": text(page.phone_link),
+        "phone_browser_link": link + "#no_universal_links" if kind == "direct" else "",
+        "phone_next": page.phone_next,
+        "phone_line": page.phone_line,
+        "phone_note": page.phone_note,
+        "phone_privacy_note": phone_privacy_note(page),
+        "page_link_wbr": address(f"{values['public_base']}/connect/{page.slug}"),
     }
 
 
