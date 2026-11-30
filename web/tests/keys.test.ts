@@ -63,6 +63,16 @@ describe("keys", () => {
     expect(isShortcut(event("3", {}, button))).toBe(true);
   });
 
+  it("ignores focus left inside a closed dialog (Linux WebKit, right after Esc)", () => {
+    const dialog = document.createElement("dialog");
+    const close = document.createElement("button");
+    dialog.append(close);
+    expect(isShortcut(event(" ", {}, close))).toBe(true);
+    expect(isShortcut(event("Enter", {}, close))).toBe(true);
+    dialog.open = true;
+    expect(isShortcut(event(" ", {}, close))).toBe(false);
+  });
+
   it("commits on the keyup of the key that started, once", () => {
     const keys = new RatingKeys();
     expect(keys.press("3", false)).toBe(true);

@@ -57,9 +57,11 @@ function isTextField(target: EventTarget | null): boolean {
 export function isShortcut(event: KeyLike): boolean {
   if (event.ctrlKey || event.metaKey || event.altKey) return false;
   if (event.key === "Escape") return true;
-  if (isTextField(event.target)) return false;
-  if ((event.key === " " || event.key === "Enter") && event.target instanceof Element) {
-    if (event.target.closest("button, a, summary")) return false;
+  // Linux WebKit leaves focus on a closed sheet's hidden Close button for a moment: that focus counts as none.
+  const target = event.target instanceof Element && event.target.closest("dialog:not([open])") ? null : event.target;
+  if (isTextField(target)) return false;
+  if ((event.key === " " || event.key === "Enter") && target instanceof Element) {
+    if (target.closest("button, a, summary")) return false;
   }
   return true;
 }

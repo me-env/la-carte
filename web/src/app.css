@@ -123,7 +123,7 @@
   /* <dialog> UA defaults cleared once (§6 "<dialog> note"): sheets and alerts carry their own recipes. */
   dialog { margin: auto; padding: 0; border: 0; max-width: none; max-height: none; color: inherit; background: none; }
   /* One clear control everywhere (§6 `SearchField`): the engines' own (Chromium blue, WebKit grey) are hidden. */
-  input[type="search"]::-webkit-search-cancel-button, input[type="search"]::-webkit-search-decoration { appearance: none; }
+  input[type="search"]::-webkit-search-cancel-button, input[type="search"]::-webkit-search-decoration { appearance: none; display: none; }
 }
 
 /* ---------- Variants ---------- */
