@@ -1,9 +1,9 @@
 // web-render.swift: the WebKit half of scripts/web-render.sh (read its header for usage). The script compiles it into
 // build/web-render/ when this file is newer and feeds it a job list:
 //
-//   web-render JOBS.tsv [--jobs N] [--timeout SECS]
+//   web-render JOBS.tsv [--jobs N] [--timeout SECS] [--local-storage K=V]... [--crop-id ID]... [--env-key K]...
 //   JOBS.tsv, one case per line, tab-separated: url width light|dark reduce(0|1) viewport(0|1) out.png root head state
-//             source details_open(0|1)
+//             source details_open(0|1) viewport_height(0 = by width) path
 //
 // One process renders every case, N at a time (default 4). Per case: a fresh WKWebView with a non-persistent data
 // store (no HTTP cache, cookies or storage from an earlier case), the request ignores local cache, the view's
@@ -11,8 +11,12 @@
 // rendered <video> paused on its poster with data (readyState >= 2), CSS animations finished, then two animation
 // frames; then it grows the view to the document height (unless viewport) and captures the whole page into a bitmap of
 // exactly 2x CSS px (tiles of 2048 CSS px; whatever the screen's scale). Writes <out>.png and <out stem>.boxes.json.
-// stdout: one line per case, then OVERFLOW / BROKEN / ERROR lines. Exit 0 clean, 1 overflow or broken image (all
-// PNGs still written), 2 a case failed (timeout, HTTP error, snapshot). details_open: every <details> is opened by a
+// --local-storage: set on the page's origin by a user script at document start (before any page script). Every case
+// records CSP violations and console errors (console.error, script/resource errors, unhandled rejections) from document
+// start. --crop-id: also writes <out dir>/crop/<out stem>--<ID>.png, the element's border box cut from the capture.
+// stdout: one line per case, then OVERFLOW / BROKEN / CSP / CONSOLE / ERROR lines. Exit 0 clean, 1 overflow, broken
+// image, CSP violation or console error (all PNGs still written), 2 a case failed (timeout, HTTP error, snapshot,
+// missing or empty crop element). details_open: every <details> is opened by a
 // user script at document end (render-only, before settling); a page without <details> is skipped (no PNG, no failure).
 import AppKit
 import ImageIO
@@ -22,6 +26,7 @@ import WebKit
 struct Job {
   let url: URL
   let width: Int
+  let height: Int  // viewport height, 0 = by width
   let dark: Bool
   let reduce: Bool
   let viewport: Bool
@@ -35,6 +40,44 @@ struct Fail: Error { let msg: String }
 // Phone widths get a phone-shaped viewport (390 -> 844, 320 -> 693), wider ones 800. Only `--viewport` captures and
 // vh units see it: a full-page capture grows the view to the document height.
 func viewportHeight(_ w: Int) -> CGFloat { w < 600 ? (CGFloat(w) * 844 / 390).rounded() : 800 }
+
+// Run-wide options (the same for every case).
+var localStorage: [String: String] = [:]
+var cropIds: [String] = []
+var envKeys: [String] = []
+
+// --local-storage: set before any page script runs (file:// may refuse localStorage: ignored).
+func localStorageScript() -> String {
+  let kv = String(data: try! JSONSerialization.data(withJSONObject: localStorage), encoding: .utf8)!
+  return "try { for (const [k, v] of Object.entries(\(kv))) localStorage.setItem(k, v); } catch (e) {}"
+}
+
+// Every case: record CSP violations and console errors from document start (page world, main frame).
+let issuesScript = #"""
+(() => {
+  const csp = [], con = [];
+  Object.defineProperty(window, '__wrIssues', {value: {csp, con}});
+  const cut = s => { s = String(s); return s.length > 300 ? s.slice(0, 300) + '...' : s; };
+  const str = a => { if (a instanceof Error) return a.name + ': ' + a.message; if (typeof a === 'string') return a;
+    try { return JSON.stringify(a); } catch (e) { return String(a); } };
+  document.addEventListener('securitypolicyviolation', e => csp.push({directive: e.violatedDirective,
+    effective_directive: e.effectiveDirective, blocked_uri: e.blockedURI,
+    source: e.sourceFile ? e.sourceFile + ':' + e.lineNumber : '', sample: cut(e.sample || ''),
+    disposition: e.disposition}), true);
+  const ce = console.error;
+  console.error = function (...a) { con.push({kind: 'console.error', message: cut(a.map(str).join(' '))}); return ce.apply(this, a); };
+  window.addEventListener('error', e => {
+    const t = e.target;
+    if (t && t !== window && t.localName) {
+      if (['script', 'link', 'img', 'video', 'source'].includes(t.localName))
+        con.push({kind: 'resource', tag: t.localName, url: t.currentSrc || t.src || t.href || ''});
+      return;
+    }
+    con.push({kind: 'error', message: cut(e.message), source: e.filename ? e.filename + ':' + e.lineno : ''});
+  }, true);
+  window.addEventListener('unhandledrejection', e => con.push({kind: 'unhandledrejection', message: cut(str(e.reason))}));
+})();
+"""#
 
 // Reduce Motion: WebKit has no switch for it, so rewrite the media feature. (prefers-reduced-motion: reduce) and the
 // bare (prefers-reduced-motion) become always true, (... : no-preference) always false; in matchMedia (at document
@@ -87,6 +130,16 @@ for (const a of document.getAnimations()) { try { a.finish(); } catch (e) { a.pa
 t = await within(new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))), () => 'animation frames');
 if (t) return {timeout: t};
 return {height: document.documentElement.scrollHeight};
+"""#
+
+// Function body; args: ids. Returns {id: [x, y, w, h] in CSS px of the document} (missing ids left out).
+let cropJS = #"""
+const out = {};
+for (const id of ids) {
+  const el = document.getElementById(id); if (!el) continue;
+  const r = el.getBoundingClientRect(); out[id] = [r.left + scrollX, r.top + scrollY, r.width, r.height];
+}
+return out;
 """#
 
 // Function body; args: meta (object). Returns the boxes.json text.
@@ -186,6 +239,10 @@ for (const el of (document.body || de).querySelectorAll('*')) {
   offSet.add(el);
   if (!inOff) off.push({path: path(el), left: r1(r.left), right: r1(r.right), past: r1(Math.max(r.right - cw, -r.left))});
 }
+const issues = window.__wrIssues || {csp: [], con: []};
+const brokenUrls = new Set([...document.images].filter(i => rendered(i) && i.complete && i.naturalWidth === 0).map(i => i.currentSrc || i.src)
+  .concat([...document.querySelectorAll('video')].filter(v => rendered(v) && v.error).map(v => v.currentSrc || v.src)));
+const consoleErrors = issues.con.filter(c => !(c.kind === 'resource' && (c.tag === 'img' || c.tag === 'video') && brokenUrls.has(c.url)));
 const broken = [...document.images].filter(i => rendered(i) && i.complete && i.naturalWidth === 0)
   .map(i => ({tag: 'img', path: path(i), src: i.currentSrc || i.getAttribute('src') || ''}))
   .concat([...document.querySelectorAll('video')].filter(v => rendered(v) && v.error)
@@ -193,7 +250,7 @@ const broken = [...document.images].filter(i => rendered(i) && i.complete && i.n
 return JSON.stringify(Object.assign({}, meta, {
   url: location.href, css_width: innerWidth, css_height: de.scrollHeight,
   scroll_width: de.scrollWidth, client_width: cw,
-  overflow: off, broken, elements}), null, 1);
+  overflow: off, broken, csp_violations: issues.csp, console_errors: consoleErrors, elements}), null, 1);
 """#
 
 // WebKit treats a page in an occluded window (display asleep, screen locked, window covered) as hidden: no animation
@@ -263,6 +320,12 @@ final class Flag: @unchecked Sendable { var done = false }
     let cfg = WKWebViewConfiguration()
     cfg.websiteDataStore = .nonPersistent()
     cfg.mediaTypesRequiringUserActionForPlayback = []
+    cfg.userContentController.addUserScript(
+      WKUserScript(source: issuesScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    if !localStorage.isEmpty {
+      cfg.userContentController.addUserScript(
+        WKUserScript(source: localStorageScript(), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
     if job.reduce {
       cfg.userContentController.addUserScript(
         WKUserScript(source: reduceShim, injectionTime: .atDocumentStart, forMainFrameOnly: false))
@@ -271,7 +334,7 @@ final class Flag: @unchecked Sendable { var done = false }
       cfg.userContentController.addUserScript(
         WKUserScript(source: detailsOpenScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
     }
-    let w = CGFloat(job.width), vh = viewportHeight(job.width)
+    let w = CGFloat(job.width), vh = job.height > 0 ? CGFloat(job.height) : viewportHeight(job.width)
     let web = WKWebView(frame: NSRect(x: 0, y: 0, width: w, height: vh), configuration: cfg)
     self.web = web
     ignoreOcclusion(web)
@@ -312,7 +375,10 @@ final class Flag: @unchecked Sendable { var done = false }
     meta["details_open"] = job.detailsOpen
     meta["viewport_only"] = job.viewport
     meta["viewport_height"] = Int(vh)
+    meta["local_storage"] = localStorage
+    meta["env_keys"] = envKeys
     guard let boxes = try await js(collectJS, ["meta": meta]) as? String else { throw Fail(msg: "no boxes") }
+    let crops = cropIds.isEmpty ? [:] : (try await js(cropJS, ["ids": cropIds]) as? [String: Any]) ?? [:]
     stage = "snapshot"
     let scale = win.backingScaleFactor, W = Int(w) * 2, H = Int(height) * 2
     guard let ctx = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0,
@@ -339,7 +405,33 @@ final class Flag: @unchecked Sendable { var done = false }
     guard CGImageDestinationFinalize(dest) else { throw Fail(msg: "writing \(job.out)") }
     let jsonPath = (job.out as NSString).deletingPathExtension + ".boxes.json"
     try boxes.write(toFile: jsonPath, atomically: true, encoding: .utf8)
+    try writeCrops(out, crops, job: job, W: W, H: H)
     return problems(boxes, png: (job.out as NSString).lastPathComponent, W: W, H: H)
+  }
+
+  // Each --crop-id: the element's border box at 2x, cut from the captured bitmap and clamped to it.
+  func writeCrops(_ img: CGImage, _ crops: [String: Any], job: Job, W: Int, H: Int) throws {
+    guard !cropIds.isEmpty else { return }
+    let dir = ((job.out as NSString).deletingLastPathComponent as NSString).appendingPathComponent("crop")
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    let stem = ((job.out as NSString).lastPathComponent as NSString).deletingPathExtension
+    var errors: [String] = []
+    for id in cropIds {
+      guard let r = (crops[id] as? [NSNumber])?.map({ CGFloat($0.doubleValue) }) else { errors.append("no element #\(id)"); continue }
+      if r[2] <= 0 || r[3] <= 0 { errors.append("#\(id) has a zero-size box"); continue }
+      let rect = CGRect(x: 2 * r[0], y: 2 * r[1], width: 2 * r[2], height: 2 * r[3]).integral
+        .intersection(CGRect(x: 0, y: 0, width: W, height: H))
+      guard !rect.isNull, rect.width > 0, rect.height > 0, let cut = img.cropping(to: rect) else {
+        errors.append("#\(id) is outside the capture"); continue
+      }
+      let url = URL(fileURLWithPath: (dir as NSString).appendingPathComponent("\(stem)--\(id).png"))
+      guard let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+        throw Fail(msg: "png")
+      }
+      CGImageDestinationAddImage(dest, cut, nil)
+      guard CGImageDestinationFinalize(dest) else { throw Fail(msg: "writing \(url.path)") }
+    }
+    if !errors.isEmpty { throw Fail(msg: "crop: " + errors.joined(separator: "; ")) }
   }
 
   func problems(_ boxes: String, png: String, W: Int, H: Int) -> [String] {
@@ -355,6 +447,17 @@ final class Flag: @unchecked Sendable { var done = false }
     }
     for b in (d["broken"] as? [[String: Any]]) ?? [] {
       lines.append("BROKEN \(png): \(b["path"] ?? "") \(b["src"] ?? "")")
+    }
+    for c in (d["csp_violations"] as? [[String: Any]]) ?? [] {
+      let src = (c["source"] as? String).flatMap { $0.isEmpty ? nil : " at \($0)" } ?? ""
+      let sample = (c["sample"] as? String).flatMap { $0.isEmpty ? nil : " \"\($0)\"" } ?? ""
+      lines.append("CSP \(png): \(c["effective_directive"] ?? "") blocked \(c["blocked_uri"] ?? "")\(src)\(sample) (\(c["disposition"] ?? ""))")
+    }
+    for c in (d["console_errors"] as? [[String: Any]]) ?? [] {
+      let kind = c["kind"] as? String ?? ""
+      let what = kind == "resource" ? "<\(c["tag"] ?? "")> failed to load \(c["url"] ?? "")"
+        : "\(c["message"] ?? "")" + ((c["source"] as? String).flatMap { $0.isEmpty ? nil : " at \($0)" } ?? "")
+      lines.append("CONSOLE \(png): \(kind): \(what)")
     }
     return lines
   }
@@ -400,19 +503,28 @@ func parseJobs(_ path: String) -> [Job] {
   guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { fatalError("can't read \(path)") }
   return text.split(separator: "\n").map { line in
     let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
-    precondition(f.count == 11, "bad job line: \(line)")
+    precondition(f.count == 13, "bad job line: \(line)")
     let url = f[0].hasPrefix("/") ? URL(fileURLWithPath: f[0]) : URL(string: f[0])!
-    return Job(url: url, width: Int(f[1])!, dark: f[2] == "dark", reduce: f[3] == "1", viewport: f[4] == "1",
-               detailsOpen: f[10] == "1", out: f[5], meta: ["root": f[6], "head": f[7], "state": f[8], "source": f[9]])
+    return Job(url: url, width: Int(f[1])!, height: Int(f[11])!, dark: f[2] == "dark", reduce: f[3] == "1", viewport: f[4] == "1",
+               detailsOpen: f[10] == "1", out: f[5], meta: ["root": f[6], "head": f[7], "state": f[8], "source": f[9], "path": f[12]])
   }
 }
 
 let args = CommandLine.arguments
-guard args.count >= 2 else { print("usage: web-render JOBS.tsv [--jobs N] [--timeout SECS]"); exit(64) }
+guard args.count >= 2 else { print("usage: web-render JOBS.tsv [--jobs N] [--timeout SECS] [--local-storage K=V]... [--crop-id ID]... [--env-key K]..."); exit(64) }
 func opt(_ name: String, _ def: Double) -> Double {
   if let i = args.firstIndex(of: name), i + 1 < args.count, let v = Double(args[i + 1]) { return v }
   return def
 }
+func multi(_ name: String) -> [String] {
+  args.indices.dropLast().filter { args[$0] == name }.map { args[$0 + 1] }
+}
+for kv in multi("--local-storage") {
+  let k = String(kv.prefix { $0 != "=" }), v = String(kv.dropFirst(k.count + 1))
+  localStorage[k] = v
+}
+cropIds = multi("--crop-id").reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
+envKeys = multi("--env-key")
 let parallel = max(1, Int(opt("--jobs", 4))), timeout = opt("--timeout", 10)
 setvbuf(stdout, nil, _IOLBF, 0)
 let app = NSApplication.shared
@@ -447,7 +559,7 @@ Task { @MainActor in
       }
     }
   }
-  print(String(format: "web-render: %d case(s) in %.1fs, %d with overflow/broken images, %d failed%@",
+  print(String(format: "web-render: %d case(s) in %.1fs, %d with overflow/broken images/CSP/console errors, %d failed%@",
                q.jobs.count, Date().timeIntervalSince(t0), q.problems, q.failures,
                q.skipped > 0 ? ", \(q.skipped) skipped (no <details>)" : ""))
   exit(q.failures > 0 ? 2 : q.problems > 0 ? 1 : 0)

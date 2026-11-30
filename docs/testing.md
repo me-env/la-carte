@@ -172,11 +172,14 @@ The API's pages (`/`, `/privacy`, `/support`, `/connect`, specs 030h, 033c) are 
 simulator, no lock) and measured by `design-review.py --mode web`. Don't hand-roll a renderer or a mimic server.
 
 ```bash
-scripts/web-render.sh --out qa/screenshots/<run>/web/ [--root <worktree>]   # 3 pages x 320,390,1280 x light,dark x unset,set
+scripts/web-render.sh --out qa/screenshots/<run>/web/ [--root <worktree>]   # 4 pages x 320,390,1280 x light,dark x unset,set
 scripts/web-render.sh --out DIR --only landing --width 390 --scheme dark --state set [--reduce-motion] [--viewport]
 scripts/web-render.sh --out DIR --only connect --details-open      # also a -open render with every <details> open
 scripts/web-render.sh --out DIR --url http://127.0.0.1:8000        # a server that is already running (one state)
 scripts/web-render.sh --out DIR --file diagram.svg --width 680     # a local SVG / HTML file (pick the SVG's width)
+scripts/web-render.sh --out DIR --path '/app/:signin' --width 390,768x1024,1440x900 --local-storage theme=forest
+scripts/web-render.sh --out DIR --env LA_CARTE_WEB_DIR=<wt>/web/dist-render \
+  --path '/app/render.html#study-front:study-front' --crop-id <id>   # web app harness, real API + CSP
 uv run scripts/design-review.py --mode web DIR/*.png [--json]      # PASS/FAIL per check; exit 1 on any FAIL
 uv run scripts/design-review.py --mode web --make-synthetic DIR    # regression: one fixture per defect
 ```
@@ -188,8 +191,25 @@ uv run scripts/design-review.py --mode web --make-synthetic DIR    # regression:
   It is stopped on exit, error and Ctrl-C.
 - Renders: `<slug>-<width>-<scheme>-<state>[-reduce].png` (`--file`: `<stem>-<width>-<scheme>.png`), the whole page at
   exactly 2x CSS px, fresh WebKit store per render (no stale `max-age` cache), deterministic (two runs are
-  byte-identical: videos sit on their poster, animations finished). 36 renders take ~7 s.
-- Exit 1 when a render overflows horizontally or has a broken image (printed after all PNGs are written).
+  byte-identical: videos sit on their poster, animations finished). 48 renders take ~10 s.
+- Exit 1 when a render overflows horizontally, has a broken image, a CSP violation or a console error (printed after
+  all PNGs are written); 2 when a case fails; 64 on usage errors, including two cases that would write the same PNG.
+- `--path P[:name]` (repeatable, API or `--url`) replaces the four pages; query and hash allowed. The name is after
+  the last `:`, else `P` with non-alphanumerics as `-` (`/` -> `landing`); `--only` filters by name. `boxes.json`
+  `path` is the full requested path.
+- `--width W` or `WxH`: `WxH` sets the viewport height (vh units, `--viewport`) and names `<name>-WxH-...`; a full-page
+  render still grows to the document height (`viewport_height` in `boxes.json`).
+- `--local-storage KEY=VAL` (repeatable) is set on the page's origin before any page script runs and adds `-<VAL>`
+  after the state (`study-front-390-dark-set-forest.png`); `boxes.json` `local_storage`.
+- `--env KEY=VAL` (repeatable, only with the API the script starts; else exit 64) overrides the state's vars;
+  `boxes.json` `env_keys` holds the keys, never the values.
+- `--crop-id ID` (repeatable) also writes `DIR/crop/<png stem>--<ID>.png`, the element's border box at 2x cut from the
+  capture (outside `DIR/*.png`); a missing or zero-size element fails the case. Crops are detail evidence only:
+  verdicts and critic/QA judgments are always made on the full-page render.
+- Every render records CSP violations and console errors (`console.error`, script errors, script/link/img/video/source
+  load failures, unhandled rejections) from document start: `CSP` / `CONSOLE` lines, `csp_violations` /
+  `console_errors` in `boxes.json` (an image already reported as `BROKEN` is not repeated). For the web app this is an
+  early warning: Playwright (`web/e2e`) stays the proof for spec 034 AC 4 and AC 38; for the API pages it is the proof.
 - `--reduce-motion` forces `prefers-reduced-motion: reduce` (WebKit has no switch): a `-reduce` render per case.
 - `--details-open` adds a `-open` render per case (`-reduce-open` with `--reduce-motion`) with every `<details>` opened
   by a user script: render-only, never edit the page to add `open`. A page without `<details>` prints `skipped` and
