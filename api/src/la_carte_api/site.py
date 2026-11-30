@@ -30,6 +30,8 @@ PAGE_HEADERS = {
 # `<!-- if name -->kept when name is set<!-- else -->kept when unset<!-- end -->` (else optional).
 BLOCK = re.compile(r"<!-- if (\w+) -->(.*?)(?:<!-- else -->(.*?))?<!-- end -->", re.DOTALL)
 PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
+# A copy target's code block (/connect). Its text holds no tags, only entities.
+CODE_BLOCK = re.compile(r'(<pre><code id="[^"]+">)(.*?)(</code></pre>)', re.DOTALL)
 
 
 def page_values(settings: Settings) -> dict[str, str]:
@@ -54,10 +56,24 @@ def fill(template: str, values: dict[str, str]) -> str:
     return PLACEHOLDER.sub(lambda match: html.escape(values[match[1]]), resolved)
 
 
+def keep_tokens(page: str) -> str:
+    """Wraps each space-free run of a code block in `<span class="tok">`, so lines wrap only at
+    spaces (browsers also break after `-`: `la-` / `carte`). Only text goes in the spans: the
+    `textContent` the copy script copies stays byte-identical."""
+
+    def block(match: re.Match[str]) -> str:
+        start, text, end = match.groups()
+        return start + re.sub(r"\S+", r'<span class="tok">\g<0></span>', text) + end
+
+    return CODE_BLOCK.sub(block, page)
+
+
 def render_pages(settings: Settings) -> dict[str, str]:
     """Route path -> filled HTML for every page."""
     values = page_values(settings)
-    return {path: fill((SITE / name).read_text(), values) for path, name in PAGES.items()}
+    return {
+        path: keep_tokens(fill((SITE / name).read_text(), values)) for path, name in PAGES.items()
+    }
 
 
 class MediaFiles(StaticFiles):

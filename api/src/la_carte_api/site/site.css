@@ -327,6 +327,9 @@ img, video { display: block; max-width: 100%; height: auto; }
   user-select: all;
   -webkit-user-select: all;
 }
+/* site.py wraps each shell token in .tok: a line breaks only at a space, never after a token's `-`. A token wider
+   than the block (a long JSON argument) still wraps inside, so nothing scrolls sideways. */
+.snippet .tok { display: inline-block; max-width: 100%; }
 .copy:not([hidden]) {
   min-height: 44px;
   padding: 0 var(--space-s);

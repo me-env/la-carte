@@ -2,6 +2,7 @@
 
 import html
 import re
+from html.parser import HTMLParser
 
 import pytest
 from fastapi.testclient import TestClient
@@ -369,7 +370,7 @@ def test_commands_and_configs_match_033b(public, id_):
 
 
 def test_connect_shows_no_token(public):
-    page = html.unescape(public.get("/connect").text)
+    page = html.unescape(re.sub(r"<[^>]+>", "", public.get("/connect").text))
     assert "lc_pat_" not in page
     bearers = [page[match.end() :] for match in re.finditer("Bearer ", page)]
     assert bearers
@@ -378,6 +379,63 @@ def test_connect_shows_no_token(public):
     for id_ in EXPECTED:
         if "-token-" in id_:
             assert "LA_CARTE_TOKEN" in EXPECTED[id_], id_
+
+
+class CopyTargets(HTMLParser):
+    """Each copy target's `textContent` (every text node inside it, entities decoded) and the tags
+    nested in it, as a browser's DOM would give them."""
+
+    def __init__(self, ids: list[str]) -> None:
+        super().__init__(convert_charrefs=True)
+        self.ids, self.open, self.text, self.inner = set(ids), [], {}, {}
+
+    def handle_starttag(self, tag, attrs):
+        if self.open:
+            self.inner[self.open[0][0]].append((tag, dict(attrs)))
+            self.open.append((self.open[0][0], tag))
+        elif dict(attrs).get("id") in self.ids:
+            id_ = dict(attrs)["id"]
+            self.text[id_], self.inner[id_] = "", []
+            self.open.append((id_, tag))
+
+    def handle_endtag(self, tag):
+        if self.open:
+            self.open.pop()
+
+    def handle_data(self, data):
+        if self.open:
+            self.text[self.open[0][0]] += data
+
+
+def test_copy_targets_copy_exactly_their_visible_text(public):
+    """The text the copy script copies is the expected command, and nothing inside a copy target is
+    hidden (no pastejacking): its only elements are the bare `<span class="tok">` token wraps, which
+    site.css never hides."""
+    expected = {**dict.fromkeys(APP_URLS, MCP_URL), **EXPECTED}
+    parser = CopyTargets(list(expected))
+    parser.feed(public.get("/connect").text)
+    assert parser.text == expected
+    for id_, inner in parser.inner.items():
+        assert inner, id_  # token-wrapped
+        assert {(tag, tuple(attrs.items())) for tag, attrs in inner} == {
+            ("span", (("class", "tok"),))
+        }
+    css = (SITE / "site.css").read_text()
+    for rule in re.findall(r"([^{}]*\.tok\b[^{}]*)\{([^}]*)\}", css):
+        assert not re.search(
+            r"display:\s*none|visibility|opacity|font-size:\s*0|clip|content:", rule[1]
+        ), rule
+        assert "::" not in rule[0] and ":before" not in rule[0] and ":after" not in rule[0], rule
+
+
+def test_code_blocks_wrap_only_at_spaces(public):
+    page = public.get("/connect").text
+    block = re.search(r'<code id="claude-code-command">(.*?)</code>', page)[1]
+    assert block.startswith('<span class="tok">claude</span> <span class="tok">mcp</span>')
+    assert (
+        '<span class="tok">la-carte</span>' in block
+        and '<span class="tok">--transport</span>' in block
+    )
 
 
 # AC 5
