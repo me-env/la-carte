@@ -12,8 +12,13 @@
 # 4. Survivors (state U) are "unkillable, needs reboot", remembered in $LOCK_DIR/unstick.unkillable: not signalled
 #    again. 5. Checks fseventsd, filecoordinationd, SimAudioProcessorService and Xcode for a hang (state U in both
 #    samples; SimAudio: a stuck read of a simulator audio plist).
-# Prints at most 5 lines; always exits 0. Cron-safe: no full-table ps (it can hang for good), every ps/pgrep/lsof is
-# bounded (_proc.sh), the run gives up after UNSTICK_MAX s (200). No sudo, no simctl, no ~/Library.
+# 6. Checks the simulators ("Wedged simulators" in docs/dev-velocity.md): simctl not answering within 30 s, devices
+#    Booting / Shutting Down for UNSTICK_SIM_SECS (180) or more (first seen kept in $LOCK_DIR/unstick.transit, or the
+#    pool's boot-failed.<udid> marker), simulator processes (launchd_sim, xpcproxy_sim, CoreSimulatorService,
+#    simdiskimaged) in state U in both samples, and a per-pid ps that hangs twice. U or hung ps -> reboot needed;
+#    otherwise simctl hung or stuck devices -> restart CoreSimulatorService (scripts/_sim-service.sh --restart).
+# Prints at most 6 lines; always exits 0. Cron-safe: no full-table ps (it can hang for good), every ps/pgrep/lsof/simctl
+# is bounded (_proc.sh), the run gives up after UNSTICK_MAX s (200). No sudo, no ~/Library.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/scripts/_proc.sh"
@@ -30,7 +35,7 @@ trap 'kill $BUDGET 2>/dev/null; rm -rf "$T"' EXIT
 info() {
   local f="$T/i$SAMPLE.$1" l
   if [ ! -e "$f" ]; then
-    l="$(bounded 5 ps -S -o ppid=,stat=,time=,etime=,comm= -p "$1" || true)"
+    l="$(bounded 5 ps -S -o ppid=,stat=,time=,etime=,comm= -p "$1")" || { [ $? -ne 124 ] || echo "$1" >>"$T/pshung"; }
     [ -n "$l" ] && echo "$l" | awk '{ c = $5; for (i = 6; i <= NF; i++) c = c " " $i
       print $1, $2, cs($3), int(cs($4) / 100), c }
       function cs(t,  a, f, n, s, d, i) { d = 0; if (index(t, "-")) { split(t, a, "-"); d = a[1]; t = a[2] }
@@ -80,6 +85,18 @@ daemons() {  # one "name pid stat" line per daemon process
     echo "SimAudioProcessorService $p $(field 2 "$p")"
   done
 }
+sims() {  # simulator health: "simctl hung" | "dev <udid> <state…> (<name>)" lines; "proc <name> <pid> <stat>" lines
+  local l n p
+  if l="$(bounded 30 xcrun simctl list devices)"; then
+    echo "$l" | sed -nE 's/^ *(.*) \(([0-9A-F-]{36})\) \((Booting|Shutting Down)\).*/dev \2 \3 (\1)/p'
+  else echo "simctl hung"; fi
+  for n in launchd_sim xpcproxy_sim simdiskimaged; do  # a few pids each is enough to see a wedge
+    for p in $({ bounded 5 pgrep -x "$n" || true; } | head -5); do echo "proc $n $p $(field 2 "$p")"; done
+  done
+  for p in $({ bounded 5 pgrep -U "$(id -u)" -f 'CoreSimulatorService.xpc/Contents/MacOS/' || true; } | head -2); do
+    echo "proc CoreSimulatorService $p $(field 2 "$p")"
+  done
+}
 sample() {  # sample <n>: $T/s<n> = "root cpu age"; $T/t<n>.<root> = tree pids
   SAMPLE="$1"; local r p sum
   : >"$T/s$1"
@@ -89,6 +106,7 @@ sample() {  # sample <n>: $T/s<n> = "root cpu age"; $T/t<n>.<root> = tree pids
     echo "$r $sum $(field 4 "$r")" >>"$T/s$1"
   done <"$T/roots"
   daemons >"$T/d$1"
+  sims >"$T/v$1"
 }
 sample 1
 if [ -s "$T/roots" ] || [ -s "$T/d1" ]; then sleep "$WINDOW"; fi
@@ -187,12 +205,45 @@ for n in fseventsd filecoordinationd SimAudioProcessorService Xcode; do
   SYS="$SYS; $n $s"; [ "$s" = hung ] && HUNG="$HUNG, $n"
 done
 
+# 6. Simulators. Devices in transition: first-seen times survive between runs (hourly cron), the pool's boot-failed
+# marker counts as an earlier sighting. Wedged = a simulator process in U in both samples, or ps hung on a pid twice.
+TRANSIT="${LOCK_DIR:-/tmp/la-carte-locks}/unstick.transit"; touch "$TRANSIT"; NOW=$(date +%s)
+SIMS=""; WEDGE=""; RESTART=""
+grep -q '^simctl hung' "$T/v2" && { SIMS="$SIMS, simctl not answering (30 s)"; RESTART="simctl hung"; }
+: >"$T/transit"
+while read -r _ u st; do
+  first="$(awk -v u="$u" -v s="${st% (*}" '$1 == u && $2 " " $3 ~ "^" s { print $NF }' "$TRANSIT" | head -1)"
+  m="${LOCK_DIR:-/tmp/la-carte-locks}/boot-failed.$u"
+  [ -e "$m" ] && mt=$(stat -f %m "$m") && { [ -z "$first" ] || [ "$mt" -lt "$first" ]; } && first=$mt
+  first="${first:-$NOW}"; echo "$u ${st% (*} $first" >>"$T/transit"
+  if [ $((NOW - first)) -ge "${UNSTICK_SIM_SECS:-180}" ] && grep -q "^dev $u " "$T/v1"; then
+    SIMS="$SIMS, $(echo "$st" | sed 's/.*(\(.*\))$/\1/') $(echo "${st% (*}") $(( (NOW - first) / 60 )) min"
+    RESTART="${RESTART:-devices stuck booting/shutting down}"
+  fi
+done < <(grep '^dev ' "$T/v2")
+cp "$T/transit" "$TRANSIT"
+while read -r _ n p st; do
+  case "$st" in U*) grep -q "^proc $n $p U" "$T/v1" && WEDGE="$WEDGE $n" ;; esac
+done < <(grep '^proc ' "$T/v2")
+WEDGE="$(echo $WEDGE | tr ' ' '\n' | sort -u | paste -sd, - | sed 's/,/, /g')"
+[ -z "$WEDGE" ] || SIMS="$SIMS, state U: $WEDGE ($(bounded 5 pgrep -x xpcproxy_sim | wc -l | tr -d ' ') xpcproxy_sim)"
+PSHUNG=""
+for p in $(sort -un "$T/pshung" 2>/dev/null); do  # hung once in a sample: hung again now = stuck in the kernel
+  kill -0 "$p" 2>/dev/null && { bounded 5 ps -o stat= -p "$p" >/dev/null; [ $? -eq 124 ]; } && PSHUNG="$PSHUNG $p"
+done
+[ -z "$PSHUNG" ] || SIMS="$SIMS, ps hangs on pid$(echo $PSHUNG | sed 's/^/ /; s/ /, /2g')"
+
 cap() { local s="${1#, }"; [ -n "$s" ] || { echo none; return; }
   echo "$s" | tr ',' '\n' | sed 's/^ //' | awk 'NR <= 6 { o = o (NR > 1 ? ", " : "") $0 } END { print o (NR > 6 ? ", +" NR - 6 " more" : "") }'; }
 REASON="${HUNG#, }"; [ -n "$UNKILL" ] && REASON="${REASON:+$REASON, }unkillable processes"
+[ -n "$WEDGE" ] && REASON="${REASON:+$REASON, }simulator processes in state U"
+[ -n "$PSHUNG" ] && REASON="${REASON:+$REASON, }ps hangs"
 echo "unstick $(date +%H:%M)${DRY:+ (dry run)}: $(wc -l <"$T/roots" | tr -d ' ') la-carte run(s) checked, $(wc -l <"$T/stuck" | tr -d ' ') stuck"
 echo "${DRY:+would be }killed: $(cap "$KILLED")"
 echo "unkillable, needs reboot: $(cap "$UNKILL")"
 echo "system: ${SYS#; }"
-if [ -n "$REASON" ]; then echo "reboot needed: yes ($REASON)"; else echo "reboot needed: no"; fi
+echo "simulators: $(cap "$SIMS" | sed 's/^none$/ok/')"
+if [ -n "$REASON" ]; then echo "reboot needed: yes ($REASON)"
+elif [ -n "$RESTART" ]; then echo "reboot needed: no; restart CoreSimulatorService: yes ($RESTART): scripts/_sim-service.sh --restart"
+else echo "reboot needed: no"; fi
 exit 0

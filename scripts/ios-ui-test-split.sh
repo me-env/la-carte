@@ -10,14 +10,17 @@
 # otherwise), then runs every shard at once with test-without-building on its own pool slot and result bundle.
 # Tests with no result in any shard bundle (a crash can end a shard early) are retried once, in one extra
 # run on a free slot (lines prefixed [retry]).
-# N defaults to the number of free UI slots and is capped by it and by the test count; at 1 this simply
+# N defaults to the number of free UI slots, at most SPLIT_MAX (3: docs/dev-velocity.md, "Wedged simulators"), and is
+# capped by the free slots and the test count (an explicit N may exceed SPLIT_MAX); at 1 this simply
 # runs scripts/ios-ui-test.sh, so a bare N never waits for a busy pool.
-# --wait: N (default UI_POOL_SIZE) is capped only by UI_POOL_SIZE and the test count; shards that find no free slot
+# --wait: N (default SPLIT_MAX) is capped only by UI_POOL_SIZE and the test count; shards that find no free slot
 # wait for one in scripts/_sim-pool.sh (up to LOCK_TIMEOUT). A shard that gets none is reported "not run (no simulator
 # within <s>s)", exit 75, and is not retried. A caller already holding a simulator always gets 1 shard.
 # --record (or UI_RECORD=1): every shard keeps passing tests' screen recordings too (ios-ui-test.sh --record), merged
 # into qa/screenshots/<run-name>/recordings/ (same test name in two classes: <Class>-<test>.mp4), with their
 # <test>.activities.tsv.
+# A shard whose simulator doesn't boot within SIM_BOOT_TIMEOUT (180 s) moves to another slot (scripts/_sim-pool.sh),
+# so the run goes on with fewer shards; if no slot boots, its tests are "not run (no usable simulator …)", exit 70.
 # A shard whose simulator refuses the test runner before any test ran is run once more (scripts/_ui-retry.sh,
 # `infra-retry: yes` in the TESTS line); refused again, its tests are "not run (simulator refused the runner)".
 # Results: screenshots merged into qa/screenshots/<run-name>/, runner output in its logs/ (<shard>-console.txt per
@@ -55,7 +58,8 @@ free_slots() {
 FREE="$(free_slots)"
 case " ${LACARTE_HELD_LOCKS:-} " in *" sim-"*) FREE=1; WAIT="" ;; esac  # a caller holds a simulator: stay on it
 CAP="$FREE"; [ -z "$WAIT" ] || CAP="$UI_POOL_SIZE"
-N="${N:-$CAP}"; [ "$N" -le "$CAP" ] || N="$CAP"
+DEFAULT="$CAP"; [ "$DEFAULT" -le "${SPLIT_MAX:-3}" ] || DEFAULT="${SPLIT_MAX:-3}"
+N="${N:-$DEFAULT}"; [ "$N" -le "$CAP" ] || N="$CAP"
 if [ "$N" -le 1 ]; then echo "🔀 1 shard (free UI simulators: $FREE): plain run" >&2; plain "$@"; fi
 
 # 2. Prepare, then build.
@@ -140,13 +144,14 @@ shard() {  # <name>: runs the tests in $WORK/<name>.args into $WORK/<name>.xcres
 PIDS=()
 for k in $(seq 1 "$N"); do ( shard "$k" ) & PIDS+=($!); done
 trap 'kill "${PIDS[@]}" 2>/dev/null; rm -rf "$PRODUCTS" "$WORK"' INT TERM
-NOSIM="no simulator within ${LOCK_TIMEOUT:-3600}s"
+NOSIM="no usable simulator: none free within ${LOCK_TIMEOUT:-3600}s or none booted within ${SIM_BOOT_TIMEOUT}s"
 REFUSED="simulator refused the runner"
 for k in $(seq 1 "$N"); do
   wait "${PIDS[$((k - 1))]}" && S=0 || S=$?
   [ "$STATUS" -ne 0 ] || STATUS=$S
   # _sim-pool.sh gave up waiting (75, no bundle): its tests are "not run", never retried (that would wait again)
-  if [ "$S" -eq 75 ] && [ ! -d "$WORK/$k.xcresult" ]; then mv "$WORK/$k.args" "$WORK/$k.nosim"; fi
+  # 70: every slot it tried was unusable (didn't boot, stuck audio, simctl hung): same, retrying can't help
+  if { [ "$S" -eq 75 ] || [ "$S" -eq 70 ]; } && [ ! -d "$WORK/$k.xcresult" ]; then mv "$WORK/$k.args" "$WORK/$k.nosim"; fi
   # refused the runner twice (scripts/_ui-retry.sh): "not run" too, its empty bundle dropped
   if [ "$(cat "$WORK/$k.xcresult.infra" 2>/dev/null)" = refused ]; then rm -rf "$WORK/$k.xcresult"; mv "$WORK/$k.args" "$WORK/$k.refused"; fi
 done

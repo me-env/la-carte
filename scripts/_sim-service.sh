@@ -4,7 +4,7 @@
 # none of them and runs fail with "no simulator for the destination" (the pool would even create duplicates).
 # Then restart the service, at most once per service process, and only while nobody uses it (it is shared with
 # other projects): no simulator booted or booting, no xcodebuild, no Simulator app. Otherwise print what to do.
-# Never fails its caller. `--missing` only prints the unlisted UDIDs.
+# Never fails its caller. `--missing` only prints the unlisted UDIDs. `--restart`: see below.
 # docs/dev-velocity.md, "Simulator service started before the images".
 set -uo pipefail
 source "$(dirname "$0")/_proc.sh"
@@ -22,6 +22,39 @@ missing() {  # UDIDs of mounted device images that simctl doesn't list; prints n
 }
 service_pid() { { bounded 5 pgrep -U "$(id -u)" -f 'CoreSimulatorService.xpc/Contents/MacOS/' || true; } | head -1; }
 
+# --restart [--force]: restart CoreSimulatorService now, bounded, when scripts/unstick.sh says so (simctl hung, devices
+# stuck Booting / Shutting Down). It stops every simulator of every project: refuses while an xcodebuild that isn't hung
+# itself (state U) runs, unless --force. Exit 0 = simctl answers again; 1 = not done or reboot needed (it says which).
+if [ "${1:-}" = --restart ]; then
+  if [ "${2:-}" != --force ]; then
+    for p in $({ bounded 5 pgrep -x xcodebuild || true; }); do
+      case "$(proc_field stat "$p")" in U*|"") ;; *)
+        echo "⚠️  not restarting: xcodebuild $p is running (maybe another project). If it's hung, rerun with --force." >&2
+        exit 1 ;;
+      esac
+    done
+  fi
+  PID="$(service_pid)"
+  if [ -n "$PID" ]; then
+    kill "$PID" 2>/dev/null
+    for _ in $(seq 1 20); do kill -0 "$PID" 2>/dev/null || break; sleep 0.5; done   # 10 s, then KILL
+    if kill -0 "$PID" 2>/dev/null; then kill -9 "$PID" 2>/dev/null; sleep 3; fi
+    if kill -0 "$PID" 2>/dev/null; then
+      echo "❌ CoreSimulatorService $PID survived kill -9 (state $(proc_field stat "$PID")): reboot needed" >&2; exit 1
+    fi
+  fi
+  rm -f "$DIR"/boot-failed.*   # the new service gets a fresh chance at every device
+  if ! L="$(bounded 60 xcrun simctl list devices)"; then
+    P="$(service_pid)"
+    echo "❌ restarted, but the new CoreSimulatorService (${P:-not running}${P:+, state $(proc_field stat "$P")}) doesn't answer" \
+      "within 60 s: reboot needed" >&2
+    exit 1
+  fi
+  T="$(echo "$L" | grep -cE '\((Booting|Shutting Down)\)' || true)"
+  if [ "$T" -gt 0 ]; then echo "⚠️  restarted; $T device(s) still Booting / Shutting Down: if scripts/unstick.sh still flags them, reboot" >&2
+  else echo "✅ CoreSimulatorService restarted and answering" >&2; fi
+  exit 0
+fi
 if [ "${1:-}" = --missing ]; then missing; exit 0; fi   # used by _sim-pool.sh before it creates a device
 if [ "${1:-}" != --locked ]; then
   [ -n "$(missing)" ] || exit 0          # the usual case: one simctl call (~0.2 s)

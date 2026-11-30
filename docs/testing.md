@@ -83,7 +83,7 @@ verdict on them. Accessibility identifiers stay: they are how UI tests find elem
 
 `scripts/ios-ui-test.sh --split [N] [--wait] [--record] <run> [-only-testing:LaCarteUITests/<Class>[/<test>] …]` builds once, lists
 the tests from the built bundle on a pool simulator (no filter or `-only-testing:LaCarteUITests` = all), deals
-the selected test methods into N shards (balanced by the last measured durations in
+the selected test methods into N shards (default: the free UI slots, at most `SPLIT_MAX` = 3; balanced by the last measured durations in
 `<results dir>/ui-test-durations.tsv`, else by count) and runs them at once, one UI pool simulator each. Output is
 the same as a plain run: screenshots in `qa/screenshots/<run>/`, one merged `<run>.xcresult`, one `TESTS: …` line
 (wall time), exit code non-zero if any shard fails. Shard lines are prefixed `[k]`.

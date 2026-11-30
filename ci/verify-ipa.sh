@@ -2,6 +2,7 @@
 # Sanity checks on the exported .ipa, for the app and every embedded extension (spec 007: the widget):
 # signature valid, Ad Hoc profile for the right bundle ID, which devices can install it, the App Group, and
 # Sign in with Apple (spec 030f) on the app only, and the server URL (spec 030c) in the app and every extension.
+# EXPORT_METHOD=appstore (scripts/ios-testflight.sh): an App Store profile instead (no device list).
 set -euo pipefail
 source "$(dirname "$0")/_env.sh"
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
@@ -9,6 +10,8 @@ unzip -q "$IPA" -d "$TMP"
 APP="$(echo "$TMP"/Payload/*.app)"
 PREFIX="$(signing_setting LA_CARTE_BUNDLE_ID_PREFIX)"
 GROUP="group.$PREFIX.app"
+APPSTORE=0; [ "${EXPORT_METHOD:-adhoc}" = appstore ] && APPSTORE=1
+KIND="Ad Hoc"; [ $APPSTORE = 1 ] && KIND="App Store"
 shopt -s nullglob
 APPEXES=("$APP"/PlugIns/*.appex)
 
@@ -35,12 +38,17 @@ check_bundle() {
   local profile="$TMP/$name.profile.plist"
   security cms -D -i "$bundle/embedded.mobileprovision" > "$profile"
   [ "$(plist_get "$profile" Entitlements get-task-allow)" = "false" ] \
-    || { echo "✗ $name: development profile, expected Ad Hoc"; exit 1; }
+    || { echo "✗ $name: development profile, expected $KIND"; exit 1; }
   [ "$(plist_get "$profile" Entitlements application-identifier)" = "\"$TEAM_ID.$id\"" ] \
     || { echo "✗ $name: profile is not for $TEAM_ID.$id"; exit 1; }
   local devices; devices="$(plist_get "$profile" ProvisionedDevices)"
-  [ "$devices" != "null" ] && [ "$devices" != "[]" ] || { echo "✗ $name: profile has no ProvisionedDevices"; exit 1; }
-  echo "$devices" | tr -d '[]" ' | tr ',' '\n' | sort > "$TMP/$name.devices"
+  if [ $APPSTORE = 1 ]; then
+    [ "$devices" = "null" ] && [ "$(plist_get "$profile" Entitlements beta-reports-active)" = "true" ] \
+      || { echo "✗ $name: not an App Store profile (has devices or no beta-reports-active)"; exit 1; }
+  else
+    [ "$devices" != "null" ] && [ "$devices" != "[]" ] || { echo "✗ $name: profile has no ProvisionedDevices"; exit 1; }
+  fi
+  echo "$devices" | tr -d '[]" ' | tr ',' '\n' | grep -v '^null$' | sort > "$TMP/$name.devices" || true
 
   codesign -d --entitlements - --xml "$bundle" > "$TMP/$name.entitlements.plist" 2>/dev/null
   # With an extension, both targets share the App Group: the signature must carry it, and the profile allow it.
@@ -50,7 +58,7 @@ check_bundle() {
     plist_get "$profile" Entitlements com.apple.security.application-groups | grep -q "\"$GROUP\"" \
       || { echo "✗ $name: profile doesn't include App Group $GROUP"; exit 1; }
   fi
-  echo "✓ $name ($id): Ad Hoc profile '$(plist_get "$profile" Name | tr -d '"')', $(wc -l < "$TMP/$name.devices" | tr -d ' ') device(s)"
+  echo "✓ $name ($id): $KIND profile '$(plist_get "$profile" Name | tr -d '"')'$([ $APPSTORE = 1 ] || echo ", $(wc -l < "$TMP/$name.devices" | tr -d ' ') device(s)")"
 }
 
 # check_server <bundle>: LaCarteDefaultAPIURL is an https URL with a host. Not printed: CI logs are public.
@@ -85,6 +93,8 @@ echo "✓ Sign in with Apple signed and provisioned on the app only"
 echo "✓ server URL set (https) on every target"
 [ ${#APPEXES[@]} -eq 0 ] || echo "✓ App Group $GROUP signed and provisioned on every target"
 
-echo "✓ installs on:"
-sed 's/^/    /' "$TMP/$(basename "$APP").devices"
+if [ $APPSTORE = 0 ]; then
+  echo "✓ installs on:"
+  sed 's/^/    /' "$TMP/$(basename "$APP").devices"
+fi
 echo "✓ version $(plutil -extract CFBundleShortVersionString raw "$APP/Info.plist") ($(plutil -extract CFBundleVersion raw "$APP/Info.plist"))"

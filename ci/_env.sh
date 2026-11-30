@@ -13,7 +13,7 @@ signing_setting() {
 TEAM_ID="$(signing_setting DEVELOPMENT_TEAM)"
 # App Store Connect API key IDs (identifiers, not secrets). Defaults are this project's key;
 # a fork sets ASC_KEY_ID / ASC_ISSUER_ID in the environment (CI: GitHub variables, see docs/release.md).
-ASC_KEY_ID="${ASC_KEY_ID:-75U623RH52}"
+ASC_KEY_ID="${ASC_KEY_ID:-NN43S395F6}"  # Admin key (cloud signing), docs/release.md
 ASC_ISSUER_ID="${ASC_ISSUER_ID:-1d327459-1aa2-4c1c-9ef3-561cea662e40}"
 BUILD="$ROOT/build"
 ARCHIVE="$BUILD/LaCarte.xcarchive"

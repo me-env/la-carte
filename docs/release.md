@@ -146,7 +146,10 @@ unlocked; if it's locked, the app is still installed.
 There's no .p12 or provisioning profile to manage. With `-allowProvisioningUpdates`, Xcode creates or
 downloads the Apple Distribution certificate and an Ad Hoc profile ("iOS Team Ad Hoc Provisioning
 Profile: <bundle ID>") containing **every device registered on the team**. Both are valid
-about **one year**; after that, re-run a build and Xcode renews them.
+about **one year**; after that, re-run a build and Xcode renews them. Enabling a capability on the App ID
+(Sign in with Apple, 2026-11-29) marks the existing profile "Invalid" in the portal; the next build whose
+entitlements need it regenerates it (a build without the entitlement keeps using the cached copy, which still
+works). Verified 2026-11-29 with the Admin key: the regenerated Ad Hoc profile carries `applesignin`.
 
 Two ways to sign, chosen by `auth_flags` in `ci/_env.sh`:
 
@@ -233,10 +236,56 @@ the iPhone. (That run showed version 0.0.0; local builds now default to the late
 | reproduce CI signing locally | `AC_API_KEY_PATH=…/AuthKey_<KEY_ID>.p8 ASC_KEY_ID=… ASC_ISSUER_ID=… scripts/ios-adhoc.sh` |
 | install a local .ipa | `scripts/ios-install-device.sh build/export/LaCarte.ipa` |
 | debug on device | open `ios/LaCarte.xcodeproj`, choose the iPhone, Run |
+| upload a TestFlight build | `scripts/ios-testflight.sh` (see "TestFlight" below) |
 
 Versioning: in CI, `MARKETING_VERSION` comes from the tag (`v1.2.0` → `1.2.0`, untagged runs `0.0.<run>`);
 the build number is the workflow run number. Locally, `VERSION` defaults to the latest `v*` tag (else
-`0.1.0`) and the build number to a timestamp; override with `VERSION=… BUILD_NUMBER=…`.
+`0.1.0`) and the build number to a timestamp (`YYYYMMDDHHMM`); override with `VERSION=… BUILD_NUMBER=…`.
+
+## TestFlight
+
+App record: "Alfred la Carte", bundle ID `fr.lacarte.app`, created by the user on 2026-11-29. The store
+checklist (privacy, review, external testers) is `docs/release-app-store.md`.
+
+```bash
+AC_API_KEY_PATH=…/AuthKey_<KEY_ID>.p8 ASC_KEY_ID=<KEY_ID> scripts/ios-testflight.sh   # archive, export, verify, upload
+scripts/ios-testflight.sh --no-upload   # stop after verify: App Store-signed build/export/LaCarte.ipa
+```
+
+Same steps as Ad Hoc, with `EXPORT_METHOD=appstore`:
+- `ci/archive.sh` unchanged (same archive for both).
+- `ci/export-ipa.sh` uses `ios/Config/ExportOptions-AppStore.plist` (`method app-store-connect`,
+  `manageAppVersionAndBuildNumber = NO` so the uploaded build number is the archive's). It exports the .ipa;
+  with `UPLOAD=1` it runs the export again with `destination upload`: `xcodebuild -exportArchive` signs and sends
+  it to App Store Connect with the same `auth_flags` (no altool, no extra secret).
+- `ci/verify-ipa.sh` checks "iOS Team Store Provisioning Profile" on the app and the widget (no device list,
+  `beta-reports-active`), plus the App Group, as for Ad Hoc.
+
+Automatic signing creates the Store profiles on the first export; the key needs the **Admin** role (cloud
+signing). Without a key, the Xcode account signs, as for Ad Hoc.
+
+**Build numbers must go up** for a given version, or App Store Connect rejects the upload. Use the timestamp
+(the default) for every upload. CI Ad Hoc builds use the run number (small), which is fine because they're never
+uploaded; a future TestFlight workflow must keep the timestamp too, not `run_number`, or its builds would be
+lower than the ones uploaded from the Mac. `VERSION` comes from the latest `v*` tag (else `0.1.0`).
+
+`ITSAppUsesNonExemptEncryption = NO` is in both Info.plists, so builds don't stop at "Missing Compliance".
+After the upload, App Store Connect processes the build (minutes). Internal testers (team members in an
+internal group) get it in the TestFlight app once processing ends; external testers need TestFlight App Review
+first.
+
+Verified 2026-11-29 with the Admin key: `scripts/ios-testflight.sh` built 0.1.0 (202611292314), verify-ipa passed
+on the Store profiles, the upload processed to `VALID` in about 2 minutes, internal state `IN_BETA_TESTING`,
+external `READY_FOR_BETA_SUBMISSION`, no compliance question. The build expires after 90 days.
+
+Internal group **"Owner"** (the account holder) exists since 2026-11-29. It doesn't get every build
+automatically (`hasAccessToAllBuilds` is off): after each upload, add the build in App Store Connect → TestFlight
+→ Owner → Builds (+), or with the API (`POST /v1/betaGroups/<id>/relationships/builds`). Build 202611292314 is in it.
+
+CI uses the **Admin key** `NN43S395F6` since 2026-11-29 (`prod` secret `AC_API_KEY_BASE64` and variable
+`ASC_KEY_ID`, also the default in `ci/_env.sh`). Verified with an Ad Hoc run on main: archive, export and
+verify passed ([run 46317389696](https://github.com/me-env/la-carte/actions/runs/46317389696)), so the cloud
+signing failure of 2026-11-21 is fixed. There's no TestFlight workflow yet; locally, `scripts/ios-testflight.sh`.
 
 The deployment target is **iOS 26.0**, so the app builds with Xcode 26.x (what the `macos-26` runner has,
 up to 26.6) as well as Xcode 27 (the Mac). Both workflows use `setup-xcode` with `latest-stable`, the newest
