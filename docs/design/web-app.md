@@ -428,8 +428,10 @@ input); one row per note: `surface`, radius 12, hairline ring, 8 px apart; meta 
 `note.next`, "N directions" right), front in ink, back in secondary ink, one line each with an ellipsis; person rows
 with a 44 px circle photo. Tap opens the editor. Delete: a row's context menu (long-press / right-click: Edit,
 Delete) and the Delete key on a focused row; both delete at once, as iOS's swipe does. Empty states "No matches",
-"No cards yet", "Can't reach your deck". A `9 notes · 14 cards` footnote closes the list.
-**`sm:` + `keys:`** the search field shows its `/` cap (`/` focuses it).
+"No cards yet", "Can't reach your deck". A `9 notes · 14 cards` footnote closes the list (a filtered list too: it counts
+the matches). The row menu (Edit, Delete) is an action sheet: bottom of the window on a phone, centred from `md`.
+**`sm:` + `keys:`** the search field shows its `/` cap (`/` focuses it) while the query is empty; with a query the
+field's own clear button takes that place (one trailing control, never two).
 **`md:`** the sheet floats (§3).
 
 ### Note editor (`NoteEditor`; specs 014c, 027, 009b)
@@ -438,8 +440,11 @@ person"), Save (checkmark) right, disabled until valid. New notes: a Basic | Per
 centred). Fields in one `surface` group with a caption label each (Front, Back; or Photo URL, Name, Description
 "Role, or how you know them"); once the Photo URL holds a URL, an 88 px circle preview appears above the group (none
 while it's empty: an empty grey disc is noise). "Directions" as checkmark rows (`role="checkbox"`, never toggles),
-footer "Each direction is its own card." / "Choose at least one direction". Editing an existing note adds "Delete
-card" (destructive) at the bottom. Closing with changes asks "Discard changes?" (an alert, below).
+footer "Each direction is its own card." (person: "Each direction is its own card: it shows that field and asks for
+the rest.", as iOS) / "Choose at least one direction". Editing an existing note adds "Delete card" (destructive) at
+the bottom, 40 px below the footer (`mt-10`: a destructive row keeps its distance). A note that can't be loaded keeps
+the "Edit card" / "Edit person" title (or "Edit card" when the type is unknown), hides Save, and shows "Couldn't load
+this card" or "Can't reach your deck" + retry (state titles have no full stop). Closing with changes asks "Discard changes?" (an alert, below).
 **`md:`** the sheet floats.
 
 ### Settings (`Settings`; specs 003, 004, 016b, 030c, 030d, 033)
@@ -488,7 +493,8 @@ The class lists, exactly as the mockups use them (`gen.py`). Each is written onc
 | notice | `text-center text-subheadline text-ink-secondary` |
 | `CardFace` stage | `grid min-h-0 flex-1 items-center-safe overflow-y-auto px-6 stage-box` |
 | person photo / placeholder | `photo-fit aspect-4/5 rounded-sheet bg-hairline object-cover` (no `w-*`; §5) |
-| `ReportMenu` (`<dialog>`) / group / item | `mx-auto mb-0 w-full max-w-measure animate-sheet-in p-2 pb-6 backdrop:bg-scrim motion-reduce:animate-fade-in md:mb-auto md:max-w-alert md:p-0` / `overflow-hidden rounded-alert bg-surface separators-inset` (no shadow), Cancel's group + `mt-2` / `flex min-h-11 w-full cursor-pointer items-center justify-center px-4 py-2.75 text-body hover:bg-ink/4 focus-ring focus-ring-inset`, Cancel + `font-semibold` |
+| `ReportMenu` (`<dialog>`) / group / item | `mx-auto mb-0 w-full max-w-measure animate-sheet-in p-2 pb-6 backdrop:bg-scrim motion-reduce:animate-fade-in md:mb-auto md:max-w-alert md:p-0` / `overflow-hidden rounded-alert bg-surface separators-inset md:shadow-alert` (from `md` it floats over dimmed rows of
+the same surface and needs the lift), Cancel's group + `mt-2` / `flex min-h-11 w-full cursor-pointer items-center justify-center px-4 py-2.75 text-body hover:bg-ink/4 focus-ring focus-ring-inset`, Cancel + `font-semibold` |
 | `CardText` | `mx-auto flex w-full max-w-card flex-col gap-6` + `text-center *:text-balance` (1–2 lines) or `text-left *:text-pretty` (3+) |
 | question | `font-medium tracking-title transition-colors` + tier + `text-ink` → `text-ink-receded` on reveal |
 | answer / its reserved slot | `text-ink animate-fade-in` + tier / `invisible` + tier |
@@ -504,7 +510,7 @@ The class lists, exactly as the mockups use them (`gen.py`). Each is written onc
 | `SheetBar` / heading | `flex items-center justify-between gap-2 p-4` / `text-body font-semibold` |
 | pane / inner | `min-h-0 flex-1 overflow-y-auto px-4 pb-10` / `mx-auto max-w-measure` |
 | screen title | `text-title font-bold tracking-title` |
-| `SearchField` (`<label>`) | `my-4 flex min-h-11 items-center gap-2 rounded-row bg-surface px-4 text-ink-secondary ring-1 ring-hairline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink` |
+| `SearchField` (`<label>`) | `my-4 flex min-h-11 items-center gap-2 rounded-row bg-surface px-4 text-ink-secondary ring-1 ring-hairline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink`; glyph `size-4.25` stroke 1.8 (the placeholder's weight, not an icon button's 22 px) |
 | its input / `/` cap | `min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-secondary` / `hidden font-sans rounded-key px-1.25 text-footnote ring-1 ring-hairline ring-inset keys:sm:inline` |
 | list | `grid grid-cols-1 gap-2` (`grid-cols-1` is `minmax(0,1fr)`: without it a long truncated row widens the column past the window) |
 | `NoteRow` | `block rounded-row bg-surface px-4 py-3 ring-1 ring-hairline hover:ring-ink/20 focus-ring`; meta `flex justify-between gap-4 text-footnote text-ink-secondary`; front `truncate`; back `truncate text-ink-secondary`; person: `mt-1 flex items-center gap-3` around the avatar and a `min-w-0` text block |
@@ -515,7 +521,7 @@ The class lists, exactly as the mockups use them (`gen.py`). Each is written onc
 | `Cell` as button/link | the above + `cursor-pointer hover:bg-ink/4 focus-ring focus-ring-inset` |
 | cell detail / value / chevron | `block text-footnote text-ink-secondary` / `inline-flex items-center gap-1.5 text-ink-secondary` / `h-3.25 w-2 shrink-0 text-ink-secondary` |
 | group footnote | `mx-4 mt-2 text-footnote text-ink-secondary` |
-| `Field` / label / input | `grid min-h-11 w-full gap-0.5 px-4 py-2.75 text-left` / `text-footnote text-ink-secondary` / `field-sizing-content min-h-6 resize-none bg-transparent text-ink outline-none placeholder:text-ink-secondary` |
+| `Field` / label / input | `grid min-h-11 w-full gap-0.5 px-4 py-2.75 text-left` / `text-footnote text-ink-secondary` / `field-sizing-content min-h-6 resize-none bg-transparent text-ink outline-none placeholder:text-ink-secondary`; single-line inputs (Photo URL) + `text-ellipsis` |
 | `Segmented` / segment | `grid rounded-seg bg-ink/6 p-0.5` + `grid-cols-4 mx-4` (Appearance, inside a `py-2` group) or `grid-cols-2 mx-auto my-4 w-55` (Basic / Person) / `min-h-8 cursor-pointer rounded-thumb text-subheadline text-ink focus-ring aria-pressed:bg-surface aria-pressed:font-semibold aria-pressed:shadow-thumb` |
 | Revoke | `min-h-11 cursor-pointer rounded-row px-4 text-body text-destructive hover:bg-hairline focus-ring` |
 | `Alert` (`<dialog>`) | `w-full max-w-alert overflow-hidden rounded-alert bg-surface text-center shadow-alert backdrop:bg-scrim`; body `px-4 pt-5 pb-4`, title `text-body leading-snug font-semibold`, message `mt-1 text-footnote`; actions `grid grid-cols-2 border-t border-hairline`, buttons `min-h-11 cursor-pointer focus-ring focus-ring-inset`, the second + `border-l border-hairline font-semibold text-destructive` |
@@ -664,3 +670,27 @@ step in secondary ink with a check (as iOS).
 **For the architect (spec 034):** AC 15's "240 px, 300 from 1024" becomes "at most 240 px, capped to the stage
 (web-app.md §5)"; AC 16's "popover anchored to the card from 720" becomes "a centred action sheet from 720"; AC 17
 adds the rejected-copy notices; the logo ACs read fade-in / pulse (§4).
+
+## 12. Phase 2 implementation review (2026-11-30)
+
+Branch `web-app-2` at c04bd34: Cards, search, the row menu, the note editor and the discard alert, 12 screens at
+390 / 768×1024 / 1440×900 × light / dark. `design-review.py --mode web`: 72 of 72 PASS. design-critic, against the
+mockups, not blind: **fidelity 8.5/10, screens on their own 8/10**. Measured as drawn: rows (16 px edges, radius 12,
+8 px gaps, 92 / 96 px tall), 44 px thumbnails, 220 px segmented control, 88 px preview, 47 px direction rows, the
+floating sheet (640 × 760, centred), the 300 px alert. Accepted: no gear until phase 3; the discard alert's iOS copy
+"Discard changes?" / Keep editing · **Discard**; the person directions footer (iOS copy, now in §5); the count
+footnote under search results (§5).
+
+**Fixes for web-engineer** (each is the doc's current text; QA re-renders the same screens after):
+1. `Deck.svelte` SearchField: the search glyph is 22 px (the icon-button size); make it `size-4.25`, stroke 1.8
+   (an `Icon` size/stroke prop, or a `search` glyph drawn at that size). Mock: 17 px at y 138.5.
+2. `NoteEditor.svelte` line ~168: the Delete card group `mt-6` → `mt-10` (24 → 40 px below the footer).
+3. `NoteEditor.svelte` not-found / offline: the header says "New card" with a disabled check. Keep the edit title
+   ("Edit card" when the note's type is unknown), don't render Save in those phases, and drop the full stop:
+   "Couldn't load this card".
+4. `Deck.svelte` SearchField: render the `/` key cap only while the query is empty (with a query, the native clear
+   button is the one trailing control).
+5. `NoteEditor.svelte` Photo URL input: + `text-ellipsis` (the URL is cut mid-glyph at the field's edge today).
+6. `ActionSheet.svelte` and `ReportMenu.svelte` action group: + `md:shadow-alert` (dark, 1440: the menu's `#252525`
+   sat on dimmed `#1C1C1C` rows at about 1.1:1 and read as another row).
+
