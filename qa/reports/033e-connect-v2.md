@@ -1,15 +1,25 @@
 # QA: 033e /connect v2 (app grid, one page per app)
 
-Verdict: **FAIL** (re-check after eb68d76: bugs 1 and 2 are fixed, but the bigger Blossom scale makes design-review
-fail on 12 app-page renders; bug 3)
-Date: 2026-11-30 · Branch `connect-v2` @ eb68d76 (per-logo scales for equal optical weight, top-aligned tiles,
-`--mark-size`, an empty mark slot for T3 Code). First pass on 6472c0e, second on 801e456.
-Runs: `qa/screenshots/033e-connect-v2/web/` (re-rendered on eb68d76, set: `LA_CARTE_PUBLIC_URL=https://la-carte.example`,
+Verdict: **PASS** (final re-check on c4abc23: `.mark { overflow: clip }` fixes bug 3; every render, design-review,
+Playwright and pytest green)
+Date: 2026-11-30 · Branch `connect-v2` @ c4abc23. Earlier passes: 6472c0e, 801e456, eb68d76.
+Runs: `qa/screenshots/033e-connect-v2/web/` (set: `LA_CARTE_PUBLIC_URL=https://la-carte.example`,
 `LA_CARTE_SOURCE_URL=https://example.com/src`, throwaway `LA_CARTE_DB_KEY`), `qa/screenshots/033e-connect-v2/web-unset/`
-(801e456, the logo change doesn't touch the unset branch), `qa/screenshots/033e-web/` (Playwright), `qa/screenshots/033e-web-full/`
+(both re-rendered on c4abc23), `qa/screenshots/033e-web/` (Playwright), `qa/screenshots/033e-web-full/`
 (full web suite, 801e456)
 
-## Re-check on eb68d76
+## Final re-check on c4abc23
+Commands:
+- `scripts/web-render.sh` ✅ home and all 11 app pages at 320/390/1280, light + dark, `--details-open`, states `set`
+  and `unset`: 228 PNGs, 0 overflow, broken image, CSP or console error.
+- `design-review.py --mode web` ✅ 228/228 PASS (the 12 renders that failed `overflow 0.8` on eb68d76 now pass).
+- `scripts/web-e2e.sh 033e-web e2e/connect-site.spec.ts` ✅ 18 passed (8 skips: the Chromium-only clipboard tests).
+- `scripts/api-test.sh` ✅ 816 passed, ruff clean.
+- On screen, the header Blossom is whole and unclipped at 320 and 390 (`web-connect-chatgpt-320-light-set.png`,
+  `web-connect-codex-390-dark-set-open.png`): its ink sits well inside the 64 px slot, so the clip only trims the
+  transparent box. The home grid is unchanged (`web-connect-home-320-light-set.png`).
+
+## Earlier re-check on eb68d76 (history)
 Commands:
 - `scripts/api-test.sh` ✅ (816 passed, ruff clean)
 - `scripts/web-render.sh` ⚠️ exit 1: home and all 11 app pages at 320/390/1280, light + dark, `--details-open`
@@ -60,7 +70,7 @@ Logo ink boxes, measured from the 2x renders (pixels differing from the tile sur
 | 15 | PASS | pytest (`test_oauth.py`, green) |
 | 16 | NOT INSTALLED | `opencode` is not on this Mac: diff fidelity not run (see "AC 21 / CLIs") |
 | 17 | N/A this phase | iOS phase 3 |
-| 18 | FAIL: design-review red on 12 renders (bug 3); logo sizing now fixed | All the listed renders and more, light + dark, `-open` variants; design-review 126/126. Clipboard after the ChatGPT tab opens and the "Copied" → "Copy command" cycle: verified in Chromium (Playwright). Real Safari and Chrome on the Mac with the Vibe app: user check 2 |
+| 18 | PASS | All the listed renders and more, light + dark, `-open` variants, set + unset; design-review 228/228 on c4abc23. Clipboard after the ChatGPT tab opens and the "Copied" → "Copy command" cycle: verified in Chromium (Playwright). Real Safari and Chrome on the Mac with the Vibe app: user check 2 |
 | 19 | Left for the user | Checklist 1–6 and the glance in 7 |
 | 20 | PASS | Every `.svg` under `/site/media/logos/` is served with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'`. A scan of all 10 files finds no `<script`, `on…=`, `href=`, `<foreignObject`, `<!ENTITY`, `<!DOCTYPE` or `url(http` |
 
@@ -74,7 +84,7 @@ Logo ink boxes, measured from the 2x renders (pixels differing from the tile sur
   check 5) stays open.
 
 ## Visual review
-- [ ] Background edge to edge, light + dark, every width. No overflow: **no**, the header Blossom box passes the left edge at 320/390 (bug 3).
+- [x] Background edge to edge, light + dark, every width. No overflow (bug 3 fixed in c4abc23; web-render reports 0 overflow).
 - [x] Logos are crisp at 2x: the SVGs are vector, with no blur or jaggies (`web-connect-home-1280-dark-set.png`).
 - [x] Logos evenly sized (fixed in eb68d76, table above).
 - [x] Vibe button: "Copy URL and open Vibe" with a space (`web-connect-vibe-390-light-set.png`,
@@ -91,7 +101,10 @@ Logo ink boxes, measured from the 2x renders (pixels differing from the tile sur
 - Accessibility (VoiceOver, text size): deferred.
 
 ## Bugs
-3. **Header Blossom box passes the viewport's left edge at 320 and 390 (design-review FAIL).** On `/connect/chatgpt`
+None open.
+
+Fixed in c4abc23 (kept for the record):
+3. (fixed) **Header Blossom box passes the viewport's left edge at 320 and 390 (design-review FAIL).** On `/connect/chatgpt`
    and `/connect/codex`, `header.app-head > span.mark > picture > img.scale-165` is a 64 px box scaled by 1.65 =
    105.6 px, centred on the slot at x 20–84, so its rect runs from x −0.8 to 104.8. The page margin is 20 px below
    481 px, so any scale above 1.625 crosses the edge. web-render reports `OVERFLOW … past 0.8` and design-review fails
