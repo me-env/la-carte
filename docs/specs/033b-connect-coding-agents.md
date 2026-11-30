@@ -5,6 +5,8 @@ Owners: design-lead (short note on the CLI sheet) → ios-engineer → code-revi
 Amends: [033](033-connect-ai-app.md). Build it **after 033 merges**, on top of the `connect-ai` code; 033's build is
 not changed mid-flight. Backlog #75. Updated 2026-11-30 with the user's decisions: Pi is pi.dev; tokens
 default to no expiry, with 030d's picker; the public `/connect` page is spec 033c.
+Amended by: [033d](033d-connect-on-mac.md) (2026-11-30): its "Source of truth" replaces this spec's commands, links
+and config texts; the Config File disclosure becomes a change preview; Editors section; Handoff; /connect privacy rules.
 Depends on: 033 (`ConnectAIFeature`), 030d (`apiClient.createToken`, 20-token limit message), 030b (OAuth + DCR,
 loopback redirects on any port, already in `LaCarteClient.validate_redirect_uri`).
 Design reference: docs/design/reference/03-detail-light.jpg (sheet), 04-list-dark.jpg (list rows); 030d's token

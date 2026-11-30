@@ -1,0 +1,341 @@
+// StudyStore: the phase-1 Study criteria's logic (spec 034 ACs 7, 12, 14–20), as iOS StudyFeatureTests.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../src/lib/api";
+import { autoRefreshInterval, noticeDuration, noticeText } from "../src/state/study.svelte";
+import { basicCard, personCard, settle, stats, studyStore } from "./fakes";
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-11-30T12:00:00Z"));
+});
+afterEach(() => vi.useRealTimers());
+
+async function loaded(init: Parameters<typeof studyStore>[0]) {
+  const setup = studyStore(init);
+  setup.store.load();
+  await settle();
+  return setup;
+}
+
+describe("loading", () => {
+  it("studies the first due card, with the ladder's counter", async () => {
+    const { store, api } = await loaded({
+      cards: [[basicCard("a"), basicCard("b")]],
+      stats: [stats({ reviews_total: 20, reviews_done: 12 })],
+    });
+    expect(store.phase).toEqual({ kind: "studying" });
+    expect(store.card?.id).toBe("a");
+    expect(store.isRevealed).toBe(false);
+    expect(store.counter).toEqual({ count: 8, unit: "to review" });
+    expect(api.dueCards).toHaveBeenCalledWith(100);
+  });
+
+  it("falls back to the batch's count with no current step", async () => {
+    const { store } = await loaded({ cards: [[basicCard("a"), basicCard("b")]] });
+    expect(store.counter).toEqual({ count: 2, unit: "to review" });
+  });
+
+  it("is caught up with the next due date, or empty with no card at all (AC 19)", async () => {
+    const caughtUp = await loaded({ cards: [[]], stats: [stats({ next_due: "2026-12-01T11:00:00Z" })] });
+    expect(caughtUp.store.phase).toEqual({ kind: "caughtUp", nextDue: "2026-12-01T11:00:00Z" });
+    const empty = await loaded({ cards: [[]], stats: [stats({ total: 0 })] });
+    expect(empty.store.phase).toEqual({ kind: "empty" });
+  });
+
+  it("is offline on a network failure and still signed in (AC 7)", async () => {
+    const { store, env } = await loaded({ cards: [new ApiError("offline")] });
+    expect(store.phase).toEqual({ kind: "offline" });
+    expect(env.onSignedOut).not.toHaveBeenCalled();
+  });
+
+  it("signs out when the session is gone (AC 7)", async () => {
+    const { store, env } = await loaded({ cards: [new ApiError("unauthorized")] });
+    expect(store.phase).toEqual({ kind: "unauthorized" });
+    expect(env.onSignedOut).toHaveBeenCalledOnce();
+  });
+
+  it("retry reloads", async () => {
+    const { store, queues } = await loaded({ cards: [new ApiError("offline")] });
+    queues.dueCards = [[basicCard("a")]];
+    store.retry();
+    expect(store.phase).toEqual({ kind: "loading" });
+    await settle();
+    expect(store.phase).toEqual({ kind: "studying" });
+  });
+});
+
+describe("reveal and rate (ACs 9, 11, 12)", () => {
+  it("rating before reveal does nothing", async () => {
+    const { store, api } = await loaded({ cards: [[basicCard("a")]] });
+    store.rate("good");
+    expect(api.review).not.toHaveBeenCalled();
+  });
+
+  it("posts the review, shows the next card's question and refreshes the counter with one /stats", async () => {
+    const { store, api } = await loaded({ cards: [[basicCard("a"), basicCard("b")]] });
+    store.reveal();
+    expect(store.isRevealed).toBe(true);
+    store.rate("hard");
+    store.rate("hard"); // a second press while the first is in flight
+    expect(store.isReviewing).toBe(true);
+    await settle();
+    expect(api.review).toHaveBeenCalledExactlyOnceWith("a", "hard");
+    expect(store.card?.id).toBe("b");
+    expect(store.isRevealed).toBe(false);
+    expect(api.stats).toHaveBeenCalledTimes(2); // the load's, then one after the rating
+    expect(api.dueCards).toHaveBeenCalledTimes(1);
+  });
+
+  it("reloads the queue after the batch's last card", async () => {
+    const { store, api, queues } = await loaded({ cards: [[basicCard("a")]] });
+    queues.dueCards = [[]];
+    store.reveal();
+    store.rate("good");
+    await settle();
+    expect(api.dueCards).toHaveBeenCalledTimes(2);
+    expect(store.phase.kind).toBe("caughtUp");
+  });
+
+  it('a failed rating is "Can\'t reach your deck"', async () => {
+    const { store, queues } = await loaded({ cards: [[basicCard("a")]] });
+    queues.review = [new ApiError("offline")];
+    store.reveal();
+    store.rate("good");
+    await settle();
+    expect(store.phase).toEqual({ kind: "offline" });
+    expect(store.isReviewing).toBe(false);
+  });
+
+  it("shows the step a rating completed, for 2 s", async () => {
+    const { store } = await loaded({
+      cards: [[basicCard("a"), basicCard("b")]],
+      stats: [stats({ reviews_total: 2, reviews_done: 1 }), stats({ reviews_total: 2, reviews_done: 2 })],
+    });
+    store.reveal();
+    store.rate("good");
+    await settle();
+    expect(store.notice).toEqual({ kind: "stepDone", label: "Reviews" });
+    expect(noticeText(store.notice!)).toBe("Reviews done");
+    vi.advanceTimersByTime(noticeDuration);
+    expect(store.notice).toBeNull();
+  });
+
+  it("a slow load answering after a rating doesn't bring the rated card back", async () => {
+    let release!: () => void;
+    const { store, api } = await loaded({ cards: [[basicCard("a"), basicCard("b")]] });
+    api.dueCards.mockImplementationOnce(
+      () => new Promise((resolve) => (release = () => resolve([basicCard("a"), basicCard("b")]))),
+    );
+    store.refresh();
+    store.reveal();
+    store.rate("good");
+    await settle();
+    release();
+    await settle();
+    expect(store.card?.id).toBe("b");
+  });
+});
+
+describe("auto-refresh (AC 20)", () => {
+  it("reloads every 30 s while caught up, empty or offline", async () => {
+    const { api } = await loaded({ cards: [[]], stats: [stats({ total: 0 })] });
+    vi.advanceTimersByTime(autoRefreshInterval - 1);
+    expect(api.dueCards).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    await settle();
+    expect(api.dueCards).toHaveBeenCalledTimes(2);
+  });
+
+  it("reloads when the next card is due, if that's sooner", async () => {
+    const { api } = await loaded({ cards: [[]], stats: [stats({ next_due: "2026-11-30T12:00:05Z" })] });
+    vi.advanceTimersByTime(5_000);
+    await settle();
+    expect(api.dueCards).toHaveBeenCalledTimes(2);
+  });
+
+  it("doesn't poll while studying, and never swaps the visible card", async () => {
+    const { store, api, queues } = await loaded({ cards: [[basicCard("a"), basicCard("b")]] });
+    vi.advanceTimersByTime(autoRefreshInterval * 3);
+    expect(api.dueCards).toHaveBeenCalledTimes(1);
+    store.reveal();
+    queues.dueCards = [[basicCard("c"), basicCard("a")]];
+    store.refresh(); // the tab became visible
+    await settle();
+    expect(store.cards.map((card) => card.id)).toEqual(["a", "c"]);
+    expect(store.isRevealed).toBe(true);
+  });
+
+  it("stops while the tab is hidden", async () => {
+    const { store, api } = await loaded({ cards: [[]] });
+    store.hidden();
+    vi.advanceTimersByTime(autoRefreshInterval * 2);
+    expect(api.dueCards).toHaveBeenCalledTimes(1);
+  });
+
+  it("is inert once stopped (signed out): a load in flight lands nowhere and nothing reloads", async () => {
+    const { store, api } = await loaded({ cards: [[], [basicCard("a")]] });
+    store.deckChanged(); // in flight
+    store.stop();
+    await settle();
+    expect(store.cards).toEqual([]);
+    vi.advanceTimersByTime(autoRefreshInterval * 3);
+    await settle();
+    expect(api.dueCards).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("report and ask (ACs 16, 17)", () => {
+  it("is offered only after reveal", async () => {
+    const { store } = await loaded({ cards: [[basicCard("a")]] });
+    store.openReportMenu();
+    expect(store.isReportMenuShown).toBe(false);
+    store.reveal();
+    store.openReportMenu();
+    expect(store.isReportMenuShown).toBe(true);
+  });
+
+  it("a reason posts the report, the card leaves, notice Reported", async () => {
+    const { store, api } = await loaded({ cards: [[basicCard("a"), basicCard("b")]] });
+    store.reveal();
+    store.openReportMenu();
+    store.report("wrong");
+    expect(store.isReportMenuShown).toBe(false);
+    await settle();
+    expect(api.reportCard).toHaveBeenCalledWith("a", "wrong", undefined);
+    expect(store.card?.id).toBe("b");
+    expect(store.notice).toEqual({ kind: "reported" });
+  });
+
+  it("Other… asks for a comment, sent trimmed, never blank", async () => {
+    const { store, api } = await loaded({ cards: [[basicCard("a"), basicCard("b")]] });
+    store.reveal();
+    store.openReportMenu();
+    store.report("other");
+    expect(store.isReportCommentShown).toBe(true);
+    store.reportComment = "   ";
+    store.submitComment();
+    expect(api.reportCard).not.toHaveBeenCalled();
+    store.reportComment = "  typo in the answer ";
+    store.submitComment();
+    await settle();
+    expect(api.reportCard).toHaveBeenCalledWith("a", "other", "typo in the answer");
+  });
+
+  it("a failed report keeps the card and says so", async () => {
+    const { store, queues } = await loaded({ cards: [[basicCard("a")]] });
+    queues.reportCard = [new ApiError("offline")];
+    store.reveal();
+    store.report("drop");
+    await settle();
+    expect(store.card?.id).toBe("a");
+    expect(noticeText(store.notice!)).toBe("Couldn't send the report");
+  });
+
+  it("ask copies the prompt, then opens the chosen app's page, and says Copied", async () => {
+    const { store, env } = await loaded({ cards: [[basicCard("a")]] });
+    store.reveal();
+    store.ask();
+    expect(env.copy).toHaveBeenCalledWith(expect.stringContaining("This is the card a in the Alfred la Carte"));
+    expect(env.open).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/claude\.ai\/new\?q=This%20is/));
+    expect(env.copy.mock.invocationCallOrder[0]!).toBeLessThan(env.open.mock.invocationCallOrder[0]!);
+    await settle();
+    expect(noticeText(store.notice!)).toBe("Copied");
+  });
+
+  it("ask with a rejected copy says Opened in Claude, or Couldn't copy for an app without the text in its URL", async () => {
+    const { store, env } = await loaded({ cards: [[basicCard("a")]] });
+    env.copy.mockRejectedValue(new Error("NotAllowedError"));
+    store.reveal();
+    store.ask();
+    await settle();
+    expect(noticeText(store.notice!)).toBe("Opened in Claude");
+    env.aiApp.mockReturnValue("vibe");
+    env.copy.mockImplementation(() => {
+      throw new TypeError("navigator.clipboard is undefined");
+    });
+    store.ask();
+    await settle();
+    expect(env.open).toHaveBeenLastCalledWith("https://chat.mistral.ai/chat/");
+    expect(noticeText(store.notice!)).toBe("Couldn't copy");
+  });
+});
+
+describe("person photos (AC 15)", () => {
+  it("a broken prompt photo skips the card and files broken_photo once, silently", async () => {
+    const { store, api } = await loaded({ cards: [[personCard("p"), basicCard("b")]] });
+    store.photoFailed("p", "https://example.com/ada.jpg", "front");
+    store.photoFailed("p", "https://example.com/ada.jpg", "front");
+    await settle();
+    expect(api.reportCard).toHaveBeenCalledExactlyOnceWith("p", "broken_photo", "https://example.com/ada.jpg");
+    expect(store.card?.id).toBe("b");
+    expect(store.notice).toBeNull();
+  });
+
+  it("a broken answer photo keeps the card studyable", async () => {
+    const { store } = await loaded({ cards: [[personCard("p", ["name"])]] });
+    store.reveal();
+    store.photoFailed("p", "https://example.com/ada.jpg", "back");
+    await settle();
+    expect(store.card?.id).toBe("p");
+    expect(store.canRate).toBe(true);
+  });
+});
+
+describe("inline edit (AC 18)", () => {
+  it("edits the question before reveal and the answer after", async () => {
+    const { store } = await loaded({ cards: [[basicCard("a", "serendipity", "luck")]] });
+    store.startEdit("back");
+    expect(store.editing).toBeNull();
+    store.startEdit("front");
+    expect(store.editing).toEqual({ side: "front", draft: "serendipity" });
+    store.cancelEdit();
+    store.reveal();
+    store.startEdit("back");
+    expect(store.editing).toEqual({ side: "back", draft: "luck" });
+    expect(store.canRate).toBe(false);
+  });
+
+  it("saves trimmed text at once with PATCH /cards/{id}", async () => {
+    const { store, api } = await loaded({ cards: [[basicCard("a", "serendipity", "luck")]] });
+    store.reveal();
+    store.startEdit("back");
+    store.editing!.draft = "  happy accident \n";
+    store.saveEdit();
+    expect(store.card?.back).toBe("happy accident");
+    await settle();
+    expect(api.updateCard).toHaveBeenCalledWith("a", "serendipity", "happy accident");
+    expect(store.isSavingEdit).toBe(false);
+  });
+
+  it("an unchanged or blank text just ends the edit; Esc cancels", async () => {
+    const { store, api } = await loaded({ cards: [[basicCard("a", "serendipity", "luck")]] });
+    store.startEdit("front");
+    store.saveEdit();
+    store.startEdit("front");
+    store.editing!.draft = "   ";
+    store.saveEdit();
+    store.startEdit("front");
+    store.editing!.draft = "changed";
+    store.cancelEdit();
+    expect(api.updateCard).not.toHaveBeenCalled();
+    expect(store.card?.front).toBe("serendipity");
+  });
+
+  it("a failure restores the text with Couldn't save the edit", async () => {
+    const { store, queues } = await loaded({ cards: [[basicCard("a", "serendipity", "luck")]] });
+    queues.updateCard = [new ApiError("offline")];
+    store.startEdit("front");
+    store.editing!.draft = "serendipitous";
+    store.saveEdit();
+    await settle();
+    expect(store.card?.front).toBe("serendipity");
+    expect(store.editFailed).toBe(true);
+  });
+
+  it("person cards aren't edited inline", async () => {
+    const { store } = await loaded({ cards: [[personCard("p", ["name"])]] });
+    store.reveal();
+    store.startEdit("back");
+    expect(store.editing).toBeNull();
+  });
+});

@@ -1,6 +1,6 @@
 ---
 name: qa-validator
-description: Independent QA owner of end-to-end interface testing. Given only a spec, writes/updates XCUITests, runs them against the mock deck (light + dark) and the live API, captures and inspects screenshots, and writes a PASS/FAIL report in qa/reports/. Must validate every feature before it is done. Never edits app or API code.
+description: Independent QA owner of end-to-end interface testing. Given only a spec, writes/updates XCUITests and web Playwright tests, runs them against the mock deck (light + dark) and the live API, captures and inspects screenshots, and writes a PASS/FAIL report in qa/reports/. Must validate every feature before it is done. Never edits app or API code.
 tools: Read, Grep, Glob, Bash, Write, Edit, Agent
 ---
 
@@ -12,8 +12,8 @@ Read: the spec you were given, `docs/testing.md`, `docs/design-system.md`, and t
 in `docs/design/reference/` that the spec points to.
 
 ## Scope
-- You own `ios/LaCarteUITests/**`, `qa/**`.
-- You **never** edit `ios/LaCarteKit/**`, `ios/LaCarte/**`, or `api/**`. If something is untestable
+- You own `ios/LaCarteUITests/**`, `web/e2e/**` (Playwright), `scripts/web-e2e.sh`, `qa/**`.
+- You **never** edit `ios/LaCarteKit/**`, `ios/LaCarte/**`, the rest of `web/**`, or `api/**`. If something is untestable
   (missing accessibility identifier, nondeterministic data), that's a FAIL item for the engineer.
 
 - UI tests cover UI only (rendering, navigation, gestures, accessibility, a few live-API flows); logic belongs in
@@ -28,7 +28,7 @@ in `docs/design/reference/` that the spec points to.
    Seed extra data in `scripts/e2e.sh` if the flow needs it. For multi-test mock validation use
    `scripts/ios-ui-test.sh --split <NNN>-mock -only-testing:…` (docs/testing.md, Splitting a run).
    API web pages (`/`, `/privacy`, `/support`): `scripts/web-render.sh`, then `design-review.py --mode web`
-   (docs/testing.md, "Web pages").
+   (docs/testing.md, "Web pages"). Web app (`web/`): Playwright tests in `web/e2e/`, run `scripts/web-e2e.sh <NNN>-web`.
 3. **Open every screenshot** (Read the PNG) and check it against the spec and the
    `docs/design-system.md` QA visual checklist. Compare with the reference images for feel.
    Judge and cite full screens, never crops (docs/workflow.md, "Visuals shown for judgment").

@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F9FAF5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1A1A1A" media="(prefers-color-scheme: dark)">
+<title>Connect {{name}} · la carte</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/site/site.css">
+<script src="/site/copy.js" defer></script>
+</head>
+<body>
+<div class="page">
+<span class="setup-target" id="phone"></span><span class="setup-target" id="computer"></span>
+
+<header class="brandbar">
+  <a href="/"><img class="app-icon" src="/icon.svg" width="32" height="32" alt="">la carte</a>
+</header>
+
+<!-- Specs 033e, 033f: one page per app, filled from its row in connect_pages.py (spec 033d's
+     "Source of truth"), with two setups: CSS shows one (site.css "Phone and computer setups"), the
+     Phone | Computer switch picks the other by fragment. The computer setup keeps 033e's ids; every
+     id in the phone setup ends in -phone. Each optional part is one top-level if-block: blocks
+     don't nest. Copy targets hold text only. Never put a token here. -->
+<main class="doc connect">
+<div class="setup setup-phone">
+  <a class="back" id="back-phone" href="/connect#phone"><span aria-hidden="true">‹</span> All apps</a>
+  <header class="app-head">
+    {{{mark}}}
+    <div>
+      <h1>{{name}}</h1>
+      <p class="subtitle">{{subtitle}}</p>
+    </div>
+  </header>
+  <nav class="seg" id="seg-in-phone" aria-label="Setup"><a href="#phone" aria-current="true">Phone</a><a href="#computer">Computer</a></nav>
+
+  <div class="act">
+<!-- if phone_direct -->
+    <a class="primary" id="{{primary_id}}-phone" href="{{link}}" target="_blank" rel="noopener noreferrer">{{primary_label}}</a>
+<!-- end --><!-- if phone_paste -->
+    <a class="primary" id="{{slug}}-link-phone" data-copy="{{slug}}-url-phone" href="{{phone_link}}" target="_blank" rel="noopener noreferrer"><span class="if-copy">Copy URL and open</span><span class="no-copy">Open</span> {{name}}</a>
+<!-- end --><!-- if phone_next -->
+    <p class="next" id="{{slug}}-next-phone">{{phone_next}}</p>
+<!-- end --><!-- if phone_direct -->
+    <p class="meta" id="{{slug}}-line-phone">Opens the {{name}} app if you have it. Fields empty? <a id="{{slug}}-browser-link-phone" href="{{phone_browser_link}}" target="_blank" rel="noopener noreferrer">Add it in the browser</a></p>
+<!-- end --><!-- if phone_line -->
+    <p class="meta" id="{{slug}}-line-phone">{{phone_line}}</p>
+<!-- end --><!-- if phone_remote -->
+    <p class="next" id="{{slug}}-remote-phone">Runs on your computer. Set it up there.</p>
+    <button type="button" class="primary" id="{{slug}}-send-phone" data-share="{{slug}}-address-phone" hidden>Send this page to your computer</button>
+    <p class="meta address-line" id="{{slug}}-address-line-phone">Or open <span class="address" id="{{slug}}-address-phone">{{{page_link_wbr}}}</span> on your computer.</p>
+<!-- end -->
+  </div>
+
+<!-- if url_label -->
+  <p class="label">{{url_label}}</p>
+  <div class="snippet">
+    <pre><code id="{{slug}}-url-phone">{{mcp_url}}</code></pre>
+    <button type="button" class="copy" data-copy="{{slug}}-url-phone" hidden>Copy</button>
+  </div>
+<!-- end --><!-- if phone_note -->
+  <p class="note" id="{{slug}}-note-phone">{{{phone_note}}}</p>
+<!-- end -->
+
+  <p class="meta privacy" id="privacy-note-phone">{{phone_privacy_note}}<!-- if source_url --> This page is part of the <a href="{{source_url}}" target="_blank" rel="noopener noreferrer">La Carte source code</a>.<!-- end --></p>
+</div>
+
+<div class="setup setup-computer">
+  <a class="back" id="back" href="/connect#computer"><span aria-hidden="true">‹</span> All apps</a>
+  <header class="app-head">
+    {{{mark}}}
+    <div>
+      <h1>{{name}}</h1>
+      <p class="subtitle">{{subtitle}}</p>
+    </div>
+  </header>
+  <nav class="seg" id="seg-in-computer" aria-label="Setup"><a href="#phone">Phone</a><a href="#computer" aria-current="true">Computer</a></nav>
+
+  <div class="act">
+<!-- if open_web -->
+    <a class="primary" id="{{primary_id}}" href="{{link}}" target="_blank" rel="noopener noreferrer">{{primary_label}}</a>
+<!-- end --><!-- if open_app -->
+    <a class="primary" id="{{primary_id}}" href="{{link}}" rel="noreferrer">{{primary_label}}</a>
+<!-- end --><!-- if paste_app -->
+    <a class="primary" id="{{slug}}-app-link" data-copy="{{slug}}-url" href="{{link}}" rel="noreferrer"><span class="if-copy">Copy URL and open</span><span class="no-copy">Open</span> {{name}}</a>
+<!-- end --><!-- if paste_web -->
+    <a class="primary" id="{{slug}}-link" data-copy="{{slug}}-url" href="{{web_link}}" target="_blank" rel="noopener noreferrer"><span class="if-copy">Copy URL and open</span><span class="no-copy">Open</span> {{name}}</a>
+<!-- end --><!-- if cli -->
+    <button type="button" class="primary" id="{{slug}}-copy" data-copy="{{slug}}-command" hidden>Copy command</button>
+<!-- end --><!-- if pointer -->
+    <a class="primary" id="{{primary_id}}" href="{{link}}">{{primary_label}}</a>
+<!-- end -->
+    <p class="next" id="{{slug}}-next">{{next}}</p>
+<!-- if browser_line -->
+    <p class="meta" id="{{slug}}-browser-line">No {{name}} app? <a id="{{slug}}-browser-link" href="{{web_link}}" target="_blank" rel="noopener noreferrer">Open it in the browser</a></p>
+<!-- end --><!-- if pointer -->
+    <p class="meta" id="{{slug}}-other">Using Codex or OpenCode in {{name}}? Set up <a href="/connect/codex#computer">Codex</a> or <a href="/connect/opencode#computer">OpenCode</a>.</p>
+<!-- end -->
+  </div>
+
+<!-- if url_label -->
+  <p class="label">{{url_label}}</p>
+  <div class="snippet">
+    <pre><code id="{{slug}}-url">{{mcp_url}}</code></pre>
+    <button type="button" class="copy" data-copy="{{slug}}-url" hidden>Copy</button>
+  </div>
+<!-- end --><!-- if cli -->
+  <div class="snippet">
+    <pre><code id="{{slug}}-command">{{command}}</code></pre>
+  </div>
+<!-- end --><!-- if editor -->
+  <p class="label">Or run this in Terminal</p>
+  <div class="snippet">
+    <pre><code id="{{slug}}-command">{{command}}</code></pre>
+    <button type="button" class="copy" data-copy="{{slug}}-command" hidden>Copy</button>
+  </div>
+<!-- end --><!-- if diff -->
+  <details id="{{slug}}-changes">
+    <summary>What it changes</summary>
+    <pre class="diff"><code id="{{slug}}-diff">{{diff}}</code></pre>
+    <p class="meta" id="{{slug}}-diff-note">{{diff_note}}</p>
+  </details>
+<!-- end --><!-- if token_command -->
+  <details id="{{slug}}-token">
+    <summary>No browser on that computer?</summary>
+    <p>Create a token in the La Carte app: Settings › Connect an AI App › {{name}} › Create a Token.
+      This page never shows a token.</p>
+    <ol>{{{token_steps}}}</ol>
+    <div class="snippet">
+      <pre><code id="{{slug}}-token-command">{{token_command}}</code></pre>
+      <button type="button" class="copy" data-copy="{{slug}}-token-command" hidden>Copy</button>
+    </div>
+    <p class="changes">What it changes</p>
+    <pre class="diff"><code id="{{slug}}-token-diff">{{token_diff}}</code></pre>
+    <p class="meta" id="{{slug}}-token-diff-note">{{token_diff_note}}</p>
+  </details>
+<!-- end --><!-- if note -->
+  <p class="note" id="{{slug}}-note">{{{note}}}</p>
+<!-- end -->
+
+  <p class="meta privacy" id="privacy-note">{{privacy_note}}<!-- if source_url --> This page is part of the <a href="{{source_url}}" target="_blank" rel="noopener noreferrer">La Carte source code</a>.<!-- end --></p>
+</div>
+</main>
+
+<footer class="site-footer">
+  <nav aria-label="Site">
+    <a href="/connect">Connect</a>
+    <a href="/privacy">Privacy</a>
+    <a href="/support">Support</a>
+  </nav>
+  <p>© la carte</p>
+  <p class="trademarks" id="trademarks">{{trademarks}}</p>
+</footer>
+
+</div>
+</body>
+</html>

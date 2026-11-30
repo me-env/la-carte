@@ -10,12 +10,14 @@ Every run starts with `What changed` (`ci/changes.sh`, ≈ 10 s), which decides 
 
 ```
 pull_request ──┬─ API (ruff + pytest)          ubuntu   ~1 min
-               ├─ API (docker compose + /me)   ubuntu   ~30 s
+               ├─ Web app (checks + E2E)       ubuntu   scripts/web-test.sh (+ scripts/web-e2e.sh once it exists)
+               ├─ API (docker compose + /me + /app/) ubuntu, repo-root build incl. the web app (was ~25 s)
                ├─ iOS unit tests               macos-26
                └─ iOS UI smoke (light, 9 tests) macos-26: simulator boots in the background while the app
                                                 builds, then tests the build      → PR feedback ≈ slowest job
 
 push to main ──┬─ API ───────────────────────────────┐
+               ├─ Web app ───────────────────────────┤
                ├─ API image ─────────────────────────┤
                ├─ iOS unit tests                     ├─► Deploy API (Dokploy) → wait → scripts/api-live-check.sh
                └─ iOS UI build (once: build-for-testing → artifact `ui-products`)
@@ -38,7 +40,12 @@ order (the deploy job also has its own `deploy-api` group). A run per commit is 
 The free plan runs at most 5 macOS jobs at once: unit tests + the UI build start together; when the build ends,
 E2E and 3 shards start (unit tests still run, ≈ 20 min since `ScreenColorTests` takes ≈ 14 min on CI); 2 more
 shards start when the unit job and E2E end (≈ 13 min later), the last 3 when the first 3 end.
-A `pending` run on `main` is waiting for the running one (a full run is ≈ 45–55 min), not stuck. GitHub can also
+A `pending` run on `main` is waiting for the running one (a full run is ≈ 45–55 min), not stuck. The 5 macOS slots
+are per account, not per group: a nightly (own group) and manual runs on `ci-*` branches (one group per ref) start
+next to `main`'s running run and take its slots, so it can sit with queued shards for hours (2026-11-30: main
+46411867687 ran 2 h+ behind a late nightly and two branch runs, with 5345d97 pending behind it and the deploy blocked).
+If `main` has been running or pending for over an hour, `gh run list -s queued` and `-s in_progress`: cancel branch
+runs (re-run them later) and a nightly whose E2E already failed (its deploy is skipped anyway). GitHub can also
 cancel a macOS job it cannot place ("The job was not acquired by Runner of type hosted", run 45692283093): the run
 ends red/cancelled, the next run retests it. While `main` has no green run, `ci/changes.sh` diffs against the last
 green one, so even API-only pushes run the full iOS suite: fix red `main` first.
@@ -102,7 +109,9 @@ with a green CI run; nightly and manual runs: everything):
 | Changed | Runs on a PR | Runs on `main` |
 |---|---|---|
 | only `docs/`, `qa/`, `marketing/`, `.claude/`, `*.md`, `LICENSE`, `.gitignore`, `adhoc.yml`, `ui-only.yml` | `What changed` only | `What changed` only (no deploy) |
-| also `api/`, `docker-compose.yml`, `scripts/api-*` | API + API image | API + API image, UI build + E2E, then deploy |
+| also `api/`, `scripts/api-*` | API + web + API image | API + web + API image, UI build + E2E, then deploy |
+| also `web/`, `scripts/web-*`, `.dockerignore` | web + API image | web + API image, then deploy (the image contains the web build) |
+| also `docker-compose.yml` | API image | API image, then deploy |
 | anything else (`ios/`, other `scripts/`, `ci/`, `ci.yml`, …) | everything (unit + API + smoke) | everything |
 
 Any change under `.github/` or `ci/` (or a run that runs everything) also runs `Lint workflows (actionlint)`
@@ -126,7 +135,7 @@ every test's recording (`recordings/`) and the runner output (`logs/`). No deplo
 
 | What | Gated by | Not gated by |
 |---|---|---|
-| API deploy | `API (ruff + pytest)`, `API (docker compose)` and `iOS E2E (live API)` green on that exact commit, which is also the head of `main`; only when the API changed since the last green run | iOS unit tests and UI shards (the app ships separately, via `adhoc.yml`) |
+| API deploy (image: API + web app) | `API (docker compose)` green, plus `Web app` when `web/` (or the API) changed, plus `API (ruff + pytest)` and `iOS E2E (live API)` when the API changed, on that exact commit, which is also the head of `main`; only when an image input (`api/`, `web/`, `docker-compose.yml`, `.dockerignore`) changed since the last green run | iOS unit tests and UI shards (the app ships separately, via `adhoc.yml`) |
 | PR merge | every job of the PR run that its changes need (unit + API + smoke) | the full UI suite (it runs on `main` and nightly) |
 
 **Smoke set** (in `ci.yml`, job `ios-ui-smoke`): core study, deck, settings/setup and refresh flows in light
@@ -201,18 +210,25 @@ Info.plist does not exist".
 Dokploy's auto-deploy is **off** for the API compose service. The job `deploy-api` runs
 `ci/deploy-api.sh`:
 
+The image inputs are `api/`, `web/`, `docker-compose.yml` and the root `.dockerignore`: the compose file builds
+`api/Dockerfile` from the repo root, and its first stage builds the web app (spec 034).
+
 1. Dokploy builds the head of `main`, not a given commit. If `main` has moved on since this commit, it deploys
-   only when the head has the same `api/` and `docker-compose.yml` (so the image is the tested one); otherwise it
-   skips and the newer run deploys. Without this, busy days (a push every few minutes, deploy ≈ 18 min into the
-   run) never deployed (run 45071709294 skipped).
-2. If the live `/health` build hash already equals this commit's and `api/` + `docker-compose.yml` did not
-   change since the previous push, it skips (nothing to deploy).
+   only when the head has the same image inputs (so the image is the tested one); otherwise it skips and the newer
+   run deploys. Without this, busy days (a push every few minutes, deploy ≈ 18 min into the run) never deployed
+   (run 45071709294 skipped).
+2. If the live `/health` build hash already equals this commit's and the image inputs did not change since the
+   previous push (`github.event.before`) nor since the last green run (`What changed`'s base, which covers pushes
+   whose runs were cancelled), it skips (nothing to deploy). The hash covers only the API's `.py` files, so a
+   web-only change is found by the diff, not the hash.
 3. `POST $DOKPLOY_URL/api/compose.deploy` with header `x-api-key` and `{"composeId", "title": "CI <sha7>"}`.
    The call only queues the deploy.
 4. It polls `GET /api/deployment.allByCompose?composeId=…` until the deployment with that title is `done`
    (fails on `error`/`cancelled`, or after 15 min).
 5. It runs `scripts/api-live-check.sh` against the `LA_CARTE_LIVE_URL` secret (never printed) until the public `/health` reports this commit's
-   build (fails after 1 min).
+   build and `/app/` answers with the web app (fails after 1 min). The web build has no version on the live
+   site yet, so after a web-only change this proves the web app is served, not which build: the Dokploy
+   deployment's `done` status is what says the new image runs.
 
 Why the API and not the per-service webhook: Dokploy's webhook (`/api/deploy/compose/<token>`) refuses
 requests when auto-deploy is off and expects a git-provider push payload.
@@ -241,7 +257,14 @@ Retry a failed deploy: *Actions → CI → Run workflow* on `main` (it runs ever
    `scripts/api-live-check.sh` and the deploy check need no token. CI's image check boots the API through
    `docker-compose.yml` with throwaway values (https public URL, random DB key, owner email, token) and calls
    `/health` and `/me`, so a compose mistake fails CI, not the deploy. A setting it does not pass gets the
-   compose file's default.
+   compose file's default. It also checks the image holds `/app/web/index.html` and no `node_modules`, and that
+   `/app/` answers with the web app (spec 034 A13).
+5. **Repo-root build context (spec 034).** Nothing changes in Dokploy: it clones the repo and runs the compose
+   file at *Compose Path* `./docker-compose.yml`, whose `build.context: .` is the repo root (Compose resolves it
+   against the compose file's folder), and the root `.dockerignore` keeps the context to `api/` + `web/` sources.
+   Check on the first deploy of the web app: *Compose Path* is still `./docker-compose.yml`, the deployment log
+   shows the `web` stage (`npm ci`, `vite build`), and the server has room for it (Node image ≈ 80 MB, one
+   `npm ci` per deploy).
 
 ## Rollback
 
@@ -263,6 +286,12 @@ Backups.
 | PR | unit 13 min; smoke ≈ 15 min build + boot + tests | unit 9.3–10.5 min; smoke ≈ 7 min build (boot overlapped) + tests: to be measured on the next PR |
 | push to main, iOS | 43 min (4 shards of 27–32 min: boot 3–4.5, build ≈ 15, tests 8–10; E2E after unit, 30 min). 8 classes (≈ 50 tests) never ran | UI build 6.8 min once; shards (download 2.3 + boot wait ≈ 1–3 + tests 16–20) 21–27 min, E2E 13.9 min (done at +21); iOS done at ≈ +38 min with all classes (≈ 95 mock tests instead of 45) |
 | API live after push to main | ~5 min, only after API tests pass | ≈ 19 min after the run starts (run 45071709294): also gated on E2E (2026-11-22, path filters) |
+
+Web app (2026-11-30, spec 034): `scripts/web-test.sh` takes ≈ 4 s locally with `node_modules` present; on CI
+add Node setup + `npm ci` from the npm cache. `API (docker compose)` was 23–27 s (runs 46402479433, 46411867687)
+and now also pulls `node:26-trixie-slim` and runs `npm ci` + `vite build` in the image: to be measured on the
+first runs. Both run on ubuntu next to the iOS jobs, so PR and deploy wall-clock should not move (deploy stays
+gated on E2E for API changes; a web-only change deploys right after the web and image jobs).
 
 Path filters (2026-11-22): before, 15 of the 18 pushes to `main` between 18:06 and 20:42 UTC were cancelled while
 waiting, and the last full run (45058790864) waited 40 min for the slot, then took 45 min.

@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F9FAF5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1A1A1A" media="(prefers-color-scheme: dark)">
+<title>Connect an AI agent · la carte</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/site/site.css">
+<script src="/site/copy.js" defer></script>
+</head>
+<body>
+<div class="page">
+<span class="setup-target" id="phone"></span><span class="setup-target" id="computer"></span>
+
+<header class="brandbar">
+  <a href="/"><img class="app-icon" src="/icon.svg" width="32" height="32" alt="">la carte</a>
+</header>
+
+<!-- Specs 033e, 033f: the home grid, in two setups (CSS shows one, the Phone | Computer switch
+     picks the other by fragment). site.py builds the tiles from connect_pages.py (one page per app
+     at /connect/<slug>, from connect-app.html). The computer setup keeps 033e's ids; every id in
+     the phone setup ends in -phone. -->
+<main class="doc connect">
+  <h1>Connect an AI agent</h1>
+  <p class="lead">Let your AI read and add cards in your deck. Pick your app.</p>
+
+<div class="setup setup-phone">
+  <nav class="seg" id="seg-in-phone" aria-label="Setup"><a href="#phone" aria-current="true">Phone</a><a href="#computer">Computer</a></nav>
+
+  <h2 class="group">Chat apps</h2>
+  <div class="tiles">
+{{{tiles_chat_phone}}}
+  </div>
+
+  <h2 class="group">Coding agents and editors</h2>
+  <p class="coding-names" id="coding-names-phone">{{coding_names}} run on your computer.</p>
+  <button type="button" class="primary secondary" id="send-phone" data-share="address-phone" hidden>Send this page to your computer</button>
+  <p class="meta address-line" id="address-line-phone">Or open <span class="address" id="address-phone">{{{page_link_wbr}}}</span> on your computer.</p>
+
+  <details class="other" id="other-phone">
+    <summary>Using another tool?</summary>
+    <p class="other-next" id="other-next-phone">Add the URL as a remote MCP server. If your tool offers OAuth or sign-in with your browser, choose it.</p>
+    <p class="label">Connector URL</p>
+    <div class="snippet">
+      <pre><code id="other-url-phone">{{mcp_url}}</code></pre>
+      <button type="button" class="copy" data-copy="other-url-phone" hidden>Copy</button>
+    </div>
+    <p class="label">Or in a config file</p>
+    <div class="snippet">
+      <pre><code id="other-config-phone">{{other_config}}</code></pre>
+      <button type="button" class="copy" data-copy="other-config-phone" hidden>Copy</button>
+    </div>
+    <details id="other-token-phone">
+      <summary>No browser sign-in in your tool?</summary>
+      <p>Create a token in the La Carte app: Settings › Access Tokens. Put it in LA_CARTE_TOKEN on your computer and send it as a Bearer header. This page never shows a token.</p>
+      <div class="snippet">
+        <pre><code id="other-token-config-phone">{{other_token_config}}</code></pre>
+        <button type="button" class="copy" data-copy="other-token-config-phone" hidden>Copy</button>
+      </div>
+      <p class="meta" id="other-token-meta-phone">${LA_CARTE_TOKEN} is how many tools read an environment variable; check how yours does.</p>
+    </details>
+  </details>
+
+  <p class="meta privacy" id="privacy-note-phone">This page sends nothing back: no forms, no analytics, no cookies. The Send button only shares this page's address.<!-- if source_url --> This page is part of the <a href="{{source_url}}" target="_blank" rel="noopener noreferrer">La Carte source code</a>.<!-- end --></p>
+</div>
+
+<div class="setup setup-computer">
+  <nav class="seg" id="seg-in-computer" aria-label="Setup"><a href="#phone">Phone</a><a href="#computer" aria-current="true">Computer</a></nav>
+
+  <h2 class="group">Chat apps</h2>
+  <div class="tiles">
+{{{tiles_chat}}}
+  </div>
+
+  <h2 class="group">Coding agents and editors</h2>
+  <div class="tiles">
+{{{tiles_coding}}}
+  </div>
+
+  <section class="other" id="other">
+    <h2 class="group">Using another tool?</h2>
+    <p class="other-next" id="other-next">Add the URL as a remote MCP server. If your tool offers OAuth or sign-in with your browser, choose it.</p>
+    <p class="label">Connector URL</p>
+    <div class="snippet">
+      <pre><code id="other-url">{{mcp_url}}</code></pre>
+      <button type="button" class="copy" data-copy="other-url" hidden>Copy</button>
+    </div>
+    <p class="label">Or in a config file</p>
+    <div class="snippet">
+      <pre><code id="other-config">{{other_config}}</code></pre>
+      <button type="button" class="copy" data-copy="other-config" hidden>Copy</button>
+    </div>
+    <details id="other-token">
+      <summary>No browser sign-in in your tool?</summary>
+      <p>Create a token in the La Carte app: Settings › Access Tokens. Put it in LA_CARTE_TOKEN on your computer and send it as a Bearer header. This page never shows a token.</p>
+      <div class="snippet">
+        <pre><code id="other-token-config">{{other_token_config}}</code></pre>
+        <button type="button" class="copy" data-copy="other-token-config" hidden>Copy</button>
+      </div>
+      <p class="meta" id="other-token-meta">${LA_CARTE_TOKEN} is how many tools read an environment variable; check how yours does.</p>
+    </details>
+  </section>
+
+  <p class="meta privacy" id="privacy-note">This page sends nothing back: no forms, no analytics, no cookies.<!-- if source_url --> This page is part of the <a href="{{source_url}}" target="_blank" rel="noopener noreferrer">La Carte source code</a>.<!-- end --></p>
+</div>
+</main>
+
+<footer class="site-footer">
+  <nav aria-label="Site">
+    <a href="/connect" aria-current="page">Connect</a>
+    <a href="/privacy">Privacy</a>
+    <a href="/support">Support</a>
+  </nav>
+  <p>© la carte</p>
+  <p class="trademarks" id="trademarks">{{trademarks}}</p>
+</footer>
+
+</div>
+</body>
+</html>

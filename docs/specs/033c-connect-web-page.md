@@ -3,6 +3,8 @@
 Status: ready
 Owners: design-lead (short note below) → api-engineer (page, route, `copy.js`, tests) ∥ tooling-lead (one line in
 `scripts/web-render.sh`) → ios-engineer (one row, after 033b merges) → code-reviewer → qa-validator
+Amended by: [033d](033d-connect-on-mac.md) (2026-11-30): its "Source of truth" replaces this spec's commands, links
+and config texts; the Config File disclosure becomes a change preview; Editors section; Handoff; /connect privacy rules.
 Depends on: 030h (site, `site.css`, placeholders, `web-render.sh`), 030b (OAuth + DCR: why no sign-in is needed),
 033 / 033b (the texts this page repeats; the iOS row lands on 033b's screen). Backlog #76.
 Design reference: the 030h text pages (`/support`, `/privacy`: brand bar, 640 px column, footer); 033b's CLI sheet

@@ -4,7 +4,7 @@
  agents (Claude, …) ──MCP (streamable HTTP, /mcp)──┐
                                                    ▼
  iOS app ──REST (JSON)──────────────────────► FastAPI app ──► deck.py ──► SQLite
-                                               (api/)        (FSRS)
+ web app (/app, same origin) ──REST (JSON)───►  (api/)        (FSRS)
 ```
 
 **The API is the single source of truth.** Scheduling (FSRS) runs server-side only, so the app,
@@ -134,7 +134,8 @@ Principles (non-negotiable):
 - **Our tokens, opaque, hashed**: `lc_at_` access (1 h), `lc_rt_` refresh (rotated; reuse revokes the family),
   `lc_pat_` personal access tokens; only SHA-256 stored (`apitoken`), so no signing key. No token passthrough.
 - **OAuth first, PATs second**: agents connect with OAuth; PATs (scripts, CI/e2e, MCP clients without OAuth) are
-  minted only from the app by a Google-signed-in user (`POST /me/tokens` needs an `la-carte-ios` access token),
+  minted only from the app by a signed-in user (`POST /me/tokens` needs a first-party access token: `la-carte-ios`
+  or `la-carte-web`, spec 034),
   shown once, revocable, optional expiry. The old `LA_CARTE_API_TOKEN` is imported once as the owner's PAT `legacy`.
 - Cross-user access answers "not found", never "forbidden"; a pytest matrix covers every REST route and MCP tool.
 
@@ -147,9 +148,15 @@ Pieces: `auth.py` (mint/verify tokens: every token is minted by `auth.mint`; `Cu
 `/token` (Apple answers with a cross-site `POST /oauth/callback` (`form_post`); the consent page then reissues the
 `lc_auth` binding cookie `SameSite=None; Secure` so that POST still proves the consenting browser, spec 030g); the
 iOS app's Apple path is `POST /oauth/apple` straight to tokens. Public paths: `/health`, icons, the
-site (`/`, `/privacy`, `/support`, `/connect`, `/site/*`), `/.well-known/*`, `/authorize`, `/token`, `/register`, `/revoke`,
-`/oauth/*`, and FastAPI's `/docs`, `/redoc`, `/openapi.json` (the API's schema, deliberately public: it holds
+site (`/`, `/privacy`, `/support`, `/connect`, `/site/*`), the web app's files (`/app`, `/app/*`), `/.well-known/*`,
+`/authorize`, `/token`, `/register`, `/revoke`, `/oauth/*` (including `/oauth/session*`, cookie-authenticated), and FastAPI's `/docs`, `/redoc`, `/openapi.json` (the API's schema, deliberately public: it holds
 no data, and the repo is public anyway). Detail: specs 030, 030a, 030b, 030e, 030g.
+**Built-in (first-party) clients**, never stored, both public with PKCE, both skip the consent page: `la-carte-ios`
+(redirect `lacarte://oauth`; Apple natively through `/oauth/apple`) and `la-carte-web` (redirect exactly
+`<PUBLIC>/app/callback`; `provider=apple` on `/authorize` picks Apple's web flow; spec 034). Only their access tokens
+may `DELETE /me` and `POST /me/tokens` (`auth._app_only`). `la-carte-web` never receives a refresh token in a
+response body: `/token` refuses it, and `/oauth/session` exchanges its code and keeps the refresh token in the
+`lc_web` cookie (HttpOnly, `SameSite=Strict`, `Path=/oauth/session`, Origin-checked; see "Web app").
 
 ### Encryption (spec 032)
 Encryption at rest, always on: the SQLite file is SQLCipher-encrypted with `LA_CARTE_DB_KEY` (64 hex, required in
@@ -159,14 +166,35 @@ key was rejected (2026-11-28, backlog #72): remote MCP agents need the server to
 
 ### Web pages (spec 030h)
 The API serves a small static site from `api/src/la_carte_api/site/` (no external resources, no cookies): the
-landing page `/`, `/privacy`, `/support`, the public setup page `/connect` (spec 033c), and `/site/*` assets.
+landing page `/`, `/privacy`, `/support`, the public setup pages `/connect` (a grid of apps) and `/connect/<slug>`
+(one page per app, all from one template and the rows in `connect_pages.py`; specs 033c, 033e), and `/site/*` assets.
+Every `/connect*` page holds a phone and a computer setup (spec 033f): CSS picks one, the `#phone` / `#computer`
+fragment overrides it (no User-Agent, no query).
 Placeholders (`{{support_email}}`, `{{app_store_url}}`, `{{operator}}`, `{{mcp_url}}`) are filled from env at
 startup, so no hostname or personal data is committed. No JavaScript, except `/site/copy.js` on `/connect` (Copy
-buttons; no network, no storage), which `/connect`'s CSP limits to `script-src 'self'`. `/connect` repeats the
-commands and configs of the app's Connect an AI App screen (033b `ConnectApp`): **change one, change the other in
-the same change**. It never shows a token.
+buttons and "Send this page to your computer" via `navigator.share`; no network, no storage), which `/connect`'s CSP limits to `script-src 'self'`. `/connect` repeats the
+commands, links and change previews of the app's Connect an AI App screen (`ConnectApp`); both match the
+"Source of truth" table in spec 033d (extended by 033e), each with its own test: **change the table, the page, the app and both
+tests in the same change**. It never shows a token, has no input of any kind, and sends `connect-src 'none'`,
+`Referrer-Policy: no-referrer` and a `Permissions-Policy` (033d decision 7). Anything per-user in a `/connect`
+URL goes in the `#fragment` only.
 **`/privacy` must match what is actually collected**: any change to `ios/LaCarte/PrivacyInfo.xcprivacy`, to what the
 server stores, or to retention updates the privacy page in the same change.
+
+### Web app (`web/`, spec 034)
+A Svelte 5 + Vite single-page app (TypeScript, Tailwind v4; design: `docs/design/web-app.md`), its own codebase,
+nothing shared with the site pages or iOS. Built in the API's Docker image (a Node stage; the build context is the
+repo root) and served by the API from `LA_CARTE_WEB_DIR` (`webapp.py`): `/app/assets/*` hashed and cached for a
+year (a missing one is a 404), every other `/app/*` path is `index.html` (`no-cache`), the History-API fallback.
+Every `/app` response sends `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self';
+img-src 'self' https:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, plus
+`nosniff`, `Referrer-Policy: no-referrer`, a `Permissions-Policy` and COOP `same-origin`. Same origin as the API, so
+no CORS. Auth: the access token lives in memory only; the refresh token only in the `lc_web` cookie, used by
+`POST /oauth/session` (code → tokens), `POST /oauth/session/refresh` (rotation; tabs serialize it with Web Locks)
+and `DELETE /oauth/session` (sign out). Data: `web/src/lib/api.ts` + `types.ts` mirror `APIClient`, one function per
+endpoint. **An API contract change updates `api/` models, `APIClient` + `DecodingTests`, and `web/src/lib/types.ts`
++ `api.ts` + `web/tests/decoding.test.ts` in the same feature.** Checks: `scripts/web-test.sh`; E2E (Playwright,
+Chromium + WebKit, fake identity provider): `scripts/web-e2e.sh`.
 
 ### REST contract
 
@@ -175,6 +203,9 @@ server stores, or to retention updates the privacy page in the same change.
 | GET | `/health` | — | `{status, build}` (no auth); `build` = 12-hex sha256 of the API's `.py` source (`build.py`) |
 | GET | `/favicon.ico`, `/icon.png` (512), `/apple-touch-icon.png` (180), `/icon.svg` | — | The la-carte icon (no auth, cached 1 day), from `docs/design/brand/render.py`; MCP serverInfo `icons` points at it when `LA_CARTE_PUBLIC_URL` is set |
 | GET | `/`, `/privacy`, `/support`, `/connect`, `/site/*` | — | The landing page, privacy policy, support page, setup page for AI clients and their assets (HTML, no auth — specs 030h, 033c) |
+| GET | `/app`, `/app/*` | — | The web app: 308 `/app` → `/app/`; `/app/assets/*` hashed files; any other path `index.html` (no auth — spec 034) |
+| POST | `/oauth/session` | JSON `{code, code_verifier}`, `Origin` = the server's | `la-carte-web` only: `{access_token, token_type, expires_in, scope}` + `Set-Cookie: lc_web` (the refresh token) — spec 034 |
+| POST/DELETE | `/oauth/session/refresh`, `/oauth/session` | cookie `lc_web`, `Origin` = the server's | refresh: the same body + a rotated cookie (401 `invalid_grant` + cookie cleared when dead) / DELETE: 204, family revoked, cookie cleared — spec 034 |
 | POST | `/oauth/apple` | form `client_id=la-carte-ios`, `identity_token`, `authorization_code`, `nonce` | the `/token` body, or 400 `{error, error_description}` (spec 030e) |
 | GET/DELETE | `/me` | DELETE only with an app access token (others: 403, nothing deleted) | `{id, email, provider: apple\|google\|null, created_at}` / 204 (revokes Sign in with Apple, deletes the account and everything it owns — specs 030a, 030e) |
 | GET/POST | `/me/tokens` | POST `{name, scope: deck\|stats, expires_in_days?}` (only with an app access token) | `[PersonalToken]` / `PersonalToken` + `token` once (201) — specs 030a/b |
@@ -298,7 +329,7 @@ Feature tree (specs 001–004, 030c/d):
 AppFeature ── study: StudyFeature                      (home, always on screen)
            └─ destination: .deck(DeckFeature)          ── destination: .editor(NoteEditorFeature)
                            .addNote(NoteEditorFeature)                 .settings(SettingsFeature)
-                           .settings(SettingsFeature)  ── AccessTokensFeature (030d), ConnectAIFeature (033)
+                           .settings(SettingsFeature)  ── AccessTokensFeature (030d), ConnectAIFeature (033) ── ConnectGuideFeature (033d)
                            .signIn(SignInFeature)      (full-screen cover while signed out — 030c)
 ```
 Changes flow up as delegates: `CardEditor.saved` → Deck/App; `Settings.serverChanged` → Deck;

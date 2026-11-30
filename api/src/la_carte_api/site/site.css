@@ -25,6 +25,13 @@
   --measure: 640px;
   --radius-row: 12px;
 
+  /* /connect: app tiles and the one filled button */
+  --space-tile-gap: 12px;
+  --tile-height: 112px;              /* 140 from 481 px wide */
+  --radius-tile: 16px;
+  --radius-button: 14px;
+  --button-padding-y: 14px;          /* 24 px line + 2 x 14 = a 52 px button */
+
   /* iOS text styles at their default sizes, in rem over a 17 px body */
   --text-large-title: 2rem;          /* 34 */
   --text-title: 1.647rem;            /* 28 */
@@ -282,9 +289,9 @@ img, video { display: block; max-width: 100%; height: auto; }
   font-weight: 600;
   line-height: 1.3;
 }
-.doc h2 + p, .doc h2 + ul { margin-top: var(--space-s); }
+.doc h2 + p, .doc h2 + ul, .doc h2 + ol { margin-top: var(--space-s); }
 .doc p + p, .doc ul + p, .doc p + ul { margin-top: var(--space-m); }
-.doc ul { padding-left: 1.2em; }
+.doc ul, .doc ol { padding-left: 1.2em; }
 .doc li + li { margin-top: var(--space-s); }
 .doc li::marker { color: var(--ink-secondary); }
 .doc strong { font-weight: 600; }
@@ -292,6 +299,207 @@ img, video { display: block; max-width: 100%; height: auto; }
 .doc th, .doc td { padding: var(--space-s) var(--space-m) var(--space-s) 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--hairline); }
 .doc th { font-weight: 600; }
 .doc .more { margin-top: var(--space-xl); }
+
+/* ---------- Connect pages (specs 033c, 033e; docs/design/connect.md) ---------- */
+
+/* Home: two groups of app tiles, three per row at every width. */
+.connect .lead { text-wrap: pretty; }
+.connect h2.group { margin-top: var(--space-xl); font-size: var(--text-footnote); font-weight: 400;
+  line-height: 1.3; color: var(--ink-secondary); }
+.tiles { margin-top: var(--space-s); display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-tile-gap); }
+.tile {
+  min-height: var(--tile-height);
+  padding: var(--space-m) var(--space-xs);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start; /* marks stay on one line when a name wraps */
+  gap: var(--space-s);
+  background: var(--surface);
+  border-radius: var(--radius-tile);
+  box-shadow: 0 0 0 1px var(--hairline);
+  text-align: center;
+  text-decoration: none;
+}
+.tile:hover { box-shadow: 0 0 0 1px var(--ink-secondary); }
+.tile:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: var(--radius-tile); }
+.tile .name { font-size: var(--text-subheadline); font-weight: 500; line-height: 1.25; }
+.tile .caption { margin-top: calc(-1 * var(--space-s) + 2px); font-size: var(--text-footnote);
+  line-height: 1.25; color: var(--ink-secondary); }
+
+/* An app's mark: the owner's file, unmodified, contained in a square box. A per-file scale evens
+   out the owners' built-in clear space (CSS only, aspect kept). */
+.tile { --mark-size: 44px; }
+.mark { display: block; flex: none; width: var(--mark-size); height: var(--mark-size); overflow: clip; }
+.mark picture { display: contents; }
+.mark img { width: 100%; height: 100%; object-fit: contain; }
+.mark .scale-72 { transform: scale(0.72); }
+.mark .scale-80 { transform: scale(0.8); }
+.mark .scale-84 { transform: scale(0.84); }
+.mark .scale-90 { transform: scale(0.9); }
+.mark .scale-100 { transform: scale(1); }
+.mark .scale-133 { transform: scale(1.33); }
+.mark .scale-165 { transform: scale(1.65); }
+@media (min-width: 481px) {
+  .tile { --tile-height: 140px; --mark-size: 56px; padding-top: var(--space-l); }
+  .tile .name { font-size: var(--text-body); }
+}
+
+/* App page: back link, header, one primary action and the next line, then the details. */
+.connect .back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-height: 44px;
+  font-size: var(--text-subheadline);
+  text-decoration: none;
+}
+.connect .back span { font-size: 1.5em; line-height: 1; }
+.app-head { margin-top: var(--space-m); display: flex; align-items: center; gap: var(--space-m); }
+.app-head .mark { width: 64px; height: 64px; }
+.app-head h1 { font-size: var(--text-title); line-height: 1.2; }
+.app-head .subtitle { margin-top: 2px; font-size: var(--text-subheadline); color: var(--ink-secondary); }
+.act { margin-top: var(--space-xl); }
+/* The only filled control of the site. */
+/* A block, not flex: the label's spans and the app's name stay one line of text, spaces kept. */
+.primary {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  padding: var(--button-padding-y) var(--space-m);
+  line-height: 24px;
+  border: 0;
+  border-radius: var(--radius-button);
+  background: var(--ink);
+  color: var(--background);
+  font: inherit;
+  font-size: var(--text-body);
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+.primary[hidden] { display: none; }
+.primary:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: var(--radius-button); }
+.connect .next { margin-top: var(--space-m); font-weight: 600; text-wrap: balance; }
+.act .meta { margin-top: var(--space-s); font-size: var(--text-subheadline); }
+/* The label of a copy-then-open link: "Copy URL and open" only once copy.js has found the
+   clipboard, so it never promises a copy that won't happen. */
+.if-copy { display: none; }
+.can-copy .if-copy { display: inline; }
+.can-copy .no-copy { display: none; }
+.connect .label { margin-top: var(--space-xl); font-size: var(--text-footnote); color: var(--ink-secondary); }
+.connect .label + .snippet { margin-top: var(--space-s); }
+.act + .snippet { margin-top: var(--space-xl); }
+.connect details { margin-top: var(--space-l); font-size: var(--text-subheadline); color: var(--ink-secondary); }
+.connect details + details { margin-top: 0; }
+.connect summary { cursor: pointer; padding: 11px 0; }  /* a 44 px row */
+.connect summary::marker { font-size: 0.8em; }
+.connect details > * + * { margin-top: var(--space-s); }
+.connect details ol { padding-left: 1.2em; }
+.connect details li + li { margin-top: var(--space-xs); }
+.connect .note { margin-top: var(--space-l); font-size: var(--text-subheadline); color: var(--ink-secondary); }
+/* Code wraps, never scrolls sideways; one click selects the whole block, even without the script. */
+.snippet { margin-top: var(--space-m); position: relative; }
+.snippet pre, .connect pre.diff {
+  margin: 0;
+  padding: 12px 16px;
+  background: var(--surface);
+  border-radius: var(--radius-row);
+  box-shadow: 0 0 0 1px var(--hairline);
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.snippet code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--text-subheadline);
+  user-select: all;
+  -webkit-user-select: all;
+}
+/* "What it changes" (spec 033d): a monochrome unified diff in the code-block style. Not a copy target: no Copy
+   button, no select-all. site.py puts each line in .line: a wrapped line hangs 2ch in, past the `+` gutter, so a
+   continuation never reads as an unchanged line. */
+.connect .changes, .connect .meta { margin-top: var(--space-s); font-size: var(--text-footnote);
+  color: var(--ink-secondary); }
+.connect .changes { margin-top: var(--space-m); }
+.connect .changes + pre.diff { margin-top: var(--space-xs); }
+.connect pre.diff code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--text-footnote); }
+.connect pre.diff .line { display: block; padding-left: 2ch; text-indent: -2ch; }
+.connect .privacy { margin-top: var(--space-xl); }
+/* Phone and computer setups (spec 033f; docs/design/connect.md): every /connect page holds both. A phone (touch,
+   no hover, short side <= 500 px: every iPad stays on the computer) gets the phone setup; the Phone | Computer
+   switch's fragment (#phone / #computer, empty targets at the top of .page) overrides it. No script. */
+.setup-target { position: absolute; top: 0; }
+.setup-phone { display: none; }
+@media (hover: none) and (pointer: coarse) and ((max-width: 500px) or (max-height: 500px)) {
+  .setup-phone { display: block; }
+  .setup-computer { display: none; }
+}
+body:has(#phone:target) .setup-phone { display: block; }
+body:has(#phone:target) .setup-computer { display: none; }
+body:has(#computer:target) .setup-computer { display: block; }
+body:has(#computer:target) .setup-phone { display: none; }
+/* The switch: an iOS segmented control, 24 px under the title block and 24 px above the first action. */
+.seg { margin-top: var(--space-l); display: inline-flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--hairline); }
+.seg a {
+  position: relative;
+  min-width: 84px;
+  min-height: 32px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  font-size: var(--text-footnote);
+  font-weight: 500;
+  color: var(--ink);
+  text-decoration: none;
+}
+.seg a::after { content: ""; position: absolute; inset: -6px 0; }  /* a 44 px hit area */
+.seg a[aria-current] { background: var(--surface); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12), 0 0 0 0.5px var(--hairline); font-weight: 600; }
+.seg a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+@media (prefers-color-scheme: dark) {
+  .seg a[aria-current] { background: color-mix(in srgb, var(--ink) 24%, var(--surface)); box-shadow: none; }
+}
+.connect .seg + h2.group, .seg + .act { margin-top: var(--space-l); }
+/* "Send this page to your computer": outlined on the home (the tiles are the main path there), filled on a coding
+   page's phone setup (its one action). Under it the page's address, in ink, breaking only after a `/`. */
+.primary.secondary { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.coding-names { margin-top: var(--space-s); }
+.coding-names + .primary, .act > .next + .primary { margin-top: var(--space-m); }
+.act > .next:first-child { margin-top: 0; }
+.connect .address-line { margin-top: var(--space-m); font-size: var(--text-subheadline); }
+.address { color: var(--ink); }
+/* "Using another tool?" (home): the app pages' label, snippet and details styles. */
+.other-next { margin-top: var(--space-s); }
+details.other > .other-next { margin-top: var(--space-xs); }
+/* site.py wraps each token of a code block in .tok: a line breaks only at a space, never after a token's `-`. A
+   token wider than the block (a long JSON argument, a URL at phone width) breaks at the block's edge, not after a
+   `-` that would read as hyphenation, so nothing scrolls sideways. text-indent: a diff line's hanging indent is
+   inherited and would shift a token's own wrapped lines. */
+.tok { display: inline-block; max-width: 100%; word-break: break-all; text-indent: 0; }
+.copy:not([hidden]) {
+  min-height: 44px;
+  padding: 0 var(--space-s);
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-subheadline);
+  font-weight: 500;
+  cursor: pointer;
+}
+/* Copy sits inside its block, top-right on the first line; the code keeps a gutter for it, so wrapped lines never
+   run under it. At phone width it takes its own row at the block's bottom-right, so the code keeps the full width
+   (a URL wraps mid-word otherwise). */
+.snippet:has(.copy:not([hidden])) pre { padding-right: 72px; }
+.copy:not([hidden]) { position: absolute; top: 2px; right: 0; padding: 0 var(--space-m); }
+@media (max-width: 480px) {
+  .snippet:has(.copy:not([hidden])) pre { padding-right: 16px; padding-bottom: 40px; }
+  .copy:not([hidden]) { top: auto; bottom: 0; }
+}
+.copy:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; border-radius: 8px; }
 
 /* ---------- Footer ---------- */
 
@@ -308,6 +516,7 @@ img, video { display: block; max-width: 100%; height: auto; }
 .site-footer nav { display: flex; gap: var(--space-l); }
 .site-footer a { text-decoration: none; padding: var(--space-s) 0; margin: calc(-1 * var(--space-s)) 0; }
 .site-footer a:hover, .site-footer a[aria-current="page"] { color: var(--ink); }
+.site-footer .trademarks { flex-basis: 100%; text-wrap: pretty; }
 
 /* ---------- Phone width ---------- */
 

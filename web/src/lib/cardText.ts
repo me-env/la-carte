@@ -1,0 +1,68 @@
+// Card text size and alignment (spec 017), a port of iOS `CardText`. The tier comes from character counts, so it
+// never changes with the width or while editing; the axis comes from rendered lines (1–2 centred, 3+ leading).
+
+export const shortLimit = 24;
+export const longLimit = 60;
+
+export type Tier = "card-1" | "card-2" | "card-3" | "card-body";
+
+/** The classes the script chooses; written out whole so Tailwind generates them. */
+export const tierClass: Record<Tier, string> = {
+  "card-1": "text-card-1",
+  "card-2": "text-card-2",
+  "card-3": "text-card-3",
+  "card-body": "text-card-body",
+};
+/** One axis per paragraph: 1–2 lines centred and balanced, 3+ leading and pretty. */
+export const centredClass = "text-center text-balance";
+export const leadingClass = "text-left text-pretty";
+
+const segmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
+
+/** Characters as a reader counts them (grapheme clusters, as Swift's `count`). */
+function length(text: string): number {
+  return [...segmenter.segment(text)].length;
+}
+
+/** More than `longLimit` characters or a line break, surrounding whitespace not counted. */
+export function isLong(text: string): boolean {
+  const trimmed = text.trim();
+  return length(trimmed) > longLimit || /[\n\r]/.test(trimmed);
+}
+
+function isShort(text: string): boolean {
+  return !isLong(text) && length(text.trim()) <= shortLimit;
+}
+
+/** The question depends only on itself: it's shown before the answer, so it must not hint at it. */
+export function promptTier(prompt: string): Tier {
+  if (isLong(prompt)) return "card-3";
+  return isShort(prompt) ? "card-1" : "card-2";
+}
+
+/** A tier below the question: a short answer is `card-3` (medium under a leading question), else `card-body`. */
+export function answerTier(answer: string): Tier {
+  return isShort(answer) ? "card-3" : "card-body";
+}
+
+/** Answers are regular; only a short (`card-3`) answer under a leading question is medium (web-app.md §11 #4). */
+export function answerWeight(answer: string, questionLeads: boolean): string {
+  return questionLeads && answerTier(answer) === "card-3" ? "font-medium" : "font-normal";
+}
+
+/** Rendered lines of a block from its height and its line height (both in px). */
+export function lineCount(height: number, lineHeight: number): number {
+  return lineHeight > 0 ? Math.round(height / lineHeight) : 1;
+}
+
+/** 3+ lines lead. One axis per card (#16): under a leading question the answer leads too. */
+export function leads(lines: number): boolean {
+  return lines >= 3;
+}
+
+/** What a person card asks to recall, from its answer fields: "Name and description?" (spec 014d). */
+export function answerHint(answer: string[], fields: Record<string, string>): string {
+  const shown = answer.filter((name) => fields[name]);
+  const list = new Intl.ListFormat("en", { type: "conjunction" }).format(shown);
+  return `${list.charAt(0).toUpperCase()}${list.slice(1)}?`;
+}

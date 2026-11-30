@@ -4,7 +4,11 @@
 # added by Dokploy from its Domains tab, so none are declared here.
 services:
   api:
-    build: ./api
+    # Repo root context: the image also builds and serves the web app (web/, spec 034). The root
+    # .dockerignore lets in only api/ and web/ sources.
+    build:
+      context: .
+      dockerfile: api/Dockerfile
     restart: unless-stopped
     environment:
       # The owner's account email (spec 030a): required before the accounts version starts on a
@@ -40,6 +44,8 @@ services:
       LA_CARTE_SUPPORT_EMAIL: ${LA_CARTE_SUPPORT_EMAIL:-}
       LA_CARTE_OPERATOR_NAME: ${LA_CARTE_OPERATOR_NAME:-}
       LA_CARTE_APP_STORE_URL: ${LA_CARTE_APP_STORE_URL:-}
+      # Optional: the public source code, linked from /connect's privacy note (spec 033d).
+      LA_CARTE_SOURCE_URL: ${LA_CARTE_SOURCE_URL:-}
     expose:
       - "8000"
     volumes:

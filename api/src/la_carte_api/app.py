@@ -11,14 +11,14 @@ from sqlmodel import Session
 from starlette.responses import FileResponse, HTMLResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from la_carte_api import auth, deck, oauth
+from la_carte_api import auth, deck, oauth, webapp
 from la_carte_api.build import source_hash
 from la_carte_api.config import Settings
 from la_carte_api.db import open_database
 from la_carte_api.identity import apple_from, provider_from
 from la_carte_api.mcp_server import build_mcp
 from la_carte_api.rest import router
-from la_carte_api.site import PAGES, SITE, MediaFiles, render_pages
+from la_carte_api.site import PAGE_HEADERS, PAGES, SITE, MediaFiles, render_pages
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -39,10 +39,11 @@ ICONS = {
     "/google-logo-dark.svg": ("google-logo-dark.svg", "image/svg+xml"),
 }
 # Served without a bearer token: clients fetch them anonymously (plus all of /site/media/, a mount).
-# Every other REST route needs one. (The OAuth routes of `oauth.routes` are public too; they are
-# Starlette routes, not REST.) test_accounts.py checks every other REST route (token, scope and
-# cross-user cases) by excluding these.
-PUBLIC_PATHS = {"/health", *ICONS, *PAGES, "/site/site.css"}
+# Every other REST route needs one. (Public too, as Starlette routes rather than REST: the OAuth
+# routes of `oauth.routes`, the web app's cookie-authenticated `/oauth/session*` and its files at
+# `/app*`, spec 034.) test_accounts.py checks every other REST route (token, scope and cross-user
+# cases) by excluding these, and lists the public Starlette routes.
+PUBLIC_PATHS = {"/health", *ICONS, *PAGES, "/site/site.css", "/site/copy.js"}
 PRUNE_EVERY = 24 * 60 * 60  # seconds: activity older than 90 days goes at start, then daily
 
 
@@ -54,9 +55,11 @@ def file_route(file: Path, media_type: str) -> Callable[[], FileResponse]:
     return serve
 
 
-def page_route(body: str) -> Callable[[], HTMLResponse]:
+def page_route(body: str, extra_headers: dict[str, str]) -> Callable[[], HTMLResponse]:
+    headers = {"Cache-Control": "public, max-age=300", **extra_headers}
+
     def page() -> HTMLResponse:
-        return HTMLResponse(body, headers={"Cache-Control": "public, max-age=300"})
+        return HTMLResponse(body, headers=headers)
 
     return page
 
@@ -158,15 +161,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     for path, (name, media_type) in ICONS.items():
         app.add_api_route(path, file_route(STATIC / name, media_type), include_in_schema=False)
 
-    # Web pages (spec 030h): filled from config once, here.
+    # Web pages (specs 030h, 033c): filled from config once, here.
     for path, body in render_pages(settings).items():
-        app.add_api_route(path, page_route(body), include_in_schema=False)
+        route = page_route(body, PAGE_HEADERS.get(path, {}))
+        app.add_api_route(path, route, methods=["GET", "HEAD"], include_in_schema=False)
     css = file_route(SITE / "site.css", "text/css; charset=utf-8")
     app.add_api_route("/site/site.css", css, include_in_schema=False)
+    script = file_route(SITE / "copy.js", "text/javascript; charset=utf-8")
+    app.add_api_route("/site/copy.js", script, include_in_schema=False)
     app.mount("/site/media", MediaFiles(directory=SITE / "media"))
 
     app.include_router(router)
     app.router.routes.extend(oauth.routes(authorization))  # before the mount: ours win
+    app.router.routes.extend(oauth.session_routes(authorization))  # spec 034
+    app.router.routes.extend(webapp.routes(settings.web_root))  # spec 034
     # Serves /mcp (bearer-checked by the SDK) and /register; mounted last.
     app.mount("/", with_scope_challenge(mcp_app))
     return app

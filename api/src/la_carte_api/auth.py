@@ -35,6 +35,8 @@ PREFIX = {TokenKind.access: "lc_at_", TokenKind.refresh: "lc_rt_", TokenKind.pat
 LEGACY = "legacy"  # name of the owner's PAT imported from LA_CARTE_API_TOKEN
 TOUCH_EVERY = timedelta(hours=1)  # `last_used_at` / `last_seen_at` are written at most this often
 IOS_CLIENT = "la-carte-ios"  # the app's built-in OAuth client (spec 030b)
+WEB_CLIENT = "la-carte-web"  # the web app's built-in OAuth client (spec 034)
+FIRST_PARTY = frozenset({IOS_CLIENT, WEB_CLIENT})  # la-carte itself (`_app_only`)
 ACCESS_TTL = timedelta(hours=1)
 REFRESH_IDLE = timedelta(days=90)  # a refresh token unused this long is dead
 MAX_PATS = 20  # live personal access tokens per user
@@ -269,10 +271,11 @@ StatsUser = Annotated[UUID, Depends(_stats_user)]  # `GET /stats`: the widget's 
 
 
 def _app_only(refusal: str):
-    """Only the signed-in app: an `la-carte-ios` access token (not a PAT, not an agent's)."""
+    """Only the signed-in app or web app: an access token of a `FIRST_PARTY` client (not a PAT,
+    not an agent's)."""
 
     def app_user(principal: PrincipalDep, _: CurrentUser) -> UUID:
-        if principal.kind != TokenKind.access or principal.client_id != IOS_CLIENT:
+        if principal.kind != TokenKind.access or principal.client_id not in FIRST_PARTY:
             raise HTTPException(status.HTTP_403_FORBIDDEN, refusal)
         return principal.user_id
 

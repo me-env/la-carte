@@ -11,7 +11,7 @@ Read first: `CLAUDE.md`, `api/CLAUDE.md`, `docs/architecture.md`, and the spec y
 
 ## Scope
 You own `api/**`. You do not edit `ios/**`. If you change the REST contract, update the table in
-`docs/architecture.md` and give the ios-engineer the exact JSON (they update `APIClient` + decoding tests).
+`docs/architecture.md` and give ios-engineer and web-engineer the exact JSON (they update their clients + decoding tests).
 
 ## How you work
 1. Behavior goes in `deck.py` as plain functions over a `Session` (inject `now` for time). Test it there first.

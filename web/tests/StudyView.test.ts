@@ -1,0 +1,331 @@
+// Study's markup and keys (spec 034 ACs 8–14, 16, 18, 19, 21, 23), driven through the real store and a fake api.
+import { fireEvent, render, screen } from "@testing-library/svelte";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import Study from "../src/components/Study.svelte";
+import { ApiError } from "../src/lib/api";
+import { basicCard, personCard, settle, stats, studyStore } from "./fakes";
+
+afterEach(() => vi.useRealTimers());
+
+async function shown(init: Parameters<typeof studyStore>[0]) {
+  const setup = studyStore(init);
+  render(Study, { store: setup.store, onDeck: setup.onDeck, onAdd: setup.onAdd });
+  await settle();
+  return setup;
+}
+
+const key = (type: "keydown" | "keyup", key: string, init: KeyboardEventInit = {}) =>
+  fireEvent(window, new KeyboardEvent(type, { key, bubbles: true, ...init }));
+const press = async (name: string) => {
+  await key("keydown", name);
+  await key("keyup", name);
+};
+/** A phone's rating button: the label it shows, and the one it keeps invisible for its width. */
+const labels = (rating: string) => {
+  const [first, second] = [...screen.getByTestId(`study.rate.${rating}`).querySelectorAll(".grid > span")];
+  const [shown, reserved] = first!.classList.contains("invisible") ? [second!, first!] : [first!, second!];
+  return { shown: shown.textContent, reserved: reserved.textContent };
+};
+const testids = () => [...document.querySelectorAll("[data-testid]")].map((el) => el.getAttribute("data-testid"));
+
+describe("Study", () => {
+  it("shows the question with its tier, the answer's slot reserved and invisible, and Show answer (AC 8)", async () => {
+    await shown({ cards: [[basicCard("a", "serendipity", "finding something good without looking for it")]] });
+    const front = screen.getByTestId("study.front");
+    expect(front.textContent?.trim()).toBe("serendipity");
+    expect(front.className).toContain("text-card-1");
+    expect(front.className).toContain("text-center");
+    expect(screen.queryByTestId("study.back")).toBeNull();
+    expect(document.querySelector('[aria-hidden="true"].invisible')?.className).toContain("text-card-body");
+    expect(screen.getByTestId("study.reveal").textContent).toContain("Show answer");
+  });
+
+  it("names the bar, the stage and the rating row with stable ids (render crops)", async () => {
+    await shown({ cards: [[basicCard("a")]] });
+    expect(["study-bar", "study-stage", "study-rating-row"].map((id) => document.getElementById(id)?.tagName)).toEqual([
+      "HEADER",
+      "MAIN",
+      "FOOTER",
+    ]);
+  });
+
+  it("shows the counter's number in accent, only there (AC 8)", async () => {
+    await shown({ cards: [[basicCard("a")]], stats: [stats({ at_risk_total: 14, at_risk_done: 6 })] });
+    const counter = screen.getByTestId("study.remaining");
+    expect(counter.textContent?.replace(/\s+/g, " ").trim()).toBe("8 at risk");
+    expect(counter.querySelector(".text-accent")?.textContent).toBe("8");
+    expect(document.querySelectorAll(".text-accent")).toHaveLength(1);
+  });
+
+  it("reveals with Space, Enter or a click; the question recedes in place (AC 9)", async () => {
+    for (const reveal of [
+      () => press(" "),
+      () => press("Enter"),
+      () => fireEvent.click(screen.getByTestId("study.card")),
+    ]) {
+      document.body.replaceChildren();
+      await shown({ cards: [[basicCard("a")]] });
+      await reveal();
+      expect(screen.getByTestId("study.back").textContent?.trim()).toBe("back a");
+      expect(screen.getByTestId("study.front").className).toContain("text-ink-receded");
+    }
+  });
+
+  it("shows Forgot · Hard · Got it · Easy, Hard and Easy from 720 px only (AC 10)", async () => {
+    await shown({ cards: [[basicCard("a")]] });
+    await press(" ");
+    const row = ["again", "hard", "good", "easy"].map((r) => screen.getByTestId(`study.rate.${r}`));
+    expect(row.map((b) => b.textContent?.replace(/\s+/g, " ").trim())).toEqual([
+      "Forgot Hard ←1",
+      "Hard 2",
+      "Got it Easy →3",
+      "Easy 4",
+    ]);
+    expect(row.map((b) => b.className.split(" ").slice(0, 2).join(" "))).toEqual([
+      "inline-flex min-h-11",
+      "hidden md:inline-flex",
+      "inline-flex min-h-11",
+      "hidden md:inline-flex",
+    ]);
+  });
+
+  it("rates on keyup, ignores auto-repeat and modified keys, and relabels while ↓ is held (AC 11)", async () => {
+    const { api } = await shown({ cards: [[basicCard("a"), basicCard("b")]] });
+    await press("3");
+    expect(api.review).not.toHaveBeenCalled(); // before reveal
+    await press(" ");
+    await key("keydown", "ArrowDown");
+    await key("keydown", "ArrowDown", { repeat: true });
+    expect(labels("again")).toEqual({ shown: "Hard", reserved: "Forgot" });
+    expect(labels("good")).toEqual({ shown: "Got it", reserved: "Easy" });
+    expect(api.review).not.toHaveBeenCalled();
+    await key("keyup", "ArrowDown");
+    await settle();
+    expect(api.review).toHaveBeenCalledExactlyOnceWith("a", "hard");
+    await press(" ");
+    await key("keydown", "3", { metaKey: true });
+    await key("keyup", "3", { metaKey: true });
+    expect(api.review).toHaveBeenCalledTimes(1);
+  });
+
+  it("stacks both labels in one cell, the inactive one invisible, so a relabel never shifts the row (AC 11)", async () => {
+    await shown({ cards: [[basicCard("a")]] });
+    await press(" ");
+    expect(labels("again")).toEqual({ shown: "Forgot", reserved: "Hard" });
+    expect(labels("good")).toEqual({ shown: "Got it", reserved: "Easy" });
+    const cell = screen.getByTestId("study.rate.again").querySelector(".grid")!;
+    expect(cell.className).toContain("*:col-start-1 *:row-start-1");
+    await key("keydown", "ArrowUp");
+    expect(labels("good")).toEqual({ shown: "Easy", reserved: "Got it" });
+    expect(screen.getByTestId("study.rate.again").querySelector(".grid")).toBe(cell);
+  });
+
+  it("ignores a rating key pressed before the reveal, even when released after it (AC 11)", async () => {
+    const { api } = await shown({ cards: [[basicCard("a")]] });
+    await key("keydown", "3");
+    await press(" ");
+    await key("keyup", "3");
+    await settle();
+    expect(api.review).not.toHaveBeenCalled();
+  });
+
+  it("puts key caps under the controls, shown only with keys:sm: (AC 13)", async () => {
+    await shown({ cards: [[basicCard("a")]] });
+    const hint = screen.getByTestId("study.reveal").querySelector("kbd")!.parentElement!;
+    expect(hint.className).toContain("keys:sm:block");
+    expect(hint.className.split(" ")).toContain("hidden");
+  });
+
+  it("opens the milestones popover from the counter only with a ladder (AC 14)", async () => {
+    await shown({ cards: [[basicCard("a")]], stats: [stats({ reviews_total: 20, reviews_done: 12 })] });
+    expect(screen.getByTestId("study.remaining").getAttribute("popovertarget")).toBe("milestones");
+    expect(screen.getByTestId("study.milestones").getAttribute("popover")).toBe("auto");
+    expect(screen.getByTestId("study.milestone.reviews").textContent).toContain("12/20");
+  });
+
+  it("R after reveal opens the report menu with the iOS titles; a reason reports (AC 16)", async () => {
+    const { api } = await shown({ cards: [[basicCard("a"), basicCard("b")]] });
+    await press("r");
+    expect(document.querySelector("dialog[open]")).toBeNull();
+    await press(" ");
+    await press("r");
+    const menu = document.querySelector("dialog[open]")!;
+    expect([...menu.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual([
+      "Ask about this card",
+      "This is wrong",
+      "I don't want this card",
+      "I doubt this is correct",
+      "I want it phrased differently",
+      "Other…",
+      "Cancel",
+    ]);
+    await fireEvent.click(screen.getByTestId("study.report.drop"));
+    await settle();
+    expect(api.reportCard).toHaveBeenCalledWith("a", "drop", undefined);
+    expect(screen.getByTestId("study.reportNotice").textContent?.trim()).toBe("Reported");
+  });
+
+  it("a double-click on a hidden answer only reveals; on a revealed card it opens the report menu (AC 16)", async () => {
+    await shown({ cards: [[basicCard("a")]] });
+    const card = screen.getByTestId("study.card");
+    const doubleClick = async () => {
+      await fireEvent.click(card, { detail: 1 });
+      await fireEvent.click(card, { detail: 2 });
+      await fireEvent.dblClick(card, { detail: 2 });
+    };
+    await doubleClick();
+    expect(screen.getByTestId("study.back")).toBeTruthy();
+    expect(document.querySelector("dialog[open]")).toBeNull();
+    await doubleClick();
+    expect(document.querySelector("dialog[open]")).not.toBeNull();
+  });
+
+  it("Other… opens What's wrong? with Report disabled while blank (AC 16)", async () => {
+    await shown({ cards: [[basicCard("a")]] });
+    await press(" ");
+    await press("r");
+    await fireEvent.click(screen.getByTestId("study.report.other"));
+    const send = screen.getByTestId("study.report.send") as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+    await fireEvent.input(screen.getByTestId("study.report.comment"), { target: { value: "typo" } });
+    expect(send.disabled).toBe(false);
+  });
+
+  it("E edits in place; Enter saves, Shift+Enter is a newline, Esc cancels (AC 18)", async () => {
+    const { api } = await shown({ cards: [[basicCard("a", "serendipity", "luck")]] });
+    await press("e");
+    const field = screen.getByTestId("study.frontField") as HTMLTextAreaElement;
+    expect(field.value).toBe("serendipity");
+    expect(field.className).toContain("text-card-1");
+    const editHint = screen.getByText("Enter to save · Esc to cancel");
+    expect(editHint.className).toContain("hidden"); // keys:sm:block: with a keyboard only
+    expect(screen.queryByTestId("study.remaining")).toBeNull();
+    await fireEvent.keyDown(field, { key: "Escape" });
+    expect(screen.queryByTestId("study.frontField")).toBeNull();
+    expect(screen.queryByText("Enter to save · Esc to cancel")).toBeNull();
+    await press(" ");
+    await press("e");
+    const back = screen.getByTestId("study.backField") as HTMLTextAreaElement;
+    expect(await fireEvent.keyDown(back, { key: "Enter", shiftKey: true })).toBe(true); // not prevented: a newline
+    await fireEvent.input(back, { target: { value: "happy accident" } });
+    await fireEvent.keyDown(back, { key: "Enter" });
+    await settle();
+    expect(api.updateCard).toHaveBeenCalledWith("a", "serendipity", "happy accident");
+    expect(screen.getByTestId("study.back").textContent?.trim()).toBe("happy accident");
+  });
+
+  it("a failed edit restores the text and says Couldn't save the edit (AC 18)", async () => {
+    const { queues } = await shown({ cards: [[basicCard("a", "serendipity", "luck")]] });
+    queues.updateCard = [new ApiError("offline")];
+    await press("e");
+    const field = screen.getByTestId("study.frontField");
+    await fireEvent.input(field, { target: { value: "x" } });
+    await fireEvent.keyDown(field, { key: "Enter" });
+    await settle();
+    expect(screen.getByTestId("study.front").textContent?.trim()).toBe("serendipity");
+    expect(screen.getByTestId("study.editError").textContent?.trim()).toBe("Couldn't save the edit");
+  });
+
+  it("shows a person card's photo with its hint, then photo → name → description (AC 15)", async () => {
+    await shown({ cards: [[personCard("p")]] });
+    expect(screen.getByTestId("study.photo").getAttribute("src")).toBe("https://example.com/ada.jpg");
+    expect(screen.getByTestId("study.answerHint").textContent).toBe("Name and description?");
+    // The answer is laid out, invisible, under the hint from the start, so the photo never moves on reveal.
+    const reserved = document.querySelector('.invisible[aria-hidden="true"]')!;
+    expect([...reserved.children].map((el) => el.textContent?.trim())).toEqual([
+      "Ada Lovelace",
+      "wrote the first program",
+    ]);
+    expect(screen.queryByTestId("study.back")).toBeNull();
+    const photo = screen.getByTestId("study.photo");
+    await press(" ");
+    expect(screen.getByTestId("study.photo")).toBe(photo);
+    expect(screen.queryByTestId("study.answerHint")).toBeNull();
+    expect(screen.getAllByTestId("study.back").map((el) => el.textContent?.trim())).toEqual([
+      "Ada Lovelace",
+      "wrote the first program",
+    ]);
+  });
+
+  it("All caught up, No cards yet, Can't reach your deck (AC 19)", async () => {
+    await shown({ cards: [[]], stats: [stats({ next_due: new Date(Date.now() + 23.5 * 3600e3).toISOString() })] });
+    expect(screen.getByTestId("study.message").textContent).toBe("All caught up");
+    expect(screen.getByTestId("study.nextDue").textContent?.trim()).toBe("Next card in 23 hours");
+    expect(screen.getByTestId("study.logo")).toBeTruthy();
+    document.body.replaceChildren();
+    await shown({ cards: [[]], stats: [stats({ total: 0 })] });
+    expect(screen.getByTestId("study.message").textContent).toBe("No cards yet");
+    expect(screen.getByText("Ask your agent to add some")).toBeTruthy();
+    document.body.replaceChildren();
+    await shown({ cards: [new ApiError("offline")] });
+    expect(screen.getByTestId("study.message").textContent).toBe("Can't reach your deck");
+    expect(screen.getByTestId("study.retry").getAttribute("aria-label")).toBe("Retry");
+  });
+
+  it("shows nothing for 0.5 s while loading, then the loading mark (AC 19)", async () => {
+    vi.useFakeTimers();
+    const { store } = studyStore({ cards: [() => new Promise(() => {}) as never] });
+    const { container } = render(Study, { store, onDeck() {}, onAdd() {} });
+    expect(container.querySelector("main svg")).toBeNull();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(container.querySelector("main svg")?.getAttribute("class")).toContain("animate-pulse-mark");
+  });
+
+  it("? opens the shortcuts sheet, which lists the phase-2 keys too (AC 21)", async () => {
+    await shown({ cards: [[basicCard("a")]] });
+    expect((screen.getByTestId("study.shortcuts") as HTMLDialogElement).open).toBe(false);
+    await press("?");
+    expect((screen.getByTestId("study.shortcuts") as HTMLDialogElement).open).toBe(true);
+    expect(screen.getByTestId("study.shortcuts").textContent).toContain("New card");
+  });
+
+  it("Deck and Add (buttons, D and N) open Cards and the editor (ACs 25, 28)", async () => {
+    const { onDeck, onAdd } = await shown({ cards: [[basicCard("a")]] });
+    await fireEvent.click(screen.getByTestId("study.deck"));
+    await fireEvent.click(screen.getByTestId("study.add"));
+    await press("d");
+    await press("N");
+    expect(onDeck).toHaveBeenCalledTimes(2);
+    expect(onAdd).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("study.deck").getAttribute("aria-label")).toBe("Cards");
+    expect(screen.getByTestId("study.add").getAttribute("aria-label")).toBe("Add card");
+  });
+
+  it("D and N do nothing while a sheet is open", async () => {
+    const { onDeck } = await shown({ cards: [[basicCard("a")]] });
+    await press("?");
+    await press("d");
+    expect(onDeck).not.toHaveBeenCalled();
+  });
+
+  it("every phase-1 control has its testid and every icon button a name (AC 23)", async () => {
+    await shown({ cards: [[basicCard("a")]], stats: [stats({ reviews_total: 2, reviews_done: 1 })] });
+    await press(" ");
+    for (const id of [
+      "study.remaining",
+      "study.milestones",
+      "study.card",
+      "study.front",
+      "study.back",
+      "study.rate.again",
+      "study.rate.hard",
+      "study.rate.good",
+      "study.rate.easy",
+      "study.report.ask",
+      "study.report.wrong",
+      "study.report.drop",
+      "study.report.doubt",
+      "study.report.rephrase",
+      "study.report.other",
+      "study.report.cancel",
+      "study.report.comment",
+      "study.report.send",
+      "study.shortcuts",
+    ]) {
+      expect(testids()).toContain(id);
+    }
+    for (const button of document.querySelectorAll("button")) {
+      expect(button.textContent?.trim() || button.getAttribute("aria-label")).toBeTruthy();
+    }
+  });
+});

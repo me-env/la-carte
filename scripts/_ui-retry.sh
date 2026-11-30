@@ -8,7 +8,7 @@ if [ -n "${GITHUB_ACTIONS:-}" ]; then UI_INFRA_RETRY_WAIT="${UI_INFRA_RETRY_WAIT
 [ "${UI_RECORD:-0}" != 0 ] || UI_RECORD=""
 
 ui_infra_refused() {  # <log> <result.xcresult>: true if the simulator refused the runner and no test ran at all
-  grep -qE "preflight checks|reason: Busy" "$1" || return 1
+  grep -qE "preflight checks|reason: Busy|failed to initialize for UI testing" "$1" || return 1
   ! grep -qE "Test [Cc]ase .*(started|passed|failed|skipped)" "$1" || return 1
   [ ! -d "$2" ] || [ "$(xcrun xcresulttool get test-results summary --path "$2" 2>/dev/null \
     | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["totalTestCount"])' 2>/dev/null || echo 0)" = 0 ]
@@ -16,7 +16,8 @@ ui_infra_refused() {  # <log> <result.xcresult>: true if the simulator refused t
 
 # ui_test_with_retry <label> <result.xcresult> <command...>
 # Runs the command (a `_sim-pool.sh … xcodebuild test-without-building … -resultBundlePath <result>`), output on stdout.
-# If it failed with "preflight checks|reason: Busy" before any test ran (no "Test Case" line, 0 tests in the bundle),
+# If it failed with "preflight checks|reason: Busy|failed to initialize for UI testing" (CI E2E: "Timed out while
+# loading Accessibility") before any test ran (no "Test Case" line, 0 tests in the bundle),
 # waits UI_INFRA_RETRY_WAIT s, drops the bundle and runs it once more, on whichever pool slot is free then (no rebuild).
 # Writes <result>.infra = "retried" (the retry got the runner going) or "refused" (refused again); returns the exit code.
 ui_test_with_retry() {
