@@ -49,11 +49,11 @@ class ConnectPage:
     note: str = ""
 
 
-CLAUDE = Logo("Claude-Spark-Clay.svg", None, 0.88)
-OPENAI = Logo("OAI_OpenAI-Blossom_Black.svg", "OAI_OpenAI-Blossom_White.svg", 1.4)
+CLAUDE = Logo("Claude-Spark-Clay.svg", None, 0.9)
+OPENAI = Logo("OAI_OpenAI-Blossom_Black.svg", "OAI_OpenAI-Blossom_White.svg", 1.65)
 MISTRAL = Logo("Mistral-Icon-Gradient-RGB.svg", None, 1)
 # OpenCode's file names name the background: `-light` is the dark ink, for a light page.
-OPENCODE = Logo("opencode-logo-transparent-light.svg", "opencode-logo-transparent-dark.svg", 0.88)
+OPENCODE = Logo("opencode-logo-transparent-light.svg", "opencode-logo-transparent-dark.svg", 0.72)
 
 PASTE_NEXT = "Paste in Terminal and press Return."
 ENV_STEPS = (
@@ -226,7 +226,7 @@ CONNECT_PAGES = (
         subtitle="pi.dev · terminal",
         kind="cli",
         next=PASTE_NEXT,
-        logo=Logo("pi-logo-auto.svg", None, 1.25),
+        logo=Logo("pi-logo-auto.svg", None, 1.33),
         command='pi mcp add la-carte --url <url> --description "La Carte flashcard deck" ;'
         " pi mcp login la-carte",
         diff="""--- ~/.pi/agent/mcp.json
@@ -329,7 +329,7 @@ CONNECT_PAGES = (
         subtitle="Microsoft · with GitHub Copilot",
         kind="editor",
         next="Click Install in VS Code, then sign in.",
-        logo=Logo("vscode.svg", None, 0.88),
+        logo=Logo("vscode.svg", None, 0.8),
         label="Add to VS Code",
         link="<vscode_web_link>",
         command="open '<vscode_link>'",
@@ -351,7 +351,7 @@ CONNECT_PAGES = (
         subtitle="Anysphere",
         kind="editor",
         next="Click Install in Cursor, then sign in.",
-        logo=Logo("CUBE_2D_LIGHT.svg", "CUBE_2D_DARK.svg", 0.88),
+        logo=Logo("CUBE_2D_LIGHT.svg", "CUBE_2D_DARK.svg", 0.84),
         label="Add to Cursor",
         link="<cursor_link>",
         command="open '<cursor_link>'",

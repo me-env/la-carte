@@ -313,7 +313,7 @@ img, video { display: block; max-width: 100%; height: auto; }
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start; /* marks stay on one line when a name wraps */
   gap: var(--space-s);
   background: var(--surface);
   border-radius: var(--radius-tile);
@@ -321,6 +321,8 @@ img, video { display: block; max-width: 100%; height: auto; }
   text-align: center;
   text-decoration: none;
 }
+/* Names-only (T3 Code): an empty mark slot keeps the name on the row's name line. */
+.tile:not(:has(.mark))::before { content: ""; flex: none; width: var(--mark-size); height: var(--mark-size); }
 .tile:hover { box-shadow: 0 0 0 1px var(--ink-secondary); }
 .tile:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: var(--radius-tile); }
 .tile .name { font-size: var(--text-subheadline); font-weight: 500; line-height: 1.25; }
@@ -329,16 +331,19 @@ img, video { display: block; max-width: 100%; height: auto; }
 
 /* An app's mark: the owner's file, unmodified, contained in a square box. A per-file scale evens
    out the owners' built-in clear space (CSS only, aspect kept). */
-.mark { display: block; flex: none; width: 44px; height: 44px; }
+.tile { --mark-size: 44px; }
+.mark { display: block; flex: none; width: var(--mark-size); height: var(--mark-size); }
 .mark picture { display: contents; }
 .mark img { width: 100%; height: 100%; object-fit: contain; }
-.mark .scale-88 { transform: scale(0.88); }
+.mark .scale-72 { transform: scale(0.72); }
+.mark .scale-80 { transform: scale(0.8); }
+.mark .scale-84 { transform: scale(0.84); }
+.mark .scale-90 { transform: scale(0.9); }
 .mark .scale-100 { transform: scale(1); }
-.mark .scale-125 { transform: scale(1.25); }
-.mark .scale-140 { transform: scale(1.4); }
+.mark .scale-133 { transform: scale(1.33); }
+.mark .scale-165 { transform: scale(1.65); }
 @media (min-width: 481px) {
-  .tile { --tile-height: 140px; }
-  .tile .mark { width: 56px; height: 56px; }
+  .tile { --tile-height: 140px; --mark-size: 56px; padding-top: var(--space-l); }
   .tile .name { font-size: var(--text-body); }
 }
 
