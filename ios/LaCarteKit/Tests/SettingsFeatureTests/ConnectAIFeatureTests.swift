@@ -106,6 +106,37 @@ extension SettingsFeatureTests {
     )
   }
 
+  /// AC 5: word for word, decision 4.
+  @Test func theChatGPTGuideReadsAsTheSpecSays() {
+    #expect(ConnectApp.chatgpt.buttonTitle == "Copy URL and Open ChatGPT")
+    #expect(
+      ConnectApp.chatgpt.steps == [
+        "Tap Copy URL and Open ChatGPT.",
+        "Tap + and choose Add custom MCP server.",
+        "Name it La Carte, paste the URL, choose OAuth and tap Create.",
+        "Install the plugin and sign in to La Carte.",
+      ]
+    )
+    #expect(
+      ConnectApp.chatgpt.note
+        == "ChatGPT adds MCP servers on the web, and not on every plan. On Business and Enterprise plans, an admin may need to allow it."
+    )
+  }
+
+  /// AC 5: word for word, decision 4.
+  @Test func theVibeGuideReadsAsTheSpecSays() {
+    #expect(ConnectApp.vibe.buttonTitle == "Copy URL and Open Vibe")
+    #expect(
+      ConnectApp.vibe.steps == [
+        "Tap Copy URL and Open Vibe.",
+        "Open the side panel, then Intelligence › Connectors.",
+        "Tap Add Connector, choose Custom MCP Connector, name it LaCarte and paste the URL.",
+        "Tap Connect, sign in to La Carte, then turn La Carte on in a chat's tools.",
+      ]
+    )
+    #expect(ConnectApp.vibe.note == "If Vibe on your phone has no Connectors, do it at chat.mistral.ai on a computer.")
+  }
+
   /// AC 6: copy first, then open; the sheet goes away.
   @Test(arguments: [
     (ConnectApp.claude, "https://claude.ai/customize/connectors"),
@@ -160,16 +191,18 @@ extension SettingsFeatureTests {
     #expect(copied.value == ["claude mcp add --transport http la-carte https://la-carte.example/mcp"])
   }
 
-  /// AC 8: `askAI.copy` and `openURL` are unimplemented here.
+  /// AC 8: `askAI.copy` and `openURL` are unimplemented here; a pending "Copied" goes with the sheet.
   @Test func closingTheGuideCopiesAndOpensNothing() async {
     var state = ConnectAIFeature.State(baseURL: Self.base)
-    state.guide = .claude
+    state.guide = .claudeCode
+    state.copied = .command
     let store = TestStore(initialState: state) {
       ConnectAIFeature()
     }
 
     await store.send(.guideDismissed) {
       $0.guide = nil
+      $0.copied = nil
     }
   }
 }

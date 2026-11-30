@@ -47,7 +47,8 @@ public struct ConnectAIFeature {
 
       case .guideDismissed:
         state.guide = nil
-        return .none
+        state.copied = nil
+        return .cancel(id: CancelID.copied)
 
       case .openButtonTapped:
         guard let app = state.guide else { return .none }
