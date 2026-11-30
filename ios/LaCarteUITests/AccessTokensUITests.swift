@@ -41,8 +41,10 @@ final class AccessTokensUITests: SettingsTestCase {
       // AC 2 / 6: the form; Create disabled while the name is empty; Cancel adds nothing.
       el(app, "tokens.add").tap()
       waitForSheet(app, "New Token")
-      let create = el(app, "tokens.create")
-      XCTAssertTrue(create.waitFor(timeout: 5), "tokens.create missing")
+      // The Button itself: on iOS 26 the id also lands on an "Other" toolbar wrapper that is always enabled.
+      let create = app.buttons.matching(identifier: "tokens.create").firstMatch
+      if !create.waitFor(timeout: 5) { note("no tokens.create Button: \(el(app, "tokens.create").debugDescription)") }
+      XCTAssertTrue(create.exists, "tokens.create Button missing")
       XCTAssertFalse(create.isEnabled, "Create enabled with an empty name")
       XCTAssertTrue(el(app, "tokens.expiry").label.contains("90 days"),
                     "expiry default is not 90 days: '\(el(app, "tokens.expiry").label)'")

@@ -415,7 +415,7 @@ final class SignInUITests: SettingsTestCase {
   @MainActor
   private func captureBusy(_ app: XCUIApplication, shot name: String, _ theme: String) -> BusyState? {
     var found: BusyState?
-    _ = poll(timeout: 0.6) {
+    _ = poll(timeout: 1.5) {
       guard let root = try? app.snapshot() else { return false }
       var s = BusyState()
       func walk(_ e: XCUIElementSnapshot) {
@@ -428,6 +428,12 @@ final class SignInUITests: SettingsTestCase {
       }
       walk(root)
       if s.indicators.isEmpty { return false }
+      // CI (iOS 26) once returned a tree shifted down by exactly the screen height while the screenshot showed
+      // every button in place: a transient accessibility frame, not a move. Wait for an on-screen tree.
+      if s.frames.values.contains(where: { !root.frame.contains(CGPoint(x: $0.midX, y: $0.midY)) }) {
+        note("[\(theme)] off-screen busy tree, retrying: \(s.frames)")
+        return false
+      }
       found = s
       return true
     }
