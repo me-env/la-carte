@@ -183,7 +183,7 @@ struct LiveAuthClientTests {
     let harness = Harness()
     try await harness.client.signIn(Self.base)
     harness.legacy.save("legacy")
-    WidgetStatsCache.save(Self.stats)
+    WidgetStatsCache.save(Self.stats, in: harness.statsCache)
     harness.requests.setValue([])
 
     await harness.client.signOut()
@@ -197,7 +197,7 @@ struct LiveAuthClientTests {
     #expect(harness.session.load() == nil)
     #expect(harness.widgetToken.load() == nil)
     #expect(harness.legacy.load() == nil)
-    #expect(WidgetStatsCache.load() == nil)
+    #expect(WidgetStatsCache.load(from: harness.statsCache) == nil)
     #expect(harness.reloads.value == 2)
   }
 
@@ -216,14 +216,14 @@ struct LiveAuthClientTests {
     let harness = Harness()
     try await harness.client.signIn(Self.base)
     harness.requests.setValue([])
-    WidgetStatsCache.save(Self.stats)
+    WidgetStatsCache.save(Self.stats, in: harness.statsCache)
 
     try await harness.client.deleteAccount()
 
     #expect(harness.requests.value.map { "\($0.httpMethod ?? "") \($0.url?.path() ?? "")" } == ["DELETE /me"])
     #expect(harness.session.load() == nil)
     #expect(harness.widgetToken.load() == nil)
-    #expect(WidgetStatsCache.load() == nil)
+    #expect(WidgetStatsCache.load(from: harness.statsCache) == nil)
   }
 
   @Test func aRefusedDeletionKeepsEverything() async throws {
@@ -281,6 +281,8 @@ struct LiveAuthClientTests {
 private struct Harness {
   let session = KeychainItem.inMemory()
   let widgetToken = KeychainItem.inMemory()
+  /// This test's own widget stats cache: tests run in parallel and must not share the App Group's.
+  let statsSuite = "LiveAuthClientTests.\(UUID())"
   let legacy: KeychainItem
   let requests = LockIsolated<[URLRequest]>([])
   let authorizeURL = LockIsolated<URL?>(nil)
@@ -354,9 +356,12 @@ private struct Harness {
         return appleCredential
       },
       reloadWidgets: { reloads.withValue { $0 += 1 } },
+      clearStatsCache: { [statsSuite] in WidgetStatsCache.clear(in: UserDefaults(suiteName: statsSuite)!) },
       load: load
     )
   }
+
+  var statsCache: UserDefaults { UserDefaults(suiteName: statsSuite)! }
 
   var widgetTokenValue: WidgetToken? {
     widgetToken.load().flatMap { try? JSONDecoder().decode(WidgetToken.self, from: Data($0.utf8)) }

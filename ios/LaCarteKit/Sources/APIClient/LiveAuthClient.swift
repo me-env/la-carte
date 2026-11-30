@@ -22,6 +22,7 @@ extension AuthClient {
     webAuth: WebAuthSession,
     apple: AppleAuthorization,
     reloadWidgets: @escaping @Sendable () -> Void,
+    clearStatsCache: @escaping @Sendable () -> Void = { WidgetStatsCache.clear() },
     load: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse) = {
       try await URLSession.shared.data(for: $0)
     }
@@ -53,7 +54,7 @@ extension AuthClient {
       await sessions.signOut()
       widgetToken.save(nil)
       legacyToken.save(nil)
-      WidgetStatsCache.clear()
+      clearStatsCache()
       reloadWidgets()
     }
 
