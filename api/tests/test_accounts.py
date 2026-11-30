@@ -670,6 +670,10 @@ def test_only_the_app_can_delete_the_account():  # AC 10, decision 7
         for name, token in others.items():
             response = client.delete("/me", headers=bearer(token))
             assert response.status_code == 403, name
+            refusal = "Delete your account from the Alfred la Carte app"
+            if name == "stats pat":
+                refusal = "Insufficient scope"  # the scope check refuses it first
+            assert response.json() == {"detail": refusal}, name
             assert deck_rows() == before, name
         assert client.get("/me", headers=bearer(others["pat"])).status_code == 200
         assert client.delete("/me", headers=bearer(app_token_for(engine, user))).status_code == 204

@@ -8,7 +8,7 @@ from anyio import from_thread
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 
 from la_carte_api import auth, deck
-from la_carte_api.auth import AppUser, CurrentUser, SessionDep, StatsUser
+from la_carte_api.auth import AccountDeleter, CurrentUser, SessionDep, StatsUser, TokenCreator
 from la_carte_api.models import (
     ActivityBatch,
     ActivityEventRead,
@@ -144,7 +144,7 @@ def get_me(session: SessionDep, user: CurrentUser):
 
 
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
-def delete_me(request: Request, session: SessionDep, user: AppUser):
+def delete_me(request: Request, session: SessionDep, user: AccountDeleter):
     """Deletes the account and everything it owns, at once (App Store 5.1.1(v)), after revoking
     its Sign in with Apple authorization (best effort: Apple being down never keeps the data).
     Only from the app (an `la-carte-ios` access token): a PAT or an agent's token gets 403 and
@@ -159,7 +159,7 @@ def list_tokens(session: SessionDep, user: CurrentUser):
 
 
 @router.post("/me/tokens", response_model=PersonalTokenCreated, status_code=status.HTTP_201_CREATED)
-def create_token(session: SessionDep, user: AppUser, body: PersonalTokenCreate):
+def create_token(session: SessionDep, user: TokenCreator, body: PersonalTokenCreate):
     """A personal access token, shown once. Only from the app (an `la-carte-ios` access
     token): a PAT or an agent's token gets 403."""
     try:

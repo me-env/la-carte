@@ -701,7 +701,7 @@ def test_the_app_creates_personal_access_tokens():  # AC 15
         for token in (pat, agent["access_token"]):
             refused = client.post("/me/tokens", headers=bearer(token), json={"name": "x"})
             assert refused.status_code == 403
-            assert refused.json() == {"detail": "Create access tokens from the la-carte app"}
+            assert refused.json() == {"detail": "Create access tokens from the Alfred la Carte app"}
         refresh = client.post("/me/tokens", headers=bearer(agent["refresh_token"]),
                               json={"name": "x"})  # fmt: skip
         assert refresh.status_code == 401  # a refresh token is no bearer token at all (030a)

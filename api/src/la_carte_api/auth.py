@@ -268,11 +268,20 @@ CurrentUser = Annotated[UUID, Depends(_deck_user)]  # every route but `GET /stat
 StatsUser = Annotated[UUID, Depends(_stats_user)]  # `GET /stats`: the widget's token too
 
 
-def _app_user(principal: PrincipalDep, _: CurrentUser) -> UUID:
+def _app_only(refusal: str):
     """Only the signed-in app: an `la-carte-ios` access token (not a PAT, not an agent's)."""
-    if principal.kind != TokenKind.access or principal.client_id != IOS_CLIENT:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Create access tokens from the la-carte app")
-    return principal.user_id
+
+    def app_user(principal: PrincipalDep, _: CurrentUser) -> UUID:
+        if principal.kind != TokenKind.access or principal.client_id != IOS_CLIENT:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, refusal)
+        return principal.user_id
+
+    return app_user
 
 
-AppUser = Annotated[UUID, Depends(_app_user)]  # `POST /me/tokens`, `DELETE /me`
+TokenCreator = Annotated[  # `POST /me/tokens`
+    UUID, Depends(_app_only("Create access tokens from the Alfred la Carte app"))
+]
+AccountDeleter = Annotated[  # `DELETE /me`
+    UUID, Depends(_app_only("Delete your account from the Alfred la Carte app"))
+]
