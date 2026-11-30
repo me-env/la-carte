@@ -22,7 +22,7 @@
   {#each options as option (option.value)}
     <button
       type="button"
-      class="min-h-8 cursor-pointer rounded-thumb text-subheadline text-ink focus-ring aria-pressed:bg-surface aria-pressed:font-semibold aria-pressed:shadow-thumb"
+      class="min-h-8 cursor-pointer rounded-thumb text-subheadline text-ink focus-ring aria-pressed:bg-thumb aria-pressed:font-semibold aria-pressed:shadow-thumb"
       aria-pressed={option.value === value}
       data-testid="{testid}.{option.value}"
       onclick={() => onChange(option.value)}

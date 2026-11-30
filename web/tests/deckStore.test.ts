@@ -45,6 +45,18 @@ describe("DeckStore", () => {
     expect(api.notes.mock.calls).toEqual([["ada"]]);
   });
 
+  it("clearing the search asks for every note at once, dropping a pending search", async () => {
+    vi.useFakeTimers();
+    const { store, api } = setup();
+    store.search("ada");
+    store.clearSearch();
+    expect(store.query).toBe("");
+    expect(api.notes.mock.calls).toEqual([[undefined]]);
+    await vi.advanceTimersByTimeAsync(searchDelay);
+    vi.useRealTimers();
+    expect(api.notes).toHaveBeenCalledOnce();
+  });
+
   it("the latest request's answer wins, whatever order the answers arrive in", async () => {
     const answers: ((notes: Note[]) => void)[] = [];
     const { store } = setup(() => new Promise((resolve) => answers.push(resolve)));

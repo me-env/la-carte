@@ -32,7 +32,7 @@ const text = (id: string) => screen.getByTestId(id).textContent?.replace(/\s+/g,
 describe("Deck", () => {
   it("shows the title, the search field and one row per note with its meta line (AC 25)", async () => {
     await shown();
-    expect(screen.getByRole("heading", { name: "Cards" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Cards" })).toBe(document.activeElement); // the title, not Close (§12 item 9)
     expect(screen.getByTestId("deck.search").getAttribute("type")).toBe("search");
     expect(text("deck.row.n1")).toBe("New 2 directions front n1 back n1");
     expect(text("deck.row.n1.due")).toBe("New");
@@ -96,15 +96,13 @@ describe("Deck", () => {
     const { onClose, api } = await shown();
     const search = screen.getByTestId("deck.search") as HTMLInputElement;
     expect(screen.queryByTestId("deck.search.clear")).toBeNull();
-    expect(search.className).toContain("search-plain"); // no browser clear button (Chromium's is blue)
 
     vi.useFakeTimers();
     await fireEvent.input(search, { target: { value: "ada" } });
     await fireEvent.click(screen.getByTestId("deck.search.clear"));
     expect([search.value, document.activeElement]).toEqual(["", search]);
     expect(screen.queryByTestId("deck.search.clear")).toBeNull();
-    await vi.advanceTimersByTimeAsync(300);
-    expect(api.notes).toHaveBeenLastCalledWith(undefined);
+    expect(api.notes).toHaveBeenLastCalledWith(undefined); // at once: no pause for an empty search
 
     await fireEvent.input(search, { target: { value: "ada" } });
     const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });

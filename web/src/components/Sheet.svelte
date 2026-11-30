@@ -12,6 +12,12 @@
     onClose,
     children,
   }: { open?: boolean; labelledby: string; testid?: string; onClose: () => void; children: Snippet } = $props();
+
+  /** A sheet opens on its title, not on its first control (§12 item 9): nothing ringed, a screen reader reads the
+   *  title, Tab goes to Close. Runs after `modal`'s showModal(); a new note then moves on to its first field. */
+  function focusTitle(dialog: HTMLDialogElement) {
+    if (open) dialog.querySelector<HTMLElement>(`#${labelledby}`)?.focus();
+  }
 </script>
 
 <dialog
@@ -19,6 +25,7 @@
   aria-labelledby={labelledby}
   data-testid={testid}
   {@attach modal(open)}
+  {@attach focusTitle}
   oncancel={(event) => {
     event.preventDefault();
     onClose();

@@ -21,7 +21,7 @@
   let failedPhoto = $state<string | null>(null);
 
   /** A new note starts typing in its first field, as on iOS (again after Basic | Person). After a microtask: the
-   *  sheet's showModal, which focuses its first control, has run by then. */
+   *  sheet's showModal and its focus on the title have run by then. */
   function focusFirstField(group: HTMLElement) {
     void store.type;
     if (!store.note) queueMicrotask(() => group.querySelector("textarea")?.focus());
@@ -48,7 +48,7 @@
 <Sheet labelledby="editor-title" onClose={close}>
   <header class="flex items-center justify-between gap-2 p-4">
     <IconButton icon="xmark" label="Close" testid="editor.close" onclick={close} />
-    <h2 id="editor-title" class="text-body font-semibold">{store.title}</h2>
+    <h2 id="editor-title" class="text-body font-semibold outline-none" tabindex="-1">{store.title}</h2>
     {#if store.phase === "notFound" || store.phase === "offline"}
       <span class="size-11 shrink-0"></span><!-- no Save: keeps the title centred -->
     {:else}

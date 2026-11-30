@@ -89,7 +89,7 @@ describe("NoteEditor", () => {
 
   it("Edit person: filled, its directions checked, the 88 px preview, Delete card (ACs 30, 31)", async () => {
     const { env } = shown("ada", ada);
-    expect(screen.getByRole("heading", { name: "Edit person" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Edit person" })).toBe(document.activeElement); // §12 item 9
     expect(screen.queryByTestId("editor.type")).toBeNull();
     expect((screen.getByTestId("editor.name") as HTMLTextAreaElement).value).toBe("Ada Lovelace");
     expect(checked("editor.direction.photo-name+description")).toBe("true");
@@ -147,6 +147,7 @@ describe("NoteEditor", () => {
     await settle();
     expect(screen.getByTestId("editor.message").textContent?.trim()).toBe("Couldn't load this card");
     expect(screen.getByRole("heading").textContent).toBe("Edit card");
+    expect(document.activeElement?.id).toBe("editor-title"); // not Close: no ring on open (§12 item 9)
     expect(screen.queryByTestId("editor.save")).toBeNull();
     await fireEvent.click(screen.getByTestId("editor.close"));
     expect(onLeave).toHaveBeenCalledOnce();

@@ -47,7 +47,7 @@
   }
 
   function clearSearch() {
-    store.search("");
+    store.clearSearch();
     search?.focus();
   }
 
@@ -68,14 +68,14 @@
   </header>
   <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-10">
     <div class="mx-auto max-w-measure">
-      <h1 id="deck-title" class="text-title font-bold tracking-title">Cards</h1>
+      <h1 id="deck-title" class="text-title font-bold tracking-title outline-none" tabindex="-1">Cards</h1>
       <label
         class="my-4 flex min-h-11 items-center gap-2 rounded-row bg-surface px-4 text-ink-secondary ring-1 ring-hairline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink"
       >
         <Icon name="search" size="size-4.25" stroke={1.8} />
         <input
           bind:this={search}
-          class="search-plain min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-secondary"
+          class="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-secondary"
           type="search"
           placeholder="Search"
           aria-label="Search"
@@ -86,9 +86,15 @@
           onkeydown={onSearchKeydown}
         />
         {#if store.query}
-          <span class="-mr-3">
-            <IconButton icon="xmark" label="Clear search" testid="deck.search.clear" onclick={clearSearch} />
-          </span>
+          <button
+            type="button"
+            class="-mr-3.5 grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-ink-secondary focus-ring hover:text-ink"
+            aria-label="Clear search"
+            data-testid="deck.search.clear"
+            onclick={clearSearch}
+          >
+            <Icon name="xmarkCircleFill" size="size-4.25" stroke={2.25} /><!-- 1.6 at 17 px -->
+          </button>
         {:else}
           <kbd
             class="hidden rounded-key px-1.25 font-sans text-footnote ring-1 ring-hairline ring-inset keys:sm:inline"

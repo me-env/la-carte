@@ -34,7 +34,7 @@
 </script>
 
 <dialog
-  class="w-full max-w-alert overflow-hidden rounded-alert bg-surface text-center shadow-alert backdrop:bg-scrim"
+  class="w-full max-w-alert overflow-hidden rounded-alert bg-surface-raised text-center shadow-alert backdrop:bg-scrim"
   role="alertdialog"
   aria-labelledby="{id}-title"
   {@attach modal(open)}

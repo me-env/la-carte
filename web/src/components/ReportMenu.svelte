@@ -37,7 +37,7 @@
 </ActionSheet>
 
 <dialog
-  class="w-full max-w-alert overflow-hidden rounded-alert bg-surface text-center shadow-alert backdrop:bg-scrim"
+  class="w-full max-w-alert overflow-hidden rounded-alert bg-surface-raised text-center shadow-alert backdrop:bg-scrim"
   aria-labelledby="report-comment-title"
   {@attach modal(store.isReportCommentShown)}
   onclose={() => (store.isReportCommentShown = false)}

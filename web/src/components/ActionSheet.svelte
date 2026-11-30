@@ -19,11 +19,11 @@
     children,
   }: { open: boolean; label: string; cancelTestid: string; onClose: () => void; children: Snippet } = $props();
 
-  const group = "overflow-hidden rounded-alert bg-surface separators-inset md:shadow-alert";
+  const group = "overflow-hidden rounded-alert bg-surface-raised separators-inset md:shadow-alert";
 </script>
 
 <dialog
-  class="mx-auto mb-0 w-full max-w-measure animate-sheet-in p-2 pb-6 backdrop:bg-scrim motion-reduce:animate-fade-in md:mb-auto md:max-w-alert md:p-0"
+  class="mx-auto mb-0 w-full max-w-measure animate-sheet-in overflow-visible p-2 pb-6 backdrop:bg-scrim motion-reduce:animate-fade-in md:mb-auto md:max-w-alert md:p-0"
   aria-label={label}
   {@attach modal(open)}
   onclose={onClose}

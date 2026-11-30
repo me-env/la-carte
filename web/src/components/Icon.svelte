@@ -1,6 +1,6 @@
 <script lang="ts" module>
   // The icon set (web-app.md §1.5): SF Symbols' regular weight redrawn, 1.6 px stroke at 22 px, round caps.
-  export type IconName = "list" | "plus" | "xmark" | "retry" | "checkmark" | "search";
+  export type IconName = "list" | "plus" | "xmark" | "retry" | "checkmark" | "search" | "xmarkCircleFill";
 </script>
 
 <script lang="ts">
@@ -34,5 +34,11 @@
     <path d="M5 12.5l4.5 4.5L19 7" />
   {:else if name === "search"}
     <circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5L20 20" />
+  {:else if name === "xmarkCircleFill"}
+    <!-- §12 item 10's 17-unit glyph on this 24 grid: a full disc, an x from 6 to 11 (×24/17), cut in surface. -->
+    <circle cx="12" cy="12" r="12" fill="currentColor" stroke="none" /><path
+      class="stroke-surface"
+      d="M8.5 8.5l7 7M15.5 8.5l-7 7"
+    />
   {/if}
 </svg>

@@ -81,6 +81,13 @@ export class DeckStore {
     this.searchTimer = setTimeout(() => this.load(), searchDelay);
   }
 
+  /** The clear button or Esc: every note comes back at once, no pause (web-app.md §12 item 10). */
+  clearSearch() {
+    this.query = "";
+    this.deleteFailed = false;
+    this.load();
+  }
+
   retry() {
     this.phase = "loading";
     this.load();
