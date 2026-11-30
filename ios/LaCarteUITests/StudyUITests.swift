@@ -156,9 +156,12 @@ final class StudyUITests: XCTestCase {
     el(app, "study.card").tap()
     assertRevealed(app, front: "greeting", back: "hello")
     // Spec 011 #20 / 019: the first card is rated by an upward drag (0.13 card width up → good).
+    // Slow, held at the end: on a loaded CI runner a quick synthesized drag reached the app as one coalesced move,
+    // the pan began at the final point with ~0 translation and the release landed in the dead zone (no rating).
     let card = el(app, "study.card")
     let start = card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-    start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -0.13 * card.frame.width)))
+    start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -0.13 * card.frame.width)),
+                withVelocity: .slow, thenHoldForDuration: 0.3)
     assertFront(app, "gratitude", remaining: "1 new")
     el(app, "study.reveal").tap()
     assertRevealed(app, front: "gratitude", back: "thank you")
