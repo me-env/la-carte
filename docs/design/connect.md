@@ -246,16 +246,22 @@ Vibe, Claude Code at 390), letters shuffled per pair:
 - Bare marks only, no app-icon squares (the Codex app icon's baked light square glared in dark and failed
   `capture edges`). Each mark sits in a 44 / 56 / 64 px box (`object-fit: contain`), then a per-file
   `transform: scale()` aims for equal optical weight, not equal boxes: open, thin marks get bigger, solid ones
-  smaller. OpenAI Blossom 1.65, Pi 1.33, Mistral 1, Claude spark 0.9, Cursor 0.84, VS Code 0.8, OpenCode 0.72 (a solid
-  block, still the heaviest; brightest in dark). Measured ink at 1280 (56 px slot, CSS px): Blossom 46×46, Pi 44×44, Claude 50×50, Mistral 49×35, VS Code
-  45×45, Cursor 42×47, OpenCode 33×40; coverage-weighted ink 660–1000 px² in light (was 555–1230). Scaling only,
+  smaller. OpenAI Blossom 1.65, Pi 1.33, Mistral 1, Claude spark 0.9, T3 glyph 0.9, Cursor 0.84, VS Code 0.8, OpenCode
+  0.72 (a solid block, still the heaviest; brightest in dark). Measured ink at 1280 (56 px slot, CSS px): Blossom 46×46, Pi 44×44, Claude 50×50, Mistral 49×35, VS Code
+  45×45, Cursor 42×47, OpenCode 33×40, T3 50×31 (693 px² light, 592 dark; 0.8 gave 549 / 469, too light; 1.0
+  would fill the slot's full width); coverage-weighted ink 660–1000 px² in light (was 555–1230). Scaling only,
   aspect kept; a new logo gets its scale from the same measurement.
   The slot clips (`.mark { overflow: clip }`): a scaled file's transparent box never leaves the slot (it hit the
   20 px page margin at 320/390 and failed `overflow`), while its ink must stay inside the slot (check: renders
   pixel-identical with and without the clip; a new scale that crops ink is too big).
 - Tile content is top-aligned (16 px top padding, 24 px from 481 px wide), so the marks of a row stay on one line
-  when a name wraps ("Claude Code" at 320). A names-only tile (T3 Code) keeps an empty
-  mark slot, so its name sits on the row's name line.
+  when a name wraps ("Claude Code" at 320). A names-only tile keeps an empty mark slot, so its name sits on the row's
+  name line (T3 Code until spec 033f wires its glyph).
+- **One derived mark, T3 Code** (user decision 2026-11-30: "cut the logo inside the rounded thing and use a
+  background"): its only official mark is an app-icon square, so the glyph path is lifted verbatim from the official
+  SVG, the rounded-square path dropped, the viewBox cropped to the glyph; the tile surface is the background. The
+  icon is a white glyph on black: `t3code-mark-black.svg` (#000) on light, `t3code-mark-white.svg` (#fff) on dark,
+  a `<picture>` pair like the Blossom. Source and approval are in each file's XML comment. No other path changed.
 - Per-app sourcing: see the table below.
 
 | Tile | File (as published) | SHA-256 | Source | Status, rules |
@@ -269,6 +275,7 @@ Vibe, Claude Code at 390), letters shuffled per pair:
 | Pi | `logo-auto.svg` | `abd66e7868b2d24f0f0895f9237ee8a6dcb22337583b0dc54aeb595acecb4d6b` | pi.dev ("Download SVG") | Owner-published, no guidelines; repo MIT (code, not trademark) |
 | VS Code | `vscode.svg` | `74ad401c6487a0dc5af1f6b2935556ab2d3553ae45effc7e1697b4d117d046b6` | code.visualstudio.com/brand (icons zip) | Official kit. 25% clear space, no added background/text. **Forbids using the icon "to promote your own product"**; documentation is allowed. Attribution line: "Visual Studio Code, VS Code, and the Visual Studio Code icon are trademarks of Microsoft Corporation." |
 | Cursor | `CUBE_2D_LIGHT.svg` / `CUBE_2D_DARK.svg` (dark) | `c483c02f78eb2619778fdd959e72a9adfac4844854472cd2653d4cbfd60e4d71` / `cd0e3e5d8991a4cdd4577f8896cd063105207665165c73e25a1ff918dd367eb7` | cursor.com/brand (brand-assets zip) | Official kit. Naming rules only ("Cursor") |
+| T3 Code | `t3code-mark-black.svg` / `t3code-mark-white.svg` (dark), **derived** | `48a72a56b8577e7d86c1e527d14029a4de3e2ed0edf0b6546335111b6847fd44` / `359eccf96e76a0bcd8985584b38c0cafd96de71bd5312d30507ac93e8d054071` | github.com/pingdotgg/t3code `assets/prod/logo.svg` (SHA-256 `fbceddbceeb75136fb8e2c702cf0fe459d153b629abbda6262a63d7c4c65e673`, same at 7380d2a and 163c174) | Glyph path verbatim, background square removed, viewBox cropped, fill #000 / #fff (the icon's own two colours); the user approved the crop (2026-11-30). No published brand guidelines. Scale 0.9 |
 
 Full hashes and download URLs: pin them in `test_site.py` like `test_apple_web.py` does.
 
