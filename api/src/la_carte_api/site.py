@@ -1,4 +1,5 @@
-"""The public web pages (spec 030h): landing, privacy policy, support, filled once at startup."""
+"""The public web pages (specs 030h, 033c): landing, privacy policy, support and the connect page,
+filled once at startup."""
 
 import html
 import re
@@ -11,7 +12,20 @@ from la_carte_api.config import Settings
 
 SITE = Path(__file__).parent / "site"
 DEFAULT_OPERATOR = "the developer of la carte"
-PAGES = {"/": "index.html", "/privacy": "privacy.html", "/support": "support.html"}
+PAGES = {
+    "/": "index.html",
+    "/privacy": "privacy.html",
+    "/support": "support.html",
+    "/connect": "connect.html",
+}
+# Only /connect runs a script: the same-origin /site/copy.js (spec 033c). The other pages have none.
+CONNECT_CSP = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; "
+    "form-action 'none'; frame-ancestors 'none'"
+)
+PAGE_HEADERS = {
+    "/connect": {"Content-Security-Policy": CONNECT_CSP, "X-Content-Type-Options": "nosniff"},
+}
 
 # `<!-- if name -->kept when name is set<!-- else -->kept when unset<!-- end -->` (else optional).
 BLOCK = re.compile(r"<!-- if (\w+) -->(.*?)(?:<!-- else -->(.*?))?<!-- end -->", re.DOTALL)
@@ -20,11 +34,12 @@ PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
 
 def page_values(settings: Settings) -> dict[str, str]:
     """Placeholder values from config. An unset (or empty) value is '', except the operator,
-    which falls back to DEFAULT_OPERATOR."""
+    which falls back to DEFAULT_OPERATOR. `mcp_url` is the MCP resource clients type (030b)."""
     return {
         "support_email": settings.support_email or "",
         "app_store_url": settings.app_store_url or "",
         "operator": settings.operator_name or DEFAULT_OPERATOR,
+        "mcp_url": settings.base_url + "/mcp",
     }
 
 

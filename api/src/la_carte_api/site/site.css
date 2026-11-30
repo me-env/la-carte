@@ -282,9 +282,9 @@ img, video { display: block; max-width: 100%; height: auto; }
   font-weight: 600;
   line-height: 1.3;
 }
-.doc h2 + p, .doc h2 + ul { margin-top: var(--space-s); }
+.doc h2 + p, .doc h2 + ul, .doc h2 + ol { margin-top: var(--space-s); }
 .doc p + p, .doc ul + p, .doc p + ul { margin-top: var(--space-m); }
-.doc ul { padding-left: 1.2em; }
+.doc ul, .doc ol { padding-left: 1.2em; }
 .doc li + li { margin-top: var(--space-s); }
 .doc li::marker { color: var(--ink-secondary); }
 .doc strong { font-weight: 600; }
@@ -292,6 +292,53 @@ img, video { display: block; max-width: 100%; height: auto; }
 .doc th, .doc td { padding: var(--space-s) var(--space-m) var(--space-s) 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--hairline); }
 .doc th { font-weight: 600; }
 .doc .more { margin-top: var(--space-xl); }
+
+/* ---------- Connect page (spec 033c) ---------- */
+
+.connect .toc { margin-top: var(--space-l); font-size: var(--text-subheadline); color: var(--ink-secondary); }
+.connect .toc a { color: inherit; }
+.connect section { margin-top: var(--space-xl); }
+.connect h2 + section { margin-top: var(--space-l); }
+.connect h3 { font-size: var(--text-body); font-weight: 600; line-height: 1.3; }
+.connect h3 .maker { margin-left: var(--space-xs); font-size: var(--text-footnote); font-weight: 400;
+  color: var(--ink-secondary); }
+.connect ol { margin: var(--space-s) 0 0; }
+.connect .note { margin-top: var(--space-s); font-size: var(--text-subheadline); color: var(--ink-secondary); }
+.connect details { margin-top: var(--space-m); }
+.connect summary { cursor: pointer; padding: 10px 0; }
+.connect summary + * { margin-top: var(--space-m); }
+.connect details > * + * { margin-top: var(--space-s); }
+/* Code wraps, never scrolls sideways; one click selects the whole block, even without the script. */
+.snippet { margin-top: var(--space-m); display: flex; flex-direction: column; align-items: flex-end; }
+.snippet pre {
+  margin: 0;
+  align-self: stretch;
+  padding: 12px 16px;
+  background: var(--surface);
+  border-radius: var(--radius-row);
+  box-shadow: 0 0 0 1px var(--hairline);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.snippet code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--text-subheadline);
+  user-select: all;
+  -webkit-user-select: all;
+}
+.copy:not([hidden]) {
+  min-height: 44px;
+  padding: 0 var(--space-s);
+  margin-right: calc(-1 * var(--space-s));
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-subheadline);
+  font-weight: 500;
+  cursor: pointer;
+}
+.copy:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; border-radius: 8px; }
 
 /* ---------- Footer ---------- */
 

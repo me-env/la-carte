@@ -1,5 +1,6 @@
-"""Spec 030h: landing, privacy and support pages served by the API."""
+"""Specs 030h and 033c: landing, privacy, support and connect pages served by the API."""
 
+import html
 import re
 
 import pytest
@@ -9,7 +10,8 @@ from la_carte_api.app import create_app
 from la_carte_api.config import Settings
 from la_carte_api.site import SITE, fill
 
-PAGES = ["/", "/privacy", "/support"]
+PAGES = ["/", "/privacy", "/support"]  # no script
+ALL_PAGES = [*PAGES, "/connect"]
 MEDIA = sorted(p.name for p in (SITE / "media").iterdir() if not p.name.startswith("."))
 CONTENT_TYPES = {".webp": "image/webp", ".mp4": "video/mp4", ".svg": "image/svg+xml"}
 SET = {
@@ -38,7 +40,7 @@ def configured():
 # AC 1
 
 
-@pytest.mark.parametrize("path", PAGES)
+@pytest.mark.parametrize("path", ALL_PAGES)
 def test_pages_are_public_html(unset, path):
     response = unset.get(path)
     assert response.status_code == 200
@@ -122,7 +124,7 @@ def test_values_are_html_escaped():
     assert 'mailto:a&quot;&lt;x&gt;@example.com"' in privacy
 
 
-@pytest.mark.parametrize("path", PAGES)
+@pytest.mark.parametrize("path", ALL_PAGES)
 def test_unset_values_leave_no_trace(unset, path):
     page = unset.get(path).text
     assert "{{" not in page
@@ -191,13 +193,16 @@ def test_privacy_content(unset):
 
 
 def text_files():
-    return [p for p in SITE.rglob("*") if p.suffix in {".html", ".css", ".svg"}]
+    return [p for p in SITE.rglob("*") if p.suffix in {".html", ".css", ".svg", ".js"}]
 
 
 def test_committed_site_text_has_no_urls_or_emails():
     for path in text_files():
         # The SVG namespace is an XML identifier, not a link (Apple badge files keep it).
         text = path.read_text().replace('xmlns="http://www.w3.org/2000/svg"', "")
+        if path.name == "connect.html":  # 033c decision 6: the three connector pages
+            for url in CONNECTOR_PAGES:
+                text = text.replace(f'href="{url}"', "")
         assert not re.search(r"https?://", text), path
         assert not re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", text), path
 
@@ -213,3 +218,239 @@ def test_site_size_and_media_rules():
             assert "alt=" in img, (path, img)
         for video in re.findall(r"<video\b[^>]*>", page):
             assert "aria-label=" in video and "poster=" in video, (path, video)
+
+
+# Spec 033c: /connect
+
+MCP_URL = "https://la-carte.example/mcp"
+CONNECTOR_PAGES = [
+    "https://claude.ai/customize/connectors",
+    "https://chatgpt.com/plugins",
+    "https://chat.mistral.ai/chat/",
+]
+CSP = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; "
+    "form-action 'none'; frame-ancestors 'none'"
+)
+APP_URLS = ["connect-url", "claude-url", "chatgpt-url", "vibe-url"]
+VIBE_TOKEN_CONFIG = f"""[[mcp_servers]]
+name = "la-carte"
+transport = "streamable-http"
+url = "{MCP_URL}"
+
+[mcp_servers.auth]
+type = "static"
+api_key_env = "LA_CARTE_TOKEN"
+api_key_header = "Authorization"
+api_key_format = "Bearer {{token}}\""""
+# 033b decisions 3-4, word for word, with the URL filled in.
+EXPECTED = {
+    "claude-code-command": f"claude mcp add --transport http --scope user la-carte {MCP_URL}"
+    " && claude mcp login la-carte",
+    "claude-code-config-path": ".mcp.json",
+    "claude-code-config": f"""{{
+  "mcpServers": {{
+    "la-carte": {{ "type": "http", "url": "{MCP_URL}" }}
+  }}
+}}""",
+    "claude-code-token-command": "claude mcp add-json --scope user la-carte "
+    f"""'{{"type":"http","url":"{MCP_URL}","""
+    """"headers":{"Authorization":"Bearer ${LA_CARTE_TOKEN}"}}'""",
+    "claude-code-token-config": f"""{{
+  "mcpServers": {{
+    "la-carte": {{
+      "type": "http",
+      "url": "{MCP_URL}",
+      "headers": {{ "Authorization": "Bearer ${{LA_CARTE_TOKEN}}" }}
+    }}
+  }}
+}}""",
+    "codex-command": f"codex mcp add la-carte --url {MCP_URL}",
+    "codex-config-path": "~/.codex/config.toml",
+    "codex-config": f'[mcp_servers.la-carte]\nurl = "{MCP_URL}"',
+    "codex-token-command": f"codex mcp add la-carte --url {MCP_URL}"
+    " --bearer-token-env-var LA_CARTE_TOKEN",
+    "codex-token-config": f'[mcp_servers.la-carte]\nurl = "{MCP_URL}"\n'
+    'bearer_token_env_var = "LA_CARTE_TOKEN"',
+    "pi-command": f"pi mcp add la-carte --url {MCP_URL} && pi mcp login la-carte",
+    "pi-config-path": "~/.pi/agent/mcp.json",
+    "pi-config": f"""{{
+  "mcpServers": {{
+    "la-carte": {{ "url": "{MCP_URL}" }}
+  }}
+}}""",
+    "pi-token-command": f"pi mcp add la-carte --url {MCP_URL}"
+    " --bearer-token-env-var LA_CARTE_TOKEN",
+    "pi-token-config": f"""{{
+  "mcpServers": {{
+    "la-carte": {{
+      "url": "{MCP_URL}",
+      "headers": {{ "Authorization": "Bearer ${{LA_CARTE_TOKEN}}" }}
+    }}
+  }}
+}}""",
+    "vibe-cli-command": f"vibe mcp add la-carte --url {MCP_URL}",
+    "vibe-cli-config-path": "~/.vibe/config.toml",
+    "vibe-cli-config": f"""[[mcp_servers]]
+name = "la-carte"
+transport = "streamable-http"
+url = "{MCP_URL}"
+
+[mcp_servers.auth]
+type = "oauth\"""",
+    "vibe-cli-token-command": f"cat >> ~/.vibe/config.toml <<'EOF'\n{VIBE_TOKEN_CONFIG}\nEOF",
+    "vibe-cli-token-config": VIBE_TOKEN_CONFIG,
+}
+
+
+@pytest.fixture
+def public():
+    with make_client(public_url="https://la-carte.example", db_key="0" * 64) as client:
+        yield client
+
+
+def text_of(page: str, id_: str) -> str:
+    """What the copy script copies: the element's content, tags stripped, entities unescaped."""
+    found = re.findall(rf'<(\w+)[^>]*\bid="{id_}"[^>]*>(.*?)</\1>', page, re.DOTALL)
+    assert len(found) == 1, id_
+    return html.unescape(re.sub(r"<[^>]+>", "", found[0][1]))
+
+
+def plain(fragment: str) -> str:
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", "", fragment)).split())
+
+
+# AC 1
+
+
+def test_connect_headers_and_copy_script(unset):
+    page = unset.get("/connect")
+    assert page.headers["content-security-policy"] == CSP
+    assert page.headers["x-content-type-options"] == "nosniff"
+    script = unset.get("/site/copy.js")
+    assert script.status_code == 200
+    assert script.headers["content-type"].startswith("text/javascript")
+    assert "set-cookie" not in script.headers
+
+
+@pytest.mark.parametrize("path", PAGES)
+def test_other_pages_have_no_csp(unset, path):
+    assert "content-security-policy" not in unset.get(path).headers
+
+
+# AC 2
+
+
+def test_connector_url_is_the_mcp_resource(public):
+    page = public.get("/connect").text
+    resource = public.get("/.well-known/oauth-protected-resource/mcp").json()["resource"]
+    assert resource == MCP_URL
+    for id_ in APP_URLS:
+        assert text_of(page, id_) == MCP_URL, id_
+    assert "{{" not in page and "<!-- if" not in page
+
+
+def test_connector_url_unset_is_the_local_address(unset):
+    page = unset.get("/connect").text
+    base = unset.app.state.settings.base_url
+    for id_ in APP_URLS:
+        assert text_of(page, id_) == f"{base}/mcp", id_
+
+
+# AC 3
+
+
+@pytest.mark.parametrize("id_", EXPECTED)
+def test_commands_and_configs_match_033b(public, id_):
+    assert text_of(public.get("/connect").text, id_) == EXPECTED[id_]
+
+
+# AC 4
+
+
+def test_connect_shows_no_token(public):
+    page = html.unescape(public.get("/connect").text)
+    assert "lc_pat_" not in page
+    bearers = [page[match.end() :] for match in re.finditer("Bearer ", page)]
+    assert bearers
+    for rest in bearers:
+        assert rest.startswith(("${LA_CARTE_TOKEN}", "{token}")), rest[:40]
+    for id_ in EXPECTED:
+        if "-token-" in id_:
+            assert "LA_CARTE_TOKEN" in EXPECTED[id_], id_
+
+
+# AC 5
+
+
+def test_copy_buttons(unset):
+    page = unset.get("/connect").text
+    buttons = re.findall(r"<button\b([^>]*)>(.*?)</button>", page, re.DOTALL)
+    targets = []
+    for attributes, label in buttons:
+        assert 'type="button"' in attributes and re.search(r"\bhidden\b", attributes), attributes
+        assert label == "Copy"
+        target = re.search(r'data-copy="([^"]+)"', attributes)[1]
+        assert f'id="{target}"' in page, target
+        targets.append(target)
+    assert sorted(targets) == sorted([*APP_URLS, *EXPECTED])
+
+
+# AC 6
+
+
+def test_connect_loads_nothing_external(unset):
+    page = unset.get("/connect").text
+    assert re.findall(r"<script\b[^>]*>.*?</script>", page, re.DOTALL) == [
+        '<script src="/site/copy.js" defer></script>'
+    ]
+    assert not re.search(r"\son\w+=", page)
+    for src in re.findall(r'\b(?:src|srcset|poster)="([^"]*)"', page):
+        assert src.startswith("/") and not src.startswith("//"), src
+    external = []
+    for tag in re.findall(r"<a\b[^>]*>", page):
+        href = re.search(r'href="([^"]*)"', tag)[1]
+        if href.startswith("#") or (href.startswith("/") and not href.startswith("//")):
+            continue
+        assert href in CONNECTOR_PAGES, href
+        assert 'target="_blank"' in tag and 'rel="noopener noreferrer"' in tag, tag
+        external.append(href)
+    assert sorted(external) == sorted(CONNECTOR_PAGES)
+
+
+# AC 7
+
+
+def test_copy_script_rules():
+    script = (SITE / "copy.js").read_text()
+    assert len(script.encode()) <= 1536
+    banned = ["fetch", "XMLHttpRequest", "import", "eval", "Function(", "localStorage"]
+    banned += ["sessionStorage", "cookie", "http"]
+    for word in banned:
+        assert word not in script, word
+
+
+# AC 8
+
+
+@pytest.mark.parametrize("path", ALL_PAGES)
+def test_footer_links(unset, path):
+    page = unset.get(path).text
+    footer = re.search(r"<footer\b.*?</footer>", page, re.DOTALL)[0]
+    links = re.findall(r'<a href="([^"]*)"([^>]*)>', footer)
+    assert [href for href, _ in links] == ["/connect", "/privacy", "/support"]
+    for href, rest in links:
+        assert ('aria-current="page"' in rest) == (href == path), href
+
+
+def test_landing_and_support_link_connect(unset):
+    landing = unset.get("/").text
+    item = re.search(r"<li><strong>Your AI agent can add cards\.</strong>.*?</li>", landing)[0]
+    assert item.endswith(' <a href="/connect">How to connect</a></li>')
+    support = unset.get("/support").text
+    paragraph = re.search(r"<p>Follow the steps.*?</p>", support, re.DOTALL)[0]
+    assert '<a href="/connect">Connect page</a>' in paragraph
+    assert plain(paragraph) == (
+        "Follow the steps on the Connect page: it has the address to paste and the command for"
+        " each agent."
+    )
