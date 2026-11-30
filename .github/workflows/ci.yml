@@ -1,7 +1,7 @@
 name: CI
 # Pipeline map, gates and timings: docs/ci-cd.md.
 #   pull_request            API + API image + iOS unit + UI smoke (≈10 min)
-#   push to main            API + API image + E2E → Deploy API; iOS unit; UI build once → full UI suite (5 shards) + E2E
+#   push to main            API + API image + E2E → Deploy API; iOS unit; UI build once → full UI suite (8 shards) + E2E
 #   nightly, manual run     everything, same as a push to main (manual run on main also re-tries the deploy)
 # Path filters (job "changes", ci/changes.sh): PRs and pushes run only what their changes need. docs-only: nothing;
 # api-only: API jobs (+ on main: UI build, E2E, deploy), no iOS unit or UI shards. A push compares with the last green
@@ -242,57 +242,65 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Balanced on measured CI class durations (runs 45721818305, 45811826958; docs/ci-cd.md → Shards): ≈ 19–26 min
-        # of tests each, step timeout 40. The last shard runs every class the others don't name (-skip-testing), so a
-        # new UI test class always runs somewhere: move it to a named shard when `rest` nears 30 min.
-        # MarketingUITests is not a test suite (demo frames, owner: marketing) and never runs on CI.
-        # Quarantined tests (owner, fix: docs/ci-cd.md → Quarantine) are -skip-testing'd in their shard.
+        # 8 shards of ≈ 16–20 min of tests each (step timeout 40), balanced on per-class CI minutes (mean of the
+        # runs 46359689416, 46350347974 and 46340463520; docs/ci-cd.md → Shards). Small shards on purpose: 3 start when
+        # the build ends, 2 when unit + E2E free their runners (≈ 13 min later), the last 3 when the first wave ends.
+        # That ends as early as 5 shards of ≈ 30 min did, with ≈ 20 min of headroom per shard on a slow runner.
+        # Notes and Deck (≈ 20 min each) run alone. The last shard runs every class the others don't name
+        # (-skip-testing), so a new UI test class always runs somewhere: move it to a named shard when the summary
+        # warns (> 30 min of tests). MarketingUITests is not a test suite (demo frames, owner: marketing) and never
+        # runs on CI. Quarantined tests (owner, fix: docs/ci-cd.md → Quarantine) are -skip-testing'd in their shard.
         shard:
-          - name: deck-settings-study
+          - name: notes
+            tests: -only-testing:LaCarteUITests/NotesUITests
+          - name: deck
+            tests: -only-testing:LaCarteUITests/DeckUITests
+          - name: edit-settings
             tests: >-
-              -only-testing:LaCarteUITests/DeckUITests
+              -only-testing:LaCarteUITests/StudyEditUITests
               -only-testing:LaCarteUITests/SettingsUITests
-              -only-testing:LaCarteUITests/StudyUITests
-              -only-testing:LaCarteUITests/LaCarteUITests
-              -only-testing:LaCarteUITests/RefreshUITests
-              -only-testing:LaCarteUITests/LaunchUITests
-          - name: setup-widget
+          - name: widget-lengths
             tests: >-
-              -only-testing:LaCarteUITests/SetupUITests
               -only-testing:LaCarteUITests/WidgetUITests
               -only-testing:LaCarteUITests/StudyLengthsUITests
-              -only-testing:LaCarteUITests/StudyEditUITests
-          - name: theme-ratings-report
+          - name: ratings-activity
+            tests: >-
+              -only-testing:LaCarteUITests/RatingsUITests
+              -only-testing:LaCarteUITests/ActivityUITests
+              -only-testing:LaCarteUITests/RefreshUITests
+          - name: theme-report
             tests: >-
               -only-testing:LaCarteUITests/ThemeUITests
-              -only-testing:LaCarteUITests/RatingsUITests
               -only-testing:LaCarteUITests/ReportUITests
-          - name: notes-logo-milestones
+          - name: study-logo
             tests: >-
-              -only-testing:LaCarteUITests/NotesUITests
+              -only-testing:LaCarteUITests/StudyAnswerAlignUITests
               -only-testing:LaCarteUITests/LogoUITests
               -only-testing:LaCarteUITests/StudyMilestonesUITests
-              -skip-testing:LaCarteUITests/LogoUITests/testStudy_launchShowsFirstCardNoLogo
+              -only-testing:LaCarteUITests/LaCarteUITests
+              -only-testing:LaCarteUITests/StudyUITests
+              -only-testing:LaCarteUITests/LaunchUITests
           - name: rest
             tests: >-
               -only-testing:LaCarteUITests
+              -skip-testing:LaCarteUITests/NotesUITests
               -skip-testing:LaCarteUITests/DeckUITests
+              -skip-testing:LaCarteUITests/StudyEditUITests
               -skip-testing:LaCarteUITests/SettingsUITests
-              -skip-testing:LaCarteUITests/StudyUITests
-              -skip-testing:LaCarteUITests/LaCarteUITests
-              -skip-testing:LaCarteUITests/RefreshUITests
-              -skip-testing:LaCarteUITests/LaunchUITests
-              -skip-testing:LaCarteUITests/SetupUITests
               -skip-testing:LaCarteUITests/WidgetUITests
               -skip-testing:LaCarteUITests/StudyLengthsUITests
-              -skip-testing:LaCarteUITests/ThemeUITests
               -skip-testing:LaCarteUITests/RatingsUITests
+              -skip-testing:LaCarteUITests/ActivityUITests
+              -skip-testing:LaCarteUITests/RefreshUITests
+              -skip-testing:LaCarteUITests/ThemeUITests
               -skip-testing:LaCarteUITests/ReportUITests
-              -skip-testing:LaCarteUITests/NotesUITests
+              -skip-testing:LaCarteUITests/StudyAnswerAlignUITests
               -skip-testing:LaCarteUITests/LogoUITests
               -skip-testing:LaCarteUITests/StudyMilestonesUITests
+              -skip-testing:LaCarteUITests/LaCarteUITests
+              -skip-testing:LaCarteUITests/StudyUITests
+              -skip-testing:LaCarteUITests/LaunchUITests
               -skip-testing:LaCarteUITests/MarketingUITests
-              -skip-testing:LaCarteUITests/StudyEditUITests
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90  # v1.7.0
@@ -329,13 +337,16 @@ jobs:
           name: screenshots-${{ matrix.shard.name }}
           path: qa/screenshots/
           if-no-files-found: ignore
+      - name: Test time (on the run's page; warns above 30 min of tests)
+        if: always()
+        run: ci/summary.sh --timing "iOS UI (${{ matrix.shard.name }})" "$RUNNER_TEMP/ui-tests.log"
       - name: Failure summary (on the run's page)
         if: failure()
         run: ci/summary.sh "iOS UI (${{ matrix.shard.name }})" "$RUNNER_TEMP/ui-tests.log"
 
   ios-e2e:
     name: iOS E2E (live API)
-    needs: ios-ui-build  # free plan: 5 macOS jobs at once; the last 2 shards start when unit tests and E2E end
+    needs: ios-ui-build  # free plan: 5 macOS jobs at once; shards 4–5 start when unit tests and E2E end
     runs-on: macos-26
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0

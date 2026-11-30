@@ -20,8 +20,9 @@ push to main ──┬─ API ────────────────�
                ├─ iOS unit tests                     ├─► Deploy API (Dokploy) → wait → scripts/api-live-check.sh
                └─ iOS UI build (once: build-for-testing → artifact `ui-products`)
                     ├─ iOS E2E (live API), same build ┘    ≈ 19 min after the run starts
-                    └─ iOS UI, 5 shards in parallel (light + dark), no build: download, boot, test
-                         deck-settings-study │ setup-widget │ theme-ratings-report │ notes-logo-milestones │ rest
+                    └─ iOS UI, 8 shards (light + dark), no build: download, boot, test
+                         notes │ deck │ edit-settings │ widget-lengths │ ratings-activity │ theme-report │
+                         study-logo │ rest
 
 nightly 03:00 UTC (schedule) and manual run (workflow_dispatch): same jobs as a push to main.
 The deploy job runs only on push and on a manual run of main.
@@ -35,8 +36,8 @@ changes of every commit in between. One run at a time on `main` also means deplo
 order (the deploy job also has its own `deploy-api` group). A run per commit is not possible: the free plan has
 5 macOS jobs and a full run uses 6.
 The free plan runs at most 5 macOS jobs at once: unit tests + the UI build start together; when the build ends,
-E2E and 3 shards start (unit tests still run, ≈ 22 min since `ScreenColorTests` takes ≈ 14 min on CI); the last 2
-shards start as soon as the unit job and E2E end.
+E2E and 3 shards start (unit tests still run, ≈ 20 min since `ScreenColorTests` takes ≈ 14 min on CI); 2 more
+shards start when the unit job and E2E end (≈ 13 min later), the last 3 when the first 3 end.
 A `pending` run on `main` is waiting for the running one (a full run is ≈ 45–55 min), not stuck. GitHub can also
 cancel a macOS job it cannot place ("The job was not acquired by Runner of type hosted", run 45692283093): the run
 ends red/cancelled, the next run retests it. While `main` has no green run, `ci/changes.sh` diffs against the last
@@ -131,26 +132,38 @@ every test's recording (`recordings/`) and the runner output (`logs/`). No deplo
 **Smoke set** (in `ci.yml`, job `ios-ui-smoke`): core study, deck, settings/setup and refresh flows in light
 mode. `qa-validator` owns the list. Keep it under about 10 tests and pick tests that are not flaky.
 
-**Shards** (job `ios-ui`, matrix): whole `XCTestCase` classes, balanced on measured CI durations (sum of the
-`Test Case … (N seconds)` lines per class in the shard logs). The `rest` shard runs `-only-testing:LaCarteUITests`
-minus every class the other shards name, so a new class runs there without any change. Move it to a named shard (and
-add it to `rest`'s skips) when `rest` nears 30 min of tests: the step times out at 40 min. `MarketingUITests` (demo
+**Shards** (job `ios-ui`, matrix): whole `XCTestCase` classes, balanced on measured CI durations. Every shard prints
+its `### Test time` (minutes per class, retries included; `ci/summary.sh --timing`) on the run's page, and a
+`UI shard near its timeout` warning above 30 min of tests (the step times out at 40). The `rest` shard runs
+`-only-testing:LaCarteUITests` minus every class the other shards name, so a new class runs there without any change.
+On that warning, move a class to the smallest named shard (and add it to `rest`'s skips). `MarketingUITests` (demo
 frames) never runs on CI. The `*_liveAPI` tests skip in the mock shards and run in E2E.
 
-| Shard | Classes (CI seconds, runs 45721818305 + 45811826958) | Tests |
+Why 8 small shards, not 5 (or 6): the free plan runs 5 macOS jobs and unit + E2E hold 2 of them for ≈ 13 min after the
+UI build, so shards run in waves (3, then 2, then the rest). Model (shard job = tests + ≈ 2 min xcodebuild + ≈ 5 min
+download/boot; 138 min of tests): 5 shards end ≈ +48 min after the build, 6 ≈ +60 (the 6th waits a full wave), 7
+≈ +53, 8 ≈ +49 with every shard at ≈ 16–20 min of tests instead of 28–36 (run 46350347974's `deck-settings-study`
+took 39 of its 40 min). Cost: ≈ +20 macOS runner-minutes per run (more `download + boot`), so a queued run behind it
+waits ≈ 4 min longer.
+
+| Shard | Classes (CI min, mean of runs 46359689416, 46350347974, 46340463520; max) | Tests (mean / max) |
 |---|---|---|
-| deck-settings-study | Deck 924, Settings 258, Refresh 144, Study 78, LaCarte 72, Launch 36 | ≈ 25 min |
-| setup-widget | Widget 672, Setup 654, StudyLengths 234 | ≈ 26 min |
-| theme-ratings-report | Ratings 642, Theme 498, Report 354 | ≈ 25 min |
-| notes-logo-milestones | Notes 1000, StudyMilestones 228, Logo 185 | ≈ 24 min |
-| rest | Activity ≈ 535, StudyEdit 384, StudyRevealLift (new, not yet measured) (+ any new class) | ≈ 17 min + new |
+| notes | Notes 19.8 (21.6) | 19.8 / 21.6 |
+| deck | Deck 18.8 (20.5) | 18.8 / 20.5 |
+| edit-settings | StudyEdit 9.7, Settings 7.8 | 17.5 / 20.1 |
+| widget-lengths | Widget 12.2, StudyLengths 4.8 | 17.0 / 18.7 |
+| ratings-activity | Ratings 11.3, Activity 2.9, Refresh 2.5 | 16.7 / 19.0 |
+| theme-report | Theme 9.5, Report 6.6 | 16.1 / 16.8 |
+| study-logo | StudyAnswerAlign 4.7, Logo 4.4, StudyMilestones 4.1, LaCarte 1.3, Study 1.3, Launch 0.7 | 16.5 / 18.7 |
+| rest | AccessTokens 7.7, SignIn 7.2, StudyRevealLift 1.1 (+ any new class) | 16.0 / 20.0 |
 
 2026-11-25: `rest` had grown to Logo + Notes + StudyEdit + StudyLengths + StudyMilestones + Refresh + Widget
 (≈ 48 min of tests) and hit the 40 min step timeout on every run since 2026-11-23 (runs 45137446390, 45165043450,
-45398848333, 45608039397; `WidgetUITests`, 12 min on CI, never ran). Rebalanced to the table above.
-2026-11-26: 029 added `ActivityUITests` (≈ 9 min, its timing test ≈ 8 min per attempt) to `rest`, and `NotesUITests` grew
-to ≈ 17 min: `rest` hit the 40 min timeout again (run 45811826958; StudyEdit, StudyMilestones and StudyRevealLift
-never ran). Notes, Logo and StudyMilestones moved to a 5th shard.
+45398848333, 45608039397; `WidgetUITests`, 12 min on CI, never ran). Rebalanced.
+2026-11-26: 029 added `ActivityUITests` and `NotesUITests` grew to ≈ 17 min: `rest` hit the 40 min timeout again (run
+45811826958). Notes, Logo and StudyMilestones moved to a 5th shard.
+2026-11-30: 5 shards ran 28–36 min of tests (steps 27–39 min; runs 46340463520, 46350347974, 46359689416): split into
+the 8 above.
 
 **Quarantine** (`-skip-testing` in the shard, `ci.yml`). A quarantined test still runs locally and in
 `ui-only.yml`; the owner fixes it, then removes the skip.

@@ -193,7 +193,11 @@ app-only). Rules:
 - **Consent page** (`oauth.py`, `STYLE`): one column centred 48 px above the middle (optical centre). Two 44 px
   pills: Sign in with Apple (black on light, white on dark) and Continue with Google (Google's Light / Dark button
   colours, its "G" cropped at 22 px from the bundle's 40 px icon-button SVG scaled 1.1x, 11 px to the title).
-- **No** JavaScript, web fonts, external resources, gradients, banners, carousels, device frames or Vyst icons.
+- **Code blocks and Copy buttons** (`/connect`, spec 033c): monospaced system stack, `--surface` fill, hairline
+  ring, radius 12; they wrap, never scroll sideways; `user-select: all`. Copy is a plain ink text button ("Copy" →
+  "Copied" for 2 s), hidden until `/site/copy.js` runs.
+- **No** JavaScript (one exception: `/site/copy.js` on `/connect`, spec 033c), web fonts, external resources,
+  gradients, banners, carousels, device frames or Vyst icons.
 
 ## QA visual checklist
 Screen visuals are judged on real-view renders (`scripts/ios-test.sh --render`) or UI-test screenshots, never hand-built mocks. Glass is judged only on UI-test screenshots.
