@@ -330,7 +330,7 @@ Screenshots (each at the 3 widths × light/dark, Chromium; WebKit at 390 and 144
 ### Phase 2 — Cards and the note editor (web-engineer)
 | # | Criterion (observable) | Validated by |
 |---|---|---|
-| 25 | `study.deck` or D opens `/app/cards` (Back or `deck.close` closes it to Study): "Cards" title, `deck.search` always visible, one `deck.row.<id>` per note from `GET /notes` newest first: meta line with the 028 queue label (`deck.row.<id>.state`) and "N directions", front in ink, back in secondary ink, one line each with an ellipsis; person rows with `deck.row.<id>.photo` (44 px circle); footnote `deck.count` "9 notes · 14 cards" | unit (`queueLabel` = 028's table) + UI |
+| 25 | `study.deck` or D opens `/app/cards` (Back or `deck.close` closes it to Study): "Cards" title, `deck.search` always visible, one `deck.row.<id>` per note from `GET /notes` newest first: meta line with the 028 queue label (`deck.row.<id>.due`) and "N directions" (`deck.row.<id>.state`, only for notes with 2+ cards, as iOS), front in ink, back in secondary ink, one line each with an ellipsis; person rows with `deck.row.<id>.photo` (44 px circle); footnote `deck.count` "9 notes · 14 cards"; the `deck.settings` gear is not in phase 2 (it arrives with Settings in phase 3, AC 36) | unit (`queueLabel` = 028's table) + UI |
 | 26 | Typing in `deck.search` queries `GET /notes?query=` after 0.3 s of no typing (one request per pause, the last answer wins); `/` focuses it (cap shown with `keys:sm:`); empty results "No matches"; empty deck "No cards yet"; failure "Can't reach your deck" + `deck.retry` | unit + UI |
 | 27 | A row's click opens `/app/cards/<id>`; right-click or long-press opens its menu with `deck.row.<id>.edit` and `deck.row.<id>.delete`; Delete/Backspace on a focused row deletes; delete is immediate (`DELETE /notes/{id}`, as iOS's swipe), the row leaves, a failure restores it with "Couldn't delete the card. Try again." | unit + UI |
 | 28 | `study.add`, `deck.add` or N opens the editor "New card" with `editor.type` Basic \| Person (`aria-pressed`); Basic fields `editor.front`, `editor.back`; both directions `editor.direction.front-back` and `editor.direction.back-front` checked by default (027); Person fields `editor.photo` (URL), `editor.name`, `editor.description` with the hint "Role, or how you know them", no direction checked (014c) | unit + UI |
@@ -398,12 +398,15 @@ element (this replaces web-app.md §5's illustrative `study.forgot`/`study.gotIt
   `study.rate.again|hard|good|easy`, `study.report.ask|wrong|drop|doubt|rephrase|other`, `study.report.comment`,
   `study.report.send`, `study.report.cancel`, `study.message`, `study.nextDue`, `study.retry`, `study.logo`,
   `study.shortcuts` (the `?` sheet).
-- Cards: `deck.close`, `deck.settings`, `deck.add`, `deck.search`, `deck.row.<noteId>`, `deck.row.<id>.state`,
-  `deck.row.<id>.photo`, `deck.row.<id>.edit`, `deck.row.<id>.delete`, `deck.message`, `deck.retry`, `deck.count`.
+- Cards: `deck.close`, `deck.settings` (phase 3, AC 36), `deck.add`, `deck.search`, `deck.row.<noteId>`,
+  `deck.row.<id>.due` (queue label), `deck.row.<id>.state` ("N directions", 2+ cards only), `deck.row.<id>.photo`,
+  `deck.row.<id>.edit`, `deck.row.<id>.delete`, `deck.menu.cancel` (closes the row menu), `deck.message`,
+  `deck.error` (delete failure), `deck.retry`, `deck.count`.
 - Editor: `editor.close`, `editor.save`, `editor.type` (segments `editor.type.basic|person`), `editor.<field>`
   (`front`, `back`, `photo`, `name`, `description`), `editor.photoPreview`, `editor.direction.<prompt>-<answer>`
-  (`front-back`, `back-front`, `photo-name+description`, `name-photo+description`, `description-photo+name`, as iOS),
-  `editor.directionsHint`, `editor.error`, `editor.delete`, `editor.discard`, `editor.keepEditing`.
+  (`front-back`, `back-front`, `photo-name+description`, `name-photo+description`, `description-name+photo`, as iOS: answer
+  fields in name, photo, description order), `editor.directionsHint`, `editor.error`, `editor.message` (note load
+  failure), `editor.retry`, `editor.delete`, `editor.discard`, `editor.keepEditing`.
 - Settings: `settings.back`, `settings.account.email`, `settings.tokens`, `settings.signOut`, `settings.connect`,
   `settings.theme` (+ `.system|.light|.dark|.forest`), `settings.aiApp`, `settings.privacy`,
   `settings.deleteAccount`, `settings.deleteAccount.confirm`, `settings.deleteAccount.cancel`.
