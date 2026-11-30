@@ -1,11 +1,12 @@
-"""The /connect pages' data (spec 033e): one row per app, in the home grid's order.
+"""The /connect pages' data (specs 033e, 033f): one row per app, in the home grid's order.
 
-Texts are spec 033d's "Source of truth" table plus 033e's per-page texts, word for word. In plain
+Texts are spec 033d's "Source of truth" table plus 033e's per-page texts and 033f's phone texts,
+word for word. In plain
 text fields `<url>`, `<claude_add_link>`, `<vscode_link>`, `<vscode_web_link>` and `<cursor_link>`
 stand for the deployment's values (`site.py` fills them in, then the template escapes them).
-`note` and `token_steps` are HTML, committed here like the template itself: they hold only in-site
-links and `<code>`. The app's Connect an AI App screen (`ConnectApp`) holds the same commands,
-diffs and notes: change both, and both tests, together. Never put a token here.
+`note`, `phone_note` and `token_steps` are HTML, committed here like the template itself: they
+hold only in-site links and `<code>`. The app's Connect an AI App screen (`ConnectApp`) holds the
+same commands, diffs and notes: change both, and both tests, together. Never put a token here.
 """
 
 from dataclasses import dataclass
@@ -17,7 +18,8 @@ Kind = Literal["direct", "paste", "cli", "editor", "pointer"]
 @dataclass(frozen=True)
 class Logo:
     """The owner's mark, byte for byte (files under `site/media/logos/`, SHA-256 pinned in
-    `test_site.py`). `dark` only where the owner ships a dark variant. `scale` evens out the
+    `test_site.py`; T3 Code's is the one derived file: its icon's glyph without the square, spec
+    033f decision 10). `dark` only where the owner ships a dark variant. `scale` evens out the
     owners' built-in clear space (design note `docs/design/connect.md`, "Logos"); CSS only."""
 
     light: str
@@ -34,11 +36,10 @@ class ConnectPage:
     subtitle: str
     kind: Kind
     next: str  # what to do after the button, <= 60 characters
-    logo: Logo | None = None  # None: the tile and header show the name only
+    logo: Logo
     label: str = ""  # the primary's text (direct, editor, pointer; paste and cli: the template's)
-    link: str = ""  # the primary's href (paste: the app link, shown on a pointer device)
-    web_link: str = ""  # paste: the https link (on a phone, or the only one)
-    next_touch: str = ""  # Vibe: the next line on a phone
+    link: str = ""  # the primary's href (paste: the app link, when the app has one)
+    web_link: str = ""  # paste: the https link (the primary, or the browser line under the app's)
     command: str = ""
     diff: str = ""
     diff_note: str = ""
@@ -47,6 +48,12 @@ class ConnectPage:
     token_diff: str = ""
     token_diff_note: str = ""
     note: str = ""
+    # The phone setup of a chat app (spec 033f "Phone texts"); a coding page's phone setup only
+    # sends the page to the computer, from the template.
+    phone_link: str = ""  # paste: the primary's href on a phone (direct: `link`)
+    phone_next: str = ""  # <= 60 characters
+    phone_line: str = ""  # paste: the secondary line (direct: the template's browser line)
+    phone_note: str = ""
 
 
 CLAUDE = Logo("Claude-Spark-Clay.svg", None, 0.9)
@@ -61,6 +68,32 @@ ENV_STEPS = (
     " the token after the =.",
     "Open a new terminal and run the command.",
 )
+
+
+CLAUDE_NOTE = (
+    "Add it once: it works in Claude on the web, desktop and iPhone, and in Claude Code. The free"
+    " plan allows one custom connector. On Team and Enterprise plans, an owner adds it."
+)
+# "Using another tool?" on the home (spec 033f decision 9): config text, not commands, with `<url>`
+# filled in by site.py. The header only in the token variant: an unset variable would send
+# `Bearer ` and stop the OAuth sign-in in some clients.
+OTHER_CONFIG = """{
+  "mcpServers": {
+    "la-carte": {
+      "url": "<url>"
+    }
+  }
+}"""
+OTHER_TOKEN_CONFIG = """{
+  "mcpServers": {
+    "la-carte": {
+      "url": "<url>",
+      "headers": {
+        "Authorization": "Bearer ${LA_CARTE_TOKEN}"
+      }
+    }
+  }
+}"""
 
 
 def remove_first(cli: str) -> str:
@@ -79,9 +112,9 @@ CONNECT_PAGES = (
         logo=CLAUDE,
         label="Add to Claude",
         link="<claude_add_link>",
-        note="Add it once: it works in Claude on the web, desktop and iPhone, and in Claude Code."
-        " The free plan allows one custom connector. On Team and Enterprise plans, an owner adds"
-        " it.",
+        note=CLAUDE_NOTE,
+        phone_next="Press Add, then Connect and sign in.",
+        phone_note=CLAUDE_NOTE,
     ),
     ConnectPage(
         slug="chatgpt",
@@ -95,7 +128,13 @@ CONNECT_PAGES = (
         web_link="https://chatgpt.com/plugins",
         note="ChatGPT adds MCP servers on the web only. On Business and Enterprise plans, an admin"
         " may need to allow it. On Plus and Pro, ChatGPT can't add cards: use"
-        ' <a href="/connect/codex">Codex</a>.',
+        ' <a href="/connect/codex#computer">Codex</a>.',
+        phone_link="https://chatgpt.com/plugins#no_universal_links",
+        phone_next="Tap Add custom MCP server, paste the URL, tap Create.",
+        phone_line="ChatGPT adds MCP servers on the web only, so this opens your browser.",
+        phone_note="On Business and Enterprise plans, an admin may need to allow it. On Plus and"
+        ' Pro, ChatGPT can\'t add cards: use <a href="/connect/claude#phone">Claude</a> or'
+        ' <a href="/connect/vibe#phone">Vibe</a>.',
     ),
     ConnectPage(
         slug="vibe",
@@ -105,12 +144,15 @@ CONNECT_PAGES = (
         subtitle="Mistral · web, Mac and phone",
         kind="paste",
         next="Paste the URL in New connector › Add custom connector.",
-        next_touch="In Connectors, add a custom connector and paste the URL.",
         logo=MISTRAL,
         link="lechat://app/connections",
         web_link="https://chat.mistral.ai/chat/",
         note="Add it once: it works in Vibe on the web, the Mac app and your phone. On a Team"
         " plan, an admin may need to add it.",
+        phone_link="https://chat.mistral.ai/connections",
+        phone_next="Paste the URL in New connector\u00a0› Add custom connector.",
+        phone_line="Opens in your browser. Once added, it works in the Vibe app too.",
+        phone_note="On a Team plan, an admin may need to add it.",
     ),
     ConnectPage(
         slug="claude-code",
@@ -305,7 +347,7 @@ CONNECT_PAGES = (
         token_diff_note="Vibe saves config.toml in its own format, so comments in it aren't kept."
         " The token goes in ~/.vibe/.env, which only you can read.",
         note="Mistral's terminal agent; the Vibe Mac app's Code sessions share its settings. For"
-        ' Vibe chat, use <a href="/connect/vibe">Vibe</a>.',
+        ' Vibe chat, use <a href="/connect/vibe#computer">Vibe</a>.',
     ),
     ConnectPage(
         slug="t3-code",
@@ -315,9 +357,9 @@ CONNECT_PAGES = (
         subtitle="Runs your coding agents",
         kind="pointer",
         next="Then restart the agent's session in T3 Code.",
-        logo=None,  # its only mark is an app-icon square (design note, "Logos")
+        logo=Logo("t3code-mark-black.svg", "t3code-mark-white.svg", 0.9),  # derived (033f)
         label="Set up Claude Code",
-        link="/connect/claude-code",
+        link="/connect/claude-code#computer",
         note="T3 Code runs the agents you already use and loads the MCP servers each one has. Add"
         " La Carte to that agent once.",
     ),

@@ -321,8 +321,6 @@ img, video { display: block; max-width: 100%; height: auto; }
   text-align: center;
   text-decoration: none;
 }
-/* Names-only (T3 Code): an empty mark slot keeps the name on the row's name line. */
-.tile:not(:has(.mark))::before { content: ""; flex: none; width: var(--mark-size); height: var(--mark-size); }
 .tile:hover { box-shadow: 0 0 0 1px var(--ink-secondary); }
 .tile:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: var(--radius-tile); }
 .tile .name { font-size: var(--text-subheadline); font-weight: 500; line-height: 1.25; }
@@ -429,14 +427,53 @@ img, video { display: block; max-width: 100%; height: auto; }
 .connect pre.diff code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--text-footnote); }
 .connect pre.diff .line { display: block; padding-left: 2ch; text-indent: -2ch; }
 .connect .privacy { margin-top: var(--space-xl); }
-/* Which control a device gets, by CSS only (spec 033e decision 3): a phone gets the https link and
-   "Open this page on your Mac." for the editors; anything with a hovering pointer gets the rest. */
-@media not all and (hover: none) and (pointer: coarse) {
-  .on-touch { display: none; }
+/* Phone and computer setups (spec 033f; docs/design/connect.md): every /connect page holds both. A phone (touch,
+   no hover, short side <= 500 px: every iPad stays on the computer) gets the phone setup; the Phone | Computer
+   switch's fragment (#phone / #computer, empty targets at the top of .page) overrides it. No script. */
+.setup-target { position: absolute; top: 0; }
+.setup-phone { display: none; }
+@media (hover: none) and (pointer: coarse) and ((max-width: 500px) or (max-height: 500px)) {
+  .setup-phone { display: block; }
+  .setup-computer { display: none; }
 }
-@media (hover: none) and (pointer: coarse) {
-  .on-pointer { display: none; }
+body:has(#phone:target) .setup-phone { display: block; }
+body:has(#phone:target) .setup-computer { display: none; }
+body:has(#computer:target) .setup-computer { display: block; }
+body:has(#computer:target) .setup-phone { display: none; }
+/* The switch: an iOS segmented control, 24 px under the title block and 24 px above the first action. */
+.seg { margin-top: var(--space-l); display: inline-flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--hairline); }
+.seg a {
+  position: relative;
+  min-width: 84px;
+  min-height: 32px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  font-size: var(--text-footnote);
+  font-weight: 500;
+  color: var(--ink);
+  text-decoration: none;
 }
+.seg a::after { content: ""; position: absolute; inset: -6px 0; }  /* a 44 px hit area */
+.seg a[aria-current] { background: var(--surface); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12), 0 0 0 0.5px var(--hairline); font-weight: 600; }
+.seg a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+@media (prefers-color-scheme: dark) {
+  .seg a[aria-current] { background: color-mix(in srgb, var(--ink) 24%, var(--surface)); box-shadow: none; }
+}
+.connect .seg + h2.group, .seg + .act { margin-top: var(--space-l); }
+/* "Send this page to your computer": outlined on the home (the tiles are the main path there), filled on a coding
+   page's phone setup (its one action). Under it the page's address, in ink, breaking only after a `/`. */
+.primary.secondary { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.coding-names { margin-top: var(--space-s); }
+.coding-names + .primary, .act > .next + .primary { margin-top: var(--space-m); }
+.act > .next:first-child { margin-top: 0; }
+.connect .address-line { margin-top: var(--space-m); font-size: var(--text-subheadline); }
+.address { color: var(--ink); }
+/* "Using another tool?" (home): the app pages' label, snippet and details styles. */
+.other-next { margin-top: var(--space-s); }
+details.other > .other-next { margin-top: var(--space-xs); }
 /* site.py wraps each token of a code block in .tok: a line breaks only at a space, never after a token's `-`. A
    token wider than the block (a long JSON argument, a URL at phone width) breaks at the block's edge, not after a
    `-` that would read as hyphenation, so nothing scrolls sideways. text-indent: a diff line's hanging indent is

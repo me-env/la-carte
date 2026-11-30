@@ -1,8 +1,13 @@
-// Spec 033e: the copy controls of the /connect pages. With the clipboard API: marks <html> with
-// "can-copy" (a link's label then reads "Copy URL and open …"), shows the hidden buttons, and on a
-// click copies the target block's text, synchronously, before a link leaves. A link then follows
-// itself: this script never navigates. A button reads "Copied" for 2 s. No network, no storage.
-// Without the clipboard API nothing changes: buttons stay hidden, select-all still works.
+// Specs 033e, 033f. No network, no storage, never navigates. [data-copy]: copies the target's
+// text inside the click; "Copied" 2 s. [data-share]: the share sheet, else a copy. Without the
+// APIs, buttons stay hidden.
+const flash = (control, label, text) => {
+  control.textContent = text;
+  clearTimeout(control.reset);
+  control.reset = setTimeout(() => {
+    control.textContent = label;
+  }, 2000);
+};
 if (navigator.clipboard) {
   document.documentElement.classList.add("can-copy");
   for (const control of document.querySelectorAll("[data-copy]")) {
@@ -12,14 +17,19 @@ if (navigator.clipboard) {
     control.addEventListener("click", () => {
       const block = document.getElementById(control.dataset.copy);
       const copied = navigator.clipboard.writeText(block.textContent);
-      copied.then(() => {
-        if (!isButton) return;
-        control.textContent = "Copied";
-        clearTimeout(control.reset);
-        control.reset = setTimeout(() => {
-          control.textContent = label;
-        }, 2000);
-      }, () => {}); // denied or unavailable: the label stays
+      copied.then(() => isButton && flash(control, label, "Copied"), () => {});
+    });
+  }
+}
+if (navigator.share || navigator.clipboard) {
+  for (const control of document.querySelectorAll("[data-share]")) {
+    const label = control.textContent;
+    control.hidden = false;
+    control.addEventListener("click", () => {
+      const url = document.getElementById(control.dataset.share).textContent;
+      if (navigator.share) return navigator.share({ url }).catch(() => {});
+      const copied = navigator.clipboard.writeText(url);
+      copied.then(() => flash(control, label, "Link copied"), () => {});
     });
   }
 }
