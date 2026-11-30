@@ -1,25 +1,44 @@
 # QA: 033e /connect v2 (app grid, one page per app)
 
-Verdict: **FAIL** (one visual bug: the logos aren't evenly sized; every functional criterion passes)
-Date: 2026-11-30 · Branch `connect-v2` @ 801e456 (spec as amended in 4d072c1: logos on except T3 Code, plus the trademark line).
-The first pass ran on 6472c0e. All 114 `set` renders are byte-identical between 6472c0e and 801e456.
-Runs: `qa/screenshots/033e-connect-v2/web/` (set: `LA_CARTE_PUBLIC_URL=https://la-carte.example`,
-`LA_CARTE_SOURCE_URL=https://example.com/src`, throwaway `LA_CARTE_DB_KEY`), `qa/screenshots/033e-connect-v2/web-unset/`,
-`qa/screenshots/033e-web/` (Playwright, new spec), `qa/screenshots/033e-web-full/` (full web suite)
+Verdict: **FAIL** (re-check after eb68d76: bugs 1 and 2 are fixed, but the bigger Blossom scale makes design-review
+fail on 12 app-page renders; bug 3)
+Date: 2026-11-30 · Branch `connect-v2` @ eb68d76 (per-logo scales for equal optical weight, top-aligned tiles,
+`--mark-size`, an empty mark slot for T3 Code). First pass on 6472c0e, second on 801e456.
+Runs: `qa/screenshots/033e-connect-v2/web/` (re-rendered on eb68d76, set: `LA_CARTE_PUBLIC_URL=https://la-carte.example`,
+`LA_CARTE_SOURCE_URL=https://example.com/src`, throwaway `LA_CARTE_DB_KEY`), `qa/screenshots/033e-connect-v2/web-unset/`
+(801e456, the logo change doesn't touch the unset branch), `qa/screenshots/033e-web/` (Playwright), `qa/screenshots/033e-web-full/`
+(full web suite, 801e456)
+
+## Re-check on eb68d76
 Commands:
 - `scripts/api-test.sh` ✅ (816 passed, ruff clean)
-- `scripts/web-render.sh` ✅ (home at 320/390/1280 and all 11 app pages at 320/390/1280, light + dark, `--details-open`,
-  plus unset renders of home, claude and codex at 390/1280: 126 PNGs, 0 overflow, broken image, CSP or console errors)
-- `design-review.py --mode web` ✅ (126/126 PASS)
-- `scripts/web-e2e.sh 033e-web e2e/connect-site.spec.ts` ✅ (18 passed; the 8 skips are the clipboard tests, which run
-  in Chromium only)
-- `scripts/web-e2e.sh 033e-web-full` ✅ (187 passed, 25 skipped, no regressions)
-- iOS: no change in this phase (AC 17 is phase 3), so no iOS UI run.
+- `scripts/web-render.sh` ⚠️ exit 1: home and all 11 app pages at 320/390/1280, light + dark, `--details-open`
+  (114 PNGs). 12 renders report OVERFLOW (bug 3); no broken image, CSP or console error.
+- `design-review.py --mode web` ❌ 102/114 PASS. FAIL `overflow 0.8` on `web-connect-chatgpt-{320,390}-{light,dark}-set`
+  and `web-connect-codex-{320,390}-{light,dark}-set[-open]`.
+- `scripts/web-e2e.sh 033e-web e2e/connect-site.spec.ts` ✅ (18 passed; the 8 skips are the Chromium-only clipboard tests)
 
-Black-box curl check (my own script, written from the spec tables, not from the code), against two live APIs started
-from the worktree: one with the placeholder settings and one without. In the `set` state it reported **0 failures**
-across all 12 pages. In the `unset` state the only differences are the expected ones: the connector URL falls back to
-`http://127.0.0.1:8000/mcp`, so the URL-bearing strings differ from the test URL, and there is no source sentence.
+Logo ink boxes, measured from the 2x renders (pixels differing from the tile surface, CSS px; same numbers light and dark):
+
+| Mark | scale | tile 44 px (320/390) | tile 56 px (1280) | ink area at 1280 | header 64 px |
+|---|---|---|---|---|---|
+| Claude spark | 0.9 | 39.5×39.5 | 50×50 | 1072 px² | 57.5×57 |
+| OpenAI Blossom | 1.65 | 36×36 | 46×46 | 880 px² | 53×53 |
+| Mistral | 1 | 38×27.5 | 49×35 | 1006 px² | 56×40 |
+| OpenCode | 0.72 | 25.5×32 | 32.5×40 | 1180 px² | 38×46 |
+| Pi | 1.33 | 35×35 | 44×44 | 1210 px² | 50×50 |
+| VS Code | 0.8 | 35×35 | 45×45 | 1123 px² | 51×51 |
+| Cursor | 0.84 | 32×37 | 42×47 | 1098 px² | 47×54 |
+
+- **Bug 1 fixed.** The ink areas now span 880–1210 px² at 1280 (×1.37), against 640–1770 (×2.8) before. The Blossom is
+  no longer the small one and OpenCode no longer the heavy one: thin marks have the larger boxes, solid marks the
+  smaller ones, which reads as even weight (`web-connect-home-1280-dark-set.png`, `web-connect-home-320-light-set.png`).
+  The app headers use the same scales and match (`web-connect-chatgpt-390-dark-set.png`, `web-connect-opencode-1280-light-set.png`).
+- **Bug 2 fixed.** At 320 the ink centres in each row are within 0.4 px: 380.8 / 381.0 / 381.2 (chat row),
+  556.8 / 557.0 / 557.0 (Claude Code wraps to two lines), 707.0 / 707.2 (Pi, Vibe CLI), 839.0 / 839.0. T3 Code's empty
+  slot puts its name on the row's name line (`web-connect-home-320-light-set.png`, `web-connect-home-1280-dark-set.png`).
+- Every logo stays inside its tile with clear space (the Blossom's 72.6 px box at 320 starts 1.7 px under the tile top,
+  but its ink starts 20 px down).
 
 ## Acceptance criteria
 | # | Result | Evidence |
@@ -41,7 +60,7 @@ across all 12 pages. In the `unset` state the only differences are the expected 
 | 15 | PASS | pytest (`test_oauth.py`, green) |
 | 16 | NOT INSTALLED | `opencode` is not on this Mac: diff fidelity not run (see "AC 21 / CLIs") |
 | 17 | N/A this phase | iOS phase 3 |
-| 18 | PASS, except the logo sizing (bug 1) | All the listed renders and more, light + dark, `-open` variants; design-review 126/126. Clipboard after the ChatGPT tab opens and the "Copied" → "Copy command" cycle: verified in Chromium (Playwright). Real Safari and Chrome on the Mac with the Vibe app: user check 2 |
+| 18 | FAIL: design-review red on 12 renders (bug 3); logo sizing now fixed | All the listed renders and more, light + dark, `-open` variants; design-review 126/126. Clipboard after the ChatGPT tab opens and the "Copied" → "Copy command" cycle: verified in Chromium (Playwright). Real Safari and Chrome on the Mac with the Vibe app: user check 2 |
 | 19 | Left for the user | Checklist 1–6 and the glance in 7 |
 | 20 | PASS | Every `.svg` under `/site/media/logos/` is served with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'`. A scan of all 10 files finds no `<script`, `on…=`, `href=`, `<foreignObject`, `<!ENTITY`, `<!DOCTYPE` or `url(http` |
 
@@ -55,9 +74,9 @@ across all 12 pages. In the `unset` state the only differences are the expected 
   check 5) stays open.
 
 ## Visual review
-- [x] Background edge to edge, light + dark, every width. No overflow at 320.
+- [ ] Background edge to edge, light + dark, every width. No overflow: **no**, the header Blossom box passes the left edge at 320/390 (bug 3).
 - [x] Logos are crisp at 2x: the SVGs are vector, with no blur or jaggies (`web-connect-home-1280-dark-set.png`).
-- [ ] **Logos evenly sized: no** (bug 1).
+- [x] Logos evenly sized (fixed in eb68d76, table above).
 - [x] Vibe button: "Copy URL and open Vibe" with a space (`web-connect-vibe-390-light-set.png`,
   `web-connect-vibe-1280-dark-set.png`). The earlier "openVibe" bug is gone. Note: `textContent` still reads
   "Copy URL and openOpen Vibe" because both spans are in the DOM. That's by design: the rendered text and
@@ -68,11 +87,24 @@ across all 12 pages. In the `unset` state the only differences are the expected 
 - [x] Trademark line on every page, secondary colour, wraps cleanly at 320.
 - [x] Monochrome diffs, wrapped long `open '…'` command (`web-connect-vscode-1280-light-set-open.png`,
   `web-connect-codex-390-light-set-open.png`, `web-connect-opencode-1280-dark-set-open.png`).
-- [ ] At 320, the logos in a coding row don't line up (bug 2, minor).
+- [x] At 320, a row's logos line up (fixed in eb68d76).
 - Accessibility (VoiceOver, text size): deferred.
 
 ## Bugs
-1. **Logos are not evenly sized** (`web-connect-home-1280-light-set.png`, `web-connect-home-390-dark-set.png`).
+3. **Header Blossom box passes the viewport's left edge at 320 and 390 (design-review FAIL).** On `/connect/chatgpt`
+   and `/connect/codex`, `header.app-head > span.mark > picture > img.scale-165` is a 64 px box scaled by 1.65 =
+   105.6 px, centred on the slot at x 20–84, so its rect runs from x −0.8 to 104.8. The page margin is 20 px below
+   481 px, so any scale above 1.625 crosses the edge. web-render reports `OVERFLOW … past 0.8` and design-review fails
+   `overflow 0.8 (limit 0)` on 12 renders (both pages, 320 and 390, light and dark, plus Codex `-open`). The ink itself
+   starts at x 25.5, so nothing is visibly cut, and 1280 is clean (the margin is wider).
+   Repro: `scripts/web-render.sh --out DIR --state set --path /connect/chatgpt:c --width 390` then
+   `uv run scripts/design-review.py --mode web DIR/*.png`.
+   Expected: design-review green. Fix options for design-lead: a header-only cap at scale ≤ 1.62 (the Blossom ink would
+   be about 52 px instead of 53), or clip the transparent box inside `.mark` (`overflow: clip`) and confirm that
+   web-render then reports the clipped rect. Re-run the two commands above.
+
+Fixed in eb68d76 (kept for the record):
+1. (fixed) **Logos are not evenly sized** (`web-connect-home-1280-light-set.png`, `web-connect-home-390-dark-set.png`).
    Ink boxes measured from the 2x renders at 1280 (tile mark slot 56 px), in CSS px:
    - Claude spark 49×49, VS Code 49×49, Cursor 44×49, OpenCode 40×49, Mistral 49×35, Pi 41×41, **OpenAI Blossom 39×39**.
    - The Blossom (ChatGPT, Codex) is about 20% smaller than its neighbours even at `scale(1.4)`, because the file has
@@ -83,7 +115,7 @@ across all 12 pages. In the `unset` state the only differences are the expected 
    Expected (design note: "transform: scale() evens out the owners' built-in clear space"): marks of about the same
    optical size. Fix suggestion, for design-lead to set: Blossom about `scale(1.75)`, Pi about `scale(1.5)`, and
    consider OpenCode about `scale(0.8)`. Re-render the home and check again.
-2. **(minor) At 320, a row's logos sit at different heights.** "Claude Code" wraps to two lines, so its tile grows
+2. (fixed) **(minor) At 320, a row's logos sit at different heights.** "Claude Code" wraps to two lines, so its tile grows
    and, with the content centred, its spark sits about 10 px higher than the Codex and OpenCode marks in the same row
    (`web-connect-home-320-light-set.png`). Top-aligning the tile content (or a fixed mark offset) would keep the marks
    on one line.
