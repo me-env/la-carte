@@ -53,11 +53,8 @@ for url in "$TEST_RUNNER_LA_CARTE_EMPTY_API_URL" "$TEST_RUNNER_LA_CARTE_ACTIVITY
 done
 
 # Seed order matters: spec 001 #10 studies `greeting` then `gratitude` (due order = creation order).
-for pair in "greeting|hello" "gratitude|thank you"; do
-  curl -sf -X POST "$LA_CARTE_API_URL/cards" -H "Authorization: Bearer $LA_CARTE_API_TOKEN" \
-    -H 'Content-Type: application/json' \
-    -d "{\"front\":\"${pair%%|*}\",\"back\":\"${pair##*|}\"}" >/dev/null
-done
+source "$ROOT/scripts/_e2e-seed.sh"
+seed_deck "$LA_CARTE_API_URL" "$LA_CARTE_API_TOKEN"
 for pair in "river|flowing water" "mountain|a high hill" "lantern|a portable light" "harbor|a sheltered port"; do
   curl -sf -X POST "$TEST_RUNNER_LA_CARTE_ACTIVITY_API_URL/cards" -H "Authorization: Bearer $LA_CARTE_API_TOKEN" \
     -H 'Content-Type: application/json' \

@@ -16,10 +16,12 @@
     "lint": "eslint --max-warnings 0 .",
     "lint:design": "node scripts/lint-design.mjs",
     "test": "vitest run",
+    "e2e": "playwright test",
     "render": "vite build --mode render && vite preview --mode render --outDir dist-render --host 127.0.0.1 --port 4391 --strictPort"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@playwright/test": "1.65.1",
     "@sveltejs/vite-plugin-svelte": "7.3.2",
     "@tailwindcss/vite": "4.3.5",
     "@testing-library/svelte": "5.4.2",
