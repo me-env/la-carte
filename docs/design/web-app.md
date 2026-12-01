@@ -1,6 +1,7 @@
 # Web app: design exploration (2026-11-30)
 
-Owner: design-lead. **Status: phase 1 (sign-in, Study) built on branch `web-app` and reviewed (§11); phases 2–3 not built.** The web version of La Carte: sign in, then study and
+Owner: design-lead. **Status: phases 1–3 built and live. From 1024 px the app now has its own desktop layout (§14,
+2026-12-01), which replaces this doc's "the window is the phone screen" rule at those widths.** The web version of La Carte: sign in, then study and
 edit the one deck in a browser. Same feature set as the iOS app, nothing new. When the user has answered the open
 questions (end of this doc), architect turns this into a spec; this doc stays the design reference for it.
 
@@ -16,8 +17,8 @@ Mockups (static HTML + Tailwind, not committed): `<scratchpad>/design-lead/tw/`:
 
 ## 1. Principles: the iOS app's minimalism, in a browser
 
-1. **One thing on screen.** Study is the card's text, centred, large; everything else is quiet. No sidebar, no
-   dashboard, no stats. The window is the phone screen.
+1. **One thing on screen.** Study is the card's text, centred, large; everything else is quiet. No dashboard, no
+   stats. Below 1024 px the window is the phone screen; from 1024 px the app is a desktop app with a sidebar (§14).
 2. **Paper, not UI.** Flat `background`, no card surface behind the text (the blind A/B rejected one, §7), no
    gradients, no shadows except a sheet over the window.
 3. **Phone first, then the same composition wider.** Every screen is designed at 390 px; wider windows add
@@ -306,10 +307,10 @@ height comes from a 44 px slot instead (§6 `StudyBar`). Added by design-lead af
 | (none) | 0, designed at **390** | the iOS screens: Study bar 16 px from the edges, card text in the full width (24 px margins), rating row at the bottom with **Forgot · Got it**; sheets fill the window; no key hints |
 | `sm` | 600 | key hints may show (`keys:sm:`): only with a keyboard and a fine pointer |
 | `md` | 720 | **four rating buttons, Forgot · Hard · Got it · Easy** (pointer and touch alike; user, 2026-11-30); Study becomes a centred 640 × 600 column (vertically centred in taller windows, bottom padding 24 instead of 48); sheets float: 640 wide, 760 tall at most, radius 20, 40 px from the window's edges, over a dimmed Study (an iPad form sheet; as wide as Study's column, so it covers its bar and its close button sits over the Deck button) |
-| `lg` | 1024 | wide desktop: card text × 1.25 (`--card-scale`: a laptop is read from about 1.5× a phone's distance; only card text scales, chrome stays its size); Study bar inset 24 px top and bottom |
+| `lg` | 1024 | **the desktop layout (§14)**: sidebar + content panes, no sheets for Cards / editor / Settings; card text × 1.25 (`--card-scale`: a laptop is read from about 1.5× a phone's distance; only card text scales, chrome stays its size); Study bar inset 24 px top and bottom |
 
-Nothing more for wide desktops: past 1024 the 640 px column and its 1.25 type stay as they are (an `xl:` step would
-only spread things to the corners, which principle 3 refuses). Breakpoints are in rem (16 px in media queries
+Past 1024 the layout is §14's; Study's 640 px column and its 1.25 type stay as they are (an `xl:` step would only
+spread the card to the corners). Breakpoints are in rem (16 px in media queries
 whatever the root size). Safe areas through `safe-area` (`env(safe-area-inset-*)`, `viewport-fit=cover`); `h-dvh`
 so mobile Safari's bars don't hide the rating row.
 
@@ -786,3 +787,202 @@ a password." (§5 updated).
    "Scripts and agents using it stop working." / Cancel · **Revoke** (destructive, semibold); focus starts on
    Cancel. Test ids `tokens.revoke.confirm` / `tokens.revoke.cancel`.
 
+
+## 14. Desktop (from 1024 px, 2026-12-01)
+
+User, on the live app: "looks wrong. like phone design weird on pc (works for phone format) but pc format should look pc
+native." Everything below 1024 px stays exactly as §3–§6. From `lg` (1024) the app is laid out like a Mac or desktop web
+app (Apple Notes and Mail, Things, Linear): a sidebar, content in panes, and pointer-sized controls. Study stays the calm
+centred card.
+
+### 14.1 What read as "phone on a PC" (renders of `0d26e02` at 1440×900 and 1280×800)
+1. **Cards, the editor and Settings are iPad form sheets**: 640 px panels over a grey scrim that dims the empty Study
+   behind them, with an `xmark` to close. On a 1440 px screen the list shows 6 notes and wastes about 55 % of the window.
+2. **Navigation is iOS's**: Settings is reached only from Cards (gear → a pushed sheet with a back chevron). There is
+   no app-level navigation, and the window never shows where you are.
+3. **Study's bar floats in mid-window**: the list and plus icons and the counter sit inside the 640 px column at
+   y ≈ 196, like a phone nav bar dropped into the page. The icons have no labels and the app shows no name.
+4. **Phone list rows**: each note is its own rounded `surface` box about 100 px tall, with three lines.
+5. **Phone editor**: the editor replaces the list as another sheet, with a `checkmark` as Save, a full-width
+   "Delete card" row, and a centred 88 px avatar.
+6. **Action sheets**: right-clicking a row opens an iOS action sheet (Edit / Delete / Cancel) over a scrim, not a menu.
+7. **Touch sizes everywhere**: 44 px icon buttons, 47 px cells and 17 px body text in lists, at about 1.5× a desktop
+   app's density.
+
+### 14.2 The direction: sidebar + panes (blind A/B, §14.11)
+```
+┌──────────────┬────────────────────────────────────────────────────────┐
+│ ▮ la carte   │                                                        │  Study: the 640 × 600 column
+│ ▭ Study      │                  22 to review                          │  centred in the content area
+│ ☰ Cards    7 │                  serendipity                           │
+│ + New card N │          finding something good without …              │
+│              │          Forgot    Hard    Got it    Easy              │
+│ ⚙ Settings   │            1        2        3        4                │
+│ ada@…        │                                                        │
+└──────────────┴────────────────────────────────────────────────────────┘
+┌──────────────┬──────────────────────┬─────────────────────────────────┐
+│ sidebar      │ Cards 7 notes·11  +  │ Edit card            Revert Save│  Cards: list + editor pane
+│              ├──────────────────────┼─────────────────────────────────┤  (one 52 px toolbar line,
+│              │ [Search          / ] │ ┌ Front ──────────────┐         │   one hairline under it)
+│              │ serendipity      New │ │ Back                │         │
+│              │ Ada Lovelace  3 days │ └─────────────────────┘         │
+└──────────────┴──────────────────────┴─────────────────────────────────┘
+```
+Renders (real Svelte components with the tokens and recipes below, 1440×900, 1280×800, 1024×768, light and dark):
+`design-review.py --mode web` **42 of 42 PASS**.
+
+### 14.3 Tokens (`app.css`)
+```css
+/* in @theme */
+--container-sidebar: 232px;   /* desktop: the sidebar */
+--container-list: 360px;      /* desktop: the Cards list pane */
+/* utilities */
+@utility shell-sidebar { grid-template-columns: var(--container-sidebar) minmax(0, 1fr); }
+@utility split-list { grid-template-columns: var(--container-list) minmax(0, 1fr); }
+```
+Two more spacing steps for desktop only: `8` (32 px, a pointer-sized control) and `13` (52 px, the toolbar line). As
+everywhere, no arbitrary values.
+
+**Touch at 1024+ (iPad landscape, touch laptops):** the layout is the same, but the controls stay 44 px. Every
+compact height in this section is written `h-11 keys:h-8` (sidebar items, buttons, the search field, icon buttons):
+32 px only with a fine pointer (the `keys:` variant, §2). List rows already pass 44.
+
+### 14.4 How it is built (for web-engineer)
+- `App.svelte` holds one rune, `wide = matchMedia("(min-width: 64rem)")`, and listens for changes. CSS alone can't do
+  this: a modal `<dialog>` can't become an inline pane. When `wide`, App renders `Shell` (sidebar + content) and puts
+  the route's view in the content area. Otherwise it renders exactly what it renders today.
+- `Sheet.svelte` gets an `inline` prop. When `inline`, it renders a `<section aria-labelledby>` (`flex h-full min-h-0
+  flex-col`) instead of the modal `<dialog>`, with no scrim, focus trap or `animate-sheet-in`. Deck, NoteEditor,
+  Settings and AccessTokens pass `inline={wide}`. Their headers switch on `wide` too (14.6–14.8). Stores, routes and
+  behaviour don't change.
+- Routes don't change: `/app/` Study, `/app/cards` Cards with no selection, `/app/cards/<id>` and `/app/cards/new` Cards
+  with the editor pane, `/app/settings`, `/app/settings/tokens`. Clicking a sidebar item `navigate`s to its route, so
+  Back and Forward work as they do today. At `wide`, Cards stays mounted under the editor (the list is visible).
+- Resizing across 1024 swaps layouts on the same route. An open editor keeps its store, so no edit is lost.
+
+### 14.5 Shell and sidebar (`Shell.svelte`, new)
+| Element | Classes / content |
+|---|---|
+| shell | `grid h-dvh shell-sidebar` |
+| sidebar `<aside>` | `flex min-h-0 flex-col border-r border-hairline bg-ink/3 px-3 pb-3` |
+| brand row | `flex h-13 shrink-0 items-center gap-2 px-2.5`: `Logo variant="still"` `size-4.5` + "la carte" `text-subheadline font-semibold tracking-title` (not a link) |
+| `<nav aria-label="la carte">` | `mt-2 grid gap-0.5`: **Study** (glyph `stack`, new: a 15 × 12 rounded rect with a 9 px line above it, the `rectangle.stack` idea), **Cards** (`list`, with the note count) |
+| nav item (`<a href>`) | `flex h-11 keys:h-8 w-full cursor-pointer items-center gap-2.5 rounded-thumb px-2.5 text-subheadline text-ink hover:bg-ink/4 focus-ring`; current: `aria-current="page"` + `bg-ink/6 font-medium`; glyph `size-4.5` stroke 1.7 in `text-ink-secondary`; count `text-footnote text-ink-secondary tabular-nums` on the right |
+| New card (`<button>`) | the nav-item recipe + `mt-4 text-ink-secondary hover:text-ink`, glyph `plus`, a trailing `N` key cap (the `/` cap recipe, `keys:` only) |
+| bottom block | `mt-auto grid gap-0.5`: **Settings** (`gear`, nav item), then the account email `truncate px-2.5 pt-2 text-footnote text-ink-secondary` |
+| content | `min-h-0 min-w-0` |
+
+There is no due count on Study: Study's own counter says it, with its milestone popover, and the critic flagged a
+second "22" as duplication. The Cards count is the number of notes (`deck.notes.length` once loaded; hidden until
+then). Every glyph in the chrome is 18 px, logo included (design-review's sibling-size check).
+
+**Ids:** `nav.study`, `nav.cards`, `nav.cards.count`, `nav.add`, `nav.settings`, `nav.account`.
+
+### 14.6 Study at `wide`
+- The frame stays `h-dvh md:grid md:place-items-center`, but now inside the content area, so the 640 × 600 column
+  centres in the space right of the sidebar.
+- **The bar loses its two icon buttons** (Cards and Add are in the sidebar): `study.deck` and `study.add` are not
+  rendered at `wide`. The 44 px slot with the counter or notice stays where it is, so the card doesn't move.
+- **Rating row:** four equal columns, so the 1 2 3 4 caps sit on one grid. Each `TextButton` in the row gets
+  `lg:w-24`, and the row `lg:gap-2` (96 px columns). The hover fill (`hover:bg-hairline`, radius 12) already shows
+  them as buttons.
+- All caught up, empty, offline, loading, the report menu (centred, §5), the shortcuts sheet and the milestones
+  popover: unchanged.
+
+### 14.7 Cards (list pane + editor pane)
+`Deck` at `wide`: `grid h-full split-list`. The left column is the list pane; the right column is the editor pane or
+the empty pane.
+
+| Element | Classes / content |
+|---|---|
+| list pane | `flex min-h-0 flex-col border-r border-hairline` |
+| toolbar | `flex h-13 shrink-0 items-center gap-2 border-b border-hairline pr-2 pl-4`: "Cards" (`#deck-title`, `text-subheadline font-semibold`, `tabindex=-1 outline-none`) · count `flex-1 text-footnote text-ink-secondary` ("7 notes · 11 cards": the count footnote moves here from under the list) · `+` icon button `grid size-11 keys:size-8 place-items-center rounded-thumb hover:bg-ink/6 focus-ring`, glyph 18 px, `aria-label="New card"`, id `deck.add` |
+| search | `mx-3 mt-3 mb-2 flex h-11 keys:h-8 items-center gap-2 rounded-thumb bg-ink/5 px-2.5 text-ink-secondary focus-within:outline-2 focus-within:outline-ink`; glyph `size-4` stroke 1.8; input `text-subheadline`; the `/` cap and the clear button as §6 (clear button `size-8 -mr-1.5`) |
+| list | `<ul>` `min-h-0 flex-1 overflow-y-auto px-2 pb-4` |
+| row (`NoteRow wide`) | `flex w-full cursor-pointer items-center gap-3 rounded-thumb px-3 py-2 text-left focus-ring hover:bg-ink/4`; selected (`aria-current="true"`): `bg-ink/7`. Line 1: `flex items-baseline gap-3` = front (person: name) `min-w-0 flex-1 truncate text-subheadline font-medium text-ink` + queue label `shrink-0 text-footnote text-ink-secondary`. Line 2: back (person: description) `block truncate text-subheadline text-ink-secondary`. Person: avatar `size-9 rounded-full` before the text. "N directions" is not in the row (it is in the editor's Directions group). 56–60 px per row |
+| empty pane (no selection) | `grid place-items-center text-subheadline text-ink-secondary`: "No card selected", id `deck.detail.empty` |
+| messages (No matches, No cards yet, offline) | in the list pane, as today, `mt-16` |
+
+**Selection** is the route. Clicking a row navigates to `/app/cards/<id>`, and the row matching the route is
+selected. ↑ and ↓ on a focused row move focus and selection (navigate with `replace`, so Back doesn't walk the list).
+Enter on a row focuses the editor's first field. Delete and Backspace on a focused row delete it, as today.
+**Right-click** opens a menu at the pointer instead of the action sheet: a `popover` element positioned at the click,
+`min-w-40 rounded-row bg-surface-raised p-1 shadow-popover`, items `flex h-11 keys:h-7 w-full items-center rounded-thumb
+px-2.5 text-subheadline hover:bg-ink/6 focus-ring`, Edit and Delete (Delete `text-destructive`), no Cancel (Esc and an
+outside click close it: `popover="auto"`). Ids stay `deck.row.<id>.edit` / `.delete`.
+
+### 14.8 Note editor pane (`NoteEditor` at `wide`)
+| Element | Classes / content |
+|---|---|
+| pane | `flex h-full min-h-0 flex-col` (the inline Sheet) |
+| toolbar | `flex h-13 shrink-0 items-center justify-between gap-2 border-b border-hairline px-6`: title left (`#editor-title`, `text-subheadline font-semibold`, same strings as today), then on the right **Revert** (only while dirty) and **Save** |
+| button recipe | `inline-flex h-11 keys:h-8 cursor-pointer items-center rounded-thumb px-3 text-subheadline font-medium focus-ring` |
+| Revert | + `text-ink-secondary hover:bg-ink/4 hover:text-ink`; puts the fields back to the loaded note (a new note: empties them). id `editor.revert` |
+| Save | enabled: + `bg-ink text-background hover:bg-ink/85`; disabled (`!canSave`, nothing to save or invalid): + `cursor-default text-ink-secondary ring-1 ring-ink/16 ring-inset`, with `disabled`. (A grey fill measured 4.50:1 in dark and failed design-review, so it is outlined.) id `editor.save` |
+| body | `min-h-0 flex-1 overflow-y-auto px-6 pb-10` > `max-w-measure` (**left-aligned**, no `mx-auto`: the form starts under the toolbar title) |
+| person preview | 88 px circle, left-aligned (`mt-6`, no `mx-auto`) |
+| groups, fields, Directions, footers | §6 recipes unchanged; Directions rows `min-h-10` (40 px) with an 18 px check |
+| Basic / Person (new note) | the segmented control left-aligned (`my-4 w-55`, no `mx-auto`) |
+| Delete | no longer a full-width group. `mt-10 flex items-center justify-between px-4`: "Added 12 Nov" (`created_at`, the §5 date format, `text-footnote text-ink-secondary`) on the left, and the button recipe + `-mr-3 text-destructive hover:bg-ink/4` "Delete card" on the right, same behaviour and id `editor.delete` |
+
+The `xmark` Close is not rendered at `wide` (the pane closes when you pick something else). **Leaving a dirty editor**
+(another row, a sidebar item, Esc, Back) asks "Discard changes?" through the existing Alert, as closing the sheet does
+today. **Keys:** ⌘S / Ctrl+S and ⌘Enter / Ctrl+Enter save (preventDefault on the browser's Save Page); Esc in a field
+blurs to the selected row; Esc on the row with a clean editor clears the selection (`/app/cards`). New card (`N`, the
+sidebar or the `+`) opens `/app/cards/new` in the pane and focuses Front, as today.
+
+### 14.9 Settings and Access Tokens (panes)
+`Settings` at `wide`: the inline Sheet in the content area. Toolbar `flex h-13 shrink-0 items-center border-b
+border-hairline px-6` with "Settings" (`#settings-title`, `text-subheadline font-semibold`). No back chevron
+(`settings.back` is not rendered; the sidebar is the way out). Body `px-6 pb-10` > `max-w-measure`, left-aligned; every
+group as §5/§6. **Access Tokens** replaces Settings in the same pane. Its toolbar starts with a text button "Settings"
+(`text-subheadline text-ink-secondary hover:text-ink`, glyph `back` 18 px, id `tokens.back`), then the title "Access
+Tokens", with `+` on the right. The create and created forms stay dialogs. The sidebar keeps **Settings** current on
+both routes.
+
+**Alerts** (delete account, revoke, discard) stay the centred 300 px alert at every width: that is the desktop shape
+already. Sign-in is unchanged: a centred column is what desktop sign-in pages look like.
+
+### 14.10 Keyboard at `wide` (additions; §4 still holds)
+| Key | Action |
+|---|---|
+| S | Study (when no text field is focused) |
+| D | Cards (as today) |
+| N | New card, in the editor pane |
+| / | focus search (on Cards; from Study: go to Cards, then focus search) |
+| ↑ ↓ | move the selection in the Cards list |
+| ⌘S / Ctrl+S, ⌘Enter / Ctrl+Enter | Save in the editor |
+| Esc | editor field → its row; row → clear the selection |
+
+Study's keys (Space, 1–4, arrows, E, R, ?) work only while Study is the current section. The `?` shortcuts sheet gets
+the new rows. Show ⌘ on Apple platforms and Ctrl elsewhere (`navigator.userAgentData?.platform ?? navigator.platform`).
+
+### 14.11 Blind A/B (design-critic, 2026-12-01)
+Three versions, unlabelled and in random order, 18 full-screen renders: Study front and revealed (1440×900 light,
+1280×800 dark) and Cards with a basic and a person note open (1440×900 light, 1280×800 light and dark). Judged against
+Apple's Mac and iCloud apps, Linear and Things. Key revealed after the verdict.
+
+| Version | Study | Cards | Overall |
+|---|---|---|---|
+| Current (sheets over Study) | 5 | 2 | **3** |
+| **Sidebar + list + editor pane** (this section) | 7 | 8 | **8** (won) |
+| Top bar with tabs + table + inspector | 7 | 7 | 7 |
+
+The top bar lost because its centred text tabs and outlined "New card" button read as a website header, not an app,
+and because it stacked two toolbars whose rules didn't line up. Its table was liked: a possible later dense view at
+1280+ (not in this change). Taken from the critic after the verdict and in the renders above:
+- One 52 px toolbar line with one hairline across the list and editor panes.
+- The editor form left-aligned under its title.
+- `+` labelled "New card" in the sidebar, plus a `+` in the list toolbar.
+- No duplicated due count.
+- Save outlined until there is something to save.
+- Equal rating columns.
+
+Declined: a collapsible sidebar during Study. With two items it is quiet, and a toggle is more chrome. Revisit if
+users ask.
+
+### 14.12 For QA
+New Playwright screens at 1440×900 and 1280×800 (light, dark): Study front and revealed, Cards with no selection, Cards
+with a basic and a person note, the dirty editor, new card, the row menu, Settings, Access Tokens. Phone and 768
+renders must be byte-identical to before. Tests that run at desktop width and use `study.deck`, `study.add`,
+`deck.close` or `settings.back` must use the `nav.*` ids there.

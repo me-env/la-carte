@@ -34,7 +34,14 @@ for (const size of sizes) {
           "WebKit: 390 and 1440 light only (spec 034)",
         );
         test.setTimeout(120_000);
-        const capture = (state: string) => shot(page, browserName, `web-${state}-${size.width}-${scheme}`);
+        // From 1024 px the shell (phase 4): the sidebar replaces study.deck, editor.close and deck.menu.cancel
+        // (spec 034 AC 49); desktop-screens.spec.ts owns the renders web-app.md §14.12 lists, not written here then.
+        const wide = size.width >= 1024;
+        const capture = (state: string) =>
+          wide && ["deck-menu", "editor-new-basic"].includes(state)
+            ? Promise.resolve()
+            : shot(page, browserName, `web-${state}-${size.width}-${scheme}`);
+        const closeEditor = () => page.getByTestId(wide ? "nav.cards" : "editor.close").click();
         const user = await newUser();
         const base = user.base;
         await addNote(user, "basic", { front: "greeting", back: "hello" });
@@ -57,7 +64,7 @@ for (const size of sizes) {
         );
 
         await signIn(page, user);
-        await page.getByTestId("study.deck").click();
+        await page.getByTestId(wide ? "nav.cards" : "study.deck").click();
         await expect(page.getByTestId("deck.count")).toBeVisible();
         await capture("deck-list");
 
@@ -74,7 +81,8 @@ for (const size of sizes) {
         await page.getByTestId(`deck.row.${ada.id}`).click({ button: "right" });
         await expect(page.getByTestId(`deck.row.${ada.id}.delete`)).toBeVisible();
         await capture("deck-menu");
-        await page.getByTestId("deck.menu.cancel").click();
+        if (wide) await page.keyboard.press("Escape");
+        else await page.getByTestId("deck.menu.cancel").click();
         await expect(page.getByTestId(`deck.row.${ada.id}.delete`)).toBeHidden();
 
         await page.getByTestId("deck.add").click();
@@ -85,7 +93,7 @@ for (const size of sizes) {
         await page.getByTestId("editor.direction.back-front").click();
         await expect(page.getByTestId("editor.directionsHint")).toBeVisible();
         await capture("editor-invalid");
-        await page.getByTestId("editor.close").click();
+        await closeEditor();
         await expect(page.getByTestId("editor.discard")).toBeVisible();
         await capture("editor-discard");
         await page.getByTestId("editor.discard").click();
@@ -99,7 +107,7 @@ for (const size of sizes) {
         await page.getByTestId("editor.direction.name-photo+description").click();
         await expect(page.getByTestId("editor.photoPreview")).toBeVisible();
         await capture("editor-new-person");
-        await page.getByTestId("editor.close").click();
+        await closeEditor();
         await page.getByTestId("editor.discard").click();
         await expect(page).toHaveURL(/\/app\/cards$/);
 

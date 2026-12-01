@@ -2,15 +2,18 @@
   import type { Snippet } from "svelte";
 
   // A quiet title3 text button with its key cap under the label (web-app.md §6). `wide`: shown from 720 px only.
+  // `column`: a rating button, 96 px wide from 1024 px so the four key caps sit on one grid (§14.6).
   let {
     testid,
     wide = false,
+    column = false,
     onclick,
     children,
     hint,
   }: {
     testid: string;
     wide?: boolean;
+    column?: boolean;
     onclick: () => void;
     children: Snippet;
     hint?: Snippet;
@@ -22,6 +25,7 @@
   class={[
     wide ? "hidden md:inline-flex" : "inline-flex",
     "min-h-11 min-w-11 cursor-pointer flex-col items-center justify-center gap-2 rounded-row px-4 text-title3 text-ink focus-ring hover:bg-hairline",
+    column && "lg:w-24",
   ]}
   data-testid={testid}
   {onclick}

@@ -130,6 +130,49 @@ describe("Deck", () => {
     expect(screen.queryByTestId("deck.row.n1")).toBeNull();
   });
 
+  it("wide: the row menu is a manual popover that the opening click's pointerup doesn't close; Esc and an outside pointerdown do (AC 53)", async () => {
+    const shown = vi.fn();
+    const proto = HTMLElement.prototype as Partial<HTMLElement>;
+    proto.showPopover = shown;
+    proto.hidePopover = vi.fn();
+    try {
+      const api = { notes: vi.fn(async () => [note("n1")]), deleteNote: vi.fn(async () => {}) };
+      const store = new DeckStore(api, { onSignedOut: vi.fn(), onChanged: vi.fn() });
+      render(Deck, { store, open: true, wide: true, onOpenNote: vi.fn(), onAdd: vi.fn() });
+      store.load();
+      await settle();
+      const row = screen.getByTestId("deck.row.n1");
+      const popover = document.querySelector("[popover]")!;
+      expect(popover.getAttribute("popover")).toBe("manual");
+
+      const focus = vi.spyOn(HTMLElement.prototype, "focus");
+      // Safari and macOS Chrome: pointerdown, contextmenu (opens), then pointerup outside the menu.
+      await fireEvent.pointerDown(row);
+      await fireEvent.contextMenu(row, { clientX: 120, clientY: 40 });
+      await settle();
+      await fireEvent.pointerUp(row);
+      await settle();
+      expect(shown).toHaveBeenCalledOnce();
+      // jsdom can't focus inside a popover: the call is what counts.
+      expect(focus.mock.contexts).toContain(screen.getByTestId("deck.row.n1.edit"));
+
+      await fireEvent.pointerDown(screen.getByTestId("deck.row.n1.delete")); // inside: stays open
+      expect(screen.getByTestId("deck.row.n1.delete")).toBeTruthy();
+      await fireEvent.keyDown(screen.getByTestId("deck.row.n1.edit"), { key: "Escape" });
+      expect(screen.queryByTestId("deck.row.n1.edit")).toBeNull();
+      expect(document.activeElement).toBe(row); // focus back on its row
+
+      await fireEvent.contextMenu(row, { clientX: 120, clientY: 40 });
+      await settle();
+      await fireEvent.pointerDown(document.body);
+      expect(screen.queryByTestId("deck.row.n1.edit")).toBeNull();
+    } finally {
+      delete proto.showPopover;
+      delete proto.hidePopover;
+      vi.restoreAllMocks();
+    }
+  });
+
   it("Delete or Backspace on a focused row deletes it; a failure brings it back and says so (AC 27)", async () => {
     const { api } = await shown();
     await fireEvent.keyDown(screen.getByTestId("deck.row.ada"), { key: "Backspace" });

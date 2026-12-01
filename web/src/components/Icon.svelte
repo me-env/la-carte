@@ -1,7 +1,7 @@
 <script lang="ts" module>
   // The icon set (web-app.md §1.5): SF Symbols' regular weight redrawn, 1.6 px stroke at 22 px, round caps.
   export type IconName =
-    "list" | "plus" | "xmark" | "retry" | "checkmark" | "search" | "xmarkCircleFill" | "gear" | "back";
+    "list" | "plus" | "xmark" | "retry" | "checkmark" | "search" | "xmarkCircleFill" | "gear" | "back" | "stack";
 </script>
 
 <script lang="ts">
@@ -39,6 +39,8 @@
     <path
       d="M21.32 10.15L21.32 13.85L19.06 13.4L17.99 16L19.9 17.28L17.28 19.9L16 17.99L13.4 19.06L13.85 21.32L10.15 21.32L10.6 19.06L8 17.99L6.72 19.9L4.1 17.28L6.01 16L4.94 13.4L2.68 13.85L2.68 10.15L4.94 10.6L6.01 8L4.1 6.72L6.72 4.1L8 6.01L10.6 4.94L10.15 2.68L13.85 2.68L13.4 4.94L16 6.01L17.28 4.1L19.9 6.72L17.99 8L19.06 10.6Z"
     /><circle cx="12" cy="12" r="3" />
+  {:else if name === "stack"}
+    <rect x="4.5" y="8" width="15" height="12" rx="2.5" /><path d="M7.5 4.5h9" />
   {:else if name === "back"}
     <path d="M15 5l-7 7 7 7" />
   {:else if name === "xmarkCircleFill"}

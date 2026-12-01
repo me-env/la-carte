@@ -38,6 +38,11 @@ function day(date: Date, now: Date): string {
   return (date.getFullYear() === now.getFullYear() ? dayMonth : dayMonthYear).format(date);
 }
 
+/** The editor pane's footnote from 1024 px (web-app.md §14.8): "Added 12 Nov". */
+export function addedText(createdAt: string, now: Date): string {
+  return `Added ${day(new Date(createdAt), now)}`;
+}
+
 /** An access token's footnote parts (030d, web-app.md §5): "Created 12 Nov", "Last used 2 hours ago" or "Never used",
  *  and "Expires 10 Feb 2027" when it expires. The view keeps each part on one line. */
 export function tokenDetail(

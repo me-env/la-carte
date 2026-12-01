@@ -11,16 +11,20 @@
   // Settings (web-app.md §5, specs 003, 004, 016b, 030c, 030d): the sheet at /app/settings, pushed from Cards (back
   // chevron). Groups in iOS order: Account, Connect an AI App (the server's /connect page, same tab), Appearance,
   // Ask AI, then Privacy Policy and Delete Account behind its alert.
+  // `wide` (from 1024 px, §14.9): a pane in the content area with a toolbar title and no back chevron (the sidebar).
   let {
     store,
     open,
+    wide = false,
     onBack,
     onTokens,
   }: {
     store: SettingsStore;
     /** False while Access tokens is on top: the sheet stays mounted (and scrolled) under it. */
     open: boolean;
-    onBack: () => void;
+    wide?: boolean;
+    /** Below 1024 px only: the sidebar goes back when wide. */
+    onBack?: () => void;
     onTokens: () => void;
   } = $props();
 
@@ -47,14 +51,20 @@
   </svg>
 {/snippet}
 
-<Sheet {open} labelledby="settings-title" onClose={onBack}>
-  <header class="flex items-center justify-between gap-2 p-4">
-    <IconButton icon="back" label="Cards" testid="settings.back" onclick={onBack} />
-    <h2 id="settings-title" class="text-body font-semibold outline-none" tabindex="-1">Settings</h2>
-    <span class="size-11 shrink-0"></span><!-- keeps the title centred -->
-  </header>
-  <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-10">
-    <div class="mx-auto max-w-measure">
+<Sheet {open} inline={wide} labelledby="settings-title" onClose={onBack}>
+  {#if wide}
+    <header class="flex h-13 shrink-0 items-center border-b border-hairline px-6">
+      <h2 id="settings-title" class="text-subheadline font-semibold outline-none" tabindex="-1">Settings</h2>
+    </header>
+  {:else}
+    <header class="flex items-center justify-between gap-2 p-4">
+      <IconButton icon="back" label="Cards" testid="settings.back" onclick={() => onBack?.()} />
+      <h2 id="settings-title" class="text-body font-semibold outline-none" tabindex="-1">Settings</h2>
+      <span class="size-11 shrink-0"></span><!-- keeps the title centred -->
+    </header>
+  {/if}
+  <div class={["min-h-0 flex-1 overflow-y-auto pb-10", wide ? "px-6" : "px-4"]}>
+    <div class={["max-w-measure", !wide && "mx-auto"]}>
       <h3 class={groupTitle}>Account</h3>
       <div class={group}>
         <div class={cell}>

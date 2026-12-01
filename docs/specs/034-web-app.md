@@ -4,7 +4,7 @@ Status: ready
 Owners: api-engineer (034 API) → web-engineer (new agent, below) → code-reviewer → qa-validator; design-lead +
 design-critic review the renders of every phase; cicd-lead (CI job, deploy gate)
 Design reference: [docs/design/web-app.md](../design/web-app.md) (design-lead, 2026-11-30): the stylesheet (§2),
-breakpoints (§3), input and motion (§4), screens (§5), component recipes (§6). Its mockups' renders are the
+breakpoints (§3), input and motion (§4), screens (§5), component recipes (§6), desktop from 1024 px (§14, phase 4). Its mockups' renders are the
 visual reference; iOS reference screenshots `docs/design/reference/` as for the app.
 Behaviour is the iOS app's, from the specs cited per screen: 001, 009a–c, 010, 011, 014c, 014d, 015, 016, 017, 018,
 021, 027, 028, 030c, 030d, 030f, 033.
@@ -206,7 +206,8 @@ URI) and because Back must close a sheet on a phone browser. A ~60-line `lib/rou
 | `/app/settings` | Study + Settings (its back chevron goes to `/app/cards`) |
 | `/app/settings/tokens` | Study + Access tokens |
 Closing a sheet = `history.back()` when the previous entry is ours (a `depth` kept in `history.state`), else
-`replace(<parent path>)`; so a deep link opened cold closes to its parent, not out of the app. Unknown `/app/*` →
+`replace(<parent path>)`; so a deep link opened cold closes to its parent, not out of the app. When wide (phase 4)
+the same paths render in the shell instead of over Study (web-app.md §14.4); the table is unchanged. Unknown `/app/*` →
 `replace("/app/")`. Leaving a **dirty editor** by Back re-pushes the editor's path and opens "Discard changes?";
 closing the tab with a dirty editor triggers the browser's `beforeunload` prompt. Signed out, every path shows the
 sign-in screen and is kept: after signing in, the user lands on it (the path goes in sessionStorage with the
@@ -361,6 +362,40 @@ Screenshots: `web-deck-list`, `web-deck-search`, `web-deck-nomatch`, `web-deck-m
 Screenshots: `web-settings`, `web-settings-forest` (the forest theme selected), `web-settings-delete`,
 `web-tokens-list`, `web-tokens-create`, `web-tokens-created`.
 
+### Phase 4 — Desktop from 1024 px (web-engineer)
+Design: web-app.md §14 (user, 2026-12-01: "pc format should look pc native"; blind A/B §14.11). **Wide** means
+`matchMedia("(min-width: 64rem)")` (1024 CSS px): one rune in `App.svelte`, which renders `Shell` (sidebar + content)
+and passes `inline={wide}` to `Sheet` (§14.4). Routes, stores, API calls and behaviour don't change; below 1024 px
+nothing changes. QA's desktop sizes: **1440 × 900 and 1280 × 800** (plus 1024 × 768 for the boundary), light and
+dark. "Mouse" = Playwright's default pointer (`keys:` matches); "touch" = a context with `hasTouch` (it doesn't).
+| # | Criterion (observable) | Validated by |
+|---|---|---|
+| 46 | **Layout.** At 1024, 1280 and 1440 px every signed-in route renders the shell: a 232 px sidebar (`<aside>`, hairline on its right) and the content area filling the rest. Cards, the editor, Settings and Access Tokens render inline in the content area (a `<section>`, no modal `<dialog>`, no scrim, nothing of Study behind them). At 1023 px the same routes render the phase 1–3 layout. Resizing across 1024 on any route swaps layouts without a reload, and a dirty editor keeps its field values | UI |
+| 47 | **Sidebar.** Top to bottom: the brand row (still logo mark + "la carte", 52 px tall, not a link); `<nav aria-label="la carte">` with `nav.study` "Study" and `nav.cards` "Cards" with `nav.cards.count` (the number of notes, absent until the list has loaded); `nav.add` "New card"; at the bottom `nav.settings` "Settings" and `nav.account` (the email from `GET /me`, truncated). No due count anywhere in the sidebar. Every chrome glyph and the logo are 18 px | UI |
+| 48 | **Nav state.** Exactly one item has `aria-current="page"`: `nav.study` on `/app/`, `nav.cards` on `/app/cards`, `/app/cards/<id>`, `/app/cards/new`, `nav.settings` on `/app/settings` and `/app/settings/tokens`. Clicking `nav.study`, `nav.cards` or `nav.settings` pushes its route (`/app/`, `/app/cards`, `/app/settings`); `nav.add` pushes `/app/cards/new`. The browser's Back and Forward walk those entries and the current item follows | UI |
+| 49 | **Not rendered when wide** (absent from the DOM, not hidden): `study.deck`, `study.add`, `deck.close`, `deck.settings`, `deck.menu.cancel`, `deck.row.<id>.state`, `editor.close`, `settings.back`. The sidebar replaces them. At 1023 px and below each one is present exactly as in phases 1–3 | UI |
+| 50 | **Study when wide.** The card column is centred in the content area (its centre within 1 px of the content area's centre, not the window's). The counter keeps its 44 px slot, so the card's top is the same with the bar's buttons gone. With 4 rating buttons, each `study.rate.*` is 96 px wide with 8 px gaps, so the 1 2 3 4 caps align on one grid. All caught up, No cards yet, offline, loading, the report menu, `study.shortcuts` and `study.milestones` look and behave as in phase 1 | UI |
+| 51 | **Cards when wide.** A 360 px list pane and, to its right, the detail pane. The list toolbar (52 px) shows "Cards", `deck.count` "N notes · M cards" (moved from under the list) and `deck.add` "New card". Below it are `deck.search` and the rows. Line 1 of a row: front or name, with the queue label `deck.row.<id>.due` on the right. Line 2: back or description. Person rows start with a 36 px `deck.row.<id>.photo`. On `/app/cards` the detail pane shows `deck.detail.empty` "No card selected". The list toolbar and the editor toolbar share one hairline (same bottom edge) | UI |
+| 52 | **Selection is the route.** Clicking `deck.row.<id>` navigates to `/app/cards/<id>`. The editor opens in the detail pane and the list stays visible. That row has `aria-current="true"`, and no other row has it. Loading `/app/cards/<id>` cold selects the row the same way. On a focused row, ↓ and ↑ move focus and selection to the next and previous row with `replace`, so `history.length` doesn't grow. Enter focuses the editor's first field. Delete or Backspace deletes, as AC 27 | UI |
+| 53 | **Row menu.** Right-clicking a row opens a menu (a `popover`, no scrim) whose top-left corner is at the pointer. It holds `deck.row.<id>.edit` and `deck.row.<id>.delete` (destructive) and no Cancel. Esc or a click outside closes it with nothing done. Edit and Delete act as AC 27 | UI |
+| 54 | **Editor pane.** The toolbar shows the title on the left (the strings of ACs 28 and 30), then `editor.revert` "Revert" and `editor.save` "Save" on the right. `editor.revert` is present only while the editor is dirty, and it restores the loaded note's fields and directions (a new note: empties them; the pane goes clean). `editor.save` has `disabled` while the editor is clean or invalid, and is enabled once it is dirty and valid; saving acts as ACs 29–30. The form is left-aligned under the title. On an existing note the bottom row shows "Added <date>" (`created_at`, web-app.md §5's date format) on the left and `editor.delete` "Delete card" on the right | unit (`EditorStore.revert`) + UI |
+| 55 | **Leaving a dirty editor** opens "Discard changes?" (`editor.discard`, `editor.keepEditing` focused): clicking another row, any sidebar item, Esc, or Back. `editor.discard` goes on to the target. `editor.keepEditing` stays on the editor with its edits and URL. A clean editor leaves at once | UI |
+| 56 | **Settings and Tokens panes.** `/app/settings` renders in the content area: a 52 px toolbar with "Settings", then the groups of AC 36, left-aligned. `/app/settings/tokens` replaces it in the same pane. Its toolbar shows `tokens.back` "Settings" (returns to `/app/settings`), "Access Tokens", and `tokens.add` on the right. The create and created-token forms and every alert (delete account, revoke, discard) stay centred dialogs, as in phases 2–3. Sign-in is unchanged | UI |
+| 57 | **Desktop keys** work only when no text field has focus and no modifier is held (⌘/Ctrl shortcuts excepted). S goes to Study. D goes to Cards. N opens `/app/cards/new` in the pane and focuses `editor.front`. `/` focuses `deck.search`, and from Study it first goes to `/app/cards`. ⌘S / Ctrl+S and ⌘Enter / Ctrl+Enter save a dirty, valid editor (even from inside a field), and ⌘S never opens the browser's Save dialog (the event's `defaultPrevented` is true). Esc in an editor field moves focus to the selected row. Esc on that row, with a clean editor, goes to `/app/cards`. Study's keys (Space, Enter, 1–4, arrows, E, R, ?) act only on Study: pressing 3 on Cards sends no review | unit (`keys`) + UI |
+| 58 | `?` opens `study.shortcuts` with the rows of AC 57 added. Shortcuts show ⌘ when `navigator.userAgentData?.platform ?? navigator.platform` is Apple's, and Ctrl otherwise. With a fine pointer the `N` cap shows on `nav.add` and the `/` cap shows in `deck.search` (while empty). With touch, neither cap shows | unit + UI |
+| 59 | **Fine pointer vs touch.** At 1440 × 900 with the mouse, these are 32 px tall: `nav.*` items, `nav.add`, `deck.add`, `deck.search`, `editor.save`, `editor.revert`, `editor.delete`, `tokens.back`. Row-menu items are 28 px. The same screens with touch measure 44 px for all of them, with the same layout otherwise (sidebar and list pane widths unchanged). Rows are at least 44 px tall in both modes | UI |
+| 60 | **Phone and 768 unchanged.** The 390 × 844 and 768 × 1024 screenshots of every phase 1–3 screen are byte-identical to those of the branch's merge base with `main` (same names, light and dark, Chromium). The phase 1–3 Playwright tests at 390 and 768 pass unmodified | UI |
+| 61 | Zero CSP violations and zero console errors in phase-4 tests, in Chromium and WebKit. The new testids are present. `scripts/web-test.sh` passes, and `design-review.py --mode web` passes on the desktop renders | UI + script |
+Phase 1–3 tests that run at 1440 now run against the shell. Where they use an id that AC 49 removes, they switch to
+the matching `nav.*` id (web-app.md §14.12): `study.deck` → `nav.cards`, `study.add` → `nav.add`, `deck.close` →
+`nav.study`, `settings.back` → `nav.cards`, `deck.settings` → `nav.settings`. `editor.close` has no replacement: the
+test picks another row or presses Esc.
+Screenshots at 1440 × 900 and 1280 × 800, light and dark (Chromium; WebKit at 1440 light), named as above
+(`web-<screen>-<state>-<width>-<scheme>.png`): `web-study-front`, `web-study-revealed`, `web-deck-noselection`,
+`web-deck-basic`, `web-deck-person`, `web-editor-dirty`, `web-editor-new-basic`, `web-deck-menu`, `web-settings`,
+`web-tokens-list`. Also `web-deck-basic-1440-light-touch` (AC 59) and `web-deck-basic-1024-light` (the boundary).
+These replace the phase 1–3 1440 renders of the same names.
+
 ## Screens & states
 As web-app.md §5, per screen, with these precisions:
 - **Sign-in**: both buttons always shown (a server without Apple answers `temporarily_unavailable`, AC 3). A
@@ -386,12 +421,16 @@ As web-app.md §5, per screen, with these precisions:
   - `DeckStore`: `notes`, `query`, `phase`, `delete(id)`; `EditorStore`: `type`, `fields`, `directions`, `original`,
     `isDirty`, `isValid`, `save()`, `delete()`; `SettingsStore`: `me`, `theme`, `aiApp`, `signOut()`,
     `deleteAccount()`; `TokensStore`: `tokens`, `created`, `create()`, `revoke(id)`.
+- Phase 4: `App.svelte` adds the `wide` rune and renders `Shell.svelte` (sidebar + content) when it is true;
+  `Sheet.svelte` gets an `inline` prop (a `<section>` instead of the modal `<dialog>`); `EditorStore` gets
+  `revert()`; `NoteRow` a `wide` variant (web-app.md §14.4–14.8).
 - Parent/child: sheets report changes upward with callbacks (`onSaved`, `onDeleted` → `study.deckChanged()`), the
   delegate pattern of the app. Components own markup and recipes only; logic sits in stores and `lib/`.
 
 ## Accessibility identifiers (`data-testid`, the iOS ids)
 Playwright's default `data-testid`. Names follow the iOS `accessibilityIdentifier`s exactly where iOS has the
 element (this replaces web-app.md §5's illustrative `study.forgot`/`study.gotIt`).
+- Shell (phase 4, wide only): `nav.study`, `nav.cards`, `nav.cards.count`, `nav.add`, `nav.settings`, `nav.account`.
 - Sign-in: `signIn.apple`, `signIn.google`, `signIn.error`, `signIn.privacy`.
 - Study: `study.deck`, `study.add`, `study.remaining`, `study.milestones`, `study.milestone.atRisk|reviews|newDone|new`,
   `study.milestoneNotice`, `study.reportNotice`, `study.card`, `study.front`, `study.back`, `study.frontField`,
@@ -402,12 +441,14 @@ element (this replaces web-app.md §5's illustrative `study.forgot`/`study.gotIt
 - Cards: `deck.close`, `deck.settings` (phase 3, AC 36), `deck.add`, `deck.search`, `deck.row.<noteId>`,
   `deck.row.<id>.due` (queue label), `deck.row.<id>.state` ("N directions", 2+ cards only), `deck.row.<id>.photo`,
   `deck.row.<id>.edit`, `deck.row.<id>.delete`, `deck.menu.cancel` (closes the row menu), `deck.message`,
-  `deck.error` (delete failure), `deck.retry`, `deck.count`.
+  `deck.error` (delete failure), `deck.retry`, `deck.count`, `deck.detail.empty` (phase 4, wide only).
 - Editor: `editor.close`, `editor.save`, `editor.type` (segments `editor.type.basic|person`), `editor.<field>`
   (`front`, `back`, `photo`, `name`, `description`), `editor.photoPreview`, `editor.direction.<prompt>-<answer>`
   (`front-back`, `back-front`, `photo-name+description`, `name-photo+description`, `description-name+photo`, as iOS: answer
   fields in name, photo, description order), `editor.directionsHint`, `editor.error`, `editor.message` (note load
-  failure), `editor.retry`, `editor.delete`, `editor.discard`, `editor.keepEditing`.
+  failure), `editor.retry`, `editor.delete`, `editor.discard`, `editor.keepEditing`, `editor.revert` (phase 4, wide only).
+- Not rendered when wide (AC 49): `study.deck`, `study.add`, `deck.close`, `deck.settings`, `deck.menu.cancel`,
+  `deck.row.<id>.state`, `editor.close`, `settings.back`.
 - Settings: `settings.back`, `settings.account.email`, `settings.tokens`, `settings.signOut`, `settings.connect`,
   `settings.theme` (+ `.system|.light|.dark|.forest`), `settings.aiApp`, `settings.privacy`,
   `settings.deleteAccount`, `settings.deleteAccount.confirm`, `settings.deleteAccount.cancel`, `settings.error`.

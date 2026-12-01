@@ -1,6 +1,6 @@
 // Spec 034 AC 11: the keys, keyup commit, auto-repeat ignored, held-arrow relabel, no modifiers, not in text fields.
 import { describe, expect, it } from "vitest";
-import { commandFor, isShortcut, ratingFor, RatingKeys } from "../src/lib/keys";
+import { commandFor, isSaveKey, isShortcut, modifierKey, navCommandFor, ratingFor, RatingKeys } from "../src/lib/keys";
 
 const event = (
   key: string,
@@ -92,5 +92,48 @@ describe("keys", () => {
     expect(keys.heldArrow).toBe("easy");
     keys.reset();
     expect(keys.heldArrow).toBeNull();
+  });
+});
+
+describe("desktop keys (web-app.md §14.10, AC 57-58)", () => {
+  it("S, D, N and / go to Study, Cards, a new card and the search", () => {
+    expect(["s", "S", "d", "D", "n", "N", "/"].map(navCommandFor)).toEqual([
+      "study",
+      "study",
+      "cards",
+      "cards",
+      "add",
+      "add",
+      "search",
+    ]);
+    expect(navCommandFor("x")).toBeUndefined();
+    expect(navCommandFor("toString")).toBeUndefined();
+  });
+
+  it("⌘/Ctrl+Enter saves at any width; ⌘/Ctrl+S only when wide", () => {
+    const key = (key: string, mods: { metaKey?: boolean; ctrlKey?: boolean } = {}) => ({
+      key,
+      metaKey: false,
+      ctrlKey: false,
+      ...mods,
+    });
+    expect(isSaveKey(key("Enter", { metaKey: true }), false)).toBe(true);
+    expect(isSaveKey(key("Enter", { ctrlKey: true }), true)).toBe(true);
+    expect(isSaveKey(key("s", { metaKey: true }), true)).toBe(true);
+    expect(isSaveKey(key("S", { ctrlKey: true }), true)).toBe(true);
+    expect(isSaveKey(key("s", { metaKey: true }), false)).toBe(false);
+    expect(isSaveKey(key("s"), true)).toBe(false);
+    expect(isSaveKey(key("Enter"), true)).toBe(false);
+  });
+
+  it("names ⌘ on Apple platforms and Ctrl elsewhere", () => {
+    expect(["MacIntel", "macOS", "iPad", "iPhone"].map(modifierKey)).toEqual(["⌘", "⌘", "⌘", "⌘"]);
+    expect(["Win32", "Windows", "Linux x86_64", "Chrome OS", ""].map(modifierKey)).toEqual([
+      "Ctrl",
+      "Ctrl",
+      "Ctrl",
+      "Ctrl",
+      "Ctrl",
+    ]);
   });
 });

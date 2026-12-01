@@ -244,3 +244,53 @@ describe("EditorStore: an existing note", () => {
     expect(env.onSignedOut).toHaveBeenCalledOnce();
   });
 });
+
+describe("EditorStore: Revert and Save from 1024 px (AC 54)", () => {
+  it("Revert puts back the loaded note's fields and directions; the editor is clean again", () => {
+    const { store } = setup("ada", ada);
+    expect(store.canSaveChanges).toBe(false);
+    store.setField("description", "Mathematician");
+    store.toggle(store.catalog[1]!);
+    expect(store.isDirty).toBe(true);
+    expect(store.canSaveChanges).toBe(true);
+    store.revert();
+    expect(store.fields).toEqual({ photo: "https://example.com/ada.jpg", name: "Ada Lovelace", description: "" });
+    expect(ids(store).filter((id) => store.on.includes(id))).toEqual(["photo-name+description"]);
+    expect([store.isDirty, store.canSaveChanges]).toEqual([false, false]);
+  });
+
+  it("Revert empties a new note and keeps its type; Save needs a change that is valid", () => {
+    const { store } = setup();
+    store.setType("person");
+    store.setField("description", "Mathematician");
+    expect([store.isDirty, store.canSaveChanges]).toEqual([true, false]); // dirty, but no name: invalid
+    store.revert();
+    expect(store.type).toBe("person");
+    expect(store.fields).toEqual({ photo: "", name: "", description: "" });
+    expect(store.isDirty).toBe(false);
+  });
+
+  it("Revert clears a save error", async () => {
+    const { store, api } = setup("ada", ada);
+    api.updateNote.mockRejectedValueOnce(new ApiError("offline"));
+    store.setField("description", "Mathematician");
+    store.save();
+    await settle();
+    expect(store.error).not.toBeNull();
+    store.revert();
+    expect(store.error).toBeNull();
+  });
+
+  it("rebase on the saved note: the same store, clean, the saved values loaded (Revert goes back to them)", () => {
+    const { store } = setup("ada", ada);
+    store.setField("description", "Mathematician");
+    const saved = { ...ada, fields: { ...ada.fields, description: "Mathematician" } };
+    store.rebase(saved);
+    expect(store.note).toBe(saved);
+    expect(store.fields.description).toBe("Mathematician");
+    expect([store.isDirty, store.canSaveChanges]).toEqual([false, false]);
+    store.setField("description", "Poet");
+    store.revert();
+    expect(store.fields.description).toBe("Mathematician");
+  });
+});

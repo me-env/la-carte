@@ -159,11 +159,46 @@ describe("DeckStore", () => {
   it("the editor's save updates a row in place or puts a new note first", () => {
     const { store } = setup();
     store.notes = [note("a"), note("b")];
-    store.saved(note("b", { fields: { front: "edited", back: "x" } }));
+    store.saved(note("b", { fields: { front: "edited", back: "x" } }), false);
     expect(store.notes.map((n) => n.fields.front)).toEqual(["front a", "edited"]);
-    store.saved(note("c"));
+    store.saved(note("c"), true);
     expect(store.notes.map((n) => n.id)).toEqual(["c", "a", "b"]);
     store.removed("a");
     expect(store.notes.map((n) => n.id)).toEqual(["c", "b"]);
+  });
+
+  it("total counts the whole deck whatever the search: set by a load without a query, kept by adds and deletes", async () => {
+    vi.useFakeTimers();
+    let failDelete = false;
+    const { store, api } = setup(async (query) => (query ? [note("a")] : [note("a"), note("b"), note("c")]));
+    api.deleteNote.mockImplementation(async () => {
+      if (failDelete) throw new ApiError("offline");
+    });
+    expect(store.total).toBeNull();
+    store.load();
+    await settle();
+    expect(store.total).toBe(3);
+
+    store.search("a");
+    vi.advanceTimersByTime(searchDelay);
+    await settle();
+    expect(store.notes).toHaveLength(1);
+    expect(store.total).toBe(3);
+
+    store.saved(note("a", { fields: { front: "edited", back: "x" } }), false);
+    expect(store.total).toBe(3);
+    store.saved(note("n"), true);
+    expect(store.total).toBe(4);
+    store.removed("n");
+    expect(store.total).toBe(3);
+    store.delete("a");
+    await settle();
+    expect(store.total).toBe(2);
+    failDelete = true;
+    store.saved(note("d"), true);
+    store.delete("d");
+    expect(store.total).toBe(2);
+    await settle();
+    expect(store.total).toBe(3); // the failed delete puts it back
   });
 });

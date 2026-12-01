@@ -1,12 +1,14 @@
 <script lang="ts">
+  import { modifierKey } from "../lib/keys";
   import IconButton from "./IconButton.svelte";
   import Kbd from "./Kbd.svelte";
   import { closeOnBackdrop, modal } from "./modal";
 
-  // The `?` sheet: web-app.md §4's keys.
-  let { open, onClose }: { open: boolean; onClose: () => void } = $props();
+  // The `?` sheet: web-app.md §4's keys; from 1024 px (`wide`) also §14.10's, with this platform's modifier only.
+  let { open, wide = false, onClose }: { open: boolean; wide?: boolean; onClose: () => void } = $props();
 
-  const rows: { keys: string[]; action: string }[] = [
+  type Row = { keys: string[]; action: string };
+  const study: Row[] = [
     { keys: ["Space", "Enter"], action: "Show answer" },
     { keys: ["1", "←"], action: "Forgot" },
     { keys: ["2", "↓"], action: "Hard" },
@@ -14,13 +16,37 @@
     { keys: ["4", "↑"], action: "Easy" },
     { keys: ["E"], action: "Edit the card's text" },
     { keys: ["R"], action: "Report or ask about the card" },
-    { keys: ["D"], action: "Cards" },
-    { keys: ["/"], action: "Search the cards" },
-    { keys: ["N"], action: "New card" },
-    { keys: ["⌘ Enter", "Ctrl Enter"], action: "Save the card" },
-    { keys: ["Esc"], action: "Close or cancel" },
-    { keys: ["?"], action: "Keyboard shortcuts" },
   ];
+  const modifier = modifierKey(platform());
+  const rows: Row[] = $derived(
+    wide
+      ? [
+          ...study,
+          { keys: ["S"], action: "Study" },
+          { keys: ["D"], action: "Cards" },
+          { keys: ["/"], action: "Search the cards" },
+          { keys: ["N"], action: "New card" },
+          { keys: ["↑", "↓"], action: "Move in the cards list" },
+          { keys: [`${modifier} S`, `${modifier} Enter`], action: "Save the card" },
+          { keys: ["Esc"], action: "Back to the list, or cancel" },
+          { keys: ["?"], action: "Keyboard shortcuts" },
+        ]
+      : [
+          ...study,
+          { keys: ["D"], action: "Cards" },
+          { keys: ["/"], action: "Search the cards" },
+          { keys: ["N"], action: "New card" },
+          { keys: ["⌘ Enter", "Ctrl Enter"], action: "Save the card" },
+          { keys: ["Esc"], action: "Close or cancel" },
+          { keys: ["?"], action: "Keyboard shortcuts" },
+        ],
+  );
+
+  /** `navigator.userAgentData` is Chromium's only (not in TypeScript's DOM types yet). */
+  function platform(): string {
+    const data = (navigator as Navigator & { userAgentData?: { platform: string } }).userAgentData;
+    return data?.platform ?? navigator.platform;
+  }
 </script>
 
 <dialog

@@ -34,7 +34,13 @@ for (const size of sizes) {
           "WebKit: 390 and 1440 light only (spec 034)",
         );
         test.setTimeout(120_000);
-        const capture = (state: string) => shot(page, browserName, `web-${state}-${size.width}-${scheme}`);
+        // From 1024 px the shell (phase 4): Settings is a sidebar item; desktop-screens.spec.ts owns the renders it
+        // lists (web-app.md §14.12), so those names are not written here at that width.
+        const wide = size.width >= 1024;
+        const capture = (state: string) =>
+          wide && ["settings", "tokens-list"].includes(state)
+            ? Promise.resolve()
+            : shot(page, browserName, `web-${state}-${size.width}-${scheme}`);
         const user = await newUser();
         await addCards(user, [["greeting", "hello"]]);
         await asApp(user, "POST", "/me/tokens", { name: "Claude Desktop", expires_in_days: 90 });
@@ -42,8 +48,12 @@ for (const size of sizes) {
         await asApp(user, "POST", "/me/tokens", { name: "Widget", scope: "stats" });
 
         await signIn(page, user);
-        await page.getByTestId("study.deck").click();
-        await page.getByTestId("deck.settings").click();
+        if (wide) {
+          await page.getByTestId("nav.settings").click();
+        } else {
+          await page.getByTestId("study.deck").click();
+          await page.getByTestId("deck.settings").click();
+        }
         await expect(page.getByTestId("settings.account.email")).toHaveText(user.email.toLowerCase());
         await capture("settings");
 

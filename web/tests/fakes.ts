@@ -130,3 +130,20 @@ export function note(id: string, overrides: Partial<Note> = {}, directions: [str
     ...overrides,
   };
 }
+
+/** The window's width for App's `matchMedia("(min-width: 64rem)")`: `set` resizes it across 1024 px. */
+export function fakeWidth(wide: boolean) {
+  const listeners = new Set<() => void>();
+  const list = {
+    matches: wide,
+    addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+    removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+  };
+  vi.stubGlobal("matchMedia", () => list);
+  return {
+    set(next: boolean) {
+      list.matches = next;
+      for (const listener of listeners) listener();
+    },
+  };
+}

@@ -14,7 +14,13 @@
 
   // Study (web-app.md §5): the bar (Deck, the counter or a notice, Add), the card, the rating row, in the phone's
   // composition, moved into a centred 640 × 600 column from 720 px. Deck and Add (and D, N) open the sheets' routes.
-  let { store, onDeck, onAdd }: { store: StudyStore; onDeck: () => void; onAdd: () => void } = $props();
+  // From 1024 px the sidebar has Cards and New card: App passes neither, and the bar keeps only its middle slot.
+  let {
+    store,
+    wide = false,
+    onDeck,
+    onAdd,
+  }: { store: StudyStore; wide?: boolean; onDeck?: () => void; onAdd?: () => void } = $props();
 
   const ratingKeys = new RatingKeys();
   let heldArrow = $state<Rating | null>(null);
@@ -72,10 +78,12 @@
         store.openReportMenu();
         break;
       case "deck":
+        if (!onDeck) break;
         event.preventDefault();
         onDeck();
         break;
       case "add":
+        if (!onAdd) break;
         event.preventDefault();
         onAdd();
         break;
@@ -112,7 +120,11 @@
 <div class="h-dvh md:grid md:place-items-center">
   <div class="flex h-dvh flex-col safe-area md:h-study md:max-h-dvh md:w-full md:max-w-measure">
     <header id="study-bar" class="flex items-center justify-between gap-2 p-4 lg:py-6">
-      <IconButton icon="list" label="Cards" testid="study.deck" onclick={onDeck} />
+      {#if onDeck}
+        <IconButton icon="list" label="Cards" testid="study.deck" onclick={onDeck} />
+      {:else}
+        <span class="size-11 shrink-0"></span>
+      {/if}
       <!-- The slot is 44 px whatever it holds, so the card never moves when a notice replaces the counter. -->
       <div class="flex min-h-11 min-w-0 items-center justify-center">
         {#if store.editing !== null}
@@ -134,7 +146,11 @@
           <Counter count={store.counter.count} unit={store.counter.unit} ladder={store.ladder} />
         {/if}
       </div>
-      <IconButton icon="plus" label="Add card" testid="study.add" onclick={onAdd} />
+      {#if onAdd}
+        <IconButton icon="plus" label="Add card" testid="study.add" onclick={onAdd} />
+      {:else}
+        <span class="size-11 shrink-0"></span>
+      {/if}
     </header>
 
     {#if store.phase.kind === "studying" && store.card}
@@ -176,4 +192,4 @@
 </div>
 
 <ReportMenu {store} />
-<Shortcuts open={shortcutsOpen} onClose={() => (shortcutsOpen = false)} />
+<Shortcuts open={shortcutsOpen} {wide} onClose={() => (shortcutsOpen = false)} />

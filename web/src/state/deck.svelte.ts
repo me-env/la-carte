@@ -22,6 +22,9 @@ export class DeckStore {
   phase = $state<DeckPhase>("loading");
   /** "Couldn't delete the card. Try again." after a failed delete, until the next one or a new search. */
   deleteFailed = $state(false);
+  /** Every note in the deck, whatever the search (the sidebar's count, §14.5): set by a load without a query, then
+   *  kept by new notes and deletes; null until then. */
+  total = $state<number | null>(null);
 
   /** Each load gets a number; an answer whose number isn't the latest is dropped. */
   private loadId = 0;
@@ -61,6 +64,7 @@ export class DeckStore {
         if (id !== this.loadId) return;
         this.loadPending = false;
         this.notes = notes;
+        if (!query) this.total = notes.length;
         this.phase = "loaded";
       },
       (error) => {
@@ -100,6 +104,7 @@ export class DeckStore {
     if (!note) return;
     this.notes = this.notes.filter((other) => other.id !== id);
     this.deleteFailed = false;
+    this.count(-1);
     // A load in flight may predate the delete and would bring the row back: drop its answer, and load again once the
     // delete is done (it may be the search the user is waiting for).
     const reload = this.loadPending;
@@ -118,6 +123,7 @@ export class DeckStore {
           const notes = [...this.notes];
           notes.splice(Math.min(index, notes.length), 0, note);
           this.notes = notes;
+          this.count(+1);
           this.deleteFailed = true;
         }
         if (reload) this.load();
@@ -125,8 +131,10 @@ export class DeckStore {
     );
   }
 
-  /** The editor saved `note`: an edited row changes in place, a new one comes first (iOS `updateOrInsert(at: 0)`). */
-  saved(note: Note) {
+  /** The editor saved `note` (`isNew`: it was just added): an edited row changes in place, a new one comes first
+   *  (iOS `updateOrInsert(at: 0)`). */
+  saved(note: Note, isNew: boolean) {
+    if (isNew) this.count(+1);
     const known = this.notes.some((other) => other.id === note.id);
     this.notes = known ? this.notes.map((other) => (other.id === note.id ? note : other)) : [note, ...this.notes];
   }
@@ -134,5 +142,10 @@ export class DeckStore {
   /** The editor deleted the note. */
   removed(id: string) {
     this.notes = this.notes.filter((note) => note.id !== id);
+    this.count(-1);
+  }
+
+  private count(change: number) {
+    if (this.total !== null) this.total += change;
   }
 }

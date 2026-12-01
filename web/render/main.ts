@@ -7,15 +7,20 @@
 // editor-new-basic, editor-new-person, editor-edit-person, editor-invalid, editor-discard, editor-notfound;
 // settings, settings-forest, settings-delete, settings-error, tokens-list, tokens-empty, tokens-revoke, tokens-create,
 // tokens-created.
+// The whole app at a route (the desktop shell from 1024 px, web-app.md §14): app-study, app-revealed, app-cards,
+// app-basic, app-person, app-dirty, app-new, app-menu, app-settings, app-tokens.
 import { mount, tick } from "svelte";
 import "../src/app.css";
+import App from "../src/App.svelte";
 import AccessTokens from "../src/components/AccessTokens.svelte";
 import Deck from "../src/components/Deck.svelte";
 import NoteEditor from "../src/components/NoteEditor.svelte";
 import Settings from "../src/components/Settings.svelte";
 import SignIn from "../src/components/SignIn.svelte";
 import Study from "../src/components/Study.svelte";
-import { ApiError } from "../src/lib/api";
+import { ApiError, type Api } from "../src/lib/api";
+import { navigate } from "../src/lib/router";
+import type { Session } from "../src/lib/session";
 import type { Card, DeckStats, Note, PersonalToken } from "../src/lib/types";
 import { DeckStore } from "../src/state/deck.svelte";
 import { EditorStore } from "../src/state/editor.svelte";
@@ -246,7 +251,56 @@ async function tokens(list: PersonalToken[], then?: (s: TokensStore) => void | P
   for (let i = 0; i < 5; i++) await tick();
 }
 
+// ---------- The whole app (phase 4: the desktop shell) ----------
+
+/** `select`: a row's note, opened as a click does (from the loaded list, as the harness's ids aren't UUIDs). */
+async function app(path: string, then?: () => void, select?: string) {
+  history.replaceState(null, "", path);
+  const api = {
+    dueCards: async () => [short],
+    stats: async () => ladder,
+    notes: async () => notes,
+    note: async (id: string) => notes.find((n) => n.id === id) ?? Promise.reject(new ApiError("notFound")),
+    me: async () => ({ id: "u", email: "ada@example.com", provider: "google", created_at: "" }),
+    listTokens: async () => tokenList,
+  };
+  const session = { refresh: async () => "ok" };
+  mount(App, {
+    target: document.getElementById("app")!,
+    props: { api: api as unknown as Api, session: session as unknown as Session },
+  });
+  // Microtasks only: the renderer captures after load and two frames, not after a timer.
+  for (let i = 0; i < 50; i++) await tick();
+  if (select) {
+    navigate(`/app/cards/${select}`);
+    for (let i = 0; i < 20; i++) await tick();
+  }
+  then?.();
+  for (let i = 0; i < 5; i++) await tick();
+}
+
+const typeInto = (testid: string, text: string) => {
+  const field = document.querySelector<HTMLTextAreaElement>(`[data-testid="${testid}"]`)!;
+  field.value = text;
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+};
+
 const screens: Record<string, () => unknown> = {
+  "app-study": () => app("/app/"),
+  "app-revealed": () => app("/app/", () => window.dispatchEvent(new KeyboardEvent("keydown", { key: " " }))),
+  "app-cards": () => app("/app/cards"),
+  "app-basic": () => app("/app/cards", undefined, "n1"),
+  "app-person": () => app("/app/cards", undefined, "ada"),
+  "app-dirty": () => app("/app/cards", () => typeInto("editor.description", "Mathematician"), "ada"),
+  "app-new": () => app("/app/cards/new", () => typeInto("editor.front", "serendipity")),
+  "app-menu": () =>
+    app("/app/cards", () =>
+      document
+        .querySelector('[data-testid="deck.row.n3"]')!
+        .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 520, clientY: 330 })),
+    ),
+  "app-settings": () => app("/app/settings"),
+  "app-tokens": () => app("/app/settings/tokens"),
   "signin-idle": () =>
     mount(SignIn, { target: document.getElementById("app")!, props: { message: null, onSignIn() {} } }),
   "signin-error": () =>
