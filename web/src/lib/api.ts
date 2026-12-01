@@ -2,7 +2,18 @@
 // carries the session's access token; a 401 gets one refresh and one retry (030c decision 4).
 
 import type { Session } from "./session";
-import type { Card, DeckStats, Me, Note, NoteDraft, PersonalToken, Rating, Report, ReportReason } from "./types";
+import type {
+  AnalyticsConfig,
+  Card,
+  DeckStats,
+  Me,
+  Note,
+  NoteDraft,
+  PersonalToken,
+  Rating,
+  Report,
+  ReportReason,
+} from "./types";
 
 export type ApiErrorKind = "unauthorized" | "offline" | "invalid" | "notFound" | "failed";
 
@@ -89,6 +100,13 @@ export function createApi(fetchFn: typeof fetch, session: Pick<Session, "accessT
       json<PersonalToken>("POST", "/me/tokens", { name, scope: "deck", expires_in_days: expiresInDays }),
     revokeToken: (id: string) => empty("DELETE", `/me/tokens/${id}`),
   };
+}
+
+/** `GET /analytics/config` (spec 036): public, so no session token and no refresh. */
+export async function analyticsConfig(fetchFn: typeof fetch): Promise<AnalyticsConfig> {
+  const response = await fetchFn("/analytics/config");
+  if (!response.ok) throw new ApiError("failed");
+  return (await response.json()) as AnalyticsConfig;
 }
 
 async function detailOf(response: Response): Promise<string | undefined> {

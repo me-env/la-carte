@@ -1,7 +1,9 @@
 // The web's DecodingTests (spec 034 decision 9): real API responses (tests/fixtures, captured from a local API)
 // carry exactly the keys `lib/types.ts` declares. A contract change fails here until the types follow.
 import { describe, expect, it } from "vitest";
-import type { Card, DeckStats, Me, Note, NoteCard, PersonalToken, Report } from "../src/lib/types";
+import type { AnalyticsConfig, Card, DeckStats, Me, Note, NoteCard, PersonalToken, Report } from "../src/lib/types";
+import analyticsConfig from "./fixtures/analytics-config.json";
+import analyticsConfigOff from "./fixtures/analytics-config-off.json";
 import cardReviewed from "./fixtures/card-reviewed.json";
 import cardsDue from "./fixtures/cards-due.json";
 import me from "./fixtures/me.json";
@@ -144,5 +146,12 @@ describe("decoding real API responses", () => {
     );
     expect(created.token).toMatch(/^lc_pat_/);
     expect(created.expires_at).not.toBeNull();
+  });
+
+  it("GET /analytics/config: a project or null (spec 036)", () => {
+    const on = decode<AnalyticsConfig>(analyticsConfig);
+    expect(sorted(on)).toEqual(keys<AnalyticsConfig>("posthog"));
+    expect(sorted(on.posthog!)).toEqual(["host", "key"]);
+    expect(decode<AnalyticsConfig>(analyticsConfigOff).posthog).toBeNull();
   });
 });
