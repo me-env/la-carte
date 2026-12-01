@@ -93,7 +93,7 @@ struct MemoryPlotTests {
     #expect(plot.older[0].past.first == CurvePoint(date: now - 30 * day, value: r(10, older.stability)))
   }
 
-  @Test func olderLinesCrowdTheirSamplesTowardTheReview() {
+  @Test func olderLinesCrowdTheirSamplesTowardTheReview() throws {
     let older = card(3, reviewed: now - 10 * day, history: false)
     let points = older.decayPoints(in: (now - 10 * day)...(now + 30 * day), decay: decay, samples: 30)
 
@@ -101,7 +101,16 @@ struct MemoryPlotTests {
     #expect(points.first == CurvePoint(date: now - 10 * day, value: 1))
     #expect(points.last?.date == now + 30 * day)
     let gaps = zip(points.dropFirst(), points).map { $0.date.timeIntervalSince($1.date) }
-    #expect(gaps.first! * 10 < gaps.last!)
+    #expect(try #require(gaps.first) * 10 < #require(gaps.last))
+  }
+
+  @Test func aLargeDeckDrawsAnEvenSampleOfItsOlderLinesButCountsEveryCard() throws {
+    let lead = card(0, reviewed: now - 600)
+    let olders = (1...600).map { card($0, reviewed: now - Double($0) * 3_600) }
+    let plot = try #require(MemoryPlot(Curves(decay: decay, cards: [lead] + olders), history: [], now: now))
+
+    #expect(plot.count == 601)
+    #expect(plot.older.map(\.id) == stride(from: 0, to: 600, by: 4).map { olders[$0].id })
   }
 
   @Test func theLowestValueNeverRisesAbove99Percent() throws {
@@ -145,7 +154,7 @@ struct MemoryPlotTests {
 
   func card(_ n: Int, reviewed: Date, history: Bool = false) -> CardCurve {
     CardCurve(
-      id: UUID(uuidString: "00000000-0000-0000-0000-00000000000\(n)")!, stability: 2.3, lastReview: reviewed,
+      id: UUID(uuidString: "00000000-0000-0000-0000-\(String(format: "%012d", n))")!, stability: 2.3, lastReview: reviewed,
       reviews: history
         ? [
           CurveReview(reviewedAt: reviewed - 25 * day, rating: .good),

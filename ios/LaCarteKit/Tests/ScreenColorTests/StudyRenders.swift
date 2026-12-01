@@ -127,31 +127,33 @@ struct StudyRenders {
   }
 
   /// AC 14: Show all with 2,000 cards (10 reviews each, all in the window): the plot and its first frame in under
-  /// 500 ms, PNG export included (fastest of 3 runs). Today's chart is drawn first, as the app does before Show all.
-  /// Writes `screen-study-curves-2000-…png`.
+  /// 500 ms, PNG export included (fastest of 3 runs). The caught-up screen with today's chart is drawn first, as the app
+  /// does before Show all. Writes `screen-study-curves-2000-…png`.
   @Test func curvesAtScale() throws {
     let now = Date.now
-    func chart(_ plot: MemoryPlot?) -> some View {
-      CurvesMorph(
-        progress: 1, plot: plot, canOpen: true, toggle: "Show today", reduceMotion: false,
-        message: Text("All caught up").font(.cardFace).foregroundStyle(Theme.ink)
-      )
-      .padding(.horizontal, Theme.Spacing.m)
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
-      .background(Theme.background)
+    var chart = CurvesFeature.State()
+    chart.isChartShown = true
+    func screen(_ name: String) throws {
+      var state = StudyFeature.State()
+      state.phase = .caughtUp(nextDue: now + 3.5 * 3600)
+      state.curves = chart
+      let view = StudyView(store: Store(initialState: state) { EmptyReducer() })
+        .environment(\._accessibilityReduceMotion, true)
+      _ = try Screen(view, Self.looks[0], name: name)
     }
     let curves = Curves.large(2_000, now: now)
     let reviewedToday = Array(curves.cards.prefix(3))
-    let today = MemoryPlot(
+    chart.today = MemoryPlot(
       Curves(decay: curves.decay, cards: reviewedToday), history: Set(reviewedToday.map(\.id)), now: now
     )
-    _ = try Screen(chart(today), Self.looks[0], name: "study-curves-2000-warmup")
+    try screen("study-curves-2000-warmup")
 
     let clock = ContinuousClock()
     let runs = try (0..<3).map { _ in
       try clock.measure {
-        let plot = MemoryPlot(curves, history: today?.historyIDs ?? [], now: now)
-        _ = try Screen(chart(plot), Self.looks[0], name: "study-curves-2000")
+        chart.all = MemoryPlot(curves, history: chart.today?.historyIDs ?? [], now: now)
+        chart.mode = .all
+        try screen("study-curves-2000")
       }
     }
     print("StudyRenders: 2,000 cards x 10 reviews, plot + first frame in \(runs)")
@@ -341,11 +343,11 @@ extension Curves {
   }
 
   /// AC 14's scale: `count` cards with 10 reviews each, all in the window (from 29 days back to the last review), the
-  /// newest first; last reviews and stabilities spread as in `renderAll`.
+  /// newest first; last reviews and stabilities spread as in `renderAll`, ages squeezed into the last 25 days.
   static func large(_ count: Int, now: Date) -> Curves {
     let day: TimeInterval = 86_400
     let cards = (0..<count).map { index in
-      let age = min(olderAge(index), 25)
+      let age = olderAge(index) * 25 / 42
       let first = now - 29 * day
       let last = now - age * day
       let times = (0..<10).map { first + last.timeIntervalSince(first) * Double($0) / 9 }

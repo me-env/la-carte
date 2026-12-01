@@ -92,6 +92,9 @@ public enum Theme {
     public static func olderLayerOpacity(isDark: Bool) -> Double {
       isDark ? 0.12 : 0.2
     }
+    /// Older lines fade in over this leftmost share of the plot, so those entering at the window's start don't stack
+    /// into a flat shelf along 100 %.
+    public static let olderEntryFade: CGFloat = 0.15
   }
 }
 

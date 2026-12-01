@@ -257,7 +257,8 @@ private struct MorphOverlay: View {
 }
 
 extension Curves {
-  /// A lead with a sawtooth and five other cards reviewed today, for previews and renders.
+  /// A lead with a sawtooth and five other cards reviewed today, for previews and renders. The others
+  /// dip no deeper than the lead, so the eye stays on it.
   static var preview: Curves {
     let now = Date.now
     let day: TimeInterval = 86_400
@@ -287,17 +288,20 @@ extension Curves {
           ]
         ),
         CardCurve(
-          id: id(4), stability: 9, lastReview: now - 4200,
+          id: id(4), stability: 14, lastReview: now - 4200,
           reviews: [
-            CurveReview(reviewedAt: now - 7 * day, rating: .good),
-            CurveReview(reviewedAt: now - 4200, rating: .good, stabilityBefore: 4.5, lastReviewBefore: now - 7 * day),
+            CurveReview(reviewedAt: now - 11 * day, rating: .good),
+            CurveReview(
+              reviewedAt: now - 6 * day, rating: .good, stabilityBefore: 3.2, lastReviewBefore: now - 11 * day
+            ),
+            CurveReview(reviewedAt: now - 4200, rating: .good, stabilityBefore: 6.5, lastReviewBefore: now - 6 * day),
           ]
         ),
         CardCurve(
           id: id(5), stability: 5.5, lastReview: now - 5400,
           reviews: [
             CurveReview(reviewedAt: now - 4.5 * day, rating: .good),
-            CurveReview(reviewedAt: now - 5400, rating: .hard, stabilityBefore: 1.6, lastReviewBefore: now - 4.5 * day),
+            CurveReview(reviewedAt: now - 5400, rating: .hard, stabilityBefore: 2.6, lastReviewBefore: now - 4.5 * day),
           ]
         ),
         CardCurve(

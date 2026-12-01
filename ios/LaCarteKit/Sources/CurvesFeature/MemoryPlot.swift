@@ -57,6 +57,7 @@ extension CardCurve {
   /// window's start if the review is earlier. `count` samples crowd toward the review (quadratic spacing), where the
   /// curve bends most, so short memories curve with few points.
   func decayPoints(in window: ClosedRange<Date>, decay: Double, samples count: Int) -> [CurvePoint] {
+    precondition(count >= 2, "A line needs both ends")
     let first = max(lastReview, window.lowerBound)
     let span = window.upperBound.timeIntervalSince(first)
     return (0..<count).map { index in
@@ -105,27 +106,31 @@ public struct MemoryPlot: Equatable, Sendable {
     var nowIndex: Int
   }
 
-  var count: Int { 1 + today.count + older.count }
+  /// Every card, drawn or not.
+  var count: Int
   /// The cards drawn with their history: the lead and today's.
   var historyIDs: Set<Card.ID> { Set([lead.id] + today.map(\.id)) }
 
   /// The first card leads; cards in `history` (and the lead) keep their reviews, the others draw only their current
-  /// decay. Nil without cards. x runs from the earliest plotted review (at most 30 days back) to 30 days ahead.
+  /// decay, at most `olderLimit` of them. Nil without cards. x runs from the earliest plotted review (at most 30 days
+  /// back) to 30 days ahead.
   init?(_ curves: Curves, history: Set<Card.ID>, now: Date) {
     guard let first = curves.cards.first else { return nil }
-    let isDrawnWithHistory = { (card: CardCurve) in card.id == first.id || history.contains(card.id) }
-    let cards = curves.cards.map { card in
-      isDrawnWithHistory(card) ? card : CardCurve(
-        id: card.id, stability: card.stability, lastReview: card.lastReview, reviews: []
-      )
+    let others = curves.cards.dropFirst()
+    let todays = others.filter { history.contains($0.id) }
+    let olders = Self.evenly(others.filter { !history.contains($0.id) }, upTo: Self.olderLimit).map { card in
+      CardCurve(id: card.id, stability: card.stability, lastReview: card.lastReview, reviews: [])
     }
+    let cards = [first] + todays + olders
+    let withHistory = 1 + todays.count
     let earliest = cards.map { $0.reviews.first.map { $0.lastReviewBefore ?? $0.reviewedAt } ?? $0.lastReview }.min()
     start = max(earliest ?? now, now - Self.span)
     end = now + Self.span
     self.now = now
+    count = curves.cards.count
     let window = start...end
-    let lines = cards.map { card in
-      let points = isDrawnWithHistory(card)
+    let lines = cards.enumerated().map { index, card in
+      let points = index < withHistory
         ? card.points(in: window, decay: curves.decay)
         : card.decayPoints(in: window, decay: curves.decay, samples: Self.olderSamples)
       let atNow = CurvePoint(
@@ -139,16 +144,24 @@ public struct MemoryPlot: Equatable, Sendable {
       )
     }
     lead = lines[0]
-    today = lines.dropFirst().filter { history.contains($0.id) }
-    older = lines.dropFirst().filter { !history.contains($0.id) }
+    today = Array(lines[1..<withHistory])
+    older = Array(lines[withHistory...])
     low = min(lines.flatMap { $0.past + $0.future }.map(\.value).min() ?? 1, 0.99)
     tooth = Self.tooth(lead.points, review: first.lastReview, before: first.reviews.last?.lastReviewBefore, now: now)
   }
 
+  /// `limit` of `items` spread evenly over them (all if there are fewer). Cards come newest first, so this keeps the
+  /// spread of ages.
+  static func evenly<Item>(_ items: [Item], upTo limit: Int) -> [Item] {
+    guard items.count > limit else { return items }
+    return (0..<limit).map { items[$0 * items.count / limit] }
+  }
+
   static let span: TimeInterval = 30 * 86_400
-  /// Older lines are faint single decays: 30 samples crowded toward the review draw them smoothly, and 2,000 of them
-  /// build and stroke fast enough for AC 14.
+  /// Older lines are faint single decays: 30 samples crowded toward the review draw them smoothly.
   static let olderSamples = 30
+  /// Past this many, older lines stop reading as lines and merge into a grey slab, so a large deck draws a sample.
+  static let olderLimit = 150
 
   /// Splits the lead at its last review (`review`) and at the start of the decay before it (`before`).
   static func tooth(_ points: [CurvePoint], review: Date, before: Date?, now: Date) -> Tooth {

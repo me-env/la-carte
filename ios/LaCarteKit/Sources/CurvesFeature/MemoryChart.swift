@@ -78,7 +78,7 @@ struct MemoryChart: View, Equatable {
   }
 
   /// Older lines in one layer: each strand is faint inside it and the layer fades once, so overlaps stop darkening at
-  /// the layer's tone instead of piling into black knots.
+  /// the layer's tone instead of piling into black knots. The layer fades in from the plot's left edge.
   private func olderLines(_ proxy: ChartProxy, _ geometry: GeometryProxy) -> some View {
     let past = GraphicsContext.Shading.style(Theme.ink.opacity(Theme.Chart.olderStrandOpacity))
     let future = GraphicsContext.Shading.style(
@@ -90,13 +90,21 @@ struct MemoryChart: View, Equatable {
        future: Path { $0.addLines(proxy.positions(line.future, in: geometry)) })
     }
     let opacity = Theme.Chart.olderLayerOpacity(isDark: colorScheme == .dark)
-    return Canvas { context, _ in
+    let frame = proxy.plotFrame.map { geometry[$0] } ?? .zero
+    let entry = GraphicsContext.Shading.linearGradient(
+      Gradient(colors: [.clear, .black]),
+      startPoint: CGPoint(x: frame.minX, y: 0),
+      endPoint: CGPoint(x: frame.minX + frame.width * Theme.Chart.olderEntryFade, y: 0)
+    )
+    return Canvas { context, size in
       context.opacity = opacity
       context.drawLayer { layer in
         for path in paths {
           layer.stroke(path.past, with: past, style: stroke)
           layer.stroke(path.future, with: future, style: stroke)
         }
+        layer.blendMode = .destinationIn
+        layer.fill(Path(CGRect(origin: .zero, size: size)), with: entry)
       }
     }
     .allowsHitTesting(false)
