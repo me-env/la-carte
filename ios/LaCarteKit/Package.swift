@@ -41,8 +41,8 @@ let package = Package(
     .testTarget(
       name: "ScreenColorTests",
       dependencies: [
-        "APIClient", "DeckFeature", "DeckWidget", "DesignSystem", "NoteEditorFeature", "SettingsFeature", "SignInFeature",
-        "StudyFeature",
+        "APIClient", "CurvesFeature", "DeckFeature", "DeckWidget", "DesignSystem", "NoteEditorFeature", "SettingsFeature",
+        "SignInFeature", "StudyFeature",
       ]
     ),
     .target(
@@ -104,16 +104,29 @@ let package = Package(
     ),
     .testTarget(name: "SignInFeatureTests", dependencies: ["SignInFeature", "APIClient"]),
     .target(
+      name: "CurvesFeature",
+      dependencies: [
+        "APIClient",
+        "DesignSystem",
+        .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
+      ]
+    ),
+    .testTarget(name: "CurvesFeatureTests", dependencies: ["CurvesFeature", "APIClient", "DesignSystem"]),
+    .target(
       name: "StudyFeature",
       dependencies: [
         "APIClient",
         "ActivityClient",
         "AskAIClient",
+        "CurvesFeature",
         "DesignSystem",
         .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
       ]
     ),
-    .testTarget(name: "StudyFeatureTests", dependencies: ["StudyFeature", "ActivityClient", "APIClient", "AskAIClient", "DesignSystem"]),
+    .testTarget(
+      name: "StudyFeatureTests",
+      dependencies: ["StudyFeature", "ActivityClient", "APIClient", "AskAIClient", "CurvesFeature", "DesignSystem"]
+    ),
 
     // MARK: Clients (dependencies, no UI, no TCA)
     .target(

@@ -19,6 +19,31 @@ struct LiveAPIClientTests {
     #expect(Set(components.queryItems ?? []) == [.init(name: "limit", value: "500"), .init(name: "query", value: "ada")])
   }
 
+  @Test func curvesSendsSinceAndFromInUTC() async throws {
+    let (client, requests) = capturing(response: #"{"decay":0.1542,"cards":[]}"#)
+    let since = Date(timeIntervalSince1970: 1_796_000_400)  // 2026-11-30T01:00:00Z
+    _ = try await client.curves(since, since - 30 * 86_400)
+
+    let request = try #require(requests.value.first)
+    let components = try #require(request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) })
+    #expect(request.httpMethod == "GET")
+    #expect(components.path == "/cards/curves")
+    #expect(
+      Set(components.queryItems ?? []) == [
+        .init(name: "since", value: "2026-11-30T01:00:00Z"), .init(name: "from", value: "2026-10-31T01:00:00Z"),
+      ]
+    )
+  }
+
+  @Test func curvesWithoutSinceSendsOnlyFrom() async throws {
+    let (client, requests) = capturing(response: #"{"decay":0.1542,"cards":[]}"#)
+    _ = try await client.curves(nil, Date(timeIntervalSince1970: 1_796_000_400))
+
+    let request = try #require(requests.value.first)
+    let components = try #require(request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) })
+    #expect(components.queryItems == [.init(name: "from", value: "2026-11-30T01:00:00Z")])
+  }
+
   @Test func addNoteSendsTypeFieldsAndDirections() async throws {
     let (client, requests) = capturing(response: noteJSON)
     _ = try await client.addNote(

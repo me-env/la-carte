@@ -5,6 +5,7 @@ import Foundation
 import SwiftUI
 import Testing
 
+@testable import CurvesFeature
 @testable import StudyFeature
 
 /// The real `StudyView` drawn to PNGs in known states, for design reviews: no simulator UI, no hand-built mocks.
@@ -51,6 +52,12 @@ struct StudyRenders {
     var done = StudyFeature.State()
     done.phase = .caughtUp(nextDue: .now + 3.5 * 3600)  // "Next card in 3 hours"
     shots.append(("done", done, true))
+    // Spec 035: the memory chart in the mark's place (Reduce Motion: the chart as it lands).
+    for (name, mode) in [("curves-today", CurvesFeature.Mode.today), ("curves-all", .all)] {
+      var state = done
+      state.curves = Curves.renderState(mode)
+      shots.append((name, state, false))
+    }
     // Spec 021's milestone ladder: the mockup's five counters and the three step notices.
     for (name, stats) in Ladders.states {
       var state = studying(Fixture.short)
@@ -91,6 +98,32 @@ struct StudyRenders {
     }
     print("StudyRenders: \(count) PNGs in \(dir)")
     print("StudyRenders: Liquid Glass hidden in these renders; judge glass on UI-test screenshots")
+  }
+
+  /// Spec 035's morph, one frame per progress, normal and Reduce Motion: `screen-study-curvesMorph-<motion>-<p>-…png`.
+  @Test func curvesMorph() throws {
+    let state = Curves.renderState(.today)
+    for reduceMotion in [false, true] {
+      for progress in [0, 0.25, 0.5, 0.75, 1] {
+        let morph = CurvesMorph(
+          progress: progress, plot: state.today, canOpen: true, toggle: "Show all", reduceMotion: reduceMotion,
+          message: VStack(spacing: Theme.Spacing.s) {
+            Text("All caught up").font(.cardFace).foregroundStyle(Theme.ink)
+            Text("Next card in 3 hours").font(.meta).foregroundStyle(Theme.secondaryInk)
+          }
+        )
+        let view = morph
+          .padding(.horizontal, Theme.Spacing.m)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .background(Theme.background)
+          // The launch mark as it lands: this render can't run its draw-in.
+          .environment(\._accessibilityReduceMotion, true)
+        let motion = reduceMotion ? "reduced" : "normal"
+        for look in Self.looks {
+          _ = try Screen(view, look, name: "study-curvesMorph-\(motion)-\(Int(progress * 100))")
+        }
+      }
+    }
   }
 
   /// Spec 021's popover rows, on a surface stand-in for the system glass: `screen-study-milestones-<state>-…png`.
@@ -256,4 +289,29 @@ private enum Fixture {
     "The organelle that produces most of the cell's energy (ATP) through cellular respiration, often called the powerhouse of the cell.")
 
   static let fronts = [("short", short), ("medium", medium), ("long", long), ("overflowing", overflowing)]
+}
+
+extension Curves {
+  /// The preview's today plus older cards spread over the last six weeks, for Show all.
+  static var renderAll: Curves {
+    let now = Date.now
+    let older = (0..<150).map { index in
+      let reviewed = now - (1 + Double(index * 37 % 400) / 10) * 86_400
+      return CardCurve(
+        id: UUID(), stability: [0.4, 1.2, 2.3, 8.3, 20][index % 5], lastReview: reviewed,
+        reviews: [CurveReview(reviewedAt: reviewed, rating: .good)]
+      )
+    }
+    return Curves(decay: preview.decay, cards: preview.cards + older)
+  }
+
+  /// Curves loaded and the chart shown, in `mode`.
+  static func renderState(_ mode: CurvesFeature.Mode) -> CurvesFeature.State {
+    var state = CurvesFeature.State()
+    state.today = MemoryPlot(preview, history: Set(preview.cards.map(\.id)), now: .now)
+    state.all = MemoryPlot(renderAll, history: state.today?.historyIDs ?? [], now: .now)
+    state.mode = mode
+    state.isChartShown = true
+    return state
+  }
 }

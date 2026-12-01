@@ -1,6 +1,7 @@
 @testable import APIClient
 import AskAIClient
 import ComposableArchitecture
+import CurvesFeature
 import Foundation
 import Testing
 
@@ -278,6 +279,7 @@ struct StudyReportTests {
     await store.receive(\.queueResponse) {
       $0.ladder = Ladder(stats: .plain)
       $0.phase = .caughtUp(nextDue: nil)
+      $0.curves = CurvesFeature.State()
     }
     await clock.advance(by: .seconds(2))
     await store.receive(\.noticeExpired) {
@@ -526,12 +528,14 @@ struct StudyReportTests {
     await store.receive(\.queueResponse) {
       $0.ladder = Ladder(stats: .plain)
       $0.phase = .caughtUp(nextDue: nil)
+      $0.curves = CurvesFeature.State()
     }
     await store.send(.scenePhaseChanged(.active))
     await store.receive(\.queueResponse) {
       $0.ladder = Ladder(stats: .plain)
       $0.cards = [photoCard]
       $0.phase = .studying
+      $0.curves = nil
     }
   }
 

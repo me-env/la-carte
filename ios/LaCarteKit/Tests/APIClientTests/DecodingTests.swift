@@ -278,4 +278,28 @@ struct DecodingTests {
     #expect(tokens[0].lastUsedAt == nil)
     #expect(tokens[1].expiresAt == nil)
   }
+
+  /// `GET /cards/curves` (spec 035), the API's shape: a new card's first review has null "before" fields.
+  @Test func decodesCurves() throws {
+    let json = """
+      {"decay":0.1542,"cards":[{"id":"65f15766-7ab3-4c84-bb05-ae180e083bef","stability":4.93,
+       "last_review":"2026-11-30T08:12:04Z","reviews":[
+        {"reviewed_at":"2026-11-27T19:02:11.123456Z","rating":"good","stability_before":null,"last_review_before":null},
+        {"reviewed_at":"2026-11-30T08:12:04Z","rating":"again","stability_before":2.31,
+         "last_review_before":"2026-11-27T19:02:11.123456Z"}]}]}
+      """
+    let curves = try JSONDecoder.api.decode(Curves.self, from: Data(json.utf8))
+    #expect(curves.decay == 0.1542)
+    let card = try #require(curves.cards.first)
+    #expect(card.id == UUID(uuidString: "65f15766-7ab3-4c84-bb05-ae180e083bef"))
+    #expect(card.stability == 4.93)
+    #expect(card.lastReview == Date(timeIntervalSince1970: 1_796_026_324))
+    #expect(card.reviews.count == 2)
+    #expect(card.reviews[0].stabilityBefore == nil)
+    #expect(card.reviews[0].lastReviewBefore == nil)
+    #expect(card.reviews[1].rating == .again)
+    #expect(card.reviews[1].stabilityBefore == 2.31)
+    #expect(card.reviews[1].lastReviewBefore == card.reviews[0].reviewedAt)
+    #expect(card.reviews[1].reviewedAt == card.lastReview)
+  }
 }

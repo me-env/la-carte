@@ -11,6 +11,9 @@ public struct APIClient: Sendable {
   /// Holds the card out of study until an agent closes the report (spec 015). A nil `comment` sends no key.
   public var reportCard: @Sendable (_ id: Card.ID, _ reason: ReportReason, _ comment: String?) async throws -> Void
   public var stats: @Sendable () async throws -> DeckStats
+  /// `GET /cards/curves` (spec 035): cards with a review at or after `since` (all reviewed cards when nil), each with
+  /// its reviews at or after `from`.
+  public var curves: @Sendable (_ since: Date?, _ from: Date) async throws -> Curves
   public var notes: @Sendable (_ query: String?) async throws -> [Note]
   public var addNote: @Sendable (_ draft: NoteDraft) async throws -> Note
   /// Sends every field of the draft's type (absent ones as `""`, which clears them) and the full set of directions.

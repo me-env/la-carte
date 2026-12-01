@@ -1,5 +1,6 @@
 @testable import APIClient
 import ComposableArchitecture
+import CurvesFeature
 import Foundation
 import Testing
 
@@ -69,6 +70,7 @@ struct StudyLadderTests {
     await store.send(.onAppear)
     await store.receive(\.queueResponse) {
       $0.phase = .caughtUp(nextDue: self.nextDue)
+      $0.curves = CurvesFeature.State()
       $0.ladder = Ladder(stats: stats)
     }
     await store.send(.scenePhaseChanged(.background))
@@ -188,6 +190,7 @@ struct StudyLadderTests {
       $0.ladder = Ladder(stats: after)
       $0.notice = .stepDone("15 new")
       $0.phase = .caughtUp(nextDue: self.nextDue)
+      $0.curves = CurvesFeature.State()
     }
     await clock.advance(by: StudyFeature.noticeDuration)
     await store.receive(\.noticeExpired) {

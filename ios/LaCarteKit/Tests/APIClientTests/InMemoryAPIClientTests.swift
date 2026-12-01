@@ -37,6 +37,26 @@ struct InMemoryAPIClientTests {
     #expect(after.dueNew == 2)
   }
 
+  /// Spec 035: rated cards only, with canned stability; the deck's first card has a sawtooth history.
+  @Test func curvesReturnRatedCardsWithCannedHistory() async throws {
+    let client = APIClient.inMemory(cards: .fixtures, now: now)
+    let cards = [Card].fixtures
+    #expect(try await client.curves(nil, now - 30 * 86_400).cards.isEmpty)
+
+    _ = try await client.review(cards[1].id, .good)
+    _ = try await client.review(cards[0].id, .good)
+    let curves = try await client.curves(now - 3600, now - 30 * 86_400)
+    #expect(curves.decay == 0.1542)
+    #expect(curves.cards.map(\.id) == [cards[0].id, cards[1].id])
+    #expect(curves.cards.allSatisfy { $0.stability == 2.5 && $0.lastReview == now })
+    #expect(curves.cards[0].reviews.map(\.reviewedAt) == [now - 9 * 86_400, now - 4 * 86_400, now])
+    #expect(curves.cards[0].reviews[2].lastReviewBefore == now - 4 * 86_400)
+    #expect(curves.cards[1].reviews == [CurveReview(reviewedAt: now, rating: .good)])
+
+    #expect(try await client.curves(now + 1, now - 30 * 86_400).cards.isEmpty)
+    #expect(try await client.curves(nil, now - 5 * 86_400).cards[0].reviews.count == 2)
+  }
+
   @Test func dueCardsKeepFixtureOrderAfterAReview() async throws {
     let client = APIClient.inMemory(cards: .fixtures, now: now)
     let cards = [Card].fixtures

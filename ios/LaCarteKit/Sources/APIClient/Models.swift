@@ -356,3 +356,45 @@ extension DeckStats: Codable {
     return String(format: "%04d-%02d-%02d", day.year ?? 0, day.month ?? 0, day.day ?? 0)
   }
 }
+
+/// `GET /cards/curves` (spec 035): the memory state of reviewed cards, most recently reviewed first, so the app can
+/// draw each card's retrievability over time. `decay` is the scheduler's FSRS `w[20]`.
+public struct Curves: Codable, Equatable, Sendable {
+  public var decay: Double
+  public var cards: [CardCurve]
+
+  public init(decay: Double, cards: [CardCurve]) {
+    self.decay = decay
+    self.cards = cards
+  }
+}
+
+/// One reviewed card's current stability and its reviews (ascending) in the requested window. No card text.
+public struct CardCurve: Codable, Equatable, Identifiable, Sendable {
+  public var id: Card.ID
+  public var stability: Double
+  public var lastReview: Date
+  public var reviews: [CurveReview]
+
+  public init(id: Card.ID, stability: Double, lastReview: Date, reviews: [CurveReview]) {
+    self.id = id
+    self.stability = stability
+    self.lastReview = lastReview
+    self.reviews = reviews
+  }
+}
+
+/// A review and the memory state just before it: nil when the card was new or the row predates spec 021.
+public struct CurveReview: Codable, Equatable, Sendable {
+  public var reviewedAt: Date
+  public var rating: Rating
+  public var stabilityBefore: Double?
+  public var lastReviewBefore: Date?
+
+  public init(reviewedAt: Date, rating: Rating, stabilityBefore: Double? = nil, lastReviewBefore: Date? = nil) {
+    self.reviewedAt = reviewedAt
+    self.rating = rating
+    self.stabilityBefore = stabilityBefore
+    self.lastReviewBefore = lastReviewBefore
+  }
+}

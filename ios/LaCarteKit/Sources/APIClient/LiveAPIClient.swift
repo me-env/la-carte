@@ -130,6 +130,11 @@ extension APIClient: DependencyKey {
       stats: {
         try await http.send("GET", "stats", query: ["tz": TimeZone.current.identifier])
       },
+      curves: { since, from in
+        var parameters = ["from": from.formatted(.iso8601)]
+        parameters["since"] = since?.formatted(.iso8601)
+        return try await http.send("GET", "cards/curves", query: parameters)
+      },
       notes: { query in
         // 500 is the API max: the deck list must not be silently cut at the default 100.
         var parameters = ["limit": "500"]

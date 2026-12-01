@@ -1,5 +1,6 @@
 @testable import APIClient
 import ComposableArchitecture
+import CurvesFeature
 import Foundation
 import Testing
 
@@ -31,6 +32,7 @@ struct StudyAutoRefreshTests {
     await store.receive(\.queueResponse) {
       $0.ladder = Ladder(stats: .plain)
       $0.phase = .caughtUp(nextDue: self.now.addingTimeInterval(10))
+      $0.curves = CurvesFeature.State()
     }
     await clock.advance(by: .milliseconds(9_900))
     #expect(loads.value == 1)
@@ -40,6 +42,7 @@ struct StudyAutoRefreshTests {
       $0.ladder = Ladder(stats: .plain)
       $0.cards = [self.cards[0]]
       $0.phase = .studying
+      $0.curves = nil
     }
     #expect(loads.value == 2)
   }
@@ -70,6 +73,7 @@ struct StudyAutoRefreshTests {
     await store.receive(\.queueResponse) {
       $0.ladder = Ladder(stats: .plain)
       $0.phase = phase
+      $0.curves = phase.isCaughtUp ? CurvesFeature.State() : nil
     }
     for check in 1...3 {
       await clock.advance(by: .milliseconds(29_900))
@@ -102,6 +106,7 @@ struct StudyAutoRefreshTests {
     await store.receive(\.queueResponse) {
       $0.ladder = Ladder(stats: .plain)
       $0.phase = .caughtUp(nextDue: self.now.addingTimeInterval(-5))
+      $0.curves = CurvesFeature.State()
     }
     await clock.advance(by: .milliseconds(900))
     #expect(loads.value == 1)
@@ -196,6 +201,7 @@ struct StudyAutoRefreshTests {
     await store.receive(\.queueResponse) {
       $0.ladder = Ladder(stats: .plain)
       $0.phase = .caughtUp(nextDue: nil)
+      $0.curves = CurvesFeature.State()
     }
     response.setValue(.success([cards[0]]))
     await store.send(.scenePhaseChanged(.active))
@@ -203,6 +209,7 @@ struct StudyAutoRefreshTests {
       $0.ladder = Ladder(stats: .plain)
       $0.cards = [self.cards[0]]
       $0.phase = .studying
+      $0.curves = nil
     }
     await clock.advance(by: .seconds(300))
 
@@ -242,6 +249,7 @@ struct StudyAutoRefreshTests {
     await store.receive(\.queueResponse) {
       $0.ladder = Ladder(stats: .plain)
       $0.phase = .caughtUp(nextDue: nil)
+      $0.curves = CurvesFeature.State()
     }
     await store.send(.scenePhaseChanged(.inactive))
     await clock.advance(by: .seconds(30))

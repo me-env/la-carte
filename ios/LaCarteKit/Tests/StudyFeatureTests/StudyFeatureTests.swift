@@ -1,5 +1,6 @@
 @testable import APIClient
 import ComposableArchitecture
+import CurvesFeature
 import Foundation
 import Testing
 
@@ -95,6 +96,7 @@ struct StudyFeatureTests {
     await store.receive(\.queueResponse) {
       $0.ladder = Ladder(stats: .plain)
       $0.phase = .caughtUp(nextDue: nextDue)
+      $0.curves = CurvesFeature.State()
     }
     await store.send(.scenePhaseChanged(.background))
   }

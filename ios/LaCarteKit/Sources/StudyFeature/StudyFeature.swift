@@ -2,6 +2,7 @@ import APIClient
 import ActivityClient
 import AskAIClient
 import ComposableArchitecture
+import CurvesFeature
 import DesignSystem
 import Foundation
 import SwiftUI
@@ -36,6 +37,8 @@ public struct StudyFeature {
     /// Picked in Settings (spec 016b).
     @Shared(.appStorage(AIApp.storageKey)) var aiApp: AIApp = .vibe
     @ObservationStateIgnored var activityTrail = ActivityTrail()
+    /// The memory curves behind the caught-up mark (spec 035): only while caught up.
+    var curves: CurvesFeature.State?
 
     /// What releasing the drag now would send.
     var swipeRating: Rating? { swipeEase.flatMap(StudyFeature.rating(forEase:)) }
@@ -103,6 +106,10 @@ public struct StudyFeature {
     enum Phase: Equatable {
       /// `empty` only when the deck has no card at all: held (reported) cards still count (spec 015 decision 7).
       case loading, studying, caughtUp(nextDue: Date?), empty, offline, notSetUp, unauthorized
+
+      var isCaughtUp: Bool {
+        if case .caughtUp = self { true } else { false }
+      }
     }
   }
 
@@ -141,6 +148,7 @@ public struct StudyFeature {
     case noticeExpired
     /// A photo on the card couldn't be loaded (error or 10 s timeout); `side` is where it shows.
     case photoLoadFailed(cardID: Card.ID, url: String, side: State.Field)
+    case curves(CurvesFeature.Action)
     case delegate(Delegate)
 
     @CasePathable
@@ -442,10 +450,16 @@ public struct StudyFeature {
         }
         .cancellable(id: CancelID.load, cancelInFlight: true)
 
-      case .delegate:
+      case .curves, .delegate:
         return .none
       }
     }
+    // Caught up from any other phase starts from the logo again; any other phase drops the curves (spec 035).
+    .onChange(of: \.phase.isCaughtUp) { _, state in
+      state.curves = state.phase.isCaughtUp ? CurvesFeature.State() : nil
+      return .none
+    }
+    .ifLet(\.curves, action: \.curves) { CurvesFeature() }
     activityLogging
   }
 
