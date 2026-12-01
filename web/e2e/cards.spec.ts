@@ -18,6 +18,9 @@ import {
 // Spec 034 phase 2 in a real browser: Cards, search, the row menu and the note editor (ACs 25–35).
 // Every test runs under helpers.ts's automatic AC 35 guard (zero CSP violations, zero console errors); the few
 // expected browser log lines of a deliberately failed request are allowed per test, by status.
+// Phase 4 (AC 46): from 1024 px the same routes render in the desktop shell, not as sheets, so this phase-2 sheet suite
+// runs at 1023 × 800, the widest phone-layout window (sheets float from 720). desktop.spec.ts covers the shell.
+test.use({ viewport: { width: 1023, height: 800 } });
 
 const failedLoad = (status: number) =>
   new RegExp(`^Failed to load resource: the server responded with a status of ${status} `);
@@ -939,7 +942,7 @@ for (const size of [
   { width: 719, height: 900 },
   { width: 720, height: 900 },
   { width: 720, height: 700 },
-  { width: 1440, height: 900 },
+  { width: 1022, height: 900 }, // the widest even phone-layout width; from 1024 the shell renders panes, not sheets (phase 4, AC 46)
 ]) {
   test.describe(() => {
     test.use({ viewport: size });

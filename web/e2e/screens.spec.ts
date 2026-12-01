@@ -46,7 +46,10 @@ for (const size of sizes) {
         test.setTimeout(120_000);
         if (scheme === "forest") await context.addInitScript(() => localStorage.setItem("theme", "forest"));
         const name = (state: string) => `web-${state}-${size.width}-${scheme}`;
-        const capture = (page: Page, state: string) => shot(page, browserName, name(state));
+        // From 1024 px desktop-screens.spec.ts owns the Study renders web-app.md §14.12 lists (light and dark).
+        const replaced = size.width >= 1024 && scheme !== "forest" && ["study-front", "study-revealed"];
+        const capture = (page: Page, state: string) =>
+          replaced && replaced.includes(state) ? Promise.resolve() : shot(page, browserName, name(state));
         const full = scheme !== "forest";
 
         const user = await newUser();

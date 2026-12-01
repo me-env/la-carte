@@ -228,12 +228,14 @@ test("study_buttons_719: still two buttons just below 720 px (AC 10)", async ({ 
   await expect(page.getByTestId("study.rate.easy")).toBeHidden();
 });
 
-/** The visible key caps (`<kbd>`) on the page. */
+/** The visible key caps (`<kbd>`) on Study (from 1024 px the sidebar's own N cap is not Study's, spec 034 AC 58). */
 const caps = (page: Page) =>
   page
     .locator("kbd")
     .filter({ visible: true })
-    .evaluateAll((nodes) => nodes.map((node) => (node as HTMLElement).innerText.trim()));
+    .evaluateAll((nodes) =>
+      nodes.filter((node) => !node.closest("aside")).map((node) => (node as HTMLElement).innerText.trim()),
+    );
 
 test("study_keyHints_mouse: Space, then 1 2 3 4 at 1440; ← → at 640 (AC 13)", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -408,16 +410,17 @@ test("study_keys: D opens Cards, N the editor (phase 2, AC 25/28); ? opens the s
   page,
 }) => {
   await studyDeck(page, [["greeting", "hello"]]);
-  await expect(page.getByTestId("study.deck")).toBeVisible();
-  await expect(page.getByTestId("study.add")).toBeVisible();
+  await expect(page.getByTestId("nav.cards")).toBeVisible();
+  await expect(page.getByTestId("nav.add")).toBeVisible();
+  // At 1280 px the shell: Cards and the editor are panes, left by the sidebar (spec 034 AC 49: deck.close → nav.study).
   await page.keyboard.press("d");
   await expect(page).toHaveURL(/\/app\/cards$/);
-  await page.keyboard.press("Escape");
+  await page.getByTestId("nav.study").click();
   await expect(page).toHaveURL(/\/app\/$/);
   await page.waitForTimeout(100); // the dialog's close event comes a task after it hides
   await page.keyboard.press("n");
   await expect(page).toHaveURL(/\/app\/cards\/new$/);
-  await page.keyboard.press("Escape");
+  await page.getByTestId("nav.study").click();
   await expect(page).toHaveURL(/\/app\/$/);
   await page.waitForTimeout(100);
   await page.keyboard.press("?");

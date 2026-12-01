@@ -4,12 +4,12 @@ import { addCards, asApp, BASE, expect, expectedSignedOut401, newUser, rest, sig
 // Spec 034 phase 3: Settings and access tokens (ACs 36–45) in a real browser against the real API (fake provider).
 // Every test's default context ends with zero CSP violations and zero console errors (AC 45, helpers.test).
 
-/** Signs `user` in (a deck with one card) and opens Settings from Cards' gear. */
+/** Signs `user` in (a deck with one card) and opens Settings by way of Cards (at 1280 px, the desktop sidebar: spec 034 AC 49). */
 async function openSettings(page: Page, user: User) {
   await signIn(page, user);
-  await page.getByTestId("study.deck").click();
+  await page.getByTestId("nav.cards").click();
   await page.waitForURL(`${user.base}/app/cards`);
-  await page.getByTestId("deck.settings").click();
+  await page.getByTestId("nav.settings").click();
   await page.waitForURL(`${user.base}/app/settings`);
   await expect(page.getByTestId("settings.account.email")).toHaveText(user.email.toLowerCase());
 }
@@ -68,11 +68,11 @@ test("settings_groups: the gear opens Settings, groups in iOS order, the account
   for (const id of ["system", "light", "dark", "forest"])
     await expect(page.getByTestId(`settings.theme.${id}`)).toBeVisible();
 
-  await page.getByTestId("settings.back").click();
+  await page.getByTestId("nav.cards").click();
   await page.waitForURL(`${user.base}/app/cards`);
-  await expect(page.getByTestId("deck.settings")).toBeVisible();
+  await expect(page.getByTestId("nav.settings")).toBeVisible();
   // The browser's Back from Cards' Settings also closes it.
-  await page.getByTestId("deck.settings").click();
+  await page.getByTestId("nav.settings").click();
   await page.waitForURL(`${user.base}/app/settings`);
   await page.goBack();
   await page.waitForURL(`${user.base}/app/cards`);
@@ -177,8 +177,8 @@ test.describe(() => {
     const user = await deckUser();
     await openSettings(page, user);
     await page.getByTestId("settings.aiApp").selectOption("chatgpt");
-    await page.getByTestId("settings.back").click();
-    await page.getByTestId("deck.close").click();
+    await page.getByTestId("nav.cards").click();
+    await page.getByTestId("nav.study").click();
     await page.waitForURL(`${user.base}/app/`);
     await expect(page.getByTestId("study.front")).toHaveText("greeting");
     await page.keyboard.press("Space");
@@ -322,8 +322,8 @@ test.describe(() => {
     await page.getByTestId("signIn.google").click();
     await page.waitForURL(`${user.base}/app/`);
     await expect(page.getByTestId("study.message")).toHaveText("No cards yet");
-    await page.getByTestId("study.deck").click();
-    await page.getByTestId("deck.settings").click();
+    await page.getByTestId("nav.cards").click();
+    await page.getByTestId("nav.settings").click();
     await expect(page.getByTestId("settings.account.email")).toHaveText(user.email.toLowerCase());
     const fresh = await newUser(user.base, user.email);
     expect((await rest(fresh, "GET", "/me")).id, "a new account id").not.toBe(before.id);
