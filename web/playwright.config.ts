@@ -10,7 +10,7 @@ export default defineConfig({
   workers: process.env.CI ? 2 : 4,
   retries: 0,
   forbidOnly: !!process.env.CI,
-  reporter: [["list"]],
+  reporter: [["list"], ["./e2e/results-reporter.ts"]],
   use: {
     baseURL: process.env.E2E_BASE_URL,
     testIdAttribute: "data-testid",

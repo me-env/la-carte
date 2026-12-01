@@ -132,8 +132,13 @@ test("analytics_on: page views with route templates only, no card text, no query
   await page.getByTestId(`deck.row.${edited.id}`).click();
   await expect(page).toHaveURL(new RegExp(`/app/cards/${edited.id}$`));
   await page.getByTestId("editor.back").fill(EDITED);
+  // Wait for the save itself, not for the editor to close: the desktop layout (≥ 1024 px, Playwright's Desktop
+  // Chrome/Safari are 1280 wide) keeps the saved note open (034 AC 54); the phone layout closes it (AC 30).
+  const saved = page.waitForResponse(
+    (response) => response.request().method() === "PATCH" && response.url().endsWith(`/notes/${edited.id}`),
+  );
   await page.getByTestId("editor.save").click();
-  await expect(page).not.toHaveURL(new RegExp(`/app/cards/${edited.id}$`));
+  expect((await saved).ok()).toBe(true);
 
   // posthog-js batches: wait for the editor's page view to be sent.
   const events = () => sent.flatMap((request) => eventsIn(request.body));
