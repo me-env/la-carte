@@ -124,20 +124,21 @@ final class AccessTokensUITests: SettingsTestCase {
 
   // MARK: - AC 6: the 20-token cap
 
-  /// The mock holds 4 tokens (Widget included) and refuses the 21st with a 422: 16 creations, then one more.
+  /// Against `StubTokenServer` (backlog 98: 16 real creations took 145 s locally, 318-388 s on CI): 19 tokens, the
+  /// widget's included, so one creation reaches the cap and the next one gets the API's 422.
   @MainActor
-  func testAccessTokens_capMessage() {
+  func testAccessTokens_capMessage() throws {
     XCUIDevice.shared.appearance = .light
-    let app = launch(api: .mock)
+    let stub = try StubTokenServer(deck: StubDeck([card("c1", "stub card", "from the stub")]), existing: 19)
+    defer { stub.server.stop() }
+    let app = launch(api: .live(stub.server.url))
     openTokens(app)
-    waitUntil("three token rows") { rows(app).count == 3 }
-    for i in 1...16 {
-      createToken(app, "t\(i)")
-      el(app, "tokens.done").tap()
-      waitForAbsence(sheetBar(app, "Token Created"), "Token Created still open after Done (\(i))")
-    }
-    // The List is lazy: rows below the fold aren't in the tree, so check the newest row instead of counting 19.
-    waitUntil("t16 listed first") { rows(app).firstMatch.label.hasPrefix("t16") }
+    waitUntil("existing 18 listed first") { rows(app).firstMatch.label.hasPrefix("existing 18") }
+    XCTAssertFalse(el(app, "tokens.row." + StubTokenServer.widgetID).exists, "the Widget (stats) token is listed")
+    createToken(app, "last slot")
+    el(app, "tokens.done").tap()
+    waitForAbsence(sheetBar(app, "Token Created"), "Token Created still open after Done")
+    waitUntil("last slot listed first") { rows(app).firstMatch.label.hasPrefix("last slot") }
     el(app, "tokens.add").tap()
     waitForSheet(app, "New Token")
     replaceText(el(app, "tokens.name"), with: "one too many")
@@ -149,9 +150,10 @@ final class AccessTokensUITests: SettingsTestCase {
     snapshot("tokens-cap", appearance: .light)
     el(app, "tokens.cancel").tap()
     waitForAbsence(sheetBar(app, "New Token"))
-    XCTAssertTrue(rows(app).firstMatch.label.hasPrefix("t16"), "first row is '\(rows(app).firstMatch.label)', not t16")
+    XCTAssertTrue(rows(app).firstMatch.label.hasPrefix("last slot"), "first row is '\(rows(app).firstMatch.label)', not last slot")
     XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'one too many'")).count, 0,
                    "the refused token was listed")
+    XCTAssertEqual(stub.createStatuses, [201, 422], "POST /me/tokens replies")
   }
 
   // MARK: - Helpers
@@ -215,5 +217,72 @@ final class AccessTokensUITests: SettingsTestCase {
     XCTAssertEqual(leaks.count, 0, "token value on screen: \(leaks.allElementsBoundByIndex.map(\.label))",
                    file: file, line: line)
     XCTAssertFalse(secret.isEmpty, file: file, line: line)
+  }
+}
+
+/// A stub la-carte API for the cap test: `/me`, `/me/tokens` (list, create up to 20 then the API's `TooManyTokens`
+/// 422) and the deck routes of `StubDeck`. Starts with `existing` tokens, the widget's `stats` token included.
+private final class StubTokenServer: @unchecked Sendable {
+  static let widgetID = "00000000-0000-0000-0000-000000000100"
+  static let cap = 20
+
+  let server = StubAPIServer()
+  private let deck: StubDeck
+  private let lock = NSLock()
+  private var tokens: [String] = []
+  private var _createStatuses: [Int] = []
+  private var nextID = 101
+
+  /// Status of each `POST /me/tokens` reply, in order.
+  var createStatuses: [Int] { lock.withLock { _createStatuses } }
+
+  init(deck: StubDeck, existing: Int) throws {
+    self.deck = deck
+    let start = Date().addingTimeInterval(-86_400 * 30)
+    tokens.append(Self.json(id: Self.widgetID, name: "Widget", scope: "stats", created: start))
+    for i in 1..<existing {
+      tokens.insert(Self.json(id: nextUUID(), name: "existing \(i)", created: start.addingTimeInterval(Double(i) * 3_600)), at: 0)
+    }
+    try server.start()
+    server.handler = { [unowned self] in self.handle($0) }
+  }
+
+  private func nextUUID() -> String {
+    defer { nextID += 1 }
+    return String(format: "00000000-0000-0000-0000-%012d", nextID)
+  }
+
+  private static func json(id: String, name: String, scope: String = "deck", created: Date, token: String? = nil) -> String {
+    var object: [String: Any] = [
+      "id": id, "name": name, "scope": scope, "created_at": StubJSON.iso(created),
+      "expires_at": NSNull(), "last_used_at": NSNull(),
+    ]
+    if let token { object["token"] = token }
+    let data = try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+    return String(decoding: data, as: UTF8.self)
+  }
+
+  private func handle(_ request: StubAPIServer.Request) -> StubAPIServer.Response {
+    switch (request.method, StubDeck.route(request.path)) {
+    case ("GET", "/me"):
+      return .init(body: #"{"id":"8d1f4c3e-2b6a-4f0e-9c7d-5a3b2e1f0d4c","email":"qa-stub@example.com","#
+                     + #""provider":"google","created_at":"2026-11-01T10:00:00Z"}"#)
+    case ("GET", "/me/tokens"):
+      return .init(body: "[" + lock.withLock { tokens }.joined(separator: ",") + "]")
+    case ("POST", "/me/tokens"):
+      let body = (try? JSONSerialization.jsonObject(with: Data(request.body.utf8))) as? [String: Any] ?? [:]
+      return lock.withLock {
+        guard tokens.count < Self.cap else {
+          _createStatuses.append(422)
+          return .init(status: 422, body: #"{"detail":"At most 20 access tokens: revoke one first"}"#)
+        }
+        let id = nextUUID(), name = body["name"] as? String ?? "", now = Date()
+        tokens.insert(Self.json(id: id, name: name, created: now), at: 0)
+        _createStatuses.append(201)
+        return .init(status: 201, body: Self.json(id: id, name: name, created: now, token: "lc_pat_stub\(nextID)"))
+      }
+    default:
+      return deck.handle(request)
+    }
   }
 }
