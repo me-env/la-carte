@@ -85,6 +85,9 @@ source "$ROOT/scripts/_e2e-seed.sh"
 seed_deck "$E2E_BASE_URL" "$E2E_TOKEN"
 
 export E2E_SHOTS="$OUT/web"
+# One JSON line per finished test (web/e2e/results-reporter.ts): survives a run killed by a CI step timeout.
+export E2E_RESULTS="$LOG/results.jsonl"
+rm -f "$E2E_RESULTS"
 echo "web-e2e: playwright → $OUT"
 status=0
 npx playwright test --output "$TMP/test-results" "$@" 2>&1 | tee "$LOG/playwright.log" || status=$?  # pipefail
