@@ -239,197 +239,216 @@ final class ConnectAIUITests: SettingsTestCase {
 
   // MARK: - 033d AC 1 (+ 033c AC 11, 033e AC 17), 033 AC 1–3, 5, 8; 033d AC 9: list, Copy URL, app guides, close
 
+  // One test per appearance: both in one test took 7–10 min on CI (≈ 4× local), over the 10 min allowance (run
+  // 46737257204).
   @MainActor
-  func testConnectAI_listGuidesCopyAndClose() {
+  func testConnectAI_listGuidesCopyAndClose_light() {
+    checkListGuidesCopyAndClose(.light)
+  }
+
+  @MainActor
+  func testConnectAI_listGuidesCopyAndClose_dark() {
+    checkListGuidesCopyAndClose(.dark)
+  }
+
+  @MainActor
+  private func checkListGuidesCopyAndClose(_ appearance: XCUIDevice.Appearance) {
     continueAfterFailure = true
-    for appearance in [XCUIDevice.Appearance.light, .dark] {
-      XCUIDevice.shared.appearance = appearance
-      let app = launch(api: .mock)
-      openConnect(app, appearance: appearance)
+    XCUIDevice.shared.appearance = appearance
+    let app = launch(api: .mock)
+    openConnect(app, appearance: appearance)
 
-      // 033 AC 2: the URL exactly.
-      let url = el(app, "settings.connect.url")
-      XCTAssertTrue(url.waitFor(timeout: 5), "settings.connect.url missing")
-      XCTAssertEqual(url.label, Self.mcpURL, "connector URL")
-      XCTAssertTrue(staticText(app, Self.urlFooter).exists, "no URL footer '\(Self.urlFooter)'")
-      snapshot("connect-list", appearance: appearance)
+    // 033 AC 2: the URL exactly.
+    let url = el(app, "settings.connect.url")
+    XCTAssertTrue(url.waitFor(timeout: 5), "settings.connect.url missing")
+    XCTAssertEqual(url.label, Self.mcpURL, "connector URL")
+    XCTAssertTrue(staticText(app, Self.urlFooter).exists, "no URL footer '\(Self.urlFooter)'")
+    snapshot("connect-list", appearance: appearance)
 
-      // 033 AC 3: Copy URL → "Copied" → "Copy URL" after 2 s.
-      assertCopiedFlash(el(app, "settings.connect.copyURL"), idle: "Copy URL",
-                        snapshot: "connect-url-copied", appearance: appearance)
+    // 033 AC 3: Copy URL → "Copied" → "Copy URL" after 2 s.
+    assertCopiedFlash(el(app, "settings.connect.copyURL"), idle: "Copy URL",
+                      snapshot: "connect-url-copied", appearance: appearance)
 
-      // 033d AC 1: sections in order, rows in order with their detail lines, headers and footers; then Open on
-      // Your Mac. Rows are checked pairwise after scrolling each into view (the list is taller than the screen).
-      var previous: (id: String, element: XCUIElement)? = nil
-      for section in Self.sections {
-        for id in section.rows {
-          let guide = Self.allGuides.first { $0.id == id }!
-          let row = el(app, "settings.connect.app.\(id)")
-          reveal(app, row)
-          XCTAssertTrue(row.exists, "settings.connect.app.\(id) missing")
-          note("row \(id): '\(row.label)'")
-          XCTAssertTrue(row.label.hasPrefix(guide.title), "row \(id) '\(row.label)' isn't '\(guide.title)…'")
-          XCTAssertTrue(row.label.contains(guide.detail), "row \(id) '\(row.label)' lacks '\(guide.detail)'")
-          if let previous, previous.element.exists, previous.element.frame.height > 0 {
-            XCTAssertGreaterThanOrEqual(row.frame.minY, previous.element.frame.maxY - 1,
-                                        "row \(id) not after \(previous.id)")
-          }
-          previous = (id, row)
+    // 033d AC 1: sections in order, rows in order with their detail lines, headers and footers; then Open on
+    // Your Mac. Rows are checked pairwise after scrolling each into view (the list is taller than the screen).
+    var previous: (id: String, element: XCUIElement)? = nil
+    for section in Self.sections {
+      for id in section.rows {
+        let guide = Self.allGuides.first { $0.id == id }!
+        let row = el(app, "settings.connect.app.\(id)")
+        reveal(app, row)
+        XCTAssertTrue(row.exists, "settings.connect.app.\(id) missing")
+        note("row \(id): '\(row.label)'")
+        XCTAssertTrue(row.label.hasPrefix(guide.title), "row \(id) '\(row.label)' isn't '\(guide.title)…'")
+        XCTAssertTrue(row.label.contains(guide.detail), "row \(id) '\(row.label)' lacks '\(guide.detail)'")
+        if let previous, previous.element.exists, previous.element.frame.height > 0 {
+          XCTAssertGreaterThanOrEqual(row.frame.minY, previous.element.frame.maxY - 1,
+                                      "row \(id) not after \(previous.id)")
         }
-        let header = app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", section.title)).firstMatch
-        XCTAssertTrue(header.exists, "no section header '\(section.title)'")
-        let footer = staticText(app, section.footer)
-        XCTAssertTrue(footer.exists, "no \(section.title) footer '\(section.footer)'")
-        if let previous, footer.exists {
-          XCTAssertGreaterThanOrEqual(footer.frame.minY, previous.element.frame.maxY - 1,
-                                      "\(section.title) footer not under its last row")
-        }
+        previous = (id, row)
       }
-      // The old Claude Code detail line is gone.
-      XCTAssertFalse(el(app, "settings.connect.app.claudeCode").label.contains("Terminal"),
-                     "Claude Code row still says Terminal")
-
-      // 033c AC 11: Open on Your Mac, last, enabled, with its footer.
-      let openOnMac = el(app, "settings.connect.openOnMac")
-      reveal(app, openOnMac)
-      XCTAssertTrue(openOnMac.exists, "settings.connect.openOnMac missing")
-      XCTAssertTrue(openOnMac.label.contains("Open on Your Mac"), "openOnMac label '\(openOnMac.label)'")
-      XCTAssertTrue(openOnMac.isEnabled, "Open on Your Mac disabled")
-      if let previous {
-        XCTAssertGreaterThanOrEqual(openOnMac.frame.minY, previous.element.frame.maxY - 1,
-                                    "Open on Your Mac not after the Editors")
+      let header = app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", section.title)).firstMatch
+      XCTAssertTrue(header.exists, "no section header '\(section.title)'")
+      let footer = staticText(app, section.footer)
+      XCTAssertTrue(footer.exists, "no \(section.title) footer '\(section.footer)'")
+      if let previous, footer.exists {
+        XCTAssertGreaterThanOrEqual(footer.frame.minY, previous.element.frame.maxY - 1,
+                                    "\(section.title) footer not under its last row")
       }
-      XCTAssertTrue(staticText(app, Self.openOnMacFooter).exists, "no Open on Your Mac footer")
-      snapshot("connect-list-bottom", appearance: appearance)
-
-      // 033 AC 5 / 033d AC 9: the app guides' title, steps, button and note; no command, diff or token section.
-      // The app rows are at the top and the list is at its bottom: scroll up first.
-      for guide in Self.apps {
-        openGuide(app, guide, scrollUpFirst: true)
-        assertGuide(app, guide)
-        XCTAssertFalse(el(app, "settings.connect.guide.command").exists, "\(guide.id) shows a command")
-        XCTAssertFalse(el(app, "settings.connect.guide.diff").exists, "\(guide.id) shows a diff")
-        XCTAssertFalse(el(app, "settings.connect.guide.createToken").exists, "\(guide.id) shows a token section")
-        if guide.id == "claude" { snapshot("connect-guide-claude", appearance: appearance) }
-        if guide.id == "vibe" { snapshot("connect-guide-vibe", appearance: appearance) }
-        // 033 AC 8: the close button dismisses; nothing opens.
-        closeGuide(app, guide)
-        XCTAssertEqual(app.state, .runningForeground, "closing \(guide.id) left the app")
-      }
-
-      // 033 AC 8: a swipe down dismisses too.
-      openGuide(app, Self.apps[0])
-      swipeSheetDown(app, from: sheetTitle(app, "Claude"))
-      waitForAbsence(el(app, "settings.connect.guide"), "guide still up after a swipe down")
-      XCTAssertEqual(app.state, .runningForeground, "the swipe left the app")
-      XCTAssertTrue(sheetBar(app, "Connect an AI App").exists, "not back on Connect an AI App after the swipe")
-      XCTAssertEqual(el(app, "settings.connect.copyURL").label, "Copy URL", "a dismissal copied the URL")
-      app.terminate()
     }
+    // The old Claude Code detail line is gone.
+    XCTAssertFalse(el(app, "settings.connect.app.claudeCode").label.contains("Terminal"),
+                   "Claude Code row still says Terminal")
+
+    // 033c AC 11: Open on Your Mac, last, enabled, with its footer.
+    let openOnMac = el(app, "settings.connect.openOnMac")
+    reveal(app, openOnMac)
+    XCTAssertTrue(openOnMac.exists, "settings.connect.openOnMac missing")
+    XCTAssertTrue(openOnMac.label.contains("Open on Your Mac"), "openOnMac label '\(openOnMac.label)'")
+    XCTAssertTrue(openOnMac.isEnabled, "Open on Your Mac disabled")
+    if let previous {
+      XCTAssertGreaterThanOrEqual(openOnMac.frame.minY, previous.element.frame.maxY - 1,
+                                  "Open on Your Mac not after the Editors")
+    }
+    XCTAssertTrue(staticText(app, Self.openOnMacFooter).exists, "no Open on Your Mac footer")
+    snapshot("connect-list-bottom", appearance: appearance)
+
+    // 033 AC 5 / 033d AC 9: the app guides' title, steps, button and note; no command, diff or token section.
+    // The app rows are at the top and the list is at its bottom: scroll up first.
+    for guide in Self.apps {
+      openGuide(app, guide, scrollUpFirst: true)
+      assertGuide(app, guide)
+      XCTAssertFalse(el(app, "settings.connect.guide.command").exists, "\(guide.id) shows a command")
+      XCTAssertFalse(el(app, "settings.connect.guide.diff").exists, "\(guide.id) shows a diff")
+      XCTAssertFalse(el(app, "settings.connect.guide.createToken").exists, "\(guide.id) shows a token section")
+      if guide.id == "claude" { snapshot("connect-guide-claude", appearance: appearance) }
+      if guide.id == "vibe" { snapshot("connect-guide-vibe", appearance: appearance) }
+      // 033 AC 8: the close button dismisses; nothing opens.
+      closeGuide(app, guide)
+      XCTAssertEqual(app.state, .runningForeground, "closing \(guide.id) left the app")
+    }
+
+    // 033 AC 8: a swipe down dismisses too.
+    openGuide(app, Self.apps[0])
+    swipeSheetDown(app, from: sheetTitle(app, "Claude"))
+    waitForAbsence(el(app, "settings.connect.guide"), "guide still up after a swipe down")
+    XCTAssertEqual(app.state, .runningForeground, "the swipe left the app")
+    XCTAssertTrue(sheetBar(app, "Connect an AI App").exists, "not back on Connect an AI App after the swipe")
+    XCTAssertEqual(el(app, "settings.connect.copyURL").label, "Copy URL", "a dismissal copied the URL")
+    app.terminate()
   }
 
   // MARK: - 033b ACs 2, 4, 5, 7; 033d ACs 4, 5, 7, 19; 033e AC 17: coding-agent guides, Copy Command, token mode
-  // Split in two (each under the CI per-test allowance): Claude Code + Codex (Copy Command, Codex token mode), then
-  // OpenCode, Pi and Vibe CLI (Vibe CLI token mode).
+  // Split in four, each under the CI per-test allowance (CI runs ≈ 4× slower than local; light + dark in one test
+  // reached the 10 min allowance in run 46737257204): Claude Code + Codex (Copy Command, Codex token mode), then
+  // OpenCode, Pi and Vibe CLI (Vibe CLI token mode), each in light and in dark.
 
   @MainActor
-  func testConnectAI_codingAgentGuidesAndToken_claudeCodeCodex() {
-    checkCodingAgents(["claudeCode", "codex"])
+  func testConnectAI_codingAgentGuidesAndToken_claudeCodeCodex_light() {
+    checkCodingAgents(["claudeCode", "codex"], .light)
   }
 
   @MainActor
-  func testConnectAI_codingAgentGuidesAndToken_openCodePiVibeCLI() {
-    checkCodingAgents(["opencode", "pi", "vibeCLI"])
+  func testConnectAI_codingAgentGuidesAndToken_claudeCodeCodex_dark() {
+    checkCodingAgents(["claudeCode", "codex"], .dark)
   }
 
   @MainActor
-  private func checkCodingAgents(_ ids: [String]) {
+  func testConnectAI_codingAgentGuidesAndToken_openCodePiVibeCLI_light() {
+    checkCodingAgents(["opencode", "pi", "vibeCLI"], .light)
+  }
+
+  @MainActor
+  func testConnectAI_codingAgentGuidesAndToken_openCodePiVibeCLI_dark() {
+    checkCodingAgents(["opencode", "pi", "vibeCLI"], .dark)
+  }
+
+  @MainActor
+  private func checkCodingAgents(_ ids: [String], _ appearance: XCUIDevice.Appearance) {
     // Stop at the first failure: each attempt takes minutes on CI, and a retry starts over anyway.
     continueAfterFailure = false
-    for appearance in [XCUIDevice.Appearance.light, .dark] {
-      XCUIDevice.shared.appearance = appearance
-      let app = launch(api: .mock)
-      openConnect(app, appearance: appearance)
+    XCUIDevice.shared.appearance = appearance
+    let app = launch(api: .mock)
+    openConnect(app, appearance: appearance)
 
-      // Every coding agent: title, OAuth steps, command, diff, diff note, note, Share, Copy Command; no config UI;
-      // the token section with expiry "Never".
-      for guide in Self.agents where ids.contains(guide.id) {
-        openGuide(app, guide)
-        expandGuide(app, guide)
-        assertGuide(app, guide)
-        assertSetup(app, guide, command: guide.command!, diff: guide.diff!, diffNote: guide.diffNote!)
-        if guide.id == "codex" { snapshot("connect-guide-codex", appearance: appearance) }
-        if guide.id == "claudeCode" { snapshot("connect-guide-claudecode", appearance: appearance) }
-        let expiry = el(app, "settings.connect.guide.expiry")
-        scrollIntoView(app, el(app, "settings.connect.guide.createToken"))
-        XCTAssertTrue(expiry.waitFor(timeout: 5), "\(guide.id): settings.connect.guide.expiry missing")
-        XCTAssertTrue(expiry.label.contains("Never") || (expiry.value as? String ?? "").contains("Never"),
-                      "\(guide.id): expiry isn't Never: '\(expiry.label)' / '\(expiry.value ?? "")'")
-        let create = el(app, "settings.connect.guide.createToken")
-        XCTAssertEqual(create.label, "Create a Token for \(guide.title)", "\(guide.id) create button")
-        XCTAssertTrue(staticText(app, "No browser on that computer?").exists, "\(guide.id): no token header")
-        if guide.id == "codex" { snapshot("connect-guide-codex-bottom", appearance: appearance) }
+    // Every coding agent: title, OAuth steps, command, diff, diff note, note, Share, Copy Command; no config UI;
+    // the token section with expiry "Never".
+    for guide in Self.agents where ids.contains(guide.id) {
+      openGuide(app, guide)
+      expandGuide(app, guide)
+      assertGuide(app, guide)
+      assertSetup(app, guide, command: guide.command!, diff: guide.diff!, diffNote: guide.diffNote!)
+      if guide.id == "codex" { snapshot("connect-guide-codex", appearance: appearance) }
+      if guide.id == "claudeCode" { snapshot("connect-guide-claudecode", appearance: appearance) }
+      let expiry = el(app, "settings.connect.guide.expiry")
+      scrollIntoView(app, el(app, "settings.connect.guide.createToken"))
+      XCTAssertTrue(expiry.waitFor(timeout: 5), "\(guide.id): settings.connect.guide.expiry missing")
+      XCTAssertTrue(expiry.label.contains("Never") || (expiry.value as? String ?? "").contains("Never"),
+                    "\(guide.id): expiry isn't Never: '\(expiry.label)' / '\(expiry.value ?? "")'")
+      let create = el(app, "settings.connect.guide.createToken")
+      XCTAssertEqual(create.label, "Create a Token for \(guide.title)", "\(guide.id) create button")
+      XCTAssertTrue(staticText(app, "No browser on that computer?").exists, "\(guide.id): no token header")
+      if guide.id == "codex" { snapshot("connect-guide-codex-bottom", appearance: appearance) }
 
-        if guide.id == "codex" {
-          // 033b AC 4: Copy Command → Copied, sheet stays, nothing opens, back after 2 s.
-          scrollBackIntoView(app, el(app, "settings.connect.guide.open"))
-          assertCopiedFlash(el(app, "settings.connect.guide.open"), idle: "Copy Command")
-          XCTAssertTrue(el(app, "settings.connect.guide").exists, "guide gone after Copy Command")
-          XCTAssertEqual(app.state, .runningForeground, "Copy Command left the app")
+      if guide.id == "codex" {
+        // 033b AC 4: Copy Command → Copied, sheet stays, nothing opens, back after 2 s.
+        scrollBackIntoView(app, el(app, "settings.connect.guide.open"))
+        assertCopiedFlash(el(app, "settings.connect.guide.open"), idle: "Copy Command")
+        XCTAssertTrue(el(app, "settings.connect.guide").exists, "guide gone after Copy Command")
+        XCTAssertEqual(app.state, .runningForeground, "Copy Command left the app")
 
-          // 033b AC 7 / 033d AC 4: create a token (default Never) → token mode.
-          scrollIntoView(app, create)
-          create.tap()
-          let token = el(app, "settings.connect.guide.token")
-          XCTAssertTrue(token.waitFor(timeout: 10), "codex: no token after Create")
-          XCTAssertTrue(token.label.hasPrefix("lc_pat_mock"), "token '\(token.label)'")
-          let tokenValue = token.label
-          XCTAssertFalse(el(app, "settings.connect.guide.expiry").exists, "picker still shown in token mode")
-          XCTAssertFalse(el(app, "settings.connect.guide.createToken").exists, "create still shown in token mode")
-          XCTAssertTrue(el(app, "settings.connect.guide.copyToken").exists, "no Copy Token")
-          XCTAssertEqual(el(app, "settings.connect.guide.copyToken").label, "Copy Token")
-          XCTAssertTrue(staticText(app, Self.neverFootnote).exists, "no 'It never expires' footnote")
-          scrollBackIntoView(app, el(app, "settings.connect.guide.steps"))
-          XCTAssertEqual(stepLines(app), Self.exportSteps, "codex token steps")
-          assertSetup(app, guide, command: Self.codexTokenCommand, diff: Self.codexTokenDiff,
-                      diffNote: Self.codexTokenDiffNote, token: tokenValue)
-          snapshot("connect-guide-codex-token", appearance: appearance)
-          scrollFullyIntoView(app, el(app, "settings.connect.guide.copyToken"))
-          snapshot("connect-guide-codex-token-bottom", appearance: appearance)
-          // Copy Token → Copied for 2 s (pasteboard content and copySecret are the unit test's).
-          assertCopiedFlash(el(app, "settings.connect.guide.copyToken"), idle: "Copy Token")
+        // 033b AC 7 / 033d AC 4: create a token (default Never) → token mode.
+        scrollIntoView(app, create)
+        create.tap()
+        let token = el(app, "settings.connect.guide.token")
+        XCTAssertTrue(token.waitFor(timeout: 10), "codex: no token after Create")
+        XCTAssertTrue(token.label.hasPrefix("lc_pat_mock"), "token '\(token.label)'")
+        let tokenValue = token.label
+        XCTAssertFalse(el(app, "settings.connect.guide.expiry").exists, "picker still shown in token mode")
+        XCTAssertFalse(el(app, "settings.connect.guide.createToken").exists, "create still shown in token mode")
+        XCTAssertTrue(el(app, "settings.connect.guide.copyToken").exists, "no Copy Token")
+        XCTAssertEqual(el(app, "settings.connect.guide.copyToken").label, "Copy Token")
+        XCTAssertTrue(staticText(app, Self.neverFootnote).exists, "no 'It never expires' footnote")
+        scrollBackIntoView(app, el(app, "settings.connect.guide.steps"))
+        XCTAssertEqual(stepLines(app), Self.exportSteps, "codex token steps")
+        assertSetup(app, guide, command: Self.codexTokenCommand, diff: Self.codexTokenDiff,
+                    diffNote: Self.codexTokenDiffNote, token: tokenValue)
+        snapshot("connect-guide-codex-token", appearance: appearance)
+        scrollFullyIntoView(app, el(app, "settings.connect.guide.copyToken"))
+        snapshot("connect-guide-codex-token-bottom", appearance: appearance)
+        // Copy Token → Copied for 2 s (pasteboard content and copySecret are the unit test's).
+        assertCopiedFlash(el(app, "settings.connect.guide.copyToken"), idle: "Copy Token")
 
-          // 033d AC 19: closing drops the token; reopening shows OAuth mode with expiry Never.
-          closeGuide(app, guide)
-          openGuide(app, guide)
-          XCTAssertFalse(el(app, "settings.connect.guide.token").exists, "token survived closing the guide")
-          XCTAssertEqual(el(app, "settings.connect.guide.command").label, guide.command, "reopened not in OAuth mode")
-          scrollIntoView(app, el(app, "settings.connect.guide.createToken"))
-          let reopened = el(app, "settings.connect.guide.expiry")
-          XCTAssertTrue(reopened.label.contains("Never") || (reopened.value as? String ?? "").contains("Never"),
-                        "reopened expiry isn't Never: '\(reopened.label)'")
-        }
-
-        if guide.id == "vibeCLI" {
-          // 033d AC 4: the two-file token diff with `<your token>`, never the token.
-          let create = el(app, "settings.connect.guide.createToken")
-          create.tap()
-          let token = el(app, "settings.connect.guide.token")
-          XCTAssertTrue(token.waitFor(timeout: 10), "vibeCLI: no token after Create")
-          let tokenValue = token.label
-          scrollBackIntoView(app, el(app, "settings.connect.guide.steps"))
-          XCTAssertEqual(stepLines(app), Self.vibeTokenSteps, "vibeCLI token steps")
-          assertSetup(app, guide, command: Self.vibeTokenCommand, diff: Self.vibeTokenDiff,
-                      diffNote: Self.vibeTokenDiffNote, token: tokenValue)
-          scrollIntoView(app, el(app, "settings.connect.guide.diff"), maxSwipes: 2)
-          snapshot("connect-guide-vibecli-token", appearance: appearance)
-          scrollFullyIntoView(app, el(app, "settings.connect.guide.copyToken"))
-          snapshot("connect-guide-vibecli-token-bottom", appearance: appearance)
-        }
+        // 033d AC 19: closing drops the token; reopening shows OAuth mode with expiry Never.
         closeGuide(app, guide)
+        openGuide(app, guide)
+        XCTAssertFalse(el(app, "settings.connect.guide.token").exists, "token survived closing the guide")
+        XCTAssertEqual(el(app, "settings.connect.guide.command").label, guide.command, "reopened not in OAuth mode")
+        scrollIntoView(app, el(app, "settings.connect.guide.createToken"))
+        let reopened = el(app, "settings.connect.guide.expiry")
+        XCTAssertTrue(reopened.label.contains("Never") || (reopened.value as? String ?? "").contains("Never"),
+                      "reopened expiry isn't Never: '\(reopened.label)'")
       }
-      app.terminate()
+
+      if guide.id == "vibeCLI" {
+        // 033d AC 4: the two-file token diff with `<your token>`, never the token.
+        let create = el(app, "settings.connect.guide.createToken")
+        create.tap()
+        let token = el(app, "settings.connect.guide.token")
+        XCTAssertTrue(token.waitFor(timeout: 10), "vibeCLI: no token after Create")
+        let tokenValue = token.label
+        scrollBackIntoView(app, el(app, "settings.connect.guide.steps"))
+        XCTAssertEqual(stepLines(app), Self.vibeTokenSteps, "vibeCLI token steps")
+        assertSetup(app, guide, command: Self.vibeTokenCommand, diff: Self.vibeTokenDiff,
+                    diffNote: Self.vibeTokenDiffNote, token: tokenValue)
+        scrollIntoView(app, el(app, "settings.connect.guide.diff"), maxSwipes: 2)
+        snapshot("connect-guide-vibecli-token", appearance: appearance)
+        scrollFullyIntoView(app, el(app, "settings.connect.guide.copyToken"))
+        snapshot("connect-guide-vibecli-token-bottom", appearance: appearance)
+      }
+      closeGuide(app, guide)
     }
+    app.terminate()
   }
 
   // MARK: - 033d AC 8: editors (VS Code, Cursor): command, Copy Command, Share, diff, note; no token section
