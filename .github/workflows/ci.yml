@@ -89,7 +89,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25  # checks ≈ 1 min + E2E step (20)
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
@@ -103,9 +103,19 @@ jobs:
       # Playwright against a fresh API (owner: qa-validator). Runs once scripts/web-e2e.sh exists.
       - if: hashFiles('scripts/web-e2e.sh') != ''
         uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78  # v7.6.0
+      # Browser downloads cached per Playwright version; `--with-deps` (apt) still runs in scripts/web-e2e.sh.
+      - name: Playwright version
+        if: hashFiles('scripts/web-e2e.sh') != ''
+        id: pw
+        run: echo "version=$(jq -r '.packages["node_modules/@playwright/test"].version' web/package-lock.json)" >> "$GITHUB_OUTPUT"
+      - if: hashFiles('scripts/web-e2e.sh') != ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - name: Web E2E (fresh API)
         if: hashFiles('scripts/web-e2e.sh') != ''
-        timeout-minutes: 10
+        timeout-minutes: 20  # browser install alone took 5 min 13 s in 46604262858 (apt); green runs take 6–7.5 min
         run: scripts/web-e2e.sh ci 2>&1 | tee "$RUNNER_TEMP/web-e2e.log"
         shell: bash -eo pipefail {0}
       - name: Upload screenshots

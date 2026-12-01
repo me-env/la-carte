@@ -101,6 +101,13 @@ findings today, in `adhoc.yml` and `ui-only.yml`'s intended `$ONLY_TESTING` spli
 uvx --from shellcheck-py==0.11.0.1 shellcheck -S warning scripts/*.sh ci/*.sh marketing/*.sh
 ```
 
+## Web E2E
+
+`Web app (checks + E2E)` runs `scripts/web-test.sh`, then `scripts/web-e2e.sh ci` (step timeout 20 min, job 25).
+The Playwright browsers (`~/.cache/ms-playwright`) are cached per `@playwright/test` version from
+`web/package-lock.json`; the script's `playwright install --with-deps` still installs the apt packages, which took
+5 min 13 s in run 46604262858 and timed out the old 10 min step. Green runs take 6–7.5 min.
+
 ## Runner and Xcode
 
 Every macOS job (`ci.yml`, `ui-only.yml`, `testflight.yml`, `adhoc.yml`) runs on `runs-on: xcode-27`, GitHub's
