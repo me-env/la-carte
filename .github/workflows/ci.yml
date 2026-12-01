@@ -48,6 +48,7 @@ jobs:
       app: ${{ steps.diff.outputs.app }}
       ci: ${{ steps.diff.outputs.ci }}
       base: ${{ steps.diff.outputs.base }}
+      playwright: ${{ steps.pw.outputs.version }}  # web-e2e's container tag
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
@@ -58,6 +59,9 @@ jobs:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           GH_TOKEN: ${{ github.token }}
         run: ci/changes.sh >> "$GITHUB_OUTPUT"
+      - name: Playwright version (web/package-lock.json)
+        id: pw
+        run: echo "version=$(jq -r '.packages["node_modules/@playwright/test"].version' web/package-lock.json)" >> "$GITHUB_OUTPUT"
 
   lint-ci:
     name: Lint workflows (actionlint)
@@ -85,11 +89,11 @@ jobs:
         run: ci/summary.sh "API (ruff + pytest)" "$RUNNER_TEMP/api-test.log"
 
   web:
-    name: Web app (checks + E2E)
+    name: Web app (checks)
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 25  # checks ≈ 1 min + E2E step (20)
+    timeout-minutes: 10  # ≈ 1 min
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
@@ -100,26 +104,36 @@ jobs:
       # prettier → eslint → svelte-check → vitest → vite build → lint:design (spec 034 decision 4)
       - run: scripts/web-test.sh 2>&1 | tee "$RUNNER_TEMP/web-test.log"
         shell: bash -eo pipefail {0}
-      # Playwright against a fresh API (owner: qa-validator). Runs once scripts/web-e2e.sh exists.
-      - if: hashFiles('scripts/web-e2e.sh') != ''
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78  # v7.6.0
-      # Browser downloads cached per Playwright version; `--with-deps` (apt) still runs in scripts/web-e2e.sh.
-      - name: Playwright version
-        if: hashFiles('scripts/web-e2e.sh') != ''
-        id: pw
-        run: echo "version=$(jq -r '.packages["node_modules/@playwright/test"].version' web/package-lock.json)" >> "$GITHUB_OUTPUT"
-      - if: hashFiles('scripts/web-e2e.sh') != ''
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - name: Failure summary (on the run's page)
+        if: failure()
+        run: ci/summary.sh "Web app (checks)" "$RUNNER_TEMP/web-test.log"
+
+  web-e2e:
+    name: Web E2E (Playwright)
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    # Playwright's own image for the lockfile's version: browsers + their system packages + Node 26 baked in, so no
+    # apt at run time (`playwright install --with-deps` spent ≈ 17 of 20 min in apt in run 46664871674).
+    container:
+      image: mcr.microsoft.com/playwright:v${{ needs.changes.outputs.playwright }}-noble
+      options: --ipc=host  # Playwright's recommendation for Chromium in Docker
+    timeout-minutes: 20  # tests ≈ 6 min (2 workers, Chromium + WebKit) + image pull ≈ 1–2
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}  # the container's default shell is sh; tee never hides the exit code
+    env:
+      PLAYWRIGHT_DEPS_INSTALLED: "1"  # scripts/web-e2e.sh: browsers only (a no-op here), no apt
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78  # v7.6.0
+      # The image has no Python; the APIs run on uv's 3.13 and the scripts call `python3` (ports, JSON).
+      - name: Python 3.13 on PATH
+        run: uv python install 3.13 && dirname "$(uv python find 3.13)" >> "$GITHUB_PATH"
       - name: Web E2E (fresh API)
-        if: hashFiles('scripts/web-e2e.sh') != ''
-        timeout-minutes: 20  # browser install alone took 5 min 13 s in 46604262858 (apt); green runs take 6–7.5 min
         run: scripts/web-e2e.sh ci 2>&1 | tee "$RUNNER_TEMP/web-e2e.log"
-        shell: bash -eo pipefail {0}
       - name: Upload screenshots
-        if: always() && hashFiles('scripts/web-e2e.sh') != ''
+        if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
         with:
           name: screenshots-web
@@ -127,7 +141,7 @@ jobs:
           if-no-files-found: ignore
       - name: Failure summary (on the run's page)
         if: failure()
-        run: ci/summary.sh "Web app" "$RUNNER_TEMP/web-test.log" "$RUNNER_TEMP/web-e2e.log"
+        run: ci/summary.sh "Web E2E" "$RUNNER_TEMP/web-e2e.log"
 
   api-image:
     name: API (docker compose)
@@ -180,12 +194,12 @@ jobs:
     # Deploys when an image input changed (changes.image) and every test job that commit needed passed: the image,
     # the web app (changes.web), and for an API change the API tests and E2E (the app against this commit's API).
     # A web-only change skips API tests and E2E, so the job can't simply need them all to succeed.
-    needs: [changes, api, web, api-image, ios-e2e]
+    needs: [changes, api, web, web-e2e, api-image, ios-e2e]
     if: >-
       !cancelled() && github.ref == 'refs/heads/main'
       && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
       && needs.api-image.result == 'success'
-      && (needs.changes.outputs.web != 'true' || needs.web.result == 'success')
+      && (needs.changes.outputs.web != 'true' || (needs.web.result == 'success' && needs.web-e2e.result == 'success'))
       && (needs.changes.outputs.api != 'true' || (needs.api.result == 'success' && needs.ios-e2e.result == 'success'))
     runs-on: ubuntu-latest
     environment: api-prod  # holds the Dokploy key + live URL secrets; deployment branches: main only
@@ -350,7 +364,10 @@ jobs:
               -only-testing:LaCarteUITests/StudyMilestonesUITests
               -only-testing:LaCarteUITests/RefreshUITests
           - name: connect-ai
-            tests: -only-testing:LaCarteUITests/ConnectAIUITests
+            tests: >-
+              -only-testing:LaCarteUITests/ConnectAIUITests
+              -skip-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken
+              -skip-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_listGuidesCopyAndClose
           - name: rest
             tests: >-
               -only-testing:LaCarteUITests

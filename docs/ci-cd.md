@@ -10,14 +10,15 @@ Every run starts with `What changed` (`ci/changes.sh`, ≈ 10 s), which decides 
 
 ```
 pull_request ──┬─ API (ruff + pytest)          ubuntu   ~1 min
-               ├─ Web app (checks + E2E)       ubuntu   scripts/web-test.sh (+ scripts/web-e2e.sh once it exists)
+               ├─ Web app (checks)             ubuntu   scripts/web-test.sh, ≈ 1 min
+               ├─ Web E2E (Playwright)         ubuntu, Playwright container: scripts/web-e2e.sh
                ├─ API (docker compose + /me + /app/) ubuntu, repo-root build incl. the web app (was ~25 s)
                ├─ iOS unit tests               xcode-27
                └─ iOS UI smoke (light, 9 tests) xcode-27: simulator boots in the background while the app
                                                 builds, then tests the build      → PR feedback ≈ slowest job
 
 push to main ──┬─ API ───────────────────────────────┐
-               ├─ Web app ───────────────────────────┤
+               ├─ Web app + Web E2E ─────────────────┤
                ├─ API image ─────────────────────────┤
                ├─ iOS unit tests                     ├─► Deploy API (Dokploy) → wait → scripts/api-live-check.sh
                └─ iOS UI build (once: build-for-testing → artifact `ui-products`)
@@ -103,10 +104,16 @@ uvx --from shellcheck-py==0.11.0.1 shellcheck -S warning scripts/*.sh ci/*.sh ma
 
 ## Web E2E
 
-`Web app (checks + E2E)` runs `scripts/web-test.sh`, then `scripts/web-e2e.sh ci` (step timeout 20 min, job 25).
-The Playwright browsers (`~/.cache/ms-playwright`) are cached per `@playwright/test` version from
-`web/package-lock.json`; the script's `playwright install --with-deps` still installs the apt packages, which took
-5 min 13 s in run 46604262858 and timed out the old 10 min step. Green runs take 6–7.5 min.
+`Web E2E (Playwright)` runs `scripts/web-e2e.sh ci` (job timeout 20 min) in parallel with `Web app (checks)`
+(`scripts/web-test.sh`), inside Playwright's official image `mcr.microsoft.com/playwright:v<version>-noble`. The
+version comes from `web/package-lock.json` (`@playwright/test`, output `playwright` of `What changed`), so a
+Playwright bump moves the image with it. The image holds the browsers, their system packages and Node 26;
+`PLAYWRIGHT_DEPS_INSTALLED=1` makes the script skip `playwright install --with-deps` (apt), and its plain
+`playwright install` finds the browsers already there. Python comes from uv (`uv python install 3.13`, put on PATH:
+the scripts call `python3`). Both web jobs gate the deploy when `web/` changed.
+
+Why: on the bare runner, `--with-deps` ran apt at the mirror's speed: 5 min 13 s in run 46604262858, ≈ 17 min in
+46664871674, where the 20 min step timed out mid-WebKit (tests themselves ≈ 6 min).
 
 ## Runner and Xcode
 
@@ -196,8 +203,8 @@ xcode-27 run 46632217665 where the class finished, else 1.25 × the macos-26 mea
 | ratings-activity | Ratings ≈ 15 (19 with a retry), Activity 6.6 | 21.6 |
 | theme-report | Theme 12.3, Report 10.0 | 22.3 |
 | study-logo | StudyAnswerAlign 6.5, StudyMilestones ≈ 6 (12 with a retry), Logo 5.0, Refresh 3.9 | 21.4 |
-| connect-ai | ConnectAI 20.5 (macos-26: 11.5–22.4) | 20.5 |
-| rest | AccessTokens 11.4, SignIn 7.9 (+ any new class) | 19.3 |
+| connect-ai | ConnectAI: editorGuides 3.5–7.4, openLeavesForPage (2 tests quarantined, below) | ≈ 10 |
+| rest | AccessTokens ≈ 4.5 (capMessage stubbed, f20e389: 25 s locally), SignIn ≈ 10 with a retry (+ any new class) | ≈ 15 |
 
 Why 9: 8 shards would need ≈ 24 min of tests each on xcode-27 with indivisible classes of 20–22 min, i.e. ≈ 30 on a
 slow runner, at the warning line. The 9th shard runs in a third wave (≈ +10 min wall-clock on a full run in the
@@ -220,7 +227,15 @@ where AccessTokens + 1 ConnectAI test alone took 19 min). ConnectAI got its own 
 
 | Test | Owner | Failure on CI | Fix |
 |---|---|---|---|
-| (none) | | | |
+| `ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken` | qa-validator | No result line in 46664871674 (`connect-ai`): ≈ 13 min before the next test started, i.e. over the 600 s allowance (200 s locally, ≈ 380 checks; backlog 96) | Split it (as the widget gallery test, backlog 96), each part < 300 s locally |
+| `ConnectAIUITests/testConnectAI_listGuidesCopyAndClose` | qa-validator | Failed in 46619299226 and 46664871674 (2 of 2 xcode-27 attempts): `Expected label 'Copied', got 'Copy URL'` and `Copied held 13–14 s` (limit 10); 480–545 s per attempt, then retried | Make the Copied check robust to CI query latency (backlog item to add) |
+
+Not quarantined: `AccessTokensUITests/testAccessTokens_capMessage` exceeded the 600 s allowance in 46664871674
+(16 real token creations, still progressing at 600 s, not hung); rewritten with stubs (backlog 98, f20e389) first.
+
+Per-test allowance stays at 600 s (`scripts/ios-ui-test.sh`): each test over it on CI is long by step count, not
+hung, and splitting keeps a failing test cheap to retry. connect-ai timed out at 40 min (46664871674) because two
+tests each burned ≈ 10 min and were retried, not because the class was slow as a whole.
 
 Released 2026-12-01: `WidgetUITests/testWidget_galleryForestAndForcedThemes` (≈ 690 s on xcode-27, over the 600 s allowance), split into `testWidget_galleryForest` and `testWidget_galleryForcedThemes`. Released 2026-11-27: `DeckUITests/testDeck_addFromDeck` (the app re-requests Front focus until UIKit
 really begins editing; spec 002 #6). Released 2026-11-26: `LogoUITests/testStudy_launchShowsFirstCardNoLogo` (one query per check;

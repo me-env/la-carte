@@ -2,7 +2,8 @@
 # Web app E2E (spec 034 decision 4): build web/ → fresh APIs serving it → Playwright (Chromium + WebKit) →
 # screenshots in qa/screenshots/<run>/web/<browser>/, logs in qa/screenshots/<run>/logs/.
 #   scripts/web-e2e.sh <run> [playwright args…]   e.g. scripts/web-e2e.sh 034-web --project=chromium -g "study flow"
-#   scripts/web-e2e.sh ci                          CI: installs the browsers with their system deps
+#   scripts/web-e2e.sh ci                          CI: installs the browsers with their system deps (apt), unless
+#                                                  PLAYWRIGHT_DEPS_INSTALLED=1 (CI's Playwright container has them)
 # Mirrors scripts/e2e.sh: OS-picked free ports, private databases, the fake identity provider, everything killed on
 # exit. Three APIs, each on its own origin (the /oauth/session Origin check compares it exactly):
 #   main    the owner's deck seeded as e2e.sh's (greeting, gratitude); tests also sign in their own fake users here
@@ -36,7 +37,7 @@ if [ -z "${CI:-}" ]; then
   fi
 fi
 echo "web-e2e: browsers (installed if missing)"
-if [ "$RUN" = ci ] || [ -n "${CI:-}" ]; then
+if { [ "$RUN" = ci ] || [ -n "${CI:-}" ]; } && [ -z "${PLAYWRIGHT_DEPS_INSTALLED:-}" ]; then
   npx playwright install --with-deps chromium webkit >"$LOG/playwright-install.log" 2>&1
 else
   npx playwright install chromium webkit >"$LOG/playwright-install.log" 2>&1
