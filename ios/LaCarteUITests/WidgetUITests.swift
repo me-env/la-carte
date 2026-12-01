@@ -38,10 +38,10 @@ final class WidgetUITests: XCTestCase {
     }
   }
 
-  // MARK: - #22/#23 forest via `-theme forest`, forced light/dark win over the device
+  // MARK: - #22/#23 forest via `-theme forest`
 
   @MainActor
-  func testWidget_galleryForestAndForcedThemes() {
+  func testWidget_galleryForest() {
     for appearance in Self.appearances {
       XCUIDevice.shared.appearance = appearance
       let app = launch(api: .mock, screen: "widget", theme: "forest")
@@ -50,6 +50,12 @@ final class WidgetUITests: XCTestCase {
       if appearance == .light { snapshotTiles(app, suffix: "forest") }
       app.terminate()
     }
+  }
+
+  // MARK: - #22/#23 forced light/dark win over the device (split from the forest test: one test was > 10 min on CI)
+
+  @MainActor
+  func testWidget_galleryForcedThemes() {
     // Forced themes against the opposite device appearance.
     for (theme, device) in [("light", XCUIDevice.Appearance.dark), ("dark", .light)] {
       XCUIDevice.shared.appearance = device

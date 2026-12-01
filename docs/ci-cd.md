@@ -220,9 +220,9 @@ where AccessTokens + 1 ConnectAI test alone took 19 min). ConnectAI got its own 
 
 | Test | Owner | Failure on CI | Fix |
 |---|---|---|---|
-| `WidgetUITests/testWidget_galleryForestAndForcedThemes` (shard `widget-lengths`, since 2026-12-01) | `qa-validator` | "exceeded execution time allowance of 10 minutes" on xcode-27 (run 46632217665). Not a hang: steady progress to the end, one 83 s accessibility query; it was at the 3rd forced-dark tile of ≈ 20. It took 341–511 s on macos-26 (5 runs) with the 600 s allowance (`scripts/ios-ui-test.sh`), ≈ 690 s on xcode-27; xcodebuild does not retry a test past its allowance | Split it at the forced-themes loop into `testWidget_galleryForest` and `testWidget_galleryForcedThemes` (≈ 5–6 min each on xcode-27), then remove the `-skip-testing` |
+| (none) | | | |
 
-Released 2026-11-27: `DeckUITests/testDeck_addFromDeck` (the app re-requests Front focus until UIKit
+Released 2026-12-01: `WidgetUITests/testWidget_galleryForestAndForcedThemes` (≈ 690 s on xcode-27, over the 600 s allowance), split into `testWidget_galleryForest` and `testWidget_galleryForcedThemes`. Released 2026-11-27: `DeckUITests/testDeck_addFromDeck` (the app re-requests Front focus until UIKit
 really begins editing; spec 002 #6). Released 2026-11-26: `LogoUITests/testStudy_launchShowsFirstCardNoLogo` (one query per check;
 limit 2.5 s when `CI` is set, which `scripts/ios-ui-test.sh` passes to the test runner as `TEST_RUNNER_CI`; 1.5 s locally).
 
