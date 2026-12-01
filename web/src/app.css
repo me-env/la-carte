@@ -54,6 +54,8 @@
   --container-card: 34rem;     /* the card text column (578 px) */
   --container-signin: 22rem;
   --container-alert: 300px;
+  --container-sidebar: 232px;  /* desktop (lg): the sidebar */
+  --container-list: 360px;     /* desktop (lg): the Cards list pane */
 
   --shadow-sheet: 0 0 0 1px var(--hairline), 0 24px 64px rgb(0 0 0 / 0.18);
   --shadow-alert: 0 0 0 1px var(--hairline), 0 24px 64px rgb(0 0 0 / 0.2);
@@ -178,3 +180,7 @@
   }
   .signin-button.apple { background: light-dark(#000, #fff); color: light-dark(#fff, #000); border: 0; }
 }
+
+/* Desktop (web-app.md §14): the sidebar's column, and the Cards list pane's beside the editor pane. */
+@utility shell-sidebar { grid-template-columns: var(--container-sidebar) minmax(0, 1fr); }
+@utility split-list { grid-template-columns: var(--container-list) minmax(0, 1fr); }

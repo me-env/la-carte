@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextDueText, relative, tokenDetail } from "../src/lib/format";
+import { addedText, nextDueText, relative, tokenDetail } from "../src/lib/format";
 
 const now = new Date("2026-11-30T12:00:00Z");
 const later = (seconds: number) => new Date(now.getTime() + seconds * 1000);
@@ -34,5 +34,13 @@ describe("format", () => {
   it("drops the year of a date in the current year only (web-app.md §13)", () => {
     const token = { created_at: "2025-12-31T12:00:00Z", last_used_at: null, expires_at: "2026-12-01T12:00:00Z" };
     expect(tokenDetail(token, now)).toEqual(["Created 31 Dec 2025", "Never used", "Expires 1 Dec"]);
+  });
+});
+
+describe("addedText (web-app.md §14.8)", () => {
+  it("says when the note was added, with the year only outside this one", () => {
+    const now = new Date("2026-12-01T12:00:00Z");
+    expect(addedText("2026-11-12T09:00:00Z", now)).toBe("Added 12 Nov");
+    expect(addedText("2025-02-10T09:00:00Z", now)).toBe("Added 10 Feb 2025");
   });
 });

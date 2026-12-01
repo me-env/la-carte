@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { addedText } from "../lib/format";
+  import { isSaveKey } from "../lib/keys";
   import { noteFields, type NoteType } from "../lib/types";
   import { fieldLabels, fieldPlaceholders, type EditorStore } from "../state/editor.svelte";
   import Alert from "./Alert.svelte";
@@ -11,7 +13,28 @@
   // the title, Save (disabled until valid; ⌘/Ctrl+Enter); Basic | Person for a new note; the fields in one group;
   // an https photo's 88 px preview; the directions as checkmark rows; "Delete card" for an existing note.
   // Closing (the close button, Esc) asks "Discard changes?" first when there are changes; `onLeave` leaves the route.
-  let { store, onLeave }: { store: EditorStore; onLeave: () => void } = $props();
+  // `wide` (from 1024 px, §14.8): the detail pane beside the list: Revert and Save in the toolbar, no Close, the form
+  // left-aligned, "Added <date>" beside Delete; ⌘/Ctrl+S saves too, and Esc in a field goes back to the list (`onEscape`).
+  let {
+    store,
+    wide = false,
+    onLeave,
+    onStay,
+    onEscape,
+  }: {
+    store: EditorStore;
+    wide?: boolean;
+    onLeave: () => void;
+    /** "Keep editing": the editor stays where it is. */
+    onStay?: () => void;
+    onEscape?: () => void;
+  } = $props();
+
+  let body = $state<HTMLElement>();
+
+  export function focusField() {
+    body?.querySelector<HTMLElement>("textarea, input")?.focus();
+  }
 
   const types: { value: NoteType; label: string }[] = [
     { value: "basic", label: "Basic" },
@@ -32,10 +55,20 @@
   }
 
   function onkeydown(event: KeyboardEvent) {
-    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || store.isDiscardShown) return;
+    if (!isSaveKey(event, wide) || store.isDiscardShown) return;
     event.preventDefault();
-    store.save();
+    if (!wide || store.canSaveChanges) store.save();
   }
+
+  /** Esc in a field when wide: back to the selected row (the browser's own Esc on a field does nothing useful). */
+  function onFieldKeydown(event: KeyboardEvent) {
+    if (!wide || event.key !== "Escape" || !(event.target as Element).matches("input, textarea")) return;
+    event.preventDefault();
+    onEscape?.();
+  }
+
+  const button =
+    "inline-flex h-11 cursor-pointer items-center rounded-thumb px-3 text-subheadline font-medium focus-ring keys:h-8";
 </script>
 
 <svelte:window
@@ -45,24 +78,66 @@
   }}
 />
 
-<Sheet labelledby="editor-title" onClose={close}>
-  <header class="flex items-center justify-between gap-2 p-4">
-    <IconButton icon="xmark" label="Close" testid="editor.close" onclick={close} />
-    <h2 id="editor-title" class="text-body font-semibold outline-none" tabindex="-1">{store.title}</h2>
-    {#if store.phase === "notFound" || store.phase === "offline"}
-      <span class="size-11 shrink-0"></span><!-- no Save: keeps the title centred -->
-    {:else}
-      <IconButton
-        icon="checkmark"
-        label="Save"
-        testid="editor.save"
-        disabled={!store.canSave}
-        onclick={() => store.save()}
-      />
-    {/if}
-  </header>
-  <div class="min-h-0 flex-1 overflow-y-auto px-4 pb-10">
-    <div class="mx-auto max-w-measure">
+<Sheet inline={wide} labelledby="editor-title" onClose={close}>
+  {#if wide}
+    <header class="flex h-13 shrink-0 items-center justify-between gap-2 border-b border-hairline px-6">
+      <h2 id="editor-title" class="truncate text-subheadline font-semibold outline-none" tabindex="-1">
+        {store.title}
+      </h2>
+      {#if store.phase === "editing"}
+        <div class="flex shrink-0 items-center gap-2">
+          {#if store.isDirty}
+            <button
+              type="button"
+              class="{button} text-ink-secondary hover:bg-ink/4 hover:text-ink"
+              data-testid="editor.revert"
+              onclick={() => store.revert()}
+            >
+              Revert
+            </button>
+          {/if}
+          <button
+            type="button"
+            class={[
+              button,
+              store.canSaveChanges
+                ? "bg-ink text-background hover:bg-ink/85"
+                : "cursor-default text-ink-secondary ring-1 ring-ink/16 ring-inset",
+            ]}
+            disabled={!store.canSaveChanges}
+            data-testid="editor.save"
+            onclick={() => store.save()}
+          >
+            Save
+          </button>
+        </div>
+      {/if}
+    </header>
+  {:else}
+    <header class="flex items-center justify-between gap-2 p-4">
+      <IconButton icon="xmark" label="Close" testid="editor.close" onclick={close} />
+      <h2 id="editor-title" class="text-body font-semibold outline-none" tabindex="-1">{store.title}</h2>
+      {#if store.phase === "notFound" || store.phase === "offline"}
+        <span class="size-11 shrink-0"></span><!-- no Save: keeps the title centred -->
+      {:else}
+        <IconButton
+          icon="checkmark"
+          label="Save"
+          testid="editor.save"
+          disabled={!store.canSave}
+          onclick={() => store.save()}
+        />
+      {/if}
+    </header>
+  {/if}
+  <!-- Esc from a field inside (wide) bubbles up here. -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div
+    bind:this={body}
+    class={["min-h-0 flex-1 overflow-y-auto pb-10", wide ? "px-6" : "px-4"]}
+    onkeydown={onFieldKeydown}
+  >
+    <div class={["max-w-measure", !wide && "mx-auto"]}>
       {#if store.phase === "notFound" || store.phase === "offline"}
         <div class="mt-16 grid justify-items-center gap-2 text-center">
           <p class="text-title3 font-semibold" data-testid="editor.message">
@@ -79,17 +154,20 @@
             value={store.type}
             label="Type"
             testid="editor.type"
-            class="mx-auto my-4 w-55 grid-cols-2"
+            class={wide ? "my-4 w-55 grid-cols-2" : "mx-auto my-4 w-55 grid-cols-2"}
             onChange={(type) => store.setType(type)}
           />
         {/if}
 
         {#if store.type === "person" && store.photoPreview}
           {#if failedPhoto === store.photoPreview}
-            <div class="mx-auto mt-4 size-22 rounded-full bg-hairline" data-testid="editor.photoPreview"></div>
+            <div
+              class={["size-22 rounded-full bg-hairline", wide ? "mt-6" : "mx-auto mt-4"]}
+              data-testid="editor.photoPreview"
+            ></div>
           {:else}
             <img
-              class="mx-auto mt-4 size-22 rounded-full bg-hairline object-cover"
+              class={["size-22 rounded-full bg-hairline object-cover", wide ? "mt-6" : "mx-auto mt-4"]}
               src={store.photoPreview}
               alt=""
               data-testid="editor.photoPreview"
@@ -141,7 +219,8 @@
               role="checkbox"
               aria-checked={isOn}
               class={[
-                "flex min-h-11 w-full cursor-pointer items-center justify-between gap-4 px-4 py-2.75 text-left focus-ring focus-ring-inset hover:bg-ink/4 disabled:cursor-default disabled:hover:bg-transparent",
+                "flex w-full cursor-pointer items-center justify-between gap-4 px-4 text-left focus-ring focus-ring-inset hover:bg-ink/4 disabled:cursor-default disabled:hover:bg-transparent",
+                wide ? "min-h-10 py-2" : "min-h-11 py-2.75",
                 unavailable && "text-ink-secondary",
               ]}
               disabled={unavailable}
@@ -149,7 +228,7 @@
               onclick={() => store.toggle(row)}
             >
               <span>{row.label}</span>
-              {#if isOn}<Icon name="checkmark" />{/if}
+              {#if isOn}<Icon name="checkmark" size={wide ? "size-4.5" : undefined} />{/if}
             </button>
           {/each}
         </div>
@@ -168,7 +247,19 @@
           <p class="mx-4 mt-2 text-footnote text-ink" role="alert" data-testid="editor.error">{store.error}</p>
         {/if}
 
-        {#if store.note}
+        {#if store.note && wide}
+          <div class="mt-10 flex items-center justify-between px-4">
+            <span class="text-footnote text-ink-secondary">{addedText(store.note.created_at, new Date())}</span>
+            <button
+              type="button"
+              class="{button} -mr-3 text-destructive hover:bg-ink/4"
+              data-testid="editor.delete"
+              onclick={() => store.delete()}
+            >
+              Delete card
+            </button>
+          </div>
+        {:else if store.note}
           <div class="mt-10 overflow-hidden rounded-row bg-surface ring-1 ring-hairline">
             <button
               type="button"
@@ -191,7 +282,10 @@
   cancel="Keep editing"
   confirm="Discard"
   testid={{ cancel: "editor.keepEditing", confirm: "editor.discard" }}
-  onCancel={() => (store.isDiscardShown = false)}
+  onCancel={() => {
+    store.isDiscardShown = false;
+    onStay?.();
+  }}
   onConfirm={() => {
     store.isDiscardShown = false;
     onLeave();

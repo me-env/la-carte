@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import type { Api } from "./lib/api";
   import { storedAIApp } from "./lib/askAI";
   import { close, editorPath, listen, navigate, parentPath, parse, replace, restore, type Route } from "./lib/router";
+  import type { Note } from "./lib/types";
   import { readCallback, signInMessages, signInURL, type Provider, type Session } from "./lib/session";
   import { DeckStore } from "./state/deck.svelte";
   import { EditorStore } from "./state/editor.svelte";
@@ -13,11 +14,14 @@
   import Deck from "./components/Deck.svelte";
   import NoteEditor from "./components/NoteEditor.svelte";
   import Settings from "./components/Settings.svelte";
+  import Shell, { type Section } from "./components/Shell.svelte";
   import SignIn from "./components/SignIn.svelte";
   import Study from "./components/Study.svelte";
 
   // The app shell (spec 034): who is signed in, then Sign-in or Study with the route's sheet over it (decision 7).
   // Starts with a refresh through the cookie; `/app/callback` finishes the OAuth round trip first.
+  // From 1024 px (`wide`, web-app.md §14.4) the same routes render in the desktop shell: the sidebar, then Study, Cards
+  // (list + editor pane), Settings or Access Tokens inline. A modal <dialog> can't become a pane, so CSS can't do it.
   let { session, api }: { session: Session; api: Api } = $props();
 
   type Auth = { kind: "unknown" } | { kind: "signedOut"; message: string | null } | { kind: "signedIn" };
@@ -30,6 +34,37 @@
   let route = $state<Route>({ name: "study" });
   /** The editor is closing on purpose (saved, deleted, discarded, clean): the Back this makes isn't questioned. */
   let leaving = false;
+
+  const wideQuery = matchMedia("(min-width: 64rem)");
+  let wide = $state(wideQuery.matches);
+  /** The sidebar's account line (`GET /me`), once the shell has shown. */
+  let email = $state<string | null>(null);
+  let shellLoaded = false;
+  /** Where a dirty editor pane was leaving for: "Discard" goes on there; "Keep editing", Back or a save forget it. */
+  let pendingLeave: (() => void) | null = null;
+  let deckView = $state<ReturnType<typeof Deck>>();
+  let noteEditor = $state<ReturnType<typeof NoteEditor>>();
+
+  const section = $derived<Section>(
+    route.name === "cards" || route.name === "editor"
+      ? "cards"
+      : route.name === "settings" || route.name === "tokens"
+        ? "settings"
+        : "study",
+  );
+
+  // The sidebar's note count and account, once the shell shows (Cards loads its own list as it opens).
+  $effect(() => {
+    if (!wide || auth.kind !== "signedIn" || shellLoaded) return;
+    shellLoaded = true;
+    untrack(() => {
+      if (route.name !== "cards") deck?.load();
+      api.me().then(
+        (me) => (email = me.email),
+        () => {},
+      );
+    });
+  });
 
   function signedOut() {
     study?.stop();
@@ -46,6 +81,8 @@
     study = deck = undefined;
     editor = settings = tokens = null;
     route = { name: "study" };
+    email = null;
+    shellLoaded = false;
     auth = { kind: "signedOut", message: null };
     replace("/app/");
     await session.signOut();
@@ -68,24 +105,7 @@
     if (next.name === "editor") {
       if (route.name !== "editor" || route.noteId !== next.noteId || !editor) {
         const known = next.noteId === null ? undefined : deck?.notes.find((note) => note.id === next.noteId);
-        editor = new EditorStore(
-          api,
-          {
-            onSignedOut: signedOut,
-            onSaved: (note) => {
-              deck?.saved(note);
-              study?.deckChanged();
-              leaveEditor();
-            },
-            onDeleted: (id) => {
-              deck?.removed(id);
-              study?.deckChanged();
-              leaveEditor();
-            },
-          },
-          next.noteId,
-          known,
-        );
+        editor = newEditor(next.noteId, known);
       }
     } else {
       editor = null;
@@ -113,6 +133,40 @@
     route = next;
   }
 
+  function newEditor(noteId: string | null, known?: Note): EditorStore {
+    return new EditorStore(
+      api,
+      {
+        onSignedOut: signedOut,
+        onSaved: (note) => {
+          deck?.saved(note);
+          study?.deckChanged();
+          pendingLeave = null;
+          if (wide) keepOpen(note);
+          else leaveEditor();
+        },
+        onDeleted: (id) => {
+          deck?.removed(id);
+          study?.deckChanged();
+          pendingLeave = null;
+          leaveEditor();
+        },
+      },
+      noteId,
+      known,
+    );
+  }
+
+  /** Saved in the editor pane: the note stays selected and open, clean (a new note takes its own address). */
+  function keepOpen(note: Note) {
+    if (route.name === "editor" && route.noteId === note.id) {
+      editor = newEditor(note.id, note);
+    } else {
+      leaving = true;
+      replace(editorPath(note.id));
+    }
+  }
+
   /** The address changed: ours, or the browser's Back / Forward. Signed out, the sign-in screen keeps the path. */
   function onAddressChange() {
     if (auth.kind !== "signedIn") return;
@@ -121,6 +175,7 @@
     const leavesEditor = route.name === "editor" && (next.name !== "editor" || next.noteId !== route.noteId);
     // Back from a dirty editor: its entry comes back and "Discard changes?" asks (AC 32).
     if (leavesEditor && route.name === "editor" && editor && !leaving && !editor.requestClose()) {
+      pendingLeave = null;
       restore(editorPath(route.noteId));
       return;
     }
@@ -135,7 +190,41 @@
 
   function leaveEditor() {
     leaving = true;
-    close(parentPath(route));
+    const pending = pendingLeave;
+    pendingLeave = null;
+    if (pending) pending();
+    else close(parentPath(route));
+  }
+
+  /** When wide, a sidebar item, a row or a key goes to `path` (`move`: a new entry, or `replace` for ↑ ↓); from a
+   *  dirty editor "Discard changes?" asks first. */
+  function go(path: string, move: (path: string) => void = navigate) {
+    if (location.pathname === path) return;
+    if (route.name === "editor" && editor && !editor.requestClose()) {
+      pendingLeave = () => move(path);
+      return;
+    }
+    move(path);
+  }
+
+  /** Enter on a row: its note in the pane, focus in its first field. */
+  async function editNote(id: string) {
+    go(editorPath(id));
+    await tick();
+    noteEditor?.focusField();
+  }
+
+  /** `/`: the search field, from Study or Settings by way of Cards. */
+  async function searchCards() {
+    if (section !== "cards") go("/app/cards");
+    await tick();
+    deckView?.focusSearch();
+  }
+
+  /** Esc in an editor field: focus goes back to the selected row. */
+  function backToList() {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    if (route.name === "editor" && route.noteId !== null) deckView?.focusRow(route.noteId);
   }
 
   async function start() {
@@ -162,12 +251,57 @@
 
   onMount(() => {
     void start();
-    return listen(onAddressChange);
+    const onWideChange = () => (wide = wideQuery.matches);
+    wideQuery.addEventListener("change", onWideChange);
+    const stopListening = listen(onAddressChange);
+    return () => {
+      wideQuery.removeEventListener("change", onWideChange);
+      stopListening();
+    };
   });
 </script>
 
 {#if auth.kind === "signedOut"}
   <SignIn message={auth.message} onSignIn={signIn} />
+{:else if auth.kind === "signedIn" && study && deck && wide}
+  <Shell
+    {section}
+    count={deck.phase === "loaded" ? deck.notes.length : null}
+    {email}
+    onGo={(path) => go(path)}
+    onAdd={() => go(editorPath(null))}
+    onSearch={searchCards}
+  >
+    {#if route.name === "cards" || route.name === "editor"}
+      <Deck
+        bind:this={deckView}
+        store={deck}
+        open
+        wide
+        selected={route.name === "editor" ? route.noteId : null}
+        detail={route.name === "editor" && editor ? editorPane : undefined}
+        onClose={() => go("/app/")}
+        onOpenNote={(id) => go(editorPath(id))}
+        onAdd={() => go(editorPath(null))}
+        onSettings={() => go("/app/settings")}
+        onMove={(id) => go(editorPath(id), replace)}
+        onEdit={editNote}
+        onClearSelection={() => go("/app/cards")}
+      />
+    {:else if route.name === "settings" && settings}
+      <Settings
+        store={settings}
+        open
+        wide
+        onBack={() => go("/app/cards")}
+        onTokens={() => navigate("/app/settings/tokens")}
+      />
+    {:else if route.name === "tokens" && tokens}
+      <AccessTokens store={tokens} wide onBack={() => close("/app/settings")} />
+    {:else}
+      <Study store={study} />
+    {/if}
+  </Shell>
 {:else if auth.kind === "signedIn" && study && deck}
   <Study store={study} onDeck={() => navigate("/app/cards")} onAdd={() => navigate(editorPath(null))} />
   {#if route.name !== "study" && route.name !== "callback"}
@@ -193,7 +327,22 @@
   {/if}
   {#if route.name === "editor" && editor}
     {#key editor}
-      <NoteEditor store={editor} onLeave={leaveEditor} />
+      <NoteEditor store={editor} onLeave={leaveEditor} onStay={() => (pendingLeave = null)} />
     {/key}
   {/if}
 {/if}
+
+{#snippet editorPane()}
+  {#if editor}
+    {#key editor}
+      <NoteEditor
+        bind:this={noteEditor}
+        store={editor}
+        wide
+        onLeave={leaveEditor}
+        onStay={() => (pendingLeave = null)}
+        onEscape={backToList}
+      />
+    {/key}
+  {/if}
+{/snippet}

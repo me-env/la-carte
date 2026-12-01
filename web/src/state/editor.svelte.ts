@@ -211,6 +211,11 @@ export class EditorStore {
     return this.phase === "editing" && this.isValid && !this.isSaving;
   }
 
+  /** Save from 1024 px (web-app.md §14.8): only once something changed. */
+  get canSaveChanges(): boolean {
+    return this.isDirty && this.canSave;
+  }
+
   private get originalFields(): Record<string, string> {
     return { ...emptyFields(this.type), ...this.note?.fields };
   }
@@ -234,6 +239,13 @@ export class EditorStore {
     if (!this.isDirty) return true;
     this.isDiscardShown = true;
     return false;
+  }
+
+  /** Revert (from 1024 px): the fields and directions as loaded; a new note's are its type's empty ones again. */
+  revert() {
+    this.fields = this.originalFields;
+    this.on = this.originalOn;
+    this.error = null;
   }
 
   /** Basic | Person, new notes only: the type's empty fields and default directions. */

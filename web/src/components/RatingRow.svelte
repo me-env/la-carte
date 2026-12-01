@@ -32,7 +32,7 @@
 
 <footer
   id="study-rating-row"
-  class="flex min-h-dock items-start justify-center gap-10 px-6 pt-4 pb-12 md:gap-8 md:pb-6"
+  class="flex min-h-dock items-start justify-center gap-10 px-6 pt-4 pb-12 md:gap-8 md:pb-6 lg:gap-2"
 >
   {#if !revealed}
     <TextButton testid="study.reveal" onclick={onReveal}>
@@ -40,19 +40,19 @@
       {#snippet hint()}<KeyHint>Space</KeyHint>{/snippet}
     </TextButton>
   {:else}
-    <TextButton testid="study.rate.again" onclick={() => onRate("again")}>
+    <TextButton testid="study.rate.again" column onclick={() => onRate("again")}>
       {@render relabelled("Forgot", "Hard", heldArrow === "hard")}
       {#snippet hint()}<KeyHint>{@render twoOrFour("←", "1")}</KeyHint>{/snippet}
     </TextButton>
-    <TextButton testid="study.rate.hard" wide onclick={() => onRate("hard")}>
+    <TextButton testid="study.rate.hard" column wide onclick={() => onRate("hard")}>
       Hard
       {#snippet hint()}<KeyHint>2</KeyHint>{/snippet}
     </TextButton>
-    <TextButton testid="study.rate.good" onclick={() => onRate("good")}>
+    <TextButton testid="study.rate.good" column onclick={() => onRate("good")}>
       {@render relabelled("Got it", "Easy", heldArrow === "easy")}
       {#snippet hint()}<KeyHint>{@render twoOrFour("→", "3")}</KeyHint>{/snippet}
     </TextButton>
-    <TextButton testid="study.rate.easy" wide onclick={() => onRate("easy")}>
+    <TextButton testid="study.rate.easy" column wide onclick={() => onRate("easy")}>
       Easy
       {#snippet hint()}<KeyHint>4</KeyHint>{/snippet}
     </TextButton>

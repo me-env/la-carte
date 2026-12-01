@@ -14,3 +14,7 @@ if (!HTMLDialogElement.prototype.showModal) {
     this.dispatchEvent(new Event("close"));
   };
 }
+
+// A narrow window unless a test makes it wide (`wideWindow` in fakes.ts): App reads `matchMedia` once as it mounts.
+globalThis.matchMedia ??= () =>
+  ({ matches: false, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList;

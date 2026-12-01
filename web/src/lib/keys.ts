@@ -66,6 +66,34 @@ export function isShortcut(event: KeyLike): boolean {
   return true;
 }
 
+/** The sidebar's keys from 1024 px (web-app.md §14.10): S Study, D Cards, N New card, / search the cards. */
+export type NavCommand = "study" | "cards" | "add" | "search";
+
+const navCommands: Record<string, NavCommand> = {
+  s: "study",
+  S: "study",
+  d: "cards",
+  D: "cards",
+  n: "add",
+  N: "add",
+  "/": "search",
+};
+
+export function navCommandFor(key: string): NavCommand | undefined {
+  return Object.hasOwn(navCommands, key) ? navCommands[key] : undefined;
+}
+
+/** Save in the note editor: ⌘/Ctrl+Enter, and from 1024 px ⌘/Ctrl+S too (instead of the browser's Save Page). */
+export function isSaveKey(event: Pick<KeyLike, "key" | "ctrlKey" | "metaKey">, wide: boolean): boolean {
+  if (!(event.metaKey || event.ctrlKey)) return false;
+  return event.key === "Enter" || (wide && (event.key === "s" || event.key === "S"));
+}
+
+/** The modifier the shortcuts sheet names from 1024 px: ⌘ on Apple platforms, Ctrl elsewhere. */
+export function modifierKey(platform: string): "⌘" | "Ctrl" {
+  return /mac|iphone|ipad|ios/i.test(platform) ? "⌘" : "Ctrl";
+}
+
 /** Tracks the rating key held down: `press` on keydown, `release` on keyup returns the rating to commit. */
 export class RatingKeys {
   held: string | null = null;
