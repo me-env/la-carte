@@ -332,11 +332,9 @@ jobs:
               -only-testing:LaCarteUITests/StudyUITests
               -only-testing:LaCarteUITests/LaunchUITests
           - name: widget-lengths
-            # Quarantined: testWidget_galleryForestAndForcedThemes (owner qa-validator; > 10 min allowance on xcode-27).
             tests: >-
               -only-testing:LaCarteUITests/WidgetUITests
               -only-testing:LaCarteUITests/StudyLengthsUITests
-              -skip-testing:LaCarteUITests/WidgetUITests/testWidget_galleryForestAndForcedThemes
           - name: ratings-activity
             tests: >-
               -only-testing:LaCarteUITests/RatingsUITests
