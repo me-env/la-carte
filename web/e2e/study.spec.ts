@@ -523,13 +523,19 @@ test.describe(() => {
     await addCards(user, [["greeting", "hello"]]);
     const reports: string[] = [];
     page.on("request", (request) => {
-      if (/\/cards\/[^/]+\/report$/.test(request.url())) reports.push(request.postDataJSON().reason);
+      const card = /\/cards\/([^/]+)\/report$/.exec(request.url())?.[1];
+      if (card) reports.push(`${card} ${request.postDataJSON().reason}`);
     });
     await signIn(page, user);
     await expect(front(page)).toHaveText("greeting");
-    await expect.poll(() => reports).toEqual(["broken_photo"]);
-    const notes = await rest(user, "GET", "/notes");
-    expect(notes.find((note: { fields: { name?: string } }) => note.fields.name === "Grace Hopper").next).toBeNull();
+    type Note = { fields: { name?: string }; cards: { id: string }[]; next: unknown };
+    const grace = async () =>
+      ((await rest(user, "GET", "/notes")) as Note[]).find((n) => n.fields.name === "Grace Hopper")!;
+    const photoCard = (await grace()).cards[0].id;
+    await expect.poll(() => reports).toEqual([`${photoCard} broken_photo`]);
+    // `reports` fills when the request leaves the browser: wait for the server to hold the card.
+    await expect.poll(async () => (await grace()).next).toBeNull();
+    expect(reports, "reported once").toHaveLength(1);
   });
 });
 
