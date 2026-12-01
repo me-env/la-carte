@@ -54,6 +54,10 @@ describe("startAnalytics", () => {
       person_profiles: "never",
       capture_performance: { web_vitals: true, network_timing: false, web_vitals_attribution: false },
       disable_external_dependency_loading: true,
+      advanced_disable_flags: true,
+      disable_product_tours: true,
+      disable_conversations: true,
+      disable_web_experiments: true,
       before_send: beforeSend,
     });
   });

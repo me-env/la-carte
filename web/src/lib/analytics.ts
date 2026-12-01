@@ -44,6 +44,12 @@ export function posthogOptions(host: string): Partial<PostHogConfig> {
     // Attribution would name the page element behind a slow metric: off.
     capture_performance: { web_vitals: true, network_timing: false, web_vitals_attribution: false },
     disable_external_dependency_loading: true,
+    // These send requests that skip `before_send`: /flags carries the initial URL and referrer, remote config and
+    // product tours follow it, conversations send the current URL, web experiments fetch per page. We use none.
+    advanced_disable_flags: true,
+    disable_product_tours: true,
+    disable_conversations: true,
+    disable_web_experiments: true,
     before_send: beforeSend,
   };
 }

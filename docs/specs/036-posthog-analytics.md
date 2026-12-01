@@ -100,7 +100,10 @@ Everything goes to PostHog's EU cloud. Nothing is sent when the key is unset (de
    `person_profiles: 'never'`, `capture_performance: { web_vitals: true, network_timing: false,
    web_vitals_attribution: false }` (network timing would send URLs with search queries; attribution would name the
    page element behind a slow metric), `disable_external_dependency_loading: true` (no script from PostHog's CDN;
-   web-engineer bundles the web-vitals extension if it is not in the main bundle), and a `before_send` that (a)
+   web-engineer bundles the web-vitals extension if it is not in the main bundle), `advanced_disable_flags: true`,
+   `disable_product_tours: true`, `disable_conversations: true`, `disable_web_experiments: true` (these requests
+   skip `before_send`: `/flags` carries the initial URL and referrer as person properties, remote config and product
+   tours hang off it, conversations send the current URL; we use none of them), and a `before_send` that (a)
    adds `app: "la-carte"`, (b) rewrites every URL-valued property (`$current_url`, `$pathname`, `$referrer`,
    `$initial_*`, `$prev_pageview_*`, web vitals' URLs) to origin + the route template without query or hash
    (`/app/cards/<id>` → `/app/cards/:id`; `/app/callback?code=…` → `/app/callback`), and (c) drops any event that is
