@@ -1,7 +1,7 @@
 name: CI
 # Pipeline map, gates and timings: docs/ci-cd.md.
 #   pull_request            API + web + API image + iOS unit + UI smoke (≈10 min)
-#   push to main            API + web + API image + E2E → Deploy API; iOS unit; UI build once → full UI suite (9 shards) + E2E
+#   push to main            API + web + API image + E2E → Deploy API; iOS unit; UI build once → full UI suite (10 shards) + E2E
 #   nightly, manual run     everything, same as a push to main (manual run on main also re-tries the deploy)
 # Path filters (job "changes", ci/changes.sh): PRs and pushes run only what their changes need. docs-only: nothing;
 # api-only: API, web and image jobs (+ on main: UI build, E2E, deploy), no iOS unit or UI shards; web-only: web + image
@@ -322,15 +322,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 9 shards of ≈ 19–22 min of tests each on xcode-27 (step timeout 40, warning above 30), balanced on per-class CI
-        # minutes: xcode-27 run 46632217665 where complete, else 1.25 × the macos-26 mean (runs 46544230927,
-        # 46545248012, 46602676807, 46604262858, 46619299226; tests are ≈ 1.25× slower on Xcode 27.2 / iOS 27.2,
-        # median per test). docs/ci-cd.md → Shards. ConnectAI (≈ 20 min) runs alone: it landed in `rest` (catch-all)
-        # and took it past 40 min (runs 46545248012, 46619299226, 46632217665). The last shard runs every class the
-        # others don't name (-skip-testing), so a new UI test class always runs somewhere: move it to a named shard
-        # when the summary warns (> 30 min of tests). MarketingUITests is not a test suite (demo frames, owner:
-        # marketing) and never runs on CI. Quarantined tests (owner, fix: docs/ci-cd.md → Quarantine) are
-        # -skip-testing'd in their shard.
+        # 10 shards of ≈ 20–26 min of tests each on xcode-27 (worst of runs 46712499360, 46737257204; the step stops the
+        # tests at 36 min, times out at 40; warning above 30), so one retried test (≤ 10 min allowance) still fits.
+        # docs/ci-cd.md → Shards. ConnectAI needed 35–40+ min on its own (5 tests of 5–9 min on CI, two retried; runs
+        # 46712499360, 46737257204): its light/dark coding-agent tests run in connect-ai-agents, the rest with
+        # Settings. The last shard runs every class the others don't name (-skip-testing), so a new UI test class
+        # always runs somewhere: move it to a named shard when the summary warns (> 30 min of tests). MarketingUITests
+        # is not a test suite (demo frames, owner: marketing) and never runs on CI. Quarantined tests (owner, fix:
+        # docs/ci-cd.md → Quarantine) are -skip-testing'd in their shard.
         shard:
           - name: notes
             tests: >-
@@ -338,10 +337,9 @@ jobs:
               -only-testing:LaCarteUITests/StudyRevealLiftUITests
           - name: deck
             tests: -only-testing:LaCarteUITests/DeckUITests
-          - name: edit-settings
+          - name: edit-study
             tests: >-
               -only-testing:LaCarteUITests/StudyEditUITests
-              -only-testing:LaCarteUITests/SettingsUITests
               -only-testing:LaCarteUITests/LaCarteUITests
               -only-testing:LaCarteUITests/StudyUITests
               -only-testing:LaCarteUITests/LaunchUITests
@@ -349,10 +347,8 @@ jobs:
             tests: >-
               -only-testing:LaCarteUITests/WidgetUITests
               -only-testing:LaCarteUITests/StudyLengthsUITests
-          - name: ratings-activity
-            tests: >-
-              -only-testing:LaCarteUITests/RatingsUITests
-              -only-testing:LaCarteUITests/ActivityUITests
+          - name: ratings
+            tests: -only-testing:LaCarteUITests/RatingsUITests
           - name: theme-report
             tests: >-
               -only-testing:LaCarteUITests/ThemeUITests
@@ -363,8 +359,21 @@ jobs:
               -only-testing:LaCarteUITests/LogoUITests
               -only-testing:LaCarteUITests/StudyMilestonesUITests
               -only-testing:LaCarteUITests/RefreshUITests
-          - name: connect-ai
-            tests: -only-testing:LaCarteUITests/ConnectAIUITests
+          - name: connect-ai-agents
+            tests: >-
+              -only-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken_claudeCodeCodex_light
+              -only-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken_claudeCodeCodex_dark
+              -only-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken_openCodePiVibeCLI_light
+              -only-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken_openCodePiVibeCLI_dark
+              -only-testing:LaCarteUITests/ActivityUITests
+          - name: connect-ai-settings
+            tests: >-
+              -only-testing:LaCarteUITests/ConnectAIUITests
+              -skip-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken_claudeCodeCodex_light
+              -skip-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken_claudeCodeCodex_dark
+              -skip-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken_openCodePiVibeCLI_light
+              -skip-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken_openCodePiVibeCLI_dark
+              -only-testing:LaCarteUITests/SettingsUITests
           - name: rest
             tests: >-
               -only-testing:LaCarteUITests
@@ -404,9 +413,12 @@ jobs:
       - name: Wait for the simulator
         run: ci/boot-simulator.sh --wait
       - name: UI tests (mock deck, light + dark)
-        timeout-minutes: 40  # ≈ 1.8× a shard (19–22 min on xcode-27); a hung test held run 45037833157 for > 50 min
+        timeout-minutes: 40  # ≈ 1.6× a shard (20–26 min on xcode-27); a hung test held run 45037833157 for > 50 min
         env:
           UI_TEST_PRODUCTS: ${{ runner.temp }}/LaCarte.xctestproducts
+          # Stop the tests at 36 min so the script still exports screenshots + logs (≈ 20 s) before the 40 min
+          # timeout kills the step: a timed-out shard kept no image of its failing state (backlog 99)
+          UI_TEST_DEADLINE: 2160
         # A failed test is retried once (full suite only, not smoke or E2E): each full run had 1–2 different CI-load
         # flakes in ≈ 120 tests (docs/ci-cd.md → Flaky tests). ci/ui-test.sh flags every test that needed the retry.
         run: >-
@@ -424,6 +436,14 @@ jobs:
           name: screenshots-${{ matrix.shard.name }}
           path: qa/screenshots/
           if-no-files-found: ignore
+      - name: Upload the result bundle (failed shards; open in Xcode)
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
+        with:
+          name: xcresult-${{ matrix.shard.name }}
+          path: qa/.results/ci-${{ matrix.shard.name }}.xcresult/
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Test time (on the run's page; warns above 30 min of tests)
         if: always()
         run: ci/summary.sh --timing "iOS UI (${{ matrix.shard.name }})" "$RUNNER_TEMP/ui-tests.log"
