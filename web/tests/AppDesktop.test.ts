@@ -168,6 +168,18 @@ describe("App from 1024 px", () => {
     expect(screen.getByTestId("study.rate.good")).toBeTruthy();
   });
 
+  it("a click on the sidebar item already showing moves focus into the content too (AC 50, 57)", async () => {
+    await start("/app/");
+    const link = screen.getByTestId("nav.study");
+    link.focus(); // what a click does in Chromium
+    await fireEvent.click(link);
+    await settle();
+    expect(location.pathname).toBe("/app/");
+    expect((document.activeElement as HTMLElement).contains(screen.getByTestId("study.card"))).toBe(true);
+    await key(" ");
+    expect(screen.getByTestId("study.rate.good")).toBeTruthy();
+  });
+
   it("after Discard from a sidebar click, focus is in the content too (AC 55, 57)", async () => {
     await start("/app/cards");
     await fireEvent.click(screen.getByTestId("deck.row.n1"));

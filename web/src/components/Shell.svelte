@@ -33,13 +33,18 @@
   let aside = $state<HTMLElement>();
   let content = $state<HTMLElement>();
 
-  // Another section: focus left on a sidebar item (Space and Enter would be that link's, not Study's) moves into the
-  // content, as native apps do. After a tick: a closing "Discard changes?" puts focus back on the link first.
-  $effect(() => {
-    void section;
+  // Focus left on a sidebar item (Space and Enter would be that link's, not Study's) moves into the content, as native
+  // apps do: on another section, and on a click of the item already showing. After a tick: a closing "Discard
+  // changes?" puts focus back on the link first.
+  function focusContent() {
     void tick().then(() => {
       if (aside?.contains(document.activeElement)) content?.focus();
     });
+  }
+
+  $effect(() => {
+    void section;
+    focusContent();
   });
 
   const item =
@@ -50,6 +55,7 @@
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     onGo(path);
+    focusContent();
   }
 
   function onkeydown(event: KeyboardEvent) {
