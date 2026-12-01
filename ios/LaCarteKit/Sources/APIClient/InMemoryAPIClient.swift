@@ -240,30 +240,33 @@ extension APIClient {
   }
 }
 
-/// No FSRS here (spec 035): every rated card gets stability 2.5 and its last review; the deck's first card also gets
-/// two earlier reviews, so its line shows the sawtooth. Ordered as the API: last review descending, then id.
+/// No FSRS here (spec 035): a rated card's stability is its interval (FSRS sets it so recall is 90 % when due), at
+/// least 2.5 days, so older cards keep their longer memories in Show all; the deck's first card also gets two earlier
+/// reviews, so its line shows the sawtooth. Ordered as the API: last review descending, then id.
 private func cannedCurves(_ cards: [Card], since: Date?, from: Date) -> Curves {
   let day: TimeInterval = 86_400
-  let rated: [(id: Card.ID, last: Date)] = cards.compactMap { card in
+  let rated: [(id: Card.ID, last: Date, due: Date)] = cards.compactMap { card in
     guard let last = card.lastReview, last >= since ?? .distantPast else { return nil }
-    return (card.id, last)
+    return (card.id, last, card.due)
   }
   let reviewed = rated.sorted { $0.last != $1.last ? $0.last > $1.last : $0.id.uuidString < $1.id.uuidString }
   return Curves(
     decay: 0.1542,
     cards: reviewed.map { card in
-      var reviews = [CurveReview(reviewedAt: card.last, rating: .good)]
+      let last = card.last
+      var reviews = [CurveReview(reviewedAt: last, rating: .good)]
       if card.id == cards.first?.id {
-        let first = card.last - 9 * day
-        let second = card.last - 4 * day
+        let first = last - 9 * day
+        let second = last - 4 * day
         reviews = [
           CurveReview(reviewedAt: first, rating: .good),
           CurveReview(reviewedAt: second, rating: .good, stabilityBefore: 2.3, lastReviewBefore: first),
-          CurveReview(reviewedAt: card.last, rating: .again, stabilityBefore: 6.2, lastReviewBefore: second),
+          CurveReview(reviewedAt: last, rating: .again, stabilityBefore: 6.2, lastReviewBefore: second),
         ]
       }
       return CardCurve(
-        id: card.id, stability: 2.5, lastReview: card.last, reviews: reviews.filter { $0.reviewedAt >= from }
+        id: card.id, stability: max(2.5, card.due.timeIntervalSince(last) / day), lastReview: last,
+        reviews: reviews.filter { $0.reviewedAt >= from }
       )
     }
   )

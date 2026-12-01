@@ -3,7 +3,8 @@ import DesignSystem
 import SwiftUI
 
 /// The memory chart (spec 035, docs/design-system.md "Memory chart"): one retrievability line per card, Health-trend
-/// quiet. Equatable so the morph's per-frame updates around it never redraw its lines.
+/// quiet. Equatable so the morph's per-frame updates around it never redraw its lines. Show all's older lines are
+/// stroked on a `Canvas` behind the plot: thousands of Swift Charts series miss AC 14's 500 ms first frame.
 struct MemoryChart: View, Equatable {
   let plot: MemoryPlot
   /// False while the morph's overlay draws the lead line.
@@ -16,14 +17,12 @@ struct MemoryChart: View, Equatable {
   }
 
   var body: some View {
-    let olderStyle = Theme.ink.opacity(Theme.Chart.olderOpacity(count: plot.older.count, isDark: colorScheme == .dark))
     Chart {
       // First: the prediction's opacity would otherwise carry over to the "Now" label.
       RuleMark(x: .value("Now", plot.now))
         .foregroundStyle(Theme.secondaryInk.opacity(Theme.Chart.nowOpacity))
         .lineStyle(StrokeStyle(lineWidth: Theme.Chart.nowWidth))
         .annotation(position: .bottom, alignment: .center, spacing: 4) { label(Text("Now")) }
-      lines(plot.older, style: olderStyle, width: Theme.Chart.olderWidth)
       lines(plot.today, style: Theme.ink.opacity(Theme.Chart.lineOpacity), width: Theme.Chart.lineWidth)
       if showsLead {
         lines([plot.lead], style: Theme.accent, width: Theme.Chart.leadWidth)
@@ -54,6 +53,11 @@ struct MemoryChart: View, Equatable {
     }
     .chartLegend(.hidden)
     .chartPlotStyle { $0.background(.clear) }
+    .chartBackground { proxy in
+      GeometryReader { geometry in
+        olderLines(proxy, geometry)
+      }
+    }
     .chartOverlay { proxy in
       GeometryReader { geometry in
         Color.clear.preference(key: LeadTargets.self, value: LeadTargets.Value(plot.tooth, proxy, geometry))
@@ -68,6 +72,25 @@ struct MemoryChart: View, Equatable {
   private var dateLabels: [Date] {
     let nowShare = plot.now.timeIntervalSince(plot.start) / plot.end.timeIntervalSince(plot.start)
     return nowShare > 0.25 ? [plot.start, plot.end] : [plot.end]
+  }
+
+  /// Older lines, each stroked on its own so overlaps build up the tone as chart series do.
+  private func olderLines(_ proxy: ChartProxy, _ geometry: GeometryProxy) -> some View {
+    let opacity = Theme.Chart.olderOpacity(count: plot.older.count, isDark: colorScheme == .dark)
+    let past = GraphicsContext.Shading.style(Theme.ink.opacity(opacity))
+    let future = GraphicsContext.Shading.style(Theme.ink.opacity(opacity * Theme.Chart.predictionOpacity))
+    let stroke = StrokeStyle(lineWidth: Theme.Chart.olderWidth, lineCap: .round, lineJoin: .round)
+    let paths = plot.older.map { line in
+      (past: Path { $0.addLines(proxy.positions(line.past, in: geometry)) },
+       future: Path { $0.addLines(proxy.positions(line.future, in: geometry)) })
+    }
+    return Canvas { context, _ in
+      for path in paths {
+        context.stroke(path.past, with: past, style: stroke)
+        context.stroke(path.future, with: future, style: stroke)
+      }
+    }
+    .allowsHitTesting(false)
   }
 
   private func label(_ text: Text) -> some View {
@@ -113,6 +136,8 @@ struct LeadTargets: PreferenceKey {
     var after: [CGPoint] = []
     /// `after[nowIndex]` is now: the prediction starts there.
     var nowIndex = 0
+    /// The plot area: the morph never draws outside it.
+    var plot: CGRect = .zero
   }
 
   static let defaultValue = Value()
@@ -125,15 +150,20 @@ struct LeadTargets: PreferenceKey {
 
 extension LeadTargets.Value {
   @MainActor init(_ tooth: MemoryPlot.Tooth, _ proxy: ChartProxy, _ geometry: GeometryProxy) {
-    let origin = proxy.plotFrame.map { geometry[$0].origin } ?? .zero
-    func positions(_ points: [CurvePoint]) -> [CGPoint] {
-      points.compactMap { point in
-        proxy.position(for: (x: point.date, y: point.value)).map { CGPoint(x: $0.x + origin.x, y: $0.y + origin.y) }
-      }
-    }
-    earlier = positions(tooth.earlier)
-    before = positions(tooth.before)
-    after = positions(tooth.after)
+    plot = proxy.plotFrame.map { geometry[$0] } ?? .zero
+    earlier = proxy.positions(tooth.earlier, in: geometry)
+    before = proxy.positions(tooth.before, in: geometry)
+    after = proxy.positions(tooth.after, in: geometry)
     nowIndex = tooth.nowIndex
+  }
+}
+
+extension ChartProxy {
+  /// `points` in the coordinates of `geometry`, the view hosting this proxy (the plot's origin added).
+  @MainActor func positions(_ points: [CurvePoint], in geometry: GeometryProxy) -> [CGPoint] {
+    let origin = plotFrame.map { geometry[$0].origin } ?? .zero
+    return points.compactMap { point in
+      position(for: (x: point.date, y: point.value)).map { CGPoint(x: $0.x + origin.x, y: $0.y + origin.y) }
+    }
   }
 }

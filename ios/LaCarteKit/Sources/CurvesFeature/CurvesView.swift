@@ -43,7 +43,8 @@ public struct CurvesView<Message: View>: View {
 
 /// One frame of the mark becoming the chart, a pure function of `progress` (0 = the mark, 1 = the chart), so renders
 /// can draw any frame. Normal motion: release (0–0.3), morph (0.3–0.75), reveal (0.65–1), with the frame growing and
-/// the group lifting throughout. Reduce Motion: the mark fades out and the whole chart fades in.
+/// the group lifting until the morph ends. Reduce Motion: the layout jumps to the chart's at once, the mark fades out,
+/// then the chart fades in.
 struct CurvesMorph<Message: View>: View, Animatable {
   nonisolated var progress: Double
   let plot: MemoryPlot?
@@ -63,39 +64,36 @@ struct CurvesMorph<Message: View>: View, Animatable {
   static var release: ClosedRange<Double> { 0...0.3 }
   static var morph: ClosedRange<Double> { 0.3...0.75 }
   static var reveal: ClosedRange<Double> { 0.65...1 }
+  /// Reduce Motion: the mark fades out, then the chart fades in, so the mark never sits on the lines.
+  static var markFade: ClosedRange<Double> { 0...0.5 }
+  static var chartFade: ClosedRange<Double> { 0.5...1 }
 
   var body: some View {
     let progress = min(max(progress, 0), 1)
-    if reduceMotion {
-      ZStack {
-        if progress < 1 { group(at: 0).opacity(1 - progress) }
-        if progress > 0 { group(at: 1).opacity(progress) }
-      }
-    } else {
-      group(at: progress)
-    }
-  }
-
-  private func group(at progress: Double) -> some View {
-    let reveal = Self.phase(progress, Self.reveal)
-    return VStack(spacing: Theme.Spacing.s) {
-      MorphFrame(progress: progress) {
+    let layout = reduceMotion ? (progress > 0 ? 1 : 0) : Self.phase(progress, 0...Self.morph.upperBound)
+    let chart = Self.phase(progress, reduceMotion ? Self.chartFade : Self.reveal)
+    VStack(spacing: Theme.Spacing.s) {
+      MorphFrame(progress: layout) {
         if let plot, progress > 0 {
-          MemoryChart(plot: plot, showsLead: progress >= 1)
+          MemoryChart(plot: plot, showsLead: reduceMotion || progress >= 1)
             .equatable()
-            .opacity(reveal)
+            .opacity(chart)
             .overlayPreferenceValue(LeadTargets.self) { targets in
-              if progress >= Self.morph.lowerBound, progress < 1 {
+              if !reduceMotion, progress >= Self.morph.lowerBound, progress < 1 {
                 GeometryReader { geometry in
                   MorphOverlay(targets: targets, size: geometry.size, progress: progress)
                 }
               }
             }
         }
-        if progress < Self.morph.lowerBound {
+        if reduceMotion, progress < Self.markFade.upperBound {
+          mark(release: 0).opacity(1 - Self.phase(progress, Self.markFade))
+        } else if !reduceMotion, progress < Self.morph.lowerBound {
           mark(release: Self.phase(progress, Self.release))
         }
       }
+      // While it grows, the chart (laid out at its final size) may overflow into the space above, never onto the text.
+      .clipShape(OpenAbove())
       .padding(.horizontal, Theme.Spacing.s)
       .padding(.bottom, Theme.Spacing.m)
       message
@@ -106,13 +104,13 @@ struct CurvesMorph<Message: View>: View, Animatable {
           .foregroundStyle(Theme.ink)
           .frame(minHeight: 44)
           .padding(.top, Theme.Spacing.xs)
-          .opacity(reveal)
-          .frame(maxHeight: progress < 1 ? 48 * progress : nil, alignment: .top)
+          .opacity(chart)
+          .frame(maxHeight: layout < 1 ? 48 * layout : nil, alignment: .top)
           .accessibilityIdentifier("curves.showAll")
       }
     }
     .multilineTextAlignment(.center)
-    .padding(.bottom, Theme.Chart.liftAbove * progress)
+    .padding(.bottom, Theme.Chart.liftAbove * layout)
   }
 
   /// The launch mark at rest (it draws itself in), the releasing logo once the morph starts. A button once curves
@@ -162,6 +160,15 @@ private struct MorphFrame: Layout {
   }
 }
 
+/// Its rect, open above and a little to the sides (round line caps): clips only what would fall below it.
+private struct OpenAbove: Shape {
+  func path(in rect: CGRect) -> Path {
+    let side = Theme.Spacing.s
+    let top = rect.minY - rect.width
+    return Path(CGRect(x: rect.minX - side, y: top, width: rect.width + 2 * side, height: rect.maxY - top))
+  }
+}
+
 /// The logo's line moving onto the lead line (in the chart's coordinates), then the lead's earlier teeth drawing in
 /// leftward. At its start it is exactly the released logo; at its end, the chart's own lead line.
 private struct MorphOverlay: View {
@@ -190,6 +197,7 @@ private struct MorphOverlay: View {
           .opacity(1 - (1 - Theme.Chart.predictionOpacity) * morph)
       }
     }
+    .mask { Path(targets.plot.insetBy(dx: -Theme.Chart.leadWidth, dy: -Theme.Chart.leadWidth)) }
     .allowsHitTesting(false)
     .accessibilityHidden(true)
   }

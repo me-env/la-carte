@@ -57,6 +57,16 @@ struct InMemoryAPIClientTests {
     #expect(try await client.curves(nil, now - 5 * 86_400).cards[0].reviews.count == 2)
   }
 
+  /// Spec 035: a rated card's stability is its interval (at least 2.5 days), so long-known cards stay high in Show all.
+  @Test func curvesGiveRatedCardsTheirIntervalAsStability() async throws {
+    let cards = [Note].labelFixtures(now: now).map { $0.cards[0] }
+    let curves = try await APIClient.inMemory(notes: .labelFixtures(now: now), now: now).curves(nil, now - 30 * 86_400)
+    let stability = Dictionary(uniqueKeysWithValues: curves.cards.map { ($0.id, $0.stability) })
+    let fourMonths = cards[6]
+    #expect(fourMonths.lastReview.map { stability[fourMonths.id] == fourMonths.due.timeIntervalSince($0) / 86_400 } == true)
+    #expect(stability[cards[2].id] == 2.5)  // "later today": a 40-minute interval
+  }
+
   @Test func dueCardsKeepFixtureOrderAfterAReview() async throws {
     let client = APIClient.inMemory(cards: .fixtures, now: now)
     let cards = [Card].fixtures

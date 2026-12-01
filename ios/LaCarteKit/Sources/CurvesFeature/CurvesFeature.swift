@@ -66,8 +66,10 @@ public struct CurvesFeature {
         return .none
 
       case let .curvesResponse(.success(curves), .today):
-        state.today = MemoryPlot(curves, history: Set(curves.cards.map(\.id)), now: date.now)
-        guard state.today == nil else { return .none }
+        if let plot = MemoryPlot(curves, history: Set(curves.cards.map(\.id)), now: date.now) {
+          state.today = plot
+          return .none
+        }
         state.mode = .all
         state.isShowAllAvailable = false
         state.isLoadingAll = true
@@ -96,5 +98,6 @@ public struct CurvesFeature {
     return .run { [apiClient] send in
       await send(.curvesResponse(Result { try await apiClient.curves(since, now - MemoryPlot.span) }, mode))
     }
+    .cancellable(id: mode, cancelInFlight: true)
   }
 }

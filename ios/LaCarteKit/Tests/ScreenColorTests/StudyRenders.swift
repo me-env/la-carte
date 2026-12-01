@@ -126,6 +126,36 @@ struct StudyRenders {
     }
   }
 
+  /// AC 14: Show all with 2,000 cards (10 reviews each, all in the window): the plot and its first frame in under
+  /// 500 ms, PNG export included. Today's chart is drawn first, as the app does before Show all.
+  /// Writes `screen-study-curves-2000-…png`.
+  @Test func curvesAtScale() throws {
+    let now = Date.now
+    func chart(_ plot: MemoryPlot?) -> some View {
+      CurvesMorph(
+        progress: 1, plot: plot, canOpen: true, toggle: "Show today", reduceMotion: false,
+        message: Text("All caught up").font(.cardFace).foregroundStyle(Theme.ink)
+      )
+      .padding(.horizontal, Theme.Spacing.m)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .background(Theme.background)
+    }
+    let curves = Curves.large(2_000, now: now)
+    let reviewedToday = Array(curves.cards.prefix(3))
+    let today = MemoryPlot(
+      Curves(decay: curves.decay, cards: reviewedToday), history: Set(reviewedToday.map(\.id)), now: now
+    )
+    _ = try Screen(chart(today), Self.looks[0], name: "study-curves-2000-warmup")
+
+    let clock = ContinuousClock()
+    let start = clock.now
+    let plot = MemoryPlot(curves, history: today?.historyIDs ?? [], now: now)
+    _ = try Screen(chart(plot), Self.looks[0], name: "study-curves-2000")
+    let elapsed = clock.now - start
+    print("StudyRenders: 2,000 cards x 10 reviews, plot + first frame in \(elapsed)")
+    #expect(elapsed < .milliseconds(500))
+  }
+
   /// Spec 021's popover rows, on a surface stand-in for the system glass: `screen-study-milestones-<state>-…png`.
   @Test func milestones() throws {
     for (name, stats) in Ladders.states {
@@ -292,17 +322,38 @@ private enum Fixture {
 }
 
 extension Curves {
-  /// The preview's today plus older cards spread over the last six weeks, for Show all.
+  /// The preview's today plus 150 older cards as a real deck has them: last reviewed over the past four weeks, each
+  /// with a stability past its age (it isn't due yet), so their lines stay high and fan out after now.
   static var renderAll: Curves {
     let now = Date.now
     let older = (0..<150).map { index in
-      let reviewed = now - (1 + Double(index * 37 % 400) / 10) * 86_400
+      let age = 1 + Double(index * 37 % 270) / 10
+      let reviewed = now - age * 86_400
       return CardCurve(
-        id: UUID(), stability: [0.4, 1.2, 2.3, 8.3, 20][index % 5], lastReview: reviewed,
+        id: UUID(), stability: max(4, age) * [1.2, 1.6, 2.3, 3.5, 6][index % 5], lastReview: reviewed,
         reviews: [CurveReview(reviewedAt: reviewed, rating: .good)]
       )
     }
     return Curves(decay: preview.decay, cards: preview.cards + older)
+  }
+
+  /// AC 14's scale: `count` cards with 10 reviews each, all in the window, the newest first.
+  static func large(_ count: Int, now: Date) -> Curves {
+    let day: TimeInterval = 86_400
+    let cards = (0..<count).map { index in
+      let last = now - Double(index) * 60
+      let times = (0..<10).map { last - Double(9 - $0) * 3 * day - Double(index % 7) * 3600 }
+      let reviews = times.enumerated().map { step, time in
+        step == 0
+          ? CurveReview(reviewedAt: time, rating: .good)
+          : CurveReview(
+            reviewedAt: time, rating: index % 4 == 0 ? .again : .good, stabilityBefore: Double(step) * 1.5,
+            lastReviewBefore: times[step - 1]
+          )
+      }
+      return CardCurve(id: UUID(), stability: 2 + Double(index % 30), lastReview: last, reviews: reviews)
+    }
+    return Curves(decay: preview.decay, cards: cards)
   }
 
   /// Curves loaded and the chart shown, in `mode`.
