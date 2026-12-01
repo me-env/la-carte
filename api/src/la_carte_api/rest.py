@@ -25,6 +25,7 @@ from la_carte_api.models import (
     CardCreate,
     CardRead,
     CardUpdate,
+    Curves,
     DeckStats,
     MeRead,
     NoteCreate,
@@ -124,6 +125,16 @@ def add_card(session: SessionDep, user: CurrentUser, body: CardCreate):
 @router.get("/cards/due", response_model=list[CardRead])
 def due_cards(session: SessionDep, user: CurrentUser, limit: int = Query(20, le=200)):
     return deck.due_cards(session, user, limit)
+
+
+@router.get("/cards/curves", response_model=Curves)
+def card_curves(
+    session: SessionDep,
+    user: CurrentUser,
+    since: datetime | None = None,
+    from_: Annotated[datetime | None, Query(alias="from")] = None,
+):
+    return deck.curves(session, user, since, from_)
 
 
 @router.get("/cards/{card_id}", response_model=CardRead)

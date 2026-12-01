@@ -37,9 +37,12 @@ from la_carte_api.models import (
     AuthCode,
     Card,
     CardCreate,
+    CardCurve,
     CardRead,
     CardState,
     CardUpdate,
+    CurveReview,
+    Curves,
     DeckStats,
     Direction,
     Feedback,
@@ -1298,6 +1301,53 @@ def struggling_cards(
         )
         for card, note, total, failures, last in session.exec(statement)
     ]
+
+
+# --- Memory curves (spec 035) ------------------------------------------------------------------
+
+
+def curves(
+    session: Session, user_id: UUID, since: datetime | None = None, from_: datetime | None = None
+) -> Curves:
+    """Every reviewed card (`last_review` set), most recently reviewed first (ties: id), with its
+    reviews ascending. `since`: only cards with a review at or after it. `from_`: only the reviews
+    at or after it (a card with none still comes, for its last segment). Deleted cards are absent:
+    their logs stay but have no card. The client draws R(t) from these and `decay`."""
+    cards_query = select(Card).where(Card.user_id == user_id, col(Card.last_review).is_not(None))
+    if since is not None:
+        recent = select(ReviewLog.card_id).where(
+            ReviewLog.user_id == user_id, ReviewLog.reviewed_at >= _utc(since)
+        )
+        cards_query = cards_query.where(col(Card.id).in_(recent))
+    cards = session.exec(cards_query.order_by(col(Card.last_review).desc(), col(Card.id))).all()
+
+    logs_query = select(ReviewLog).where(
+        ReviewLog.user_id == user_id, col(ReviewLog.card_id).in_([card.id for card in cards])
+    )
+    if from_ is not None:
+        logs_query = logs_query.where(ReviewLog.reviewed_at >= _utc(from_))
+    reviews: dict[UUID, list[CurveReview]] = {card.id: [] for card in cards}
+    for log in session.exec(logs_query.order_by(col(ReviewLog.reviewed_at), col(ReviewLog.id))):
+        reviews[log.card_id].append(
+            CurveReview(
+                reviewed_at=log.reviewed_at,
+                rating=log.rating,
+                stability_before=log.stability_before,
+                last_review_before=log.last_review_before,
+            )
+        )
+    return Curves(
+        decay=_scheduler.parameters[20],
+        cards=[
+            CardCurve(
+                id=card.id,
+                stability=card.stability,
+                last_review=card.last_review,
+                reviews=reviews[card.id],
+            )
+            for card in cards
+        ],
+    )
 
 
 # --- Accounts (spec 030a) ----------------------------------------------------------------------
