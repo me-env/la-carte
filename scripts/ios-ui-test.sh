@@ -60,7 +60,7 @@ rm -rf "$OUT" "$RESULT"; mkdir -p "$OUT" "$(dirname "$RESULT")"
 
 cd "$ROOT/ios"
 # Keeps errors plus located notes: an error inside #expect/#require points at the test file only in its note.
-FILTER="Test [Cc]ase .*(passed|failed|skipped)|error:|preflight checks|\.swift:[0-9]+:[0-9]+: note:|TEST( EXECUTE)? (SUCCEEDED|FAILED)|^🔒"
+FILTER="Test [Cc]ase .*(passed|failed|skipped)|error:|execution time allowance|Restarting after unexpected exit|preflight checks|\.swift:[0-9]+:[0-9]+: note:|TEST( EXECUTE)? (SUCCEEDED|FAILED)|^🔒"
 export NSUnbufferedIO=YES  # xcodebuild writes each line as it happens, even into a pipe
 set +e
 stage "ios-ui-test: build-for-testing (DerivedData lock, build slot)"
@@ -82,7 +82,9 @@ fi
 PARALLEL=(-parallel-testing-enabled NO)
 # A test stuck past 10 min (CI: a launch that timed out left the next launch hanging > 50 min) is killed and reported
 # as failed, and the run goes on. Longest tests today: ≈ 90 s locally, ≈ 180 s on CI.
-TIMEOUTS=(-test-timeouts-enabled YES -default-test-execution-time-allowance 600)
+# UI_TEST_ALLOWANCE=<s> overrides the 600 s (e.g. 60 to see a timeout's log lines). A test over it prints xcodebuild's
+# "exceeded execution time allowance" / "Restarting after unexpected exit" lines (kept by FILTER).
+TIMEOUTS=(-test-timeouts-enabled YES -default-test-execution-time-allowance "${UI_TEST_ALLOWANCE:-600}")
 if [ "$STATUS" -eq 0 ]; then
   stage "ios-ui-test: UI tests (pool simulator, xcodebuild test-without-building)"
   ui_test_with_retry "$RUN" "$RESULT" env TEST_RUNNER_LA_CARTE_API_URL="${LA_CARTE_API_URL:-}" \

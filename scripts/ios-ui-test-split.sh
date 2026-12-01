@@ -72,7 +72,7 @@ mkdir -p "$RESULTS_DIR"; rm -rf "$OUT" "$RESULT" "$PRODUCTS" "$WORK"; mkdir -p "
 trap 'rm -rf "$PRODUCTS" "$WORK"' EXIT
 cd "$ROOT/ios"
 # Keeps errors plus located notes: an error inside #expect/#require points at the test file only in its note.
-FILTER="Test [Cc]ase .*(passed|failed|skipped)|error:|\.swift:[0-9]+:[0-9]+: note:|TEST( EXECUTE)? (SUCCEEDED|FAILED)|^🔒"
+FILTER="Test [Cc]ase .*(passed|failed|skipped)|error:|execution time allowance|Restarting after unexpected exit|\.swift:[0-9]+:[0-9]+: note:|TEST( EXECUTE)? (SUCCEEDED|FAILED)|^🔒"
 export NSUnbufferedIO=YES
 START=$SECONDS
 set +e
