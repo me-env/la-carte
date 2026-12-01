@@ -19,6 +19,8 @@ public struct DeckFeature {
   public struct State: Equatable {
     var notes: IdentifiedArrayOf<Note> = []
     var query = ""
+    /// The last unfiltered load: clearing the search shows it at once instead of an empty list.
+    var deck: IdentifiedArrayOf<Note>?
     var phase: Phase = .loading
     /// Haptic trigger: bumps on every row deleted (spec 009a).
     var deletions = 0
@@ -107,7 +109,13 @@ public struct DeckFeature {
     Reduce { state, action in
       switch action {
       case .binding(\.query):
-        return loadNotes(&state, after: .seconds(0.3))
+        guard state.query.isEmpty else { return loadNotes(&state, after: .seconds(0.3)) }
+        if let deck = state.deck {
+          state.notes = deck
+        } else {
+          state.phase = .loading
+        }
+        return loadNotes(&state)
 
       case .onAppear, .scenePhaseChanged(.active):
         return loadNotes(&state)
@@ -134,6 +142,7 @@ public struct DeckFeature {
 
       case let .rowSwipedToDelete(id):
         state.notes.remove(id: id)
+        state.deck?.remove(id: id)
         state.deletions += 1
         // A load still in flight may predate the delete and would bring the row back.
         return .merge(
@@ -153,10 +162,14 @@ public struct DeckFeature {
       case let .notesResponse(.success(notes)):
         state.notes = IdentifiedArray(uniqueElements: notes)
         state.phase = .loaded
+        if state.query.isEmpty {
+          state.deck = state.notes
+        }
         return .none
 
       case let .notesResponse(.failure(error)):
         state.notes = []
+        state.deck = nil
         guard (error as? APIError)?.isUnauthorized != true else {
           state.phase = .unauthorized
           return .send(.delegate(.signInRequired(sessionExpired: true)))
@@ -176,6 +189,7 @@ public struct DeckFeature {
 
       case let .destination(.presented(.editor(.delegate(.saved(note))))):
         state.notes.updateOrInsert(note, at: 0)
+        state.deck?.updateOrInsert(note, at: 0)
         return .send(.delegate(.deckChanged))
 
       case .destination(.presented(.settings(.delegate(.signedOut)))):
@@ -208,6 +222,7 @@ public struct DeckFeature {
   private func loadNotes(_ state: inout State, after delay: Duration = .zero) -> Effect<Action> {
     guard apiClient.isConfigured() else {
       state.notes = []
+      state.deck = nil
       state.phase = .notSetUp
       return .merge(.cancel(id: CancelID.load), .send(.delegate(.signInRequired(sessionExpired: false))))
     }

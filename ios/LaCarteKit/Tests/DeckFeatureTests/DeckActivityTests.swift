@@ -25,6 +25,7 @@ struct DeckActivityTests {
     await store.send(.onAppear)
     await store.receive(\.notesResponse.success) {
       $0.notes = IdentifiedArray(uniqueElements: self.notes)
+      $0.deck = IdentifiedArray(uniqueElements: self.notes)
       $0.phase = .loaded
     }
     await store.send(\.binding.query, "ser") {
@@ -53,7 +54,9 @@ struct DeckActivityTests {
     }
     await store.receive(\.deleteResponse.success)
     await store.receive(\.delegate.deckChanged)
-    await store.receive(\.notesResponse.success)
+    await store.receive(\.notesResponse.success) {
+      $0.deck = IdentifiedArray(uniqueElements: self.notes.dropFirst())
+    }
 
     #expect(logged.value == [.noteDeleted(noteID: notes[0].id), .deckLoaded(count: notes.count - 1, query: false)])
   }

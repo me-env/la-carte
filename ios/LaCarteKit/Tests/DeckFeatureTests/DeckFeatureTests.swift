@@ -30,6 +30,7 @@ struct DeckFeatureTests {
     await store.send(.onAppear)
     await store.receive(\.notesResponse.success) {
       $0.notes = IdentifiedArray(uniqueElements: self.notes)
+      $0.deck = IdentifiedArray(uniqueElements: self.notes)
       $0.phase = .loaded
     }
     #expect(store.state.message == nil)
@@ -136,20 +137,54 @@ struct DeckFeatureTests {
 
     await store.send(\.binding.query, "") {
       $0.query = ""
+      $0.notes = IdentifiedArray(uniqueElements: self.notes)
+    }
+    await store.receive(\.notesResponse.success)
+    #expect(queries.value == ["ser", nil])
+  }
+
+  /// Bug: clearing a search with no matches flashed "No cards yet" until the reload landed.
+  @Test func clearingASearchWithNoMatchesShowsTheDeckAtOnce() async {
+    let clock = TestClock()
+    let reload = AsyncStream.makeStream(of: Void.self)
+    let store = TestStore(initialState: loaded(notes)) {
+      DeckFeature()
+    } withDependencies: { [notes] in
+      $0.apiClient.isConfigured = { true }
+      $0.continuousClock = clock
+      $0.apiClient.notes = { query in
+        guard query == nil else { return [] }
+        for await _ in reload.stream {}
+        return notes
+      }
+    }
+
+    await store.send(\.binding.query, "zzz") {
+      $0.query = "zzz"
     }
     await clock.advance(by: .seconds(0.3))
     await store.receive(\.notesResponse.success) {
+      $0.notes = []
+    }
+    #expect(store.state.message == .noMatches)
+
+    await store.send(\.binding.query, "") {
+      $0.query = ""
       $0.notes = IdentifiedArray(uniqueElements: self.notes)
     }
-    #expect(queries.value == ["ser", nil])
+    #expect(store.state.message == nil)
+    reload.continuation.finish()
+    await store.receive(\.notesResponse.success)
   }
 
   /// QA ci-ios26-triage D1: deleting "ser" quickly must end on every note, never on the "s" results.
   @Test func deletingTheQueryQuicklyCancelsPendingSearchesAndShowsEveryNote() async {
     let clock = TestClock()
     let queries = LockIsolated<[String?]>([])
+    // Typed before the first load came back: no unfiltered deck to show yet.
     var state = loaded([notes[0]])
     state.query = "ser"
+    state.deck = nil
     let store = TestStore(initialState: state) {
       DeckFeature()
     } withDependencies: { [notes] in
@@ -171,10 +206,12 @@ struct DeckFeatureTests {
     await clock.advance(by: .seconds(0.29))
     await store.send(\.binding.query, "") {
       $0.query = ""
+      $0.phase = .loading
     }
-    await clock.advance(by: .seconds(0.3))
     await store.receive(\.notesResponse.success) {
       $0.notes = IdentifiedArray(uniqueElements: self.notes)
+      $0.deck = IdentifiedArray(uniqueElements: self.notes)
+      $0.phase = .loaded
     }
     #expect(queries.value == [nil])
   }
@@ -197,6 +234,7 @@ struct DeckFeatureTests {
     await store.send(.onAppear)
     await store.receive(\.notesResponse.failure) {
       $0.notes = []
+      $0.deck = nil
       $0.phase = .offline
     }
     #expect(store.state.message == .offline)
@@ -217,6 +255,7 @@ struct DeckFeatureTests {
     }
     await store.receive(\.notesResponse.success) {
       $0.notes = IdentifiedArray(uniqueElements: self.notes)
+      $0.deck = IdentifiedArray(uniqueElements: self.notes)
       $0.phase = .loaded
     }
   }
@@ -233,6 +272,7 @@ struct DeckFeatureTests {
 
     await store.send(.rowSwipedToDelete(notes[1].id)) {
       $0.notes.remove(id: self.notes[1].id)
+      $0.deck?.remove(id: self.notes[1].id)
       $0.deletions = 1
     }
     await store.receive(\.deleteResponse.success)
@@ -268,6 +308,7 @@ struct DeckFeatureTests {
     for (index, note) in notes.prefix(2).enumerated() {
       await store.send(.rowSwipedToDelete(note.id)) {
         $0.notes.remove(id: note.id)
+        $0.deck?.remove(id: note.id)
         $0.deletions = index + 1
       }
       await store.receive(\.deleteResponse.success)
@@ -287,11 +328,13 @@ struct DeckFeatureTests {
 
     await store.send(.rowSwipedToDelete(notes[1].id)) {
       $0.notes.remove(id: self.notes[1].id)
+      $0.deck?.remove(id: self.notes[1].id)
       $0.deletions = 1
     }
     await store.receive(\.deleteResponse.failure)
     await store.receive(\.notesResponse.success) {
       $0.notes = IdentifiedArray(uniqueElements: self.notes)
+      $0.deck = IdentifiedArray(uniqueElements: self.notes)
     }
   }
 
@@ -314,6 +357,7 @@ struct DeckFeatureTests {
     await store.send(.onAppear)
     await store.send(.rowSwipedToDelete(notes[1].id)) {
       $0.notes.remove(id: self.notes[1].id)
+      $0.deck?.remove(id: self.notes[1].id)
       $0.deletions = 1
     }
     await store.receive(\.deleteResponse.success)
@@ -343,6 +387,7 @@ struct DeckFeatureTests {
     }
     await store.send(.rowSwipedToDelete(notes[1].id)) {
       $0.notes.remove(id: self.notes[1].id)
+      $0.deck?.remove(id: self.notes[1].id)
       $0.deletions = 1
     }
     await store.receive(\.deleteResponse.success)
@@ -379,6 +424,7 @@ struct DeckFeatureTests {
 
     await store.send(.onAppear) {
       $0.notes = []
+      $0.deck = nil
       $0.phase = .notSetUp
     }
     await store.receive(\.delegate.signInRequired, false)
@@ -397,6 +443,7 @@ struct DeckFeatureTests {
     await store.send(.scenePhaseChanged(.active))
     await store.receive(\.notesResponse.failure) {
       $0.notes = []
+      $0.deck = nil
       $0.phase = .unauthorized
     }
     await store.receive(\.delegate.signInRequired, true)
@@ -436,6 +483,7 @@ struct DeckFeatureTests {
     await store.receive(\.destination.editor.saveResponse.success)
     await store.receive(\.destination.editor.delegate.saved) {
       $0.notes[id: updated.id] = updated
+      $0.deck?[id: updated.id] = updated
     }
     await store.receive(\.delegate.deckChanged)
     await store.receive(\.destination.dismiss) {
@@ -447,8 +495,8 @@ struct DeckFeatureTests {
   @Test func addingANotePutsItAtTheTop() async {
     let date = Date(timeIntervalSince1970: 1_795_000_000)
     let new = Note(
-      id: UUID(1), type: .basic, fields: ["front": "chat", "back": "cat"],
-      cards: [Note.Card(id: UUID(2), prompt: ["front"], answer: ["back"], due: date)],
+      id: UUID(0xA1), type: .basic, fields: ["front": "chat", "back": "cat"],
+      cards: [Note.Card(id: UUID(0xA2), prompt: ["front"], answer: ["back"], due: date)],
       createdAt: date, updatedAt: date
     )
     let store = TestStore(initialState: loaded(notes)) {
@@ -479,6 +527,7 @@ struct DeckFeatureTests {
     await store.receive(\.destination.editor.saveResponse.success)
     await store.receive(\.destination.editor.delegate.saved) {
       $0.notes.insert(new, at: 0)
+      $0.deck?.insert(new, at: 0)
     }
     await store.receive(\.delegate.deckChanged)
     await store.receive(\.destination.dismiss) {
@@ -527,6 +576,7 @@ struct DeckFeatureTests {
   private func loaded(_ notes: [Note]) -> DeckFeature.State {
     var state = DeckFeature.State()
     state.notes = IdentifiedArray(uniqueElements: notes)
+    state.deck = state.notes
     state.phase = .loaded
     return state
   }
