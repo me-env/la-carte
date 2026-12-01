@@ -2,13 +2,12 @@ name: iOS Ad Hoc
 
 # Builds a signed Ad Hoc .ipa for the devices registered on the team in ios/Config/Signing.xcconfig.
 # Install it with: scripts/ios-install-device.sh
+# Manual only: version tags (vX.Y.Z) release to TestFlight (testflight.yml), not here.
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
-  contents: write  # create the GitHub Release
+  contents: read
 
 jobs:
   ipa:
@@ -27,8 +26,7 @@ jobs:
           xcode-version: latest-stable  # deployment target is iOS 26; newest non-beta Xcode on the image
       - name: Version
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF#refs/tags/v}"; else V="0.0.${{ github.run_number }}"; fi
-          echo "VERSION=$V" >> "$GITHUB_ENV"
+          echo "VERSION=0.0.${{ github.run_number }}" >> "$GITHUB_ENV"  # never uploaded, so never an App Store version
           echo "BUILD_NUMBER=${{ github.run_number }}" >> "$GITHUB_ENV"
       - name: Archive
         env:
@@ -44,14 +42,6 @@ jobs:
         with:
           name: la-carte-ipa
           path: build/export/LaCarte.ipa
-      - name: Attach to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
-            && gh release upload "$GITHUB_REF_NAME" build/export/LaCarte.ipa --clobber \
-            || gh release create "$GITHUB_REF_NAME" build/export/LaCarte.ipa --title "$GITHUB_REF_NAME" --generate-notes
       - name: Remove API key
         if: always()
         run: rm -f build/asc-key.p8

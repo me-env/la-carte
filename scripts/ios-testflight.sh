@@ -5,6 +5,7 @@
 #                                             to every internal TestFlight group (ci/testflight-groups.sh)
 #   scripts/ios-testflight.sh --no-upload     stop after verify (build/export/LaCarte.ipa, App Store signed)
 #   AC_API_KEY_PATH=/path/AuthKey_<KEY_ID>.p8 ASC_KEY_ID=<KEY_ID> scripts/ios-testflight.sh   with an API key
+# Version: VERSION=X.Y.Z, else the latest v* tag (none: error). CI releases come from tags (docs/release.md).
 # Build number: ci/archive.sh's UTC timestamp (YYYYMMDDHHMM) unless BUILD_NUMBER is set. It must be higher
 # than every build already uploaded for the same version, so don't mix in small numbers (docs/release.md).
 set -euo pipefail
