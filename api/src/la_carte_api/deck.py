@@ -1321,8 +1321,10 @@ def curves(
         cards_query = cards_query.where(col(Card.id).in_(recent))
     cards = session.exec(cards_query.order_by(col(Card.last_review).desc(), col(Card.id))).all()
 
+    # A subquery, not one bound id per card: SQLite caps the number of variables.
+    card_ids = cards_query.with_only_columns(col(Card.id))
     logs_query = select(ReviewLog).where(
-        ReviewLog.user_id == user_id, col(ReviewLog.card_id).in_([card.id for card in cards])
+        ReviewLog.user_id == user_id, col(ReviewLog.card_id).in_(card_ids)
     )
     if from_ is not None:
         logs_query = logs_query.where(ReviewLog.reviewed_at >= _utc(from_))
