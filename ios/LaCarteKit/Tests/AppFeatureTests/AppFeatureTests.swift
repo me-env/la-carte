@@ -130,6 +130,7 @@ struct AppFeatureTests {
     await store.receive(\.destination.deck.notesResponse.success) {
       $0.destination?.modify(\.deck) {
         $0.notes = IdentifiedArray(uniqueElements: notes.dropFirst())
+        $0.deck = IdentifiedArray(uniqueElements: notes.dropFirst())
         $0.phase = .loaded
       }
     }
