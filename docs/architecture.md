@@ -165,6 +165,17 @@ production; `PRAGMA key` first on every connection; a plaintext file is encrypte
 backup is unreadable; the server and its operator can read the data (not end-to-end). Never log the key. A per-user
 key was rejected (2026-11-28, backlog #72): remote MCP agents need the server to hold it.
 
+### Analytics and logs (spec 036)
+PostHog EU, only when `LA_CARTE_POSTHOG_KEY` is set (unset: nothing is sent, no client, no exporter). All server
+events are built in `analytics.py` from allowlisted properties (enums, counts, durations, tool/field/error *names*):
+never card or note text, field values, photo URLs, queries, comments, tool arguments or results, exception messages,
+emails, tokens or IPs. Ids are anonymized (HMAC of the user id with an in-memory salt rotated daily; no person
+profiles), matching the App Store label (anonymized, app improvement, no tracking). MCP tool calls are observed by an
+`MCPServer` subclass (`$mcp_tool_call`), never through tool arguments. Server logs go to PostHog Logs over OTLP;
+exceptions export type and frames only, so **log messages carry ids, types and counts, never user text**. Site pages
+are counted server-side (no JS); `/app` uses posthog-js cookieless with memory persistence (page views and web
+vitals only, URLs reduced to route templates).
+
 ### Web pages (spec 030h)
 The API serves a small static site from `api/src/la_carte_api/site/` (no external resources, no cookies): the
 landing page `/`, `/privacy`, `/support`, the public setup pages `/connect` (a grid of apps) and `/connect/<slug>`
@@ -208,6 +219,7 @@ Chromium + WebKit, fake identity provider): `scripts/web-e2e.sh`.
 | POST | `/oauth/session` | JSON `{code, code_verifier}`, `Origin` = the server's | `la-carte-web` only: `{access_token, token_type, expires_in, scope}` + `Set-Cookie: lc_web` (the refresh token) — spec 034 |
 | POST/DELETE | `/oauth/session/refresh`, `/oauth/session` | cookie `lc_web`, `Origin` = the server's | refresh: the same body + a rotated cookie (401 `invalid_grant` + cookie cleared when dead) / DELETE: 204, family revoked, cookie cleared — spec 034 |
 | POST | `/oauth/apple` | form `client_id=la-carte-ios`, `identity_token`, `authorization_code`, `nonce` | the `/token` body, or 400 `{error, error_description}` (spec 030e) |
+| GET | `/analytics/config` | — | `{posthog: {key, host} \| null}` (no auth; the web app's analytics config, spec 036) |
 | GET/DELETE | `/me` | DELETE only with an app access token (others: 403, nothing deleted) | `{id, email, provider: apple\|google\|null, created_at}` / 204 (revokes Sign in with Apple, deletes the account and everything it owns — specs 030a, 030e) |
 | GET/POST | `/me/tokens` | POST `{name, scope: deck\|stats, expires_in_days?}` (only with an app access token) | `[PersonalToken]` / `PersonalToken` + `token` once (201) — specs 030a/b |
 | DELETE | `/me/tokens/{id}` | — | 204 (revokes) |
