@@ -123,7 +123,7 @@ with "profile doesn't include Sign in with Apple".
 Actions → iOS Ad Hoc → Run workflow   (manual only; version tags go to TestFlight, see "Releasing a version")
         │
         ▼
-GitHub Actions "iOS Ad Hoc" (.github/workflows/adhoc.yml, macos-26, environment: prod)
+GitHub Actions "iOS Ad Hoc" (.github/workflows/adhoc.yml, xcode-27, environment: prod)
   ci/archive.sh     xcodebuild archive, automatic signing via the App Store Connect API key
   ci/export-ipa.sh  export method release-testing (= Ad Hoc) → build/export/LaCarte.ipa
   ci/verify-ipa.sh  for the app and the widget .appex: codesign OK, Ad Hoc profile for the right bundle ID,
@@ -321,9 +321,10 @@ signing failure of 2026-11-21 is fixed. The TestFlight workflow was added 2026-1
 ([46357141555](https://github.com/me-env/la-carte/actions/runs/46357141555)) uploaded 0.1.0 (202611300504) to
 `VALID`, then failed on the 422 above (fixed since).
 
-The deployment target is **iOS 26.0**, so the app builds with Xcode 26.x (what the `macos-26` runner has,
-up to 26.6) as well as Xcode 27 (the Mac). Both workflows use `setup-xcode` with `latest-stable`, the newest
-non-beta Xcode on the image, and pick Xcode 27 automatically once the image ships it. Keep the project
+Uploads must be built with the iOS 27 SDK (Xcode 27), or App Store Connect sends ITMS-90725. All macOS workflows
+run on GitHub's `xcode-27` image and use `setup-xcode` with `latest-stable` (Xcode 27.2 as of 2026-11, the same build
+as the Mac; `docs/ci-cd.md` "Runner and Xcode"). `testflight.yml` fails before archiving if the SDK is older than
+27. The deployment target stays **iOS 26.0**, so Xcode 26.x can still build the app. Keep the project
 format at `objectVersion = 77` (Xcode 16 format) so Xcode 26 can open it. If Xcode 27 on the Mac bumps it
 to 90 when saving the project, set it back.
 
