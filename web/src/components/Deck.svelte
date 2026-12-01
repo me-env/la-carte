@@ -62,27 +62,45 @@
     list?.querySelector<HTMLElement>(`[data-testid="deck.row.${id}"]`)?.focus();
   }
 
-  /** A row's menu: the action sheet; when wide, a popover whose top-left corner is at the pointer (kept on screen). */
+  /** A row's menu: the action sheet; when wide, a popover whose top-left corner is at the pointer (kept on screen).
+   *  A manual popover: Safari and macOS Chrome fire `contextmenu` on mousedown, and light dismiss would close it on
+   *  that same click's pointerup. It closes on Esc, a pointerdown outside it, or an item. */
   async function openMenu(note: Note, event: MouseEvent) {
     menu = note;
     if (!wide) return;
     await tick();
     const popover = menuPopover;
     if (!popover?.showPopover) return;
-    popover.showPopover();
+    if (!popover.matches(":popover-open")) popover.showPopover();
     popover.style.left = `${Math.min(event.clientX, innerWidth - popover.offsetWidth - 8)}px`;
     popover.style.top = `${Math.min(event.clientY, innerHeight - popover.offsetHeight - 8)}px`;
     popover.querySelector("button")?.focus();
   }
 
-  /** A menu item: the menu closes first (it reads `menu`, so the note is passed in). */
-  function fromMenu(note: Note, action: (id: string) => void) {
+  function closeMenu() {
     menu = null;
     if (menuPopover?.matches(":popover-open")) menuPopover.hidePopover();
+  }
+
+  /** A menu item: the menu closes first (it reads `menu`, so the note is passed in). */
+  function fromMenu(note: Note, action: (id: string) => void) {
+    closeMenu();
     action(note.id);
   }
 
+  function onpointerdown(event: PointerEvent) {
+    if (wide && menu && !menuPopover?.contains(event.target as Node)) closeMenu();
+  }
+
   function onkeydown(event: KeyboardEvent) {
+    if (wide && menu && event.key === "Escape") {
+      // Esc closes the menu and focus goes back to its row.
+      event.preventDefault();
+      const id = menu.id;
+      closeMenu();
+      focusRow(id);
+      return;
+    }
     if (!open || wide || menu || !isShortcut(event)) return;
     if (event.key === "/") {
       event.preventDefault();
@@ -131,7 +149,7 @@
   }
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} {onpointerdown} />
 
 {#snippet searchField()}
   <label
@@ -273,7 +291,7 @@
 
   <div
     bind:this={menuPopover}
-    popover="auto"
+    popover="manual"
     class="inset-auto m-0 min-w-40 rounded-row bg-surface-raised p-1 text-ink shadow-popover"
     aria-label="Card"
     ontoggle={(event) => {

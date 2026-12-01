@@ -3,7 +3,7 @@
 </script>
 
 <script lang="ts">
-  import type { Snippet } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import { isShortcut, navCommandFor } from "../lib/keys";
   import Icon, { type IconName } from "./Icon.svelte";
   import Logo from "./Logo.svelte";
@@ -29,6 +29,18 @@
     onSearch: () => void;
     children: Snippet;
   } = $props();
+
+  let aside = $state<HTMLElement>();
+  let content = $state<HTMLElement>();
+
+  // Another section: focus left on a sidebar item (Space and Enter would be that link's, not Study's) moves into the
+  // content, as native apps do. After a tick: a closing "Discard changes?" puts focus back on the link first.
+  $effect(() => {
+    void section;
+    void tick().then(() => {
+      if (aside?.contains(document.activeElement)) content?.focus();
+    });
+  });
 
   const item =
     "flex h-11 w-full cursor-pointer items-center gap-2.5 rounded-thumb px-2.5 text-subheadline text-ink focus-ring hover:bg-ink/4 keys:h-8";
@@ -72,7 +84,7 @@
 {/snippet}
 
 <div class="grid h-dvh shell-sidebar">
-  <aside class="flex min-h-0 flex-col border-r border-hairline bg-ink/3 px-3 pb-3">
+  <aside bind:this={aside} class="flex min-h-0 flex-col border-r border-hairline bg-ink/3 px-3 pb-3">
     <div class="flex h-13 shrink-0 items-center gap-2 px-2.5">
       <Logo variant="still" class="size-4.5" />
       <span class="text-subheadline font-semibold tracking-title">la carte</span>
@@ -98,5 +110,7 @@
       {/if}
     </div>
   </aside>
-  <div class="min-h-0 min-w-0">{@render children()}</div>
+  <div bind:this={content} class="min-h-0 min-w-0 outline-none" tabindex="-1">
+    {@render children()}
+  </div>
 </div>

@@ -154,6 +154,35 @@ describe("App from 1024 px", () => {
     expect(current()).toBe("nav.study");
   });
 
+  it("a sidebar click moves focus into the content, so Study's Space reveals at once (AC 50, 57)", async () => {
+    await start("/app/cards");
+    const link = screen.getByTestId("nav.study");
+    link.focus(); // what a click does in Chromium
+    await fireEvent.click(link);
+    await settle();
+    expect(location.pathname).toBe("/app/");
+    const content = document.activeElement as HTMLElement;
+    expect(content.contains(screen.getByTestId("study.card"))).toBe(true);
+    expect(content.closest("aside")).toBeNull();
+    await key(" ");
+    expect(screen.getByTestId("study.rate.good")).toBeTruthy();
+  });
+
+  it("after Discard from a sidebar click, focus is in the content too (AC 55, 57)", async () => {
+    await start("/app/cards");
+    await fireEvent.click(screen.getByTestId("deck.row.n1"));
+    await settle();
+    await fireEvent.input(screen.getByTestId("editor.front"), { target: { value: "edited" } });
+    const link = screen.getByTestId("nav.study");
+    link.focus();
+    await fireEvent.click(link);
+    link.focus(); // the dialog closing gives focus back to the link, in the same update as the route
+    await fireEvent.click(screen.getByTestId("editor.discard"));
+    await settle();
+    expect(location.pathname).toBe("/app/");
+    expect((document.activeElement as HTMLElement).contains(screen.getByTestId("study.card"))).toBe(true);
+  });
+
   it("⌘S saves without the browser's Save; the note stays selected and open (AC 57, decision on save)", async () => {
     const app = await start("/app/cards");
     await fireEvent.click(screen.getByTestId("deck.row.n1"));
