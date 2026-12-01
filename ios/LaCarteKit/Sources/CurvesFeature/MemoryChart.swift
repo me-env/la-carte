@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The memory chart (spec 035, docs/design-system.md "Memory chart"): one retrievability line per card, Health-trend
 /// quiet. Equatable so the morph's per-frame updates around it never redraw its lines. Show all's older lines are
-/// stroked on a `Canvas` behind the plot: thousands of Swift Charts series miss AC 14's 500 ms first frame.
+/// stroked on one `Canvas` layer behind the plot: thousands of Swift Charts series miss AC 14's 500 ms first frame.
 struct MemoryChart: View, Equatable {
   let plot: MemoryPlot
   /// False while the morph's overlay draws the lead line.
@@ -54,8 +54,11 @@ struct MemoryChart: View, Equatable {
     .chartLegend(.hidden)
     .chartPlotStyle { $0.background(.clear) }
     .chartBackground { proxy in
-      GeometryReader { geometry in
-        olderLines(proxy, geometry)
+      if !plot.older.isEmpty {
+        GeometryReader { geometry in
+          olderLines(proxy, geometry)
+        }
+        .transition(.opacity)
       }
     }
     .chartOverlay { proxy in
@@ -74,20 +77,26 @@ struct MemoryChart: View, Equatable {
     return nowShare > 0.25 ? [plot.start, plot.end] : [plot.end]
   }
 
-  /// Older lines, each stroked on its own so overlaps build up the tone as chart series do.
+  /// Older lines in one layer: each strand is faint inside it and the layer fades once, so overlaps stop darkening at
+  /// the layer's tone instead of piling into black knots.
   private func olderLines(_ proxy: ChartProxy, _ geometry: GeometryProxy) -> some View {
-    let opacity = Theme.Chart.olderOpacity(count: plot.older.count, isDark: colorScheme == .dark)
-    let past = GraphicsContext.Shading.style(Theme.ink.opacity(opacity))
-    let future = GraphicsContext.Shading.style(Theme.ink.opacity(opacity * Theme.Chart.predictionOpacity))
+    let past = GraphicsContext.Shading.style(Theme.ink.opacity(Theme.Chart.olderStrandOpacity))
+    let future = GraphicsContext.Shading.style(
+      Theme.ink.opacity(Theme.Chart.olderStrandOpacity * Theme.Chart.predictionOpacity)
+    )
     let stroke = StrokeStyle(lineWidth: Theme.Chart.olderWidth, lineCap: .round, lineJoin: .round)
     let paths = plot.older.map { line in
       (past: Path { $0.addLines(proxy.positions(line.past, in: geometry)) },
        future: Path { $0.addLines(proxy.positions(line.future, in: geometry)) })
     }
+    let opacity = Theme.Chart.olderLayerOpacity(isDark: colorScheme == .dark)
     return Canvas { context, _ in
-      for path in paths {
-        context.stroke(path.past, with: past, style: stroke)
-        context.stroke(path.future, with: future, style: stroke)
+      context.opacity = opacity
+      context.drawLayer { layer in
+        for path in paths {
+          layer.stroke(path.past, with: past, style: stroke)
+          layer.stroke(path.future, with: future, style: stroke)
+        }
       }
     }
     .allowsHitTesting(false)

@@ -253,19 +253,18 @@ private func cannedCurves(_ cards: [Card], since: Date?, from: Date) -> Curves {
   return Curves(
     decay: 0.1542,
     cards: reviewed.map { card in
-      let last = card.last
-      var reviews = [CurveReview(reviewedAt: last, rating: .good)]
+      var reviews = [CurveReview(reviewedAt: card.last, rating: .good)]
       if card.id == cards.first?.id {
-        let first = last - 9 * day
-        let second = last - 4 * day
+        let first = card.last - 9 * day
+        let second = card.last - 4 * day
         reviews = [
           CurveReview(reviewedAt: first, rating: .good),
           CurveReview(reviewedAt: second, rating: .good, stabilityBefore: 2.3, lastReviewBefore: first),
-          CurveReview(reviewedAt: last, rating: .again, stabilityBefore: 6.2, lastReviewBefore: second),
+          CurveReview(reviewedAt: card.last, rating: .again, stabilityBefore: 6.2, lastReviewBefore: second),
         ]
       }
       return CardCurve(
-        id: card.id, stability: max(2.5, card.due.timeIntervalSince(last) / day), lastReview: last,
+        id: card.id, stability: max(2.5, card.due.timeIntervalSince(card.last) / day), lastReview: card.last,
         reviews: reviews.filter { $0.reviewedAt >= from }
       )
     }

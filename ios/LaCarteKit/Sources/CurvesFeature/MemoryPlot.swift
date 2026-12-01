@@ -20,10 +20,10 @@ extension CardCurve {
   /// The sawtooth in `window` (spec 035 "A card's line"): a decay before each review that has its state before, a
   /// jump to 100 % at each review, then the decay from `lastReview` to the window's end. Each segment is sampled at
   /// the window's `columns` inside it plus its two ends; whatever lies before the window is cut at its start.
-  func points(in window: ClosedRange<Date>, decay: Double, columns count: Int = Self.columns) -> [CurvePoint] {
+  func points(in window: ClosedRange<Date>, decay: Double) -> [CurvePoint] {
     let start = window.lowerBound.timeIntervalSinceReferenceDate
     let end = window.upperBound.timeIntervalSinceReferenceDate
-    let columns = (0..<count).map { start + (end - start) * Double($0) / Double(count - 1) }
+    let columns = (0..<Self.columns).map { start + (end - start) * Double($0) / Double(Self.columns - 1) }
     var points: [CurvePoint] = []
 
     func add(_ time: TimeInterval, _ value: Double) {
@@ -52,6 +52,20 @@ extension CardCurve {
   }
 
   static let columns = 120
+
+  /// Show all's older line: only the decay from `lastReview` to the window's end, entering at its value at the
+  /// window's start if the review is earlier. `count` samples crowd toward the review (quadratic spacing), where the
+  /// curve bends most, so short memories curve with few points.
+  func decayPoints(in window: ClosedRange<Date>, decay: Double, samples count: Int) -> [CurvePoint] {
+    let first = max(lastReview, window.lowerBound)
+    let span = window.upperBound.timeIntervalSince(first)
+    return (0..<count).map { index in
+      let share = Double(index) / Double(count - 1)
+      let date = first + span * share * share
+      let days = date.timeIntervalSince(lastReview) / 86_400
+      return CurvePoint(date: date, value: Retrievability.value(days: days, stability: stability, decay: decay))
+    }
+  }
 }
 
 /// What the chart draws for one mode (spec 035): the window, each card's line split at now, and the y floor. Built
@@ -111,8 +125,9 @@ public struct MemoryPlot: Equatable, Sendable {
     self.now = now
     let window = start...end
     let lines = cards.map { card in
-      let columns = isDrawnWithHistory(card) ? CardCurve.columns : Self.olderColumns
-      let points = card.points(in: window, decay: curves.decay, columns: columns)
+      let points = isDrawnWithHistory(card)
+        ? card.points(in: window, decay: curves.decay)
+        : card.decayPoints(in: window, decay: curves.decay, samples: Self.olderSamples)
       let atNow = CurvePoint(
         date: now,
         value: Retrievability.value(
@@ -131,9 +146,9 @@ public struct MemoryPlot: Equatable, Sendable {
   }
 
   static let span: TimeInterval = 30 * 86_400
-  /// Older lines are faint single decays: a quarter of the columns draws them as smoothly, and 2,000 of them build and
-  /// stroke four times faster (AC 14).
-  static let olderColumns = 30
+  /// Older lines are faint single decays: 30 samples crowded toward the review draw them smoothly, and 2,000 of them
+  /// build and stroke fast enough for AC 14.
+  static let olderSamples = 30
 
   /// Splits the lead at its last review (`review`) and at the start of the decay before it (`before`).
   static func tooth(_ points: [CurvePoint], review: Date, before: Date?, now: Date) -> Tooth {

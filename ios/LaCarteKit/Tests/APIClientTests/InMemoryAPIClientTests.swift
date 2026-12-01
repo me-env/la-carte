@@ -63,7 +63,8 @@ struct InMemoryAPIClientTests {
     let curves = try await APIClient.inMemory(notes: .labelFixtures(now: now), now: now).curves(nil, now - 30 * 86_400)
     let stability = Dictionary(uniqueKeysWithValues: curves.cards.map { ($0.id, $0.stability) })
     let fourMonths = cards[6]
-    #expect(fourMonths.lastReview.map { stability[fourMonths.id] == fourMonths.due.timeIntervalSince($0) / 86_400 } == true)
+    let lastReview = try #require(fourMonths.lastReview)
+    #expect(stability[fourMonths.id] == fourMonths.due.timeIntervalSince(lastReview) / 86_400)
     #expect(stability[cards[2].id] == 2.5)  // "later today": a 40-minute interval
   }
 

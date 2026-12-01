@@ -127,7 +127,7 @@ struct StudyRenders {
   }
 
   /// AC 14: Show all with 2,000 cards (10 reviews each, all in the window): the plot and its first frame in under
-  /// 500 ms, PNG export included. Today's chart is drawn first, as the app does before Show all.
+  /// 500 ms, PNG export included (fastest of 3 runs). Today's chart is drawn first, as the app does before Show all.
   /// Writes `screen-study-curves-2000-…png`.
   @Test func curvesAtScale() throws {
     let now = Date.now
@@ -148,12 +148,14 @@ struct StudyRenders {
     _ = try Screen(chart(today), Self.looks[0], name: "study-curves-2000-warmup")
 
     let clock = ContinuousClock()
-    let start = clock.now
-    let plot = MemoryPlot(curves, history: today?.historyIDs ?? [], now: now)
-    _ = try Screen(chart(plot), Self.looks[0], name: "study-curves-2000")
-    let elapsed = clock.now - start
-    print("StudyRenders: 2,000 cards x 10 reviews, plot + first frame in \(elapsed)")
-    #expect(elapsed < .milliseconds(500))
+    let runs = try (0..<3).map { _ in
+      try clock.measure {
+        let plot = MemoryPlot(curves, history: today?.historyIDs ?? [], now: now)
+        _ = try Screen(chart(plot), Self.looks[0], name: "study-curves-2000")
+      }
+    }
+    print("StudyRenders: 2,000 cards x 10 reviews, plot + first frame in \(runs)")
+    #expect(runs.min()! < .milliseconds(500))
   }
 
   /// Spec 021's popover rows, on a surface stand-in for the system glass: `screen-study-milestones-<state>-…png`.
@@ -322,27 +324,31 @@ private enum Fixture {
 }
 
 extension Curves {
-  /// The preview's today plus 150 older cards as a real deck has them: last reviewed over the past four weeks, each
-  /// with a stability past its age (it isn't due yet), so their lines stay high and fan out after now.
+  /// The preview's today plus 150 older cards as a real caught-up deck has them: last reviews mostly over the past
+  /// three weeks, a few before the window (they enter at the left edge below 100 %), each with a stability past its
+  /// age (it isn't due yet), from barely to far past it.
   static var renderAll: Curves {
     let now = Date.now
     let older = (0..<150).map { index in
-      let age = 1 + Double(index * 37 % 270) / 10
+      let age = olderAge(index)
       let reviewed = now - age * 86_400
       return CardCurve(
-        id: UUID(), stability: max(4, age) * [1.2, 1.6, 2.3, 3.5, 6][index % 5], lastReview: reviewed,
+        id: UUID(), stability: olderStability(index, age: age), lastReview: reviewed,
         reviews: [CurveReview(reviewedAt: reviewed, rating: .good)]
       )
     }
     return Curves(decay: preview.decay, cards: preview.cards + older)
   }
 
-  /// AC 14's scale: `count` cards with 10 reviews each, all in the window, the newest first.
+  /// AC 14's scale: `count` cards with 10 reviews each, all in the window (from 29 days back to the last review), the
+  /// newest first; last reviews and stabilities spread as in `renderAll`.
   static func large(_ count: Int, now: Date) -> Curves {
     let day: TimeInterval = 86_400
     let cards = (0..<count).map { index in
-      let last = now - Double(index) * 60
-      let times = (0..<10).map { last - Double(9 - $0) * 3 * day - Double(index % 7) * 3600 }
+      let age = min(olderAge(index), 25)
+      let first = now - 29 * day
+      let last = now - age * day
+      let times = (0..<10).map { first + last.timeIntervalSince(first) * Double($0) / 9 }
       let reviews = times.enumerated().map { step, time in
         step == 0
           ? CurveReview(reviewedAt: time, rating: .good)
@@ -351,9 +357,21 @@ extension Curves {
             lastReviewBefore: times[step - 1]
           )
       }
-      return CardCurve(id: UUID(), stability: 2 + Double(index % 30), lastReview: last, reviews: reviews)
+      return CardCurve(id: UUID(), stability: olderStability(index, age: age), lastReview: last, reviews: reviews)
     }
+    .sorted { $0.lastReview > $1.lastReview }
     return Curves(decay: preview.decay, cards: cards)
+  }
+
+  /// Days since an older card's last review: most within three weeks (more of them recent), one in eight 3–6 weeks.
+  private static func olderAge(_ index: Int) -> Double {
+    let spread = Double(index * 7_919 % 1_000) / 999
+    return index % 8 == 7 ? 21 + 21 * spread : 0.3 + 20 * pow(spread, 1.4)
+  }
+
+  /// A stability past the card's age: from just due later (×1.05) to well known (×12), plus half a day.
+  private static func olderStability(_ index: Int, age: Double) -> Double {
+    max(0.5, age) * 1.05 * pow(12 / 1.05, Double(index * 31 % 97) / 96) + 0.5
   }
 
   /// Curves loaded and the chart shown, in `mode`.

@@ -55,12 +55,9 @@ struct ThemeColorTests {
     return channel(c.red) << 16 | channel(c.green) << 8 | channel(c.blue)
   }
 
-  /// Spec 035: few older lines stay visible, thousands fade to a floor, dark gets 60 %.
-  @Test func olderChartLinesFadeWithTheirCount() {
-    #expect(Theme.Chart.olderOpacity(count: 1, isDark: false) == 0.15)
-    #expect(abs(Theme.Chart.olderOpacity(count: 100, isDark: false) - 0.05) < 1e-9)
-    #expect(Theme.Chart.olderOpacity(count: 2_000, isDark: false) == 0.025)
-    #expect(abs(Theme.Chart.olderOpacity(count: 100, isDark: true) - 0.03) < 1e-9)
-    #expect(Theme.Chart.olderOpacity(count: 0, isDark: false) == 0.15)
+  /// Spec 035: older lines cap their stacked tone at the layer's opacity, 60 % in dark.
+  @Test func olderChartLinesCapTheirTone() {
+    #expect(Theme.Chart.olderLayerOpacity(isDark: false) == 0.2)
+    #expect(abs(Theme.Chart.olderLayerOpacity(isDark: true) - 0.2 * 0.6) < 1e-9)
   }
 }

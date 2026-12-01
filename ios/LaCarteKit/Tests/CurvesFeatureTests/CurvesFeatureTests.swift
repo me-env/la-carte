@@ -61,6 +61,28 @@ struct CurvesFeatureTests {
     }
   }
 
+  @Test func aSecondTaskCancelsTheFetchInFlight() async {
+    let calls = LockIsolated(0)
+    let store = TestStore(initialState: CurvesFeature.State()) {
+      CurvesFeature()
+    } withDependencies: { [now, calendar, today] in
+      $0.date = .constant(now)
+      $0.calendar = calendar
+      $0.apiClient.curves = { _, _ in
+        let call = calls.withValue { $0 += 1; return $0 }
+        if call == 1 { try await Task.never() }
+        return today
+      }
+    }
+
+    await store.send(.task)
+    await store.send(.task)
+    await store.receive(\.curvesResponse) {
+      $0.today = MemoryPlot(self.today, history: Set(self.today.cards.map(\.id)), now: self.now)
+    }
+    #expect(calls.value == 2)
+  }
+
   @Test func nothingReviewedTodayOpensOnAllCardsWithoutTheToggle() async {
     let requests = LockIsolated<[Date?]>([])
     let store = store(requests: requests) { [all] since in

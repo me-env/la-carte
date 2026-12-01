@@ -91,6 +91,10 @@ public struct CurvesFeature {
     }
   }
 
+  private enum CancelID: Hashable {
+    case fetch(Mode)
+  }
+
   /// Today = cards reviewed since the start of the local day; all = every reviewed card. Reviews from 30 days back.
   private func fetch(_ mode: Mode) -> Effect<Action> {
     let now = date.now
@@ -98,6 +102,6 @@ public struct CurvesFeature {
     return .run { [apiClient] send in
       await send(.curvesResponse(Result { try await apiClient.curves(since, now - MemoryPlot.span) }, mode))
     }
-    .cancellable(id: mode, cancelInFlight: true)
+    .cancellable(id: CancelID.fetch(mode), cancelInFlight: true)
   }
 }

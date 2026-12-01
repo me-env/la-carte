@@ -75,7 +75,7 @@ public enum Theme {
     /// Today's other lines: `ink` at `lineOpacity`.
     public static let lineWidth: CGFloat = 1
     public static let lineOpacity = 0.35
-    /// Show all's older lines (their current decay only), `ink` at `olderOpacity(count:isDark:)`.
+    /// Show all's older lines (their current decay only), see `olderLayerOpacity(isDark:)`.
     public static let olderWidth: CGFloat = 0.5
     /// The prediction (after now) is the same line at this share of its own opacity: lighter, never dashed.
     public static let predictionOpacity = 0.55
@@ -85,11 +85,12 @@ public enum Theme {
     /// Lifts the caught-up group toward the optical centre (~45 % of the screen) while the chart shows.
     public static let liftAbove: CGFloat = 120
 
-    /// Older lines fade with their count so hundreds read as a soft tone, not a block; dark and forest show light
-    /// lines louder, so they get 60 %.
-    public static func olderOpacity(count: Int, isDark: Bool) -> Double {
-      let opacity = min(0.15, max(0.025, 0.5 / Double(max(count, 1)).squareRoot()))
-      return isDark ? opacity * 0.6 : opacity
+    /// Older lines are stroked at `olderStrandOpacity` into one layer drawn at `olderLayerOpacity`, so a crossing
+    /// darkens a little and thousands of lines never pile up past the layer's tone. Dark and forest show light lines
+    /// louder, so their layer gets 60 %.
+    public static let olderStrandOpacity = 0.35
+    public static func olderLayerOpacity(isDark: Bool) -> Double {
+      isDark ? 0.12 : 0.2
     }
   }
 }

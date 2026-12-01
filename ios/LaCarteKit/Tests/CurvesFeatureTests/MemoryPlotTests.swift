@@ -85,6 +85,25 @@ struct MemoryPlotTests {
     #expect(plot.start == now - 20 * day)
   }
 
+  @Test func anOlderCardReviewedBeforeTheWindowEntersAtItsValueThere() throws {
+    let older = card(3, reviewed: now - 40 * day, history: true)
+    let plot = try #require(MemoryPlot(Curves(decay: decay, cards: [lead, older]), history: [lead.id], now: now))
+
+    #expect(plot.start == now - 30 * day)
+    #expect(plot.older[0].past.first == CurvePoint(date: now - 30 * day, value: r(10, older.stability)))
+  }
+
+  @Test func olderLinesCrowdTheirSamplesTowardTheReview() {
+    let older = card(3, reviewed: now - 10 * day, history: false)
+    let points = older.decayPoints(in: (now - 10 * day)...(now + 30 * day), decay: decay, samples: 30)
+
+    #expect(points.count == 30)
+    #expect(points.first == CurvePoint(date: now - 10 * day, value: 1))
+    #expect(points.last?.date == now + 30 * day)
+    let gaps = zip(points.dropFirst(), points).map { $0.date.timeIntervalSince($1.date) }
+    #expect(gaps.first! * 10 < gaps.last!)
+  }
+
   @Test func theLowestValueNeverRisesAbove99Percent() throws {
     let steady = CardCurve(
       id: UUID(), stability: 1_000_000, lastReview: now, reviews: [CurveReview(reviewedAt: now, rating: .easy)]
