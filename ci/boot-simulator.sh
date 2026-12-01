@@ -28,12 +28,13 @@ source "$(dirname "$0")/../scripts/_ios-env.sh"
 [ "${1:-}" = --udid ] || step "start (CoreSimulator service)"
 
 UDID=$(xcrun simctl list devices available -j | python3 -I -c '
-import json, sys
+import json, re, sys
 name, os_ = sys.argv[1], sys.argv[2]
 runtimes = json.load(sys.stdin)["devices"]
 def version(rt):  # com.apple.CoreSimulator.SimRuntime.iOS-26-1 -> (26, 1)
     return tuple(int(p) for p in rt.rsplit("iOS-", 1)[1].split("-"))
-ios = sorted((rt for rt in runtimes if "SimRuntime.iOS-" in rt), key=version, reverse=True)
+# Plain iOS-<n>[-<n>…] runtimes only: the xcode-27 image also has device-specific ones (iOS-27-1-iPhone19-…).
+ios = sorted((rt for rt in runtimes if re.search(r"SimRuntime\.iOS-\d+(-\d+)*$", rt)), key=version, reverse=True)
 if os_ != "latest":
     ios = [rt for rt in ios if version(rt)[:len(os_.split("."))] == tuple(int(p) for p in os_.split("."))]
 for rt in ios:
