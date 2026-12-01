@@ -212,10 +212,17 @@ final class SignInUITests: SettingsTestCase {
     el(app, "settings.privacy").tap()
     let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
     XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15), "Safari not opened by settings.privacy")
-    waitUntil("Safari loaded <base>/privacy", timeout: 15) { stub.requests("GET", "/privacy").count > privacyBefore }
+    // The first Safari launch on a fresh CI simulator shows its Start Page for 13-20+ s before the request leaves
+    // (CI run 46737257204), hence the long budget here only; the elapsed time is logged to keep an eye on it.
+    let opened = Date()
+    let loaded = poll(timeout: 60) { stub.requests("GET", "/privacy").count > privacyBefore }
+    note(String(format: "Safari: GET /privacy after %.1f s", Date().timeIntervalSince(opened)))
     snapshot("settings-privacy-safari", appearance: .light)
+    // Safari left loading in the background holds up the next web-auth sheet: close it before going on.
+    safari.terminate()
+    guard loaded else { return XCTFail("timed out waiting for: Safari loaded <base>/privacy") }
     app.activate()
-    XCTAssertTrue(sheetBar(app, "Settings").waitFor(timeout: 10), "Settings not back after Safari")
+    guard sheetBar(app, "Settings").waitFor(timeout: 10) else { return XCTFail("Settings not back after Safari") }
 
     // Sign Out.
     scrollIntoView(app, el(app, "settings.signOut"))
@@ -230,7 +237,9 @@ final class SignInUITests: SettingsTestCase {
 
     // Sign in again, delete for real. (Study keeps the old card under the cover, so wait for the cover to go.)
     google.tap()
-    waitForAbsence(el(app, "signIn.google"), timeout: 20, "sign-in screen still up after the second sign-in")
+    guard poll(timeout: 20, { !el(app, "signIn.google").exists }) else {
+      return XCTFail("sign-in screen still up after the second sign-in")
+    }
     waitForLabel(el(app, "study.front"), "stub card", timeout: 20)
     openDeck(app)
     openSettings(app)
@@ -481,7 +490,11 @@ final class SignInUITests: SettingsTestCase {
       }
       for owner in [app, service] {
         let cancel = owner.buttons["Cancel"].firstMatch
-        if cancel.exists, cancel.isHittable { found = cancel; return true }
+        // While the sheet slides in, its button has no on-screen frame yet and `isHittable` fails the test
+        // ("Activation point invalid"): only ask once the button sits on screen.
+        guard cancel.exists else { continue }
+        let f = cancel.frame
+        if !f.isEmpty, app.frame.contains(CGPoint(x: f.midX, y: f.midY)), cancel.isHittable { found = cancel; return true }
       }
       return false
     }
