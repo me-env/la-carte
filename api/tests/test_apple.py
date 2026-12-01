@@ -416,6 +416,22 @@ def test_apple_and_google_with_the_same_email_link():  # 030i AC 1, 2, 6, 9
         assert fake.paths().count("/auth/revoke") == 1
 
 
+def test_a_second_apple_id_with_the_same_email_is_refused():  # 030i AC 6 (Apple a1, a2), QA
+    client, fake = _apple_app(**GOOGLE)
+    with client:
+        apple = _sign_in(client, _identity_token(sub="a1", email="dan@example.com")).json()
+        dan = _me(client, apple)["id"]
+        _add_note(client, UUID(dan))
+        before = _counts(client)
+        response = _sign_in(client, _identity_token(sub="a2", email="Dan@Example.com"))
+        assert response.json()["error_description"] == "email_in_use"
+        assert _counts(client) == before and _identity(client, "a2") is None
+        assert _providers(client, UUID(dan)) == ["apple"]
+        assert fake.paths().count("/auth/revoke") == 1  # the refused grant is ended
+        google = _google_tokens(client, "dan@example.com")  # AC 2: the same deck
+        assert _me(client, google)["id"] == dan and _fronts(client, google) == ["chat"]
+
+
 def test_an_unverified_email_never_links():  # 030i AC 4
     client, _ = _apple_app(**GOOGLE)
     with client:
