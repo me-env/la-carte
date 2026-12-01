@@ -519,6 +519,31 @@ class StrugglingCard(BaseModel):
     last_again_at: datetime  # UTC
 
 
+class CurveReview(BaseModel):
+    """`GET /cards/curves` (spec 035): one review and the memory state just before it."""
+
+    reviewed_at: datetime  # UTC
+    rating: Rating
+    stability_before: float | None  # null when the card was new or the row predates spec 021
+    last_review_before: datetime | None
+
+
+class CardCurve(BaseModel):
+    """A reviewed card's memory state and its reviews (ascending), to draw R(t). No card text."""
+
+    id: UUID
+    stability: float
+    last_review: datetime
+    reviews: list[CurveReview]
+
+
+class Curves(BaseModel):
+    """`GET /cards/curves`: FSRS `decay` (w[20]) and the cards, most recently reviewed first."""
+
+    decay: float
+    cards: list[CardCurve]
+
+
 class MilestoneSetting(BaseModel):
     """MCP `new_card_milestone`: the size of the new-card steps the app shows (spec 021)."""
 

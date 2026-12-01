@@ -260,6 +260,7 @@ def _rest_cases(a: dict, b_card: str) -> dict:
         ("GET", "/cards"): ("/cards", None, none_of_a),
         ("POST", "/cards"): ("/cards", {"front": "chien", "back": "dog"}, none_of_a),
         ("GET", "/cards/due"): ("/cards/due", None, none_of_a),
+        ("GET", "/cards/curves"): ("/cards/curves", None, none_of_a),
         ("GET", "/cards/{card_id}"): (f"/cards/{card}", None, not_found),
         ("PATCH", "/cards/{card_id}"): (f"/cards/{card}", {"back": "B"}, not_found),
         ("DELETE", "/cards/{card_id}"): (f"/cards/{card}", None, not_found),
