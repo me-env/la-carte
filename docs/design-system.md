@@ -91,7 +91,7 @@ Spacing `Theme.Spacing.xs/s/m/l/xl` = 4/8/16/24/40 (`xs` only for a caption tigh
   |---|---|
   | lead (the card just reviewed) | `accent`, 2 pt, full history in the window |
   | today's others | `ink` 35 %, 1 pt, full history |
-  | Show all's older cards | `ink`, 0.5 pt, each strand at `olderStrandOpacity` (0.35) in one layer drawn at `olderLayerOpacity(isDark:)` (0.2, 0.12 dark/forest), so overlaps cap at the layer's tone; 30 samples crowded toward the review; **only their current decay** (last review → end): old teeth add noise, not meaning |
+  | Show all's older cards | `ink`, 0.5 pt, each strand at `olderStrandOpacity` (0.35) in one layer drawn at `olderLayerOpacity(isDark:)` (0.2, 0.12 dark/forest), so overlaps cap at the layer's tone; 30 samples crowded toward the review; the layer fades in over the plot's leftmost 15 % (`olderEntryFade`); above 150 cards an evenly spaced 150 are drawn; **only their current decay** (last review → end): old teeth add noise, not meaning |
   | prediction (after now) | the same line at 55 % of its opacity, same width, solid |
   | now | `secondaryInk` 50 % hairline (0.75 pt), full plot height |
 

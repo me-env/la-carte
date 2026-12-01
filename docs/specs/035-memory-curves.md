@@ -85,8 +85,8 @@ S 3, t 3 → 0.900000; S 3, t 10 → 0.799507; S 0.5, t 30 → 0.532120; S 20, t
 | 10 | Once curves are loaded, `study.logo` is a button (`.isButton`, label "Memory curves"). Tapping it: the logo's card leaves, its pink curve morphs into the first line (the most recently reviewed card) at its place in `curves.chart`, then the other lines and the axes fade in. Total ≤ 1.0 s, ease-in-out, nothing bounces. Before curves load, a tap does nothing. | unit (state) + UI (`curves.chart` appears) + render frames (morph) |
 | 11 | With Reduce Motion on: no morph; the logo fades out and the whole chart fades in (`Theme.Motion.standard`). | render |
 | 12 | The chart (design notes below): y from the lowest plotted value of the lines shown to 100 % (user, 2026-12-01), x the window of decision 4; the lead line and today's lines as in "A card's line", Show all's older cards only their last segment (from `last_review`); the part after now is the same line at 55 % opacity; a "Now" hairline. No gridlines, no legend, no plot background, no dashes, at most 3 labels per axis in `.meta` `secondaryInk`. Tokens only (`Theme.Chart`), correct in light, dark and forest. | render + UI screenshots |
-| 13 | `curves.showAll` ("Show all", under the caught-up text) adds a line for every card reviewed at least once (fetched once per caught-up, then cached); the new lines fade in and the y range eases to the new lowest value (`Motion.standard`), nothing morphs; its label becomes "Show today". Tapping "Show today" returns to today's lines without a refetch. While Show all loads, today's lines stay; on failure they stay and the button keeps "Show all". | unit + UI |
-| 14 | Show all at scale: a 2,000-card fixture (10 reviews each, all in the window) draws its first chart frame in under 500 ms on the iPhone 17 Pro simulator, and the morph/fades in today mode stay smooth with 200 cards. | render (timed) |
+| 13 | `curves.showAll` ("Show all", under the caught-up text) adds a line for every card reviewed at least once (above 150 older cards, an evenly spaced 150; see Chart below) (fetched once per caught-up, then cached); the new lines fade in and the y range eases to the new lowest value (`Motion.standard`), nothing morphs; its label becomes "Show today". Tapping "Show today" returns to today's lines without a refetch. While Show all loads, today's lines stay; on failure they stay and the button keeps "Show all". | unit + UI |
+| 14 | Show all at scale: a 2,000-card fixture (10 reviews each, all in the window) draws its first chart frame in under 500 ms on the iPhone 17 Pro simulator, and the morph/fades in today mode stay smooth with 200 cards. As built: ~0.1 s (fastest of 3). | render (timed) |
 | 15 | Accessibility: `curves.chart` reads "Memory curves, N cards" (N the lines shown). Dynamic Type doesn't clip the axis labels or the button (no AX-size test runs until release). | UI |
 
 UI-validated: 10, 12, 13, 15 (UI tests, mock deck + live e2e); 11, 12, 14 also by renders.
@@ -102,7 +102,7 @@ Screenshots (light, dark, forest; full device screens, mock deck after rating it
 - `study-curves-all` (after tapping `curves.showAll`)
 - `study-curves-allOnly` (no review today: chart opened in all mode, no button)
 Renders (`ScreenColorTests/StudyRenders`, store state only): `screen-study-curves-today-*`,
-`screen-study-curves-all-*`, and the morph frames `RenderTests/curvesMorph` at progress 0, 0.25, 0.5, 0.75, 1
+`screen-study-curves-all-*`, and the morph frames `StudyRenders/curvesMorph()` at progress 0, 0.25, 0.5, 0.75, 1
 (normal + Reduce Motion), like `launchMark`.
 
 ## Design notes (for design-lead, step 0, before ios-engineer starts)
@@ -139,12 +139,19 @@ lighter + dashed 90 % rule 6/10, prediction dashed 4/10 (hundreds of dashes beco
 winner with its fixes vs the same plus an unlabelled 90 % hairline: 7.5 vs 6.5 (an unexplained line). Round 3, the
 winner with the label fixes: 8/10, "show to user". Decided: **no 90 % reference, prediction lighter, never dashed.**
 
-**Chart** (`MemoryChart`, Swift Charts; `Chart` + one `LinePlot` per card and part, or `LineMark` series):
+**Chart** (`MemoryChart`, Swift Charts; `LineMark` series for the lines with history, a `Canvas` in the chart
+background for Show all's older lines):
 - Lines: lead = `Theme.accent`, `Chart.leadWidth` 2 pt; today's others = `Theme.ink` at `Chart.lineOpacity` 0.35,
-  `Chart.lineWidth` 1 pt; Show all's older cards = `Theme.ink` at `Chart.olderOpacity(count: older lines,
-  isDark: colorScheme == .dark)`, `Chart.olderWidth` 0.5 pt, **only their last segment** (from `last_review` to the
-  window's end, clipped at `start`; their `reviews` are not drawn). Round caps and joins, linear interpolation.
-  Draw order: older, today's, lead last (on top). In all-only mode (AC 9) the lead is the most recently reviewed card,
+  `Chart.lineWidth` 1 pt. Lines with history are sampled at 120 even columns.
+- Show all's older cards: `Theme.ink`, `Chart.olderWidth` 0.5 pt, **only their last segment** (from `last_review`
+  to the window's end, clipped at `start`; their `reviews` are not drawn), each sampled at 30 points crowded toward
+  the review (quadratic spacing). Drawn as one layer on a `Canvas` in `chartBackground` (not Swift Charts series):
+  each strand at `Chart.olderStrandOpacity` (0.35), the layer at `Chart.olderLayerOpacity(isDark:)` (0.2 light,
+  0.12 dark/forest), so overlaps cap at the layer's tone; the layer fades in over `Chart.olderEntryFade` (the
+  leftmost 15 % of the plot). Above `MemoryPlot.olderLimit` (150) older cards, an evenly spaced sample of 150 is
+  drawn (newest-first order); the chart's accessibility label still counts all cards, and `low` covers the drawn
+  lines only.
+- Round caps and joins, linear interpolation. Draw order: older, today's, lead last (on top). In all-only mode (AC 9) the lead is the most recently reviewed card,
   drawn with its full history.
 - Prediction: each line is two series split at now (sharing the point at now); the part after now has
   `.opacity(Chart.predictionOpacity)` (0.55) of the line's own style. Same width, solid.
@@ -194,12 +201,13 @@ winner with the label fixes: 8/10, "show to user". Decided: **no 90 % reference,
    width, colour: no jump). Nothing bounces, nothing overshoots.
 - Reduce Motion (AC 11): no release, no morph, no slide: the logo fades out and the whole chart (with the lifted
   layout) fades in, `Motion.standard`.
-- Render frames (`RenderTests/curvesMorph`, p 0, 0.25, 0.5, 0.75, 1, normal + Reduce Motion): they need the driver
+- Render frames (`StudyRenders/curvesMorph()` in `ScreenColorTests`, p 0, 0.25, 0.5, 0.75, 1, normal + Reduce Motion): they need the driver
   to be a value the view takes (e.g. `CurvesView`'s morph progress as an `Animatable` parameter), not hidden view
   state, so a render can draw any frame. Same approach as `LaCarteLaunchMark.frame(at:)`.
 
 **Show all toggle**: lines added or removed fade (`Motion.standard`), the y domain eases to its new `low` in the same
-animation; nothing morphs. The label is "Show today" (not "Today"), so it names the action, as "Show all" does
+animation; nothing morphs. The older layer is a conditional chart background with an opacity transition, so it fades
+in and out with the toggle; the `ChartProxy` it reads gives the final y scale during the toggle. The label is "Show today" (not "Today"), so it names the action, as "Show all" does
 (critic round 3).
 
 **Not decided by design, for the architect**: the client draws no `reviews` for older cards in Show all, so the all
