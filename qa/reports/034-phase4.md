@@ -1,8 +1,22 @@
 # QA: 034 phase 4 — Web app desktop from 1024 px (ACs 46–61, web-app.md §14)
 
-Verdict: **FAIL** (1 bug, minor: re-run 2 below; bugs 1 and 2 of run 1 are fixed)
+Verdict: **PASS** (re-run 3 below: bug 3 fixed; bugs 1 and 2 fixed in re-run 2)
 
-## Re-run 2 — 2026-12-01 · `web-desktop` at `7442583` (engineer's fixes for bugs 1 and 2)
+## Re-run 3 — 2026-12-01 · `web-desktop` at `46bfa75` (engineer's fix for bug 3)
+Runs: `qa/screenshots/034p4-r4/web/{chromium,webkit}/`. Commands: `scripts/web-test.sh` (✅),
+`scripts/web-e2e.sh 034p4-r4` (✅ 261 passed / 0 failed / 31 skipped).
+
+| Item | Result | Evidence |
+|---|---|---|
+| Bug 3 (re-clicking the current sidebar item) | **FIXED** | `desktop_studyKeysAfterSameItem` (real click on `nav.study` while on Study, then Space shows `study.rate.good`) passes in Chromium and WebKit |
+| AC 50, 57, 61 | PASS | all of `desktop_study`, `desktop_keys`, `desktop_studyKeysAfter*` green in both browsers |
+| ACs 46–49, 51–56, 58–60 | PASS | unchanged, all green in this run |
+
+Visual: `chromium/web-study-front-1440-light.png` (full screen) unchanged: sidebar with Study selected, card
+centred, Show answer + Space hint; no visual checklist item fails.
+
+
+## Re-run 2 (superseded) — 2026-12-01 · `web-desktop` at `7442583` (engineer's fixes for bugs 1 and 2)
 Runs: `qa/screenshots/034p4-r2/web/{chromium,webkit}/`. Commands: `scripts/web-test.sh` (✅),
 `scripts/web-e2e.sh 034p4-r2` (❌ 1 failed / 260 passed / 31 skipped; the one failure is bug 3).
 
