@@ -437,6 +437,7 @@ def test_logs_are_exported_without_exception_messages(caplog):  # AC 11
         records = [json.loads(r.to_json()) for r in exporter.get_finished_logs()]
     info = next(r for r in records if r["body"] == "an info line")
     assert info["resource"]["attributes"]["service.name"] == "la-carte-api"
+    assert info["resource"]["attributes"]["app"] == "la-carte"
     failed = next(r for r in records if r["body"] == "lookup failed")
     assert failed["attributes"]["exception.type"] == "KeyError"
     assert (

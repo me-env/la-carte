@@ -149,7 +149,7 @@ Pieces: `auth.py` (mint/verify tokens: every token is minted by `auth.mint`; `Cu
 `/token` (Apple answers with a cross-site `POST /oauth/callback` (`form_post`); the consent page then reissues the
 `lc_auth` binding cookie `SameSite=None; Secure` so that POST still proves the consenting browser, spec 030g); the
 iOS app's Apple path is `POST /oauth/apple` straight to tokens. Public paths: `/health`, icons, the
-site (`/`, `/privacy`, `/support`, `/connect`, `/site/*`), the web app's files (`/app`, `/app/*`), `/.well-known/*`,
+site (`/`, `/privacy`, `/support`, `/connect`, `/site/*`), the web app's files (`/app`, `/app/*`), `/analytics/config`, `/.well-known/*`,
 `/authorize`, `/token`, `/register`, `/revoke`, `/oauth/*` (including `/oauth/session*`, cookie-authenticated), and FastAPI's `/docs`, `/redoc`, `/openapi.json` (the API's schema, deliberately public: it holds
 no data, and the repo is public anyway). Detail: specs 030, 030a, 030b, 030e, 030g.
 **Built-in (first-party) clients**, never stored, both public with PKCE, both skip the consent page: `la-carte-ios`
@@ -166,13 +166,16 @@ backup is unreadable; the server and its operator can read the data (not end-to-
 key was rejected (2026-11-28, backlog #72): remote MCP agents need the server to hold it.
 
 ### Analytics and logs (spec 036)
-PostHog EU, only when `LA_CARTE_POSTHOG_KEY` is set (unset: nothing is sent, no client, no exporter). All server
+PostHog EU, only when `LA_CARTE_POSTHOG_KEY` is set (unset: nothing is sent, no client, no exporter). The project is
+shared with another app of the owner: every server event, web event and log record (resource attribute) carries
+`app: "la-carte"`. All server
 events are built in `analytics.py` from allowlisted properties (enums, counts, durations, tool/field/error *names*):
 never card or note text, field values, photo URLs, queries, comments, tool arguments or results, exception messages,
 emails, tokens or IPs. Ids are anonymized (HMAC of the user id with an in-memory salt rotated daily; no person
 profiles), matching the App Store label (anonymized, app improvement, no tracking). MCP tool calls are observed by an
 `MCPServer` subclass (`$mcp_tool_call`), never through tool arguments. Server logs go to PostHog Logs over OTLP;
-exceptions export type and frames only, so **log messages carry ids, types and counts, never user text**. Site pages
+exceptions export type and frames only. **Rule: log calls stay types-only**: a log message or argument holds ids,
+types, names and counts, never user text (card or note text, field values, queries, emails, tokens). Site pages
 are counted server-side (no JS); `/app` uses posthog-js cookieless with memory persistence (page views and web
 vitals only, URLs reduced to route templates).
 

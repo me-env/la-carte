@@ -39,8 +39,11 @@ Everything goes to PostHog's EU cloud. Nothing is sent when the key is unset (de
   (posthog.com/tutorials/cookieless-tracking); it requires the project setting "cookieless tracking" on.
 
 ## Decisions
-1. **A separate PostHog project "la-carte"** in the existing EU organization (owner's action, below), so dashboards,
-   keys and deletion stay apart from the other app. Every event also carries `app: "la-carte"`.
+1. **Reuse the existing PostHog EU project** (user decision 2026-12-01, replacing a separate "la-carte" project).
+   It is shared with another app of the owner, so everything la-carte sends carries `app: "la-carte"`: server events
+   (a property), web events (added in `before_send`) and log records (an OTLP resource attribute, next to
+   `service.name: "la-carte-api"`). Filter every insight and dashboard on it. Project-level settings are shared:
+   la-carte's own privacy comes from its client options (decision 8) and server code, not from the project.
 2. **Config.** `LA_CARTE_POSTHOG_KEY` (the project key, `phc_…`) and `LA_CARTE_POSTHOG_HOST` (default
    `https://eu.i.posthog.com`). Key unset or empty: no PostHog client is created, no log exporter is attached, no
    page or tool call is counted, `GET /analytics/config` answers `{"posthog": null}`. Both go through
@@ -94,8 +97,9 @@ Everything goes to PostHog's EU cloud. Nothing is sent when the key is unset (de
    initialised with: `api_host: host`, `cookieless_mode: 'always'`, `persistence: 'memory'`, `autocapture: false`,
    `capture_pageview: 'history_change'`, `capture_pageleave: false`, `disable_session_recording: true`,
    `enable_heatmaps: false`, `capture_exceptions: false`, `capture_dead_clicks: false`, `disable_surveys: true`,
-   `person_profiles: 'never'`, `capture_performance: { web_vitals: true, network_timing: false }` (network timing
-   would send URLs with search queries), `disable_external_dependency_loading: true` (no script from PostHog's CDN;
+   `person_profiles: 'never'`, `capture_performance: { web_vitals: true, network_timing: false,
+   web_vitals_attribution: false }` (network timing would send URLs with search queries; attribution would name the
+   page element behind a slow metric), `disable_external_dependency_loading: true` (no script from PostHog's CDN;
    web-engineer bundles the web-vitals extension if it is not in the main bundle), and a `before_send` that (a)
    adds `app: "la-carte"`, (b) rewrites every URL-valued property (`$current_url`, `$pathname`, `$referrer`,
    `$initial_*`, `$prev_pageview_*`, web vitals' URLs) to origin + the route template without query or hash
@@ -187,9 +191,9 @@ None in this spec (backlog #89).
 None.
 
 ## Owner actions (later; the build ships without keys, user decision 2026-12-01)
-1. Create the PostHog project "la-carte" in the EU organization (or let the manager do it through the PostHog MCP
-   with an explicit OK). In its settings: Web analytics → **enable cookieless tracking**; session replay **off**;
-   heatmaps **off**; autocapture **off**; exception autocapture **off**; logs retention 14 days (the privacy text).
+1. In the existing EU project (decision 1): Web analytics → **enable cookieless tracking** (required by
+   `cookieless_mode: 'always'`); logs retention 14 days (the privacy text). Session replay, heatmaps and autocapture
+   stay as the other app needs them: la-carte's client options turn them off for its own pages.
 2. Put `LA_CARTE_POSTHOG_KEY=<the project's phc_ key>` (and `LA_CARTE_POSTHOG_HOST` only if not the EU default) in
    Dokploy. Then AC 18.
 

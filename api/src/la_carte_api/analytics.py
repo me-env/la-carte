@@ -396,7 +396,7 @@ class ScrubbedHandler(LoggingHandler):
 def export_logs(exporter: LogRecordExporter) -> ScrubbedHandler:
     """Attaches a handler sending `LOGGERS` (INFO and above) to `exporter`, replacing a previous
     one. stdout logging is unchanged."""
-    provider = LoggerProvider(resource=Resource.create({"service.name": SERVICE}))
+    provider = LoggerProvider(resource=Resource.create({"service.name": SERVICE, "app": APP}))
     provider.add_log_record_processor(BatchLogRecordProcessor(exporter))
     handler = ScrubbedHandler(provider)
     handler.exporter = exporter
