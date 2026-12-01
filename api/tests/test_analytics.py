@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 import pytest
 from conftest import RecordingClient, bearer, token_for
 from fastapi.testclient import TestClient
+from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
 from sqlmodel import Session, select
 from test_oauth import MCP_HEADERS, PUBLIC, _app, _ios_tokens, _tokens
 from test_web_session import _signed_in
@@ -256,14 +257,20 @@ def test_capture_never_raises(caplog):  # decision 5
 # --- AC 7: no card text anywhere ---------------------------------------------------------------
 
 
-def _exported(client) -> list[str]:
-    handler = client.app.state.log_export
-    handler.provider.force_flush()
-    exporter = handler.exporter
+@pytest.fixture
+def log_exporter(monkeypatch) -> InMemoryLogRecordExporter:
+    """The in-memory exporter the next app passes to `export_logs`."""
+    exporter = InMemoryLogRecordExporter()
+    monkeypatch.setattr(analytics, "make_log_exporter", lambda settings: exporter)
+    return exporter
+
+
+def _exported(client, exporter: InMemoryLogRecordExporter) -> list[str]:
+    client.app.state.log_export.provider.force_flush()
     return [record.to_json(indent=None) for record in exporter.get_finished_logs()]
 
 
-def test_no_card_text_email_token_or_query_leaves():  # AC 7
+def test_no_card_text_email_token_or_query_leaves(log_exporter):  # AC 7
     with _on(fake_email=SENTINEL_EMAIL) as client:
         web = _signed_in(client, SENTINEL_EMAIL)
         agent = _tokens(client, email=SENTINEL_EMAIL)
@@ -294,7 +301,7 @@ def test_no_card_text_email_token_or_query_leaves():  # AC 7
         access.info('%s - "%s %s HTTP/%s" %d', "127.0.0.1:5", "GET", f"/notes?query={SENTINEL}",
                     "1.1", 200)  # fmt: skip
         events = json.dumps(_events(client), default=str)
-        logs = _exported(client)
+        logs = _exported(client, log_exporter)
         assert client.delete("/me", headers=bearer(_ios_tokens(client, SENTINEL_EMAIL)[
             "access_token"])).status_code == 204  # fmt: skip
     assert len(logs) >= 2 and any("something failed" in line for line in logs)
@@ -308,6 +315,7 @@ def test_no_card_text_email_token_or_query_leaves():  # AC 7
         assert "?" not in json.dumps(event["properties"])
     for line in logs:
         assert "?" not in line
+        assert "127.0.0.1" not in line  # an access record's client address is "-"
 
 
 # --- AC 8: $mcp_tool_call ----------------------------------------------------------------------
@@ -336,6 +344,7 @@ def test_mcp_tool_call_events():  # AC 8
     assert "notes.*.fields: missing" in invalid["$mcp_error_fields"]
     assert missing["$mcp_error_type"] == "NotFound" and "$mcp_error_fields" not in missing
     assert unknown["$mcp_error_type"] == "UnknownTool"
+    assert unknown["$mcp_tool_name"] == "unknown"  # never the caller's raw text
     for call in calls:
         assert "$mcp_parameters" not in call and "$mcp_response" not in call
 
@@ -421,7 +430,7 @@ def test_app_csp_allows_posthog_only_with_a_key(dist):  # AC 10
 # --- AC 11: log export -------------------------------------------------------------------------
 
 
-def test_logs_are_exported_without_exception_messages(caplog):  # AC 11
+def test_logs_are_exported_without_exception_messages(caplog, log_exporter):  # AC 11
     with _on() as client:
         log = logging.getLogger("la_carte_api.test")
         log.info("an info line")
@@ -431,10 +440,7 @@ def test_logs_are_exported_without_exception_messages(caplog):  # AC 11
             with caplog.at_level(logging.ERROR):
                 log.exception("lookup failed")
         assert caplog.records[-1].exc_info is not None  # stdout keeps the traceback
-        handler = client.app.state.log_export
-        handler.provider.force_flush()
-        exporter = handler.exporter
-        records = [json.loads(r.to_json()) for r in exporter.get_finished_logs()]
+        records = [json.loads(line) for line in _exported(client, log_exporter)]
     info = next(r for r in records if r["body"] == "an info line")
     assert info["resource"]["attributes"]["service.name"] == "la-carte-api"
     assert info["resource"]["attributes"]["app"] == "la-carte"

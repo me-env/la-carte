@@ -74,7 +74,9 @@ def review_rated(rating: Rating, source: str, has_confidence: bool) -> Event:
     )
 
 
-def notes_added(notes: Iterable[NoteCreate], added: int, cards: int, skipped: int, source: str):
+def notes_added(
+    notes: Iterable[NoteCreate], added: int, cards: int, skipped: int, source: str
+) -> Event:
     types = sorted({NoteType(note.type).value for note in notes})
     properties = {"count": added, "cards": cards, "skipped": skipped, "types": types}
     return Event("notes_added", properties | {"source": source})
@@ -185,7 +187,7 @@ def mcp_tool_call(
 ) -> Event:
     """`$mcp_tool_call` (decision 6): PostHog's MCP event and property names."""
     properties: dict[str, Any] = {
-        "$mcp_tool_name": tool,
+        "$mcp_tool_name": tool if known_tool else "unknown",  # never the caller's raw text
         "$mcp_duration_ms": round(max(duration_ms, 0.0), 3),
         "$mcp_is_error": error is not None,
         "$mcp_client_name": client_name,
@@ -367,8 +369,12 @@ def frames(tb: Any) -> str:
 
 def scrubbed(record: logging.LogRecord) -> logging.LogRecord:
     """A copy of the record (stdout keeps the original): an exception becomes its type and frames,
-    never its message (a pydantic or SQL error can hold card text)."""
+    never its message (a pydantic or SQL error can hold card text), and an access record's client
+    address becomes "-" (behind the proxy it is the visitor's IP)."""
     copy = logging.makeLogRecord(record.__dict__)
+    args = copy.args
+    if copy.name == "uvicorn.access" and isinstance(args, tuple) and len(args) == 5:
+        copy.args = ("-", *args[1:])
     if copy.exc_info:
         exc_type, _, tb = copy.exc_info
         copy.__dict__["exception.type"] = exc_type.__name__ if exc_type else "Exception"
@@ -386,7 +392,6 @@ class ScrubbedHandler(LoggingHandler):
             warnings.simplefilter("ignore", DeprecationWarning)
             super().__init__(level=logging.INFO, logger_provider=provider)
         self.provider = provider
-        self.exporter: LogRecordExporter | None = None
         self.levels: dict[str, int] = {}
 
     def emit(self, record: logging.LogRecord) -> None:
@@ -399,7 +404,6 @@ def export_logs(exporter: LogRecordExporter) -> ScrubbedHandler:
     provider = LoggerProvider(resource=Resource.create({"service.name": SERVICE, "app": APP}))
     provider.add_log_record_processor(BatchLogRecordProcessor(exporter))
     handler = ScrubbedHandler(provider)
-    handler.exporter = exporter
     for name in LOGGERS:
         logger = logging.getLogger(name)
         for old in [h for h in logger.handlers if isinstance(h, ScrubbedHandler)]:

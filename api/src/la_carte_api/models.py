@@ -10,6 +10,7 @@ from pydantic import AwareDatetime, BaseModel, field_validator, model_validator
 from pydantic import Field as PydanticField
 from sqlmodel import JSON, Column, Field, ForeignKey, Index, SQLModel, Uuid
 
+from la_carte_api import config
 from la_carte_api.db import UTCDateTime
 
 
@@ -711,6 +712,6 @@ class AnalyticsConfig(BaseModel):
     posthog: PostHogConfig | None
 
     @classmethod
-    def of(cls, settings: Any) -> "AnalyticsConfig":
+    def of(cls, settings: config.Settings) -> "AnalyticsConfig":
         key = settings.posthog_key
         return cls(posthog=PostHogConfig(key=key, host=settings.posthog_host) if key else None)
