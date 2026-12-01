@@ -218,7 +218,7 @@ class Access(AccessToken):
 class SignInRefused(Exception):
     """No account for this sign-in; `reason` is the OAuth `error_description`."""
 
-    def __init__(self, reason: str) -> None:  # not_allowed | email_in_use | use_apple | use_google
+    def __init__(self, reason: str) -> None:  # not_allowed | email_in_use
         super().__init__(reason)
         self.reason = reason
 
@@ -244,16 +244,16 @@ def resolve_account(
             session.add(known)
     else:
         theirs = (
-            session.exec(select(Identity).where(Identity.user_id == holder.id)).first()
+            session.exec(select(Identity.provider).where(Identity.user_id == holder.id)).all()
             if holder is not None
-            else None
+            else []
         )
-        if holder is not None and theirs is None and who.email == settings.owner_email:
+        if holder is not None and not theirs and who.email == settings.owner_email:
             user = holder  # the migrated owner (030a) claims their deck
-        elif holder is not None:  # never merged by email
-            if theirs is None or theirs.provider == who.provider:
-                raise SignInRefused("email_in_use")
-            raise SignInRefused(f"use_{theirs.provider}")
+        elif holder is not None:  # same verified email: link the other provider (030i)
+            if not theirs or who.provider in theirs:
+                raise SignInRefused("email_in_use")  # at most one identity per provider
+            user = holder
         else:
             user = User(email=who.email, created_at=now)
         session.add(user)

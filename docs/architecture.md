@@ -124,9 +124,10 @@ Principles (non-negotiable):
   the verified email (Apple relay addresses as is); unverified emails are refused. No Google token is kept (the
   access token is revoked right after sign-in); Apple's refresh token is kept only to revoke Sign in with Apple
   when the account is deleted.
-- **Account = (provider, `sub`)**, one identity per account, never merged by email: a new identity whose email
-  belongs to another account is refused (`use_google` / `use_apple` / `email_in_use`). The only email match: the
-  migrated owner row (no identity yet) is claimed by the first verified sign-in with `LA_CARTE_OWNER_EMAIL`.
+- **Account = (provider, `sub`)**, at most one identity per provider: a new Apple or Google identity whose verified
+  email (casefolded) matches an account holding only the other provider is linked to it (spec 030i); same
+  provider with another `sub` is refused (`email_in_use`). The migrated owner row (no identity yet) is claimed by
+  the first verified sign-in with `LA_CARTE_OWNER_EMAIL`.
 - **Sign-up mode** `LA_CARTE_SIGNUP`: `open` (default; required for the App Store, App Review uses its own Apple
   ID) or `allowlist` (`LA_CARTE_ALLOWED_EMAILS` + the owner).
 - **Deletion** (`DELETE /me`, the app's own session only): revokes Sign in with Apple (best effort), then deletes every row the user owns in

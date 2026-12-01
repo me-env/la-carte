@@ -45,7 +45,8 @@ and notes any difference in the PR, since the Apple pages could not be fetched a
      ≠ `LA_CARTE_APPLE_BUNDLE_ID`, expired, `nonce` ≠ SHA-256 hex of the raw nonce, missing `sub`, email not
      verified, the code exchange failing, or the exchanged `id_token`'s `sub` differing from the identity token's.
    - `access_denied` / `not_allowed`: sign-up mode refuses a new account (030 "Sign-up mode").
-   - `access_denied` / `use_google`: the email belongs to an account that signs in with Google (030 principle 4).
+   - `access_denied` / `email_in_use`: the email belongs to another Apple ID's account. (Was also `use_google`
+     for a Google account; since [030i](030i-link-same-email.md) that case links instead.)
    - `temporarily_unavailable`: Apple not configured (decision 6).
 2. **`AppleProvider`** (`identity.py`, next to `GoogleProvider`): `verify_native(identity_token, code, raw_nonce)
    -> VerifiedIdentity` and `revoke(refresh_token, client_id)`. JWT work uses **PyJWT with `cryptography`** (new
@@ -95,7 +96,7 @@ transport: no test calls Apple or Google.
 | 4 | `email_verified: "true"` (string) and `true` (bool) are both accepted; a private relay email is stored as is | pytest |
 | 5 | The JWKS is fetched once for several sign-ins; a token with a new `kid` triggers exactly one refetch, and another unknown `kid` within 60 s of it triggers none | pytest |
 | 6 | The `client_secret` sent to Apple is an ES256 JWT with `kid` = key id, `iss` = team id, `sub` = bundle id, `aud` = `https://appleid.apple.com`, `exp` > `iat` and ≤ `iat` + 180 days, verifiable with the test public key | pytest |
-| 7 | Email collision: an Apple sign-in whose email equals a Google-backed account's email → 400 `access_denied`/`use_google`, no row written, the Google account untouched; the reverse (a Google sign-in on an Apple-backed email) ends at `redirect_uri?error=access_denied&error_description=use_apple` | pytest |
+| 7 | *Superseded by 030i AC 1–2 (same email now links).* Email collision: an Apple sign-in whose email equals a Google-backed account's email → 400 `access_denied`/`use_google`, no row written, the Google account untouched; the reverse (a Google sign-in on an Apple-backed email) ends at `redirect_uri?error=access_denied&error_description=use_apple` | pytest |
 | 8 | Owner claim: an unclaimed owner row and an Apple sign-in with exactly `LA_CARTE_OWNER_EMAIL` → the identity attaches and the tokens read the migrated deck | pytest |
 | 9 | Sign-up mode `allowlist` refuses an unlisted Apple email (`not_allowed`, no row); mode `open` (default) creates the account | pytest |
 | 10 | `DELETE /me` for an Apple user posts to Apple's revoke endpoint with the stored refresh token, `token_type_hint=refresh_token`, `client_id` = the stored one and a valid `client_secret`, then deletes everything (030a AC 10); with the revoke answering 500 or timing out, the account and its data are still deleted and the call still returns 204 | pytest |
@@ -114,5 +115,5 @@ None.
 
 ## Out of scope
 - Apple's server-to-server notifications (`consent-revoked`, `account-delete`, email changes) and checking the
-  credential state at launch: backlog. Linking Apple and Google on one account: backlog. Requesting the user's name.
+  credential state at launch: backlog. Linking Apple and Google with different emails: backlog #68 (same email: 030i). Requesting the user's name.
   Agents signing in with Apple on the web (030g).

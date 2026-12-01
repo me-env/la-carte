@@ -52,7 +52,8 @@ a PAT from the app (030d), which works but is second best.
    A missing or foreign cookie → the 400 "Sign-in expired" page, no redirect, the code never redeemed. `state` stays
    single-use and 256-bit. Apple's `user` form field (name JSON on first sign-in) is ignored and never stored.
    Any `error` (e.g. `user_cancelled_authorize`) → `access_denied`/`cancelled`.
-4. Account resolution, sign-up mode, email collision (`use_google`) and token minting: unchanged (030b/030e). As in
+4. Account resolution, sign-up mode, email collision and token minting: unchanged (030b/030e; same email links
+   to a Google account since [030i](030i-link-same-email.md)). As in
    030e, a refused sign-in (e.g. `not_allowed`) revokes the Apple refresh token it just got, with the Services ID.
 5. Config: `LA_CARTE_APPLE_SERVICES_ID` (optional; web Apple is on only with it and the 030e variables). The API
    refuses to start when it is set without all four 030e variables, or when `LA_CARTE_PUBLIC_URL` is not
@@ -78,4 +79,4 @@ Apple re-sets `lc_auth` as `SameSite=None; Secure`. No MCP tool change.
 None (server HTML; `id="continue-apple"` for pytest).
 
 ## Out of scope
-- Apple in the iOS app's browser flow (the app uses the native sheet, 030f). Linking providers.
+- Apple in the iOS app's browser flow (the app uses the native sheet, 030f). Linking providers with different emails (same email: 030i).

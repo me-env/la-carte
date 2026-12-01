@@ -13,7 +13,17 @@ import pytest
 from conftest import bearer
 from sqlalchemy import text
 from sqlmodel import Session, select
-from test_apple import APPLE_SETTINGS, BUNDLE, OUR_KEY, TEAM, _apple_app
+from test_apple import (
+    APPLE_SETTINGS,
+    BUNDLE,
+    GOOGLE,
+    OUR_KEY,
+    TEAM,
+    _apple_app,
+    _google_tokens,
+    _me,
+    _providers,
+)
 from test_apple import _sign_in as _sign_in_natively
 from test_oauth import (
     AGENT_REDIRECT,
@@ -264,6 +274,22 @@ def test_an_app_apple_account_reaches_the_same_deck_on_the_web():  # AC 5
         assert client.get("/me", headers=bearer(tokens["access_token"])).json()["id"] == app_user
         assert _counts(client)["user"] == users  # no second account
         assert _apple_identity(client).provider_client_id == SERVICES  # the newest grant
+
+
+def test_apple_on_the_web_links_to_a_google_account():  # 030i AC 3
+    client, web = _web_app(**GOOGLE)
+    with client:
+        ann = _me(client, _google_tokens(client, "ann@example.com"))["id"]
+        client_id, verifier, chosen = _choose_apple(client, web)
+        callback = _apple_posts(client, _query(chosen.headers["location"])["state"])
+        tokens = client.post("/token", data={
+            "grant_type": "authorization_code", "code": _refusal(callback)["code"],
+            "redirect_uri": AGENT_REDIRECT, "client_id": client_id, "code_verifier": verifier,
+        }).json()  # fmt: skip
+        assert client.get("/me", headers=bearer(tokens["access_token"])).json()["id"] == ann
+        assert _providers(client, _apple_identity(client).user_id) == ["apple", "google"]
+        assert _apple_identity(client).provider_token == "apple-web-refresh"
+        assert "/auth/revoke" not in [request.url.path for request in web.requests]
 
 
 # --- AC 4: refusals ------------------------------------------------------------------------------

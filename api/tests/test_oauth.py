@@ -578,23 +578,52 @@ def test_the_owner_claims_the_migrated_deck():  # AC 11
             assert session.get(User, owner_id).email == "new@example.com"
 
 
-def test_another_provider_with_the_same_email_is_told_which_to_use(session, engine):  # decision 6
+def test_another_provider_with_the_same_email_links(session, engine):  # 030i AC 1, 2, 6
     from la_carte_api.identity import VerifiedIdentity
     from la_carte_api.oauth import SignInRefused, resolve_account
 
     settings = Settings(_env_file=None)
-    google = resolve_account(session, VerifiedIdentity("google", "g1", "x@example.com"), settings)
-    with pytest.raises(SignInRefused) as refused:
-        resolve_account(session, VerifiedIdentity("apple", "a1", "x@example.com"), settings)
-    assert refused.value.reason == "use_google"
-    resolve_account(session, VerifiedIdentity("google", "g2", "y@example.com"), settings)
-    with pytest.raises(SignInRefused):  # a known identity keeps its email on a collision
-        resolve_account(session, VerifiedIdentity("apple", "a2", "y@example.com"), settings)
-    assert (
-        resolve_account(session, VerifiedIdentity("google", "g1", "y@example.com"), settings)
-        == google
-    )
-    assert session.get(User, google).email == "x@example.com"
+
+    def sign_in(provider: str, subject: str, email: str):
+        return resolve_account(session, VerifiedIdentity(provider, subject, email), settings)
+
+    def identities(user_id) -> list[str]:
+        rows = session.exec(select(Identity).where(Identity.user_id == user_id)).all()
+        return sorted(row.provider for row in rows)
+
+    ann = sign_in("google", "g1", "ann@example.com")
+    assert sign_in("apple", "a1", "ann@example.com") == ann  # Google first, then Apple
+    assert identities(ann) == ["apple", "google"]
+    bob = sign_in("apple", "a2", "bob@example.com")
+    assert sign_in("google", "g2", "bob@example.com") == bob  # Apple first, then Google
+    assert identities(bob) == ["apple", "google"]
+
+    before = len(session.exec(select(Identity)).all()), len(session.exec(select(User)).all())
+    for provider, subject in (("google", "g3"), ("apple", "a3")):  # a third identity: refused
+        with pytest.raises(SignInRefused) as refused:
+            sign_in(provider, subject, "ann@example.com")
+        assert refused.value.reason == "email_in_use"
+    carl = sign_in("google", "g4", "carl@example.com")
+    with pytest.raises(SignInRefused) as refused:  # same provider, another `sub`
+        sign_in("google", "g5", "carl@example.com")
+    assert refused.value.reason == "email_in_use"
+    session.rollback()
+    assert identities(carl) == ["google"]
+    assert len(session.exec(select(Identity)).all()) == before[0] + 1
+    assert len(session.exec(select(User)).all()) == before[1] + 1
+
+
+def test_a_known_identity_keeps_its_email_on_a_collision(session, engine):  # 030 decision 6
+    from la_carte_api.identity import VerifiedIdentity
+    from la_carte_api.oauth import resolve_account
+
+    def sign_in(subject: str, email: str):
+        return resolve_account(session, VerifiedIdentity("google", subject, email), settings)
+
+    settings = Settings(_env_file=None)
+    x, y = sign_in("g1", "x@example.com"), sign_in("g2", "y@example.com")
+    assert sign_in("g1", "y@example.com") == x
+    assert session.get(User, x).email == "x@example.com" and x != y
 
 
 def test_an_unverified_email_is_refused():  # AC 12

@@ -28,6 +28,7 @@ landing site.
 | [030f](030f-apple-sign-in-ios.md) | Sign in with Apple, iOS: native button above Google's, `ASAuthorizationController`, provider shown in Settings; entitlement | `SignInFeature/**`, `APIClient/**` after 030c; `ios/Config` entitlement (release-engineer) | After 030e is deployed |
 | [030g](030g-apple-sign-in-web.md) | "Continue with Apple" on the agents' consent page (web flow, Services ID, form_post callback) | `api/**` after 030e | After 030e; not an App Store blocker |
 | [030h](030h-web-landing-privacy.md) | Landing page `/`, `/privacy`, `/support`, static files served by the API | `api/src/la_carte_api/site/**` + `app.py` routes; marketing media, design-lead note | Any time; **first**, since the Google client's branding needs the privacy URL |
+| [030i](030i-link-same-email.md) | Apple and Google with the same verified email link to one account (amends principle 4) | `api/**` (`resolve_account`, tests) | Any time after 030e |
 
 Deletion (5.1.1(v)) is not a part of its own: `DELETE /me` and its data scope are 030a, the provider revocation is
 030e, the Settings button and confirmation are 030c.
@@ -58,15 +59,15 @@ Dokploy env is set (see "What the user provides").
    email (we never send email). An unverified email is refused. We keep no Google token: Google's code is
    exchanged once, the ID token read, the access token **revoked** and dropped, so no Google grant outlives a
    sign-in. From Apple we keep only its refresh token, solely to revoke Sign in with Apple on deletion (030e).
-4. **One account per provider identity; never merged by email.** An account is found by (provider, `sub`). Apple and
-   Google identities are **not linked**: each account has exactly one identity. Email-collision rule (the simplest
-   safe one): a new identity whose verified email already belongs to another account is **refused**, with nothing
-   written, and told which provider to use (`use_google` / `use_apple`; same provider with another `sub`:
-   `email_in_use`). No auto-merge means no account takeover through a provider's email claim; telling the provider
-   only reveals it to someone who just proved they own that email. A Hide My Email relay address never collides,
-   so someone who used Google first and then Apple with a hidden email gets a second, empty account: acceptable
-   (explicit linking is backlog). The one email-based attach is claiming the owner row that migration 030 creates
-   *without* an identity: the first verified sign-in (either provider) with exactly `LA_CARTE_OWNER_EMAIL`.
+4. **An account has at most one identity per provider; Apple and Google link on the same verified email**
+   ([030i](030i-link-same-email.md), user decision 2026-12-01; this replaced "never merged by email"). An account
+   is found by (provider, `sub`). A new identity whose verified email (casefolded) equals an account that has an
+   identity of the *other* provider only is **attached** to it as a second identity: same account, same deck. Same
+   provider with another `sub` is refused `email_in_use`, nothing written. Both providers already refuse unverified
+   emails. A Hide My Email relay address never matches, so someone who used Google first and then Apple with a
+   hidden email gets a second, empty account (linking different emails is backlog #68). Claiming the owner row
+   that migration 030 creates *without* an identity is unchanged: the first verified sign-in (either provider)
+   with exactly `LA_CARTE_OWNER_EMAIL`.
 5. **All tokens are ours, opaque, and stored hashed.** Access, refresh and personal access tokens are random
    256-bit strings minted by la-carte (prefixes `lc_at_`, `lc_rt_`, `lc_pat_`); the database stores only their
    SHA-256. Opaque tokens mean **no token-signing key** to manage: revocation is a row update.
@@ -133,7 +134,7 @@ client supports today (claude.ai, Claude Code, ChatGPT, Cursor); CIMD is backlog
 |---|---|
 | `GET /authorize` | as above, `client_id=la-carte-ios`, `redirect_uri=lacarte://oauth`, `resource=<base>/mcp` → browser → `lacarte://oauth?code&state&iss` or `lacarte://oauth?error=access_denied&error_description=not_allowed&state` |
 | `POST /token` (form) | `grant_type=authorization_code`, `code`, `redirect_uri`, `client_id`, `code_verifier`, `resource` → `{access_token, token_type: "Bearer", expires_in: 3600, refresh_token, scope: "deck"}`; `grant_type=refresh_token`, `refresh_token`, `client_id` → same shape, **new** refresh token; errors `{error, error_description}` (dead refresh token → 400 `invalid_grant`) |
-| `POST /oauth/apple` (form) | `client_id=la-carte-ios`, `identity_token`, `authorization_code`, `nonce` (raw) → the `/token` body; errors 400 `{error, error_description}`: `access_denied` + `not_allowed` \| `use_google`, `invalid_grant` + `sign_in_failed` (030e) |
+| `POST /oauth/apple` (form) | `client_id=la-carte-ios`, `identity_token`, `authorization_code`, `nonce` (raw) → the `/token` body; errors 400 `{error, error_description}`: `access_denied` + `not_allowed` \| `email_in_use`, `invalid_grant` + `sign_in_failed` (030e) |
 | `POST /revoke` (form) | `token`, `client_id` → 200 |
 | `GET /me` | `{id, email, provider: "apple" \| "google" \| null, created_at}` |
 | `DELETE /me` | 204; Apple revoked (best effort), the account and everything it owns are gone |
@@ -290,7 +291,7 @@ external URLs the user (or their agent) typed; la-carte hosts no images.
 5. App Store Connect: the user, from `docs/release-app-store.md`.
 
 ## Out of scope (backlog)
-- Linking Apple and Google on one account. Apple server-to-server notifications and launch-time credential-state
+- Linking Apple and Google identities with different emails (same email links, 030i). Apple server-to-server notifications and launch-time credential-state
   checks. CIMD client registration. An admin UI or roles beyond the owner's MCP access to feedback (decision 10).
   Rate limiting (needed before App Store with open sign-up: backlog #61). Email sending of any kind. Hosting photos.
   Multiple decks per user. Shared decks. Starter cards for a new account.
