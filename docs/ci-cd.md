@@ -12,8 +12,8 @@ Every run starts with `What changed` (`ci/changes.sh`, ≈ 10 s), which decides 
 pull_request ──┬─ API (ruff + pytest)          ubuntu   ~1 min
                ├─ Web app (checks + E2E)       ubuntu   scripts/web-test.sh (+ scripts/web-e2e.sh once it exists)
                ├─ API (docker compose + /me + /app/) ubuntu, repo-root build incl. the web app (was ~25 s)
-               ├─ iOS unit tests               macos-26
-               └─ iOS UI smoke (light, 9 tests) macos-26: simulator boots in the background while the app
+               ├─ iOS unit tests               xcode-27
+               └─ iOS UI smoke (light, 9 tests) xcode-27: simulator boots in the background while the app
                                                 builds, then tests the build      → PR feedback ≈ slowest job
 
 push to main ──┬─ API ───────────────────────────────┐
@@ -100,6 +100,18 @@ findings today, in `adhoc.yml` and `ui-only.yml`'s intended `$ONLY_TESTING` spli
 ```bash
 uvx --from shellcheck-py==0.11.0.1 shellcheck -S warning scripts/*.sh ci/*.sh marketing/*.sh
 ```
+
+## Runner and Xcode
+
+Every macOS job (`ci.yml`, `ui-only.yml`, `testflight.yml`, `adhoc.yml`) runs on `runs-on: xcode-27`, GitHub's
+Xcode 27 image (macOS 27, GA 2026-10, [runner-images#15397](https://github.com/actions/runner-images/issues/15397);
+[readme](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)). There is no
+`macos-27` label; `macos-26` only has Xcode 26.x, whose iOS 26 SDK App Store Connect flags (ITMS-90725).
+`setup-xcode` with `latest-stable` picks the newest non-beta Xcode on the image: 27.2 (27B52) as of image
+20261123, the same build as the dev Mac. The image's default `Xcode.app` is 27.1, so keep the setup-xcode step.
+Simulators: `iPhone 17` on iOS 27.2 (`OS=latest`); the image also has iPhone 17e, 18 Pro, 18 Pro Max, Air.
+`testflight.yml` stops before archiving if the iOS SDK is below 27. `.github/actionlint.yaml` declares the
+`xcode-27` label (actionlint 1.7.12 does not know it yet).
 
 ## Releasing the app
 
