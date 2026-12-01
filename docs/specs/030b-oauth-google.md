@@ -111,9 +111,9 @@ default; a server setting can switch it to a silent allowlist (030 "Sign-up mode
      `error=access_denied` (+ `error_description=cancelled|unverified_email|sign_in_failed`), `state`, `iss`.
    - Account (principle 4 of 030): find `identity (provider, subject)` → its user (update `email`, `last_seen_at`).
      Else, if the email equals `LA_CARTE_OWNER_EMAIL` and that user has no identity → attach. Else, if another
-     account already has this email → refuse (no row written): `access_denied` with `error_description` `use_apple`
-     when that account signs in with Apple, `use_google` when with Google (030e's Apple path), `email_in_use` when
-     it is the same provider with another `sub` (030 principle 4: never merge by email). Else, if `LA_CARTE_SIGNUP`
+     account already has this email → link if that account has only the other provider's identity (add this
+     identity to it, [030i](030i-link-same-email.md)); else refuse (no row written) with `access_denied` /
+     `email_in_use` (same provider with another `sub`, or an account without identity). Else, if `LA_CARTE_SIGNUP`
      is `open` (the default) or the email is allowlisted (`LA_CARTE_ALLOWED_EMAILS` ∪ owner) → create user +
      identity. Else → no row is written; redirect with
      `error=access_denied&error_description=not_allowed`. With an allowlist set, an existing account whose email is
@@ -233,5 +233,5 @@ None (server HTML only; the consent button has `id="continue"` for pytest).
 
 ## Out of scope
 - CIMD (backlog: SDK lacks it; Claude and ChatGPT fall back to DCR). Sign in with Apple (030e app, 030g web).
-  Remembered consent. Linking a second provider. Cleanup of stale DCR clients. Rate limiting of `/register` and
+  Remembered consent. Linking a second provider with another email (same email: 030i). Cleanup of stale DCR clients. Rate limiting of `/register` and
   `/authorize` (backlog before the App Store).

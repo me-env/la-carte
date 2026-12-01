@@ -88,4 +88,4 @@ None beyond 030e. `APIClient`: `Me.provider: String?`.
 
 ## Out of scope
 - Checking `getCredentialState` at launch and Apple's server-to-server notifications (backlog). Requesting the
-  name. Linking Apple and Google. Apple sign-in in the widget (it only reads the `stats` token).
+  name. Linking Apple and Google with different emails (same email links server-side, 030i; `.useGoogle`/`.useApple` stay but the API no longer sends them). Apple sign-in in the widget (it only reads the `stats` token).
