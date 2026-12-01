@@ -41,6 +41,10 @@
     "vitest": "5.1.2"
   },
   "allowScripts": {
-    "fsevents": false
+    "fsevents": false,
+    "core-js": false
+  },
+  "dependencies": {
+    "posthog-js": "1.456.2"
   }
 }

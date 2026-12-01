@@ -3,7 +3,7 @@ import error404Note from "./fixtures/error-404-note.json";
 import error422Note from "./fixtures/error-422-note.json";
 import error422Tokens from "./fixtures/error-422-tokens.json";
 import { describe, expect, it, vi } from "vitest";
-import { ApiError, createApi } from "../src/lib/api";
+import { analyticsConfig, ApiError, createApi } from "../src/lib/api";
 import type { RefreshResult } from "../src/lib/session";
 
 type Answer = Response | Error;
@@ -152,5 +152,15 @@ describe("api", () => {
     session.accessToken.mockResolvedValueOnce({ failed: "signedOut" } as never);
     expect(await kind(api.dueCards())).toBe("unauthorized");
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("analyticsConfig (spec 036)", () => {
+  it("GETs /analytics/config without a token and throws on an error status", async () => {
+    const fetch = vi.fn(async () => ok({ posthog: null }));
+    expect(await analyticsConfig(fetch as unknown as typeof globalThis.fetch)).toEqual({ posthog: null });
+    expect(fetch).toHaveBeenCalledWith("/analytics/config");
+    const failing = vi.fn(async () => new Response("", { status: 503 }));
+    await expect(analyticsConfig(failing as unknown as typeof globalThis.fetch)).rejects.toBeInstanceOf(ApiError);
   });
 });
