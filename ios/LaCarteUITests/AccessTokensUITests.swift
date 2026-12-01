@@ -57,10 +57,7 @@ final class AccessTokensUITests: SettingsTestCase {
       // Create "deploy bot", 30 days.
       el(app, "tokens.add").tap()
       waitForSheet(app, "New Token")
-      let name = el(app, "tokens.name")
-      XCTAssertTrue(name.waitFor(timeout: 5), "tokens.name missing")
-      name.tap()
-      name.typeText("deploy bot")
+      replaceText(el(app, "tokens.name"), with: "deploy bot")
       el(app, "tokens.expiry").tap()
       let thirty = app.buttons["30 days"].firstMatch
       XCTAssertTrue(thirty.waitFor(timeout: 5), "no '30 days' in the expiry menu")
@@ -107,10 +104,8 @@ final class AccessTokensUITests: SettingsTestCase {
       assertNoSecret(app, secret)
 
       // AC 5: revoke by swipe (laptop script) and by context menu (CI).
-      let laptopRow = el(app, Self.laptopRow)
-      laptopRow.swipeLeft()
-      let revoke = el(app, "tokens.revoke")
-      XCTAssertTrue(revoke.waitFor(timeout: 5), "no Revoke swipe action")
+      let revoke = revealSwipeAction(app, row: el(app, Self.laptopRow), action: "tokens.revoke")
+      XCTAssertTrue(revoke.exists, "no Revoke swipe action")
       snapshot("tokens-revoke-swipe", appearance: appearance)
       revoke.tap()
       waitForAbsence(el(app, Self.laptopRow), "laptop script still listed after Revoke")
@@ -145,10 +140,7 @@ final class AccessTokensUITests: SettingsTestCase {
     waitUntil("t16 listed first") { rows(app).firstMatch.label.hasPrefix("t16") }
     el(app, "tokens.add").tap()
     waitForSheet(app, "New Token")
-    let name = el(app, "tokens.name")
-    XCTAssertTrue(name.waitFor(timeout: 5), "tokens.name missing")
-    name.tap()
-    name.typeText("one too many")
+    replaceText(el(app, "tokens.name"), with: "one too many")
     el(app, "tokens.create").tap()
     let message = app.staticTexts[Self.capMessage]
     XCTAssertTrue(message.waitFor(timeout: 5), "no '\(Self.capMessage)'")
@@ -188,12 +180,25 @@ final class AccessTokensUITests: SettingsTestCase {
   private func createToken(_ app: XCUIApplication, _ name: String, file: StaticString = #filePath, line: UInt = #line) {
     el(app, "tokens.add").tap()
     waitForSheet(app, "New Token", file: file, line: line)
-    let field = el(app, "tokens.name")
-    XCTAssertTrue(field.waitFor(timeout: 5), "tokens.name missing", file: file, line: line)
-    field.tap()
-    field.typeText(name)
+    replaceText(el(app, "tokens.name"), with: name, file: file, line: line)
     el(app, "tokens.create").tap()
     XCTAssertTrue(el(app, "tokens.value").waitFor(timeout: 5), "no value for \(name)", file: file, line: line)
+  }
+
+  /// Reveals a row's trailing swipe action: a slow, held drag (a quick `swipeLeft()` can land as a tap or a
+  /// half swipe on a loaded CI runner), retried until the action button exists.
+  @MainActor
+  private func revealSwipeAction(_ app: XCUIApplication, row: XCUIElement, action: String,
+                                 file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+    XCTAssertTrue(row.waitFor(timeout: 5), "\(row.identifier) missing", file: file, line: line)
+    let button = el(app, action)
+    for _ in 0..<3 {
+      row.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+        .press(forDuration: 0.1, thenDragTo: row.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)),
+               withVelocity: .slow, thenHoldForDuration: 0.3)
+      if button.waitFor(timeout: 5) { break }
+    }
+    return button
   }
 
   /// The navigation bar's back button (system, no identifier of ours).
