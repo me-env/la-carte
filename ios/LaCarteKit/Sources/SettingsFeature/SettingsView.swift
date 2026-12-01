@@ -15,6 +15,9 @@ public struct SettingsView: View {
     NavigationStack {
       Form {
         account
+        if store.showsConnect {
+          connect
+        }
         appearance
         askAI
         privacyAndDeletion
@@ -26,6 +29,9 @@ public struct SettingsView: View {
       .navigationBarTitleDisplayMode(.inline)
       .navigationDestination(item: $store.scope(\.tokens, action: \.tokens)) { tokensStore in
         AccessTokensView(store: tokensStore)
+      }
+      .navigationDestination(item: $store.scope(\.connect, action: \.connect)) { connectStore in
+        ConnectAIView(store: connectStore)
       }
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
@@ -89,6 +95,27 @@ public struct SettingsView: View {
       }
       .disabled(store.isSigningOut)
       .accessibilityIdentifier("settings.signOut")
+    }
+    .listRowBackground(Rectangle().fill(Theme.surface))
+  }
+
+  private var connect: some View {
+    Section {
+      Button {
+        store.send(.connectTapped)
+      } label: {
+        HStack {
+          Text("Connect an AI App")
+          Spacer()
+          Image(systemName: "chevron.forward")
+            .font(.meta.weight(.semibold))
+            .foregroundStyle(Theme.secondaryInk)
+        }
+      }
+      .accessibilityIdentifier("settings.connect")
+    } footer: {
+      Text("Let Claude, ChatGPT or Vibe read and add cards in your deck.")
+        .foregroundStyle(Theme.secondaryInk)
     }
     .listRowBackground(Rectangle().fill(Theme.surface))
   }

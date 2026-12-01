@@ -26,11 +26,14 @@ struct SettingsFeatureTests {
       SettingsFeature()
     } withDependencies: { [me] in
       $0.authClient.me = { me }
+      $0.apiClient.baseURL = { InMemoryAuth.baseURL }
     }
     #expect(store.state.accountTitle == "Signed in")
     #expect(store.state.accountDetail == nil)
 
-    await store.send(.onAppear)
+    await store.send(.onAppear) {
+      $0.showsConnect = true
+    }
     await store.receive(\.meResponse.success) {
       $0.account = self.me
     }
@@ -49,9 +52,12 @@ struct SettingsFeatureTests {
       SettingsFeature()
     } withDependencies: { [account] in
       $0.authClient.me = { account }
+      $0.apiClient.baseURL = { InMemoryAuth.baseURL }
     }
 
-    await store.send(.onAppear)
+    await store.send(.onAppear) {
+      $0.showsConnect = true
+    }
     await store.receive(\.meResponse.success) {
       $0.account = account
     }
@@ -63,9 +69,12 @@ struct SettingsFeatureTests {
       SettingsFeature()
     } withDependencies: {
       $0.authClient.me = { throw Offline() }
+      $0.apiClient.baseURL = { InMemoryAuth.baseURL }
     }
 
-    await store.send(.onAppear)
+    await store.send(.onAppear) {
+      $0.showsConnect = true
+    }
     await store.receive(\.meResponse.failure)
     #expect(store.state.accountTitle == "Signed in")
   }

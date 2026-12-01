@@ -6,7 +6,7 @@ import ComposableArchitecture
 import DesignSystem
 import Foundation
 
-/// The account (sign out, delete, privacy: spec 030c; access tokens: spec 030d), the theme (spec 004) and the AI app "Ask about this card"
+/// The account (sign out, delete, privacy: spec 030c; access tokens: spec 030d), connecting an AI app (spec 033), the theme (spec 004) and the AI app "Ask about this card"
 /// opens (spec 016b).
 @Reducer
 public struct SettingsFeature {
@@ -20,6 +20,9 @@ public struct SettingsFeature {
     var isDeleting = false
     var alert: Alert?
     @Presents var tokens: AccessTokensFeature.State?
+    /// The "Connect an AI App" row needs the server URL, which a signed-in app always has (spec 030c).
+    var showsConnect = false
+    @Presents var connect: ConnectAIFeature.State?
 
     public init() {}
 
@@ -48,6 +51,7 @@ public struct SettingsFeature {
     case aiAppPicked(AIApp)
     case closeButtonTapped
     case tokensTapped
+    case connectTapped
     case signOutButtonTapped
     case privacyTapped
     case deleteAccountButtonTapped
@@ -56,6 +60,7 @@ public struct SettingsFeature {
     case meResponse(Result<Me, any Error>)
     case deleteResponse(Result<Void, any Error>)
     case tokens(PresentationAction<AccessTokensFeature.Action>)
+    case connect(PresentationAction<ConnectAIFeature.Action>)
     case delegate(Delegate)
 
     @CasePathable
@@ -76,6 +81,7 @@ public struct SettingsFeature {
     Reduce { state, action in
       switch action {
       case .onAppear:
+        state.showsConnect = apiClient.baseURL() != nil
         return .run { [authClient] send in
           await send(.meResponse(Result { try await authClient.me() }))
         }
@@ -93,6 +99,11 @@ public struct SettingsFeature {
 
       case .tokensTapped:
         state.tokens = AccessTokensFeature.State()
+        return .none
+
+      case .connectTapped:
+        guard let baseURL = apiClient.baseURL() else { return .none }
+        state.connect = ConnectAIFeature.State(baseURL: baseURL)
         return .none
 
       case .signOutButtonTapped:
@@ -141,12 +152,15 @@ public struct SettingsFeature {
         state.alert = .deleteFailed
         return .none
 
-      case .tokens, .delegate:
+      case .tokens, .connect, .delegate:
         return .none
       }
     }
     .ifLet(\.$tokens, action: \.tokens) {
       AccessTokensFeature()
+    }
+    .ifLet(\.$connect, action: \.connect) {
+      ConnectAIFeature()
     }
   }
 }

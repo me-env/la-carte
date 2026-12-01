@@ -9,7 +9,7 @@ public struct CreateTokenFeature {
   @ObservableState
   public struct State: Equatable {
     var name = ""
-    var expiry = Expiry.days90
+    var expiry = TokenExpiry.never
     var isCreating = false
     var errorMessage: String?
     /// The new token, shown on this screen only: never stored on the device or logged.
@@ -21,28 +21,6 @@ public struct CreateTokenFeature {
     }
 
     var isDismissDisabled: Bool { isCreating || value != nil }
-  }
-
-  enum Expiry: CaseIterable, Equatable {
-    case never, days30, days90, year
-
-    var title: String {
-      switch self {
-      case .never: "Never"
-      case .days30: "30 days"
-      case .days90: "90 days"
-      case .year: "1 year"
-      }
-    }
-
-    var days: Int? {
-      switch self {
-      case .never: nil
-      case .days30: 30
-      case .days90: 90
-      case .year: 365
-      }
-    }
   }
 
   public enum Action: BindableAction {
@@ -64,7 +42,7 @@ public struct CreateTokenFeature {
   static let maxNameLength = 60
 
   @Dependency(\.apiClient) var apiClient
-  @Dependency(\.askAI) var askAI  // pasteboard: AskAIClient.copy, spec 030d
+  @Dependency(\.askAI) var askAI  // pasteboard: AskAIClient.copySecret, spec 033b decision 5
   @Dependency(\.dismiss) var dismiss
 
   public var body: some ReducerOf<Self> {
@@ -107,18 +85,11 @@ public struct CreateTokenFeature {
       case .copyButtonTapped:
         guard let value = state.value else { return .none }
         state.isCopied = true
-        return .run { [askAI] _ in askAI.copy(value) }
+        return .run { [askAI] _ in askAI.copySecret(value) }
 
       case .delegate:
         return .none
       }
     }
-  }
-}
-
-extension APIError {
-  /// The API's `TooManyTokens` 422 ("At most 20 access tokens: revoke one first"), not a validation 422.
-  fileprivate var isTooManyTokens: Bool {
-    statusCode == 422 && message.contains("access tokens: revoke one first")
   }
 }

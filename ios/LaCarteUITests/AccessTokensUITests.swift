@@ -46,8 +46,9 @@ final class AccessTokensUITests: SettingsTestCase {
       if !create.waitFor(timeout: 5) { note("no tokens.create Button: \(el(app, "tokens.create").debugDescription)") }
       XCTAssertTrue(create.exists, "tokens.create Button missing")
       XCTAssertFalse(create.isEnabled, "Create enabled with an empty name")
-      XCTAssertTrue(el(app, "tokens.expiry").label.contains("90 days"),
-                    "expiry default is not 90 days: '\(el(app, "tokens.expiry").label)'")
+      // Backlog #82 (amends 030d decision 2): the form opens on Never.
+      XCTAssertTrue(el(app, "tokens.expiry").label.contains("Never"),
+                    "expiry default is not Never: '\(el(app, "tokens.expiry").label)'")
       snapshot("tokens-new", appearance: appearance)
       el(app, "tokens.cancel").tap()
       waitForAbsence(sheetBar(app, "New Token"), "New Token still open after Cancel")

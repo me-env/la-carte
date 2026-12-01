@@ -51,8 +51,8 @@ struct AccessTokensFeatureTests {
     }
   }
 
-  /// AC 2, 3, 4: create sends the name and expiry, shows the value once, copies it, and the list gains the token
-  /// without its value.
+  /// AC 2, 3, 4 (033b AC 13: the copy is `copySecret`): create sends the name and expiry, shows the value once,
+  /// copies it, and the list gains the token without its value.
   @Test func creatingShowsTheTokenOnceAndAddsItToTheList() async {
     let created = PersonalToken(id: UUID(4), name: "laptop", token: "lc_pat_secret", createdAt: Self.now)
     let sent = LockIsolated<[(String, Int?)]>([])
@@ -66,7 +66,7 @@ struct AccessTokensFeatureTests {
         sent.withValue { $0.append((name, days)) }
         return created
       }
-      $0.askAI.copy = { text in copied.withValue { $0.append(text) } }
+      $0.askAI.copySecret = { text in copied.withValue { $0.append(text) } }
     }
 
     await store.send(.addButtonTapped) {
@@ -107,11 +107,12 @@ struct AccessTokensFeatureTests {
     #expect(store.state.tokens.allSatisfy { $0.token == nil })
   }
 
-  @Test func neverSendsNoExpiry() async {
+  /// Backlog #82: the form opens on Never, which sends no expiry.
+  @Test func theFormOpensOnNeverWhichSendsNoExpiry() async {
     let sent = LockIsolated<[Int?]>([])
     var state = CreateTokenFeature.State()
+    #expect(state.expiry == .never)
     state.name = "CI"
-    state.expiry = .never
     let store = TestStore(initialState: state) {
       CreateTokenFeature()
     } withDependencies: { [ci] in
