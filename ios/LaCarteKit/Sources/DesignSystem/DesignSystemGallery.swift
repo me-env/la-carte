@@ -70,7 +70,7 @@ struct DesignSystemGalleryContent: View {
       section("Line breaking") {
         VStack(spacing: Theme.Spacing.m) {
           Text("What is the largest planet in the Solar System?").font(.cardFaceMedium).balancedLines()
-          Text("Donaudampfschifffahrtsgesellschaft".hyphenated()).font(.cardFaceMedium).balancedLines()
+          Text("How tall is the Eiffel Tower, including its antennas, in metres?").font(.cardFaceSmall).balancedLines()
           Text("courir, couru, courant (v., irregular)").font(.cardFace).balancedLines()
         }
         .multilineTextAlignment(.center)
