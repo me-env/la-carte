@@ -30,6 +30,9 @@ export class DeckStore {
   private loadId = 0;
   /** A load's answer hasn't come back yet. */
   private loadPending = false;
+  /** The last load without a query, kept by saves and deletes: emptying the search shows it at once instead of an
+   *  empty list ("No cards yet" flashing until the reload answers). Null until then, and after a failed load. */
+  private deck: Note[] | null = null;
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
@@ -64,13 +67,17 @@ export class DeckStore {
         if (id !== this.loadId) return;
         this.loadPending = false;
         this.notes = notes;
-        if (!query) this.total = notes.length;
+        if (!query) {
+          this.total = notes.length;
+          this.deck = notes;
+        }
         this.phase = "loaded";
       },
       (error) => {
         if (id !== this.loadId) return;
         this.loadPending = false;
         this.notes = [];
+        this.deck = null;
         if (error instanceof ApiError && error.kind === "unauthorized") return this.env.onSignedOut();
         this.phase = "offline";
       },
@@ -82,13 +89,19 @@ export class DeckStore {
     this.query = query;
     this.deleteFailed = false;
     clearTimeout(this.searchTimer);
-    this.searchTimer = setTimeout(() => this.load(), searchDelay);
+    if (query.trim()) this.searchTimer = setTimeout(() => this.load(), searchDelay);
+    else this.showDeck();
   }
 
   /** The clear button or Esc: every note comes back at once, no pause (web-app.md §12 item 10). */
   clearSearch() {
-    this.query = "";
-    this.deleteFailed = false;
+    this.search("");
+  }
+
+  /** The search is empty: the last unfiltered list now (or loading, never "No cards yet"), refreshed behind it. */
+  private showDeck() {
+    if (this.deck) this.notes = this.deck;
+    else this.phase = "loading";
     this.load();
   }
 
@@ -102,7 +115,9 @@ export class DeckStore {
     const index = this.notes.findIndex((note) => note.id === id);
     const note = this.notes[index];
     if (!note) return;
+    const deckIndex = this.deck?.findIndex((other) => other.id === id) ?? -1;
     this.notes = this.notes.filter((other) => other.id !== id);
+    this.deck = this.deck?.filter((other) => other.id !== id) ?? null;
     this.deleteFailed = false;
     this.count(-1);
     // A load in flight may predate the delete and would bring the row back: drop its answer, and load again once the
@@ -120,9 +135,8 @@ export class DeckStore {
         if (error instanceof ApiError && error.kind === "notFound")
           this.env.onChanged(); // already gone
         else {
-          const notes = [...this.notes];
-          notes.splice(Math.min(index, notes.length), 0, note);
-          this.notes = notes;
+          this.notes = inserted(this.notes, index, note);
+          if (this.deck && deckIndex >= 0) this.deck = inserted(this.deck, deckIndex, note);
           this.count(+1);
           this.deleteFailed = true;
         }
@@ -135,17 +149,31 @@ export class DeckStore {
    *  (iOS `updateOrInsert(at: 0)`). */
   saved(note: Note, isNew: boolean) {
     if (isNew) this.count(+1);
-    const known = this.notes.some((other) => other.id === note.id);
-    this.notes = known ? this.notes.map((other) => (other.id === note.id ? note : other)) : [note, ...this.notes];
+    this.notes = updatedOrInserted(this.notes, note);
+    if (this.deck) this.deck = updatedOrInserted(this.deck, note);
   }
 
   /** The editor deleted the note. */
   removed(id: string) {
     this.notes = this.notes.filter((note) => note.id !== id);
+    this.deck = this.deck?.filter((note) => note.id !== id) ?? null;
     this.count(-1);
   }
 
   private count(change: number) {
     if (this.total !== null) this.total += change;
   }
+}
+
+/** `notes` with `note` back at `index` (or last, if the list got shorter). */
+function inserted(notes: Note[], index: number, note: Note): Note[] {
+  const copy = [...notes];
+  copy.splice(Math.min(index, copy.length), 0, note);
+  return copy;
+}
+
+/** `notes` with `note` changed in place, or first if it's new. */
+function updatedOrInserted(notes: Note[], note: Note): Note[] {
+  const known = notes.some((other) => other.id === note.id);
+  return known ? notes.map((other) => (other.id === note.id ? note : other)) : [note, ...notes];
 }

@@ -57,6 +57,76 @@ describe("DeckStore", () => {
     expect(api.notes).toHaveBeenCalledOnce();
   });
 
+  // Bug: a search matching nothing, then cleared, flashed "No cards yet" until the reload answered.
+  for (const [how, clear] of [
+    ["the clear button", (store: DeckStore) => store.clearSearch()],
+    ["backspacing to empty", (store: DeckStore) => store.search("")],
+  ] as const)
+    it(`emptying the search (${how}) shows the last unfiltered list at once and reloads behind it`, async () => {
+      vi.useFakeTimers();
+      const answers: ((notes: Note[]) => void)[] = [];
+      const { store, api } = setup(() => new Promise((resolve) => answers.push(resolve)));
+      store.load();
+      answers[0]!([note("a"), note("b")]);
+      await settle();
+      store.search("zzz");
+      await vi.advanceTimersByTimeAsync(searchDelay);
+      answers[1]!([]);
+      await settle();
+      expect(store.message).toEqual({ title: "No matches" });
+
+      clear(store);
+      expect(store.notes.map((n) => n.id)).toEqual(["a", "b"]);
+      expect(store.message).toBeNull();
+      expect(api.notes.mock.calls).toEqual([[undefined], ["zzz"], [undefined]]); // no 0.3 s pause
+      answers[2]!([note("c"), note("a"), note("b")]);
+      await settle();
+      expect(store.notes.map((n) => n.id)).toEqual(["c", "a", "b"]);
+    });
+
+  it("emptying the search before any unfiltered list shows loading, never No cards yet", async () => {
+    const answers: ((notes: Note[]) => void)[] = [];
+    const { store } = setup(() => new Promise((resolve) => answers.push(resolve)));
+    store.query = "zzz";
+    store.load();
+    answers[0]!([]);
+    await settle();
+    store.clearSearch();
+    expect(store.phase).toBe("loading");
+    expect(store.message).toBeNull();
+  });
+
+  it("the unfiltered list kept for the search follows saves and deletes, and is dropped by a failed load", async () => {
+    vi.useFakeTimers();
+    let fail = false;
+    const { store } = setup(async (query) => {
+      if (fail) throw new ApiError("offline");
+      return query ? [note("a"), note("b")] : [note("a"), note("b"), note("c")];
+    });
+    store.load();
+    await settle();
+    store.search("a");
+    await vi.advanceTimersByTimeAsync(searchDelay);
+    store.saved(note("a", { fields: { front: "edited", back: "x" } }), false);
+    store.saved(note("n"), true);
+    store.delete("b");
+    await settle();
+    fail = true;
+    store.clearSearch();
+    expect(store.notes.map((n) => [n.id, n.fields.front])).toEqual([
+      ["n", "front n"],
+      ["a", "edited"],
+      ["c", "front c"],
+    ]);
+    await settle();
+    expect(store.phase).toBe("offline");
+
+    store.search("a");
+    store.clearSearch();
+    expect(store.notes).toEqual([]);
+    expect(store.phase).toBe("loading");
+  });
+
   it("the latest request's answer wins, whatever order the answers arrive in", async () => {
     const answers: ((notes: Note[]) => void)[] = [];
     const { store } = setup(() => new Promise((resolve) => answers.push(resolve)));
