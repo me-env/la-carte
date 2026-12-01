@@ -8,6 +8,7 @@ import json
 import logging
 import time
 from urllib.parse import parse_qs
+from uuid import UUID
 
 import anyio
 import httpx
@@ -31,7 +32,7 @@ from test_oauth import (
 
 from la_carte_api import deck, identity
 from la_carte_api.identity import APPLE_ISSUER
-from la_carte_api.models import ApiToken, Identity, NoteCreate, User
+from la_carte_api.models import ApiToken, Identity, Note, NoteCreate, User
 
 BUNDLE = "com.example.lacarte"
 TEAM, KEY_ID = "TEAM123456", "KEY1234567"
@@ -331,51 +332,155 @@ def test_a_token_without_a_string_kid_never_fetches_the_jwks(kid):  # AC 5
         assert "/auth/keys" not in fake.paths()
 
 
-# --- AC 7-9: accounts ---------------------------------------------------------------------------
+# --- AC 7-9 and 030i: accounts --------------------------------------------------------------
 
 GOOGLE = {"identity_provider": "google", "google_client_id": GOOGLE_ID,
           "google_client_secret": "secret"}  # fmt: skip
 
 
-def _google_sign_in(client, email: str) -> httpx.Response:
-    google = FakeGoogle(email=email)
+def _google_sign_in(client, email: str, subject: str | None = None, **claims) -> tuple:
+    google = FakeGoogle(email=email, **claims)
     client.app.state.oauth.identity.transport = httpx.MockTransport(google)
     response, verifier = _authorize(client, "la-carte-ios", "lacarte://oauth")
     query = _query(response.headers["location"])
-    google.claims |= {"nonce": query["nonce"], "sub": f"g-{email}"}
+    google.claims |= {"nonce": query["nonce"], "sub": subject or f"g-{email}"}
     callback = client.get("/oauth/callback", params={"code": "g", "state": query["state"]},
                           follow_redirects=False)  # fmt: skip
     return callback, verifier
 
 
-def test_email_collisions_between_apple_and_google():  # AC 7
+def _google_tokens(client, email: str, subject: str | None = None) -> dict:
+    callback, verifier = _google_sign_in(client, email, subject)
+    response = _exchange(client, "la-carte-ios", "lacarte://oauth", callback, verifier)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _me(client, tokens: dict) -> dict:
+    return client.get("/me", headers=bearer(tokens["access_token"])).json()
+
+
+def _fronts(client, tokens: dict) -> list[str]:
+    notes = client.get("/notes", headers=bearer(tokens["access_token"])).json()
+    return [note["fields"]["front"] for note in notes]
+
+
+def _add_note(client, user_id, front: str = "chat") -> None:
+    with Session(client.app.state.engine) as session:
+        deck.add_notes(session, user_id, [NoteCreate(
+            type="basic", fields={"front": front, "back": "x"})])  # fmt: skip
+
+
+def _providers(client, user_id) -> list[str]:
+    with Session(client.app.state.engine) as session:
+        rows = session.exec(select(Identity).where(Identity.user_id == user_id)).all()
+        return sorted(row.provider for row in rows)
+
+
+def test_apple_and_google_with_the_same_email_link():  # 030i AC 1, 2, 6, 9
     client, fake = _apple_app(**GOOGLE)
     with client:
-        callback, verifier = _google_sign_in(client, "ann@example.com")
+        google = _google_tokens(client, "ann@example.com")
+        ann = _me(client, google)["id"]
+        _add_note(client, UUID(ann))
+        response = _sign_in(client)  # Apple, `Ann@Example.com`
+        assert response.status_code == 200, response.text
+        apple = response.json()
+        assert _me(client, apple)["id"] == ann and _fronts(client, apple) == ["chat"]  # AC 1
+        assert _providers(client, UUID(ann)) == ["apple", "google"]
+        assert _identity(client).provider_token == "apple-refresh-1"  # kept, not revoked
+        assert "/auth/revoke" not in fake.paths()
+        assert _me(client, apple)["provider"] == "google"  # AC 9: the oldest identity
+
+        apple = _sign_in(client, _identity_token(sub="a2", email="bob@example.com")).json()
+        bob = _me(client, apple)["id"]
+        callback, verifier = _google_sign_in(client, "bob@example.com")  # AC 2
+        assert "code" in _query(callback.headers["location"])
         google = _exchange(client, "la-carte-ios", "lacarte://oauth", callback, verifier).json()
-        before = _counts(client)
-        response = _sign_in(client)  # Apple, same email
-        assert response.status_code == 400
-        assert response.json() == {"error": "access_denied", "error_description": "use_google"}
-        assert _counts(client) == before
-        assert fake.form("/auth/revoke")["token"] == "apple-refresh-1"  # the grant is ended
-        me = client.get("/me", headers=bearer(google["access_token"])).json()
-        assert (me["email"], me["provider"]) == ("ann@example.com", "google")
+        assert _me(client, google)["id"] == bob and _me(client, google)["provider"] == "apple"
+        assert _providers(client, UUID(bob)) == ["apple", "google"]
 
-        assert (
-            _sign_in(client, _identity_token(sub="a2", email="bob@example.com")).status_code == 200
-        )
-        assert fake.paths().count("/auth/revoke") == 1
-        callback, _ = _google_sign_in(client, "bob@example.com")
-        location = callback.headers["location"]
-        assert location.startswith("lacarte://oauth?")
-        query = _query(location)
-        assert (query["error"], query["error_description"]) == ("access_denied", "use_apple")
-
+        before = _counts(client)  # AC 6: at most one identity per provider
         response = _sign_in(client, _identity_token(sub="a3", email="bob@example.com"))
-        assert response.json()["error_description"] == "email_in_use"  # another Apple ID
-        assert fake.form("/auth/revoke")["token"] == "apple-refresh-3"
-        assert fake.paths().count("/auth/revoke") == 2
+        assert response.json()["error_description"] == "email_in_use"
+        assert fake.form("/auth/revoke")["token"] == "apple-refresh-3"  # the grant is ended
+        callback, _ = _google_sign_in(client, "ann@example.com", subject="g-other")
+        assert _query(callback.headers["location"])["error_description"] == "email_in_use"
+        _google_tokens(client, "carl@example.com")
+        before["user"] += 1
+        before["identity"] += 1
+        before["apitoken"] += 2
+        callback, _ = _google_sign_in(client, "carl@example.com", subject="g-carl-2")
+        assert _query(callback.headers["location"])["error_description"] == "email_in_use"
+        assert _counts(client) == before
+        assert fake.paths().count("/auth/revoke") == 1
+
+
+def test_an_unverified_email_never_links():  # 030i AC 4
+    client, _ = _apple_app(**GOOGLE)
+    with client:
+        ann = _me(client, _google_tokens(client, "ann@example.com"))["id"]
+        before = _counts(client)
+        response = _sign_in(client, _identity_token(sub="a2", email_verified="false"))
+        assert response.json()["error_description"] == "sign_in_failed"
+        assert _counts(client) == before and _providers(client, UUID(ann)) == ["google"]
+
+        token = _identity_token(sub="a3", email="bob@example.com")
+        bob = _me(client, _sign_in(client, token).json())["id"]
+        before = _counts(client)
+        callback, _ = _google_sign_in(client, "bob@example.com", email_verified=False)
+        assert _query(callback.headers["location"])["error_description"] == "unverified_email"
+        assert _counts(client) == before and _providers(client, UUID(bob)) == ["apple"]
+
+
+def test_hide_my_email_after_google_is_another_account():  # 030i AC 5
+    client, _ = _apple_app(**GOOGLE)
+    with client:
+        google = _google_tokens(client, "ann@example.com")
+        _add_note(client, UUID(_me(client, google)["id"]))
+        token = _identity_token(sub="a2", email="x@privaterelay.appleid.com",
+                                is_private_email="true")  # fmt: skip
+        apple = _sign_in(client, token).json()
+        assert _me(client, apple)["id"] != _me(client, google)["id"]
+        assert _fronts(client, apple) == []
+
+
+def test_deleting_a_linked_account_deletes_both_identities():  # 030i AC 7
+    client, fake = _apple_app(**GOOGLE)
+    with client:
+        google = _google_tokens(client, "ann@example.com")
+        ann = _me(client, google)["id"]
+        _add_note(client, UUID(ann))
+        apple = _sign_in(client).json()
+        assert client.delete("/me", headers=bearer(apple["access_token"])).status_code == 204
+        assert fake.paths().count("/auth/revoke") == 1
+        assert fake.form("/auth/revoke")["token"] == "apple-refresh-1"
+        assert _counts(client) == {"user": 0, "identity": 0, "apitoken": 0, "authcode": 0}
+        with Session(client.app.state.engine) as session:
+            assert session.exec(select(Note)).all() == []
+        for sign_in in (lambda: _google_tokens(client, "ann@example.com"),
+                        lambda: _sign_in(client).json()):  # fmt: skip
+            tokens = sign_in()
+            me = _me(client, tokens)
+            assert me["id"] != ann and _fronts(client, tokens) == []
+            assert client.delete("/me", headers=bearer(tokens["access_token"])).status_code == 204
+
+
+@pytest.mark.parametrize("first", ["google", "apple"])
+def test_the_owner_claims_with_one_provider_and_links_the_other(first):  # 030i AC 8
+    client, _ = _apple_app(owner_email=OWNER, **GOOGLE)
+    with client:
+        with Session(client.app.state.engine) as session:
+            owner_id = session.exec(select(User.id).where(User.email == OWNER)).one()
+        _add_note(client, owner_id, "chien")
+        signs = [lambda: _google_tokens(client, OWNER),
+                 lambda: _sign_in(client, _identity_token(email=OWNER)).json()]  # fmt: skip
+        for sign_in in signs if first == "google" else signs[::-1]:
+            tokens = sign_in()
+            assert _me(client, tokens)["id"] == str(owner_id)
+            assert _fronts(client, tokens) == ["chien"]
+        assert _providers(client, owner_id) == ["apple", "google"]
+        assert _me(client, tokens)["provider"] == first
 
 
 def test_the_owner_claims_the_migrated_deck_with_apple():  # AC 8

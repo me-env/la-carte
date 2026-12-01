@@ -1318,7 +1318,8 @@ def me(session: Session, user_id: UUID) -> MeRead:
     user = session.get(User, user_id)
     if user is None:
         raise UserNotFound()
-    identity = session.exec(select(Identity).where(Identity.user_id == user_id)).first()
+    oldest = select(Identity).where(Identity.user_id == user_id).order_by(col(Identity.created_at))
+    identity = session.exec(oldest).first()  # a linked account (030i): the one that created it
     return MeRead(
         id=user.id,
         email=user.email,
