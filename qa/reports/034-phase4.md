@@ -1,7 +1,46 @@
 # QA: 034 phase 4 — Web app desktop from 1024 px (ACs 46–61, web-app.md §14)
 
-Verdict: **FAIL** (2 bugs)
-Date: 2026-12-01 · Branch `web-desktop` at `fec9554` (57dd22f + review fixes) · Chromium + WebKit (Playwright)
+Verdict: **FAIL** (1 bug, minor: re-run 2 below; bugs 1 and 2 of run 1 are fixed)
+
+## Re-run 2 — 2026-12-01 · `web-desktop` at `7442583` (engineer's fixes for bugs 1 and 2)
+Runs: `qa/screenshots/034p4-r2/web/{chromium,webkit}/`. Commands: `scripts/web-test.sh` (✅),
+`scripts/web-e2e.sh 034p4-r2` (❌ 1 failed / 260 passed / 31 skipped; the one failure is bug 3).
+
+New tests in `web/e2e/desktop.spec.ts` (Chromium + WebKit):
+- `desktop_rowMenuStays`: a real right-click held 150 ms (`mouse.down/up`), menu still open 500 ms later with Edit
+  focused; hovering inside keeps it; Esc closes and focuses the row; right-clicking a second row while open shows one
+  menu for that row at the new pointer (±1 px); a sidebar click closes it and navigates.
+- `desktop_studyKeysAfterDiscard`: dirty editor → `nav.study` → Discard → Space reveals.
+- `desktop_studyKeysAfterKeyboardNav`: focus `nav.study`, Enter, Space reveals.
+- `desktop_studyKeysAfterSameItem`: on Study, click `nav.study`, Space reveals (fails in Chromium, bug 3).
+
+| Item | Result | Evidence |
+|---|---|---|
+| Bug 1 (WebKit row menu) | **FIXED** | `desktop_rowMenu`, `desktop_rowMenuStays`, `desktop_layout`, `desktop_sizes_mouse/_touch`, `desktopScreens_1440_light`, `cardsScreens_1440_light` pass in WebKit with real mouse right-clicks; `webkit/web-deck-menu-1440-light.png` |
+| Bug 2 (Study keys after a sidebar click) | **FIXED** for a section change | `desktop_studyKeysAfterNav`, `_AfterDiscard`, `_AfterKeyboardNav`, `study_keys`, `settings_aiAppDrivesAsk` pass in both browsers |
+| Missing WebKit shots | Taken | `webkit/web-deck-menu-1440-light.png`, `webkit/web-settings-1440-light.png`, `webkit/web-tokens-list-1440-light.png` |
+| AC 53, 59 | PASS (now in WebKit too) | as above |
+| AC 50, 57, 61 | **FAIL** (bug 3 only) | everything else in `desktop_study`, `desktop_keys` passes |
+| ACs 46–49, 51, 52, 54–56, 58, 60 | PASS | unchanged from run 1, all green in this run |
+
+Visual (full screens, 2880 × 1800): `chromium/web-study-front-1440-{light,dark}.png`,
+`chromium/web-editor-dirty-1440-{light,dark}.png`, `chromium/web-deck-menu-1440-{light,dark}.png`,
+`webkit/web-deck-menu|settings|tokens-list-1440-light.png`: menu at the pointer over its row, Delete in the
+destructive colour, Edit/Delete only; Settings groups left-aligned under the 52 px toolbar; Tokens pane with back,
+title and add; no visual checklist item fails.
+
+### Bug 3 (minor) — clicking the sidebar item you are already on leaves Study's keys dead (Chromium)
+`web/src/components/Shell.svelte` moves focus into the content only when `section` changes. Clicking the current item
+leaves focus on the `<a>` (Chromium focuses links on click; WebKit doesn't), and `isShortcut` (`web/src/lib/keys.ts`)
+gives Space/Enter on a link to the browser. Repro: Chromium, 1440 × 900, `/app` (Study, front showing), click
+`nav.study`, press Space → expected the answer (AC 50/57 "behave as in phase 1") → actual nothing, no focus ring shown.
+Same user-visible defect as bug 2 through a natural click (re-clicking Study), silently, in the most common browser;
+hence filed. Test: `desktop_studyKeysAfterSameItem`. Fix idea: also move focus to the content when a sidebar item is
+clicked while its section is already current (e.g. in `follow`), not only on a section change.
+
+---
+
+## Run 1 (superseded) — Date: 2026-12-01 · Branch `web-desktop` at `fec9554` (57dd22f + review fixes) · Chromium + WebKit (Playwright)
 Runs: `qa/screenshots/034p4/` (final full suite), `qa/screenshots/034p4/render/` (design-review renders),
 merge-base baseline `0d26e02` rendered from a scratch worktree for AC 60
 Commands: `scripts/web-e2e.sh 034p4` (❌ 11 failed / 243 passed / 31 skipped, every failure is bug 1 or 2),

@@ -1076,3 +1076,99 @@ test("desktop_studyKeysAfterNav: after clicking Study in the sidebar, Space reve
   await page.keyboard.press("3");
   await review;
 });
+
+// ---------- Re-validation of the 034p4 QA fixes (bugs 1 and 2) ----------
+
+test("desktop_rowMenuStays: a held right-click keeps the menu open; Esc gives focus back to the row; another row's right-click moves it; a sidebar click closes it (AC 53)", async ({
+  page,
+}) => {
+  const { user, one, ada } = await deckUser();
+  await signIn(page, user);
+  await page.getByTestId("nav.cards").click();
+  const menu = page.locator(":popover-open");
+
+  // A human right-click: press, hold, release (contextmenu fires on mousedown in WebKit and macOS browsers).
+  const first = await box(row(page, one.id));
+  await page.mouse.move(first.x + 100, first.y + 20);
+  await page.mouse.down({ button: "right" });
+  await page.waitForTimeout(150);
+  await page.mouse.up({ button: "right" });
+  await page.waitForTimeout(500);
+  await expect(menu).toHaveCount(1);
+  await expect(menu.getByTestId(`deck.row.${one.id}.edit`)).toBeVisible();
+  await expect(menu.getByTestId(`deck.row.${one.id}.edit`)).toBeFocused();
+
+  // Hovering and pressing inside the menu (not on an item's release yet) keeps it open.
+  const editBox = await box(menu.getByTestId(`deck.row.${one.id}.edit`));
+  await page.mouse.move(editBox.x + 10, editBox.y + 5);
+  await page.waitForTimeout(200);
+  await expect(menu).toHaveCount(1);
+
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(row(page, one.id)).toBeFocused();
+  expect(path(page)).toBe("/app/cards");
+
+  // Another row's right-click while the menu is open: one menu, for that row, at the new pointer.
+  await page.mouse.click(first.x + 100, first.y + 20, { button: "right" });
+  await expect(menu).toHaveCount(1);
+  const second = await box(row(page, ada.id));
+  const at = { x: Math.round(second.x + 80), y: Math.round(second.y + 16) };
+  await page.mouse.click(at.x, at.y, { button: "right" });
+  await page.waitForTimeout(300);
+  await expect(menu).toHaveCount(1);
+  await expect(menu.getByTestId(`deck.row.${ada.id}.edit`)).toBeVisible();
+  await expect(menu.getByTestId(`deck.row.${one.id}.edit`)).toHaveCount(0);
+  const menuBox = await box(menu);
+  expect(Math.abs(menuBox.x - at.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(menuBox.y - at.y)).toBeLessThanOrEqual(1);
+
+  // A sidebar click closes it and navigates.
+  await page.getByTestId("nav.settings").click();
+  await expect(page).toHaveURL(/\/app\/settings$/);
+  await expect(menu).toHaveCount(0);
+  await page.getByTestId("nav.cards").click();
+  await expect(row(page, ada.id)).toBeVisible();
+  await expect(menu).toHaveCount(0);
+});
+
+test("desktop_studyKeysAfterDiscard: a sidebar click through Discard Changes leaves Study's keys working (AC 50, 55, 57)", async ({
+  page,
+}) => {
+  const { user, one } = await deckUser();
+  await signIn(page, user);
+  await page.getByTestId("nav.cards").click();
+  await page.getByTestId(`deck.row.${one.id}`).click();
+  await page.getByTestId("editor.back").fill("changed");
+  await page.getByTestId("nav.study").click();
+  await page.getByTestId("editor.discard").click();
+  await expect(page).toHaveURL(/\/app\/?$/);
+  await expect(page.getByTestId("study.card")).toBeVisible();
+  await page.keyboard.press("Space");
+  await expect(page.getByTestId("study.rate.good")).toBeVisible();
+});
+
+test("desktop_studyKeysAfterKeyboardNav: Tab to Study in the sidebar, Enter, then Space reveals (AC 50, 57)", async ({
+  page,
+}) => {
+  const { user } = await deckUser();
+  await signIn(page, user);
+  await page.getByTestId("nav.cards").click();
+  await page.getByTestId("nav.study").focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/app\/?$/);
+  await expect(page.getByTestId("study.card")).toBeVisible();
+  await page.keyboard.press("Space");
+  await expect(page.getByTestId("study.rate.good")).toBeVisible();
+});
+
+test("desktop_studyKeysAfterSameItem: clicking Study while already on Study, then Space reveals (AC 50, 57)", async ({
+  page,
+}) => {
+  const { user } = await deckUser();
+  await signIn(page, user);
+  await expect(page.getByTestId("study.card")).toBeVisible();
+  await page.getByTestId("nav.study").click();
+  await page.keyboard.press("Space");
+  await expect(page.getByTestId("study.rate.good")).toBeVisible();
+});
