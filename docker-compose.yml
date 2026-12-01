@@ -46,6 +46,10 @@ services:
       LA_CARTE_APP_STORE_URL: ${LA_CARTE_APP_STORE_URL:-}
       # Optional: the public source code, linked from /connect's privacy note (spec 033d).
       LA_CARTE_SOURCE_URL: ${LA_CARTE_SOURCE_URL:-}
+      # Optional (spec 036): the PostHog project key (phc_...) switches on anonymized usage events, server
+      # log export and web page views; empty = all off. Empty host = PostHog's EU cloud.
+      LA_CARTE_POSTHOG_KEY: ${LA_CARTE_POSTHOG_KEY:-}
+      LA_CARTE_POSTHOG_HOST: ${LA_CARTE_POSTHOG_HOST:-}
     expose:
       - "8000"
     volumes:

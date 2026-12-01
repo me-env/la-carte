@@ -281,7 +281,7 @@ Full hashes and download URLs: pin them in `test_site.py` like `test_apple_web.p
 
 ## Privacy note (all ten pages, one 13 px secondary line above the footer)
 
-- Home: "This page sends nothing back: no forms, no analytics, no cookies."
+- Home: "No forms, no cookies. We count page views anonymously." (spec 036)
 - Paste chat app: "… The button copies and opens <App>, nothing else."
 - Direct add (Claude, editors): "… The button only opens <App>."
 - CLI: "… The button only copies: nothing runs until you paste."

@@ -511,7 +511,7 @@ PAGE_TEXTS = {
                "Click Install in VS Code, then sign in."),
     "cursor": ("Cursor", "Editor", "Anysphere", "Click Install in Cursor, then sign in."),
 }  # fmt: skip
-PRIVACY = "This page sends nothing back: no forms, no analytics, no cookies."
+PRIVACY = "No forms, no cookies. We count page views anonymously."
 PRIVACY_NOTES = {
     "/connect": PRIVACY,
     **{f"/connect/{slug}": f"{PRIVACY} The button only opens {PAGE_TEXTS[slug][0]}."

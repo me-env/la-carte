@@ -10,6 +10,7 @@ from pydantic import AwareDatetime, BaseModel, field_validator, model_validator
 from pydantic import Field as PydanticField
 from sqlmodel import JSON, Column, Field, ForeignKey, Index, SQLModel, Uuid
 
+from la_carte_api import config
 from la_carte_api.db import UTCDateTime
 
 
@@ -698,3 +699,19 @@ class PersonalTokenCreated(PersonalToken):
     """A new personal access token: the only reply that ever holds `token`."""
 
     token: str
+
+
+class PostHogConfig(BaseModel):
+    key: str  # the project key (`phc_…`): write-only, shipped to browsers
+    host: str
+
+
+class AnalyticsConfig(BaseModel):
+    """`GET /analytics/config` (spec 036): `posthog` is null when analytics are off."""
+
+    posthog: PostHogConfig | None
+
+    @classmethod
+    def of(cls, settings: config.Settings) -> "AnalyticsConfig":
+        key = settings.posthog_key
+        return cls(posthog=PostHogConfig(key=key, host=settings.posthog_host) if key else None)

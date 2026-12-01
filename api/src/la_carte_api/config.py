@@ -73,6 +73,10 @@ class Settings(BaseSettings):
     # The built web app (spec 034), served at /app. Unset: `<repo>/web/dist` (a checkout); the
     # Docker image sets /app/web. No folder there: /app answers 404 "The web app isn't built."
     web_dir: str = ""
+    # PostHog (spec 036): the project key (`phc_…`, not secret but env only) switches on usage
+    # events, server log export and the web app's page views. Unset or empty: none of it runs.
+    posthog_key: str | None = None
+    posthog_host: str = "https://eu.i.posthog.com"
 
     @property
     def web_root(self) -> Path:
@@ -98,6 +102,20 @@ class Settings(BaseSettings):
         if url and not SOURCE_URL.fullmatch(url):
             raise ValueError("LA_CARTE_SOURCE_URL: an https:// URL")
         return url
+
+    @field_validator("posthog_key")
+    @classmethod
+    def _key_or_none(cls, key: str | None) -> str | None:
+        return (key or "").strip() or None
+
+    @field_validator("posthog_host")
+    @classmethod
+    def _host_origin(cls, host: str) -> str:
+        """An http(s) origin, without a trailing slash. Empty (Compose) = the EU default."""
+        host = host.strip().rstrip("/") or "https://eu.i.posthog.com"
+        if not PUBLIC_URL.fullmatch(host):
+            raise ValueError("LA_CARTE_POSTHOG_HOST: http(s)://host, e.g. https://eu.i.posthog.com")
+        return host
 
     @field_validator("owner_email")
     @classmethod

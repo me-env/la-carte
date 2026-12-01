@@ -176,7 +176,7 @@ def address(url: str) -> str:
     return "/<wbr>".join(html.escape(part) for part in url.split("/"))
 
 
-PRIVACY = "This page sends nothing back: no forms, no analytics, no cookies. "
+PRIVACY = "No forms, no cookies. We count page views anonymously. "
 
 
 def phone_privacy_note(page: ConnectPage) -> str:

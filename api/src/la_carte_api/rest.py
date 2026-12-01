@@ -5,14 +5,23 @@ from typing import Annotated
 from uuid import UUID
 
 from anyio import from_thread
-from fastapi import APIRouter, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
-from la_carte_api import auth, deck
-from la_carte_api.auth import AccountDeleter, CurrentUser, SessionDep, StatsUser, TokenCreator
+from la_carte_api import analytics, auth, deck
+from la_carte_api.analytics import Analytics
+from la_carte_api.auth import (
+    AccountDeleter,
+    CurrentUser,
+    PrincipalDep,
+    SessionDep,
+    StatsUser,
+    TokenCreator,
+)
 from la_carte_api.models import (
     ActivityBatch,
     ActivityEventRead,
     ActivityIngest,
+    AnalyticsConfig,
     CardCreate,
     CardRead,
     CardUpdate,
@@ -33,6 +42,29 @@ from la_carte_api.models import (
 router = APIRouter()
 
 
+def _usage(request: Request) -> Analytics:
+    return request.app.state.analytics
+
+
+def _source(principal: PrincipalDep) -> str:
+    return analytics.source_of(principal.kind, principal.client_id)
+
+
+Usage = Annotated[Analytics, Depends(_usage)]  # spec 036: counts, never content
+Source = Annotated[str, Depends(_source)]
+
+
+# --- Analytics (spec 036) -----------------------------------------------------------------------
+
+
+@router.get("/analytics/config", response_model=AnalyticsConfig)
+def analytics_config(request: Request, response: Response):
+    """Public: the web app's PostHog project key and host, or `{"posthog": null}` (no key: the
+    web app loads no analytics)."""
+    response.headers["Cache-Control"] = "public, max-age=300"
+    return AnalyticsConfig.of(request.app.state.settings)
+
+
 # --- Notes (spec 014a) -------------------------------------------------------------------------
 
 
@@ -48,8 +80,12 @@ def list_notes(
 
 
 @router.post("/notes", response_model=NoteRead, status_code=status.HTTP_201_CREATED)
-def add_note(session: SessionDep, user: CurrentUser, body: NoteCreate):
-    return _call(deck.add_notes, session, user, [body]).added[0]
+def add_note(
+    session: SessionDep, user: CurrentUser, body: NoteCreate, usage: Usage, source: Source
+):
+    note = _call(deck.add_notes, session, user, [body]).added[0]
+    usage.capture(analytics.notes_added([body], 1, len(note.cards), 0, source), user)
+    return note
 
 
 @router.get("/notes/{note_id}", response_model=NoteRead)
@@ -106,8 +142,17 @@ def delete_card(session: SessionDep, user: CurrentUser, card_id: UUID):
 
 
 @router.post("/cards/{card_id}/review", response_model=CardRead)
-def review_card(session: SessionDep, user: CurrentUser, card_id: UUID, body: ReviewCreate):
-    return _call(deck.review_card, session, user, card_id, body.rating, None, body.confidence)
+def review_card(
+    session: SessionDep,
+    user: CurrentUser,
+    card_id: UUID,
+    body: ReviewCreate,
+    usage: Usage,
+    source: Source,
+):
+    card = _call(deck.review_card, session, user, card_id, body.rating, None, body.confidence)
+    usage.capture(analytics.review_rated(body.rating, source, body.confidence is not None), user)
+    return card
 
 
 @router.post(
@@ -144,12 +189,13 @@ def get_me(session: SessionDep, user: CurrentUser):
 
 
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
-def delete_me(request: Request, session: SessionDep, user: AccountDeleter):
+def delete_me(request: Request, session: SessionDep, user: AccountDeleter, usage: Usage):
     """Deletes the account and everything it owns, at once (App Store 5.1.1(v)), after revoking
     its Sign in with Apple authorization (best effort: Apple being down never keeps the data).
     Only from the app (an `la-carte-ios` access token): a PAT or an agent's token gets 403 and
     nothing is deleted (spec 030a decision 7)."""
     from_thread.run(request.app.state.oauth.revoke_provider_grants, user)
+    usage.capture(analytics.account_deleted(deck.me(session, user).provider), user)
     deck.delete_account(session, user)
 
 

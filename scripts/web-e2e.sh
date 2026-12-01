@@ -8,6 +8,8 @@
 #   main    the owner's deck seeded as e2e.sh's (greeting, gratitude); tests also sign in their own fake users here
 #   empty   never seeded: "No cards yet"
 #   denied  LA_CARTE_SIGNUP=allowlist and a fake email that isn't listed: the `not_allowed` callback error (AC 3)
+#   analytics  spec 036 AC 16: LA_CARTE_POSTHOG_KEY=phc_test, host https://posthog.invalid (the browser's requests to
+#           it are intercepted by the tests; the server's own sends fail on the .invalid name, which is fine)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RUN="${1:-web-e2e-$(date +%Y%m%d-%H%M%S)}"
@@ -41,9 +43,9 @@ else
 fi || { tail -20 "$LOG/playwright-install.log" >&2; exit 1; }
 
 TMP="$(mktemp -d)"
-API_PID="" EMPTY_PID="" DENIED_PID=""
+API_PID="" EMPTY_PID="" DENIED_PID="" ANALYTICS_PID=""
 # `|| true`: under set -e a killed server's `wait` status (143) would otherwise become the script's exit code.
-trap 'kill $API_PID $EMPTY_PID $DENIED_PID 2>/dev/null; wait $API_PID $EMPTY_PID $DENIED_PID 2>/dev/null || true; rm -rf "$TMP"' EXIT
+trap 'kill $API_PID $EMPTY_PID $DENIED_PID $ANALYTICS_PID 2>/dev/null; wait $API_PID $EMPTY_PID $DENIED_PID $ANALYTICS_PID 2>/dev/null || true; rm -rf "$TMP"' EXIT
 
 # Our own build in a private folder: never web/dist, which a web-engineer's dev loop may be rewriting.
 echo "web-e2e: vite build"
@@ -62,16 +64,19 @@ wait_healthy() {
   echo "web-e2e: API at $1 did not start" >&2; return 1
 }
 
-PORT="$(free_port)" EMPTY_PORT="$(free_port)" DENIED_PORT="$(free_port)"
+PORT="$(free_port)" EMPTY_PORT="$(free_port)" DENIED_PORT="$(free_port)" ANALYTICS_PORT="$(free_port)"
 export E2E_BASE_URL="http://127.0.0.1:$PORT" E2E_EMPTY_URL="http://127.0.0.1:$EMPTY_PORT"
-export E2E_DENIED_URL="http://127.0.0.1:$DENIED_PORT"
-echo "web-e2e: APIs on $E2E_BASE_URL (main), $E2E_EMPTY_URL (empty), $E2E_DENIED_URL (denied)"
+export E2E_DENIED_URL="http://127.0.0.1:$DENIED_PORT" E2E_ANALYTICS_URL="http://127.0.0.1:$ANALYTICS_PORT"
+echo "web-e2e: APIs on $E2E_BASE_URL (main), $E2E_EMPTY_URL (empty), $E2E_DENIED_URL (denied), $E2E_ANALYTICS_URL (analytics)"
 start_api main "$PORT"; API_PID=$!
 start_api empty "$EMPTY_PORT"; EMPTY_PID=$!
 start_api denied "$DENIED_PORT" LA_CARTE_SIGNUP=allowlist LA_CARTE_FAKE_EMAIL=stranger@example.com; DENIED_PID=$!
+start_api analytics "$ANALYTICS_PORT" LA_CARTE_POSTHOG_KEY=phc_test LA_CARTE_POSTHOG_HOST=https://posthog.invalid
+ANALYTICS_PID=$!
 wait_healthy "$E2E_BASE_URL" || { tail -20 "$LOG/api-main.log" >&2; exit 1; }
 wait_healthy "$E2E_EMPTY_URL" || { tail -20 "$LOG/api-empty.log" >&2; exit 1; }
 wait_healthy "$E2E_DENIED_URL" || { tail -20 "$LOG/api-denied.log" >&2; exit 1; }
+wait_healthy "$E2E_ANALYTICS_URL" || { tail -20 "$LOG/api-analytics.log" >&2; exit 1; }
 
 # The owner's deck, seeded as e2e.sh's (creation order = due order).
 E2E_TOKEN="$("$ROOT/scripts/api-fake-signin.sh" "$E2E_BASE_URL")"

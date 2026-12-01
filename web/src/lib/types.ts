@@ -123,3 +123,8 @@ export interface SessionToken {
   expires_in: number;
   scope: string;
 }
+
+/** `GET /analytics/config` (spec 036, public): PostHog's project key and host, or null when analytics are off. */
+export interface AnalyticsConfig {
+  posthog: { key: string; host: string } | null;
+}

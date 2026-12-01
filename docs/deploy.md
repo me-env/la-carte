@@ -23,10 +23,12 @@ docker-compose.yml (repo root)
              LA_CARTE_ALLOWED_EMAILS (allowlist only) → comma-separated emails
              LA_CARTE_SUPPORT_EMAIL, LA_CARTE_OPERATOR_NAME, LA_CARTE_APP_STORE_URL (optional) → web pages (030h)
              LA_CARTE_SOURCE_URL (optional) → /connect's privacy note links to the source code (033d)
+             LA_CARTE_POSTHOG_KEY (optional) → PostHog project key (phc_…): usage events, server logs, web page
+             views (spec 036); unset = all off. LA_CARTE_POSTHOG_HOST (default https://eu.i.posthog.com)
     auth     Authorization: Bearer <a user's token> on every request except the deliberately public ones:
              /health, the icons, the web pages (/, /privacy, /support, /connect, /site/…), the web app's files
              (/app, /app/*), the OAuth sign-in (/authorize, /token, /revoke, /register, /oauth/*, including the
-             web app's cookie session /oauth/session*, /.well-known/*) and the API docs
+             web app's cookie session /oauth/session*, /.well-known/*), /analytics/config and the API docs
              (/docs, /redoc, /openapi.json)
     volume   la-carte-data → /data/la-carte.db
     logging  json-file, rotated: 2 files of 2 MB at most (/privacy: "only the newest few megabytes")
@@ -67,6 +69,8 @@ docker-compose.yml (repo root)
    LA_CARTE_OPERATOR_NAME=<who runs the service>
    LA_CARTE_APP_STORE_URL=<App Store link>                          # optional; unset: "Coming soon"
    LA_CARTE_SOURCE_URL=<public repository URL>                      # optional; unset: no source link (033d)
+   LA_CARTE_POSTHOG_KEY=<the "la-carte" project's phc_ key>         # optional; unset: no analytics (036)
+   LA_CARTE_POSTHOG_HOST=<only if not https://eu.i.posthog.com>
    ```
    Without both Google values the API starts with Google sign-in off (personal access tokens only); Google
    sign-in also needs `LA_CARTE_PUBLIC_URL` with https. Only variables listed in `docker-compose.yml` reach
