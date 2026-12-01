@@ -165,8 +165,10 @@ export class DeckStore {
   }
 }
 
-/** `notes` with `note` back at `index` (or last, if the list got shorter). */
+/** `notes` with `note` back at `index` (or last, if the list got shorter); unchanged if a reload already brought it
+ *  back (a duplicate id would break the keyed list). */
 function inserted(notes: Note[], index: number, note: Note): Note[] {
+  if (notes.some((other) => other.id === note.id)) return notes;
   const copy = [...notes];
   copy.splice(Math.min(index, copy.length), 0, note);
   return copy;
