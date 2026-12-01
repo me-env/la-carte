@@ -1,7 +1,7 @@
 name: CI
 # Pipeline map, gates and timings: docs/ci-cd.md.
 #   pull_request            API + web + API image + iOS unit + UI smoke (≈10 min)
-#   push to main            API + web + API image + E2E → Deploy API; iOS unit; UI build once → full UI suite (8 shards) + E2E
+#   push to main            API + web + API image + E2E → Deploy API; iOS unit; UI build once → full UI suite (9 shards) + E2E
 #   nightly, manual run     everything, same as a push to main (manual run on main also re-tries the deploy)
 # Path filters (job "changes", ci/changes.sh): PRs and pushes run only what their changes need. docs-only: nothing;
 # api-only: API, web and image jobs (+ on main: UI build, E2E, deploy), no iOS unit or UI shards; web-only: web + image
@@ -303,35 +303,44 @@ jobs:
     needs: [changes, ios-ui-build]
     if: needs.changes.outputs.app == 'true'  # api-only changes: E2E only
     runs-on: xcode-27
+    # download (up to 6 min on xcode-27, run 46632217665) + boot + test step (40) + upload; bounds a stuck download
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
-        # 8 shards of ≈ 16–20 min of tests each (step timeout 40), balanced on per-class CI minutes (mean of the
-        # runs 46359689416, 46350347974 and 46340463520; docs/ci-cd.md → Shards). Small shards on purpose: 3 start when
-        # the build ends, 2 when unit + E2E free their runners (≈ 13 min later), the last 3 when the first wave ends.
-        # That ends as early as 5 shards of ≈ 30 min did, with ≈ 20 min of headroom per shard on a slow runner.
-        # Notes and Deck (≈ 20 min each) run alone. The last shard runs every class the others don't name
-        # (-skip-testing), so a new UI test class always runs somewhere: move it to a named shard when the summary
-        # warns (> 30 min of tests). MarketingUITests is not a test suite (demo frames, owner: marketing) and never
-        # runs on CI. Quarantined tests (owner, fix: docs/ci-cd.md → Quarantine) are -skip-testing'd in their shard.
+        # 9 shards of ≈ 19–22 min of tests each on xcode-27 (step timeout 40, warning above 30), balanced on per-class CI
+        # minutes: xcode-27 run 46632217665 where complete, else 1.25 × the macos-26 mean (runs 46544230927,
+        # 46545248012, 46602676807, 46604262858, 46619299226; tests are ≈ 1.25× slower on Xcode 27.2 / iOS 27.2,
+        # median per test). docs/ci-cd.md → Shards. ConnectAI (≈ 20 min) runs alone: it landed in `rest` (catch-all)
+        # and took it past 40 min (runs 46545248012, 46619299226, 46632217665). The last shard runs every class the
+        # others don't name (-skip-testing), so a new UI test class always runs somewhere: move it to a named shard
+        # when the summary warns (> 30 min of tests). MarketingUITests is not a test suite (demo frames, owner:
+        # marketing) and never runs on CI. Quarantined tests (owner, fix: docs/ci-cd.md → Quarantine) are
+        # -skip-testing'd in their shard.
         shard:
           - name: notes
-            tests: -only-testing:LaCarteUITests/NotesUITests
+            tests: >-
+              -only-testing:LaCarteUITests/NotesUITests
+              -only-testing:LaCarteUITests/StudyRevealLiftUITests
           - name: deck
             tests: -only-testing:LaCarteUITests/DeckUITests
           - name: edit-settings
             tests: >-
               -only-testing:LaCarteUITests/StudyEditUITests
               -only-testing:LaCarteUITests/SettingsUITests
+              -only-testing:LaCarteUITests/LaCarteUITests
+              -only-testing:LaCarteUITests/StudyUITests
+              -only-testing:LaCarteUITests/LaunchUITests
           - name: widget-lengths
+            # Quarantined: testWidget_galleryForestAndForcedThemes (owner qa-validator; > 10 min allowance on xcode-27).
             tests: >-
               -only-testing:LaCarteUITests/WidgetUITests
               -only-testing:LaCarteUITests/StudyLengthsUITests
+              -skip-testing:LaCarteUITests/WidgetUITests/testWidget_galleryForestAndForcedThemes
           - name: ratings-activity
             tests: >-
               -only-testing:LaCarteUITests/RatingsUITests
               -only-testing:LaCarteUITests/ActivityUITests
-              -only-testing:LaCarteUITests/RefreshUITests
           - name: theme-report
             tests: >-
               -only-testing:LaCarteUITests/ThemeUITests
@@ -341,29 +350,31 @@ jobs:
               -only-testing:LaCarteUITests/StudyAnswerAlignUITests
               -only-testing:LaCarteUITests/LogoUITests
               -only-testing:LaCarteUITests/StudyMilestonesUITests
-              -only-testing:LaCarteUITests/LaCarteUITests
-              -only-testing:LaCarteUITests/StudyUITests
-              -only-testing:LaCarteUITests/LaunchUITests
+              -only-testing:LaCarteUITests/RefreshUITests
+          - name: connect-ai
+            tests: -only-testing:LaCarteUITests/ConnectAIUITests
           - name: rest
             tests: >-
               -only-testing:LaCarteUITests
               -skip-testing:LaCarteUITests/NotesUITests
+              -skip-testing:LaCarteUITests/StudyRevealLiftUITests
               -skip-testing:LaCarteUITests/DeckUITests
               -skip-testing:LaCarteUITests/StudyEditUITests
               -skip-testing:LaCarteUITests/SettingsUITests
+              -skip-testing:LaCarteUITests/LaCarteUITests
+              -skip-testing:LaCarteUITests/StudyUITests
+              -skip-testing:LaCarteUITests/LaunchUITests
               -skip-testing:LaCarteUITests/WidgetUITests
               -skip-testing:LaCarteUITests/StudyLengthsUITests
               -skip-testing:LaCarteUITests/RatingsUITests
               -skip-testing:LaCarteUITests/ActivityUITests
-              -skip-testing:LaCarteUITests/RefreshUITests
               -skip-testing:LaCarteUITests/ThemeUITests
               -skip-testing:LaCarteUITests/ReportUITests
               -skip-testing:LaCarteUITests/StudyAnswerAlignUITests
               -skip-testing:LaCarteUITests/LogoUITests
               -skip-testing:LaCarteUITests/StudyMilestonesUITests
-              -skip-testing:LaCarteUITests/LaCarteUITests
-              -skip-testing:LaCarteUITests/StudyUITests
-              -skip-testing:LaCarteUITests/LaunchUITests
+              -skip-testing:LaCarteUITests/RefreshUITests
+              -skip-testing:LaCarteUITests/ConnectAIUITests
               -skip-testing:LaCarteUITests/MarketingUITests
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
@@ -381,7 +392,7 @@ jobs:
       - name: Wait for the simulator
         run: ci/boot-simulator.sh --wait
       - name: UI tests (mock deck, light + dark)
-        timeout-minutes: 40  # ≈ 2× a shard; a hung test held run 45037833157 for > 50 min
+        timeout-minutes: 40  # ≈ 1.8× a shard (19–22 min on xcode-27); a hung test held run 45037833157 for > 50 min
         env:
           UI_TEST_PRODUCTS: ${{ runner.temp }}/LaCarte.xctestproducts
         # A failed test is retried once (full suite only, not smoke or E2E): each full run had 1–2 different CI-load
