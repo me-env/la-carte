@@ -131,6 +131,11 @@ export class EditorStore {
     this.phase = "editing";
   }
 
+  /** Saved in the pane (wide): the saved note becomes the one loaded, so the editor is clean and stays mounted. */
+  rebase(note: Note) {
+    this.edit(note);
+  }
+
   get title(): string {
     // An existing note keeps "Edit" while it loads or can't be loaded ("Edit card": its type is unknown then).
     return `${this.noteId === null ? "New" : "Edit"} ${this.type === "person" ? "person" : "card"}`;

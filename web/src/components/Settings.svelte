@@ -23,7 +23,8 @@
     /** False while Access tokens is on top: the sheet stays mounted (and scrolled) under it. */
     open: boolean;
     wide?: boolean;
-    onBack: () => void;
+    /** Below 1024 px only: the sidebar goes back when wide. */
+    onBack?: () => void;
     onTokens: () => void;
   } = $props();
 
@@ -57,7 +58,7 @@
     </header>
   {:else}
     <header class="flex items-center justify-between gap-2 p-4">
-      <IconButton icon="back" label="Cards" testid="settings.back" onclick={onBack} />
+      <IconButton icon="back" label="Cards" testid="settings.back" onclick={() => onBack?.()} />
       <h2 id="settings-title" class="text-body font-semibold outline-none" tabindex="-1">Settings</h2>
       <span class="size-11 shrink-0"></span><!-- keeps the title centred -->
     </header>

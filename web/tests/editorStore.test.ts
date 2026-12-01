@@ -280,4 +280,17 @@ describe("EditorStore: Revert and Save from 1024 px (AC 54)", () => {
     store.revert();
     expect(store.error).toBeNull();
   });
+
+  it("rebase on the saved note: the same store, clean, the saved values loaded (Revert goes back to them)", () => {
+    const { store } = setup("ada", ada);
+    store.setField("description", "Mathematician");
+    const saved = { ...ada, fields: { ...ada.fields, description: "Mathematician" } };
+    store.rebase(saved);
+    expect(store.note).toBe(saved);
+    expect(store.fields.description).toBe("Mathematician");
+    expect([store.isDirty, store.canSaveChanges]).toEqual([false, false]);
+    store.setField("description", "Poet");
+    store.revert();
+    expect(store.fields.description).toBe("Mathematician");
+  });
 });

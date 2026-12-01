@@ -15,7 +15,12 @@
   // Study (web-app.md §5): the bar (Deck, the counter or a notice, Add), the card, the rating row, in the phone's
   // composition, moved into a centred 640 × 600 column from 720 px. Deck and Add (and D, N) open the sheets' routes.
   // From 1024 px the sidebar has Cards and New card: App passes neither, and the bar keeps only its middle slot.
-  let { store, onDeck, onAdd }: { store: StudyStore; onDeck?: () => void; onAdd?: () => void } = $props();
+  let {
+    store,
+    wide = false,
+    onDeck,
+    onAdd,
+  }: { store: StudyStore; wide?: boolean; onDeck?: () => void; onAdd?: () => void } = $props();
 
   const ratingKeys = new RatingKeys();
   let heldArrow = $state<Rating | null>(null);
@@ -187,4 +192,4 @@
 </div>
 
 <ReportMenu {store} />
-<Shortcuts open={shortcutsOpen} wide={!onDeck} onClose={() => (shortcutsOpen = false)} />
+<Shortcuts open={shortcutsOpen} {wide} onClose={() => (shortcutsOpen = false)} />

@@ -139,7 +139,7 @@
       {
         onSignedOut: signedOut,
         onSaved: (note) => {
-          deck?.saved(note);
+          deck?.saved(note, noteId === null);
           study?.deckChanged();
           pendingLeave = null;
           if (wide) keepOpen(note);
@@ -149,7 +149,11 @@
           deck?.removed(id);
           study?.deckChanged();
           pendingLeave = null;
-          leaveEditor();
+          if (wide) {
+            // Not Back: that would reopen the row selected before this one.
+            leaving = true;
+            replace("/app/cards");
+          } else leaveEditor();
         },
       },
       noteId,
@@ -160,7 +164,7 @@
   /** Saved in the editor pane: the note stays selected and open, clean (a new note takes its own address). */
   function keepOpen(note: Note) {
     if (route.name === "editor" && route.noteId === note.id) {
-      editor = newEditor(note.id, note);
+      editor?.rebase(note);
     } else {
       leaving = true;
       replace(editorPath(note.id));
@@ -266,7 +270,7 @@
 {:else if auth.kind === "signedIn" && study && deck && wide}
   <Shell
     {section}
-    count={deck.phase === "loaded" ? deck.notes.length : null}
+    count={deck.total}
     {email}
     onGo={(path) => go(path)}
     onAdd={() => go(editorPath(null))}
@@ -280,26 +284,18 @@
         wide
         selected={route.name === "editor" ? route.noteId : null}
         detail={route.name === "editor" && editor ? editorPane : undefined}
-        onClose={() => go("/app/")}
         onOpenNote={(id) => go(editorPath(id))}
         onAdd={() => go(editorPath(null))}
-        onSettings={() => go("/app/settings")}
         onMove={(id) => go(editorPath(id), replace)}
         onEdit={editNote}
         onClearSelection={() => go("/app/cards")}
       />
     {:else if route.name === "settings" && settings}
-      <Settings
-        store={settings}
-        open
-        wide
-        onBack={() => go("/app/cards")}
-        onTokens={() => navigate("/app/settings/tokens")}
-      />
+      <Settings store={settings} open wide onTokens={() => navigate("/app/settings/tokens")} />
     {:else if route.name === "tokens" && tokens}
       <AccessTokens store={tokens} wide onBack={() => close("/app/settings")} />
     {:else}
-      <Study store={study} />
+      <Study store={study} wide />
     {/if}
   </Shell>
 {:else if auth.kind === "signedIn" && study && deck}
@@ -342,6 +338,7 @@
         onLeave={leaveEditor}
         onStay={() => (pendingLeave = null)}
         onEscape={backToList}
+        onClearSelection={() => go("/app/cards")}
       />
     {/key}
   {/if}

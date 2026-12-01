@@ -18,7 +18,8 @@
     inline?: boolean;
     labelledby: string;
     testid?: string;
-    onClose: () => void;
+    /** Not called when `inline`. */
+    onClose?: () => void;
     children: Snippet;
   } = $props();
 
@@ -42,16 +43,16 @@
     {@attach focusTitle}
     oncancel={(event) => {
       event.preventDefault();
-      onClose();
+      onClose?.();
     }}
     onclose={(event) => {
       // The browser may close it anyway (a second Esc without a user gesture): the route decides, so open it again.
       if (open) {
         (event.currentTarget as HTMLDialogElement).showModal();
-        onClose();
+        onClose?.();
       }
     }}
-    onclick={(event) => closeOnBackdrop(event, onClose)}
+    onclick={(event) => closeOnBackdrop(event, () => onClose?.())}
   >
     <div class="flex size-full flex-col overflow-hidden safe-area">
       {@render children()}

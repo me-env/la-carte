@@ -35,10 +35,11 @@
     selected?: string | null;
     /** The detail pane's content (wide): the editor; without it, "No card selected". */
     detail?: Snippet;
-    onClose: () => void;
+    /** Below 1024 px only, as `onSettings`. */
+    onClose?: () => void;
     onOpenNote: (id: string) => void;
     onAdd: () => void;
-    onSettings: () => void;
+    onSettings?: () => void;
     /** ↑ or ↓ selected this note (wide): the route changes without a new history entry. */
     onMove?: (id: string) => void;
     /** Enter on a row (wide): open it and focus its first field. */
@@ -92,8 +93,9 @@
     }
   }
 
-  /** The list's keys when wide, on a focused row: ↑ ↓ move focus and selection, Enter edits, Esc clears. */
-  function onListKeydown(event: KeyboardEvent) {
+  /** The list's keys when wide, on a focused row: ↑ ↓ move focus and selection, Enter edits, Esc clears. Focus follows
+   *  the selection only once it moved: a dirty editor may ask first, and "Keep editing" leaves both where they were. */
+  async function onListKeydown(event: KeyboardEvent) {
     if (!wide || !list || event.metaKey || event.ctrlKey || event.altKey) return;
     const rows = [...list.querySelectorAll<HTMLElement>(":scope > li > button")];
     const index = rows.indexOf(event.target as HTMLElement);
@@ -104,8 +106,9 @@
       const next = index + (event.key === "ArrowDown" ? 1 : -1);
       const nextNote = store.notes[next];
       if (!nextNote) return;
-      rows[next]?.focus();
       onMove?.(nextNote.id);
+      await tick();
+      if (selected === nextNote.id) focusRow(nextNote.id);
     } else if (event.key === "Enter") {
       event.preventDefault();
       onEdit?.(note.id);
@@ -234,7 +237,7 @@
 {/snippet}
 
 {#if wide}
-  <Sheet inline labelledby="deck-title" {onClose}>
+  <Sheet inline labelledby="deck-title">
     <div class="grid min-h-0 flex-1 split-list">
       <div class="flex min-h-0 flex-col border-r border-hairline">
         <header class="flex h-13 shrink-0 items-center gap-2 border-b border-hairline pr-2 pl-4">
@@ -284,9 +287,9 @@
 {:else}
   <Sheet {open} labelledby="deck-title" {onClose}>
     <header class="flex items-center justify-between gap-2 p-4">
-      <IconButton icon="xmark" label="Close" testid="deck.close" onclick={onClose} />
+      <IconButton icon="xmark" label="Close" testid="deck.close" onclick={() => onClose?.()} />
       <div class="flex">
-        <IconButton icon="gear" label="Settings" testid="deck.settings" onclick={onSettings} />
+        <IconButton icon="gear" label="Settings" testid="deck.settings" onclick={() => onSettings?.()} />
         <IconButton icon="plus" label="Add card" testid="deck.add" onclick={onAdd} />
       </div>
     </header>

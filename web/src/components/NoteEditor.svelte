@@ -21,6 +21,7 @@
     onLeave,
     onStay,
     onEscape,
+    onClearSelection,
   }: {
     store: EditorStore;
     wide?: boolean;
@@ -28,6 +29,8 @@
     /** "Keep editing": the editor stays where it is. */
     onStay?: () => void;
     onEscape?: () => void;
+    /** Esc anywhere else in the pane, or with nothing focused (wide): leave the note, asking first if dirty. */
+    onClearSelection?: () => void;
   } = $props();
 
   let body = $state<HTMLElement>();
@@ -55,9 +58,20 @@
   }
 
   function onkeydown(event: KeyboardEvent) {
-    if (!isSaveKey(event, wide) || store.isDiscardShown) return;
-    event.preventDefault();
+    if (wide && event.key === "Escape") return onPaneEscape(event);
+    if (!isSaveKey(event, wide)) return;
+    event.preventDefault(); // even when it can't save: ⌘S never opens the browser's Save dialog
+    if (store.isDiscardShown) return;
     if (!wide || store.canSaveChanges) store.save();
+  }
+
+  /** Esc not taken by a field, a row or the search: on the pane's toolbar, form or nothing focused, it leaves. */
+  function onPaneEscape(event: KeyboardEvent) {
+    const target = event.target as Element;
+    const inPane = target === document.body || target.closest("section[aria-labelledby='editor-title']");
+    if (event.defaultPrevented || store.isDiscardShown || !inPane) return;
+    event.preventDefault();
+    onClearSelection?.();
   }
 
   /** Esc in a field when wide: back to the selected row (the browser's own Esc on a field does nothing useful). */

@@ -7,6 +7,7 @@ import Shortcuts from "../src/components/Shortcuts.svelte";
 import type { Api } from "../src/lib/api";
 import type { Session } from "../src/lib/session";
 import type { Note } from "../src/lib/types";
+import { searchDelay } from "../src/state/deck.svelte";
 import { basicCard, fakeWidth, note, settle, stats } from "./fakes";
 
 afterEach(() => {
@@ -28,7 +29,13 @@ async function start(path: string, wide = true) {
     updateNote: vi.fn(async (id: string): Promise<Note> =>
       note(id, { fields: { front: "edited", back: `back ${id}` } }),
     ),
-    deleteNote: vi.fn(async () => {}),
+    deleteNote: vi.fn(
+      async (id: string) =>
+        void notes.splice(
+          notes.findIndex((n) => n.id === id),
+          1,
+        ),
+    ),
     me: vi.fn(async () => ({ id: "u", email: "ada@example.com", provider: "google", created_at: "" })),
   };
   const session = { refresh: async () => "ok", signOut: vi.fn(async () => {}) };
@@ -190,6 +197,103 @@ describe("App from 1024 px", () => {
     await key("n");
     await settle();
     expect(location.pathname).toBe("/app/cards/new");
+  });
+
+  it("Delete in the pane goes to Cards with nothing selected, not Back to the row selected before", async () => {
+    const app = await start("/app/cards");
+    await fireEvent.click(screen.getByTestId("deck.row.n1"));
+    await settle();
+    await fireEvent.click(screen.getByTestId("deck.row.n2"));
+    await settle();
+    const entries = history.length;
+    await fireEvent.click(screen.getByTestId("editor.delete"));
+    for (let i = 0; i < 3; i++) await settle();
+    expect(app.deleteNote).toHaveBeenCalledWith("n2");
+    expect(location.pathname).toBe("/app/cards");
+    expect(history.length).toBe(entries);
+    expect(screen.getByTestId("deck.detail.empty")).toBeTruthy();
+    expect(screen.queryByTestId("deck.row.n2")).toBeNull();
+    expect(screen.getByTestId("nav.cards.count").textContent).toBe("2");
+  });
+
+  it("⌘S is always kept from the browser, even when there is nothing to save", async () => {
+    const app = await start("/app/cards");
+    await fireEvent.click(screen.getByTestId("deck.row.n1"));
+    await settle();
+    const event = new KeyboardEvent("keydown", { key: "s", metaKey: true, bubbles: true, cancelable: true });
+    screen.getByTestId("editor.front").dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    await settle();
+    expect(app.updateNote).not.toHaveBeenCalled();
+  });
+
+  it("Save keeps the same editor mounted: focus stays in the field", async () => {
+    await start("/app/cards");
+    await fireEvent.click(screen.getByTestId("deck.row.n1"));
+    await settle();
+    const front = screen.getByTestId("editor.front") as HTMLTextAreaElement;
+    front.focus();
+    await fireEvent.input(front, { target: { value: "edited" } });
+    await key("s", { ctrlKey: true });
+    for (let i = 0; i < 3; i++) await settle();
+    expect(screen.getByTestId("editor.front")).toBe(front);
+    expect(document.activeElement).toBe(front);
+  });
+
+  it("↓ with a dirty editor: Keep editing leaves the selection and focus on the open note's row", async () => {
+    await start("/app/cards");
+    await fireEvent.click(screen.getByTestId("deck.row.n1"));
+    await settle();
+    await fireEvent.input(screen.getByTestId("editor.front"), { target: { value: "edited" } });
+    screen.getByTestId("deck.row.n1").focus();
+    await key("ArrowDown");
+    await settle();
+    expect(location.pathname).toBe("/app/cards/n1");
+    expect(document.activeElement).not.toBe(screen.getByTestId("deck.row.n2"));
+    await fireEvent.click(screen.getByTestId("editor.keepEditing"));
+    await settle();
+    expect(location.pathname).toBe("/app/cards/n1");
+    expect(screen.getByTestId("deck.row.n1").getAttribute("aria-current")).toBe("true");
+    expect(document.activeElement).toBe(screen.getByTestId("deck.row.n1"));
+  });
+
+  it("Esc in a dirty pane outside a field (a toggle, nothing focused) asks, then Discard clears the selection", async () => {
+    await start("/app/cards");
+    await fireEvent.click(screen.getByTestId("deck.row.n1"));
+    await settle();
+    await fireEvent.input(screen.getByTestId("editor.front"), { target: { value: "edited" } });
+    screen.getByTestId("editor.direction.front-back").focus();
+    await key("Escape");
+    await settle();
+    expect(location.pathname).toBe("/app/cards/n1");
+    await fireEvent.click(screen.getByTestId("editor.keepEditing"));
+    await settle();
+
+    (document.activeElement as HTMLElement).blur();
+    await key("Escape");
+    await fireEvent.click(screen.getByTestId("editor.discard"));
+    await settle();
+    expect(location.pathname).toBe("/app/cards");
+  });
+
+  it("the sidebar count is the whole deck: a search doesn't change it", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const app = await start("/app/cards");
+    app.notes.mockImplementation(async (query?: string) =>
+      query ? [note("n1")] : [note("n1"), note("n2"), note("n3")],
+    );
+    await fireEvent.input(screen.getByTestId("deck.search"), { target: { value: "n1" } });
+    vi.advanceTimersByTime(searchDelay);
+    await settle();
+    expect(screen.queryByTestId("deck.row.n2")).toBeNull();
+    expect(screen.getByTestId("nav.cards.count").textContent).toBe("3");
+    vi.useRealTimers();
+  });
+
+  it("Study in the shell gets the desktop rows in its shortcuts sheet (AC 58)", async () => {
+    await start("/app/");
+    await key("?");
+    expect(screen.getByTestId("study.shortcuts").textContent).toContain("Move in the cards list");
   });
 
   it("below 1024 px nothing of the shell renders (AC 49)", async () => {

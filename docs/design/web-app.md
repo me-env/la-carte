@@ -936,7 +936,7 @@ sidebar or the `+`) opens `/app/cards/new` in the pane and focuses Front, as tod
 border-hairline px-6` with "Settings" (`#settings-title`, `text-subheadline font-semibold`). No back chevron
 (`settings.back` is not rendered; the sidebar is the way out). Body `px-6 pb-10` > `max-w-measure`, left-aligned; every
 group as §5/§6. **Access Tokens** replaces Settings in the same pane. Its toolbar starts with a text button "Settings"
-(`text-subheadline text-ink-secondary hover:text-ink`, glyph `back` 14 px, id `tokens.back`), then the title "Access
+(`text-subheadline text-ink-secondary hover:text-ink`, glyph `back` 18 px, id `tokens.back`), then the title "Access
 Tokens", with `+` on the right. The create and created forms stay dialogs. The sidebar keeps **Settings** current on
 both routes.
 
