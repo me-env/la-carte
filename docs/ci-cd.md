@@ -22,9 +22,9 @@ push to main ──┬─ API ────────────────�
                ├─ iOS unit tests                     ├─► Deploy API (Dokploy) → wait → scripts/api-live-check.sh
                └─ iOS UI build (once: build-for-testing → artifact `ui-products`)
                     ├─ iOS E2E (live API), same build ┘    ≈ 19 min after the run starts
-                    └─ iOS UI, 8 shards (light + dark), no build: download, boot, test
+                    └─ iOS UI, 9 shards (light + dark), no build: download, boot, test
                          notes │ deck │ edit-settings │ widget-lengths │ ratings-activity │ theme-report │
-                         study-logo │ rest
+                         study-logo │ connect-ai │ rest
 
 nightly 03:00 UTC (schedule) and manual run (workflow_dispatch): same jobs as a push to main.
 The deploy job runs only on push and on a manual run of main.
@@ -169,7 +169,8 @@ mode. `qa-validator` owns the list. Keep it under about 10 tests and pick tests 
 
 **Shards** (job `ios-ui`, matrix): whole `XCTestCase` classes, balanced on measured CI durations. Every shard prints
 its `### Test time` (minutes per class, retries included; `ci/summary.sh --timing`) on the run's page, and a
-`UI shard near its timeout` warning above 30 min of tests (the step times out at 40). The `rest` shard runs
+`UI shard near its timeout` warning above 30 min of tests (the step times out at 40, the job at 55: download up to
+6 min on xcode-27 + boot + tests + upload). The `rest` shard runs
 `-only-testing:LaCarteUITests` minus every class the other shards name, so a new class runs there without any change.
 On that warning, move a class to the smallest named shard (and add it to `rest`'s skips). `MarketingUITests` (demo
 frames) never runs on CI. The `*_liveAPI` tests skip in the mock shards and run in E2E.
@@ -181,16 +182,26 @@ download/boot; 138 min of tests): 5 shards end ≈ +48 min after the build, 6 �
 took 39 of its 40 min). Cost: ≈ +20 macOS runner-minutes per run (more `download + boot`), so a queued run behind it
 waits ≈ 4 min longer.
 
-| Shard | Classes (CI min, mean of runs 46359689416, 46350347974, 46340463520; max) | Tests (mean / max) |
+Xcode 27.2 / iOS 27.2 (`xcode-27`, 2026-12-01) is ≈ 1.25× slower per test than macos-26 (median over the 122 tests
+that ran in both 46602676807 and 46632217665; 27 tests were faster, 37 over 1.5× slower). Estimates below: the
+xcode-27 run 46632217665 where the class finished, else 1.25 × the macos-26 mean of runs 46544230927, 46545248012,
+46602676807, 46604262858, 46619299226 (retries included).
+
+| Shard | Classes (est. min on xcode-27) | Tests (est.) |
 |---|---|---|
-| notes | Notes 19.8 (21.6) | 19.8 / 21.6 |
-| deck | Deck 18.8 (20.5) | 18.8 / 20.5 |
-| edit-settings | StudyEdit 9.7, Settings 7.8 | 17.5 / 20.1 |
-| widget-lengths | Widget 12.2, StudyLengths 4.8 | 17.0 / 18.7 |
-| ratings-activity | Ratings 11.3, Activity 2.9, Refresh 2.5 | 16.7 / 19.0 |
-| theme-report | Theme 9.5, Report 6.6 | 16.1 / 16.8 |
-| study-logo | StudyAnswerAlign 4.7, Logo 4.4, StudyMilestones 4.1, LaCarte 1.3, Study 1.3, Launch 0.7 | 16.5 / 18.7 |
-| rest | AccessTokens 7.7, SignIn 7.2, StudyRevealLift 1.1 (+ any new class) | 16.0 / 20.0 |
+| notes | Notes 18.7, StudyRevealLift 1.3 | 20.0 |
+| deck | Deck 22.4 | 22.4 |
+| edit-settings | StudyEdit 7.0, Settings 8.9, Study 2.4, LaCarte 1.6, Launch 1.0 | 20.9 |
+| widget-lengths | Widget 16.2, StudyLengths 5.7 (≈ 11 while the forest test is quarantined) | 21.9 |
+| ratings-activity | Ratings ≈ 15 (19 with a retry), Activity 6.6 | 21.6 |
+| theme-report | Theme 12.3, Report 10.0 | 22.3 |
+| study-logo | StudyAnswerAlign 6.5, StudyMilestones ≈ 6 (12 with a retry), Logo 5.0, Refresh 3.9 | 21.4 |
+| connect-ai | ConnectAI 20.5 (macos-26: 11.5–22.4) | 20.5 |
+| rest | AccessTokens 11.4, SignIn 7.9 (+ any new class) | 19.3 |
+
+Why 9: 8 shards would need ≈ 24 min of tests each on xcode-27 with indivisible classes of 20–22 min, i.e. ≈ 30 on a
+slow runner, at the warning line. The 9th shard runs in a third wave (≈ +10 min wall-clock on a full run in the
+wave model above), a fair price for a green `main`.
 
 2026-11-25: `rest` had grown to Logo + Notes + StudyEdit + StudyLengths + StudyMilestones + Refresh + Widget
 (≈ 48 min of tests) and hit the 40 min step timeout on every run since 2026-11-23 (runs 45137446390, 45165043450,
@@ -198,15 +209,20 @@ waits ≈ 4 min longer.
 2026-11-26: 029 added `ActivityUITests` and `NotesUITests` grew to ≈ 17 min: `rest` hit the 40 min timeout again (run
 45811826958). Notes, Logo and StudyMilestones moved to a 5th shard.
 2026-11-30: 5 shards ran 28–36 min of tests (steps 27–39 min; runs 46340463520, 46350347974, 46359689416): split into
-the 8 above.
+8 shards.
+2026-12-01: `ConnectAIUITests` (connect-ai merge) landed in `rest` (11.5–22.4 min on macos-26) and took it to
+28–43 min: `rest` hit the 40 min step timeout in 46545248012 and 46619299226 (macos-26) and 46632217665 (xcode-27,
+where AccessTokens + 1 ConnectAI test alone took 19 min). ConnectAI got its own shard; every shard rebalanced for the
+1.25× slower xcode-27 (table above).
 
 **Quarantine** (`-skip-testing` in the shard, `ci.yml`). A quarantined test still runs locally and in
 `ui-only.yml`; the owner fixes it, then removes the skip.
 
 | Test | Owner | Failure on CI | Fix |
 |---|---|---|---|
+| `WidgetUITests/testWidget_galleryForestAndForcedThemes` (shard `widget-lengths`, since 2026-12-01) | `qa-validator` | "exceeded execution time allowance of 10 minutes" on xcode-27 (run 46632217665). Not a hang: steady progress to the end, one 83 s accessibility query; it was at the 3rd forced-dark tile of ≈ 20. It took 341–511 s on macos-26 (5 runs) with the 600 s allowance (`scripts/ios-ui-test.sh`), ≈ 690 s on xcode-27; xcodebuild does not retry a test past its allowance | Split it at the forced-themes loop into `testWidget_galleryForest` and `testWidget_galleryForcedThemes` (≈ 5–6 min each on xcode-27), then remove the `-skip-testing` |
 
-None today. Released 2026-11-27: `DeckUITests/testDeck_addFromDeck` (the app re-requests Front focus until UIKit
+Released 2026-11-27: `DeckUITests/testDeck_addFromDeck` (the app re-requests Front focus until UIKit
 really begins editing; spec 002 #6). Released 2026-11-26: `LogoUITests/testStudy_launchShowsFirstCardNoLogo` (one query per check;
 limit 2.5 s when `CI` is set, which `scripts/ios-ui-test.sh` passes to the test runner as `TEST_RUNNER_CI`; 1.5 s locally).
 
