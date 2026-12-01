@@ -120,7 +120,7 @@ with "profile doesn't include Sign in with Apple".
 ## How it works
 
 ```
-git tag v1.0.0 && git push --tags
+Actions → iOS Ad Hoc → Run workflow   (manual only; version tags go to TestFlight, see "Releasing a version")
         │
         ▼
 GitHub Actions "iOS Ad Hoc" (.github/workflows/adhoc.yml, macos-26, environment: prod)
@@ -130,7 +130,7 @@ GitHub Actions "iOS Ad Hoc" (.github/workflows/adhoc.yml, macos-26, environment:
                     same device UDIDs in both profiles, App Group signed + in both profiles,
                     Sign in with Apple signed + in the app's profile, absent from the widget,
                     LaCarteDefaultAPIURL https on every target (value not printed: public logs)
-        │  artifact "la-carte-ipa" + GitHub Release asset
+        │  artifact "la-carte-ipa"
         ▼
 scripts/ios-install-device.sh   downloads the latest .ipa (gh) → xcrun devicectl install → launch
 ```
@@ -221,27 +221,40 @@ Apple account, so no agent runs them for you. This is what worked on 2026-11-21.
    ```
    The first launch of an Ad Hoc build may ask you to trust the developer: on the iPhone, Settings →
    General → VPN & Device Management.
-5. For CI: one-time setup steps 2 to 4 (the `prod` secret, an Admin-role key, the server URL variable), then tag as below.
+5. For CI: one-time setup steps 2 to 4 (the `prod` secret, an Admin-role key, the server URL variable), then run the workflow (Actions → iOS Ad Hoc).
 
 Verified 2026-11-21: signed with the Xcode account, `ci/verify-ipa.sh` passed, installed and launched on
-the iPhone. (That run showed version 0.0.0; local builds now default to the latest `v*` tag, else 1.0.0.)
+the iPhone. (Local Ad Hoc builds are version 0.0.0 unless `VERSION` is set.)
 
 ## Everyday
 
 | I want to… | Run |
 |---|---|
-| ship a build to my phone | `git tag v1.0.0 && git push --tags`, then `scripts/ios-install-device.sh` |
-| rebuild without a tag | Actions → iOS Ad Hoc → Run workflow |
+| release a version to TestFlight | `git tag vX.Y.Z <commit of main with green CI> && git push origin vX.Y.Z` (see "Releasing a version") |
+| ship an Ad Hoc build to my phone | `gh workflow run adhoc.yml --ref main`, then `scripts/ios-install-device.sh` |
 | build the .ipa locally | `scripts/ios-adhoc.sh` (Xcode account) |
 | reproduce CI signing locally | `AC_API_KEY_PATH=…/AuthKey_<KEY_ID>.p8 ASC_KEY_ID=… ASC_ISSUER_ID=… scripts/ios-adhoc.sh` |
 | install a local .ipa | `scripts/ios-install-device.sh build/export/LaCarte.ipa` |
 | debug on device | open `ios/LaCarte.xcodeproj`, choose the iPhone, Run |
-| upload a TestFlight build | `gh workflow run testflight.yml --ref main`, or locally `scripts/ios-testflight.sh` (see "TestFlight" below) |
+| upload a TestFlight build without a tag | `gh workflow run testflight.yml --ref main -f version=X.Y.Z`, or locally `VERSION=X.Y.Z scripts/ios-testflight.sh` |
 
-Versioning: in the Ad Hoc workflow, `MARKETING_VERSION` comes from the tag (`v1.2.0` → `1.2.0`, untagged runs
-`0.0.<run>`) and the build number is the workflow run number. Everywhere else (the TestFlight workflow, the Mac),
-`VERSION` defaults to the latest `v*` tag (else `1.0.0`, the App Store version) and the build number to a UTC timestamp
-(`YYYYMMDDHHMM`, `ci/archive.sh`); override with `VERSION=… BUILD_NUMBER=…`.
+Versioning: Ad Hoc builds are never uploaded: `0.0.<run>` in CI (build number: run number), `0.0.0` on the Mac
+(`scripts/ios-adhoc.sh`). TestFlight builds take the version from the `vX.Y.Z` tag (tag push) or the required
+`version` input (manual run); on the Mac, `VERSION`, else the latest `v*` tag. Nothing falls back to a default
+version: without one, `ci/archive.sh` fails ("not X.Y.Z"). The build number is a UTC timestamp (`YYYYMMDDHHMM`);
+override with `BUILD_NUMBER=…`.
+
+## Releasing a version
+
+```bash
+git fetch origin && git tag v1.0.2 origin/main   # a commit of main whose CI run is green
+git push origin v1.0.2                           # → testflight.yml: builds, uploads and distributes 1.0.2
+```
+
+The tag push runs `testflight.yml` only (`ci.yml` runs on branch pushes, `adhoc.yml` is manual). The workflow
+checks the tag is `vX.Y.Z`, that the commit is on `main`, and that a CI run on `main` for that commit succeeded;
+if CI is still running, wait for it, then re-run the failed job. A version that App Store Connect already
+closed (released) is rejected at upload: bump the version. The `prod` environment allows `main` and `v*` tags.
 
 ## TestFlight
 
@@ -249,16 +262,16 @@ App record: "Alfred la Carte", bundle ID `fr.lacarte.app`, created by the user o
 checklist (privacy, review, external testers) is `docs/release-app-store.md`.
 
 ```bash
-gh workflow run testflight.yml --ref main                    # CI: latest v* tag (else 1.0.0)
-gh workflow run testflight.yml --ref main -f version=1.0.1    # CI: explicit marketing version
+git push origin v1.0.2                                        # CI: release from a tag (see "Releasing a version")
+gh workflow run testflight.yml --ref main -f version=1.0.1    # CI: manual run, version required
 AC_API_KEY_PATH=…/AuthKey_<KEY_ID>.p8 ASC_KEY_ID=<KEY_ID> scripts/ios-testflight.sh   # Mac: archive, export, verify, upload, groups
 scripts/ios-testflight.sh --no-upload   # stop after verify: App Store-signed build/export/LaCarte.ipa
 ```
 
-The workflow (`.github/workflows/testflight.yml`, Actions → iOS TestFlight) is manual only, on the `prod`
+The workflow (`.github/workflows/testflight.yml`, Actions → iOS TestFlight) runs on `vX.Y.Z` tag pushes and by hand, on the `prod`
 environment like `adhoc.yml`: same secret `AC_API_KEY_BASE64`, variables `ASC_KEY_ID`/`ASC_ISSUER_ID` and
-`LA_CARTE_DEFAULT_API_URL`, same "Remove API key" `always()` step. It checks out with tags (`fetch-depth: 0`) so
-the version is the same as on the Mac, runs one upload at a time (`concurrency: testflight`), and uploads no
+`LA_CARTE_DEFAULT_API_URL`, same "Remove API key" `always()` step. It checks out the full history (`fetch-depth: 0`) to
+check a tagged commit is on `main`, runs one upload at a time (`concurrency: testflight`), and uploads no
 artifact (an App Store-signed .ipa doesn't install on the phone directly). No local simulator or Xcode needed.
 
 Same steps as Ad Hoc, with `EXPORT_METHOD=appstore`:

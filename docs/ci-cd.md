@@ -1,7 +1,7 @@
 # CI/CD: from a push to production
 
-Owner: `cicd-lead` agent. Workflows: `.github/workflows/ci.yml` (every push/PR/nightly) and `ui-only.yml` (manual: selected UI tests, below). Signing and Ad Hoc builds
-(`adhoc.yml`) belong to `release-engineer` (see `release.md`). The API server setup is in `deploy.md`.
+Owner: `cicd-lead` agent. Workflows: `.github/workflows/ci.yml` (every push/PR/nightly) and `ui-only.yml` (manual: selected UI tests, below). Signing, Ad Hoc builds
+(`adhoc.yml`) and TestFlight releases (`testflight.yml`) belong to `release-engineer` (see `release.md`). The API server setup is in `deploy.md`.
 
 ## Pipeline map
 
@@ -101,6 +101,12 @@ findings today, in `adhoc.yml` and `ui-only.yml`'s intended `$ONLY_TESTING` spli
 uvx --from shellcheck-py==0.11.0.1 shellcheck -S warning scripts/*.sh ci/*.sh marketing/*.sh
 ```
 
+## Releasing the app
+
+Tag a commit of `main` whose CI is green and push the tag: `git tag vX.Y.Z origin/main && git push origin vX.Y.Z`.
+That runs `testflight.yml` only (`ci.yml` triggers on branches, so no API deploy; `adhoc.yml` is manual). Details:
+`release.md` "Releasing a version".
+
 ## Path filters
 
 `ci/changes.sh` sorts the changed files (a PR: against its base; a push to `main`: against the newest `main` commit
@@ -135,7 +141,8 @@ every test's recording (`recordings/`) and the runner output (`logs/`). No deplo
 
 | What | Gated by | Not gated by |
 |---|---|---|
-| API deploy (image: API + web app) | `API (docker compose)` green, plus `Web app` when `web/` (or the API) changed, plus `API (ruff + pytest)` and `iOS E2E (live API)` when the API changed, on that exact commit, which is also the head of `main`; only when an image input (`api/`, `web/`, `docker-compose.yml`, `.dockerignore`) changed since the last green run | iOS unit tests and UI shards (the app ships separately, via `adhoc.yml`) |
+| API deploy (image: API + web app) | `API (docker compose)` green, plus `Web app` when `web/` (or the API) changed, plus `API (ruff + pytest)` and `iOS E2E (live API)` when the API changed, on that exact commit, which is also the head of `main`; only when an image input (`api/`, `web/`, `docker-compose.yml`, `.dockerignore`) changed since the last green run | iOS unit tests and UI shards (the app ships separately, via `testflight.yml`) |
+| TestFlight release (`testflight.yml`, on a `vX.Y.Z` tag push) | the tag is `vX.Y.Z`, its commit is on `main` and has a green `ci.yml` run on `main` (re-run the job once CI is green) | anything else: manual runs (`-f version=X.Y.Z`) skip the CI check |
 | PR merge | every job of the PR run that its changes need (unit + API + smoke) | the full UI suite (it runs on `main` and nightly) |
 
 **Smoke set** (in `ci.yml`, job `ios-ui-smoke`): core study, deck, settings/setup and refresh flows in light
