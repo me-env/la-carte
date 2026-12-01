@@ -298,7 +298,9 @@ final class RatingsUITests: XCTestCase {
       revealCard(app, back: back)
       XCTAssertGreaterThan(el(app, "study.back").frame.maxY, cardArea(app).frame.maxY - 40, "long card doesn't scroll")
       let before = el(app, "study.back").frame
-      drag(app, dx: step.dx, dy: step.dy, hold: 0.4)
+      // Slow: on a loaded CI runner a default-speed drag reached the app coalesced, the pan began late and lost part
+      // of its translation (45° at 0.28 w, just past the 0.25 w easy ring, rated good: run 46712499360).
+      drag(app, dx: step.dx, dy: step.dy, hold: 0.4, velocity: .slow)
       let ringShown = ring(app).exists  // still held: the dial must be up for a rating drag
       if let rating = step.rating {
         posts += 1
@@ -612,11 +614,12 @@ final class RatingsUITests: XCTestCase {
 
   /// Real drag from the card's centre by `(dx, dy)` card widths (y down), then release.
   @MainActor
-  private func drag(_ app: XCUIApplication, dx: Double, dy: Double, hold: TimeInterval = 0) {
+  private func drag(_ app: XCUIApplication, dx: Double, dy: Double, hold: TimeInterval = 0,
+                    velocity: XCUIGestureVelocity = .default) {
     let card = el(app, "study.card"), w = card.frame.width
     let start = card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
     let end = start.withOffset(CGVector(dx: dx * w, dy: dy * w))
-    start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .default, thenHoldForDuration: hold)
+    start.press(forDuration: 0.05, thenDragTo: end, withVelocity: velocity, thenHoldForDuration: hold)
   }
 
   @MainActor

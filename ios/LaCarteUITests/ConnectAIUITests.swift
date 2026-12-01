@@ -344,7 +344,8 @@ final class ConnectAIUITests: SettingsTestCase {
 
   @MainActor
   private func checkCodingAgents(_ ids: [String]) {
-    continueAfterFailure = true
+    // Stop at the first failure: each attempt takes minutes on CI, and a retry starts over anyway.
+    continueAfterFailure = false
     for appearance in [XCUIDevice.Appearance.light, .dark] {
       XCUIDevice.shared.appearance = appearance
       let app = launch(api: .mock)
@@ -393,7 +394,7 @@ final class ConnectAIUITests: SettingsTestCase {
           assertSetup(app, guide, command: Self.codexTokenCommand, diff: Self.codexTokenDiff,
                       diffNote: Self.codexTokenDiffNote, token: tokenValue)
           snapshot("connect-guide-codex-token", appearance: appearance)
-          scrollIntoView(app, el(app, "settings.connect.guide.copyToken"))
+          scrollFullyIntoView(app, el(app, "settings.connect.guide.copyToken"))
           snapshot("connect-guide-codex-token-bottom", appearance: appearance)
           // Copy Token → Copied for 2 s (pasteboard content and copySecret are the unit test's).
           assertCopiedFlash(el(app, "settings.connect.guide.copyToken"), idle: "Copy Token")
@@ -422,7 +423,7 @@ final class ConnectAIUITests: SettingsTestCase {
                       diffNote: Self.vibeTokenDiffNote, token: tokenValue)
           scrollIntoView(app, el(app, "settings.connect.guide.diff"), maxSwipes: 2)
           snapshot("connect-guide-vibecli-token", appearance: appearance)
-          scrollIntoView(app, el(app, "settings.connect.guide.copyToken"))
+          scrollFullyIntoView(app, el(app, "settings.connect.guide.copyToken"))
           snapshot("connect-guide-vibecli-token-bottom", appearance: appearance)
         }
         closeGuide(app, guide)
@@ -547,8 +548,9 @@ final class ConnectAIUITests: SettingsTestCase {
     let reads = shots.map { (at: $0.at, shot: $0.shot, text: recognizedText(in: $0.shot, frame: frame)) }
     note("\(idle) after the tap: " + reads.map { String(format: "%.1f s '%@'", $0.at, $0.text) }.joined(separator: ", "))
     let copied = reads.first { $0.text.contains("Copied") && !$0.text.contains("Copy") }
-    XCTAssertNotNil(copied, "\(idle): no 'Copied' on screen after the tap (read \(reads.map(\.text)))",
+    XCTAssertNotNil(copied, "\(idle): no 'Copied' on screen after the tap in \(frame) (read \(reads.map(\.text)))",
                     file: file, line: line)
+    guard copied != nil else { return }  // no 30 s wait for a revert that can't be timed
     if let name {
       let attachment = XCTAttachment(screenshot: (copied ?? reads[0]).shot)
       attachment.name = "\(name)-\(appearance == .dark ? "dark" : "light")"
@@ -578,6 +580,23 @@ final class ConnectAIUITests: SettingsTestCase {
       return "<Vision error: \(error)>"
     }
     return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+  }
+
+  /// `scrollIntoView` stops once the element is hittable, which is as soon as its centre is on screen: a button at
+  /// the sheet's bottom edge then sits half under the home indicator, where the Vision read of its label sees nothing
+  /// (CI run 46712499360, Copy Token). This scrolls on until the whole frame is 80 pt clear of the screen's bottom.
+  @MainActor
+  private func scrollFullyIntoView(_ app: XCUIApplication, _ element: XCUIElement) {
+    scrollIntoView(app, element)
+    let bottom = app.windows.firstMatch.frame.maxY - 80
+    var swipes = 0
+    while element.frame.maxY > bottom, swipes < 3 {
+      let window = app.windows.firstMatch
+      window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+      swipes += 1
+    }
+    XCTAssertLessThanOrEqual(element.frame.maxY, bottom, "\(element.identifier) still at the screen's bottom edge")
   }
 
   @MainActor
