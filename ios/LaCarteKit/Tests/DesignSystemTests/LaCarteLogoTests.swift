@@ -127,4 +127,22 @@ struct LaCarteLogoTests {
     let card = LogoGeometry.card
     return path.contains(CGPoint(x: card.midX, y: card.maxY - 10)) || path.boundingRect.contains(card)
   }
+
+  /// Spec 035: fully released, the line is exactly the stroked centreline (what the chart morph starts from), and the
+  /// public centreline is the same curve in the unit square.
+  @Test func releasedLineIsTheStrokedCentreline() {
+    #expect(LogoGeometry.releasedLine(1) == LogoGeometry.stroked(LogoGeometry.centreline))
+    #expect(LogoGeometry.releasedLine(2) == LogoGeometry.releasedLine(1))
+    #expect(LaCarteLogo.centreline.count == LogoGeometry.curve.count)
+    #expect(LaCarteLogo.centreline[LaCarteLogo.resetIndex] == CGPoint(x: LogoGeometry.curve[LogoGeometry.resetTop].x / 100,
+                                                                      y: LogoGeometry.curve[LogoGeometry.resetTop].y / 100))
+    #expect(LaCarteLogo.lineWidth == LogoGeometry.strokeWidth / 100)
+  }
+
+  /// At release 0 the bar and its foot are whole: the released line covers the mark's full line.
+  @Test func unreleasedLineKeepsTheBar() {
+    let line = LogoGeometry.releasedLine(0)
+    #expect(line.contains(CGPoint(x: LogoGeometry.bar.minX + 1, y: LogoGeometry.bar.midY)))
+    #expect(!LogoGeometry.releasedLine(1).contains(CGPoint(x: LogoGeometry.bar.minX + 1, y: LogoGeometry.bar.midY)))
+  }
 }

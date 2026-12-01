@@ -112,6 +112,17 @@ struct DesignSystemGalleryContent: View {
         }
       }
       .accessibilityIdentifier("gallery.logo.phases")
+      // Spec 035: the mark letting go of its line, the start of the morph into the memory chart.
+      HStack(spacing: Theme.Spacing.m) {
+        ForEach([0, 0.33, 0.67, 1], id: \.self) { release in
+          VStack(spacing: Theme.Spacing.xs) {
+            LaCarteLogo(release: release).frame(width: 56, height: 56)
+            Text("release \(release.formatted(.percent.precision(.fractionLength(0))))")
+              .font(.meta).foregroundStyle(Theme.secondaryInk)
+          }
+        }
+      }
+      .accessibilityIdentifier("gallery.logo.release")
       HStack(spacing: Theme.Spacing.l) {
         VStack(spacing: Theme.Spacing.xs) {
           LaCarteLaunchMark().frame(width: 56, height: 56)

@@ -10,31 +10,63 @@ import SwiftUI
 /// `matchedGeometryEffect`.
 public struct LaCarteLogo: View, Animatable {
   nonisolated public var progress: Double
+  /// 0 = the mark, 1 = the line alone: the card fades away, the line inside it fills in pink and the reset bar
+  /// narrows to the stroke, leaving exactly `LaCarteLogo.centreline` stroked at `LaCarteLogo.lineWidth` (round caps
+  /// and joins). The start of spec 035's morph into the memory chart. Only meaningful at `progress` 1, on
+  /// `Theme.background`.
+  nonisolated public var release: Double
 
-  public init(progress: Double = 1) {
+  public init(progress: Double = 1, release: Double = 0) {
     self.progress = progress
+    self.release = release
   }
 
   /// `nonisolated`: `Animatable` isn't main-actor isolated, but `View` makes the struct `@MainActor`.
-  nonisolated public var animatableData: Double {
-    get { progress }
-    set { progress = newValue }
+  nonisolated public var animatableData: AnimatablePair<Double, Double> {
+    get { AnimatablePair(progress, release) }
+    set { (progress, release) = (newValue.first, newValue.second) }
   }
 
   public var body: some View {
     let geometry = LogoGeometry(progress: progress)
+    let release = min(max(release, 0), 1)
     ZStack {
-      UnitShape(path: geometry.cardBody)
-        .fill(Theme.ink)
-        .opacity(geometry.cardOpacity)
-      UnitShape(path: geometry.lineOutside)
-        .fill(Theme.accent)
+      if release > 0 {
+        // The whole line under the fading card. While the card fades, its part of the line is painted over in the
+        // background (the cut-out), so the line fills in pink; the hole narrows with the bar.
+        let line = LogoGeometry.releasedLine(release)
+        UnitShape(path: line)
+          .fill(Theme.accent)
+        Group {
+          UnitShape(path: LogoGeometry.cardShape.subtracting(line))
+            .fill(Theme.ink)
+          UnitShape(path: line.intersection(LogoGeometry.cardShape))
+            .fill(Theme.background)
+        }
+        .opacity(1 - release)
+      } else {
+        UnitShape(path: geometry.cardBody)
+          .fill(Theme.ink)
+          .opacity(geometry.cardOpacity)
+        UnitShape(path: geometry.lineOutside)
+          .fill(Theme.accent)
+      }
     }
     .aspectRatio(1, contentMode: .fit)
     .accessibilityElement()
     .accessibilityLabel("Alfred la Carte")
     .accessibilityAddTraits(.isImage)
   }
+}
+
+extension LaCarteLogo {
+  /// The forgetting curve's centreline in the unit square (0–1, y down, the logo's frame): decay 1, the reset
+  /// (`resetIndex - 1` → `resetIndex`, a vertical-ish jump up), a short plateau, decay 2. What a morph starts from.
+  public static let centreline: [CGPoint] = LogoGeometry.curve.map { CGPoint(x: $0.x / 100, y: $0.y / 100) }
+  /// `centreline[resetIndex]` is the top of the reset (the review).
+  public static let resetIndex = LogoGeometry.resetTop
+  /// The line's width as a share of the logo's side (6.7 pt at 64 pt).
+  public static let lineWidth = LogoGeometry.strokeWidth / 100
 }
 
 /// The logo's shapes in a 100×100 box, as a pure function of `progress` (tested in `LaCarteLogoTests`).
@@ -79,6 +111,23 @@ struct LogoGeometry: Equatable {
     let card = Path(roundedRect: Self.card, cornerRadius: Self.cardRadius).applying(settle)
     let line = line
     return line.isEmpty ? card : card.subtracting(line)
+  }
+
+  /// The settled card's outline.
+  static let cardShape = Path(roundedRect: card, cornerRadius: cardRadius)
+
+  /// The whole line with the card gone, at `release` (0–1): the stroked centreline plus the reset bar and its foot
+  /// narrowing to nothing around their centre, so at 1 it is the stroked centreline alone.
+  static func releasedLine(_ release: Double) -> Path {
+    var line = stroked(centreline)
+    let keep = 1 - min(max(release, 0), 1)
+    if keep > 0 {
+      for (rect, radius) in [(bar, barRadius), (barFoot, barFootRadius)] {
+        let narrowed = rect.insetBy(dx: rect.width * (1 - keep) / 2, dy: 0)
+        line = line.union(Path(roundedRect: narrowed, cornerRadius: min(radius, narrowed.width / 2)))
+      }
+    }
+    return line
   }
 
   /// The line outside the card (pink). Measured against the settled card, so it never changes once drawn.

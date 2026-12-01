@@ -54,4 +54,13 @@ struct ThemeColorTests {
     let channel = { (v: Float) in Int((v * 255).rounded()) }
     return channel(c.red) << 16 | channel(c.green) << 8 | channel(c.blue)
   }
+
+  /// Spec 035: few older lines stay visible, thousands fade to a floor, dark gets 60 %.
+  @Test func olderChartLinesFadeWithTheirCount() {
+    #expect(Theme.Chart.olderOpacity(count: 1, isDark: false) == 0.15)
+    #expect(abs(Theme.Chart.olderOpacity(count: 100, isDark: false) - 0.05) < 1e-9)
+    #expect(Theme.Chart.olderOpacity(count: 2_000, isDark: false) == 0.025)
+    #expect(abs(Theme.Chart.olderOpacity(count: 100, isDark: true) - 0.03) < 1e-9)
+    #expect(Theme.Chart.olderOpacity(count: 0, isDark: false) == 0.15)
+  }
 }

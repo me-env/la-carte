@@ -42,6 +42,9 @@ It may appear **only** in these places:
 5. A fifth of the `RatingDial`'s dots while a drag is held toward Forgot (spec 019 §3, user request 2026-11-22):
    the one colour cue that tells Forgot from Hard. It grows in with the scatter and is gone on release; the only
    moment two pink elements share the screen (with rule 4), and it is transient.
+6. The memory chart's lead line (spec 035): the logo's line, moved into the chart when the caught-up mark is tapped
+   (rule 1's line, so the logo is gone when it shows). Its prediction part is the same pink at 55 %. Every other
+   chart line is ink.
 
 Never: backgrounds, fills bigger than the logo's line, card text, body text, buttons/icons/toolbars, the rating row,
 error or empty states. Swipe-delete stays the **system red** (hue 3°, vs the pink's 346°), so the pink never means
@@ -82,6 +85,23 @@ Spacing `Theme.Spacing.xs/s/m/l/xl` = 4/8/16/24/40 (`xs` only for a caption tigh
   third-party literal palette, kept inside this file. Never tint, glass or restyle it; a future Sign in with Apple
   button gets the same size.
 - Settings rows (spec 003): text field on a `surface` row, radius 12, 44pt min height, like the deck search field.
+- **Memory chart** (`MemoryChart` in `CurvesFeature`, spec 035; tokens `Theme.Chart`). Swift Charts, Health-trend
+  quiet: no grid, no legend, no plot background, no dashes. One line per card (retrievability sawtooth):
+  | Line | Look |
+  |---|---|
+  | lead (the card just reviewed) | `accent`, 2 pt, full history in the window |
+  | today's others | `ink` 35 %, 1 pt, full history |
+  | Show all's older cards | `ink`, 0.5 pt, `olderOpacity(count:isDark:)` (0.5/√N, 0.025–0.15, ×0.6 dark/forest); **only their current decay** (last review → end): old teeth add noise, not meaning |
+  | prediction (after now) | the same line at 55 % of its opacity, same width, solid |
+  | now | `secondaryInk` 50 % hairline (0.75 pt), full plot height |
+
+  Axes: y from the **lowest plotted value** to 100 % (user, 2026-12-01), labels "100%" and the lowest value rounded
+  to a whole percent, trailing, centred on their values. x labels: "Now" centred under its hairline (a `RuleMark`
+  annotation, so it never drifts), the window's end date flush with the plot's right edge, and its start date flush
+  left only when now is more than 25 % into the window. All labels `.meta` `secondaryInk`, one baseline. Draw order:
+  older, today's, lead on top. No 90 % reference line (tried: noise without a label, a third y label with one).
+  Size: content width (24 pt side margins), 4:3; while it shows, the caught-up group lifts by `Chart.liftAbove`
+  (120 pt) to sit at the optical centre. Renders: `docs/design/renders/035/`.
 
 ## Liquid Glass (iOS 26; audit `docs/design/glass-audit-2026-11-22.md`)
 Uniform by **layer**, not by material: glass where Apple's own apps put it, nowhere else.
@@ -105,7 +125,7 @@ Uniform by **layer**, not by material: glass where Apple's own apps put it, nowh
   `.glassEffect`, which does too. Don't add your own fallback.
 
 ## Motion (`Theme.Motion`)
-`standard` ease-in-out 0.25 s (fades, reveals) · `logoDrawIn` 0.9 s · `logoTilt` 1.0 s (the launch mark's card laying flat from a 3D tilt) · `loadingPulse` 0.8 s. Every animation has a
+`standard` ease-in-out 0.25 s (fades, reveals) · `logoDrawIn` 0.9 s · `logoTilt` 1.0 s (the launch mark's card laying flat from a 3D tilt) · `loadingPulse` 0.8 s · `curvesMorph` ease-in-out 1.0 s (the caught-up mark becoming the memory chart, spec 035). Every animation has a
 Reduce Motion variant (a fade or nothing). Full motion principles: `docs/design/brand.md`.
 
 ## Logo (`DesignSystem/LaCarteLogo.swift`)
@@ -114,6 +134,9 @@ Built from shapes in tokens (`ink` card, `accent` line; the cut-out shows what's
 generated into `LaCarteLogoGeometry.swift` by `docs/design/brand/render.py` (don't edit by hand).
 `LaCarteLogo(progress:)` is animatable (0 → 1: the card settles, then the curve is drawn) and can be used with
 `matchedGeometryEffect`. `LaCarteLaunchMark()` draws in once while its card lays itself flat from a 3D tilt (frames: `RenderTests/launchMark`), 64 pt above Study's "All caught up" (`study.logo`); never at app launch, so nothing delays the first card; `LaCarteLoadingMark()` draws and erases the curve.
+`LaCarteLogo(release:)` (0 → 1) lets go of the line: the card and its cut-out fade, the line inside the card fills in
+pink and the reset bar narrows to the stroke, leaving `LaCarteLogo.centreline` (unit square) stroked at
+`LaCarteLogo.lineWidth`, the start of the memory chart morph (frames: `RenderTests/logoRelease`, on `background` only).
 Both honor Reduce Motion (static mark / opacity pulse). The line's first stroke-width grows from zero width, so
 nothing pops in or out at the start of a draw or the end of an erase (a round cap alone is a full dot).
 Sources, SVG/PNG exports and the app icon: `docs/design/brand/` (regenerate with `uv run docs/design/brand/render.py`). Usage rules for
@@ -222,7 +245,7 @@ Study screen catalogue: `scripts/ios-test.sh --render -only-testing:ScreenColorT
 `ios/LaCarteKit/Tests/ScreenColorTests/StudyRenders.swift` (docs/testing.md).
 
 - Background is `Theme.background` edge to edge, light **and** dark.
-- Nothing competes with the centered text; no default iOS blue tint (button tint = ink). Pink appears only in the 5 accent places.
+- Nothing competes with the centered text; no default iOS blue tint (button tint = ink). Pink appears only in the 6 accent places.
 - Buttons are the circle style, 44pt hit area, aligned to the same top margin.
 - Card text never truncates. Size and alignment follow its length (`CardText`, spec 017): a word or a short question is big and centred, a paragraph is smaller and leading-aligned, and the answer is always one tier below the question. One axis per card (spec 017 #16, user 2026-11-28): a question of 3+ rendered lines is leading at the column's 16 pt edge and its answer, whatever its length, shares that edge; a question of 1-2 lines is centred and its answer centres at 1-2 lines, leads at 3+. Weight transfer on every card (spec 017 #17): the answer is drawn in `ink` and on reveal the question (a person card's name or description prompt too, never the photo) crossfades to `recededInk` (`Motion.standard`, kept under Reduce Motion). Anything longer scrolls.
 - Dynamic Type at XL doesn't break layout.

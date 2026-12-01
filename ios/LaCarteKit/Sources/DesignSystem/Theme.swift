@@ -62,6 +62,35 @@ public enum Theme {
     )
     /// One half of the loading mark's loop (write, then erase).
     public static let loadingPulse = Animation.easeInOut(duration: 0.8)
+    /// The caught-up logo turning into the memory chart (spec 035): release, morph, reveal in one ease-in-out drive.
+    public static let curvesMorph = Animation.easeInOut(duration: 1.0)
+  }
+
+  /// The memory chart (spec 035, docs/design-system.md "Memory chart"): thin lines, no grid, the lead line pink.
+  public enum Chart {
+    /// Plot height as a share of its width (4:3).
+    public static let aspect: CGFloat = 3 / 4
+    /// The lead line (the card just reviewed, `accent`).
+    public static let leadWidth: CGFloat = 2
+    /// Today's other lines: `ink` at `lineOpacity`.
+    public static let lineWidth: CGFloat = 1
+    public static let lineOpacity = 0.35
+    /// Show all's older lines (their current decay only), `ink` at `olderOpacity(count:isDark:)`.
+    public static let olderWidth: CGFloat = 0.5
+    /// The prediction (after now) is the same line at this share of its own opacity: lighter, never dashed.
+    public static let predictionOpacity = 0.55
+    /// The "Now" hairline: `secondaryInk` at this opacity.
+    public static let nowWidth: CGFloat = 0.75
+    public static let nowOpacity = 0.5
+    /// Lifts the caught-up group toward the optical centre (~45 % of the screen) while the chart shows.
+    public static let liftAbove: CGFloat = 120
+
+    /// Older lines fade with their count so hundreds read as a soft tone, not a block; dark and forest show light
+    /// lines louder, so they get 60 %.
+    public static func olderOpacity(count: Int, isDark: Bool) -> Double {
+      let opacity = min(0.15, max(0.025, 0.5 / Double(max(count, 1)).squareRoot()))
+      return isDark ? opacity * 0.6 : opacity
+    }
   }
 }
 

@@ -38,6 +38,20 @@ struct RenderTests {
     }
   }
 
+  /// Spec 035's release (`logo-<theme>-r<000-100>.png`, 1024 px): the card fades, the line is left alone.
+  @Test(arguments: [0.0, 0.25, 0.5, 0.75, 1.0])
+  func logoRelease(release: Double) throws {
+    for (name, theme, scheme) in Self.themes {
+      let view = LaCarteLogo(release: release)
+        .frame(width: 256, height: 256)
+        .background(Theme.background)
+        .environment(\.appTheme, theme)
+        .environment(\.colorScheme, scheme)
+      let file = String(format: "logo-%@-r%03d.png", name, Int((release * 100).rounded()))
+      try write(view, scale: 4, to: file, expectedPixels: CGSize(width: 1024, height: 1024))
+    }
+  }
+
   /// The launch mark's draw-in at 60 fps (`launch-<theme>-<ms>.png`, 0–1100 ms), on its live curves: card tilt and
   /// line draw, frame by frame. 120 pt at scale 3, with room for the tilted card.
   @Test func launchMark() throws {
