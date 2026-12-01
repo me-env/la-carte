@@ -203,7 +203,7 @@ xcode-27 run 46632217665 where the class finished, else 1.25 × the macos-26 mea
 | ratings-activity | Ratings ≈ 15 (19 with a retry), Activity 6.6 | 21.6 |
 | theme-report | Theme 12.3, Report 10.0 | 22.3 |
 | study-logo | StudyAnswerAlign 6.5, StudyMilestones ≈ 6 (12 with a retry), Logo 5.0, Refresh 3.9 | 21.4 |
-| connect-ai | ConnectAI: editorGuides 3.5–7.4, openLeavesForPage (2 tests quarantined, below) | ≈ 10 |
+| connect-ai | ConnectAI ≈ 20 (5 tests, 20–141 s each locally) | ≈ 20 |
 | rest | AccessTokens ≈ 4.5 (capMessage stubbed, f20e389: 25 s locally), SignIn ≈ 10 with a retry (+ any new class) | ≈ 15 |
 
 Why 9: 8 shards would need ≈ 24 min of tests each on xcode-27 with indivisible classes of 20–22 min, i.e. ≈ 30 on a
@@ -225,10 +225,7 @@ where AccessTokens + 1 ConnectAI test alone took 19 min). ConnectAI got its own 
 **Quarantine** (`-skip-testing` in the shard, `ci.yml`). A quarantined test still runs locally and in
 `ui-only.yml`; the owner fixes it, then removes the skip.
 
-| Test | Owner | Failure on CI | Fix |
-|---|---|---|---|
-| `ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken` | qa-validator | No result line in 46664871674 (`connect-ai`): ≈ 13 min before the next test started, i.e. over the 600 s allowance (200 s locally, ≈ 380 checks; backlog 96) | Split it (as the widget gallery test, backlog 96), each part < 300 s locally |
-| `ConnectAIUITests/testConnectAI_listGuidesCopyAndClose` | qa-validator | Failed in 46619299226 and 46664871674 (2 of 2 xcode-27 attempts): `Expected label 'Copied', got 'Copy URL'` and `Copied held 13–14 s` (limit 10); 480–545 s per attempt, then retried | Make the Copied check robust to CI query latency (backlog item to add) |
+None.
 
 Not quarantined: `AccessTokensUITests/testAccessTokens_capMessage` exceeded the 600 s allowance in 46664871674
 (16 real token creations, still progressing at 600 s, not hung); rewritten with stubs (backlog 98, f20e389) first.
@@ -237,7 +234,12 @@ Per-test allowance stays at 600 s (`scripts/ios-ui-test.sh`): each test over it 
 hung, and splitting keeps a failing test cheap to retry. connect-ai timed out at 40 min (46664871674) because two
 tests each burned ≈ 10 min and were retried, not because the class was slow as a whole.
 
-Released 2026-12-01: `WidgetUITests/testWidget_galleryForestAndForcedThemes` (≈ 690 s on xcode-27, over the 600 s allowance), split into `testWidget_galleryForest` and `testWidget_galleryForcedThemes`. Released 2026-11-27: `DeckUITests/testDeck_addFromDeck` (the app re-requests Front focus until UIKit
+Released 2026-12-01: `ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken` (over the 600 s allowance in
+46664871674; 200 s locally), split into `…_claudeCodeCodex` (108 s locally) and `…_openCodePiVibeCLI` (116 s);
+`ConnectAIUITests/testConnectAI_listGuidesCopyAndClose` (`Expected label 'Copied'` in 46619299226 and 46664871674: one
+accessibility query outlasted the 2 s "Copied"), now reads "Copied" from screenshots taken right after the tap (Vision
+text recognition, no tree query) and allows 30 s for the revert; 177 → 141 s locally (scrolls up, not down, to the app
+rows). Released 2026-12-01: `WidgetUITests/testWidget_galleryForestAndForcedThemes` (≈ 690 s on xcode-27, over the 600 s allowance), split into `testWidget_galleryForest` and `testWidget_galleryForcedThemes`. Released 2026-11-27: `DeckUITests/testDeck_addFromDeck` (the app re-requests Front focus until UIKit
 really begins editing; spec 002 #6). Released 2026-11-26: `LogoUITests/testStudy_launchShowsFirstCardNoLogo` (one query per check;
 limit 2.5 s when `CI` is set, which `scripts/ios-ui-test.sh` passes to the test runner as `TEST_RUNNER_CI`; 1.5 s locally).
 

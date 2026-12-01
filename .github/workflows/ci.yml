@@ -364,10 +364,7 @@ jobs:
               -only-testing:LaCarteUITests/StudyMilestonesUITests
               -only-testing:LaCarteUITests/RefreshUITests
           - name: connect-ai
-            tests: >-
-              -only-testing:LaCarteUITests/ConnectAIUITests
-              -skip-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken
-              -skip-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_listGuidesCopyAndClose
+            tests: -only-testing:LaCarteUITests/ConnectAIUITests
           - name: rest
             tests: >-
               -only-testing:LaCarteUITests

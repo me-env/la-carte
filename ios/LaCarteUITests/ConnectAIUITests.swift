@@ -1,3 +1,4 @@
+import Vision
 import XCTest
 
 /// Specs 033, 033b, 033c (iOS row), 033d, 033e (OpenCode row): Settings → "Connect an AI App" against the mock deck
@@ -254,15 +255,8 @@ final class ConnectAIUITests: SettingsTestCase {
       snapshot("connect-list", appearance: appearance)
 
       // 033 AC 3: Copy URL → "Copied" → "Copy URL" after 2 s.
-      let copy = el(app, "settings.connect.copyURL")
-      XCTAssertEqual(copy.label, "Copy URL")
-      // Timed from before the tap: runner latency only makes it look longer. The exact 2 s is a TestClock test.
-      let copyTappedAt = Date()
-      copy.tap()
-      waitForLabel(copy, "Copied", timeout: 3)
-      snapshot("connect-url-copied", appearance: appearance)
-      waitForLabel(copy, "Copy URL", timeout: 10)
-      assertHeld(since: copyTappedAt, "Copy URL")
+      assertCopiedFlash(el(app, "settings.connect.copyURL"), idle: "Copy URL",
+                        snapshot: "connect-url-copied", appearance: appearance)
 
       // 033d AC 1: sections in order, rows in order with their detail lines, headers and footers; then Open on
       // Your Mac. Rows are checked pairwise after scrolling each into view (the list is taller than the screen).
@@ -309,8 +303,9 @@ final class ConnectAIUITests: SettingsTestCase {
       snapshot("connect-list-bottom", appearance: appearance)
 
       // 033 AC 5 / 033d AC 9: the app guides' title, steps, button and note; no command, diff or token section.
+      // The app rows are at the top and the list is at its bottom: scroll up first.
       for guide in Self.apps {
-        openGuide(app, guide)
+        openGuide(app, guide, scrollUpFirst: true)
         assertGuide(app, guide)
         XCTAssertFalse(el(app, "settings.connect.guide.command").exists, "\(guide.id) shows a command")
         XCTAssertFalse(el(app, "settings.connect.guide.diff").exists, "\(guide.id) shows a diff")
@@ -334,9 +329,21 @@ final class ConnectAIUITests: SettingsTestCase {
   }
 
   // MARK: - 033b ACs 2, 4, 5, 7; 033d ACs 4, 5, 7, 19; 033e AC 17: coding-agent guides, Copy Command, token mode
+  // Split in two (each under the CI per-test allowance): Claude Code + Codex (Copy Command, Codex token mode), then
+  // OpenCode, Pi and Vibe CLI (Vibe CLI token mode).
 
   @MainActor
-  func testConnectAI_codingAgentGuidesAndToken() {
+  func testConnectAI_codingAgentGuidesAndToken_claudeCodeCodex() {
+    checkCodingAgents(["claudeCode", "codex"])
+  }
+
+  @MainActor
+  func testConnectAI_codingAgentGuidesAndToken_openCodePiVibeCLI() {
+    checkCodingAgents(["opencode", "pi", "vibeCLI"])
+  }
+
+  @MainActor
+  private func checkCodingAgents(_ ids: [String]) {
     continueAfterFailure = true
     for appearance in [XCUIDevice.Appearance.light, .dark] {
       XCUIDevice.shared.appearance = appearance
@@ -345,7 +352,7 @@ final class ConnectAIUITests: SettingsTestCase {
 
       // Every coding agent: title, OAuth steps, command, diff, diff note, note, Share, Copy Command; no config UI;
       // the token section with expiry "Never".
-      for guide in Self.agents {
+      for guide in Self.agents where ids.contains(guide.id) {
         openGuide(app, guide)
         expandGuide(app, guide)
         assertGuide(app, guide)
@@ -365,14 +372,9 @@ final class ConnectAIUITests: SettingsTestCase {
         if guide.id == "codex" {
           // 033b AC 4: Copy Command → Copied, sheet stays, nothing opens, back after 2 s.
           scrollBackIntoView(app, el(app, "settings.connect.guide.open"))
-          let open = el(app, "settings.connect.guide.open")
-          let tappedAt = Date()
-          open.tap()
-          waitForLabel(open, "Copied", timeout: 3)
+          assertCopiedFlash(el(app, "settings.connect.guide.open"), idle: "Copy Command")
           XCTAssertTrue(el(app, "settings.connect.guide").exists, "guide gone after Copy Command")
           XCTAssertEqual(app.state, .runningForeground, "Copy Command left the app")
-          waitForLabel(open, "Copy Command", timeout: 10)
-          assertHeld(since: tappedAt, "Copy Command")
 
           // 033b AC 7 / 033d AC 4: create a token (default Never) → token mode.
           scrollIntoView(app, create)
@@ -394,10 +396,7 @@ final class ConnectAIUITests: SettingsTestCase {
           scrollIntoView(app, el(app, "settings.connect.guide.copyToken"))
           snapshot("connect-guide-codex-token-bottom", appearance: appearance)
           // Copy Token → Copied for 2 s (pasteboard content and copySecret are the unit test's).
-          let copyToken = el(app, "settings.connect.guide.copyToken")
-          copyToken.tap()
-          waitForLabel(copyToken, "Copied", timeout: 3)
-          waitForLabel(copyToken, "Copy Token", timeout: 10)
+          assertCopiedFlash(el(app, "settings.connect.guide.copyToken"), idle: "Copy Token")
 
           // 033d AC 19: closing drops the token; reopening shows OAuth mode with expiry Never.
           closeGuide(app, guide)
@@ -451,14 +450,9 @@ final class ConnectAIUITests: SettingsTestCase {
         XCTAssertFalse(staticText(app, "No browser on that computer?").exists, "\(guide.id) has a token section")
         if guide.id == "vscode" {
           snapshot("connect-guide-vscode", appearance: appearance)
-          let open = el(app, "settings.connect.guide.open")
-          let tappedAt = Date()
-          open.tap()
-          waitForLabel(open, "Copied", timeout: 3)
+          assertCopiedFlash(el(app, "settings.connect.guide.open"), idle: "Copy Command")
           XCTAssertTrue(el(app, "settings.connect.guide").exists, "guide gone after Copy Command")
           XCTAssertEqual(app.state, .runningForeground, "Copy Command left the app (opened the link?)")
-          waitForLabel(open, "Copy Command", timeout: 10)
-          assertHeld(since: tappedAt, "Copy Command")
         }
         if guide.id == "cursor" { snapshot("connect-guide-cursor", appearance: appearance) }
         closeGuide(app, guide)
@@ -529,20 +523,68 @@ final class ConnectAIUITests: SettingsTestCase {
     app.staticTexts.matching(NSPredicate(format: "label == %@", label)).firstMatch
   }
 
-  /// "Copied" reverted 2 s after the tap: never sooner (1.9 s floor for clock skew), and it does revert. The upper
-  /// bound is loose: a loaded CI runner observed the revert up to 6.2 s after the tap (run 46446310669).
+  /// Taps `button` (labelled `idle`): "Copied" shows right after the tap, then the label is back to `idle`, never
+  /// sooner than 2 s after the tap (1.9 s floor for clock skew) and within 30 s. "Copied" is read from screenshots
+  /// taken as soon as the tap returns (text recognition in the button's frame; 8 shots over ≈ 1 s, since the label
+  /// crossfades), not from the accessibility tree: on CI one tree query can outlast the 2 s "Copied" (runs
+  /// 46619299226, 46664871674: the first read already saw `idle`). Runner latency only lengthens the measured hold,
+  /// so no upper bound tighter than the wait. The exact 2 s is a TestClock test.
   @MainActor
-  private func assertHeld(since tappedAt: Date, _ button: String, file: StaticString = #filePath, line: UInt = #line) {
+  private func assertCopiedFlash(_ button: XCUIElement, idle: String, snapshot name: String? = nil,
+                                 appearance: XCUIDevice.Appearance = .light,
+                                 file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertEqual(button.label, idle, "before the tap", file: file, line: line)
+    let tappedAt = Date()
+    button.tap()
+    // Screenshots straight after the tap (no accessibility query), read afterwards: the label crossfades, so the
+    // first one can catch both words.
+    var shots: [(at: TimeInterval, shot: XCUIScreenshot)] = []
+    for _ in 0..<8 {
+      shots.append((Date().timeIntervalSince(tappedAt), XCUIScreen.main.screenshot()))
+      Thread.sleep(forTimeInterval: 0.1)
+    }
+    let frame = button.frame  // after the tap: tapping scrolls a button at the screen's edge into view
+    let reads = shots.map { (at: $0.at, shot: $0.shot, text: recognizedText(in: $0.shot, frame: frame)) }
+    note("\(idle) after the tap: " + reads.map { String(format: "%.1f s '%@'", $0.at, $0.text) }.joined(separator: ", "))
+    let copied = reads.first { $0.text.contains("Copied") && !$0.text.contains("Copy") }
+    XCTAssertNotNil(copied, "\(idle): no 'Copied' on screen after the tap (read \(reads.map(\.text)))",
+                    file: file, line: line)
+    if let name {
+      let attachment = XCTAttachment(screenshot: (copied ?? reads[0]).shot)
+      attachment.name = "\(name)-\(appearance == .dark ? "dark" : "light")"
+      attachment.lifetime = .keepAlways
+      add(attachment)
+    }
+    waitForLabel(button, idle, timeout: 30, file: file, line: line)
     let held = Date().timeIntervalSince(tappedAt)
-    note("\(button): back \(String(format: "%.1f", held)) s after the tap (2 s + runner latency)")
-    XCTAssertGreaterThanOrEqual(held, 1.9, "\(button): Copied reverted after \(held) s, before 2 s", file: file, line: line)
-    XCTAssertLessThan(held, 10, "\(button): Copied held \(held) s, expected 2 s", file: file, line: line)
+    note("\(idle): back \(String(format: "%.1f", held)) s after the tap (2 s + runner latency)")
+    XCTAssertGreaterThanOrEqual(held, 1.9, "\(idle): Copied reverted after \(held) s, before 2 s", file: file, line: line)
+  }
+
+  /// The text Vision reads in `frame` (points) of a screenshot, lines joined with spaces.
+  @MainActor
+  private func recognizedText(in shot: XCUIScreenshot, frame: CGRect) -> String {
+    let image = shot.image
+    let scale = image.scale
+    let pixels = frame.insetBy(dx: -4, dy: -4)
+      .applying(CGAffineTransform(scaleX: scale, y: scale)).integral
+    guard let crop = image.cgImage?.cropping(to: pixels) else { return "<no crop>" }
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.usesLanguageCorrection = false
+    do {
+      try VNImageRequestHandler(cgImage: crop).perform([request])
+    } catch {
+      return "<Vision error: \(error)>"
+    }
+    return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
   }
 
   @MainActor
-  private func openGuide(_ app: XCUIApplication, _ guide: Guide, file: StaticString = #filePath, line: UInt = #line) {
+  private func openGuide(_ app: XCUIApplication, _ guide: Guide, scrollUpFirst: Bool = false,
+                         file: StaticString = #filePath, line: UInt = #line) {
     let row = el(app, "settings.connect.app.\(guide.id)")
-    reveal(app, row)
+    reveal(app, row, scrollUpFirst: scrollUpFirst)
     XCTAssertTrue(row.exists, "settings.connect.app.\(guide.id) missing", file: file, line: line)
     row.tap()
     XCTAssertTrue(el(app, "settings.connect.guide").waitFor(timeout: 5), "settings.connect.guide missing for \(guide.id)",
@@ -550,13 +592,20 @@ final class ConnectAIUITests: SettingsTestCase {
     waitForSheet(app, guide.title, file: file, line: line)
   }
 
-  /// The list is lazy: rows off screen don't exist. Scrolls down, then back up, until `element` is hittable.
+  /// The list is lazy: rows off screen don't exist. Scrolls down, then back up (`scrollUpFirst`: up, then down),
+  /// until `element` is hittable.
   @MainActor
-  private func reveal(_ app: XCUIApplication, _ element: XCUIElement) {
+  private func reveal(_ app: XCUIApplication, _ element: XCUIElement, scrollUpFirst: Bool = false) {
     if element.waitFor(timeout: 2), element.isHittable { return }
-    scrollIntoView(app, element, maxSwipes: 4)
-    if element.exists, element.isHittable { return }
-    scrollBackIntoView(app, element, maxSwipes: 6)
+    if scrollUpFirst {
+      scrollBackIntoView(app, element, maxSwipes: 6)
+      if element.exists, element.isHittable { return }
+      scrollIntoView(app, element, maxSwipes: 4)
+    } else {
+      scrollIntoView(app, element, maxSwipes: 4)
+      if element.exists, element.isHittable { return }
+      scrollBackIntoView(app, element, maxSwipes: 6)
+    }
   }
 
   /// Drags the guide sheet from its title to the top: the large detent (033d: the diff may need it).
