@@ -97,6 +97,114 @@ final class DeckUITests: XCTestCase {
     snapshot("deck-search-cleared", appearance: .light)
   }
 
+  /// Bug search-clear: clearing a no-match search flashed "No cards yet" until the reload landed. The stub holds
+  /// every unfiltered `GET /notes` after the first load, so a list that waits for the reload shows nothing for as
+  /// long as the hold lasts: the rows must be back at once and `deck.message` must never appear while it's held.
+  @MainActor
+  func testDeck_clearNoMatchSearchShowsDeckAtOnce() throws {
+    let now = Date()
+    let cards = Self.fixtures.enumerated().map { i, f in
+      StubDeck.Card(id: "bbbbbbbb-0000-0000-0000-00000000000\(i + 1)", front: f.front, back: f.back,
+                    createdAt: now.addingTimeInterval(-Double(i) * 60))
+    }
+    let ids = cards.map(\.id)
+    let deck = StubDeck(cards)
+    let hold = DispatchGroup()
+    let holding = HoldFlag()
+    let server = StubAPIServer { request in
+      var response = deck.handle(request)
+      if request.method == "GET", StubDeck.route(request.path) == "/notes",
+         (StubDeck.queryItems(request.path)["query"] ?? "").isEmpty, holding.on {
+        response.hold = hold
+      }
+      return response
+    }
+    try server.start()
+    var held = false
+    defer {
+      if held { hold.leave() }  // a failed assertion must not leave a request hanging
+      server.stop()
+    }
+    func unfilteredLoads() -> Int {
+      server.requests.filter {
+        $0.method == "GET" && StubDeck.route($0.path) == "/notes" && (StubDeck.queryItems($0.path)["query"] ?? "").isEmpty
+      }.count
+    }
+
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = launch(api: .live(server.url))
+      openDeck(app)
+      waitForRows(app, ids)
+      let message = el(app, "deck.message")
+
+      // No-match query: the system search state, no rows, no "No cards yet".
+      hold.enter()
+      held = true
+      holding.on = true
+      let search = deckSearch(app)
+      replaceText(search, with: "zzz")
+      waitForRows(app, [])
+      let noMatches = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'zzz'")).firstMatch
+      XCTAssertTrue(noMatches.waitFor(timeout: 5), "no ContentUnavailableView.search title mentioning the query")
+      XCTAssertFalse(message.exists, "deck.message shown for a no-match search: '\(message.label)'")
+      snapshot("deck-search-no-matches", appearance: appearance)
+
+      // Clear while the unfiltered reload is held: the loaded deck is back right away.
+      let loadsBefore = unfilteredLoads()
+      let named = search.buttons["Clear text"]
+      XCTAssertTrue(poll(timeout: 3) { named.exists || search.buttons.firstMatch.exists },
+                    "no clear button in the search field")
+      (named.exists ? named : search.buttons.firstMatch).tap()
+      waitForRows(app, ids, timeout: 1.5)
+      XCTAssertFalse(message.exists, "deck.message on screen right after clearing: '\(message.label)'")
+      snapshot("deck-search-cleared-reload-held", appearance: appearance)
+      XCTAssertTrue(poll(timeout: 5) { unfilteredLoads() > loadsBefore }, "clearing sent no unfiltered GET /notes")
+      // For 2 s with the reload still held: rows stay, the empty-deck message never shows.
+      let until = Date().addingTimeInterval(2)
+      while Date() < until {
+        XCTAssertFalse(message.exists, "deck.message appeared while the reload was held: '\(message.label)'")
+        XCTAssertEqual(rowIDs(app), ids.map { $0.uppercased() }, "rows changed while the reload was held")
+      }
+
+      // Release the reload: same rows, still no message.
+      holding.on = false
+      hold.leave()
+      held = false
+      waitForRows(app, ids)
+      XCTAssertFalse(message.exists, "deck.message after the reload landed: '\(message.label)'")
+      snapshot("deck-search-cleared-reload-done", appearance: appearance)
+      app.terminate()
+    }
+  }
+
+  /// Bug search-clear, counterpart: on a truly empty deck, clearing a no-match search still ends on "No cards yet".
+  @MainActor
+  func testDeck_clearNoMatchSearchOnEmptyDeck() throws {
+    let server = StubAPIServer(handler: StubDeck([]).handle)
+    try server.start()
+    defer { server.stop() }
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = launch(api: .live(server.url))
+      openDeck(app)
+      let message = el(app, "deck.message")
+      waitForLabel(message, "No cards yet")
+      let search = deckSearch(app)
+      replaceText(search, with: "zzz")
+      let noMatches = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'zzz'")).firstMatch
+      XCTAssertTrue(noMatches.waitFor(timeout: 5), "no ContentUnavailableView.search title mentioning the query")
+      let named = search.buttons["Clear text"]
+      XCTAssertTrue(poll(timeout: 3) { named.exists || search.buttons.firstMatch.exists },
+                    "no clear button in the search field")
+      (named.exists ? named : search.buttons.firstMatch).tap()
+      waitForLabel(message, "No cards yet")
+      waitForRows(app, [])
+      snapshot("deck-empty-search-cleared", appearance: appearance)
+      app.terminate()
+    }
+  }
+
   // MARK: - #3 messages
 
   /// #3: empty deck → "No cards yet".
@@ -1174,4 +1282,11 @@ extension DeckUITests {
     _ = done.wait(timeout: .now() + 10)
     return result.flatMap { try? JSONSerialization.jsonObject(with: $0) }
   }
+}
+
+/// Whether the stub holds unfiltered `GET /notes` (set by the test, read on the server's queue).
+private final class HoldFlag: @unchecked Sendable {
+  private let lock = NSLock()
+  private var _on = false
+  var on: Bool { get { lock.withLock { _on } } set { lock.withLock { _on = newValue } } }
 }
