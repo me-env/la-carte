@@ -21,7 +21,7 @@
 
 <main class="doc">
   <h1>Privacy policy</h1>
-  <p class="updated">Last updated: 30 November 2026</p>
+  <p class="updated">Last updated: 1 December 2026</p>
 
   <p class="lead">la carte is a flashcard app with spaced repetition. This service is run by {{operator}}.<!-- if support_email -->
     Contact: <a href="mailto:{{support_email}}">{{support_email}}</a>.<!-- end --></p>
@@ -49,7 +49,16 @@
       (without the query string: never your searches or card text), to keep the service running and secure. They are rotated automatically: only the newest few megabytes are kept.</li>
   </ul>
   <p>We don’t collect passwords (la carte has none), names, photos, contacts, location, payment details or
-    advertising identifiers. There are no ads, no tracking and no third-party analytics. The website sets no
+    advertising identifiers. There are no ads and no tracking.</p>
+  <p><strong>Usage statistics and server logs.</strong> To see how la carte is used and fix problems, we send
+    PostHog, an analytics service hosted in the EU, counts of what happens: a card rated (and how), notes added (how
+    many, never what), sign-ins (Apple or Google), pages viewed on this site and in the web app, how fast the web
+    app loads, and which tools AI agents call, how long they take and whether they fail. These events are
+    anonymized: they carry a code that changes every day and can’t be traced back to your account, never your
+    email, and never contain card text, notes, photo links, searches or what agents send or receive. The server’s
+    technical logs go there too, without card text, emails or tokens. The web app sets no cookie and stores nothing
+    for statistics, and nothing records your screen. PostHog deletes the logs after 14 days.</p>
+  <p>The website sets no
     cookies; signing in an AI agent uses one cookie for the length of that sign-in only. The web app
     (<code>/app</code>) keeps you signed in with one strictly necessary cookie that holds your session only, and
     stores your theme and Ask AI app choice in your browser; nothing else.</p>
@@ -82,13 +91,13 @@
     related app activity, which never contains card text, to improve la carte. The developer can technically read
     your deck too (see “How your data is protected”) but doesn’t look at it unless you ask or it’s needed to keep
     the service running. We never sell or share your data. Google and Apple are used
-    only to sign you in. Your data is stored on the server that hosts la carte.</p>
+    only to sign you in. PostHog processes the usage statistics and logs above for us, in the EU. Your data is stored on the server that hosts la carte.</p>
   <p>When you connect an AI agent, what it reads from your deck is handled under that agent provider’s own policy.
     The same goes for “Ask about this card”: it opens the AI app you chose (or copies the card) with that card’s
     question and answer, and that app’s policy applies from there.</p>
 
   <h2>How long</h2>
-  <p>Until you delete your account; app activity for 90 days; server logs until rotated out. Server backups are kept up
+  <p>Until you delete your account; app activity for 90 days; server logs until rotated out; usage statistics as above. Server backups are kept up
     to 30 days, so deleted data leaves the backups within 30 days.</p>
 
   <h2>Delete your account</h2>

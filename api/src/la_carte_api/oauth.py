@@ -51,7 +51,8 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from la_carte_api import auth
+from la_carte_api import analytics, auth
+from la_carte_api.analytics import Analytics
 from la_carte_api.config import Settings, is_local_host
 from la_carte_api.identity import (
     AppleProvider,
@@ -225,10 +226,12 @@ class SignInRefused(Exception):
 
 def resolve_account(
     session: Session, who: VerifiedIdentity, settings: Settings, now: datetime | None = None
-) -> UUID:
+) -> tuple[UUID, bool]:
     """The user `who` signs in as (030 principle 4), creating the account when sign-up allows
-    it. Shared by every identity provider. A refusal (`SignInRefused`) writes nothing."""
+    it, and whether it was created. Shared by every identity provider. A refusal
+    (`SignInRefused`) writes nothing."""
     now = now or utcnow()
+    created = False
     if settings.signup == "allowlist" and who.email not in settings.allowed:
         raise SignInRefused("not_allowed")
     known = session.get(Identity, (who.provider, who.subject))
@@ -256,6 +259,7 @@ def resolve_account(
             user = holder
         else:
             user = User(email=who.email, created_at=now)
+            created = True
         session.add(user)
         session.flush()
         session.add(Identity(
@@ -265,7 +269,7 @@ def resolve_account(
     user.last_seen_at = now
     session.add(user)
     session.commit()
-    return user.id
+    return user.id, created
 
 
 # --- The SDK provider --------------------------------------------------------------------------
@@ -285,8 +289,10 @@ class LaCarteOAuth:
         identity: IdentityProvider | None,
         clock: Callable[[], datetime] = utcnow,
         apple: AppleProvider | None = None,
+        usage: Analytics | None = None,
     ) -> None:
         self.engine = engine
+        self.usage = usage or Analytics()  # spec 036: `signed_in` events
         self.settings = settings
         self.identity = identity
         self.apple = apple
@@ -810,11 +816,14 @@ def routes(oauth: LaCarteOAuth) -> list[Route]:
             except IdentityError as error:
                 return refuse(error.reason)
             try:
-                user_id = resolve_account(session, who, oauth.settings, oauth.clock())
+                user_id, created = resolve_account(session, who, oauth.settings, oauth.clock())
             except SignInRefused as error:
                 session.rollback()
                 await revoke_refused(who)
                 return refuse(error.reason)
+            oauth.usage.capture(
+                analytics.signed_in(who.provider, pending.client_id, created), user_id
+            )
             return back(code=oauth.mint_code(session, pending, user_id))
 
     async def apple(request: Request) -> Response:
@@ -841,11 +850,12 @@ def routes(oauth: LaCarteOAuth) -> list[Route]:
             return error("invalid_grant", refused.reason)
         with Session(oauth.engine) as session:
             try:
-                user_id = resolve_account(session, who, oauth.settings, oauth.clock())
+                user_id, created = resolve_account(session, who, oauth.settings, oauth.clock())
             except SignInRefused as refused:
                 session.rollback()
                 await revoke_refused(who)
                 return error("access_denied", refused.reason)
+        oauth.usage.capture(analytics.signed_in(who.provider, auth.IOS_CLIENT, created), user_id)
         token = oauth._pair(user_id, IOS, uuid4(), [SCOPE])
         return JSONResponse(token.model_dump(mode="json", exclude_none=True), headers=NO_STORE)
 

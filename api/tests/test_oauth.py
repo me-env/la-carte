@@ -585,7 +585,7 @@ def test_another_provider_with_the_same_email_links(session, engine):  # 030i AC
     settings = Settings(_env_file=None)
 
     def sign_in(provider: str, subject: str, email: str):
-        return resolve_account(session, VerifiedIdentity(provider, subject, email), settings)
+        return resolve_account(session, VerifiedIdentity(provider, subject, email), settings)[0]
 
     def identities(user_id) -> list[str]:
         rows = session.exec(select(Identity).where(Identity.user_id == user_id)).all()
@@ -618,7 +618,7 @@ def test_a_known_identity_keeps_its_email_on_a_collision(session, engine):  # 03
     from la_carte_api.oauth import resolve_account
 
     def sign_in(subject: str, email: str):
-        return resolve_account(session, VerifiedIdentity("google", subject, email), settings)
+        return resolve_account(session, VerifiedIdentity("google", subject, email), settings)[0]
 
     settings = Settings(_env_file=None)
     x, y = sign_in("g1", "x@example.com"), sign_in("g2", "y@example.com")

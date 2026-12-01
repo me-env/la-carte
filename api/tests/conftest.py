@@ -10,7 +10,7 @@ from mcp.server.auth.provider import AccessToken
 from sqlalchemy.engine import Engine
 from sqlmodel import Session
 
-from la_carte_api import auth
+from la_carte_api import analytics, auth
 from la_carte_api.app import create_app
 from la_carte_api.config import Settings
 from la_carte_api.db import make_engine
@@ -59,6 +59,34 @@ async def mcp_client(engine: Engine, user_id: UUID = USER, settings: Settings | 
             yield client
     finally:
         auth_context_var.reset(reset)
+
+
+class RecordingClient:
+    """A fake PostHog client (spec 036): records what would be sent, sends nothing."""
+
+    def __init__(self) -> None:
+        self.events: list[dict] = []
+
+    def capture(self, event: str, **kwargs) -> None:
+        self.events.append({"event": event, **kwargs})
+
+    def shutdown(self) -> None:
+        pass
+
+    def named(self, name: str) -> list[dict]:
+        return [event for event in self.events if event["event"] == name]
+
+
+@pytest.fixture(autouse=True)
+def no_posthog(monkeypatch):
+    """No test ever reaches PostHog: with a key, the app gets a recording client and an in-memory
+    log exporter instead of the real ones."""
+    from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
+
+    monkeypatch.setattr(analytics, "make_client", lambda settings: RecordingClient())
+    monkeypatch.setattr(
+        analytics, "make_log_exporter", lambda settings: InMemoryLogRecordExporter()
+    )
 
 
 @pytest.fixture

@@ -8,10 +8,12 @@ from fastapi import FastAPI
 from mcp.server.transport_security import TransportSecuritySettings
 from sqlalchemy.engine import Engine
 from sqlmodel import Session
+from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from la_carte_api import auth, deck, oauth, webapp
+from la_carte_api import analytics, auth, deck, oauth, webapp
+from la_carte_api.analytics import Analytics
 from la_carte_api.build import source_hash
 from la_carte_api.config import Settings
 from la_carte_api.db import open_database
@@ -43,7 +45,7 @@ ICONS = {
 # routes of `oauth.routes`, the web app's cookie-authenticated `/oauth/session*` and its files at
 # `/app*`, spec 034.) test_accounts.py checks every other REST route (token, scope and cross-user
 # cases) by excluding these, and lists the public Starlette routes.
-PUBLIC_PATHS = {"/health", *ICONS, *PAGES, "/site/site.css", "/site/copy.js"}
+PUBLIC_PATHS = {"/health", *ICONS, *PAGES, "/site/site.css", "/site/copy.js", "/analytics/config"}
 PRUNE_EVERY = 24 * 60 * 60  # seconds: activity older than 90 days goes at start, then daily
 
 
@@ -55,10 +57,17 @@ def file_route(file: Path, media_type: str) -> Callable[[], FileResponse]:
     return serve
 
 
-def page_route(body: str, extra_headers: dict[str, str]) -> Callable[[], HTMLResponse]:
+def page_route(
+    body: str, extra_headers: dict[str, str], path: str, base_url: str, usage: Analytics
+) -> Callable[[Request], HTMLResponse]:
+    """A site page; a `GET` that isn't a bot's is counted as a page view (spec 036 decision 7)."""
     headers = {"Cache-Control": "public, max-age=300", **extra_headers}
 
-    def page() -> HTMLResponse:
+    def page(request: Request) -> HTMLResponse:
+        if usage.client and analytics.counted_view(
+            request.method, request.headers.get("user-agent")
+        ):
+            usage.capture(analytics.pageview(base_url, path, request.headers.get("referer")))
         return HTMLResponse(body, headers=headers)
 
     return page
@@ -129,8 +138,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             session, settings.owner_email, settings.api_token, first_start=first_start
         )
     prune(engine)  # spec 029: at start, then daily (lifespan)
-    authorization = oauth.LaCarteOAuth(engine, settings, identity, apple=apple)
-    mcp = build_mcp(engine, settings, authorization)
+    # Spec 036: nothing at all without the key (no client, no log exporter).
+    usage = analytics.from_settings(settings)
+    logs = analytics.export_logs(analytics.make_log_exporter(settings)) if usage.client else None
+    authorization = oauth.LaCarteOAuth(engine, settings, identity, apple=apple, usage=usage)
+    mcp = build_mcp(engine, settings, authorization, usage)
     mcp_app = mcp.streamable_http_app(
         streamable_http_path="/mcp",
         stateless_http=True,
@@ -147,11 +159,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 yield
         finally:
             pruning.cancel()
+            usage.shutdown()  # flushes the queued events
+            if logs:
+                analytics.stop_log_export(logs)
 
     app = FastAPI(title="la carte", lifespan=lifespan)
     app.state.engine = engine
     app.state.settings = settings
     app.state.oauth = authorization
+    app.state.analytics = usage
+    app.state.log_export = logs
     build = source_hash()
 
     @app.get("/health")
@@ -163,7 +180,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # Web pages (specs 030h, 033c): filled from config once, here.
     for path, body in render_pages(settings).items():
-        route = page_route(body, PAGE_HEADERS.get(path, {}))
+        route = page_route(body, PAGE_HEADERS.get(path, {}), path, settings.base_url, usage)
         app.add_api_route(path, route, methods=["GET", "HEAD"], include_in_schema=False)
     css = file_route(SITE / "site.css", "text/css; charset=utf-8")
     app.add_api_route("/site/site.css", css, include_in_schema=False)
@@ -174,7 +191,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(router)
     app.router.routes.extend(oauth.routes(authorization))  # before the mount: ours win
     app.router.routes.extend(oauth.session_routes(authorization))  # spec 034
-    app.router.routes.extend(webapp.routes(settings.web_root))  # spec 034
+    app.router.routes.extend(
+        webapp.routes(settings.web_root, settings.posthog_key and settings.posthog_host)
+    )  # spec 034
     # Serves /mcp (bearer-checked by the SDK) and /register; mounted last.
     app.mount("/", with_scope_challenge(mcp_app))
     return app

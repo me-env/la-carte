@@ -16,7 +16,8 @@ from pydantic import Field
 from sqlalchemy.engine import Engine
 from sqlmodel import Session
 
-from la_carte_api import deck
+from la_carte_api import analytics, deck
+from la_carte_api.analytics import Analytics, TrackedMCPServer
 from la_carte_api.config import Settings
 from la_carte_api.models import (
     ActivityEventRead,
@@ -187,15 +188,22 @@ def server_icons(public_url: str | None) -> list[Icon] | None:
 
 
 def build_mcp(
-    engine: Engine, settings: Settings | None = None, oauth: LaCarteOAuth | None = None
+    engine: Engine,
+    settings: Settings | None = None,
+    oauth: LaCarteOAuth | None = None,
+    usage: Analytics | None = None,
 ) -> MCPServer:
     """Each user's deck as MCP tools, over our bearer tokens (the `deck` scope), with la-carte
     as the OAuth authorization server (`oauth`; without one, sign-in is off and tokens still
-    work). With `settings.public_url`, serverInfo lists the icons the API serves there."""
+    work). With `settings.public_url`, serverInfo lists the icons the API serves there. `usage`
+    counts tool calls, ratings and added notes (spec 036; none: nothing is counted)."""
     settings = settings or Settings(_env_file=None)
     oauth = oauth or LaCarteOAuth(engine, settings, identity=None)
     owner_email = settings.owner_email
-    mcp = MCPServer(
+    usage = usage or Analytics()
+    mcp = TrackedMCPServer(
+        analytics=usage,
+        client_name=oauth.get_client,
         name="la-carte",
         instructions=INSTRUCTIONS,
         icons=server_icons(settings.public_url),
@@ -265,7 +273,11 @@ def build_mcp(
         Returns {added: [Note], skipped: [Note], new (never-reviewed cards in the deck now),
         milestone (the app's new-card step size)}."""
         add = partial(deck.add_notes, skip_duplicates=not allow_duplicates)
-        return run(with_new_count(AddNotesReply, add), notes)
+        reply = run(with_new_count(AddNotesReply, add), notes)
+        cards = sum(len(note.cards) for note in reply.added)
+        added = analytics.notes_added(notes, len(reply.added), cards, len(reply.skipped), "mcp")
+        usage.capture(added, caller())
+        return reply
 
     @mcp.tool()
     def find_notes(
@@ -333,7 +345,9 @@ def build_mcp(
 
         `confidence` is optional: pass it only when you have a measured 0-1 value (e.g. from a
         slider); never guess one. It is stored with the review; scheduling uses `rating` only."""
-        return run(partial(deck.review_card, confidence=confidence), card_id, rating)
+        card = run(partial(deck.review_card, confidence=confidence), card_id, rating)
+        usage.capture(analytics.review_rated(rating, "mcp", confidence is not None), caller())
+        return card
 
     @mcp.tool()
     def deck_stats(tz: str = "UTC") -> DeckStats:
