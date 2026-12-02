@@ -204,6 +204,7 @@ public struct StudyView: View {
       .font(.body)
       .foregroundStyle(Theme.ink)
       .multilineTextAlignment(.center)
+      .balancedLines()
       .accessibilityIdentifier("study.message")
   }
 
@@ -212,6 +213,7 @@ public struct StudyView: View {
       .font(.meta)
       .foregroundStyle(Theme.secondaryInk)
       .multilineTextAlignment(.center)
+      .balancedLines()
       .accessibilityIdentifier("study.detail")
   }
 
@@ -244,12 +246,12 @@ public struct StudyView: View {
               } else {
                 VStack(spacing: Theme.Spacing.m) {
                   // A leading question starts at the column's edge, so every paragraph shares one left edge (#16).
-                  prompt(card).placed(promptAlignment, asBlock: false)
+                  prompt(card).placed(promptAlignment, asBlock: false, balance: card.text(.front).contains(" "))
                     .onGeometryChange(for: CGFloat.self, of: \.size.height) { questionHeight = $0 }
                   answer(card)
                     .animation(Theme.Motion.standard) { $0.opacity(store.isRevealed ? 1 : 0) }
                     .accessibilityHidden(!store.isRevealed)
-                    .placed(answerAlignment, asBlock: answerIsBlock, width: answerWidth)
+                    .placed(answerAlignment, asBlock: answerIsBlock, width: answerWidth, balance: card.text(.back).contains(" "))
                     // Layout D: a leading answer's column is the question's widest line as drawn, at that line's place.
                     .frame(
                       width: answerWidth == nil ? nil : frontMeasure.width,
@@ -264,8 +266,8 @@ public struct StudyView: View {
             .frame(maxWidth: .infinity)
             .background(alignment: .top) {
               VStack {
-                probe(card.promptText, font: card.promptFont, into: $frontMeasure)
-                probe(card.answerText, font: answerFont(card), into: $backMeasure)
+                probe(card.promptText, font: card.promptFont, balance: card.text(.front).contains(" "), into: $frontMeasure)
+                probe(card.answerText, font: answerFont(card), balance: card.text(.back).contains(" "), into: $backMeasure)
               }
             }
             // A person card centres itself, not through the scroll view's alignment (kept for basic cards): that one
@@ -556,9 +558,10 @@ public struct StudyView: View {
 
   /// A hidden copy of a side's saved text in the column, cut to two lines, with the full text over it: a full text
   /// taller than the cut one has more lines. Laid out with the card, so it follows the width and text size. One
-  /// callback per side: two writes to the same state in one layout pass lost one of them.
+  /// callback per side: two writes to the same state in one layout pass lost one of them. Balanced like the side
+  /// (balancing keeps the line count), so a centred side's widths are the ones drawn.
   private func probe(
-    _ text: String, font cardFont: CardFont, into measure: Binding<TextMeasure>
+    _ text: String, font cardFont: CardFont, balance: Bool, into measure: Binding<TextMeasure>
   ) -> some View {
     let font = cardFont.font
     let textSize = min(dynamicTypeSize, .accessibility2)  // the card text's `dynamicTypeSize` cap
@@ -566,6 +569,7 @@ public struct StudyView: View {
       .frame(maxWidth: .infinity)
       .overlay(alignment: .top) {
         Text(text).font(font).fixedSize(horizontal: false, vertical: true)
+          .balancedLines(balance)
           .onGeometryChange(for: TextMeasure.self) { proxy in
             let twoLines = proxy.bounds(of: .named(Self.twoLines))
             return TextMeasure(
@@ -575,7 +579,7 @@ public struct StudyView: View {
             )
           } action: { measured in
             var measured = measured
-            let drawn = Self.drawnWidth(of: text, font: cardFont.uiFont(textSize), in: measured.column)
+            let drawn = Self.drawnWidth(of: text, font: cardFont.uiFont(textSize), in: balance ? measured.width : measured.column)
             measured.drawnWidth = min(drawn, measured.width)
             measure.wrappedValue = measured
           }
@@ -932,6 +936,7 @@ public struct StudyView: View {
           .accessibilityIdentifier("study.logo")
         Text("All caught up")
           .font(.cardFace)
+          .balancedLines()
           .foregroundStyle(Theme.ink)
           .accessibilityIdentifier("study.message")
         if let subtitle {
@@ -1060,11 +1065,13 @@ struct MilestonesList: View {
 
 extension View {
   /// Centred text fills the column; leading text fills it too, or is a block centred on its widest line. A given
-  /// `width` is the side's own column (layout D's answer), centred.
-  fileprivate func placed(_ alignment: TextAlignment, asBlock: Bool, width: CGFloat? = nil) -> some View {
+  /// `width` is the side's own column (layout D's answer), centred. Centred text is balanced unless `balance` is off
+  /// (one word: it only wraps or hyphenates).
+  fileprivate func placed(_ alignment: TextAlignment, asBlock: Bool, width: CGFloat? = nil, balance: Bool = true) -> some View {
     let isBlock = alignment == .leading && asBlock
     let frameAlignment = Alignment(horizontal: alignment.horizontal, vertical: .center)
     return multilineTextAlignment(alignment)
+      .balancedLines(alignment == .center && balance)
       .frame(width: width, alignment: frameAlignment)
       .frame(maxWidth: isBlock ? nil : .infinity, alignment: frameAlignment)
   }

@@ -138,6 +138,24 @@ struct StudyRenders {
     }
   }
 
+  /// Line breaking (docs/design-system.md), revealed, light and dark: a short phrase, a wrapping question, and a long
+  /// one-word card that must hyphenate, not balance (`screen-study-wrap-<phrase|question|compound>-<theme>-<scheme>.png`).
+  @Test func lineBreaking() throws {
+    let dir = try #require(ProcessInfo.processInfo.environment["LA_CARTE_RENDER_DIR"])
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    let cards = [
+      ("phrase", CardLines.card("to run, ran, run", "courir, couru, courant (v., irregular)")),
+      ("question", CardLines.card("What is the largest planet in the Solar System?", "Jupiter, a gas giant mostly made of hydrogen and helium")),
+      ("compound", CardLines.card("Donaudampfschifffahrtsgesellschaftskapitän", "Danube steamship company captain")),
+    ]
+    for (name, card) in cards {
+      for look in Self.looks.prefix(2) {
+        _ = try Screen(StudyView(store: Store(initialState: Self.studying(card, revealed: true)) { EmptyReducer() }),
+                       look, name: "study-wrap-\(name)")
+      }
+    }
+  }
+
   /// Person cards (spec 014d), light and dark: every direction with a short, a long and no description, before and
   /// after reveal, with and without a photo (`screen-study-person-<photo|name|desc|nophoto-name|nophoto-desc>-<short|long|none>-<q|rev>-<theme>-<scheme>.png`). The photo
   /// URL never loads, so the placeholder stands in for it.
