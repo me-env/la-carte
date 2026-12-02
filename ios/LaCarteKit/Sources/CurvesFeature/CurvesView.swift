@@ -32,7 +32,7 @@ public struct CurvesView<Message: View>: View {
       },
       toggleTapped: { _ = store?.send(store?.mode == .all ? .todayTapped : .showAllTapped) }
     )
-    .animation(Theme.Motion.standard, value: store?.mode)
+    .animation(reduceMotion ? nil : Theme.Motion.standard, value: store?.mode)
     .task { _ = store?.send(.task) }
   }
 
@@ -132,7 +132,7 @@ struct CurvesMorph<Message: View>: View, Animatable {
     .onTapGesture(perform: logoTapped)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(canOpen ? "Memory curves" : "Alfred la Carte")
-    .accessibilityAction { logoTapped() }
+    .accessibilityAction { if canOpen { logoTapped() } }
     .accessibilityRemoveTraits(canOpen ? [] : .isButton)
     .accessibilityAddTraits(canOpen ? .isButton : .isImage)
     .accessibilityIdentifier("study.logo")

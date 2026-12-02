@@ -147,6 +147,8 @@ struct StudyRenders {
       chart.scale.end = from.end + (to.end - from.end) * fraction
       chart.scale.low = from.low + (to.low - from.low) * fraction
       chart.scale.olderOpacity = fraction
+      chart.scale.startLabelOpacity =
+        from.startLabelOpacity + (to.startLabelOpacity - from.startLabelOpacity) * fraction
       let view = chart
         .aspectRatio(1 / Theme.Chart.aspect, contentMode: .fit)
         .padding(.horizontal, Theme.Spacing.l)

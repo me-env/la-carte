@@ -27,33 +27,40 @@ struct MemoryChart: View, Equatable, Animatable {
     scale = Scale(plot)
   }
 
-  /// What eases on Show all / Show today: the x domain, the y floor and the older layer's opacity.
+  /// What eases on Show all / Show today: the x domain, the y floor, the older layer's and the start label's opacity.
   struct Scale: Equatable {
     var start: Double
     var end: Double
     var low: Double
     var olderOpacity: Double
+    /// The window's start date is labelled only when now is more than 25 % in, leaving room for "Now"; across that
+    /// threshold the label fades with the toggle instead of popping.
+    var startLabelOpacity: Double
 
     init(_ plot: MemoryPlot) {
       start = plot.start.timeIntervalSinceReferenceDate
       end = plot.end.timeIntervalSinceReferenceDate
       low = plot.low
       olderOpacity = plot.older.isEmpty ? 0 : 1
-    }
-
-    /// The window's start date is labelled only when now is far enough in to leave room for "Now".
-    func showsStartLabel(now: Date) -> Bool {
-      (now.timeIntervalSinceReferenceDate - start) / (end - start) > 0.25
+      startLabelOpacity = plot.now.timeIntervalSince(plot.start) / plot.end.timeIntervalSince(plot.start) > 0.25 ? 1 : 0
     }
   }
 
-  nonisolated var animatableData: AnimatablePair<AnimatablePair<Double, Double>, AnimatablePair<Double, Double>> {
-    get { AnimatablePair(AnimatablePair(scale.start, scale.end), AnimatablePair(scale.low, scale.olderOpacity)) }
+  nonisolated var animatableData:
+    AnimatablePair<AnimatablePair<Double, Double>, AnimatablePair<AnimatablePair<Double, Double>, Double>>
+  {
+    get {
+      AnimatablePair(
+        AnimatablePair(scale.start, scale.end),
+        AnimatablePair(AnimatablePair(scale.low, scale.olderOpacity), scale.startLabelOpacity)
+      )
+    }
     set {
       scale.start = newValue.first.first
       scale.end = newValue.first.second
-      scale.low = newValue.second.first
-      scale.olderOpacity = newValue.second.second
+      scale.low = newValue.second.first.first
+      scale.olderOpacity = newValue.second.first.second
+      scale.startLabelOpacity = newValue.second.second
     }
   }
 
@@ -87,6 +94,7 @@ struct MemoryChart: View, Equatable, Animatable {
         ) {
           if let date {
             label(Text(date, format: .dateTime.month(.abbreviated).day()))
+              .opacity(date == end ? 1 : scale.startLabelOpacity)
           }
         }
       }
@@ -103,7 +111,7 @@ struct MemoryChart: View, Equatable, Animatable {
     .chartLegend(.hidden)
     .chartPlotStyle { $0.background(.clear) }
     .chartBackground { proxy in
-      if scale.olderOpacity > 0, !olderLines.isEmpty {
+      if scale.olderOpacity > 0, !older.isEmpty {
         GeometryReader { geometry in
           olderLayer(proxy, geometry)
         }
@@ -123,10 +131,8 @@ struct MemoryChart: View, Equatable, Animatable {
   private var start: Date { Date(timeIntervalSinceReferenceDate: scale.start) }
   private var end: Date { Date(timeIntervalSinceReferenceDate: scale.end) }
 
-  private var olderLines: [MemoryPlot.Line] { plot.older.isEmpty ? older : plot.older }
-
   private var dateLabels: [Date] {
-    scale.showsStartLabel(now: plot.now) ? [start, end] : [end]
+    scale.startLabelOpacity > 0 ? [start, end] : [end]
   }
 
   /// Older lines in one layer: each strand is faint inside it and the layer fades once, so overlaps stop darkening at
@@ -138,7 +144,7 @@ struct MemoryChart: View, Equatable, Animatable {
       Theme.ink.opacity(Theme.Chart.olderStrandOpacity * Theme.Chart.predictionOpacity)
     )
     let stroke = StrokeStyle(lineWidth: Theme.Chart.olderWidth, lineCap: .round, lineJoin: .round)
-    let paths = olderLines.map { line in
+    let paths = older.map { line in
       (past: Path { $0.addLines(proxy.positions(line.past, in: geometry)) },
        future: Path { $0.addLines(proxy.positions(line.future, in: geometry)) })
     }

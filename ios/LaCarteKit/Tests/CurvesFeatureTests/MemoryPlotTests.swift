@@ -127,7 +127,7 @@ struct MemoryPlotTests {
     let scale = MemoryChart.Scale(plot)
 
     #expect(plot.start == now - 600)
-    #expect(!scale.showsStartLabel(now: plot.now))
+    #expect(scale.startLabelOpacity == 0)
   }
 
   @Test func theStartIsLabelledOnceNowIsAQuarterIn() throws {
@@ -135,7 +135,7 @@ struct MemoryPlotTests {
     let plot = try #require(MemoryPlot(Curves(decay: decay, cards: [reviewed]), history: [reviewed.id], now: now))
 
     #expect(plot.start == now - 600 - 25 * day)
-    #expect(MemoryChart.Scale(plot).showsStartLabel(now: plot.now))
+    #expect(MemoryChart.Scale(plot).startLabelOpacity == 1)
   }
 
   /// Show all / Show today ease this between the two plots (AC 13): the older layer fades with it.

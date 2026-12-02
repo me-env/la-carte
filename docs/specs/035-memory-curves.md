@@ -85,7 +85,7 @@ S 3, t 3 → 0.900000; S 3, t 10 → 0.799507; S 0.5, t 30 → 0.532120; S 20, t
 | 10 | Once curves are loaded, `study.logo` is a button (`.isButton`, label "Memory curves"). Tapping it: the logo's card leaves, its pink curve morphs into the first line (the most recently reviewed card) at its place in `curves.chart`, then the other lines and the axes fade in. Total ≤ 1.0 s, ease-in-out, nothing bounces. Before curves load, a tap does nothing. | unit (state) + UI (`curves.chart` appears) + render frames (morph) |
 | 11 | With Reduce Motion on: no morph; the logo fades out and the whole chart fades in (`Theme.Motion.standard`). | render |
 | 12 | The chart (design notes below): y from the lowest plotted value of the lines shown to 100 % (user, 2026-12-01), x the window of decision 4; the lead line and today's lines as in "A card's line", Show all's older cards only their last segment (from `last_review`); the part after now is the same line at 55 % opacity; a "Now" hairline. No gridlines, no legend, no plot background, no dashes, at most 3 labels per axis in `.meta` `secondaryInk`. Tokens only (`Theme.Chart`), correct in light, dark and forest. | render + UI screenshots |
-| 13 | `curves.showAll` ("Show all", under the caught-up text) adds a line for every card reviewed at least once (above 150 older cards, an evenly spaced 150; see Chart below) (fetched once per caught-up, then cached); the new lines fade in and the y range eases to the new lowest value (`Motion.standard`), nothing morphs; its label becomes "Show today". Tapping "Show today" returns to today's lines without a refetch. While Show all loads, today's lines stay; on failure they stay and the button keeps "Show all". | unit + UI |
+| 13 | `curves.showAll` ("Show all", under the caught-up text) adds a line for every card reviewed at least once (above 150 older cards, an evenly spaced 150; see Chart below) (fetched once per caught-up, then cached); the new lines fade in and the y range eases to the new lowest value (`Motion.standard`), nothing morphs; its label becomes "Show today". Tapping "Show today" returns to today's lines without a refetch. While Show all loads, today's lines stay; on failure they stay and the button keeps "Show all". With Reduce Motion on, the toggle is instant. | unit + UI |
 | 14 | Show all at scale: a 2,000-card fixture (10 reviews each, all in the window) draws its first chart frame in under 500 ms on the iPhone 17 Pro simulator, and the morph/fades in today mode stay smooth with 200 cards. As built: ~0.1 s (fastest of 3). | render (timed) |
 | 15 | Accessibility: `curves.chart` reads "Memory curves, N cards" (N the lines shown). Dynamic Type doesn't clip the axis labels or the button (no AX-size test runs until release). | UI |
 
@@ -156,10 +156,9 @@ background for Show all's older lines):
 - Prediction: each line is two series split at now (sharing the point at now); the part after now has
   `.opacity(Chart.predictionOpacity)` (0.55) of the line's own style. Same width, solid.
 - Now: `RuleMark(x: now)`, `Theme.secondaryInk` at `Chart.nowOpacity`, `Chart.nowWidth` 0.75 pt, with
-  `.annotation(position: .bottom, alignment: .center, spacing: 4, overflowResolution: (x: .fit(to: .plot), y: .disabled))
-  { Text("Now") }` (fit, so on a first day, with now on the plot's left edge, it shifts right instead of being cut;
-  QA 2026-12-02), which puts it on the date
-  labels' baseline (measured equal).
+  `.annotation(position: .bottom, alignment: .center, spacing: 4, overflowResolution: (x: .fit(to: .plot), y:
+  .disabled)) { Text("Now") }` (fit, so on a first day, with now on the plot's left edge, it shifts right instead of
+  being cut; QA 2026-12-02), which puts it on the date labels' baseline (measured equal).
 - y: `.chartYScale(domain: low...1, range: .plotDimension(startPadding: Chart.floorMargin))`, `low` = the lowest R of every point of the lines shown (both parts), floored at
   0.99 only if everything sits above it (so the domain never collapses). Today and Show all have different `low`;
   the change animates with the toggle. `.chartYAxis { AxisMarks(position: .trailing, values: [low, 1]) {
@@ -214,8 +213,9 @@ the older layer's opacity, and turns Swift Charts' own animations off (`.transac
 Charts eased the Now `RuleMark` but held the vectorized `LinePlot`s in the old scale until the animation ended, then
 jumped. Every layer is now redrawn in the same eased scale each frame. The older lines of the cached Show all plot
 stay drawn after Show today until their opacity reaches 0 (clipped below the plot). The edge labels read the eased
-domain's values on each frame, and the start label shows only while now is more than 25 % in. The label is "Show today" (not "Today"), so it names the action, as "Show all" does
-(critic round 3).
+domain's values on each frame, and the start label shows only while now is more than 25 % in (its opacity eases with
+the toggle, so it fades across that threshold instead of popping). With Reduce Motion on, the toggle is instant. The
+label is "Show today" (not "Today"), so it names the action, as "Show all" does (critic round 3).
 
 **Not decided by design, for the architect**: the client draws no `reviews` for older cards in Show all, so the all
 fetch could omit them (smaller response, easier AC 14). Contract unchanged for now.

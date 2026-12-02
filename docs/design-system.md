@@ -98,13 +98,14 @@ Spacing `Theme.Spacing.xs/s/m/l/xl` = 4/8/16/24/40 (`xs` only for a caption tigh
   Axes: y from the **lowest plotted value** to 100 % (user, 2026-12-01), labels "100%" and the lowest value rounded
   to a whole percent, trailing, centred on their values. The plot keeps `Chart.floorMargin` (12 pt) empty below the
   floor line (`.plotDimension(startPadding:)`), so no line runs along the plot's bottom edge or into the low label
-  (user, 2026-12-02). x labels: "Now" centred under its hairline (a `RuleMark`
-  annotation, so it never drifts), shifted to stay whole inside the plot when now is at its edge (a first day), the window's end date flush with the plot's right edge, and its start date flush
-  left only when now is more than 25 % into the window. All labels `.meta` `secondaryInk`, one baseline. Show all / Show today
-  eases every line, the hairline and the older layer's opacity together with the axes (`Motion.standard`). Draw order:
-  older, today's, lead on top. No 90 % reference line (tried: noise without a label, a third y label with one).
-  Size: content width (24 pt side margins), 4:3; while it shows, the caught-up group lifts by `Chart.liftAbove`
-  (120 pt) to sit at the optical centre. Renders: `docs/design/renders/035/`.
+  (user, 2026-12-02). x labels: "Now" centred under its hairline (a `RuleMark` annotation, so it never drifts),
+  shifted to stay whole inside the plot when now is at its edge (a first day), the window's end date flush with the
+  plot's right edge, and its start date flush left only when now is more than 25 % into the window (across that
+  threshold it fades with the toggle). All labels `.meta` `secondaryInk`, one baseline. Show all / Show today eases
+  every line, the hairline and the older layer's opacity together with the axes (`Motion.standard`). Draw order:
+  older, today's, lead on top. No 90 % reference line (tried: noise without a label, a third y label with one). Size:
+  content width (24 pt side margins), 4:3; while it shows, the caught-up group lifts by `Chart.liftAbove` (120 pt) to
+  sit at the optical centre. Renders: `docs/design/renders/035/`.
 
 ## Liquid Glass (iOS 26; audit `docs/design/glass-audit-2026-11-22.md`)
 Uniform by **layer**, not by material: glass where Apple's own apps put it, nowhere else.
