@@ -122,7 +122,11 @@ extension APIClient: DependencyKey {
         try await http.send("PATCH", "cards/\(id)", body: ["front": front, "back": back])
       },
       review: { id, rating in
-        try await http.send("POST", "cards/\(id)/review", body: ["rating": rating.rawValue])
+        let (data, response) = try await http.response("POST", "cards/\(id)/review", body: ["rating": rating.rawValue])
+        return Reviewed(
+          card: try JSONDecoder.api.decode(Card.self, from: data),
+          serverMs: Reviewed.serverMs(serverTiming: response?.value(forHTTPHeaderField: "Server-Timing"))
+        )
       },
       reportCard: { id, reason, comment in
         _ = try await http.data("POST", "cards/\(id)/report", body: ReportBody(reason: reason, comment: comment))
@@ -241,6 +245,16 @@ struct HTTP: Sendable {
     query: [String: String] = [:],
     body: (any Encodable)? = nil
   ) async throws -> Data {
+    try await response(method, path, query: query, body: body).data
+  }
+
+  /// The body of a 2xx answer with its HTTP response, for the callers that read a header.
+  func response(
+    _ method: String,
+    _ path: String,
+    query: [String: String] = [:],
+    body: (any Encodable)? = nil
+  ) async throws -> (data: Data, response: HTTPURLResponse?) {
     guard let baseURL = baseURL() else { throw URLError(.unsupportedURL) }
     var url = baseURL.appending(path: path)
     if !query.isEmpty {
@@ -254,24 +268,25 @@ struct HTTP: Sendable {
     }
 
     let token = try await credentials.token(baseURL)
-    var (data, statusCode) = try await send(request, token: token)
+    var (data, response) = try await send(request, token: token)
     // A rejected session token gets one refresh and one retry (spec 030c decision 4).
-    if statusCode == 401, let token, let fresh = try await credentials.refreshed(token, baseURL) {
-      (data, statusCode) = try await send(request, token: fresh)
+    if response?.statusCode == 401, let token, let fresh = try await credentials.refreshed(token, baseURL) {
+      (data, response) = try await send(request, token: fresh)
     }
+    let statusCode = response?.statusCode ?? 0
     guard (200..<300).contains(statusCode) else {
       throw APIError(statusCode: statusCode, message: String(decoding: data, as: UTF8.self))
     }
-    return data
+    return (data, response)
   }
 
-  private func send(_ request: URLRequest, token: String?) async throws -> (Data, Int) {
+  private func send(_ request: URLRequest, token: String?) async throws -> (Data, HTTPURLResponse?) {
     var request = request
     if let token {
       request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
     }
     let (data, response) = try await load(request)
-    return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+    return (data, response as? HTTPURLResponse)
   }
 }
 

@@ -158,14 +158,29 @@ struct LiveAPIClientTests {
     #expect(requests.value.map { $0.url?.path() } == ["/me/tokens", "/me/tokens/\(noteID)"])
   }
 
-  private func capturing(response json: String, statusCode: Int = 200) -> (APIClient, LockIsolated<[URLRequest]>) {
+  /// Spec 037 AC 6: the review's server time is the `app` metric of `Server-Timing`, rounded.
+  @Test(arguments: [
+    ("app;dur=12.4", 12), ("db;dur=3, app;dur=7.6", 8), ("app;dur=abc", nil), ("db;dur=3", nil), (nil, nil),
+  ] as [(String?, Int?)])
+  func reviewReadsTheServerTime(header: String?, serverMs: Int?) async throws {
+    let (client, requests) = capturing(response: cardJSON, headers: header.map { ["Server-Timing": $0] })
+    let reviewed = try await client.review(noteID, .good)
+
+    #expect(reviewed.serverMs == serverMs)
+    #expect(reviewed.card.front == "bonjour")
+    #expect(requests.value.first?.url?.path() == "/cards/\(noteID)/review")
+  }
+
+  private func capturing(
+    response json: String, statusCode: Int = 200, headers: [String: String]? = nil
+  ) -> (APIClient, LockIsolated<[URLRequest]>) {
     let requests = LockIsolated<[URLRequest]>([])
     let client = APIClient.live(
       baseURL: { URL(string: "https://deck.example") },
       token: { "token" },
       load: { request in
         requests.withValue { $0.append(request) }
-        let response = HTTPURLResponse(url: request.url!, statusCode: statusCode, httpVersion: nil, headerFields: nil)!
+        let response = HTTPURLResponse(url: request.url!, statusCode: statusCode, httpVersion: nil, headerFields: headers)!
         return (Data(json.utf8), response)
       }
     )
@@ -176,6 +191,13 @@ struct LiveAPIClientTests {
     let data = try #require(request.httpBody)
     return try #require(JSONSerialization.jsonObject(with: data) as? NSDictionary)
   }
+
+  /// `POST /cards/{id}/review` → 200 (a card).
+  private let cardJSON = """
+    {"id":"0b3c8a52-4f43-4a57-9d55-3b0f4c1d9e21","front":"bonjour","back":"hello",
+     "state":"review","due":"2026-11-21T22:14:52Z","last_review":"2026-11-20T22:14:52Z",
+     "created_at":"2026-11-20T22:14:52Z","updated_at":"2026-11-20T22:14:52Z"}
+    """
 
   /// `POST /cards/{id}/report` → 201, as the API returns it (spec 015a); the client ignores the body.
   private let reportJSON = """

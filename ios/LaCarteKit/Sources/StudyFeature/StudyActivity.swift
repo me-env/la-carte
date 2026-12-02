@@ -12,8 +12,19 @@ extension StudyFeature {
     var revealedAt: Date?
     var isReviewing = false
     var reportReason: ReportReason?
+    var latency: LatencyTrail?
 
     static func == (_: Self, _: Self) -> Bool { true }
+  }
+
+  /// A rating's timing in flight (spec 037): from the rating to the screen that follows it.
+  struct LatencyTrail {
+    var startedAt: Date
+    var reviewedAt: Date?
+    var reviewMs: Int?
+    var serverMs: Int?
+    var refilledAt: Date?
+    var refillMs: Int?
   }
 
   /// Runs after the core reducer: logs what `action` did, without changing anything a view reads.
@@ -37,6 +48,7 @@ extension StudyFeature {
 
     func rated(_ rating: Rating?, input: Activity.RatingInput) {
       guard isNewRequest, let rating, let card = state.cards.first else { return }
+      state.activityTrail.latency = LatencyTrail(startedAt: now)
       events.append(
         .rated(
           cardID: card.id, rating: rating, input: input,
@@ -50,8 +62,13 @@ extension StudyFeature {
     case .scenePhaseChanged(.active):
       events.append(.appForeground)
     case .scenePhaseChanged(.background):
+      state.activityTrail.latency = nil
       events.append(.appBackground)
-    case let .queueResponse(.success(queue), _):
+    case let .queueResponse(.success(queue), afterRating):
+      if afterRating, let reviewedAt = trail.latency?.reviewedAt {
+        state.activityTrail.latency?.refilledAt = now
+        state.activityTrail.latency?.refillMs = Self.milliseconds(from: reviewedAt, to: now)
+      }
       let stats = queue.stats
       events.append(
         .queueFetched(
@@ -59,6 +76,7 @@ extension StudyFeature {
         )
       )
     case let .queueResponse(.failure(error), _):
+      state.activityTrail.latency = nil
       events.append(.failed(.queue, error))
     case let .ladderResponse(.failure(error), _):
       events.append(.failed(.stats, error))
@@ -70,7 +88,13 @@ extension StudyFeature {
       rated(rating, input: .button)
     case .swipeEnded:
       rated(state.releasedRating, input: .drag)
+    case let .reviewResponse(.success(reviewed)):
+      guard let latency = trail.latency else { break }
+      state.activityTrail.latency?.reviewedAt = now
+      state.activityTrail.latency?.reviewMs = Self.milliseconds(from: latency.startedAt, to: now)
+      state.activityTrail.latency?.serverMs = reviewed.serverMs
     case let .reviewResponse(.failure(error)):
+      state.activityTrail.latency = nil
       events.append(.failed(.review, cardID: state.cards.first?.id, error))
     case let .reportReasonTapped(reason) where isNewRequest:
       state.activityTrail.reportReason = reason
@@ -90,6 +114,10 @@ extension StudyFeature {
       events.append(.noteEdited(noteID: card.noteId, cardID: card.id, source: .inline))
     case let .editSaveResponse(.failure(error), previous):
       events.append(.failed(.updateCard, cardID: previous.id, error))
+    case .cardAppeared:
+      events += latencyEvent(.nextCard, &state, now: now)
+    case .caughtUpAppeared:
+      events += latencyEvent(.caughtUp, &state, now: now)
     default:
       break
     }
@@ -105,6 +133,23 @@ extension StudyFeature {
     }
     state.activityTrail.isReviewing = state.isReviewing
     return events
+  }
+
+  /// Ends the pending measure, if its responses are in: `study_latency` unless it took over 60 s.
+  private func latencyEvent(_ outcome: Activity.LatencyOutcome, _ state: inout State, now: Date) -> [Activity] {
+    guard let latency = state.activityTrail.latency, let reviewedAt = latency.reviewedAt,
+      let reviewMs = latency.reviewMs
+    else { return [] }
+    state.activityTrail.latency = nil
+    let totalMs = Self.milliseconds(from: latency.startedAt, to: now) ?? 0
+    guard totalMs <= 60_000 else { return [] }
+    return [
+      .studyLatency(
+        outcome: outcome, totalMs: totalMs, requestMs: reviewMs + (latency.refillMs ?? 0), reviewMs: reviewMs,
+        refillMs: latency.refillMs, serverMs: latency.serverMs,
+        renderMs: Self.milliseconds(from: latency.refilledAt ?? reviewedAt, to: now) ?? 0
+      )
+    ]
   }
 
   private static func milliseconds(from start: Date?, to end: Date?) -> Int? {

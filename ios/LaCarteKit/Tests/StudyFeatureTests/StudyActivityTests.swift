@@ -51,7 +51,7 @@ struct StudyActivityTests {
     let (store, logged) = makeStore { [cards] in
       $0.apiClient.dueCards = { _ in cards }
       $0.apiClient.stats = { .plain }
-      $0.apiClient.review = { _, _ in cards[0] }
+      $0.apiClient.review = { _, _ in Reviewed(card: cards[0]) }
     }
     await load(store)
 

@@ -24,7 +24,7 @@ struct StudyReleaseTimingTests {
     } withDependencies: { [cards] in
       $0.apiClient.stats = { .plain }
       $0.continuousClock = clock
-      $0.apiClient.review = { _, _ in cards[0] }
+      $0.apiClient.review = { _, _ in Reviewed(card: cards[0]) }
     }
     // The dial's reward plays for this long; the reducer must not wait for it.
     let release = RatingDial.Release(value: StudyFeature.ease(forSwipe: fraction))

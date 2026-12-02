@@ -51,7 +51,7 @@ struct StudyFeatureTests {
       $0.apiClient.isConfigured = { true }
       $0.apiClient.review = { id, rating in
         reviewed.withValue { $0.append((id, rating)) }
-        return cards[0]
+        return Reviewed(card: cards[0])
       }
     }
 
@@ -80,7 +80,7 @@ struct StudyFeatureTests {
       $0.continuousClock = TestClock()
       $0.date = .constant(nextDue)
       $0.apiClient.isConfigured = { true }
-      $0.apiClient.review = { _, _ in cards[0] }
+      $0.apiClient.review = { _, _ in Reviewed(card: cards[0]) }
       $0.apiClient.dueCards = { _ in [] }
       $0.apiClient.stats = { DeckStats(total: 3, due: 0, new: 0, reviewedToday: 3, nextDue: nextDue) }
     }
@@ -109,7 +109,7 @@ struct StudyFeatureTests {
     } withDependencies: { [cards] in
       $0.apiClient.stats = { .plain }
       $0.apiClient.isConfigured = { true }
-      $0.apiClient.review = { _, _ in cards[0] }
+      $0.apiClient.review = { _, _ in Reviewed(card: cards[0]) }
       $0.apiClient.dueCards = { _ in [cards[1]] }
     }
 
@@ -217,7 +217,7 @@ struct StudyFeatureTests {
       $0.apiClient.isConfigured = { true }
       $0.apiClient.review = { _, _ in
         reviewCount.withValue { $0 += 1 }
-        for await card in responses { return card }
+        for await card in responses { return Reviewed(card: card) }
         throw CancellationError()
       }
     }
@@ -452,7 +452,7 @@ struct StudyFeatureTests {
       $0.apiClient.dueCards = { _ in
         try await Task.never()
       }
-      $0.apiClient.review = { _, _ in cards[0] }
+      $0.apiClient.review = { _, _ in Reviewed(card: cards[0]) }
     }
 
     await store.send(.scenePhaseChanged(.active))
@@ -816,7 +816,7 @@ struct StudyFeatureTests {
     } withDependencies: { [cards] in
       $0.apiClient.stats = { .plain }
       $0.apiClient.updateCard = { _, _, _ in throw APIError(statusCode: 500, message: "Internal Server Error") }
-      $0.apiClient.review = { _, _ in cards[0] }
+      $0.apiClient.review = { _, _ in Reviewed(card: cards[0]) }
     }
 
     await store.send(.editEnded) {
@@ -931,7 +931,7 @@ struct StudyFeatureTests {
         for await card in saves { return card }
         throw CancellationError()
       }
-      $0.apiClient.review = { _, _ in cards[0] }
+      $0.apiClient.review = { _, _ in Reviewed(card: cards[0]) }
     }
 
     await store.send(.editEnded) {
@@ -969,7 +969,7 @@ struct StudyFeatureTests {
         $0.apiClient.stats = { .plain }
         $0.apiClient.review = { _, rating in
           reviewed.withValue { $0.append(rating) }
-          return cards[0]
+          return Reviewed(card: cards[0])
         }
       }
 
@@ -1039,7 +1039,7 @@ struct StudyFeatureTests {
       $0.apiClient.stats = { .plain }
       $0.apiClient.review = { id, rating in
         reviewed.withValue { $0.append((id, rating)) }
-        return cards[0]
+        return Reviewed(card: cards[0])
       }
     }
 

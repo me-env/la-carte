@@ -85,6 +85,29 @@ public enum NoteType: String, Codable, CaseIterable, Sendable {
   }
 }
 
+/// A review's answer: the rescheduled card and how long the server took (its `Server-Timing` `app` metric, spec 037).
+public struct Reviewed: Equatable, Sendable {
+  public var card: Card
+  public var serverMs: Int?
+
+  public init(card: Card, serverMs: Int? = nil) {
+    self.card = card
+    self.serverMs = serverMs
+  }
+
+  /// The `app` metric's `dur` of a `Server-Timing` header, rounded to whole ms; nil when absent or unparsable.
+  static func serverMs(serverTiming header: String?) -> Int? {
+    guard let header else { return nil }
+    for metric in header.split(separator: ",") {
+      let parts = metric.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }
+      guard parts.first == "app" else { continue }
+      let duration = parts.dropFirst().first { $0.hasPrefix("dur=") }?.dropFirst(4)
+      return duration.flatMap { Double($0) }.map { Int($0.rounded()) }
+    }
+    return nil
+  }
+}
+
 /// Which fields a card shows as the question (`prompt`) and which ones it asks to recall (`answer`).
 public struct Direction: Codable, Hashable, Sendable {
   public var prompt: [String]

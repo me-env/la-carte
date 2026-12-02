@@ -296,7 +296,7 @@ struct StudyReportTests {
       $0.apiClient.stats = { .plain }
       $0.continuousClock = clock
       $0.apiClient.reportCard = { _, _, _ in throw Offline() }
-      $0.apiClient.review = { _, _ in cards[0] }
+      $0.apiClient.review = { _, _ in Reviewed(card: cards[0]) }
     }
 
     await store.send(.reportReasonTapped(.wrong)) {
@@ -423,7 +423,7 @@ struct StudyReportTests {
       StudyFeature()
     } withDependencies: { [cards] in
       $0.apiClient.stats = { .plain }
-      $0.apiClient.review = { _, _ in cards[0] }
+      $0.apiClient.review = { _, _ in Reviewed(card: cards[0]) }
       $0.apiClient.reportCard = { _, _, _ in throw Offline() }
     }
 

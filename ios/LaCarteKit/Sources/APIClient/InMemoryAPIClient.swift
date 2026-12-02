@@ -95,7 +95,7 @@ extension APIClient {
           note.cards[index].state = rating == .again ? .relearning : .review
           note.cards[index].lastReview = now
           note.cards[index].due = now.addingTimeInterval(rating == .again ? 600 : 86_400)
-          return Card(note: note, card: note.cards[index])
+          return Reviewed(card: Card(note: note, card: note.cards[index]))
         }
       },
       reportCard: { id, _, _ in

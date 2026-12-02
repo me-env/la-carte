@@ -136,7 +136,10 @@ public struct StudyFeature {
     case queueResponse(Result<Queue, any Error>, afterRating: Bool)
     /// The stats fetched after a rating or a report that left cards in the batch; only a rating shows a step notice.
     case ladderResponse(Result<DeckStats, any Error>, afterRating: Bool)
-    case reviewResponse(Result<Card, any Error>)
+    case reviewResponse(Result<Reviewed, any Error>)
+    /// The card view (keyed by card) or the caught-up view appeared: ends a rating's latency measure (spec 037).
+    case cardAppeared(Card.ID)
+    case caughtUpAppeared
     case editSaveResponse(Result<Card, any Error>, previous: Card)
     case cardDoubleTapped
     case askTapped
@@ -342,11 +345,11 @@ public struct StudyFeature {
       case .ladderResponse(.failure, _):
         return .none
 
-      case let .reviewResponse(.success(card)):
+      case let .reviewResponse(.success(reviewed)):
         state.isReviewing = false
         state.releasedRating = nil
         state.isRevealed = false
-        state.cards.remove(id: card.id)
+        state.cards.remove(id: reviewed.card.id)
         return state.cards.isEmpty ? fetchQueue(&state, afterRating: true) : fetchLadder(afterRating: true)
 
       case let .queueResponse(.failure(error), _), let .reviewResponse(.failure(error)):
@@ -450,7 +453,7 @@ public struct StudyFeature {
         }
         .cancellable(id: CancelID.load, cancelInFlight: true)
 
-      case .curves, .delegate:
+      case .cardAppeared, .caughtUpAppeared, .curves, .delegate:
         return .none
       }
     }

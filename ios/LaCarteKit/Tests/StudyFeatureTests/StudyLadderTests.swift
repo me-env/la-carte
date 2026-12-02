@@ -100,7 +100,7 @@ struct StudyLadderTests {
       StudyFeature()
     } withDependencies: { [cards] in
       $0.continuousClock = clock
-      $0.apiClient.review = { _, _ in cards[0] }
+      $0.apiClient.review = { _, _ in Reviewed(card: cards[0]) }
       $0.apiClient.stats = { after }
     }
 
@@ -127,7 +127,7 @@ struct StudyLadderTests {
     let store = TestStore(initialState: studying(cards, ladder: stats(reviews: (1, 3)))) {
       StudyFeature()
     } withDependencies: { [cards] in
-      $0.apiClient.review = { _, _ in cards[0] }
+      $0.apiClient.review = { _, _ in Reviewed(card: cards[0]) }
       $0.apiClient.stats = { after }
     }
 
@@ -149,7 +149,7 @@ struct StudyLadderTests {
     let store = TestStore(initialState: studying(cards, ladder: before)) {
       StudyFeature()
     } withDependencies: { [cards] in
-      $0.apiClient.review = { _, _ in cards[0] }
+      $0.apiClient.review = { _, _ in Reviewed(card: cards[0]) }
       $0.apiClient.stats = { throw Offline() }
     }
 
@@ -173,7 +173,7 @@ struct StudyLadderTests {
       $0.continuousClock = clock
       $0.date = .constant(nextDue - 3600)  // the auto-refresh waits 30 s, past the notice
       $0.apiClient.isConfigured = { true }
-      $0.apiClient.review = { _, _ in cards[0] }
+      $0.apiClient.review = { _, _ in Reviewed(card: cards[0]) }
       $0.apiClient.dueCards = { _ in [] }
       $0.apiClient.stats = { after }
     }
@@ -225,7 +225,7 @@ struct StudyLadderTests {
     } withDependencies: { [cards] in
       $0.continuousClock = clock
       $0.apiClient.isConfigured = { true }
-      $0.apiClient.review = { _, _ in cards[0] }
+      $0.apiClient.review = { _, _ in Reviewed(card: cards[0]) }
       $0.apiClient.dueCards = { _ in Array(cards.dropFirst()) }
       // The rating's ladder answers late; the load's stats right away.
       $0.apiClient.stats = { [clock] in

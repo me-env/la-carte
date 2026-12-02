@@ -15,6 +15,10 @@ public enum Activity: Equatable, Sendable {
   case noteDeleted(noteID: Note.ID)
   case deckLoaded(count: Int, query: Bool)
   case apiError(request: Request, cardID: Card.ID?, status: Int, error: String)
+  /// One rating's time from tap to the next screen, split into requests, server and rendering (spec 037).
+  case studyLatency(
+    outcome: LatencyOutcome, totalMs: Int, requestMs: Int, reviewMs: Int, refillMs: Int?, serverMs: Int?, renderMs: Int
+  )
 
   public enum RatingInput: String, Sendable {
     case button, drag
@@ -22,6 +26,11 @@ public enum Activity: Equatable, Sendable {
 
   public enum Side: String, Sendable {
     case front, back
+  }
+
+  public enum LatencyOutcome: String, Sendable {
+    case nextCard = "next_card"
+    case caughtUp = "caught_up"
   }
 
   public enum EditSource: String, Sendable {
@@ -64,6 +73,7 @@ public enum Activity: Equatable, Sendable {
     case .noteDeleted: "note_deleted"
     case .deckLoaded: "deck_loaded"
     case .apiError: "api_error"
+    case .studyLatency: "study_latency"
     }
   }
 
@@ -74,7 +84,7 @@ public enum Activity: Equatable, Sendable {
       cardID
     case let .noteEdited(_, cardID, _), let .apiError(_, cardID, _, _):
       cardID
-    case .appForeground, .appBackground, .queueFetched, .noteCreated, .noteDeleted, .deckLoaded:
+    case .appForeground, .appBackground, .queueFetched, .noteCreated, .noteDeleted, .deckLoaded, .studyLatency:
       nil
     }
   }
@@ -111,6 +121,12 @@ public enum Activity: Equatable, Sendable {
       ["count": .int(count), "query": .bool(query)]
     case let .apiError(request, _, status, error):
       ["request": .string(request.rawValue), "status": .int(status), "error": .string(error)]
+    case let .studyLatency(outcome, totalMs, requestMs, reviewMs, refillMs, serverMs, renderMs):
+      [
+        "outcome": .string(outcome.rawValue), "total_ms": .int(totalMs), "request_ms": .int(requestMs),
+        "review_ms": .int(reviewMs), "refill_ms": .number(refillMs), "server_ms": .number(serverMs),
+        "render_ms": .int(renderMs),
+      ]
     }
   }
 

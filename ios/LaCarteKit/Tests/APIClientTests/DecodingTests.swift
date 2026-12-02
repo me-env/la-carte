@@ -153,6 +153,15 @@ struct DecodingTests {
     #expect(stats.toReview == 59 + 5)
   }
 
+  /// Spec 037: `Server-Timing` as the API sends it (`app;dur=12.4`), and as proxies may extend it.
+  @Test func readsTheServerTimingAppDuration() {
+    #expect(Reviewed.serverMs(serverTiming: "app;dur=12.4") == 12)
+    #expect(Reviewed.serverMs(serverTiming: "app;dur=0.0") == 0)
+    #expect(Reviewed.serverMs(serverTiming: "cdn;dur=1, app ; desc=\"api\" ; dur=99.5") == 100)
+    #expect(Reviewed.serverMs(serverTiming: "app") == nil)
+    #expect(Reviewed.serverMs(serverTiming: "") == nil)
+  }
+
   @Test func reportReasonsEncodeAsTheAPISpellsThem() throws {
     let data = try JSONEncoder().encode(ReportReason.allCases)
     #expect(String(decoding: data, as: UTF8.self) == #"["wrong","drop","doubt","rephrase","other","broken_photo"]"#)

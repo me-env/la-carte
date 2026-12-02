@@ -246,6 +246,26 @@ struct ActivityLogTests {
     #expect(Activity.failed(.queue, html) == .apiError(request: .queue, cardID: nil, status: 502, error: ""))
   }
 
+  /// Spec 037 AC 11: the contract's `data`, key for key, nulls present.
+  @Test func studyLatencyEncodesTheContractKeys() throws {
+    let latency = Activity.studyLatency(
+      outcome: .nextCard, totalMs: 412, requestMs: 380, reviewMs: 380, refillMs: nil, serverMs: 18, renderMs: 32
+    )
+    let event = ActivityEvent(
+      id: UUID(), kind: latency.kind, at: Date(), timeZone: .gmt, session: UUID(), appVersion: "1.0", build: "1",
+      os: "iOS 26.1", cardID: latency.cardID, data: latency.data
+    )
+    let json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(event)) as? NSDictionary)
+    let expected = """
+      {"outcome": "next_card", "total_ms": 412, "request_ms": 380, "review_ms": 380, "refill_ms": null,
+       "server_ms": 18, "render_ms": 32}
+      """
+    #expect(json["kind"] as? String == "study_latency")
+    #expect(json["card_id"] is NSNull)
+    #expect(json["data"] as? NSDictionary == (try JSONSerialization.jsonObject(with: Data(expected.utf8)) as? NSDictionary))
+    #expect(Activity.LatencyOutcome.caughtUp.rawValue == "caught_up")
+  }
+
   @Test func oneLaunchIsOneSessionAndEachLaterForegroundStartsANewOne() {
     let shown = Activity.cardShown(cardID: UUID(), noteID: UUID(), type: .basic, prompt: ["front"])
     var session = Session()

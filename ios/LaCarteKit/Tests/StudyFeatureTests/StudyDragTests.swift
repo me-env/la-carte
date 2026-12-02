@@ -129,7 +129,7 @@ struct StudyDragTests {
       StudyFeature()
     } withDependencies: { [cards] in
       $0.apiClient.stats = { .plain }
-      $0.apiClient.review = { _, _ in cards[0] }
+      $0.apiClient.review = { _, _ in Reviewed(card: cards[0]) }
     }
 
     await store.send(.swipeChanged(fraction: 0.24)) {

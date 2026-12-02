@@ -278,6 +278,7 @@ public struct StudyView: View {
             // Fades under the dial while a drag is held; animated only as the drag starts and ends.
             .opacity(store.cardTextOpacity)
             .animation(Theme.Motion.standard, value: store.swipeEase == nil)
+            .onAppear { store.send(.cardAppeared(card.id)) }
             // The next card fades in from the top; the outgoing one leaves at once so its answer never lingers.
             // The animation rides on the transition alone, so the scroll view's size and offset don't glide.
             .id(card.id)
@@ -955,6 +956,7 @@ public struct StudyView: View {
         }
       }
     }
+    .onAppear { store.send(.caughtUpAppeared) }
   }
 
   /// SwiftUI drops `accessibilityIdentifier` on an alert's text field, so it's set on the UIKit field once shown.
