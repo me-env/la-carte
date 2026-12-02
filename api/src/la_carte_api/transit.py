@@ -264,24 +264,23 @@ def _km(a: tuple[float, float], b: tuple[float, float]) -> float:
 
 def plan(
     data: NetworkData, angles: list[str], lines: list[str] | None
-) -> dict[str, list[list[str]]]:
-    """What an import creates: station -> its card prompts, in teaching order (decision 8).
-    Line by line (network order), each path from its first station, each station once: its
-    `neighbours` card per chosen line, its `lines` card right after its first card. A station
-    with no card (single-line station, `lines` angle only) gets no note."""
+) -> list[tuple[str, list[str]]]:
+    """What an import creates: (station, card prompt) pairs in teaching order (decision 8).
+    Line by line (network order), each path from its first station: a station's `neighbours`
+    card for a line when that line is walked, its `lines` card right after its first card. A
+    station with no card (single-line station, `lines` angle only) gets no note."""
     serving = station_lines(data)
-    stations: dict[str, list[list[str]]] = {}
+    pairs: list[tuple[str, list[str]]] = []
     for line in data.lines:
         if lines is not None and line.line not in lines:
             continue
         for path in line.paths:
             for name in path:
-                prompts = stations.setdefault(name, [])
-                if NEIGHBOURS in angles and [NEIGHBOURS, line.line] not in prompts:
-                    prompts.append([NEIGHBOURS, line.line])
-                if LINES in angles and len(serving[name]) >= 2 and [LINES] not in prompts:
-                    prompts.append([LINES])
-    return {name: prompts for name, prompts in stations.items() if prompts}
+                if NEIGHBOURS in angles and (name, [NEIGHBOURS, line.line]) not in pairs:
+                    pairs.append((name, [NEIGHBOURS, line.line]))
+                if LINES in angles and len(serving[name]) >= 2 and (name, [LINES]) not in pairs:
+                    pairs.append((name, [LINES]))
+    return pairs
 
 
 def station_lines(data: NetworkData) -> dict[str, list[NetworkLineData]]:
@@ -294,7 +293,7 @@ def station_lines(data: NetworkData) -> dict[str, list[NetworkLineData]]:
 
 
 def line_view(line: NetworkLineData) -> TransitLine:
-    return TransitLine(line=line.line, color=line.color, text_color=line.text_color or "#000000")
+    return TransitLine(line=line.line, color=line.color, text_color=line.text_color)
 
 
 def card_view(

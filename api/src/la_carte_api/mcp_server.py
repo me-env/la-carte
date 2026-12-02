@@ -99,6 +99,7 @@ closed. Work through `list_reports`, then close each with `update_report`:
   Check the URL. Look for a working public URL only if the user gave a source; otherwise ask the
   user for a new photo URL, or remove the photo direction. Then `update_note` and close it with
   `fixed`.
+A station card: fix it through its network (`add_network` with corrected data).
 When you ask the user, first set `waiting_user` with your question as `note`.
 Reports only get handled when an agent checks. Once per conversation, if nothing watches
 `list_reports` yet, suggest the user set up a recurring check in their client (e.g. a scheduled or
@@ -395,9 +396,10 @@ def build_mcp(
         Calling it again on a network in the deck makes the deck match the new choice (and the
         current data): kept cards keep their schedule, new ones are added, cards and stations no
         longer chosen are deleted (review history kept). Station notes or cards the user deleted
-        come back. Show `warnings` (suspiciously long hops) to the user. Then tell the user how
-        many new cards wait (`new`). Returns {network, notes_added, notes_removed, cards_added,
-        cards_removed, new, warnings}."""
+        come back. Re-importing a bundled name without `data` replaces data an agent sent
+        earlier for it with the bundle. Show `warnings` (suspiciously long hops) to the user.
+        Then tell the user how many new cards wait (`new`). Returns {network, notes_added,
+        notes_removed, cards_added, cards_removed, new, warnings}."""
         request = NetworkImport(network=network, angles=angles, lines=lines, data=data)
         imported, _ = run(deck.add_network, request)
         return imported
