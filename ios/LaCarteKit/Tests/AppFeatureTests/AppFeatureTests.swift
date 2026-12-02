@@ -262,6 +262,7 @@ struct AppFeatureTests {
     await store.receive(\.destination.settings.delegate.signedOut) {
       $0.destination = .signIn(SignInFeature.State())
     }
+    await store.receive(\.study.signedOut)
     #expect(signedOut.value)
   }
 
@@ -290,6 +291,7 @@ struct AppFeatureTests {
     await store.receive(\.destination.settings.delegate.signedOut) {
       $0.destination = .signIn(SignInFeature.State())
     }
+    await store.receive(\.study.signedOut)
   }
 
   @Test func launchRetriesTheWidgetToken() async {

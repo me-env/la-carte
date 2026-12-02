@@ -38,7 +38,8 @@ struct StudyReleaseTimingTests {
       $0.isReviewing = true
       $0.releasedRating = rating
     }
-    await store.receive(\.reviewResponse.success) {
+    await store.receive(\.reviewResponse) {
+      $0.history = [.init(card: cards[0], rating: rating)]
       $0.isReviewing = false
       $0.releasedRating = nil
       $0.isRevealed = false

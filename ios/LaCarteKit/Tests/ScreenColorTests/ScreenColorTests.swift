@@ -118,11 +118,11 @@ struct ScreenColorTests {
   /// Amended by #16: a leading (3+-line) question starts at the column's 16 pt edge, keeps its shape on reveal while it
   /// recedes to `recededInk`, and its answer, whatever its length, starts at the same edge.
   /// Amended by #17: every question, centred too, recedes on reveal without changing shape.
-  @Test(arguments: StudyView.TextLayout.allCases, CardLines.questions.map(\.1) + CardLines.singleLines.map(\.1))
-  func questionStaysPut(_ layout: StudyView.TextLayout, _ question: String) throws {
-    let defaultLayout = StudyView.textLayout
-    StudyView.textLayout = layout
-    defer { StudyView.textLayout = defaultLayout }
+  @Test(arguments: StudyCardView.TextLayout.allCases, CardLines.questions.map(\.1) + CardLines.singleLines.map(\.1))
+  func questionStaysPut(_ layout: StudyCardView.TextLayout, _ question: String) throws {
+    let defaultLayout = StudyCardView.textLayout
+    StudyCardView.textLayout = layout
+    defer { StudyCardView.textLayout = defaultLayout }
     var columns: [ClosedRange<CGFloat>] = []
     var cardCentre: CGFloat?
     let leadingQuestion = CardLines.questions.contains { $0.0 >= 3 && $0.1 == question }

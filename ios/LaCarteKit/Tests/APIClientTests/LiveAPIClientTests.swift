@@ -172,6 +172,19 @@ struct LiveAPIClientTests {
     #expect(requests.value.first?.url?.path() == "/cards/\(noteID)/review")
   }
 
+  /// Spec 038 AC 12: a re-rate is a `PUT` on the review with the rating and the replaced review's time.
+  @Test func rerateSendsThePutWithTheReviewTimeAndReadsTheServerTime() async throws {
+    let (client, requests) = capturing(response: cardJSON, headers: ["Server-Timing": "app;dur=9.2"])
+    let reviewed = try await client.rerate(noteID, .again, Date(timeIntervalSince1970: 1_796_202_843.125))
+
+    let request = try #require(requests.value.first)
+    #expect(request.httpMethod == "PUT")
+    #expect(request.url?.path() == "/cards/\(noteID)/review")
+    #expect(try body(request) == ["rating": "again", "reviewed_at": "2026-12-02T09:14:03.125Z"])
+    #expect(reviewed.serverMs == 9)
+    #expect(reviewed.card.front == "bonjour")
+  }
+
   private func capturing(
     response json: String, statusCode: Int = 200, headers: [String: String]? = nil
   ) -> (APIClient, LockIsolated<[URLRequest]>) {

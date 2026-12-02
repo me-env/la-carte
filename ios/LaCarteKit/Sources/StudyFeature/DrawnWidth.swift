@@ -1,6 +1,6 @@
 import UIKit
 
-extension StudyView {
+extension StudyCardView {
   /// The widest line of `text` as drawn, laid out in TextKit the way SwiftUI lays out a `Text` (spec 017, layout D).
   /// SwiftUI's measured width keeps the space a wrapped line breaks at, which isn't drawn: a centred line sits half a
   /// space inside it, so an answer column that wide overhangs the question's first letter.

@@ -266,6 +266,21 @@ struct ActivityLogTests {
     #expect(Activity.LatencyOutcome.caughtUp.rawValue == "caught_up")
   }
 
+  /// Spec 038 AC 12: `rerated` carries the card and exactly its three keys.
+  @Test func reratedEncodesTheContractKeys() throws {
+    let cardID = UUID()
+    let rerated = Activity.rerated(cardID: cardID, rating: .again, previousRating: .good, input: .drag)
+    let event = ActivityEvent(
+      id: UUID(), kind: rerated.kind, at: Date(), timeZone: .gmt, session: UUID(), appVersion: "1.0", build: "1",
+      os: "iOS 26.1", cardID: rerated.cardID, data: rerated.data
+    )
+    let json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(event)) as? NSDictionary)
+    #expect(json["kind"] as? String == "rerated")
+    #expect(json["card_id"] as? String == cardID.uuidString)
+    #expect(json["data"] as? NSDictionary == ["rating": "again", "previous_rating": "good", "input": "drag"])
+    #expect(Activity.Request.rerate.rawValue == "rerate")
+  }
+
   @Test func oneLaunchIsOneSessionAndEachLaterForegroundStartsANewOne() {
     let shown = Activity.cardShown(cardID: UUID(), noteID: UUID(), type: .basic, prompt: ["front"])
     var session = Session()

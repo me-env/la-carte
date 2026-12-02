@@ -8,6 +8,8 @@ public enum Activity: Equatable, Sendable {
   case cardShown(cardID: Card.ID, noteID: Note.ID, type: NoteType, prompt: [String])
   case answerRevealed(cardID: Card.ID, msSinceShown: Int?)
   case rated(cardID: Card.ID, rating: Rating, input: RatingInput, msToReveal: Int?, msToRate: Int?)
+  /// A past card's rating replaced (spec 038), logged when the request is sent.
+  case rerated(cardID: Card.ID, rating: Rating, previousRating: Rating, input: RatingInput)
   case reportSent(cardID: Card.ID, reason: ReportReason)
   case photoFailed(cardID: Card.ID, side: Side)
   case noteCreated(noteID: Note.ID, type: NoteType, directions: Int)
@@ -39,7 +41,7 @@ public enum Activity: Equatable, Sendable {
 
   /// The failed request of an `api_error`.
   public enum Request: String, Sendable {
-    case queue, stats, review, report, notes
+    case queue, stats, review, rerate, report, notes
     case updateCard = "update_card"
     case addNote = "add_note"
     case updateNote = "update_note"
@@ -66,6 +68,7 @@ public enum Activity: Equatable, Sendable {
     case .cardShown: "card_shown"
     case .answerRevealed: "answer_revealed"
     case .rated: "rated"
+    case .rerated: "rerated"
     case .reportSent: "report_sent"
     case .photoFailed: "photo_failed"
     case .noteCreated: "note_created"
@@ -80,7 +83,7 @@ public enum Activity: Equatable, Sendable {
   var cardID: Card.ID? {
     switch self {
     case let .cardShown(cardID, _, _, _), let .answerRevealed(cardID, _), let .rated(cardID, _, _, _, _),
-      let .reportSent(cardID, _), let .photoFailed(cardID, _):
+      let .rerated(cardID, _, _, _), let .reportSent(cardID, _), let .photoFailed(cardID, _):
       cardID
     case let .noteEdited(_, cardID, _), let .apiError(_, cardID, _, _):
       cardID
@@ -107,6 +110,8 @@ public enum Activity: Equatable, Sendable {
         "rating": .string(rating.rawValue), "input": .string(input.rawValue),
         "ms_to_reveal": .number(msToReveal), "ms_to_rate": .number(msToRate),
       ]
+    case let .rerated(_, rating, previousRating, input):
+      ["rating": .string(rating.rawValue), "previous_rating": .string(previousRating.rawValue), "input": .string(input.rawValue)]
     case let .reportSent(_, reason):
       ["reason": .string(reason.rawValue)]
     case let .photoFailed(_, side):

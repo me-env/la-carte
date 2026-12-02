@@ -95,6 +95,14 @@ public struct Reviewed: Equatable, Sendable {
     self.serverMs = serverMs
   }
 
+  /// A `POST` or `PUT /cards/{id}/review` answer: the card in the body, the server's time in `Server-Timing`.
+  init(_ answer: (data: Data, response: HTTPURLResponse?)) throws {
+    self.init(
+      card: try JSONDecoder.api.decode(Card.self, from: answer.data),
+      serverMs: Self.serverMs(serverTiming: answer.response?.value(forHTTPHeaderField: "Server-Timing"))
+    )
+  }
+
   /// The `app` metric's `dur` of a `Server-Timing` header, rounded to whole ms; nil when absent or unparsable.
   static func serverMs(serverTiming header: String?) -> Int? {
     guard let header else { return nil }

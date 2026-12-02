@@ -12,8 +12,8 @@ import Testing
 /// Off by default; `scripts/ios-test.sh --render -only-testing:ScreenColorTests/StudyRenders` turns it on and writes
 /// `screen-study-<state>-<theme>-<scheme>.png` (docs/testing.md). To add a state, add a line to `catalogue`.
 ///
-/// Uses only `cards`, `phase`, `isRevealed`, `swipeEase`, `editing`, `draft`, `ladder` and `notice`, so feature branches
-/// merge cheaply.
+/// Uses only `cards`, `phase`, `isRevealed`, `swipeEase`, `editing`, `draft`, `ladder`, `notice`, `history` and
+/// `revisiting`, so feature branches merge cheaply.
 /// Not here: the next card's fade-in (spec 017) is view animation, not store state, so it has no state to render.
 @MainActor
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["LA_CARTE_RENDER_DIR"] != nil), .serialized)
@@ -76,6 +76,17 @@ struct StudyRenders {
       state.notice = .stepDone(step)
       shots.append(("notice-\(name)", state, false))
     }
+    // Spec 038: a past card after a back swipe, from Study and from "All caught up".
+    var past = Fixture.medium
+    past.lastReview = .now
+    var revisit = studying(Fixture.short)
+    revisit.history = [.init(card: past, rating: .good)]
+    revisit.revisiting = 0
+    shots.append(("revisit", revisit, false))
+    var revisitDone = done
+    revisitDone.history = revisit.history
+    revisitDone.revisiting = 0
+    shots.append(("revisit-caughtup", revisitDone, false))
     return shots
   }
 
@@ -212,11 +223,11 @@ struct StudyRenders {
   /// (question: its line count, or `w<percent>` for a single line filling that share of the column). Only cards
   /// where the layouts differ: a side of 3+ lines, or a 2+ line answer under a question D lays it inside.
   @Test func layouts() throws {
-    let defaultLayout = StudyView.textLayout
-    defer { StudyView.textLayout = defaultLayout }
+    let defaultLayout = StudyCardView.textLayout
+    defer { StudyCardView.textLayout = defaultLayout }
     let questions = CardLines.questions.map { ("\($0.0)", $0.1, $0.0) } + CardLines.singleLines.map { ("w\($0.0)", $0.1, 1) }
-    for (layout, letter) in zip(StudyView.TextLayout.allCases, ["A", "B", "C", "D"]) {
-      StudyView.textLayout = layout
+    for (layout, letter) in zip(StudyCardView.TextLayout.allCases, ["A", "B", "C", "D"]) {
+      StudyCardView.textLayout = layout
       for (q, question, lines) in questions {
         for (a, answer) in CardLines.answers where lines >= 3 || a >= 3 || (a >= 2 && CardLines.wide.contains(question)) {
           let state = Self.studying(CardLines.card(question, answer), revealed: true)

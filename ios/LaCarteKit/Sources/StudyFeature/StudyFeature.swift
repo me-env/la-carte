@@ -39,6 +39,27 @@ public struct StudyFeature {
     @ObservationStateIgnored var activityTrail = ActivityTrail()
     /// The memory curves behind the caught-up mark (spec 035): only while caught up.
     var curves: CurvesFeature.State?
+    /// The cards rated in this app session, oldest first, each once with its latest rating (spec 038).
+    var history: [Rated] = []
+    /// The index in `history` of the past card shown instead of the live screen; nil = the live screen.
+    var revisiting: Int?
+    var isRerating = false
+
+    var revisited: Rated? { revisiting.map { history[$0] } }
+
+    /// Where Study is in `history`: a past card's index, or `history.count` for the live screen.
+    var position: Int { revisiting ?? history.count }
+
+    /// A back swipe (or "Previous Card") would show an older card.
+    var canGoBack: Bool {
+      (phase == .studying || phase.isCaughtUp) && editing == nil && !isReviewing && !isRerating && swipeEase == nil
+        && !isReportMenuShown && position > 0
+    }
+
+    var canGoForward: Bool { revisiting != nil && !isRerating }
+
+    /// A past card's rating row and drag can keep or change its rating.
+    var canRerate: Bool { revisiting != nil && !isRerating }
 
     /// What releasing the drag now would send.
     var swipeRating: Rating? { swipeEase.flatMap(StudyFeature.rating(forEase:)) }
@@ -48,8 +69,11 @@ public struct StudyFeature {
     var rowEcho: RowEcho? {
       if let releasedRating { return RowEcho(rating: releasedRating, isArmed: true) }
       // ≈ 2 pt of drag: below it, touch-down jitter keeps the row at rest.
-      guard let ease = swipeEase, abs(ease - 0.5) >= 0.01 else { return nil }
-      return RowEcho(rating: swipeRating ?? (ease > 0.5 ? .good : .hard), isArmed: swipeRating != nil)
+      if let ease = swipeEase, abs(ease - 0.5) >= 0.01 {
+        return RowEcho(rating: swipeRating ?? (ease > 0.5 ? .good : .hard), isArmed: swipeRating != nil)
+      }
+      // A past card echoes the rating it was given (spec 038).
+      return revisited.map { RowEcho(rating: $0.rating, isArmed: true) }
     }
 
     /// The card text fades to 0.3 across the dead zone, so a nudge keeps the answer readable (spec 019).
@@ -60,7 +84,7 @@ public struct StudyFeature {
 
     /// The buttons can be tapped, a drag can rate, and VoiceOver offers the ratings.
     var canRate: Bool {
-      phase == .studying && isRevealed && editing == nil && !isReviewing
+      phase == .studying && isRevealed && editing == nil && !isReviewing && revisiting == nil
     }
 
     /// The double-tap menu (report, ask) is offered exactly when the card can be rated.
@@ -73,18 +97,19 @@ public struct StudyFeature {
         && !card.answer.contains(Card.photoField)
     }
 
-    /// What a person card asks to recall, from its answer labels: "Name and description?". Nil for basic cards.
-    var answerHint: String? {
-      guard let card = cards.first, card.type == .person else { return nil }
-      let list = card.shown(card.answer).formatted(.list(type: .and).locale(Locale(identifier: "en_US")))
-      return list.prefix(1).uppercased() + list.dropFirst() + "?"
-    }
+    var answerHint: String? { cards.first?.answerHint }
 
     public init() {}
 
     /// The side of the revealed card being edited in place (spec 010).
     public enum Field: Hashable, Sendable {
       case front, back
+    }
+
+    /// A card rated this session and the rating it holds now.
+    struct Rated: Equatable {
+      var card: Card
+      var rating: Rating
     }
 
     struct RowEcho: Equatable {
@@ -94,7 +119,7 @@ public struct StudyFeature {
     }
 
     enum Notice: Equatable {
-      case reported, failed, copied, copiedNotInstalled(String)
+      case reported, failed, copied, copiedNotInstalled(String), rerateFailed
       /// A ladder step a rating just completed: its label ("At risk", "15 new").
       case stepDone(String)
 
@@ -125,6 +150,14 @@ public struct StudyFeature {
     case ratingTapped(Rating)
     case swipeChanged(fraction: Double)
     case swipeEnded(fraction: Double)
+    /// The back swipe committed, or VoiceOver's "Previous Card": one card older (spec 038).
+    case backSwiped
+    /// The forward swipe committed, or VoiceOver's "Next Card": one card newer, then the live screen.
+    case forwardSwiped
+    /// VoiceOver's escape on a past card: straight back to the live screen.
+    case pastCardDismissed
+    /// The user signed out: this session's history goes with them.
+    case signedOut
     case retryButtonTapped
     case deckButtonTapped
     case addButtonTapped
@@ -136,7 +169,8 @@ public struct StudyFeature {
     case queueResponse(Result<Queue, any Error>, afterRating: Bool)
     /// The stats fetched after a rating or a report that left cards in the batch; only a rating shows a step notice.
     case ladderResponse(Result<DeckStats, any Error>, afterRating: Bool)
-    case reviewResponse(Result<Reviewed, any Error>)
+    case reviewResponse(Result<Reviewed, any Error>, rating: Rating)
+    case rerateResponse(Result<Reviewed, any Error>, cardID: Card.ID, rating: Rating)
     /// The card view (keyed by card) or the caught-up view appeared: ends a rating's latency measure (spec 037).
     case cardAppeared(Card.ID)
     case caughtUpAppeared
@@ -175,6 +209,9 @@ public struct StudyFeature {
   }
 
   private enum CancelID { case load, ladder, notice, autoRefresh }
+
+  /// How many rated cards a back swipe can reach (spec 038).
+  static let historyLimit = 100
 
   /// How often Study checks for new cards while there is nothing to study (spec 018).
   static let autoRefreshInterval: Duration = .seconds(30)
@@ -246,7 +283,9 @@ public struct StudyFeature {
         // The review's or the edit's response updates the queue; a list fetched meanwhile could undo it.
         // While editing, a new list could replace the card under the user's fingers.
         // Dropped, the timer starts over from the current phase (none while studying).
-        guard !state.isReviewing, state.editing == nil, !state.isSavingEdit else { return armAutoRefresh(state) }
+        guard !state.isReviewing, !state.isRerating, state.editing == nil, !state.isSavingEdit else {
+          return armAutoRefresh(state)
+        }
         return fetchQueue(&state)
 
       case .scenePhaseChanged(.background):
@@ -293,19 +332,46 @@ public struct StudyFeature {
         return .none
 
       case let .ratingTapped(rating):
+        if state.revisiting != nil { return rerate(rating, state: &state) }
         return review(rating, state: &state)
 
       case let .swipeChanged(fraction):
-        guard state.canRate else { return .none }
+        guard state.canRate || state.canRerate else { return .none }
         state.swipeEase = Self.ease(forSwipe: fraction)
         return .none
 
       case let .swipeEnded(fraction):
         // A drag can outlive `canRate` (a refresh fails mid-drag): the release always clears the ring.
         state.swipeEase = nil
-        guard state.canRate, let rating = Self.rating(forEase: Self.ease(forSwipe: fraction)) else { return .none }
+        let rating = Self.rating(forEase: Self.ease(forSwipe: fraction))
+        if state.revisiting != nil {
+          // Another grade than the given one stays echoed while the re-rate is in flight.
+          if state.canRerate, let rating, rating != state.revisited?.rating { state.releasedRating = rating }
+          return rerate(rating, state: &state)
+        }
+        guard state.canRate, let rating else { return .none }
         state.releasedRating = rating
         return review(rating, state: &state)
+
+      case .backSwiped:
+        guard state.canGoBack else { return .none }
+        state.revisiting = state.position - 1
+        return .none
+
+      case .forwardSwiped:
+        guard state.canGoForward, let index = state.revisiting else { return .none }
+        state.revisiting = index + 1 < state.history.count ? index + 1 : nil
+        return .none
+
+      case .pastCardDismissed:
+        guard state.canGoForward else { return .none }
+        state.revisiting = nil
+        return .none
+
+      case .signedOut:
+        state.history = []
+        state.revisiting = nil
+        return .none
 
       case .deckButtonTapped:
         return .merge(endEdit(&state), .send(.delegate(.deckRequested)))
@@ -345,24 +411,47 @@ public struct StudyFeature {
       case .ladderResponse(.failure, _):
         return .none
 
-      case let .reviewResponse(.success(reviewed)):
+      case let .reviewResponse(.success(reviewed), rating):
         state.isReviewing = false
         state.releasedRating = nil
         state.isRevealed = false
         state.cards.remove(id: reviewed.card.id)
+        // Only a card's latest review can be replaced, so a card rated again keeps only its newest entry.
+        state.history.removeAll { $0.card.id == reviewed.card.id }
+        state.history.append(State.Rated(card: reviewed.card, rating: rating))
+        state.history.removeFirst(max(0, state.history.count - Self.historyLimit))
         return state.cards.isEmpty ? fetchQueue(&state, afterRating: true) : fetchLadder(afterRating: true)
 
-      case let .queueResponse(.failure(error), _), let .reviewResponse(.failure(error)):
+      case let .queueResponse(.failure(error), _), let .reviewResponse(.failure(error), _):
         state.isReviewing = false
         // The card and its pan leave the screen, so a held drag may never send its release.
         state.swipeEase = nil
         state.releasedRating = nil
-        guard (error as? APIError)?.isUnauthorized != true else {
-          state.phase = .unauthorized
-          return .merge(armAutoRefresh(state), .send(.delegate(.signInRequired(sessionExpired: true))))
-        }
+        guard (error as? APIError)?.isUnauthorized != true else { return unauthorized(&state) }
         state.phase = .offline
         return armAutoRefresh(state)
+
+      case let .rerateResponse(.success(reviewed), cardID, rating):
+        state.isRerating = false
+        state.releasedRating = nil
+        if let index = state.history.firstIndex(where: { $0.card.id == cardID }) {
+          state.history[index] = State.Rated(card: reviewed.card, rating: rating)
+        }
+        state.revisiting = nil
+        // The re-rated card may be due again now, or no longer due.
+        return fetchQueue(&state)
+
+      case let .rerateResponse(.failure(error), cardID, _):
+        state.isRerating = false
+        state.releasedRating = nil
+        guard (error as? APIError)?.isUnauthorized != true else { return unauthorized(&state) }
+        // Deleted, or no longer the card's latest review within 24 h: it can never be changed.
+        if let status = (error as? APIError)?.statusCode, status == 404 || status == 409 {
+          state.history.removeAll { $0.card.id == cardID }
+          state.revisiting = nil
+        }
+        state.notice = .rerateFailed
+        return expireNotice()
 
       case .cardDoubleTapped:
         guard state.canReport else { return .none }
@@ -475,9 +564,37 @@ public struct StudyFeature {
     return .merge(
       .cancel(id: CancelID.load),
       .run { [apiClient] send in
-        await send(.reviewResponse(Result { try await apiClient.review(card.id, rating) }))
+        await send(.reviewResponse(Result { try await apiClient.review(card.id, rating) }, rating: rating))
       }
     )
+  }
+
+  /// A past card's rating (spec 038): its given rating keeps it and goes back to the live screen, any other replaces
+  /// that review. A drag released in the dead zone (`nil`) does nothing.
+  private func rerate(_ rating: Rating?, state: inout State) -> Effect<Action> {
+    guard state.canRerate, let rating, let rated = state.revisited else { return .none }
+    guard rating != rated.rating, let reviewedAt = rated.card.lastReview else {
+      state.releasedRating = nil
+      state.revisiting = nil
+      return .none
+    }
+    state.isRerating = true
+    state.notice = nil
+    return .run { [apiClient] send in
+      await send(
+        .rerateResponse(
+          Result { try await apiClient.rerate(rated.card.id, rating, reviewedAt) }, cardID: rated.card.id, rating: rating
+        )
+      )
+    }
+  }
+
+  /// The server refused the credential: only signing in helps, and the session's history goes with it.
+  private func unauthorized(_ state: inout State) -> Effect<Action> {
+    state.phase = .unauthorized
+    state.history = []
+    state.revisiting = nil
+    return .merge(armAutoRefresh(state), .send(.delegate(.signInRequired(sessionExpired: true))))
   }
 
   /// Sends the report as a rating would: it blocks the buttons, the drag and refresh until it's answered.
@@ -576,6 +693,8 @@ public struct StudyFeature {
       state.phase = .notSetUp
       state.cards = []
       state.isRevealed = false
+      state.history = []
+      state.revisiting = nil
       return .merge(
         .cancel(id: CancelID.load), .cancel(id: CancelID.autoRefresh),
         .send(.delegate(.signInRequired(sessionExpired: false)))
@@ -602,6 +721,13 @@ extension Card {
   /// The fields of `names` that have a value: an empty field isn't on the card.
   func shown(_ names: [String]) -> [String] {
     names.filter { fields[$0]?.isEmpty == false }
+  }
+
+  /// What a person card asks to recall, from its answer labels: "Name and description?". Nil for basic cards.
+  var answerHint: String? {
+    guard type == .person else { return nil }
+    let list = shown(answer).formatted(.list(type: .and).locale(Locale(identifier: "en_US")))
+    return list.prefix(1).uppercased() + list.dropFirst() + "?"
   }
 
   /// The prompt (`.front`) or answer (`.back`) text of a card with one text field per side (`canEditInline`).

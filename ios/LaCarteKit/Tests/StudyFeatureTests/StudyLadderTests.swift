@@ -107,7 +107,8 @@ struct StudyLadderTests {
     await store.send(.ratingTapped(.good)) {
       $0.isReviewing = true
     }
-    await store.receive(\.reviewResponse.success) {
+    await store.receive(\.reviewResponse) {
+      $0.history = [.init(card: cards[0], rating: .good)]
       $0.isReviewing = false
       $0.isRevealed = false
       $0.cards.removeFirst()
@@ -134,7 +135,8 @@ struct StudyLadderTests {
     await store.send(.ratingTapped(.good)) {
       $0.isReviewing = true
     }
-    await store.receive(\.reviewResponse.success) {
+    await store.receive(\.reviewResponse) {
+      $0.history = [.init(card: cards[0], rating: .good)]
       $0.isReviewing = false
       $0.isRevealed = false
       $0.cards.removeFirst()
@@ -156,7 +158,8 @@ struct StudyLadderTests {
     await store.send(.ratingTapped(.good)) {
       $0.isReviewing = true
     }
-    await store.receive(\.reviewResponse.success) {
+    await store.receive(\.reviewResponse) {
+      $0.history = [.init(card: cards[0], rating: .good)]
       $0.isReviewing = false
       $0.isRevealed = false
       $0.cards.removeFirst()
@@ -181,7 +184,8 @@ struct StudyLadderTests {
     await store.send(.ratingTapped(.good)) {
       $0.isReviewing = true
     }
-    await store.receive(\.reviewResponse.success) {
+    await store.receive(\.reviewResponse) {
+      $0.history = [.init(card: cards[0], rating: .good)]
       $0.isReviewing = false
       $0.isRevealed = false
       $0.cards = []
@@ -239,7 +243,8 @@ struct StudyLadderTests {
     await store.send(.ratingTapped(.good)) {
       $0.isReviewing = true
     }
-    await store.receive(\.reviewResponse.success) {
+    await store.receive(\.reviewResponse) {
+      $0.history = [.init(card: cards[0], rating: .good)]
       $0.isReviewing = false
       $0.isRevealed = false
       $0.cards.removeFirst()

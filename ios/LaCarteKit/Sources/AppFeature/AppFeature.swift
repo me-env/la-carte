@@ -63,7 +63,7 @@ struct AppFeature {
 
       case .destination(.presented(.settings(.delegate(.signedOut)))):
         presentSignIn(&state, sessionExpired: false)
-        return .none
+        return .send(.study(.signedOut))
 
       case .destination(.presented(.signIn(.delegate(.signedIn)))):
         state.destination = nil

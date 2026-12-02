@@ -43,6 +43,18 @@ extension APIClient: DependencyKey {
       return .live(environment: environment, baseURL: { serverURL(environment: environment) })
     }
     client.isConfigured = { InMemoryAuth.isSignedIn.value }
+    #if DEBUG
+      // `-rerateFails <n>`: the first n re-rates fail as offline, so QA can see the failure (spec 038).
+      let rerateFailures = LockIsolated(UserDefaults.standard.integer(forKey: "rerateFails"))
+      client.rerate = { [rerate = client.rerate] id, rating, reviewedAt in
+        let fails = rerateFailures.withValue { remaining in
+          defer { remaining -= 1 }
+          return remaining > 0
+        }
+        if fails { throw URLError(.notConnectedToInternet) }
+        return try await rerate(id, rating, reviewedAt)
+      }
+    #endif
     return client
   }
 
@@ -122,11 +134,14 @@ extension APIClient: DependencyKey {
         try await http.send("PATCH", "cards/\(id)", body: ["front": front, "back": back])
       },
       review: { id, rating in
-        let (data, response) = try await http.response("POST", "cards/\(id)/review", body: ["rating": rating.rawValue])
-        return Reviewed(
-          card: try JSONDecoder.api.decode(Card.self, from: data),
-          serverMs: Reviewed.serverMs(serverTiming: response?.value(forHTTPHeaderField: "Server-Timing"))
-        )
+        try Reviewed(try await http.response("POST", "cards/\(id)/review", body: ["rating": rating.rawValue]))
+      },
+      rerate: { id, rating, reviewedAt in
+        let body = [
+          "rating": rating.rawValue,
+          "reviewed_at": reviewedAt.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)),
+        ]
+        return try Reviewed(try await http.response("PUT", "cards/\(id)/review", body: body))
       },
       reportCard: { id, reason, comment in
         _ = try await http.data("POST", "cards/\(id)/report", body: ReportBody(reason: reason, comment: comment))

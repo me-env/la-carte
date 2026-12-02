@@ -58,7 +58,8 @@ struct StudyFeatureTests {
     await store.send(.ratingTapped(.good)) {
       $0.isReviewing = true
     }
-    await store.receive(\.reviewResponse.success) {
+    await store.receive(\.reviewResponse) {
+      $0.history = [.init(card: cards[0], rating: .good)]
       $0.isReviewing = false
       $0.isRevealed = false
       $0.cards.removeFirst()
@@ -88,7 +89,8 @@ struct StudyFeatureTests {
     await store.send(.ratingTapped(.easy)) {
       $0.isReviewing = true
     }
-    await store.receive(\.reviewResponse.success) {
+    await store.receive(\.reviewResponse) {
+      $0.history = [.init(card: cards[0], rating: .easy)]
       $0.isReviewing = false
       $0.isRevealed = false
       $0.cards = []
@@ -116,7 +118,8 @@ struct StudyFeatureTests {
     await store.send(.ratingTapped(.good)) {
       $0.isReviewing = true
     }
-    await store.receive(\.reviewResponse.success) {
+    await store.receive(\.reviewResponse) {
+      $0.history = [.init(card: cards[0], rating: .good)]
       $0.isReviewing = false
       $0.isRevealed = false
       $0.cards = []
@@ -198,7 +201,7 @@ struct StudyFeatureTests {
     await store.send(.ratingTapped(.again)) {
       $0.isReviewing = true
     }
-    await store.receive(\.reviewResponse.failure) {
+    await store.receive(\.reviewResponse) {
       $0.isReviewing = false
       $0.phase = .offline
     }
@@ -227,7 +230,8 @@ struct StudyFeatureTests {
     }
     await store.send(.ratingTapped(.easy))
     respond.yield(cards[0])
-    await store.receive(\.reviewResponse.success) {
+    await store.receive(\.reviewResponse) {
+      $0.history = [.init(card: cards[0], rating: .good)]
       $0.isReviewing = false
       $0.isRevealed = false
       $0.cards.removeFirst()
@@ -254,7 +258,7 @@ struct StudyFeatureTests {
     await store.send(.ratingTapped(.good)) {
       $0.isReviewing = true
     }
-    await store.receive(\.reviewResponse.failure) {
+    await store.receive(\.reviewResponse) {
       $0.isReviewing = false
       $0.phase = .offline
     }
@@ -462,7 +466,8 @@ struct StudyFeatureTests {
     await store.send(.ratingTapped(.good)) {
       $0.isReviewing = true
     }
-    await store.receive(\.reviewResponse.success) {
+    await store.receive(\.reviewResponse) {
+      $0.history = [.init(card: cards[0], rating: .good)]
       $0.isReviewing = false
       $0.isRevealed = false
       $0.cards.removeFirst()
@@ -571,7 +576,7 @@ struct StudyFeatureTests {
     await store.send(.ratingTapped(.good)) {
       $0.isReviewing = true
     }
-    await store.receive(\.reviewResponse.failure) {
+    await store.receive(\.reviewResponse) {
       $0.isReviewing = false
       $0.phase = .unauthorized
     }
@@ -851,7 +856,8 @@ struct StudyFeatureTests {
       $0.isReviewing = true
       $0.editFailed = false
     }
-    await store.receive(\.reviewResponse.success) {
+    await store.receive(\.reviewResponse) {
+      $0.history = [.init(card: cards[0], rating: .good)]
       $0.isReviewing = false
       $0.isRevealed = false
       $0.cards.removeFirst()
@@ -942,7 +948,8 @@ struct StudyFeatureTests {
     await store.send(.ratingTapped(.good)) {
       $0.isReviewing = true
     }
-    await store.receive(\.reviewResponse.success) {
+    await store.receive(\.reviewResponse) {
+      $0.history = [.init(card: cards[0], rating: .good)]
       $0.isReviewing = false
       $0.isRevealed = false
       $0.cards.removeFirst()
@@ -976,7 +983,8 @@ struct StudyFeatureTests {
       await store.send(.ratingTapped(rating)) {
         $0.isReviewing = true
       }
-      await store.receive(\.reviewResponse.success) {
+      await store.receive(\.reviewResponse) {
+        $0.history = [.init(card: cards[0], rating: rating)]
         $0.isReviewing = false
         $0.isRevealed = false
         $0.cards.removeFirst()
@@ -1051,7 +1059,8 @@ struct StudyFeatureTests {
       $0.isReviewing = true
       $0.releasedRating = rating
     }
-    await store.receive(\.reviewResponse.success) {
+    await store.receive(\.reviewResponse) {
+      $0.history = [.init(card: cards[0], rating: rating)]
       $0.isReviewing = false
       $0.releasedRating = nil
       $0.isRevealed = false
@@ -1129,7 +1138,7 @@ struct StudyFeatureTests {
       $0.isReviewing = true
       $0.releasedRating = .good
     }
-    await store.receive(\.reviewResponse.failure) {
+    await store.receive(\.reviewResponse) {
       $0.isReviewing = false
       $0.releasedRating = nil
       $0.phase = .offline

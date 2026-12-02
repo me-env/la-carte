@@ -23,6 +23,8 @@ extension APIClient {
     /// Reported cards: out of study for good, as no agent closes reports here (spec 015).
     let held = LockIsolated(held)
     let tokens = LockIsolated([PersonalToken].fixtures(now: now))
+    /// Each reviewed card as it was before its latest review, so `rerate` can replace that review (spec 038).
+    let beforeLastReview = LockIsolated<[Card.ID: Note.Card]>([:])
 
     /// When a card can be served: once due, and, unless (re)learning, until 6 h after a sibling's last review or that
     /// sibling's due, whichever comes first (spec 014). Only reviews from the last 6 h bury; held siblings don't.
@@ -92,9 +94,21 @@ extension APIClient {
       },
       review: { id, rating in
         try editCard(id) { note, index in
-          note.cards[index].state = rating == .again ? .relearning : .review
-          note.cards[index].lastReview = now
-          note.cards[index].due = now.addingTimeInterval(rating == .again ? 600 : 86_400)
+          let before = note.cards[index]
+          beforeLastReview.withValue { $0[id] = before }
+          note.cards[index].schedule(rating, now: now)
+          return Reviewed(card: Card(note: note, card: note.cards[index]))
+        }
+      },
+      rerate: { id, rating, _ in
+        try editCard(id) { note, index in
+          guard let before = beforeLastReview.value[id] else {
+            throw APIError(statusCode: 409, message: #"{"detail":"This review can no longer be changed"}"#)
+          }
+          note.cards[index].state = before.state
+          note.cards[index].due = before.due
+          note.cards[index].lastReview = before.lastReview
+          note.cards[index].schedule(rating, now: now)
           return Reviewed(card: Card(note: note, card: note.cards[index]))
         }
       },
@@ -279,6 +293,15 @@ private func cannedCurves(_ cards: [Card], since: Date?, from: Date) -> Curves {
 let siblingBury: TimeInterval = 6 * 3600
 
 private let notFound = APIError(statusCode: 404, message: "Not found")
+
+extension Note.Card {
+  /// The mock's naive scheduling: Forgot comes back in 10 minutes, any other rating in a day.
+  mutating func schedule(_ rating: Rating, now: Date) {
+    state = rating == .again ? .relearning : .review
+    lastReview = now
+    due = now.addingTimeInterval(rating == .again ? 600 : 86_400)
+  }
+}
 
 extension Card {
   /// A `basic` note holding this card, with the card's id (as the API's 014 migration does).
