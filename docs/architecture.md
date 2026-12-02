@@ -131,7 +131,7 @@ Rules:
   sources and licences in `networks/SOURCES.md`). Importing (`deck.add_network`, REST `POST /networks`, MCP
   `add_network`) makes the deck match the network: kept cards keep their schedule, the rest is added/deleted.
   Validation in `transit.py` (structure only; long hops are warnings).
-- Reads: `Card.transit` (what the strip shows, built server-side) and `Note.station` (lines, position, neighbours);
+- Reads: `Card.transit` (what the strip shows, built server-side) and `Note.station` (attribution, lines, position, neighbours);
   `front` / `back` carry a text version for agents.
 
 ### Accounts and auth (spec 030)
@@ -271,7 +271,7 @@ Chromium + WebKit, fake identity provider): `scripts/web-e2e.sh`.
 | DELETE | `/networks/{id}` | — | 204 (the network, its station notes and cards; history kept) |
 
 `Note` = `{id, type, fields, cards: [{id, prompt, answer, state, due, last_review}], next: {card_id, ready_at} | null, station, created_at, updated_at}`
-(`station`: `{network, lines, position, neighbours}` for a `station` note, else `null` — spec 039).
+(`station`: `{network, attribution, lines, position, neighbours}` for a `station` note, else `null` — spec 039).
 `Card` = `{id, note_id, type, prompt, answer, fields, front, back, state: new|learning|review|relearning, due,
 last_review, created_at, updated_at}`; `fields` = the whole note's; `front` / `back` = prompt / answer values joined
 by `"\n"` (for old clients); `transit` = what a `station` card's strip shows, else `null` (spec 039). Clients skip a

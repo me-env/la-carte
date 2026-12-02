@@ -17,7 +17,7 @@ from pydantic import Field
 from sqlalchemy.engine import Engine
 from sqlmodel import Session
 
-from la_carte_api import analytics, deck
+from la_carte_api import analytics, deck, transit
 from la_carte_api.analytics import Analytics, TrackedMCPServer
 from la_carte_api.config import Settings
 from la_carte_api.models import (
@@ -29,6 +29,10 @@ from la_carte_api.models import (
     FeedbackKind,
     FeedbackRead,
     MilestoneSetting,
+    Network,
+    NetworkData,
+    NetworkImport,
+    NetworkImported,
     NoteCreate,
     NoteRead,
     NoteType,
@@ -56,6 +60,14 @@ Note types:
   e.g. "Mistral CEO"). Directions: photo -> name + description, name -> photo + description,
   description -> name + photo. No default: pick directions deliberately (ask the user if they
   haven't said). Each direction is one more card to review.
+- station: one station of a transit network (fields name, network), made only by `add_network`,
+  never by `add_notes` / `update_note` / `add_direction` (they refuse it); `delete_note` works.
+  Its cards are angles, not directions: `neighbours` (one per line serving it: the line strip
+  around it, its own name hidden; `prompt` ["neighbours", "<line>"]) and `lines` (stations with 2+
+  lines: which lines serve it; `prompt` ["lines"]). The app draws them from `transit`; `front` /
+  `back` are a text version for you. Wrong station data is fixed through the network: check the
+  official source, then `add_network` again with corrected `data` (for a bundled network, also
+  `send_feedback` so the bundled file gets fixed). Prompt: `learn_transit`.
 
 Edit the note, not loose cards: to fix a typo use `update_note`; to quiz another angle use
 `add_direction`, never a second note with the same content. Check `find_notes` before adding;
@@ -73,7 +85,7 @@ failed, is never held back), then `review_card`. If the user corrects a rating, 
 New cards are never held back: all are studyable at once, after due reviews, oldest first. The
 app shows them in steps of `milestone` cards (default 15). After adding, tell the user how many new
 cards wait (`new`). Change the step size with `new_card_milestone` only when the user asks.
-Ready-made prompts: `quiz_me`, `make_cards`, `add_people`, `handle_reports`.
+Ready-made prompts: `quiz_me`, `make_cards`, `add_people`, `handle_reports`, `learn_transit`.
 
 Reports. While studying, the user flags cards; a reported card is out of study until its report is
 closed. Work through `list_reports`, then close each with `update_report`:
@@ -120,7 +132,8 @@ QUIZ_ME = """Quiz me on my la carte flashcards.
 1. Call `due_cards` with limit {limit}. If none are due, say so, then skip to the last step.
 2. For each card, one at a time:
    - Show me only the card's prompt: the values in `fields` named by `prompt`. A `photo` is a URL:
-     show it as an image (or a link). Do not reveal the answer yet.
+     show it as an image (or a link). A `station` card: show its `front` (its answer is `back`).
+     Do not reveal the answer yet.
    - Wait for my answer.
    - Show the answer (the `fields` named by `answer`) and tell me briefly whether I got it.
    - Pick a rating: again (I forgot or got it wrong), hard (right but with real effort),
@@ -175,6 +188,26 @@ Rules:
 <text>
 {text}
 </text>
+"""
+
+
+LEARN_TRANSIT = """Help me learn the {network} in my la carte deck.
+
+1. Call `list_networks`.
+2. If it is bundled: ask me which angles I want, explaining each in one line with its card count
+   (from the network's `lines[].stations`):
+   - neighbours: one card per line serving each station: the line strip with that station hidden
+     ("?") between its neighbours (as many cards as the lines' station counts added up);
+   - lines: one card per station served by 2 or more lines: which lines stop there.
+   Then ask which lines I ride (default: all). Then call `add_network` with my choice.
+3. If it is not bundled: find the city's official open data (the transit authority's GTFS or
+   open-data portal, e.g. transport.data.gouv.fr); never write station order from memory. Build
+   `data`: metro/subway lines only unless I ask for more; per line its official colour and its
+   paths (a fork or a one-way loop = one more path from the shared terminus); every station once
+   with its coordinates. Show me the source URL and its licence, ask which angles and lines as
+   above, then call `add_network` with `data`. On a validation error, fix the data from the source
+   and retry.
+4. Tell me the `warnings` (if any) and how many new cards wait (`new`).
 """
 
 
@@ -235,7 +268,7 @@ def build_mcp(
                 return operation(session, caller(), *args)
             except (
                 deck.NotFound, deck.InvalidNote, deck.InvalidReport, deck.InvalidSetting,
-                deck.InvalidFeedback, deck.ReviewNotReplaceable,
+                deck.InvalidFeedback, deck.ReviewNotReplaceable, transit.InvalidNetwork,
             ) as error:  # fmt: skip
                 raise ToolError(str(error)) from error
 
@@ -323,6 +356,60 @@ def build_mcp(
         run(deck.delete_note, note_id)
         return f"Deleted note {note_id}"
 
+    # --- Transit networks (spec 039) -------------------------------------------------------------
+
+    @mcp.tool()
+    def list_networks() -> list[Network]:
+        """Transit networks you can add: every bundled one (French metros from official open data,
+        ready to add) and the ones already in the deck. Each: `name`, `city`, `bundled`, `in_deck`
+        (with its `id`, chosen `angles`, `lines_chosen`, `cards`), its `lines` (`line`, `color`,
+        `text_color`, `stations`: how many stations, i.e. `neighbours` cards for that line),
+        `stations`, `source`, `licence`, `attribution`. Read-only. Use it first when the user
+        wants to learn a network ("add the Paris metro")."""
+        return run(deck.list_networks)
+
+    @mcp.tool()
+    def add_network(
+        network: str,
+        angles: list[str],
+        lines: list[str] | None = None,
+        data: NetworkData | None = None,
+    ) -> NetworkImported:
+        """Add a transit network's stations to the deck, or update it: one `station` note per
+        station, and cards by angle.
+        `angles` (ask the user; no default): "neighbours" = one card per (station, line): the
+        line strip around the station, its name hidden; "lines" = one card per station served by
+        2+ lines: which lines. `lines` (ask the user; null = all): only those lines' stations;
+        the strip still shows the real neighbours.
+
+        Bundled networks (`list_networks`): pass only `network`, `angles`, `lines`. Any other
+        network: pass `data` built from the city's official open data (the transit authority's
+        GTFS or open-data portal, e.g. transport.data.gouv.fr), with its `source` URL, `licence`
+        and `attribution`; never station order or names from memory. `data` = {city, source,
+        licence, attribution, lines: [{line, color "#RRGGBB", text_color?, paths: [[station,
+        ...]]}], stations: [{name, lat, lon}]}: a path is the ordered stations from the line's
+        shared first terminus to another terminus; a fork or a one-way loop is one more path
+        from the same first station. The server checks consistency and refuses bad data with a
+        message naming the line or station (nothing saved): fix it from the source and retry.
+
+        Calling it again on a network in the deck makes the deck match the new choice (and the
+        current data): kept cards keep their schedule, new ones are added, cards and stations no
+        longer chosen are deleted (review history kept). Station notes or cards the user deleted
+        come back. Show `warnings` (suspiciously long hops) to the user. Then tell the user how
+        many new cards wait (`new`). Returns {network, notes_added, notes_removed, cards_added,
+        cards_removed, new, warnings}."""
+        request = NetworkImport(network=network, angles=angles, lines=lines, data=data)
+        imported, _ = run(deck.add_network, request)
+        return imported
+
+    @mcp.tool()
+    def remove_network(network: str) -> str:
+        """Remove a transit network (by name) from the deck: deletes it with all its station
+        notes and their cards, permanently. Review history is kept for stats. Only when the user
+        asks."""
+        run(deck.remove_network, network)
+        return f"Removed {network}"
+
     # --- Quiz ----------------------------------------------------------------------------------
 
     @mcp.tool()
@@ -332,7 +419,8 @@ def build_mcp(
         per note. A card whose sibling was just reviewed is held back until that sibling is due
         again, at most 6 hours; a card still being (re)learned (e.g. just failed) is never held
         back and comes first within its note.
-        Show the `fields` named by `prompt`, then those named by `answer`."""
+        Show the `fields` named by `prompt`, then those named by `answer`; for a `station`
+        card, show `front`, then `back`."""
         return run(deck.due_cards, limit)
 
     @mcp.tool()
@@ -550,6 +638,14 @@ def build_mcp(
         """Turn a text into minimalist flashcards and add them to the deck, skipping cards already
         there."""
         return UserMessage(MAKE_CARDS.format(text=text, max_cards=max_cards))
+
+    @mcp.prompt(title="Learn a transit network")
+    def learn_transit(
+        network: Annotated[str, Field(description='The network, e.g. "Paris metro".')],
+    ) -> UserMessage:
+        """Add a transit network's stations to the deck: a bundled one after asking the user
+        which angles and lines, any other from the city's official open data."""
+        return UserMessage(LEARN_TRANSIT.format(network=network))
 
     @mcp.prompt(title="Add people")
     def add_people(
