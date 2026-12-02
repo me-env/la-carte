@@ -320,21 +320,61 @@ iOS `accessibilityIdentifier` = web `data-testid`.
 Existing ids (`study.card`, `study.reveal`, `study.front`, `study.back`) stay on the card as for other types:
 `study.front` wraps the strip/lines prompt, `study.back` the revealed name/roundels.
 
-## Design notes (design-lead: confirm or replace these numbers before 039b/039c finish; add rule 12 to the design system)
-- Strip block: dot column + leading-aligned labels, the block centred in the card area, max width 340 pt. Stroke 6 pt
-  in the line colour; stop dot 14 pt filled `Theme.background` with a 3.5 pt ring in the line colour; the hidden stop's
-  dot 22 pt, same ring. Row pitch ≥ 56 pt, label vertically centred on its dot; a 2-line label grows its row.
-- Labels: stop names `.title3` medium `recededInk`; the "?" `.cardFace` medium `ink`; the revealed name `.cardAnswer`
-  medium `ink` (cross-fade, `Theme.Motion` default). `from`/`to`: `.subheadline` `recededInk` prefixed ↑ / ↓, the
-  stroke continuing 24 pt past the end dot towards it.
-- Roundel: 36 pt circle (capsule for "3bis"/"7bis"), at the top of the stroke, label `.headline` semibold in
-  `text_color`. Lines card: the station name `.cardFace`, roundels 44 pt in a wrapping row under it, `Theme.Spacing.s`
-  apart; empty roundel = 1.5 pt `recededInk` ring with "?" in `recededInk` (not `secondaryInk`: too faint for text,
-backlog 105).
-- To check with measurements, light/dark/forest: line 1 yellow `#FFBE00` and 6 light green on `#F9FAF5` (ring and
-  stroke visibility), dark purples/greens (14, 12) on `#1A1A1A` / forest. If a colour falls below 1.5:1 against the
-  background, propose the smallest fix (e.g. a 1 pt `hairline` outline on stroke and roundel), never a recolour.
-- Web: the same numbers in CSS px.
+## Design notes (design-lead, final 2026-12-02; renders `docs/design/renders/039/`, one design-critic round)
+Measured on real `StudyView` renders (402 × 874 pt) with a prototype of the strip in the card's place
+(`docs/design/renders/039/prototype.swift`, reference only, not compiled). Termini as ↑/↓ labels at the stroke's ends
+won over end caps with a break in the stroke (`rejected-termini-caps-…png`: read as a buffer stop or a broken line).
+
+**Strip (`neighbours`), top to bottom**
+| Part | Value |
+|---|---|
+| Block | One column, max width 340 pt, centred in the card area; its width never depends on the labels, so the stroke sits at the same x on every card and nothing moves on reveal. Lives in the card's `ScrollView` (scrolls like long card text), vertically centred, capped at `.accessibility2` like other cards |
+| Dot column | As wide as the roundel (36 pt); labels start `Theme.Spacing.m` (16) after it, leading-aligned |
+| Roundel | Heads the stroke, centred on its axis. `from` non-null: the stroke starts at the roundel's bottom edge (no gap). `from` null: `Theme.Spacing.s` (8) gap, then the first dot, where the stroke starts (AC 19) |
+| `from` row | `"↑ " + from`, `.subheadline` regular `recededInk`; min height 44 pt, vertical padding 4; the stroke runs through the whole row |
+| Stop row | min height 56 pt, vertical padding 8; label vertically centred on its dot; **no line limit** (a Paris name wraps to ≤ 2 lines at default size; a wrapped label grows its row, at accessibility sizes the strip scrolls; never truncated) |
+| Stop label | `.title3` **regular** `recededInk` (not medium: the "?" is the screen's one strong weight) |
+| Stroke | 6 pt, butt caps, the line's `color`; from the first anchor (roundel bottom or first dot) to the last (last dot, or the `to` label's centre line) |
+| Stop dot | 14 pt circle filled `Theme.background`, 3.5 pt ring (inside the circle) in the line colour |
+| Hidden stop | dot 22 pt, same ring. Label: "?" `.cardFace` (34 medium) `ink`, and the station name `.cardFaceSmall` (22 medium) `ink`, both laid out in one leading-aligned stack (row size = the larger of the two), opacity cross-fade `Theme.Motion.standard`, kept under Reduce Motion |
+| `to` row | `"↓ " + to`, as `from`; the stroke enters from the top and ends at the label's centre line |
+
+**Roundel (`LineRoundel`)**: 36 pt circle in `color`, label `.title3` semibold in `text_color`, one line; a label
+longer than 2 characters ("3bis", "7bis") is a capsule 36 pt high, horizontal padding 11 pt, min width 36, centred on
+the stroke axis (it may extend past the dot column). Never truncated or scaled down.
+
+**Lines card**: the station name `.cardFace` `ink`, centred, `.balancedLines()`; below it at
+`Theme.Spacing.l + Theme.Spacing.xs` (28) one roundel per line, 44 pt, label `.title2` semibold, `Theme.Spacing.s`
+apart, in a centred wrapping row (a `Layout`, not an `HStack`: 5 roundels fit 402 pt, more wrap). Front: each roundel
+empty, a 1.5 pt `recededInk` ring with "?" `.title2` semibold `recededInk`. Revealed: filled roundels (cross-fade,
+`Motion.standard`) and the name recedes to `recededInk`, the same weight transfer as every card (spec 017 #17; the
+critic preferred keeping it `ink`, kept for consistency). Showing how many lines there are is intended (decision 1).
+
+**Dynamic Type**: every label is a text style. The roundel diameters, the dot column and the row heights scale with
+`@ScaledMetric` (roundels and column relative to `.headline`, stop rows to `.title3`, termini rows to
+`.subheadline`; 36 / 44 / 56 / 44 pt at the default size); the stroke, dots and rings keep their sizes.
+
+**Line colours (decision 12, `docs/design-system.md` "Content colours")**: unaltered in light, dark and forest, only
+on the stroke, rings and roundel fills; labels are tokens. Measured against `background` (light / dark / forest):
+lowest light line 1 `#FFBE00` 1.59:1 (3bis/13 1.87, 6/7bis 1.90), lowest dark line 14 `#62259D` 1.88 / 1.95
+(4 and 11 2.25), all above the 1.5:1 floor; the line number in the roundel carries the identity anyway (text on
+roundel ≥ 7.5:1 for every Paris line). So **no outline in v1**: no bundled colour needs one. If agent data ever
+brings a colour below 1.5:1, that's a backlog item (a 1 pt `recededInk` edge on stroke, ring and roundel), never a
+recolour.
+
+**Station view (editor, AC 25)**: a `Form` section, read-only: name `.body`, network as the secondary line, the
+lines as 28 pt roundels (label `.subheadline` semibold) in a wrapping row, the cards as plain rows ("Neighbours · 1",
+"Lines"), and the attribution as the section's **footer** (system footer style, `.footnote` `secondaryInk`), e.g.
+"Contains data from Île-de-France Mobilités (ODbL, Licence Ouverte 2.0)". No Save button, no type picker.
+
+**Web (039c)**: the same numbers in CSS px; type: "?" `text-card-1`, revealed name `text-card-3`, stop labels
+`text-title3`, termini `text-subheadline`, roundel labels `text-title3` / `text-title2`. Data colours reach the page
+only as inline-SVG presentation attributes (`stroke=`, `fill=` on the stroke, rings, roundel shape and roundel
+`<text>`): no `style=` (CSP `style-src 'self'`, `lint:design`), no arbitrary Tailwind values. Station labels stay HTML
+in tokens.
+
+Not in v1 (backlog suggestion): a short stub off a fork station's dot toward the other branch (critic: a fork shows
+one path only; decision 4 already defers teaching the other side).
 
 ## Work split
 1. **Now, in parallel**: api-engineer 039a (contract above; the data builder last in 039a), ios-engineer 039b and
