@@ -21,7 +21,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import fsrs
 from fsrs.scheduler import FUZZ_RANGES
 from pydantic import ValidationError
+from sqlalchemy import and_, exists, or_, update
 from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.orm import aliased
 from sqlmodel import Session, case, col, delete, func, select
 
 from la_carte_api.models import (
@@ -783,10 +785,34 @@ def replace_last_review(
     card.due = log.due_before
     card.last_review = log.last_review_before
     _schedule(session, card, rating, log.reviewed_at, rng or _rng)
-    log.rating = rating
-    log.confidence = confidence
+    if not _rewrite_if_latest(session, log, rating, confidence):  # a review landed meanwhile
+        session.rollback()
+        raise ReviewNotReplaceable()
     session.commit()
     return get_card(session, user_id, card_id), previous
+
+
+def _rewrite_if_latest(
+    session: Session, log: ReviewLog, rating: Rating, confidence: float | None
+) -> bool:
+    """Sets the log's rating and confidence only if it is still the card's latest review, in one
+    statement: a review committed since `log` was read wins. Whether it was written."""
+    other = aliased(ReviewLog)
+    later = select(other.id).where(
+        other.card_id == log.card_id,
+        or_(
+            other.reviewed_at > log.reviewed_at,
+            and_(other.reviewed_at == log.reviewed_at, other.id > log.id),
+        ),
+    )
+    result = session.exec(
+        update(ReviewLog)
+        .where(col(ReviewLog.id) == log.id, ~exists(later))
+        .values(rating=rating, confidence=confidence)
+        .execution_options(synchronize_session=False)
+    )
+    session.expire(log)
+    return result.rowcount == 1
 
 
 def _schedule(session: Session, card: Card, rating: Rating, at: datetime, rng: Random) -> None:

@@ -2,6 +2,7 @@
 
 import time
 from datetime import datetime
+from functools import partial
 from typing import Annotated
 from uuid import UUID
 
@@ -184,10 +185,8 @@ def replace_review(
     """Replaces the card's latest review, the one at `reviewed_at` (spec 038); 409 when it can't
     be (not the latest, older than 24 h, or recorded before 038)."""
     start = time.perf_counter()
-    card, previous = _call(
-        deck.replace_last_review, session, user, card_id, body.rating, body.reviewed_at, None,
-        body.confidence,
-    )  # fmt: skip
+    replace = partial(deck.replace_last_review, confidence=body.confidence)
+    card, previous = _call(replace, session, user, card_id, body.rating, body.reviewed_at)
     usage.capture(
         analytics.review_replaced(body.rating, previous, source, analytics.elapsed_ms(start)), user
     )

@@ -262,6 +262,27 @@ def test_put_409_when_another_review_came_since(client):  # AC 4
     _put_conflicts(client, card_id, first)
 
 
+def test_put_409_when_a_review_lands_between_the_check_and_the_write(client, monkeypatch):  # AC 4
+    card_id, first = _reviewed(client)
+    schedule, landed = deck._schedule, []
+
+    def review_meanwhile(session, card, rating, at, rng):  # once: another review commits now
+        if not landed:
+            landed.append(True)
+            with Session(client.app.state.engine) as other:
+                later = datetime.fromisoformat(first) + timedelta(seconds=2)
+                deck.review_card(other, USER, UUID(card_id), Rating.hard, now=later)
+            landed.append(_state(client, card_id))
+        schedule(session, card, rating, at, rng)
+
+    monkeypatch.setattr(deck, "_schedule", review_meanwhile)
+    response = client.put(f"/cards/{card_id}/review", json={"rating": "easy", "reviewed_at": first})
+    assert (response.status_code, response.json()) == (409, {"detail": MESSAGE})
+    after = _state(client, card_id)
+    assert after == landed[1]  # the review that landed stands; the replace changed nothing
+    assert [log["rating"] for log in after[1]] == [Rating.good, Rating.hard]
+
+
 def test_put_404_and_422(client):  # AC 4
     body = {"rating": "again", "reviewed_at": T.isoformat()}
     assert client.put(f"/cards/{uuid4()}/review", json=body).status_code == 404
