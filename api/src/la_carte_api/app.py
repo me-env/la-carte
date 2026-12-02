@@ -11,6 +11,7 @@ from sqlalchemy.engine import Engine
 from sqlmodel import Session
 from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse
+from starlette.routing import BaseRoute, Match, Mount
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from la_carte_api import analytics, auth, deck, oauth, webapp
@@ -129,10 +130,20 @@ def with_scope_challenge(app: ASGIApp) -> ASGIApp:
     return wrapped
 
 
-def route_template(scope: Scope) -> str:
-    """The matched route's template (`/cards/{card_id}/review`, `/mcp`), never the raw path;
-    `unmatched` when nothing matched (the catch-all `/` mount)."""
-    return getattr(scope.get("route"), "path", "") or "unmatched"
+def route_template(scope: Scope, request: Scope, routes: list[BaseRoute]) -> str:
+    """The matched route's template (`/cards/{card_id}/review`, `/mcp`, `/token`), never the raw
+    path; `unmatched` only when no route matched (a 404 of the catch-all `/` mount).
+    `scope["route"]` is set for FastAPI's routes and inside the MCP app, but not for the plain
+    Starlette routes (`oauth.py`) or mounts: those are matched again against `request`, the scope
+    as received (before a mount changed its `root_path`)."""
+    if path := getattr(scope.get("route"), "path", ""):
+        return path
+    for route in routes:
+        if isinstance(route, Mount) and not route.path:
+            continue  # the catch-all `/` mount: its own router sets `scope["route"]`
+        if route.matches(request)[0] is not Match.NONE:
+            return getattr(route, "path", "") or "unmatched"
+    return "unmatched"
 
 
 def log_request(method: str, route: str, status: int, ms: float) -> None:
@@ -152,6 +163,8 @@ def with_server_timing(app: ASGIApp) -> ASGIApp:
             return
         start = time.perf_counter()
         started = False
+        request = dict(scope)  # before routing changes it (see `route_template`)
+        routes = scope["app"].router.routes
 
         async def send_with_timing(message: Message) -> None:
             nonlocal started
@@ -161,7 +174,12 @@ def with_server_timing(app: ASGIApp) -> ASGIApp:
                 timing = (b"server-timing", f"app;dur={ms:.1f}".encode())
                 message = {**message, "headers": [*message.get("headers", []), timing]}
                 if scope["path"] != "/health":
-                    log_request(scope["method"], route_template(scope), message["status"], ms)
+                    log_request(
+                        scope["method"],
+                        route_template(scope, request, routes),
+                        message["status"],
+                        ms,
+                    )
             await send(message)
 
         try:
@@ -169,7 +187,7 @@ def with_server_timing(app: ASGIApp) -> ASGIApp:
         except Exception:
             if not started:  # Starlette's error middleware answers 500 outside this one
                 ms = analytics.elapsed_ms(start)
-                log_request(scope["method"], route_template(scope), 500, ms)
+                log_request(scope["method"], route_template(scope, request, routes), 500, ms)
             raise
 
     return wrapped

@@ -297,9 +297,6 @@ def test_no_card_text_email_token_or_query_leaves(log_exporter):  # AC 7
             raise ValueError(f"card {SENTINEL} {SENTINEL_EMAIL}")
         except ValueError:
             logging.getLogger("la_carte_api.test").exception("something failed")
-        access = logging.getLogger("uvicorn.access")
-        access.info('%s - "%s %s HTTP/%s" %d', "127.0.0.1:5", "GET", f"/notes?query={SENTINEL}",
-                    "1.1", 200)  # fmt: skip
         events = json.dumps(_events(client), default=str)
         logs = _exported(client, log_exporter)
         assert client.delete("/me", headers=bearer(_ios_tokens(client, SENTINEL_EMAIL)[
@@ -315,7 +312,6 @@ def test_no_card_text_email_token_or_query_leaves(log_exporter):  # AC 7
         assert "?" not in json.dumps(event["properties"])
     for line in logs:
         assert "?" not in line
-        assert "127.0.0.1" not in line  # an access record's client address is "-"
 
 
 # --- AC 8: $mcp_tool_call ----------------------------------------------------------------------

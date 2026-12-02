@@ -113,9 +113,10 @@ Everything goes to PostHog's EU cloud. Nothing is sent when the key is unset (de
    No reverse proxy for now (backlog): some ad blockers will drop web events, which is acceptable.
 10. **Server logs to PostHog Logs (OpenTelemetry).** When the key is set, `create_app` attaches an OTLP log handler
     (`opentelemetry-sdk` + `opentelemetry-exporter-otlp-proto-http`, `BatchLogRecordProcessor`) for the loggers
-    `la_carte_api`, `uvicorn.error` and `uvicorn.access` at INFO and above, with resource `service.name=la-carte-api`.
-    stdout logging stays as today (Dokploy). A filter on that handler only: the access log line keeps its existing
-    query stripping; an exception is exported as its type and stack frames (file, line, function), **never its
+    `la_carte_api` and `uvicorn.error` at INFO and above, with resource `service.name=la-carte-api`. Not
+    `uvicorn.access` (since spec 037: its raw paths hold card ids; the `la_carte_api.http` line carries the same
+    requests as route templates); it stays on stdout. stdout logging stays as today (Dokploy). A filter on that
+    handler only: an exception is exported as its type and stack frames (file, line, function), **never its
     message or locals** (a pydantic or SQL error message can hold card text). The handler is flushed on shutdown.
     Today's log calls already log only types and counts (checked 2026-12-01); new log calls keep that rule
     (`docs/architecture.md`).

@@ -29,10 +29,12 @@ API request's server duration.
    response. Always on, key or not.
 2. **One request log line per request** (logger `la_carte_api.http`, INFO), always on, also exported to PostHog Logs
    when the key is set (036 decision 10): message `"%s %s %d %.1fms"` with method, **route template** (e.g.
-   `/cards/{card_id}/review`; `/mcp` for the MCP mount; `unmatched` for a 404 with no route), status, duration; the
+   `/cards/{card_id}/review`; `/mcp` for the MCP mount; `/token` and the other OAuth routes; `unmatched` only for a
+   404 with no route), status, duration; the
    same four as `extra` attributes `http.method`, `http.route`, `http.status_code`, `duration_ms` (float) so PostHog
    Logs can filter and aggregate them. Route templates, never raw paths: no ids, no query. `/health` is not logged
-   (health checks), but still gets the header.
+   (health checks), but still gets the header. With this line exported, `uvicorn.access` (raw paths with card ids) is
+   no longer exported to PostHog Logs (036 decision 10); it stays on stdout.
 3. **`review_rated` gets `duration_ms`**: the server time of that rating (REST handler / MCP tool body, from entry to
    the rating committed), integer ms. No other 036 event changes.
 4. **The app measures through the activity log, not a new endpoint.** The app already batches events to

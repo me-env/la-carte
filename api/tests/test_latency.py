@@ -110,6 +110,48 @@ def test_one_log_line_per_request_with_route_templates(caplog):  # AC 2
     assert card not in other[0].getMessage()
 
 
+def test_oauth_and_sign_in_routes_log_their_templates(caplog):  # AC 2 (QA 037 bug 1)
+    """Plain Starlette routes (`oauth.py`) and mounts don't set `scope["route"]`: still templated.
+    `unmatched` stays for a 404 that matches no route."""
+    with _app() as client, caplog.at_level(logging.INFO, "la_carte_api.http"):
+        client.get("/.well-known/oauth-authorization-server")
+        client.get("/.well-known/oauth-protected-resource/mcp")
+        client.get("/authorize", params={"client_id": "nobody"})
+        client.post("/token", data={"grant_type": "authorization_code", "code": "x?y"})
+        client.get("/site/media/no-such-file.png")
+        client.get("/no/such/page?q=secret")
+        logged = [(r.getMessage().split()[:3]) for r in _http_records(caplog)]
+        caplog.clear()
+        _ios_tokens(client)  # the whole fake sign-in: /authorize, /oauth/fake/authorize, ...
+        sign_in = {vars(r)["http.route"] for r in _http_records(caplog)}
+    assert logged == [
+        ["GET", "/.well-known/oauth-authorization-server", "200"],
+        ["GET", "/.well-known/oauth-protected-resource/mcp", "200"],
+        ["GET", "/authorize", "400"],
+        ["POST", "/token", "401"],
+        ["GET", "/site/media", "404"],
+        ["GET", "unmatched", "404"],
+    ]
+    assert {"/authorize", "/oauth/fake/authorize", "/oauth/callback", "/token"} <= sign_in
+    assert "unmatched" not in sign_in
+
+
+def test_the_access_log_is_not_exported(log_exporter, caplog):  # noqa: F811  QA 037 observation
+    """`uvicorn.access` lines hold raw paths (card ids): stdout only. `la_carte_api.http` carries
+    the same request as a route template to PostHog Logs."""
+    card = str(uuid4())
+    with _on() as client, caplog.at_level(logging.INFO, "uvicorn.access"):
+        access = logging.getLogger("uvicorn.access")
+        access.info('%s - "%s %s HTTP/%s" %d', "127.0.0.1:5", "POST", f"/cards/{card}/review",
+                    "1.1", 200)  # fmt: skip
+        client.get("/cards/due")
+        exported = "\n".join(_exported(client, log_exporter))
+    assert any(card in r.getMessage() for r in caplog.records if r.name == "uvicorn.access")
+    assert not any(isinstance(h, analytics.ScrubbedHandler) for h in access.handlers)
+    assert card not in exported and "127.0.0.1" not in exported
+    assert "GET /cards/due 401 " in exported
+
+
 def test_the_log_line_reaches_posthog_logs(log_exporter):  # noqa: F811  AC 2 (key set)
     with _on() as client:
         client.get("/cards/due", headers=bearer(_ios_tokens(client)["access_token"]))

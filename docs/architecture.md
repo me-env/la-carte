@@ -173,8 +173,9 @@ events are built in `analytics.py` from allowlisted properties (enums, counts, d
 never card or note text, field values, photo URLs, queries, comments, tool arguments or results, exception messages,
 emails, tokens or IPs. Ids are anonymized (HMAC of the user id with an in-memory salt rotated daily; no person
 profiles), matching the App Store label (anonymized, app improvement, no tracking). MCP tool calls are observed by an
-`MCPServer` subclass (`$mcp_tool_call`), never through tool arguments. Server logs go to PostHog Logs over OTLP;
-exceptions export type and frames only. **Rule: log calls stay types-only**: a log message or argument holds ids,
+`MCPServer` subclass (`$mcp_tool_call`), never through tool arguments. Server logs (`la_carte_api`, `uvicorn.error`; not
+`uvicorn.access`, whose raw paths hold ids: stdout only) go to PostHog Logs over OTLP; exceptions export type and
+frames only. **Rule: log calls stay types-only**: a log message or argument holds ids,
 types, names and counts, never user text (card or note text, field values, queries, emails, tokens). Site pages
 are counted server-side (no JS); `/app` uses posthog-js cookieless with memory persistence (page views and web
 vitals only, URLs reduced to route templates).

@@ -51,7 +51,9 @@ log = logging.getLogger(__name__)
 
 APP = "la-carte"
 SERVICE = "la-carte-api"
-LOGGERS = ("la_carte_api", "uvicorn.error", "uvicorn.access")
+# Not `uvicorn.access`: its raw paths hold card ids; `la_carte_api.http` (spec 037) carries the same
+# requests as route templates. The access log stays on stdout (Dokploy).
+LOGGERS = ("la_carte_api", "uvicorn.error")
 BOTS = re.compile(r"bot|crawl|spider|preview|monitor", re.IGNORECASE)
 MAX_LABEL = 60  # client names and user agents
 PERSONAL_TOKEN = "personal token"
@@ -407,12 +409,8 @@ def frames(tb: Any) -> str:
 
 def scrubbed(record: logging.LogRecord) -> logging.LogRecord:
     """A copy of the record (stdout keeps the original): an exception becomes its type and frames,
-    never its message (a pydantic or SQL error can hold card text), and an access record's client
-    address becomes "-" (behind the proxy it is the visitor's IP)."""
+    never its message (a pydantic or SQL error can hold card text)."""
     copy = logging.makeLogRecord(record.__dict__)
-    args = copy.args
-    if copy.name == "uvicorn.access" and isinstance(args, tuple) and len(args) == 5:
-        copy.args = ("-", *args[1:])
     if copy.exc_info:
         exc_type, _, tb = copy.exc_info
         copy.__dict__["exception.type"] = exc_type.__name__ if exc_type else "Exception"
