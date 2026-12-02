@@ -9,6 +9,9 @@ public struct APIClient: Sendable {
   public var updateCard: @Sendable (_ id: Card.ID, _ front: String, _ back: String) async throws -> Card
   /// The server's time comes from the `Server-Timing` header (spec 037).
   public var review: @Sendable (_ id: Card.ID, _ rating: Rating) async throws -> Reviewed
+  /// `PUT /cards/{id}/review` (spec 038): replaces the card's latest review, the one recorded at `reviewedAt` (the
+  /// card's `lastReview` after it), as if only `rating` had been given then. 409 once it can no longer be changed.
+  public var rerate: @Sendable (_ id: Card.ID, _ rating: Rating, _ reviewedAt: Date) async throws -> Reviewed
   /// Holds the card out of study until an agent closes the report (spec 015). A nil `comment` sends no key.
   public var reportCard: @Sendable (_ id: Card.ID, _ reason: ReportReason, _ comment: String?) async throws -> Void
   public var stats: @Sendable () async throws -> DeckStats

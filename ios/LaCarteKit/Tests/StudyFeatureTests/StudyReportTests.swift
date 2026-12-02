@@ -311,7 +311,8 @@ struct StudyReportTests {
       $0.isReviewing = true
       $0.notice = nil
     }
-    await store.receive(\.reviewResponse.success) {
+    await store.receive(\.reviewResponse) {
+      $0.history = [.init(card: cards[0], rating: .good)]
       $0.isReviewing = false
       $0.isRevealed = false
       $0.cards.removeFirst()

@@ -11,6 +11,7 @@ extension StudyFeature {
     var shownAt: Date?
     var revealedAt: Date?
     var isReviewing = false
+    var isRerating = false
     var reportReason: ReportReason?
     var latency: LatencyTrail?
 
@@ -47,6 +48,10 @@ extension StudyFeature {
     var events: [Activity] = []
 
     func rated(_ rating: Rating?, input: Activity.RatingInput) {
+      // A re-rate keeps the given rating until it succeeds (spec 038).
+      if state.isRerating, !trail.isRerating, let rating, let past = state.revisited {
+        events.append(.rerated(cardID: past.card.id, rating: rating, previousRating: past.rating, input: input))
+      }
       guard isNewRequest, let rating, let card = state.cards.first else { return }
       state.activityTrail.latency = LatencyTrail(startedAt: now)
       events.append(
@@ -88,14 +93,19 @@ extension StudyFeature {
       rated(rating, input: .button)
     case .swipeEnded:
       rated(state.releasedRating, input: .drag)
-    case let .reviewResponse(.success(reviewed)):
+    case let .reviewResponse(.success(reviewed), _):
       guard let latency = trail.latency else { break }
       state.activityTrail.latency?.reviewedAt = now
       state.activityTrail.latency?.reviewMs = Self.milliseconds(from: latency.startedAt, to: now)
       state.activityTrail.latency?.serverMs = reviewed.serverMs
-    case let .reviewResponse(.failure(error)):
+    case let .reviewResponse(.failure(error), _):
       state.activityTrail.latency = nil
       events.append(.failed(.review, cardID: state.cards.first?.id, error))
+    case let .rerateResponse(.failure(error), cardID, _):
+      events.append(.failed(.rerate, cardID: cardID, error))
+    case .backSwiped:
+      // The live screen comes back later without the rating's next screen to measure (spec 038 decision 9).
+      state.activityTrail.latency = nil
     case let .reportReasonTapped(reason) where isNewRequest:
       state.activityTrail.reportReason = reason
     case .reportCommentSubmitted where isNewRequest:
@@ -132,6 +142,7 @@ extension StudyFeature {
       }
     }
     state.activityTrail.isReviewing = state.isReviewing
+    state.activityTrail.isRerating = state.isRerating
     return events
   }
 

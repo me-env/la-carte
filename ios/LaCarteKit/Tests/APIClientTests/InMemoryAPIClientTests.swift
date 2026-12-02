@@ -263,4 +263,22 @@ struct LengthFixturesTests {
       try await client.createToken("one more", nil)
     }
   }
+
+  /// Spec 038: the mock replaces a card's last review from its state before it; without one it is a 409.
+  @Test func rerateReschedulesFromTheStateBeforeTheLastReview() async throws {
+    let now = Date(timeIntervalSince1970: 1_796_000_000)
+    let card = [Card].fixtures[0]
+    let client = APIClient.inMemory(cards: [card], now: now)
+
+    await #expect(throws: APIError(statusCode: 409, message: #"{"detail":"This review can no longer be changed"}"#)) {
+      try await client.rerate(card.id, .again, now)
+    }
+    _ = try await client.review(card.id, .good)
+    let reviewed = try await client.rerate(card.id, .again, now)
+
+    #expect(reviewed.card.state == .relearning)
+    #expect(reviewed.card.due == now + 600)
+    #expect(reviewed.card.lastReview == now)
+    #expect(try await client.rerate(card.id, .good, now).card.due == now + 86_400)
+  }
 }

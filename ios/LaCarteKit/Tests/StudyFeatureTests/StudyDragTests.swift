@@ -141,7 +141,8 @@ struct StudyDragTests {
       $0.isReviewing = true
     }
     #expect(store.state.rowEcho == .init(rating: .easy, isArmed: true))
-    await store.receive(\.reviewResponse.success) {
+    await store.receive(\.reviewResponse) {
+      $0.history = [.init(card: cards[0], rating: .easy)]
       $0.isReviewing = false
       $0.releasedRating = nil
       $0.isRevealed = false

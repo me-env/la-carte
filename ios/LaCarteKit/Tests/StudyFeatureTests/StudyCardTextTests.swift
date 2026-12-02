@@ -62,16 +62,16 @@ struct StudyCardTextTests {
 struct StudyPersonLayoutTests {
   @Test func rowsSitMUnderThePhotoAndXsApart() {
     let rows = ["photo", "name", "description"]
-    #expect(StudyView.gap(before: "photo", in: rows) == 0)
-    #expect(StudyView.gap(before: "name", in: rows) == Theme.Spacing.m)
-    #expect(StudyView.gap(before: "description", in: rows) == Theme.Spacing.s)
-    #expect(StudyView.gap(before: "description", in: ["description"]) == 0)  // a text prompt before reveal
-    #expect(StudyView.gap(before: "description", in: ["photo", "description"]) == Theme.Spacing.m)
+    #expect(StudyCardView.gap(before: "photo", in: rows) == 0)
+    #expect(StudyCardView.gap(before: "name", in: rows) == Theme.Spacing.m)
+    #expect(StudyCardView.gap(before: "description", in: rows) == Theme.Spacing.s)
+    #expect(StudyCardView.gap(before: "description", in: ["description"]) == 0)  // a text prompt before reveal
+    #expect(StudyCardView.gap(before: "description", in: ["photo", "description"]) == Theme.Spacing.m)
   }
 
   @Test func theCaptionBlockIsThePhotoWidthPlusLOnEachSide() {
-    #expect(StudyView.captionWidth(isAccessibilitySize: false) == 288)
-    #expect(StudyView.captionWidth(isAccessibilitySize: true) == Theme.Photo.cardCompact + 2 * Theme.Spacing.l)
+    #expect(StudyCardView.captionWidth(isAccessibilitySize: false) == 288)
+    #expect(StudyCardView.captionWidth(isAccessibilitySize: true) == Theme.Photo.cardCompact + 2 * Theme.Spacing.l)
   }
 }
 
@@ -80,77 +80,77 @@ struct StudyPersonLayoutTests {
 @MainActor
 struct StudyTextLayoutTests {
   @Test func threeRenderedLinesAreMultiline() {
-    #expect(!StudyView.TextMeasure(width: 100, height: 26, twoLines: 26).isMultiline)
-    #expect(!StudyView.TextMeasure(width: 100, height: 52, twoLines: 52).isMultiline)
-    #expect(StudyView.TextMeasure(width: 100, height: 78, twoLines: 52).isMultiline)
+    #expect(!StudyCardView.TextMeasure(width: 100, height: 26, twoLines: 26).isMultiline)
+    #expect(!StudyCardView.TextMeasure(width: 100, height: 52, twoLines: 52).isMultiline)
+    #expect(StudyCardView.TextMeasure(width: 100, height: 78, twoLines: 52).isMultiline)
   }
 
   @Test func aSideAlignsOnItsOwnLinesOnly() {
-    let oneLine = StudyView.TextMeasure(width: 200, height: 26, twoLines: 26)
-    let twoLines = StudyView.TextMeasure(width: 340, height: 52, twoLines: 52)
-    let threeLines = StudyView.TextMeasure(width: 340, height: 78, twoLines: 52)
-    #expect(StudyView.alignment(of: oneLine) == .center)
-    #expect(StudyView.alignment(of: twoLines) == .center)
-    #expect(StudyView.alignment(of: threeLines) == .leading)
+    let oneLine = StudyCardView.TextMeasure(width: 200, height: 26, twoLines: 26)
+    let twoLines = StudyCardView.TextMeasure(width: 340, height: 52, twoLines: 52)
+    let threeLines = StudyCardView.TextMeasure(width: 340, height: 78, twoLines: 52)
+    #expect(StudyCardView.alignment(of: oneLine) == .center)
+    #expect(StudyCardView.alignment(of: twoLines) == .center)
+    #expect(StudyCardView.alignment(of: threeLines) == .leading)
   }
 
   @Test func oneAxisPerCard() {
-    let oneLine = StudyView.TextMeasure(width: 200, height: 26, twoLines: 26)
-    let twoLines = StudyView.TextMeasure(width: 340, height: 52, twoLines: 52)
-    let threeLines = StudyView.TextMeasure(width: 340, height: 78, twoLines: 52)
+    let oneLine = StudyCardView.TextMeasure(width: 200, height: 26, twoLines: 26)
+    let twoLines = StudyCardView.TextMeasure(width: 340, height: 52, twoLines: 52)
+    let threeLines = StudyCardView.TextMeasure(width: 340, height: 78, twoLines: 52)
     // Under a leading question, every answer shares its edge (#16).
-    #expect(StudyView.answerAlignment(question: .leading, answer: oneLine) == .leading)
-    #expect(StudyView.answerAlignment(question: .leading, answer: twoLines) == .leading)
-    #expect(StudyView.answerAlignment(question: .leading, answer: threeLines) == .leading)
+    #expect(StudyCardView.answerAlignment(question: .leading, answer: oneLine) == .leading)
+    #expect(StudyCardView.answerAlignment(question: .leading, answer: twoLines) == .leading)
+    #expect(StudyCardView.answerAlignment(question: .leading, answer: threeLines) == .leading)
     // Under a centred one, the answer aligns on its own lines.
-    #expect(StudyView.answerAlignment(question: .center, answer: oneLine) == .center)
-    #expect(StudyView.answerAlignment(question: .center, answer: twoLines) == .center)
-    #expect(StudyView.answerAlignment(question: .center, answer: threeLines) == .leading)
+    #expect(StudyCardView.answerAlignment(question: .center, answer: oneLine) == .center)
+    #expect(StudyCardView.answerAlignment(question: .center, answer: twoLines) == .center)
+    #expect(StudyCardView.answerAlignment(question: .center, answer: threeLines) == .leading)
   }
 
   @Test func layoutCSnapsNearlyEqualBlocksThatStillFit() {
-    #expect(StudyView.snap(answer: 300, toQuestion: 280, column: 370) == 10)
-    #expect(StudyView.snap(answer: 280, toQuestion: 300, column: 370) == -10)
-    #expect(StudyView.snap(answer: 200, toQuestion: 300, column: 370) == 0)  // clearly different: left centred
-    #expect(StudyView.snap(answer: 360, toQuestion: 340, column: 370) == 0)  // would cross the right margin
+    #expect(StudyCardView.snap(answer: 300, toQuestion: 280, column: 370) == 10)
+    #expect(StudyCardView.snap(answer: 280, toQuestion: 300, column: 370) == -10)
+    #expect(StudyCardView.snap(answer: 200, toQuestion: 300, column: 370) == 0)  // clearly different: left centred
+    #expect(StudyCardView.snap(answer: 360, toQuestion: 340, column: 370) == 0)  // would cross the right margin
   }
 
   @Test func layoutDKeepsALeadingAnswerInsideAWideWrappingQuestion() {
-    let paragraph = StudyView.TextMeasure(width: 360, drawnWidth: 354, height: 112, twoLines: 56, column: 370)
-    #expect(StudyView.referenceWidth(question: paragraph, answer: .leading) == 354)
+    let paragraph = StudyCardView.TextMeasure(width: 360, drawnWidth: 354, height: 112, twoLines: 56, column: 370)
+    #expect(StudyCardView.referenceWidth(question: paragraph, answer: .leading) == 354)
   }
 
   /// Amended 2026-11-22 (user): "Who composed The Magic Flute?" wraps, but its widest line fills ~68 % of the column,
   /// too little to set the answer's width. The drawn width counts, not the measured one with its break space.
   @Test func layoutDLeavesALeadingAnswerTheColumnUnderANarrowWrappingQuestion() {
-    let magicFlute = StudyView.TextMeasure(width: 263, drawnWidth: 256, height: 68, twoLines: 68, column: 370)
-    #expect(StudyView.referenceWidth(question: magicFlute, answer: .leading) == nil)
-    let breakSpace = StudyView.TextMeasure(width: 316, drawnWidth: 312, height: 68, twoLines: 68, column: 370)
-    #expect(StudyView.referenceWidth(question: breakSpace, answer: .leading) == nil)  // 85.4 % measured, 84.3 % drawn
+    let magicFlute = StudyCardView.TextMeasure(width: 263, drawnWidth: 256, height: 68, twoLines: 68, column: 370)
+    #expect(StudyCardView.referenceWidth(question: magicFlute, answer: .leading) == nil)
+    let breakSpace = StudyCardView.TextMeasure(width: 316, drawnWidth: 312, height: 68, twoLines: 68, column: 370)
+    #expect(StudyCardView.referenceWidth(question: breakSpace, answer: .leading) == nil)  // 85.4 % measured, 84.3 % drawn
   }
 
   /// Amended 2026-11-22 (user): an answer that isn't leading isn't constrained by the question's width.
   @Test func layoutDLeavesACentredAnswerTheColumn() {
-    let paragraph = StudyView.TextMeasure(width: 360, drawnWidth: 354, height: 112, twoLines: 56, column: 370)
-    #expect(StudyView.referenceWidth(question: paragraph, answer: .center) == nil)
-    let line = StudyView.TextMeasure(width: 360, drawnWidth: 360, height: 34, twoLines: 34, column: 400)
-    #expect(StudyView.referenceWidth(question: line, answer: .center) == nil)
+    let paragraph = StudyCardView.TextMeasure(width: 360, drawnWidth: 354, height: 112, twoLines: 56, column: 370)
+    #expect(StudyCardView.referenceWidth(question: paragraph, answer: .center) == nil)
+    let line = StudyCardView.TextMeasure(width: 360, drawnWidth: 360, height: 34, twoLines: 34, column: 400)
+    #expect(StudyCardView.referenceWidth(question: line, answer: .center) == nil)
   }
 
   /// Spec 017 reveal lift: the distance from the question centred in the card to its place in the centred pair, or
   /// the top when the pair overflows; up to `Spacing.xl` (40 pt) the question starts in place.
   @Test func revealLiftStartsAboveFortyPoints() {
-    #expect(StudyView.revealLift(card: 650, question: 100, pair: 178) == 0)  // 39 pt
-    #expect(StudyView.revealLift(card: 650, question: 100, pair: 180) == 0)  // 40 pt
-    #expect(StudyView.revealLift(card: 650, question: 100, pair: 182) == 41)
+    #expect(StudyCardView.revealLift(card: 650, question: 100, pair: 178) == 0)  // 39 pt
+    #expect(StudyCardView.revealLift(card: 650, question: 100, pair: 180) == 0)  // 40 pt
+    #expect(StudyCardView.revealLift(card: 650, question: 100, pair: 182) == 41)
   }
 
   @Test func revealLiftOfAnOverflowingPairEndsAtTheTop() {
-    #expect(StudyView.revealLift(card: 650, question: 100, pair: 900) == 275)
+    #expect(StudyCardView.revealLift(card: 650, question: 100, pair: 900) == 275)
   }
 
   @Test func revealLiftOfAnOverflowingQuestionIsZero() {
-    #expect(StudyView.revealLift(card: 650, question: 800, pair: 900) == 0)
+    #expect(StudyCardView.revealLift(card: 650, question: 800, pair: 900) == 0)
   }
 
   /// SwiftUI measures "Who composed The " with its break space; the line is drawn without it. Laid out greedily,
@@ -158,9 +158,9 @@ struct StudyTextLayoutTests {
   @Test func drawnWidthIsTheWidestLineWithoutItsBreakSpace() {
     let font = CardFont.cardFaceMedium.uiFont(.large)
     func width(_ text: String) -> CGFloat { (text as NSString).size(withAttributes: [.font: font]).width }
-    let drawn = StudyView.drawnWidth(of: "Who composed The Magic Flute?", font: font, in: 370)
+    let drawn = StudyCardView.drawnWidth(of: "Who composed The Magic Flute?", font: font, in: 370)
     #expect(abs(drawn - width("Who composed The")) < 0.5, "\(drawn) vs \(width("Who composed The"))")
-    #expect(abs(StudyView.drawnWidth(of: "la mer", font: font, in: 370) - width("la mer")) < 0.5)
+    #expect(abs(StudyCardView.drawnWidth(of: "la mer", font: font, in: 370) - width("la mer")) < 0.5)
   }
 
   /// A balanced side is laid out at its own widest line: at exactly that width, the line still fits whole.
@@ -168,25 +168,25 @@ struct StudyTextLayoutTests {
     let font = CardFont.cardFaceMedium.uiFont(.large)
     for text in ["What is the largest planet", "in the Solar System?", "Who composed The Magic Flute?"] {
       let width = (text as NSString).size(withAttributes: [.font: font]).width
-      let drawn = StudyView.drawnWidth(of: text, font: font, in: width)
+      let drawn = StudyCardView.drawnWidth(of: text, font: font, in: width)
       #expect(abs(drawn - width) < 0.5, "\(text): \(drawn) vs \(width)")
     }
   }
 
   @Test func onlyTextWithASpaceIsBalanced() {
-    #expect(StudyView.balances("la mer"))
-    #expect(!StudyView.balances("Donaudampfschifffahrtsgesellschaftskapitän"))
-    #expect(!StudyView.balances(" Jupiter \n"))  // trimmed first
-    #expect(!StudyView.balances("10\u{00A0}km"))  // a non-breaking space stays unbreakable
+    #expect(StudyCardView.balances("la mer"))
+    #expect(!StudyCardView.balances("Donaudampfschifffahrtsgesellschaftskapitän"))
+    #expect(!StudyCardView.balances(" Jupiter \n"))  // trimmed first
+    #expect(!StudyCardView.balances("10\u{00A0}km"))  // a non-breaking space stays unbreakable
   }
 
   @Test func layoutDKeepsALeadingAnswerInsideANearlyFullSingleLine() {
-    func line(_ width: CGFloat) -> StudyView.TextMeasure {
-      StudyView.TextMeasure(width: width, drawnWidth: width, height: 34, twoLines: 34, column: 400)
+    func line(_ width: CGFloat) -> StudyCardView.TextMeasure {
+      StudyCardView.TextMeasure(width: width, drawnWidth: width, height: 34, twoLines: 34, column: 400)
     }
-    #expect(StudyView.referenceWidth(question: line(340), answer: .leading) == 340)  // exactly 85 %
-    #expect(StudyView.referenceWidth(question: line(339), answer: .leading) == nil)  // short: the answer keeps the column
-    #expect(StudyView.referenceWidth(question: line(120), answer: .leading) == nil)
-    #expect(StudyView.referenceWidth(question: StudyView.TextMeasure(), answer: .leading) == nil)  // not measured yet
+    #expect(StudyCardView.referenceWidth(question: line(340), answer: .leading) == 340)  // exactly 85 %
+    #expect(StudyCardView.referenceWidth(question: line(339), answer: .leading) == nil)  // short: the answer keeps the column
+    #expect(StudyCardView.referenceWidth(question: line(120), answer: .leading) == nil)
+    #expect(StudyCardView.referenceWidth(question: StudyCardView.TextMeasure(), answer: .leading) == nil)  // not measured yet
   }
 }

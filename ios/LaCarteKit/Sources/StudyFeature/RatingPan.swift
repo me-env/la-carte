@@ -62,6 +62,10 @@ struct RatingPan: UIGestureRecognizerRepresentable {
       _ recognizer: UIGestureRecognizer,
       shouldBeRequiredToFailBy other: UIGestureRecognizer
     ) -> Bool {
+      // A drag from the screen's edge is Study's back or forward swipe (spec 038), not a rating.
+      if other is UIScreenEdgePanGestureRecognizer, let view = recognizer.view, let edgeView = other.view {
+        return view.isDescendant(of: edgeView)
+      }
       guard let scrollView = other.view as? UIScrollView, let view = recognizer.view else { return false }
       return other === scrollView.panGestureRecognizer && scrollView.isDescendant(of: view)
     }

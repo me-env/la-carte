@@ -1,0 +1,133 @@
+import DesignSystem
+import SwiftUI
+import UIKit
+
+/// A back or forward step between two of Study's screens, drawn as UIKit's navigation pop (spec 038). Positions are
+/// `history` indices, `history.count` being the live screen. `progress` is how far the newer screen has slid off to the
+/// right: 0 = it covers the older one, 1 = the older one is uncovered.
+struct Pop: Equatable {
+  var older: Int
+  var newer: Int
+  var progress: CGFloat
+
+  /// A release this fast (points per second) commits whatever the distance.
+  static let flickVelocity: CGFloat = 300
+
+  /// A horizontal translation as a share of the width, within 0...1 (`translation` > 0 = to the right).
+  static func progress(_ translation: CGFloat, width: CGFloat) -> CGFloat {
+    guard width > 0 else { return 0 }
+    return min(max(translation / width, 0), 1)
+  }
+
+  /// Where Study is: the screen shown and how many past cards there are.
+  struct Place: Equatable {
+    var position: Int
+    var count: Int
+  }
+}
+
+/// One of Study's screens in the pop: opaque, edge to edge, its own margins inside, so the one above hides it.
+struct PopLayer: ViewModifier {
+  enum Role: Equatable {
+    case shown, hidden
+    /// The newer screen, slid `progress` of the width to the right, its shadow on its left edge.
+    case newer(CGFloat)
+    /// The older screen, coming in from `Theme.Pop.parallax` to the left under a dim that fades as it arrives.
+    case older(CGFloat)
+  }
+
+  var role: Role
+  var width: CGFloat
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  func body(content: Content) -> some View {
+    content
+      .padding([.horizontal, .bottom], Theme.Spacing.m)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .background(Theme.background)
+      .overlay { Theme.Pop.dim.opacity(dim).allowsHitTesting(false) }
+      .background(alignment: .leading) {
+        LinearGradient(colors: [Theme.Pop.shadow.opacity(0), Theme.Pop.shadow], startPoint: .leading, endPoint: .trailing)
+          .frame(width: Theme.Pop.shadowWidth)
+          .offset(x: -Theme.Pop.shadowWidth)
+          .opacity(shadow)
+          .allowsHitTesting(false)
+      }
+      .offset(x: offset * width)
+      .opacity(opacity)
+      .allowsHitTesting(role == .shown)
+      .accessibilityHidden(role != .shown)
+  }
+
+  /// Reduce Motion: the two screens cross-fade with the finger instead of sliding.
+  private var opacity: Double {
+    switch role {
+    case .shown: 1
+    case .hidden: 0
+    case let .newer(progress): reduceMotion ? 1 - progress : 1
+    case let .older(progress): reduceMotion ? progress : 1
+    }
+  }
+
+  private var offset: CGFloat {
+    guard !reduceMotion else { return 0 }
+    switch role {
+    case .shown, .hidden: return 0
+    case let .newer(progress): return progress
+    case let .older(progress): return -Theme.Pop.parallax * (1 - progress)
+    }
+  }
+
+  private var dim: Double {
+    guard !reduceMotion, case let .older(progress) = role else { return 0 }
+    return 1 - progress
+  }
+
+  private var shadow: Double {
+    guard !reduceMotion, case let .newer(progress) = role else { return 0 }
+    return 1 - progress
+  }
+}
+
+/// A pan from one screen edge, as UIKit's back swipe. Reports the horizontal translation, then the release velocity
+/// (points per second), or nil when the system cancels the pan. The rating drag waits for it to fail (`RatingPan`).
+struct EdgePan: UIGestureRecognizerRepresentable {
+  var edge: UIRectEdge
+  var isEnabled: Bool
+  var onChange: (_ translation: CGFloat) -> Void
+  var onEnd: (_ velocity: CGFloat?) -> Void
+
+  func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+  func makeUIGestureRecognizer(context: Context) -> UIScreenEdgePanGestureRecognizer {
+    let pan = UIScreenEdgePanGestureRecognizer()
+    pan.edges = edge
+    pan.delegate = context.coordinator
+    context.coordinator.isEnabled = isEnabled
+    return pan
+  }
+
+  func updateUIGestureRecognizer(_ recognizer: UIScreenEdgePanGestureRecognizer, context: Context) {
+    context.coordinator.isEnabled = isEnabled
+  }
+
+  func handleUIGestureRecognizerAction(_ recognizer: UIScreenEdgePanGestureRecognizer, context: Context) {
+    switch recognizer.state {
+    case .began, .changed:
+      onChange(recognizer.translation(in: recognizer.view).x)
+    case .ended:
+      onEnd(recognizer.velocity(in: recognizer.view).x)
+    case .cancelled, .failed:
+      onEnd(nil)
+    default:
+      break
+    }
+  }
+
+  /// Off through `shouldBegin`, not `isEnabled`: a pan that fails at once lets the rating drag that waits for it go.
+  final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    var isEnabled = false
+
+    func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool { isEnabled }
+  }
+}

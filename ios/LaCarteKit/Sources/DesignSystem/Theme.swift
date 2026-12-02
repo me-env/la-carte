@@ -66,6 +66,25 @@ public enum Theme {
     public static let curvesMorph = Animation.easeInOut(duration: 1.0)
   }
 
+  /// Study's back swipe (spec 038), drawn as UIKit's navigation pop: the newer screen slides off to the right with a
+  /// soft shadow on its left edge, over the older one coming in from the left under a dim that fades.
+  public enum Pop {
+    /// Where the older screen starts, as a share of the width to the left.
+    public static let parallax: CGFloat = 0.3
+    /// Over the older screen at the start of a pop.
+    public static let dim = Color.black.opacity(0.1)
+    /// The newer screen's edge shadow, darkest against its edge.
+    public static let shadow = Color.black.opacity(0.12)
+    public static let shadowWidth: CGFloat = 10
+    static let duration = 0.35
+
+    /// The release: no bounce. `initialVelocity` is the finger's speed as a share of the distance left per second;
+    /// capped at the spring's own rate, so a fast flick never carries a screen past its place.
+    public static func animation(initialVelocity: Double = 0) -> Animation {
+      .interpolatingSpring(duration: duration, bounce: 0, initialVelocity: min(max(initialVelocity, 0), 2 * .pi / duration))
+    }
+  }
+
   /// The memory chart (spec 035, docs/design-system.md "Memory chart"): thin lines, no grid, the lead line pink.
   public enum Chart {
     /// Plot height as a share of its width (4:3).
