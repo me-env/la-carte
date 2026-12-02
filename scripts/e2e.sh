@@ -73,10 +73,13 @@ done
 # Spec 028 posts three notes to the EMPTY API (one reported, one rated in the app), checks the deck labels against
 # /cards/due, and deletes them (net zero; Deck runs before Study).
 # Spec 010 #16 edits greeting's back to "hello!" then PATCHes it back (net zero); StudyEdit runs before Study.
+# Spec 035 posts two notes to the EMPTY API, rates them over REST, opens the memory chart and deletes them (net zero;
+# Curves runs first).
 # Spec 029 #32 studies 3 of the ACTIVITY API's 4 cards (its own deck, so order doesn't matter).
 stage "e2e: live UI tests (ios-ui-test.sh)"
 UI_WORKERS=1 "$ROOT/scripts/ios-ui-test.sh" "$RUN" \
   "-only-testing:LaCarteUITests/ActivityUITests/testActivity_eventsArriveAfterRelaunch_liveAPI" \
+  "-only-testing:LaCarteUITests/CurvesUITests/testCurves_todayChart_liveAPI" \
   "-only-testing:LaCarteUITests/DeckUITests/testDeck_addFromStudyThenDelete_liveAPI" \
   "-only-testing:LaCarteUITests/DeckUITests/testDeckLabels_matchStudy_liveAPI" \
   "-only-testing:LaCarteUITests/NotesUITests/testNoteEditor_personCreateDelete_liveAPI" \
