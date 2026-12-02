@@ -21,9 +21,16 @@ OWNER_EMAIL="e2e@example.com"  # placeholder owner, never a real address
   LA_CARTE_IDENTITY_PROVIDER=fake LA_CARTE_FAKE_EMAIL="$OWNER_EMAIL" LA_CARTE_PORT="$PORT" \
   exec uv run la-carte-api) >"$TMP/api.log" 2>&1 &
 API_PID=$!
-EMPTY_PID="" ACTIVITY_PID=""
+EMPTY_PID="" ACTIVITY_PID="" LATENCY_PID="" CAPTURE_PID=""
+# The APIs' logs and the PostHog captures are kept in qa/screenshots/<run>/logs/api/ (spec 037 QA reads them).
+save_logs() {
+  kill $API_PID $EMPTY_PID $ACTIVITY_PID $LATENCY_PID 2>/dev/null || true; sleep 2  # graceful shutdown flushes PostHog
+  kill $CAPTURE_PID 2>/dev/null || true
+  mkdir -p "$ROOT/qa/screenshots/$RUN/logs/api" && cp "$TMP"/*.log "$TMP"/*.jsonl "$ROOT/qa/screenshots/$RUN/logs/api/" 2>/dev/null || true
+  rm -rf "$TMP"
+}
 # The trap keeps the exit code: e2e.sh exits with ios-ui-test.sh's (xcodebuild's).
-trap 'kill $API_PID $EMPTY_PID $ACTIVITY_PID 2>/dev/null; rm -rf "$TMP"' EXIT
+trap save_logs EXIT
 wait_healthy() {
   for _ in $(seq 1 300); do curl -sf "$1/health" >/dev/null && return 0; sleep 0.2; done
   echo "e2e: API at $1 did not start" >&2; return 1
@@ -45,9 +52,23 @@ export TEST_RUNNER_LA_CARTE_ACTIVITY_API_URL="http://127.0.0.1:$ACTIVITY_PORT"
   LA_CARTE_API_TOKEN="$LA_CARTE_API_TOKEN" LA_CARTE_PORT="$ACTIVITY_PORT" \
   exec uv run la-carte-api) >"$TMP/api-activity.log" 2>&1 &
 ACTIVITY_PID=$!
+# Fourth API for spec 037 #12 (study latency): 2 cards of its own, PostHog on (phc_test) towards a local capture
+# server (qa/tools/posthog-capture.py), so the test reads back both the stored and the forwarded events.
+LATENCY_PORT="${E2E_LATENCY_PORT:-$(free_port)}" CAPTURE_PORT="${E2E_CAPTURE_PORT:-$(free_port)}"
+export TEST_RUNNER_LA_CARTE_LATENCY_API_URL="http://127.0.0.1:$LATENCY_PORT"
+export TEST_RUNNER_LA_CARTE_POSTHOG_CAPTURE_URL="http://127.0.0.1:$CAPTURE_PORT"
+(cd "$ROOT/api" && exec uv run python "$ROOT/qa/tools/posthog-capture.py" --port "$CAPTURE_PORT" \
+  --out "$TMP/posthog-capture.jsonl") >"$TMP/posthog-capture.log" 2>&1 &
+CAPTURE_PID=$!
+(cd "$ROOT/api" && LA_CARTE_DATABASE_URL="sqlite:///$TMP/e2e-latency.db" LA_CARTE_OWNER_EMAIL="$OWNER_EMAIL" \
+  LA_CARTE_API_TOKEN="$LA_CARTE_API_TOKEN" LA_CARTE_PORT="$LATENCY_PORT" LA_CARTE_POSTHOG_KEY=phc_test \
+  LA_CARTE_POSTHOG_HOST="$TEST_RUNNER_LA_CARTE_POSTHOG_CAPTURE_URL" exec uv run la-carte-api) >"$TMP/api-latency.log" 2>&1 &
+LATENCY_PID=$!
+wait_healthy "$TEST_RUNNER_LA_CARTE_LATENCY_API_URL" || { tail -20 "$TMP/api-latency.log" >&2; exit 1; }
 wait_healthy "$TEST_RUNNER_LA_CARTE_EMPTY_API_URL" || { tail -20 "$TMP/api-empty.log" >&2; exit 1; }
 wait_healthy "$TEST_RUNNER_LA_CARTE_ACTIVITY_API_URL" || { tail -20 "$TMP/api-activity.log" >&2; exit 1; }
-for url in "$TEST_RUNNER_LA_CARTE_EMPTY_API_URL" "$TEST_RUNNER_LA_CARTE_ACTIVITY_API_URL"; do
+for url in "$TEST_RUNNER_LA_CARTE_EMPTY_API_URL" "$TEST_RUNNER_LA_CARTE_ACTIVITY_API_URL" \
+  "$TEST_RUNNER_LA_CARTE_LATENCY_API_URL"; do
   curl -sf "$url/me" -H "Authorization: Bearer $LA_CARTE_API_TOKEN" >/dev/null \
     || { echo "e2e: the signed-in PAT can't read $url/me" >&2; exit 1; }
 done
@@ -57,6 +78,11 @@ source "$ROOT/scripts/_e2e-seed.sh"
 seed_deck "$LA_CARTE_API_URL" "$LA_CARTE_API_TOKEN"
 for pair in "river|flowing water" "mountain|a high hill" "lantern|a portable light" "harbor|a sheltered port"; do
   curl -sf -X POST "$TEST_RUNNER_LA_CARTE_ACTIVITY_API_URL/cards" -H "Authorization: Bearer $LA_CARTE_API_TOKEN" \
+    -H 'Content-Type: application/json' \
+    -d "{\"front\":\"${pair%%|*}\",\"back\":\"${pair##*|}\"}" >/dev/null
+done
+for pair in "anchor|holds a ship in place" "compass|points north"; do  # spec 037: due order = creation order
+  curl -sf -X POST "$TEST_RUNNER_LA_CARTE_LATENCY_API_URL/cards" -H "Authorization: Bearer $LA_CARTE_API_TOKEN" \
     -H 'Content-Type: application/json' \
     -d "{\"front\":\"${pair%%|*}\",\"back\":\"${pair##*|}\"}" >/dev/null
 done
@@ -76,6 +102,7 @@ done
 # Spec 035 posts two notes to the EMPTY API, rates them over REST, opens the memory chart and deletes them (net zero;
 # Curves runs first).
 # Spec 029 #32 studies 3 of the ACTIVITY API's 4 cards (its own deck, so order doesn't matter).
+# Spec 037 #12 studies the LATENCY API's 2 cards (its own deck, PostHog on).
 stage "e2e: live UI tests (ios-ui-test.sh)"
 UI_WORKERS=1 "$ROOT/scripts/ios-ui-test.sh" "$RUN" \
   "-only-testing:LaCarteUITests/ActivityUITests/testActivity_eventsArriveAfterRelaunch_liveAPI" \
@@ -87,6 +114,7 @@ UI_WORKERS=1 "$ROOT/scripts/ios-ui-test.sh" "$RUN" \
   "-only-testing:LaCarteUITests/ReportUITests/testReport_dropCard_liveAPI" \
   "-only-testing:LaCarteUITests/SettingsUITests/testSettings_setupOnDevice_liveAPI" \
   "-only-testing:LaCarteUITests/StudyEditUITests/testStudyEdit_appendToBack_liveAPI" \
+  "-only-testing:LaCarteUITests/StudyLatencyUITests/testStudyLatency_loggedAndForwarded_liveAPI" \
   "-only-testing:LaCarteUITests/StudyMilestonesUITests/testStudyMilestones_ladderFromStats_liveAPI" \
   "-only-testing:LaCarteUITests/StudyUITests/testStudy_revealRateToCaughtUp_liveAPI" \
   "-only-testing:LaCarteUITests/StudyUITests/testStudy_emptyDeck_liveAPI" \
