@@ -84,6 +84,7 @@ struct StudyFeatureTests {
       $0.apiClient.review = { _, _ in Reviewed(card: cards[0]) }
       $0.apiClient.dueCards = { _ in [] }
       $0.apiClient.stats = { DeckStats(total: 3, due: 0, new: 0, reviewedToday: 3, nextDue: nextDue) }
+      $0.apiClient.upcomingCards = { _, _ in [] }
     }
 
     await store.send(.ratingTapped(.easy)) {
@@ -100,6 +101,7 @@ struct StudyFeatureTests {
       $0.phase = .caughtUp(nextDue: nextDue)
       $0.curves = CurvesFeature.State()
     }
+    await store.receive(\.upcomingResponse) { $0.upcoming = .init(at: nextDue, cards: []) }
     await store.send(.scenePhaseChanged(.background))
   }
 
@@ -149,7 +151,16 @@ struct StudyFeatureTests {
   }
 
   @Test func nextDueText() {
-    #expect(StudyView.nextDueText(Date.now.addingTimeInterval(23 * 3600 + 60)) == "Next card in 23 hours")
+    let now = Date.now
+    #expect(StudyView.nextDueText(now.addingTimeInterval(23 * 3600 + 60), now: now) == "Next card in 23 hours")
+    #expect(StudyView.nextDueText(now.addingTimeInterval(185), now: now) == "Next card in 3 minutes")
+  }
+
+  /// Spec 040 AC 14: a passed time never reads "… ago".
+  @Test func nextDueTextIsNilOnceTheTimeHasPassed() {
+    let now = Date.now
+    #expect(StudyView.nextDueText(now, now: now) == nil)
+    #expect(StudyView.nextDueText(now.addingTimeInterval(-180), now: now) == nil)
   }
 
   @Test func dueCardsFailureShowsOffline() async {

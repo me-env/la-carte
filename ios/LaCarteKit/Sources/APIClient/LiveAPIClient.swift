@@ -13,6 +13,8 @@ extension APIClient: DependencyKey {
   /// - `LA_CARTE_STARTED`, `LA_CARTE_AT_RISK`, `LA_CARTE_MILESTONE`, `LA_CARTE_NEW_TODAY` → a mock's daily ladder
   ///   (spec 021, see `inMemory(notes:environment:now:)`)
   /// - `LA_CARTE_AUTH=signed-out|not-allowed` → a mock deck behind a mock sign-in (`AuthClient.inMemory`)
+  /// - `LA_CARTE_DUE_IN=<s>` → every mock card due `s` seconds after launch, by the real clock (spec 040)
+  /// - `LA_CARTE_LATENCY_MS=<ms>` → the mock's queue, stats, review and report calls wait that long first (spec 040)
   /// - `LA_CARTE_API_URL=…`     → base URL of the API, wins over the build's default
   /// - `LA_CARTE_API_TOKEN=…`   → bearer token, wins over the session
   public static var liveValue: APIClient {
@@ -53,6 +55,9 @@ extension APIClient: DependencyKey {
         }
         if fails { throw URLError(.notConnectedToInternet) }
         return try await rerate(id, rating, reviewedAt)
+      }
+      if let milliseconds = environment["LA_CARTE_LATENCY_MS"].flatMap({ Int($0) }), milliseconds > 0 {
+        client = client.delayed(by: .milliseconds(milliseconds))
       }
     #endif
     return client
@@ -129,6 +134,11 @@ extension APIClient: DependencyKey {
     return APIClient(
       dueCards: { limit in
         try await http.send("GET", "cards/due", query: ["limit": "\(limit)"])
+      },
+      upcomingCards: { at, limit in
+        // Rounded up: a `next_due` cut to the second below would ask for a moment just before the card is due.
+        let at = Date(timeIntervalSince1970: at.timeIntervalSince1970.rounded(.up))
+        return try await http.send("GET", "cards/due", query: ["limit": "\(limit)", "at": at.formatted(.iso8601)])
       },
       updateCard: { id, front, back in
         try await http.send("PATCH", "cards/\(id)", body: ["front": front, "back": back])
@@ -323,3 +333,33 @@ extension JSONDecoder {
     return decoder
   }()
 }
+
+#if DEBUG
+  extension APIClient {
+    /// The mock as slow as a far server (spec 040's `LA_CARTE_LATENCY_MS`): the calls Study waits on sleep first.
+    func delayed(by latency: Duration) -> APIClient {
+      var client = self
+      client.dueCards = { [dueCards] limit in
+        try await Task.sleep(for: latency)
+        return try await dueCards(limit)
+      }
+      client.upcomingCards = { [upcomingCards] at, limit in
+        try await Task.sleep(for: latency)
+        return try await upcomingCards(at, limit)
+      }
+      client.stats = { [stats] in
+        try await Task.sleep(for: latency)
+        return try await stats()
+      }
+      client.review = { [review] id, rating in
+        try await Task.sleep(for: latency)
+        return try await review(id, rating)
+      }
+      client.reportCard = { [reportCard] id, reason, comment in
+        try await Task.sleep(for: latency)
+        try await reportCard(id, reason, comment)
+      }
+      return client
+    }
+  }
+#endif

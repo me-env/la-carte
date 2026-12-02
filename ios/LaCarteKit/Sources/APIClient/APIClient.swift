@@ -6,6 +6,8 @@ import Foundation
 @DependencyClient
 public struct APIClient: Sendable {
   public var dueCards: @Sendable (_ limit: Int) async throws -> [Card]
+  /// `GET /cards/due?at=` (spec 040): the queue as the server would serve it at `at`, if nothing changes meanwhile.
+  public var upcomingCards: @Sendable (_ at: Date, _ limit: Int) async throws -> [Card]
   public var updateCard: @Sendable (_ id: Card.ID, _ front: String, _ back: String) async throws -> Card
   /// The server's time comes from the `Server-Timing` header (spec 037).
   public var review: @Sendable (_ id: Card.ID, _ rating: Rating) async throws -> Reviewed
@@ -37,7 +39,12 @@ public struct APIClient: Sendable {
 }
 
 extension APIClient: TestDependencyKey {
-  public static let testValue = APIClient()
+  /// `baseURL` is a plain read that every queue load stamps on Study's snapshot (spec 040): no server, not a failure.
+  public static let testValue = {
+    var client = APIClient()
+    client.baseURL = { nil }
+    return client
+  }()
   public static var previewValue: APIClient { .inMemory(cards: .fixtures) }
 }
 

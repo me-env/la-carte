@@ -72,12 +72,14 @@ public struct StudyView: View {
             counterText(Self.text(notice))
               .accessibilityIdentifier(notice.isStepDone ? "study.milestoneNotice" : "study.reportNotice")
               .transition(.opacity)
-          } else if store.revisited != nil || (store.phase == .studying && !store.cards.isEmpty) {
+          } else if showsCounter {
             counterCapsule
+              .transition(.opacity)
           }
         }
       }
       .frame(maxWidth: .infinity)
+      .animation(Theme.Motion.standard, value: showsCounter)
       .animation(Theme.Motion.standard, value: store.editFailed)
       .animation(Theme.Motion.standard, value: store.notice)
       .animation(Theme.Motion.standard, value: store.revisited)
@@ -87,6 +89,10 @@ public struct StudyView: View {
       }
       .accessibilityIdentifier("study.add")
     }
+  }
+
+  private var showsCounter: Bool {
+    store.revisited != nil || (store.phase == .studying && !store.cards.isEmpty)
   }
 
   static func text(_ notice: StudyFeature.State.Notice) -> String {
@@ -267,7 +273,17 @@ public struct StudyView: View {
     }()
   #endif
 
-  @ViewBuilder private var content: some View {
+  /// The live screen. Its screens hand over with one cross-fade (spec 040): the outgoing one fades out as the incoming
+  /// one fades in, so no frame is empty in between. A card inserted with its screen fades once, with it.
+  private var content: some View {
+    ZStack {
+      screen
+        .transition(.opacity)
+    }
+    .animation(Theme.Motion.standard, value: store.phase.isCaughtUp ? .caughtUp(nextDue: nil) : store.phase)
+  }
+
+  @ViewBuilder private var screen: some View {
     switch store.phase {
     case .loading:
       centeredMessage { Color.clear }
@@ -278,7 +294,7 @@ public struct StudyView: View {
       }
 
     case let .caughtUp(nextDue):
-      caughtUp(subtitle: nextDue.map(Self.nextDueText))
+      caughtUp(subtitle: nextDue.flatMap { Self.nextDueText($0, now: .now) })
 
     case .empty:
       centeredMessage {
@@ -425,8 +441,10 @@ public struct StudyView: View {
     }
   }
 
-  static func nextDueText(_ nextDue: Date) -> String {
-     "Next card " + nextDue.formatted(.relative(presentation: .numeric))
+  /// Nil once the time has passed: the subtitle never reads "… ago" (spec 040).
+  static func nextDueText(_ nextDue: Date, now: Date) -> String? {
+    guard nextDue > now else { return nil }
+    return "Next card " + nextDue.formatted(.relative(presentation: .numeric))
   }
 }
 

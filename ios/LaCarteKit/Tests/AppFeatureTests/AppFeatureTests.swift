@@ -249,6 +249,9 @@ struct AppFeatureTests {
     let signedOut = LockIsolated(false)
     var state = AppFeature.State()
     state.destination = .settings(SettingsFeature.State())
+    // Spec 040 AC 12: the last queue leaves with the account.
+    @Shared(.studySnapshot) var snapshot
+    $snapshot.withLock { $0 = StudySnapshot(cards: [], stats: DeckStats(total: 1, due: 0, new: 0, reviewedToday: 0, nextDue: nil)) }
     let store = TestStore(initialState: state) {
       AppFeature()
     } withDependencies: {
@@ -264,6 +267,7 @@ struct AppFeatureTests {
     }
     await store.receive(\.study.signedOut)
     #expect(signedOut.value)
+    #expect(snapshot == nil)
   }
 
   @Test func deletingTheAccountShowsTheSignInScreen() async {
@@ -324,4 +328,23 @@ struct AppFeatureTests {
 extension DeckStats {
   /// Study's stats when the test isn't about its ladder: no step.
   static let plain = DeckStats(total: 3, due: 3, new: 3, reviewedToday: 0, nextDue: nil)
+}
+
+/// Spec 040 AC 13: the last queue sits in the app's Caches, and test or dev launches start without it.
+struct StudySnapshotBootstrapTests {
+  @Test func theSnapshotIsInTheAppsCachesNotTheAppGroup() {
+    #expect(StudySnapshot.fileURL == URL.cachesDirectory.appending(component: "study-queue.json"))
+  }
+
+  @Test(arguments: [
+    ([:], true),
+    (["LA_CARTE_API": "mock"], false),
+    (["LA_CARTE_API_URL": "http://localhost:8000"], false),
+    (["LA_CARTE_API_TOKEN": "t"], false),
+    (["LA_CARTE_API": "mock", "LA_CARTE_KEEP_QUEUE": "1"], true),
+    (["LA_CARTE_THEME": "dark"], true),
+  ])
+  func aLaunchNamingAServerOrATokenStartsWithoutIt(environment: [String: String], keeps: Bool) {
+    #expect(keepsStudySnapshot(environment) == keeps)
+  }
 }

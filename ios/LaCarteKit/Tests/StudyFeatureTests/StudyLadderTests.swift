@@ -65,6 +65,7 @@ struct StudyLadderTests {
       $0.apiClient.isConfigured = { true }
       $0.apiClient.dueCards = { _ in [] }
       $0.apiClient.stats = { stats }
+      $0.apiClient.upcomingCards = { _, _ in [] }
     }
 
     await store.send(.onAppear)
@@ -73,6 +74,7 @@ struct StudyLadderTests {
       $0.curves = CurvesFeature.State()
       $0.ladder = Ladder(stats: stats)
     }
+    await store.receive(\.upcomingResponse) { $0.upcoming = .init(at: self.nextDue, cards: []) }
     await store.send(.scenePhaseChanged(.background))
   }
 
@@ -179,6 +181,7 @@ struct StudyLadderTests {
       $0.apiClient.review = { _, _ in Reviewed(card: cards[0]) }
       $0.apiClient.dueCards = { _ in [] }
       $0.apiClient.stats = { after }
+      $0.apiClient.upcomingCards = { _, _ in [] }
     }
 
     await store.send(.ratingTapped(.good)) {
@@ -196,6 +199,7 @@ struct StudyLadderTests {
       $0.phase = .caughtUp(nextDue: self.nextDue)
       $0.curves = CurvesFeature.State()
     }
+    await store.receive(\.upcomingResponse) { $0.upcoming = .init(at: self.nextDue, cards: []) }
     await clock.advance(by: StudyFeature.noticeDuration)
     await store.receive(\.noticeExpired) {
       $0.notice = nil

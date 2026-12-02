@@ -12,10 +12,13 @@ extension APIClient {
   /// (learning first, then by due) and `Note.next` match the API; `held` cards start reported.
   /// Spec 021's ladder: cards last reviewed before `now`'s day are started reviews, `atRisk` of them form the day's
   /// at-risk snapshot (no threshold), and `newToday` new cards count as already introduced today.
+  /// The deck lives at `now`, frozen, unless `followsClock` (spec 040's `LA_CARTE_DUE_IN`): then it lives at the
+  /// real time.
   public static func inMemory(
     notes: [Note], now: Date = Date(), atRisk: Set<Card.ID> = [], milestone: Int = 15, newToday: Int = 0,
-    held: Set<Card.ID> = []
+    held: Set<Card.ID> = [], followsClock: Bool = false
   ) -> APIClient {
+    @Sendable func clock() -> Date { followsClock ? Date() : now }
     let deck = LockIsolated(notes)
     let started = Set(
       cards(notes).filter { $0.lastReview.map { !DeckStats.calendar.isDate($0, inSameDayAs: now) } ?? false }.map(\.id)
@@ -28,7 +31,7 @@ extension APIClient {
 
     /// When a card can be served: once due, and, unless (re)learning, until 6 h after a sibling's last review or that
     /// sibling's due, whichever comes first (spec 014). Only reviews from the last 6 h bury; held siblings don't.
-    @Sendable func readyAt(_ card: Card, _ notes: [Note]) -> Date {
+    @Sendable func readyAt(_ card: Card, _ notes: [Note], at now: Date) -> Date {
       guard !card.isLearning else { return card.due }
       let siblings =
         notes.first { $0.id == card.noteId }?.cards.filter { $0.id != card.id && !held.value.contains($0.id) } ?? []
@@ -40,16 +43,16 @@ extension APIClient {
 
     /// Every card not held with its ready time, in queue order: (re)learning first, then by due. `sorted` is
     /// stable, so cards due at the same time keep fixture order.
-    @Sendable func candidates(_ notes: [Note]) -> [(card: Card, readyAt: Date)] {
+    @Sendable func candidates(_ notes: [Note], at now: Date) -> [(card: Card, readyAt: Date)] {
       cards(notes)
         .filter { !held.value.contains($0.id) }
         .sorted { ($0.isLearning ? 0 : 1, $0.due) < ($1.isLearning ? 0 : 1, $1.due) }
-        .map { ($0, readyAt($0, notes)) }
+        .map { ($0, readyAt($0, notes, at: now)) }
     }
 
     /// The note with `next` filled as the API does: its first card in queue order that is ready, else the one
     /// ready earliest; `nil` when all its cards are held.
-    @Sendable func withNext(_ note: Note, _ candidates: [(card: Card, readyAt: Date)]) -> Note {
+    @Sendable func withNext(_ note: Note, _ candidates: [(card: Card, readyAt: Date)], at now: Date) -> Note {
       let own = candidates.filter { $0.card.noteId == note.id }
       let pick = own.first { $0.readyAt <= now } ?? own.min { $0.readyAt < $1.readyAt }
       var note = note
@@ -57,10 +60,10 @@ extension APIClient {
       return note
     }
 
-    /// What Study serves now: ready cards, at most one per note (its first in queue order).
-    @Sendable func queue(_ notes: [Note]) -> [Card] {
+    /// What Study serves at `now`: ready cards, at most one per note (its first in queue order).
+    @Sendable func queue(_ notes: [Note], at now: Date) -> [Card] {
       var servedNotes = Set<Note.ID>()
-      return candidates(notes)
+      return candidates(notes, at: now)
         .filter { $0.readyAt <= now }
         .map(\.card)
         .filter { servedNotes.insert($0.noteId).inserted }
@@ -79,7 +82,10 @@ extension APIClient {
 
     return APIClient(
       dueCards: { limit in
-        Array(queue(deck.value).prefix(limit))
+        Array(queue(deck.value, at: clock()).prefix(limit))
+      },
+      upcomingCards: { at, limit in
+        Array(queue(deck.value, at: max(at, clock())).prefix(limit))
       },
       updateCard: { id, front, back in
         try editCard(id) { note, index in
@@ -96,7 +102,7 @@ extension APIClient {
         try editCard(id) { note, index in
           let before = note.cards[index]
           beforeLastReview.withValue { $0[id] = before }
-          note.cards[index].schedule(rating, now: now)
+          note.cards[index].schedule(rating, now: clock())
           return Reviewed(card: Card(note: note, card: note.cards[index]))
         }
       },
@@ -108,7 +114,7 @@ extension APIClient {
           note.cards[index].state = before.state
           note.cards[index].due = before.due
           note.cards[index].lastReview = before.lastReview
-          note.cards[index].schedule(rating, now: now)
+          note.cards[index].schedule(rating, now: clock())
           return Reviewed(card: Card(note: note, card: note.cards[index]))
         }
       },
@@ -117,14 +123,15 @@ extension APIClient {
         held.withValue { _ = $0.insert(id) }
       },
       stats: {
+        let now = clock()
         let notes = deck.value
         let cards = cards(notes)
         let studied = cards.filter { !held.value.contains($0.id) }
-        let readyDates = studied.map { readyAt($0, notes) }
+        let readyDates = studied.map { readyAt($0, notes, at: now) }
         let isToday = { (card: Card) in card.lastReview.map { DeckStats.calendar.isDate($0, inSameDayAs: now) } ?? false }
         let reviewed = cards.filter(isToday)
         let reviewedToday = reviewed.count
-        let dueCards = queue(notes)
+        let dueCards = queue(notes, at: now)
         let today = DeckStats.calendar.startOfDay(for: now)
         /// Done = reviewed today; total = done + those of `waiting` in `ids`. At-risk cards wait until reviewed
         /// (unless held); started reviews wait only while Study serves them, as on the API.
@@ -157,11 +164,13 @@ extension APIClient {
         cannedCurves(cards(deck.value), since: since, from: from)
       },
       notes: { query in
+        let now = clock()
         let notes = deck.value
-        let queued = candidates(notes)
-        return notes.filter { $0.matches(query) }.map { withNext($0, queued) }
+        let queued = candidates(notes, at: now)
+        return notes.filter { $0.matches(query) }.map { withNext($0, queued, at: now) }
       },
       addNote: { draft in
+        let now = clock()
         let directions =
           draft.directions.isEmpty && draft.type == .basic
           ? [Direction(prompt: ["front"], answer: ["back"])] : draft.directions
@@ -175,12 +184,13 @@ extension APIClient {
         )
         return deck.withValue { notes in
           notes.insert(note, at: 0)
-          return withNext(note, candidates(notes))
+          return withNext(note, candidates(notes, at: now), at: now)
         }
       },
       // Ignores `draft.type`: a note's type is fixed at creation, as on the server.
       updateNote: { id, draft in
-        try deck.withValue { notes in
+        let now = clock()
+        return try deck.withValue { notes in
           guard let index = notes.firstIndex(where: { $0.id == id }) else { throw notFound }
           let kept = notes[index].cards
           notes[index].fields = notes[index].fields.merging(draft.fields) { $1 }.filter { !$0.value.isEmpty }
@@ -189,7 +199,7 @@ extension APIClient {
               ?? Note.Card(id: UUID(), prompt: direction.prompt, answer: direction.answer, due: now)
           }
           notes[index].updatedAt = now
-          return withNext(notes[index], candidates(notes))
+          return withNext(notes[index], candidates(notes, at: now), at: now)
         }
       },
       deleteNote: { id in
@@ -229,6 +239,8 @@ extension APIClient {
   /// A `LA_CARTE_API=mock*` deck with spec 021's ladder seeded from the launch environment: the first
   /// `LA_CARTE_STARTED` cards are started reviews (served first), the first `LA_CARTE_AT_RISK` of them are at risk,
   /// `LA_CARTE_MILESTONE` (15) is the step size and `LA_CARTE_NEW_TODAY` (0) the new cards already introduced today.
+  /// `LA_CARTE_DUE_IN=<s>` (spec 040): every card is a started review due `s` seconds after `now` (negative = already
+  /// due), and the deck follows the real clock, so a card comes due while the app runs.
   static func inMemory(
     notes: [Note], environment: [String: String], now: Date = Date(), held: Set<Card.ID> = []
   ) -> APIClient {
@@ -243,13 +255,24 @@ extension APIClient {
         started.append(notes[noteIndex].cards[cardIndex].id)
       }
     }
+    let dueIn = environment["LA_CARTE_DUE_IN"].flatMap { TimeInterval($0) }
+    if let dueIn {
+      for noteIndex in notes.indices {
+        for cardIndex in notes[noteIndex].cards.indices {
+          notes[noteIndex].cards[cardIndex].state = .review
+          notes[noteIndex].cards[cardIndex].due = now.addingTimeInterval(dueIn)
+          notes[noteIndex].cards[cardIndex].lastReview = now.addingTimeInterval(-2 * 86_400)
+        }
+      }
+    }
     return .inMemory(
       notes: notes,
       now: now,
       atRisk: Set(started.prefix(count("LA_CARTE_AT_RISK") ?? 0)),
       milestone: count("LA_CARTE_MILESTONE") ?? 15,
       newToday: count("LA_CARTE_NEW_TODAY") ?? 0,
-      held: held
+      held: held,
+      followsClock: dueIn != nil
     )
   }
 }
