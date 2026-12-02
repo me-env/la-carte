@@ -1,0 +1,276 @@
+import XCTest
+
+/// Spec 040: Study shows the right screen on its first frame, from what the app already knows; the network only
+/// confirms afterwards. Mock deck (`LA_CARTE_API=mock`: serendipity, la carte, ephemeral) with spec 040's QA hooks:
+/// `LA_CARTE_DUE_IN` (every card a review due that many seconds after launch, real clock), `LA_CARTE_LATENCY_MS`
+/// (5000: a network-gated path can't pass the 2 s limits) and `LA_CARTE_KEEP_QUEUE=1` (keep the saved queue across a
+/// launch). Recordings of these tests (`--record`) are AC 17's evidence.
+final class InstantFrameUITests: XCTestCase {
+  static let fronts = ["serendipity", "la carte", "ephemeral"]
+  static let slow = "5000"
+
+  override func setUp() {
+    continueAfterFailure = false
+  }
+
+  // MARK: - AC 15: warm foreground, zero wait
+
+  /// QA's reading of AC 15 (the spec's "rate every card, then wait" can't meet `DUE_IN`, which makes every card a
+  /// future review): launch caught up with every card due 20 s after launch, let the app fetch the upcoming queue
+  /// (2 × 5 s of latency), press Home, wait past the due time, `activate()`. The card must be there ≤ 2 s after
+  /// `activate()` returns, and "All caught up" gone once its cross-fade is over (see `assertResumedAtOnce`).
+  @MainActor
+  func testInstantFrame_warmResume() {
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = launch(api: .mock, environment: ["LA_CARTE_DUE_IN": "20", "LA_CARTE_LATENCY_MS": Self.slow])
+      waitForLabel(el(app, "study.message"), "All caught up", timeout: 15)
+      // The mock's clock starts when the app builds its client; the first load takes 5 s, so caught up shows ~5 s
+      // after it: the cards are due ~15 s after this moment (the subtitle says so too).
+      let caughtUp = Date()
+      XCTAssertTrue(el(app, "study.nextDue").waitFor(timeout: 5), "study.nextDue missing while caught up")
+      XCTContext.runActivity(named: "caught up: \(el(app, "study.nextDue").label)") { _ in }
+      XCTAssertFalse(el(app, "study.nextDue").label.contains("ago"), "nextDue: \(el(app, "study.nextDue").label)")
+      Thread.sleep(forTimeInterval: 1)
+      snapshot("study-caughtup-before-resume", appearance: appearance)
+
+      // The upcoming fetch answers 5 s after caught up; leave some margin, then go Home.
+      sleep(until: caughtUp.addingTimeInterval(8))
+      XCUIDevice.shared.press(.home)
+      _ = poll(timeout: 3) { app.state != .runningForeground }  // as backgroundAndReactivate: state may lag (the recording shows Home)
+      sleep(until: caughtUp.addingTimeInterval(19))  // due ~15 s after caught up: 4 s past it
+
+      app.activate()
+      assertResumedAtOnce(app, "AC 15 \(appearance == .dark ? "dark" : "light")")
+      XCTAssertEqual(el(app, "study.front").label, Self.fronts[0])
+      Thread.sleep(forTimeInterval: 0.5)  // the 0.25 s cross-fade is over
+      snapshot("study-resumed", appearance: appearance)
+
+      // Reconciliation (5 s of latency): the same card stays, unrevealed, and nothing flashes in between.
+      var sawCaughtUp = false
+      _ = poll(timeout: 8) {
+        if el(app, "study.message").exists { sawCaughtUp = true }
+        return false
+      }
+      XCTAssertFalse(sawCaughtUp, "study.message appeared during the reconciliation")
+      XCTAssertEqual(el(app, "study.front").label, Self.fronts[0], "the card changed after the reconciliation")
+      waitForCounter(app, "3 to review")
+      snapshot("study-resumed-reconciled", appearance: appearance)
+      app.terminate()
+    }
+  }
+
+  // MARK: - AC 17: the cross-fade, seen while the app is open (chart closed and open)
+
+  /// Caught up with the cards due 15 s after launch, app in the foreground: the 018 timer promotes at the due time.
+  /// The recording shows caught up → card in one cross-fade; once with the memory chart open (logo tapped), whose
+  /// curves must fade with the screen, not vanish first. Screenshots are only for orientation; the recording is
+  /// the evidence (`recordings/testInstantFrame_dueWhileOpen.mp4`, activities.tsv marks each step).
+  @MainActor
+  func testInstantFrame_dueWhileOpen() {
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      for chart in [false, true] {
+        XCUIDevice.shared.appearance = appearance
+        let launched = Date()
+        let app = launch(api: .mock, environment: ["LA_CARTE_DUE_IN": "15", "LA_CARTE_LATENCY_MS": Self.slow])
+        waitForLabel(el(app, "study.message"), "All caught up", timeout: 15)
+        let name = chart ? "study-caughtup-chart" : "study-caughtup-due"
+        if chart {
+          el(app, "study.logo").tap()
+          XCTAssertTrue(el(app, "curves.chart").waitFor(timeout: 5), "curves.chart missing after tapping the logo")
+        }
+        sleep(until: launched.addingTimeInterval(13))
+        snapshot(name, appearance: appearance)
+        XCTContext.runActivity(named: "AC 17: card due (\(chart ? "chart open" : "chart closed"))") { _ in }
+        let cardShown = el(app, "study.card").waitFor(timeout: 8)
+        XCTContext.runActivity(named: "AC 17: study.card in the tree") { _ in }
+        XCTAssertTrue(cardShown, "study.card never showed after the due time")
+        XCTAssertEqual(el(app, "study.front").label, Self.fronts[0])
+        waitForAbsence(el(app, "study.message"), timeout: 1, "study.message still in the tree after the card showed")
+        Thread.sleep(forTimeInterval: 0.5)
+        snapshot(chart ? "study-due-from-chart" : "study-due", appearance: appearance)
+        Thread.sleep(forTimeInterval: 5)  // reconciliation lands in the recording too
+        XCTAssertEqual(el(app, "study.front").label, Self.fronts[0], "the card changed after the reconciliation")
+        app.terminate()
+      }
+    }
+  }
+
+  // MARK: - AC 16: cold launch, zero wait (+ AC 17's first-ever load)
+
+  /// First launch (no `KEEP_QUEUE`: starts clean) with every card already due; rate the first, so "la carte" is on
+  /// screen. Relaunch slow with `KEEP_QUEUE=1`: "la carte" within 2 s, and still after the server answers (its own
+  /// first card is serendipity again, but the visible card is still served, so it stays). Relaunch slow without
+  /// `KEEP_QUEUE`: nothing at 2 s (empty as today), then the first-ever load fades the card in.
+  @MainActor
+  func testInstantFrame_coldLaunchRestored() {
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      var app = launch(api: .mock, environment: ["LA_CARTE_DUE_IN": "-60"])
+      waitForLabel(el(app, "study.front"), Self.fronts[0], timeout: 10)
+      waitForCounter(app, "3 to review")
+      revealCard(app, back: "finding something good without looking for it")
+      el(app, "study.rate.good").tap()
+      waitForLabel(el(app, "study.front"), Self.fronts[1])
+      waitForCounter(app, "2 to review")
+      Thread.sleep(forTimeInterval: 1)  // the snapshot is written
+      app.terminate()
+
+      app = launch(api: .mock, environment: ["LA_CARTE_DUE_IN": "-60", "LA_CARTE_LATENCY_MS": Self.slow,
+                                             "LA_CARTE_KEEP_QUEUE": "1"])
+      let launched = Date()
+      let cardShown = el(app, "study.card").waitFor(timeout: 2)
+      let shownAfter = Date().timeIntervalSince(launched)
+      XCTContext.runActivity(named: "AC 16 \(appearance == .dark ? "dark" : "light"): study.card after "
+                             + "\(String(format: "%.2f", shownAfter)) s") { _ in }
+      XCTAssertTrue(cardShown, "study.card not shown ≤ 2 s after launch() (\(shownAfter) s)")
+      XCTAssertEqual(el(app, "study.front").label, Self.fronts[1], "restored a different card")
+      Thread.sleep(forTimeInterval: 0.5)
+      snapshot("study-launch-restored", appearance: appearance)
+      var sawOther = false
+      _ = poll(timeout: 8) {
+        if el(app, "study.message").exists || el(app, "study.front").label != Self.fronts[1] { sawOther = true }
+        return false
+      }
+      XCTAssertFalse(sawOther, "the restored card was replaced or a message showed during the reconciliation")
+      XCTAssertEqual(el(app, "study.front").label, Self.fronts[1], "the restored card changed after reconciliation")
+      waitForCounter(app, "3 to review")  // the fresh mock serves all three again
+      snapshot("study-launch-reconciled", appearance: appearance)
+      app.terminate()
+
+      // Without KEEP_QUEUE the test launch starts empty (bootstrap drops the saved queue), as before 040.
+      app = launch(api: .mock, environment: ["LA_CARTE_DUE_IN": "-60", "LA_CARTE_LATENCY_MS": Self.slow])
+      let fresh = Date()
+      XCTContext.runActivity(named: "AC 17: first-ever load starts") { _ in }
+      XCTAssertFalse(el(app, "study.card").exists, "a card on the first frame without LA_CARTE_KEEP_QUEUE")
+      XCTAssertFalse(el(app, "study.message").exists, "a message on the first frame without LA_CARTE_KEEP_QUEUE")
+      sleep(until: fresh.addingTimeInterval(2))
+      XCTAssertFalse(el(app, "study.card").exists, "a card 2 s into a 5 s load without LA_CARTE_KEEP_QUEUE")
+      snapshot("study-launch-fresh-loading", appearance: appearance)
+      XCTAssertTrue(el(app, "study.card").waitFor(timeout: 10), "study.card never showed on the fresh launch")
+      XCTContext.runActivity(named: "AC 17: first-ever load, card in the tree") { _ in }
+      XCTAssertEqual(el(app, "study.front").label, Self.fronts[0])
+      Thread.sleep(forTimeInterval: 1)
+      snapshot("study-launch-fresh", appearance: appearance)
+      app.terminate()
+    }
+  }
+
+  // MARK: - AC 20 (live, scripts/e2e.sh)
+
+  /// On the unseeded API (net zero, like 038 #19): the runner adds one card and rates it Forgot over REST, so it is a
+  /// learning card due in about a minute. The app opens caught up, goes Home, comes back after the due time: the card
+  /// is there at once and stays after the real API answers. The card is deleted again (the empty-deck check).
+  @MainActor
+  func testInstantFrame_resume_liveAPI() throws {
+    guard let url = ProcessInfo.processInfo.environment["LA_CARTE_EMPTY_API_URL"], !url.isEmpty else {
+      throw XCTSkip("LA_CARTE_EMPTY_API_URL not set — run scripts/e2e.sh")
+    }
+    let created = try XCTUnwrap(
+      liveJSON(url + "/cards", method: "POST", body: #"{"front":"beacon","back":"a guiding light"}"#)
+        as? [String: Any])
+    let id = try XCTUnwrap(created["id"] as? String, "POST /cards: \(created)").lowercased()
+    addTeardownBlock { _ = self.liveJSON(url + "/cards/\(id)", method: "DELETE") }
+    let reviewed = try XCTUnwrap(
+      liveJSON(url + "/cards/\(id)/review", method: "POST", body: #"{"rating":"again"}"#) as? [String: Any])
+    let dueText = try XCTUnwrap(reviewed["due"] as? String, "review: \(reviewed)")
+    let due = try XCTUnwrap(parseDate(dueText), "unparsable due \(dueText)")
+    XCTContext.runActivity(named: "AC 20: beacon due \(dueText) (in \(Int(due.timeIntervalSinceNow)) s)") { _ in }
+    XCTAssertLessThan(due.timeIntervalSinceNow, 180, "the seeded card is due too late for this test: \(dueText)")
+
+    XCUIDevice.shared.appearance = .light
+    let app = launch(api: .live(url))
+    waitForLabel(el(app, "study.message"), "All caught up", timeout: 15)
+    snapshot("study-live-caughtup-before-resume", appearance: .light)
+    Thread.sleep(forTimeInterval: 3)  // the upcoming queue is fetched
+    XCUIDevice.shared.press(.home)
+    _ = poll(timeout: 3) { app.state != .runningForeground }  // as backgroundAndReactivate: state may lag (the recording shows Home)
+    sleep(until: due.addingTimeInterval(3))
+
+    app.activate()
+    assertResumedAtOnce(app, "AC 20")
+    XCTAssertEqual(el(app, "study.front").label, "beacon")
+    Thread.sleep(forTimeInterval: 0.5)
+    snapshot("study-live-resumed", appearance: .light)
+    Thread.sleep(forTimeInterval: 4)  // the real API has answered
+    XCTAssertFalse(el(app, "study.message").exists, "a message replaced the card after the live reconciliation")
+    XCTAssertEqual(el(app, "study.front").label, "beacon", "the card changed after the live reconciliation")
+    waitForCounter(app, "1 to review")
+    snapshot("study-live-resumed-reconciled", appearance: .light)
+  }
+
+  // MARK: - Helpers
+
+  /// After `activate()`: samples the tree every ~0.05 s for 2.5 s. `study.card` must exist ≤ 2 s after `activate()`
+  /// returned (a network-gated path needs ≥ 5 s here), and `study.message` must be gone ≤ 0.5 s after the card came
+  /// (the 0.25 s cross-fade keeps both in the tree meanwhile). AC 15's literal "not in the tree at the first query"
+  /// can't be asserted: `activate()` returns before iOS has even started the zoom (recording: first zoom frame
+  /// ~0.06 s after it returned), i.e. before the app is told it is coming back, so the first query still reads the
+  /// backgrounded tree. It is logged.
+  @MainActor
+  private func assertResumedAtOnce(_ app: XCUIApplication, _ label: String,
+                                   file: StaticString = #filePath, line: UInt = #line) {
+    let activated = Date()
+    var firstQueryCaughtUp: Bool?
+    var cardAt: TimeInterval?
+    var messageLastSeen: TimeInterval?
+    while Date().timeIntervalSince(activated) < 2.5 {
+      let message = el(app, "study.message").exists
+      let card = el(app, "study.card").exists
+      let t = Date().timeIntervalSince(activated)
+      if firstQueryCaughtUp == nil { firstQueryCaughtUp = message }
+      if card, cardAt == nil { cardAt = t }
+      if message { messageLastSeen = t }
+      if let cardAt, t > cardAt + 0.6 { break }
+      Thread.sleep(forTimeInterval: 0.05)
+    }
+    func fmt(_ t: TimeInterval?) -> String { t.map { String(format: "%.2f s", $0) } ?? "never" }
+    XCTContext.runActivity(named: "\(label): study.message at first query = \(firstQueryCaughtUp ?? false), "
+                           + "study.card after \(fmt(cardAt)), study.message last seen \(fmt(messageLastSeen))") { _ in }
+    guard let cardAt else {
+      XCTFail("\(label): study.card not shown ≤ 2 s after activate()", file: file, line: line)
+      return
+    }
+    XCTAssertLessThanOrEqual(cardAt, 2, "\(label): study.card only after \(fmt(cardAt))", file: file, line: line)
+    if let messageLastSeen {
+      XCTAssertLessThanOrEqual(messageLastSeen, cardAt + 0.5,
+                               "\(label): \"All caught up\" still in the tree \(fmt(messageLastSeen)) after activate(), "
+                               + "card at \(fmt(cardAt))", file: file, line: line)
+    }
+  }
+
+  /// Waits on the runner's clock (not the app's) until `date`; returns at once if it has passed.
+  private func sleep(until date: Date) {
+    let left = date.timeIntervalSinceNow
+    if left > 0 { Thread.sleep(forTimeInterval: left) }
+  }
+
+  private func parseDate(_ text: String) -> Date? {
+    let fractional = ISO8601DateFormatter()
+    fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    let plain = ISO8601DateFormatter()
+    // The API sends UTC, sometimes without an offset (naive): read those as UTC too.
+    let withZone = text.hasSuffix("Z") || text.contains("+") ? text : text + "Z"
+    return fractional.date(from: withZone) ?? plain.date(from: withZone)
+  }
+
+  private func liveJSON(_ url: String, method: String = "GET", body: String? = nil) -> Any? {
+    var request = URLRequest(url: URL(string: url)!)
+    request.httpMethod = method
+    if let token = ProcessInfo.processInfo.environment["LA_CARTE_API_TOKEN"] {
+      request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    }
+    if let body {
+      request.httpBody = Data(body.utf8)
+      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    }
+    var result: Data?
+    let done = DispatchSemaphore(value: 0)
+    URLSession.shared.dataTask(with: request) { data, _, _ in
+      result = data
+      done.signal()
+    }.resume()
+    _ = done.wait(timeout: .now() + 10)
+    return result.flatMap { try? JSONSerialization.jsonObject(with: $0) }
+  }
+}

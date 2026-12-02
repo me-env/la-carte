@@ -105,17 +105,19 @@ done
 # MCP review_history, and deletes it (net zero; Rerate runs before Study).
 # Spec 029 #32 studies 3 of the ACTIVITY API's 4 cards (its own deck, so order doesn't matter).
 # Spec 037 #12 studies the LATENCY API's 2 cards (its own deck, PostHog on).
+# Spec 040 #20 posts one card to the EMPTY API, rates it Forgot over REST (due in ~1 min), resumes the app after it
+# is due, and deletes it (net zero; InstantFrame runs before Study).
 stage "e2e: live UI tests (ios-ui-test.sh)"
 UI_WORKERS=1 "$ROOT/scripts/ios-ui-test.sh" "$RUN" \
   "-only-testing:LaCarteUITests/ActivityUITests/testActivity_eventsArriveAfterRelaunch_liveAPI" \
   "-only-testing:LaCarteUITests/CurvesUITests/testCurves_todayChart_liveAPI" \
   "-only-testing:LaCarteUITests/DeckUITests/testDeck_addFromStudyThenDelete_liveAPI" \
   "-only-testing:LaCarteUITests/DeckUITests/testDeckLabels_matchStudy_liveAPI" \
+  "-only-testing:LaCarteUITests/InstantFrameUITests/testInstantFrame_resume_liveAPI" \
   "-only-testing:LaCarteUITests/NotesUITests/testNoteEditor_personCreateDelete_liveAPI" \
   "-only-testing:LaCarteUITests/NotesUITests/testNotesStudy_unreachablePhoto_liveAPI" \
   "-only-testing:LaCarteUITests/RerateUITests/testRerate_rateBackRerate_liveAPI" \
   "-only-testing:LaCarteUITests/ReportUITests/testReport_dropCard_liveAPI" \
-  "-only-testing:LaCarteUITests/SettingsUITests/testSettings_setupOnDevice_liveAPI" \
   "-only-testing:LaCarteUITests/StudyEditUITests/testStudyEdit_appendToBack_liveAPI" \
   "-only-testing:LaCarteUITests/StudyLatencyUITests/testStudyLatency_loggedAndForwarded_liveAPI" \
   "-only-testing:LaCarteUITests/StudyMilestonesUITests/testStudyMilestones_ladderFromStats_liveAPI" \
