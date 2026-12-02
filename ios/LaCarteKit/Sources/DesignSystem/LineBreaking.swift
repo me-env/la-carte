@@ -23,18 +23,18 @@ public struct BalancedLines: Layout {
   public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
     guard let text = subviews.first else { return .zero }
     guard isEnabled else { return text.sizeThatFits(proposal) }
-    return Self.balanced(text, width: proposal.width, cache: &cache).size
+    return Self.cachedBalanced(text, width: proposal.width, cache: &cache).size
   }
 
   public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
     guard let text = subviews.first else { return }
     guard isEnabled else { return text.place(at: bounds.origin, proposal: proposal) }
-    let width = Self.balanced(text, width: proposal.width, cache: &cache).width
+    let width = Self.cachedBalanced(text, width: proposal.width, cache: &cache).width
     text.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center,
                proposal: ProposedViewSize(width: width, height: nil))
   }
 
-  private static func balanced(
+  private static func cachedBalanced(
     _ text: LayoutSubview, width: CGFloat?, cache: inout Cache
   ) -> (width: CGFloat?, size: CGSize) {
     if let result = cache[width] { return result }

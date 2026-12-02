@@ -39,7 +39,9 @@ struct LineBreakingTests {
     defer { window.isHidden = true }
     let first = screen.measurements
     #expect(first > 2)  // it wrapped, so it bisected
-    #expect(first <= 16)  // once: full, one line, ~10 halvings, the result
+    // Once, not twice: full, one line, ~10 halvings and the result is about 14; a second bisection of the same width
+    // would double it. Loose on purpose (the halvings depend on the font's width); the `==` below is the real guard.
+    #expect(first < 2 * 14)
     for height in 1...5 {
       screen.spacer = CGFloat(height * 10)  // the parent lays out again, the text's width is unchanged
       window.layoutIfNeeded()
@@ -63,6 +65,22 @@ struct LineBreakingTests {
     #expect(screen.textSize.height > 100)  // the long text's lines, not the short one's
   }
 
+  /// A cached width is dropped when the environment changes: a larger type size is balanced as a fresh one is.
+  @Test func changedTypeSizeIsBalancedAgain() {
+    let screen = Screen()
+    let window = Self.show(screen)
+    defer { window.isHidden = true }
+    let before = screen.textSize
+    screen.typeSize = .xxxLarge
+    window.layoutIfNeeded()
+    let fresh = Screen()
+    fresh.typeSize = .xxxLarge
+    let freshWindow = Self.show(fresh)
+    defer { freshWindow.isHidden = true }
+    #expect(screen.textSize == fresh.textSize)
+    #expect(screen.textSize.height > before.height)  // the larger size's lines, not the cached ones
+  }
+
   private static func show(_ screen: Screen) -> UIWindow {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
     window.rootViewController = UIHostingController(rootView: ScreenView(screen: screen))
@@ -77,6 +95,7 @@ struct LineBreakingTests {
 private final class Screen {
   var text = "What is the largest planet in the Solar System?"
   var spacer: CGFloat = 0
+  var typeSize = DynamicTypeSize.large
   @ObservationIgnored var measurements = 0
   @ObservationIgnored var textSize = CGSize.zero
 }
@@ -92,6 +111,7 @@ private struct ScreenView: View {
       }
       .onGeometryChange(for: CGSize.self, of: \.size) { screen.textSize = $0 }
       .balancedLines()
+      .environment(\.dynamicTypeSize, screen.typeSize)
       .padding(.horizontal, 24)
     }
   }
