@@ -29,7 +29,7 @@ struct MemoryChart: View, Equatable {
       }
     }
     .chartXScale(domain: plot.start...plot.end)
-    .chartYScale(domain: plot.low...1)
+    .chartYScale(domain: plot.low...1, range: .plotDimension(startPadding: Theme.Chart.floorMargin))
     .chartXAxis {
       AxisMarks(values: dateLabels) { value in
         let date = value.as(Date.self)

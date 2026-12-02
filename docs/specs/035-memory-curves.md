@@ -158,11 +158,12 @@ background for Show all's older lines):
 - Now: `RuleMark(x: now)`, `Theme.secondaryInk` at `Chart.nowOpacity`, `Chart.nowWidth` 0.75 pt, with
   `.annotation(position: .bottom, alignment: .center, spacing: 4) { Text("Now") }`, which puts it on the date
   labels' baseline (measured equal).
-- y: `.chartYScale(domain: low...1)`, `low` = the lowest R of every point of the lines shown (both parts), floored at
+- y: `.chartYScale(domain: low...1, range: .plotDimension(startPadding: Chart.floorMargin))`, `low` = the lowest R of every point of the lines shown (both parts), floored at
   0.99 only if everything sits above it (so the domain never collapses). Today and Show all have different `low`;
   the change animates with the toggle. `.chartYAxis { AxisMarks(position: .trailing, values: [low, 1]) {
   AxisValueLabel { Text(percent) } } }`, default (centred) anchor: "100%" centres on the top edge, the low label
-  (`low` rounded to a whole percent, `.percent` format) on the bottom edge. No grid lines or ticks.
+  (`low` rounded to a whole percent, `.percent` format) on the floor line, which sits `Chart.floorMargin` (12 pt)
+  above the plot's bottom edge so no line touches the edge or the label (user, 2026-12-02). No grid lines or ticks.
 - x: `.chartXScale(domain: start...end)`. `AxisMarks(values: [end])`, plus `start` only when
   `(now − start) / (end − start) > 0.25` (else it would crowd "Now"); `AxisValueLabel(anchor: .topTrailing` for end,
   `.topLeading` for start`, collisionResolution: .disabled, horizontalSpacing: 0)`, format

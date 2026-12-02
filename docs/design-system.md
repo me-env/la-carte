@@ -96,7 +96,9 @@ Spacing `Theme.Spacing.xs/s/m/l/xl` = 4/8/16/24/40 (`xs` only for a caption tigh
   | now | `secondaryInk` 50 % hairline (0.75 pt), full plot height |
 
   Axes: y from the **lowest plotted value** to 100 % (user, 2026-12-01), labels "100%" and the lowest value rounded
-  to a whole percent, trailing, centred on their values. x labels: "Now" centred under its hairline (a `RuleMark`
+  to a whole percent, trailing, centred on their values. The plot keeps `Chart.floorMargin` (12 pt) empty below the
+  floor line (`.plotDimension(startPadding:)`), so no line runs along the plot's bottom edge or into the low label
+  (user, 2026-12-02). x labels: "Now" centred under its hairline (a `RuleMark`
   annotation, so it never drifts), the window's end date flush with the plot's right edge, and its start date flush
   left only when now is more than 25 % into the window. All labels `.meta` `secondaryInk`, one baseline. Draw order:
   older, today's, lead on top. No 90 % reference line (tried: noise without a label, a third y label with one).

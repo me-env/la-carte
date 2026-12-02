@@ -84,6 +84,8 @@ public enum Theme {
     public static let nowOpacity = 0.5
     /// Lifts the caught-up group toward the optical centre (~45 % of the screen) while the chart shows.
     public static let liftAbove: CGFloat = 120
+    /// Empty plot below the y floor (the lowest value), so no line runs along the plot's edge or into the low label.
+    public static let floorMargin: CGFloat = 12
 
     /// Older lines are stroked at `olderStrandOpacity` into one layer drawn at `olderLayerOpacity`, so a crossing
     /// darkens a little and thousands of lines never pile up past the layer's tone. Dark and forest show light lines
