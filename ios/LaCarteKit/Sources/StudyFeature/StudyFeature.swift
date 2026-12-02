@@ -418,7 +418,6 @@ public struct StudyFeature {
 
       case let .queueResponse(.success(queue), afterRating):
         var cards = queue.cards
-        let notice = updateLadder(&state, stats: queue.stats, afterRating: afterRating)
         // The report may not have landed yet (or failed): a skipped card must not come back.
         cards.removeAll { $0.id != state.cards.first?.id && state.reportedBrokenPhotos.contains($0.id) }
         // Never yank the visible card: while the server still serves it, it stays first.
@@ -436,6 +435,10 @@ public struct StudyFeature {
         } else {
           state.phase = .studying
         }
+        if state.phase.isCaughtUp, state.notice?.isStepDone == true {
+          state.notice = nil
+        }
+        let notice = updateLadder(&state, stats: queue.stats, afterRating: afterRating)
         let upcoming = fetchUpcoming(&state)
         let snapshot = StudySnapshot(
           baseURL: apiClient.baseURL(), cards: Array(state.cards), stats: queue.stats, upcoming: state.upcoming
@@ -698,12 +701,13 @@ public struct StudyFeature {
     .cancellable(id: CancelID.ladder, cancelInFlight: true)
   }
 
-  /// Stores the new ladder; after a rating, a step it completed shows its notice (spec 021 decision 8).
+  /// Stores the new ladder; after a rating, a step it completed shows its notice (spec 021 decision 8), except on
+  /// "All caught up", which already says every step is done.
   private func updateLadder(_ state: inout State, stats: DeckStats, afterRating: Bool) -> Effect<Action> {
     let ladder = Ladder(stats: stats)
     let step = afterRating ? state.ladder.flatMap { ladder.notice(after: $0) } : nil
     state.ladder = ladder
-    guard let step else { return .none }
+    guard let step, !state.phase.isCaughtUp else { return .none }
     state.notice = .stepDone(step)
     return expireNotice()
   }

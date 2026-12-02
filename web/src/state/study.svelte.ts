@@ -215,7 +215,8 @@ export class StudyStore {
         if (cards[0]?.id !== visible) this.isRevealed = false;
         this.cards = cards;
         if (cards.length > 0) this.phase = { kind: "studying" };
-        else this.phase = stats.total === 0 ? { kind: "empty" } : { kind: "caughtUp", nextDue: stats.next_due };
+        else if (stats.total === 0) this.phase = { kind: "empty" };
+        else this.caughtUp(stats.next_due);
         this.armAutoRefresh();
       },
       (error) => {
@@ -238,7 +239,13 @@ export class StudyStore {
   private updateLadder(ladder: Ladder, afterRating: boolean) {
     const step = afterRating && this.ladder ? ladder.notice(this.ladder) : undefined;
     this.ladder = ladder;
-    if (step) this.show({ kind: "stepDone", label: step });
+    if (step && this.phase.kind !== "caughtUp") this.show({ kind: "stepDone", label: step });
+  }
+
+  /** All caught up says every review is done: no "<step> done" on it, whichever reply lands first. */
+  private caughtUp(nextDue: string | null) {
+    this.phase = { kind: "caughtUp", nextDue };
+    if (this.notice?.kind === "stepDone") this.notice = null;
   }
 
   private failed(error: unknown) {
@@ -463,7 +470,7 @@ export class StudyStore {
           (stats) => {
             if (id !== this.loadId) return;
             this.ladder = new Ladder(stats);
-            this.phase = { kind: "caughtUp", nextDue: stats.next_due };
+            this.caughtUp(stats.next_due);
             this.armAutoRefresh();
           },
           (error) => {

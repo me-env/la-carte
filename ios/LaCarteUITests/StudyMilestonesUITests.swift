@@ -17,7 +17,8 @@ final class StudyMilestonesUITests: XCTestCase {
     continueAfterFailure = false
   }
 
-  /// AC 20 + 23 + 24: at risk → reviews → new → caught up, with a notice at each finished step.
+  /// AC 20 + 23 + 24: at risk → reviews → new → caught up, with a notice at each finished step that leaves cards;
+  /// none over "All caught up" (it already says every step is done).
   @MainActor
   func testStudyMilestones_atRiskLadder() {
     for look in Self.looks {
@@ -54,11 +55,16 @@ final class StudyMilestonesUITests: XCTestCase {
       shot("study-milestones-new", look.name)
       closeMilestones(app)
 
-      // Rate the new card → "1 new done" over the caught-up screen.
+      // Rate the new card → "All caught up", with no "1 new done" notice over it, at any moment.
       rateGood(app)
-      assertNotice(app, "1 new done")
+      var sawNotice = false
+      _ = poll(timeout: 4) {
+        if el(app, "study.milestoneNotice").exists { sawNotice = true }
+        return false
+      }
+      XCTAssertFalse(sawNotice, "a step notice showed over All caught up")
       waitForLabel(el(app, "study.message"), "All caught up")
-      shot("study-milestone-notice-caughtup", look.name)
+      shot("study-caughtup-no-notice", look.name)
       app.terminate()
     }
   }

@@ -169,14 +169,13 @@ struct StudyLadderTests {
     await store.receive(\.ladderResponse)
   }
 
-  @Test func ratingTheLastCardLoadsTheQueueOnceAndShowsTheStep() async {
-    let clock = TestClock()
+  @Test func ratingTheLastCardIntoCaughtUpShowsNoStep() async {
     let after = stats(newToday: 15)
     let store = TestStore(initialState: studying([cards[0]], ladder: stats(newToday: 14, dueNew: 1))) {
       StudyFeature()
     } withDependencies: { [cards] in
-      $0.continuousClock = clock
-      $0.date = .constant(nextDue - 3600)  // the auto-refresh waits 30 s, past the notice
+      $0.continuousClock = TestClock()
+      $0.date = .constant(nextDue - 3600)
       $0.apiClient.isConfigured = { true }
       $0.apiClient.review = { _, _ in Reviewed(card: cards[0]) }
       $0.apiClient.dueCards = { _ in [] }
@@ -195,15 +194,69 @@ struct StudyLadderTests {
     }
     await store.receive(\.queueResponse) {
       $0.ladder = Ladder(stats: after)
-      $0.notice = .stepDone("15 new")
       $0.phase = .caughtUp(nextDue: self.nextDue)
       $0.curves = CurvesFeature.State()
     }
     await store.receive(\.upcomingResponse) { $0.upcoming = .init(at: self.nextDue, cards: []) }
+    await store.send(.scenePhaseChanged(.background))
+  }
+
+  @Test func ratingTheLastCardOfABatchWithMoreToComeShowsTheStep() async {
+    let clock = TestClock()
+    let after = stats(newToday: 15, dueNew: 2)
+    let store = TestStore(initialState: studying([cards[0]], ladder: stats(newToday: 14, dueNew: 3))) {
+      StudyFeature()
+    } withDependencies: { [cards] in
+      $0.continuousClock = clock
+      $0.apiClient.isConfigured = { true }
+      $0.apiClient.review = { _, _ in Reviewed(card: cards[0]) }
+      $0.apiClient.dueCards = { _ in Array(cards.dropFirst()) }
+      $0.apiClient.stats = { after }
+    }
+
+    await store.send(.ratingTapped(.good)) {
+      $0.isReviewing = true
+    }
+    await store.receive(\.reviewResponse) {
+      $0.history = [.init(card: cards[0], rating: .good)]
+      $0.isReviewing = false
+      $0.isRevealed = false
+      $0.cards = []
+    }
+    await store.receive(\.queueResponse) {
+      $0.cards = IdentifiedArray(uniqueElements: cards.dropFirst())
+      $0.ladder = Ladder(stats: after)
+      $0.notice = .stepDone("15 new")
+    }
     await clock.advance(by: StudyFeature.noticeDuration)
     await store.receive(\.noticeExpired) {
       $0.notice = nil
     }
+  }
+
+  @Test func catchingUpClearsAStepNoticeStillShowing() async {
+    var state = studying([], ladder: stats(reviews: (3, 3)))
+    state.isRevealed = false
+    state.notice = .stepDone("Reviews")
+    let after = stats(reviews: (3, 3))
+    let store = TestStore(initialState: state) {
+      StudyFeature()
+    } withDependencies: {
+      $0.continuousClock = TestClock()
+      $0.date = .constant(nextDue - 3600)
+      $0.apiClient.isConfigured = { true }
+      $0.apiClient.dueCards = { _ in [] }
+      $0.apiClient.stats = { after }
+      $0.apiClient.upcomingCards = { _, _ in [] }
+    }
+
+    await store.send(.scenePhaseChanged(.active))
+    await store.receive(\.queueResponse) {
+      $0.notice = nil
+      $0.phase = .caughtUp(nextDue: self.nextDue)
+      $0.curves = CurvesFeature.State()
+    }
+    await store.receive(\.upcomingResponse) { $0.upcoming = .init(at: self.nextDue, cards: []) }
     await store.send(.scenePhaseChanged(.background))
   }
 
