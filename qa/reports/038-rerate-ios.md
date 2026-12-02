@@ -219,3 +219,47 @@ and `038-ios-e2e3`. Criterion 18 (VoiceOver) stays deferred.
 
 Tooling request (still open): a DEBUG-only accessibility value naming the last committed gesture, and a `track` mode
 that flags text present in two places at once (see above).
+
+## Re-run after d1d937c (2026-12-02)
+
+Verdict: **PASS**. The design commit (top bar as a safe-area inset, pop layers/dim/shadow into the safe areas,
+"Rated …" in the counter capsule, adaptive pop dim/shadow) changes only the screens it meant to change. Every other
+screen at rest is pixel-identical. Branch `rerate` @ 78281f6 (no `ios/` change after d1d937c). Runs (gitignored):
+`qa/screenshots/038-ios-mock5/` (mock, recordings), `qa/screenshots/038-ios-e2e4/` (live).
+- `scripts/ios-ui-test.sh --split --record 038-ios-mock5 -only-testing:` RerateUITests, StudyUITests, RatingsUITests,
+  StudyLengthsUITests, LaunchUITests ✅ 41 passed, 0 failed, 3 skipped (live variants), 3 shards
+- `scripts/e2e.sh 038-ios-e2e4` ✅ 14 passed, 0 failed (includes `testRerate_rateBackRerate_liveAPI`)
+- Baseline for StudyLengths/Launch (not in `038-ios-mock4`): the same two classes at d1d937c^ (9326712) in a temporary
+  worktree, `038-ios-base` ✅ 12 passed
+- Rating-drag latency unchanged: `038-ios-mock5/release-timing.txt` median next-card delay good 0.02 / easy 0.02 /
+  again 0.02 s
+
+**Pixel comparison** (y 57–850 pt, PIL diff > 8/255; the status-bar clock and home indicator are outside the box):
+63 screenshots against `038-ios-mock4`, 48 StudyLengths screenshots against `038-ios-base`, 25 live screenshots
+against `038-ios-e2e3`. Every diff is explained, viewed side by side on full screens:
+- Intended changes:
+  - `study-revisit-{light,dark}`, `study-revisit-caughtup-{light,dark}`, `study-revisit-rerated-light`,
+    `study-edge-steps-end-light`, live `study-revisit-live-light`: "Rated Got it / Forgot / Easy" now sits in the
+    counter's glass capsule (x 148–254, y 61–107), the same capsule and position as "2 new". Text and buttons are
+    unchanged. Readable in light and dark.
+  - `study-backswipe-midway-{light,dark}`: the past layer's dim and the edge shadow now run from the top of the
+    screen to the bottom. There's no seam under the top bar or above the home indicator anymore (in `038-ios-mock4`,
+    light shows a band under the bar and above the home indicator). The dark dim is clearly stronger. The top bar
+    stays put over both layers. Card text and the rating row are in the same place.
+- Same diffs as in earlier runs, all mid-animation: `study-release-{easy,good}-overlay-light`,
+  `study-long-45deg-rated-light` (dial dots), `study-doubletap-edit-{light,dark}` (keyboard sliding),
+  `study-editing-after-drag-light`, `study-lengths-newline-editing-light` (caret blink),
+  `study-lengths-newline-draft-light` (caret blink, QuickType suggestion case), `study-caught-up-light`,
+  `study-caughtup-before-rerate-light` (logo idle motion), `study-lengths-verylong-front-light` (90 px antialias on the
+  counter digit).
+- Live: `latency-live-next-card-light` (dial phase), `study-live-light`, `study-person-live-done-light`,
+  `latency-live-caught-up-light` (logo motion), `study-front-activity-live-launch1-light` (front text in the middle of
+  its fade-in. The darkest text pixel is 46 here and also 46 in `038-ios-e2e2`, before d1d937c, so this is capture
+  timing), `deck-live-after-delete-light` (16 px).
+- No layout shift: `study-card`, `study-card-revealed`, `study-revealed-forest-dark`, `study-caughtup`, `study-front`,
+  `study-offline`, `study-retry-recovered` (loading/retry), `study-long-scrolled-light`, every `study-drag-*`, every
+  `study-lengths-*`/`study-layoutD-*` including `study-lengths-{overflow,verylong}-scrolled-light` (long card scrolled
+  under the bar) and `study-scrollbar-*` are identical.
+
+Criteria 13–17, 19 and 21 still pass with the same tests. Criterion 18 (VoiceOver) stays deferred. Bugs 1–4 stay
+fixed (their tests pass).
