@@ -240,7 +240,7 @@ Chromium + WebKit, fake identity provider): `scripts/web-e2e.sh`.
 | GET/PATCH/DELETE | `/notes/{id}` | PATCH `{fields?, directions?}`: `fields` merged key by key (`""` clears); `directions` = the full desired set (kept ones keep card + schedule, new ones due now, missing ones deleted) | `Note` / 204 (note + all its cards) |
 | GET | `/cards` | `?query=&limit=` (matches the card's note) | `[Card]` newest first |
 | POST | `/cards` | `{front, back}` → a `basic` note `front → back` | `Card` (201) |
-| GET | `/cards/due` | `?limit=` | `[Card]`: the servable queue (burying, one per note) |
+| GET | `/cards/due` | `?limit=&at=` | `[Card]`: the servable queue (burying, one per note); `at` (optional, ISO 8601, naive = UTC): the queue as it will be at `max(at, now)` if nothing changes, so the app can show the next cards the moment `next_due` passes (spec 040) |
 | GET | `/cards/curves` | `?since=`, `?from=` (ISO 8601; invalid → 422) | `{decay, cards: [{id, stability, last_review, reviews: [{reviewed_at, rating, stability_before, last_review_before}]}]}`: memory curves (spec 035). Every reviewed card, `last_review` descending (ties: id), reviews ascending; `since` keeps cards with a review at or after it, `from` keeps only reviews at or after it (a card is kept with none); `decay` = FSRS `w[20]`; no card text |
 | GET/PATCH/DELETE | `/cards/{id}` | PATCH `{front?, back?}` edits the note field this card shows on that side (422 if the side has several fields: use `PATCH /notes/{note_id}`); DELETE removes the direction, and the note with its last card | `Card` / 204 |
 | POST | `/cards/{id}/review` | `{rating: again\|hard\|good\|easy, confidence?: 0–1}` (`confidence`: optional measured drag value, stored in `ReviewLog`, not used by FSRS; outside [0, 1] → 422 — spec 013) | rescheduled `Card` |
@@ -375,6 +375,9 @@ Changes flow up as delegates: `CardEditor.saved` → Deck/App; `Settings.serverC
 | `LA_CARTE_AUTH=signed-out` / `not-allowed` / `use-google` | Mock modes: start signed out; mock sign-in (Apple or Google) succeeds / is refused / Apple is refused with "use Google" (specs 030c, 030f) |
 | `LA_CARTE_ACTIVITY=off` | Activity log disabled (`log` is a no-op; QA baseline, spec 029) |
 | `LA_CARTE_ACTIVITY_URL` | Where activity is sent instead of the API URL; in `mock*` modes activity is sent only when this is set (spec 029) |
+| `LA_CARTE_LATENCY_MS` | Mock modes: each Study call (`dueCards`, `upcomingCards`, `stats`, `review`, `reportCard`) waits that long first (spec 040) |
+| `LA_CARTE_DUE_IN` | Mock modes: every card is a started review due that many seconds after launch (negative = already due), served by the real clock (spec 040) |
+| `LA_CARTE_KEEP_QUEUE=1` | Keep Study's queue snapshot across a launch that sets `LA_CARTE_API`, `LA_CARTE_API_URL` or `LA_CARTE_API_TOKEN` (otherwise `bootstrap()` deletes it, spec 040) |
 
 On device the theme lives in the **App Group suite** `UserDefaults(suiteName: AppGroup.id)` (spec 007):
 `bootstrap()` sets `defaultAppStorage` to it, so `@Shared(.appStorage)` reads and writes there, and the widget
@@ -390,6 +393,12 @@ in the App Group access group, and never refreshes. Credential order: launch env
 URL order: launch env > Info.plist `LaCarteDefaultAPIURL` (build setting `LA_CARTE_DEFAULT_API_URL`, set by CI; app
 and widget). The stored `apiURL` is no longer read, and the app has no server URL setting: self-hosters build from
 source with their own URL (spec 030 "Self-hosting").
+
+Study's first frame (spec 040): the last queue `{baseURL, cards, stats, upcoming}` is `@Shared(.fileStorage)` at
+`Caches/study-queue.json` (app container only, never the App Group; default file protection; cleared on sign-out, an
+expired session or another base URL). `StudyFeature.State.init` restores it synchronously, and while caught up
+Study holds the server's `/cards/due?at=<next_due>` answer, shown the moment `next_due` passes; every restored or
+promoted queue is provisional until the next `/cards/due` ∥ `/stats` answer reconciles it (the server wins).
 
 Theme (spec 004): `@Shared(.appStorage(AppTheme.storageKey))` (`"theme"`), `system|light|dark|forest`; launch argument `-theme forest`
 overrides it for screenshots.

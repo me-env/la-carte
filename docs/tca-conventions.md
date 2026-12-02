@@ -89,6 +89,9 @@ public struct StudyFeature {
 - Views contain zero logic beyond formatting. If an `if` decides behavior, it belongs in the reducer.
 - No pull-to-refresh (spec 018): screens reload by themselves (scene `.active`, a timer for `next_due` / the 30 s
   idle check). Timers are `clock.sleep` effects with a `CancelID`, tested with `TestClock`.
+- First frame (spec 040): a screen's first decision never waits on the network. It shows what it last knew (state
+  restored synchronously from `@Shared(.fileStorage)` in Caches, or an answer the server gave ahead of time), marks
+  it provisional, and lets the fetch reconcile it (the server wins). Never compute server rules (due, order) to fill it.
 - Scene phase: the view forwards it, `.onChange(of: scenePhase) { _, phase in store.send(.scenePhaseChanged(phase)) }`;
   the reducer decides what `.active` means.
 - Every feature view has a `#Preview` using a real `Store` (previews get `previewValue` dependencies).
