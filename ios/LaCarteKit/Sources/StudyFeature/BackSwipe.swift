@@ -34,7 +34,7 @@ struct PopStep: Equatable {
 /// One of Study's screens in the pop: opaque, edge to edge, its own margins inside, so the one above hides it.
 struct PopLayer: ViewModifier {
   enum Role: Equatable {
-    case shown, hidden
+    case shown
     /// The newer screen, slid `progress` of the width to the right, its shadow on its left edge.
     case newer(CGFloat)
     /// The older screen, coming in from `Theme.Pop.parallax` to the left under a dim that fades as it arrives.
@@ -68,7 +68,6 @@ struct PopLayer: ViewModifier {
   private var opacity: Double {
     switch role {
     case .shown: 1
-    case .hidden: 0
     case let .newer(progress): reduceMotion ? 1 - progress : 1
     case let .older(progress): reduceMotion ? progress : 1
     }
@@ -77,7 +76,7 @@ struct PopLayer: ViewModifier {
   private var offset: CGFloat {
     guard !reduceMotion else { return 0 }
     switch role {
-    case .shown, .hidden: return 0
+    case .shown: return 0
     case let .newer(progress): return progress
     case let .older(progress): return -Theme.Pop.parallax * (1 - progress)
     }

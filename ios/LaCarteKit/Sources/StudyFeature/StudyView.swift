@@ -145,22 +145,28 @@ public struct StudyView: View {
       .dynamicTypeSize(...DynamicTypeSize.accessibility2)
   }
 
-  /// The live screen and the past cards a back swipe reaches, drawn as a navigation pop (spec 038). The live screen
-  /// stays laid out while a past card shows, so coming back to it starts nothing over, and the card one step older is
-  /// laid out ahead, so a back swipe finds it ready.
+  /// The live screen and the past cards, drawn as a navigation pop (spec 038). Only the screen shown, or the two a pop
+  /// moves between, are laid out: a hidden one stayed in the accessibility tree and under the finger.
   private var layers: some View {
     ZStack {
-      ForEach(pastLayers, id: \.rated.card.id) { layer in
-        StudyCardView(store: store, card: layer.rated.card, givenRating: layer.rated.rating)
-          .accessibilityFocused($focusedPastCard, equals: layer.rated.card.id)
-          .modifier(PopLayer(role: role(of: layer.position), width: layersWidth))
+      ForEach(laidOut.filter(store.history.indices.contains), id: \.self) { position in
+        let rated = store.history[position]
+        StudyCardView(store: store, card: rated.card, givenRating: rated.rating)
+          .accessibilityFocused($focusedPastCard, equals: rated.card.id)
+          .modifier(PopLayer(role: role(of: position), width: layersWidth))
       }
-      content
-        .modifier(PopLayer(role: role(of: store.history.count), width: layersWidth))
+      if laidOut.contains(store.history.count) {
+        content
+          .modifier(PopLayer(role: role(of: store.history.count), width: layersWidth))
+      }
     }
     .onGeometryChange(for: CGFloat.self, of: \.size.width) { layersWidth = $0 }
+    // On the oldest past card the left-edge pan still begins, so it does nothing rather than rate the card.
     .gesture(
-      EdgePan(edge: .left, isEnabled: store.canGoBack && pop == nil, onChange: backPanChanged, onEnd: backPanEnded)
+      EdgePan(
+        edge: .left, isEnabled: (store.canGoBack || store.revisiting != nil) && pop == nil,
+        onChange: backPanChanged, onEnd: backPanEnded
+      )
     )
     .gesture(
       EdgePan(
@@ -187,22 +193,21 @@ public struct StudyView: View {
     #endif
   }
 
-  /// The past cards laid out: the one shown and the one a back swipe would bring, or the two a pop moves between.
-  private var pastLayers: [(position: Int, rated: StudyFeature.State.Rated)] {
-    let positions = pop.map { [$0.older, $0.newer] } ?? [store.position - 1, store.position]
-    return positions.filter { store.history.indices.contains($0) }.map { ($0, store.history[$0]) }
+  /// The positions laid out: the one shown, or the two a pop moves between.
+  private var laidOut: [Int] {
+    pop.map { [$0.older, $0.newer] } ?? [store.position]
   }
 
   private func role(of position: Int) -> PopLayer.Role {
-    guard let pop else { return position == store.position ? .shown : .hidden }
-    switch position {
-    case pop.newer: return .newer(pop.progress)
-    case pop.older: return .older(pop.progress)
-    default: return .hidden
+    switch pop {
+    case let pop? where position == pop.newer: .newer(pop.progress)
+    case let pop? where position == pop.older: .older(pop.progress)
+    default: .shown
     }
   }
 
   private func backPanChanged(_ translation: CGFloat) {
+    guard pop != nil || store.canGoBack else { return }
     if pop == nil { pop = PopStep(older: store.position - 1, newer: store.position, progress: 0) }
     pop?.progress = PopStep.backProgress(translation, width: layersWidth)
   }
