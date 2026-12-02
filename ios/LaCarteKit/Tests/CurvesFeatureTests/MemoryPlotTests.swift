@@ -121,6 +121,40 @@ struct MemoryPlotTests {
     #expect(plot.low == 0.99)
   }
 
+  @Test func aFirstDayChartLeavesTheStartUnlabelledSoNowHasTheLeftEdge() throws {
+    let firstSeen = card(1, reviewed: now - 600)
+    let plot = try #require(MemoryPlot(Curves(decay: decay, cards: [firstSeen]), history: [firstSeen.id], now: now))
+    let scale = MemoryChart.Scale(plot)
+
+    #expect(plot.start == now - 600)
+    #expect(!scale.showsStartLabel(now: plot.now))
+  }
+
+  @Test func theStartIsLabelledOnceNowIsAQuarterIn() throws {
+    let reviewed = card(1, reviewed: now - 600, history: true)
+    let plot = try #require(MemoryPlot(Curves(decay: decay, cards: [reviewed]), history: [reviewed.id], now: now))
+
+    #expect(plot.start == now - 600 - 25 * day)
+    #expect(MemoryChart.Scale(plot).showsStartLabel(now: plot.now))
+  }
+
+  /// Show all / Show today ease this between the two plots (AC 13): the older layer fades with it.
+  @Test func theScaleCarriesEachModesDomainsAndOlderOpacity() throws {
+    let older = card(3, reviewed: now - 20 * day)
+    let today = try #require(MemoryPlot(Curves(decay: decay, cards: [lead]), history: [lead.id], now: now))
+    let all = try #require(MemoryPlot(Curves(decay: decay, cards: [lead, older]), history: [lead.id], now: now))
+    let todayScale = MemoryChart.Scale(today)
+    let allScale = MemoryChart.Scale(all)
+
+    #expect(todayScale.start == (now - 9 * day).timeIntervalSinceReferenceDate)
+    #expect(allScale.start == (now - 20 * day).timeIntervalSinceReferenceDate)
+    #expect(todayScale.end == allScale.end)
+    #expect(todayScale.low == today.low)
+    #expect(allScale.low == all.low)
+    #expect(todayScale.olderOpacity == 0)
+    #expect(allScale.olderOpacity == 1)
+  }
+
   @Test func noCardsNoPlot() {
     #expect(MemoryPlot(Curves(decay: decay, cards: []), history: [], now: now) == nil)
   }

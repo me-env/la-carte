@@ -58,6 +58,13 @@ struct StudyRenders {
       state.curves = Curves.renderState(mode)
       shots.append((name, state, false))
     }
+    // Decision 4's main case: every card first reviewed minutes ago, so now sits on the plot's left edge.
+    var firstDay = done
+    firstDay.curves = CurvesFeature.State()
+    let firstDayCurves = Curves.firstDay
+    firstDay.curves?.today = MemoryPlot(firstDayCurves, history: Set(firstDayCurves.cards.map(\.id)), now: .now)
+    firstDay.curves?.isChartShown = true
+    shots.append(("curves-firstDay", firstDay, false))
     // Spec 021's milestone ladder: the mockup's five counters and the three step notices.
     for (name, stats) in Ladders.states {
       var state = studying(Fixture.short)
@@ -106,7 +113,7 @@ struct StudyRenders {
     for reduceMotion in [false, true] {
       for progress in [0, 0.25, 0.5, 0.75, 1] {
         let morph = CurvesMorph(
-          progress: progress, plot: state.today, canOpen: true, toggle: "Show all", reduceMotion: reduceMotion,
+          progress: progress, plot: state.today, older: [], canOpen: true, toggle: "Show all", reduceMotion: reduceMotion,
           message: VStack(spacing: Theme.Spacing.s) {
             Text("All caught up").font(.cardFace).foregroundStyle(Theme.ink)
             Text("Next card in 3 hours").font(.meta).foregroundStyle(Theme.secondaryInk)
@@ -122,6 +129,31 @@ struct StudyRenders {
         for look in Self.looks {
           _ = try Screen(view, look, name: "study-curvesMorph-\(motion)-\(Int(progress * 100))")
         }
+      }
+    }
+  }
+
+  /// AC 13's toggle, Show today → Show all at eased fractions of the scale: every line, the Now hairline and the
+  /// labels in one scale on each frame (`screen-study-curvesToggle-<percent>-…png`).
+  @Test func curvesToggle() throws {
+    let state = Curves.renderState(.all)
+    let today = try #require(state.today)
+    let all = try #require(state.all)
+    let from = MemoryChart.Scale(today)
+    let to = MemoryChart.Scale(all)
+    for fraction in [0, 0.25, 0.5, 0.75, 1] {
+      var chart = MemoryChart(plot: all, older: all.older, showsLead: true)
+      chart.scale.start = from.start + (to.start - from.start) * fraction
+      chart.scale.end = from.end + (to.end - from.end) * fraction
+      chart.scale.low = from.low + (to.low - from.low) * fraction
+      chart.scale.olderOpacity = fraction
+      let view = chart
+        .aspectRatio(1 / Theme.Chart.aspect, contentMode: .fit)
+        .padding(.horizontal, Theme.Spacing.l)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.background)
+      for look in Self.looks {
+        _ = try Screen(view, look, name: "study-curvesToggle-\(Int(fraction * 100))")
       }
     }
   }
@@ -340,6 +372,18 @@ extension Curves {
       )
     }
     return Curves(decay: preview.decay, cards: preview.cards + older)
+  }
+
+  /// A new user's first day: three cards first reviewed minutes ago, nothing earlier.
+  static var firstDay: Curves {
+    let now = Date.now
+    let cards = [(4.0, 300.0), (2.3, 900.0), (0.4, 1_500.0)].map { stability, ago in
+      CardCurve(
+        id: UUID(), stability: stability, lastReview: now - ago,
+        reviews: [CurveReview(reviewedAt: now - ago, rating: stability < 1 ? .again : .good)]
+      )
+    }
+    return Curves(decay: preview.decay, cards: cards)
   }
 
   /// AC 14's scale: `count` cards with 10 reviews each, all in the window (from 29 days back to the last review), the

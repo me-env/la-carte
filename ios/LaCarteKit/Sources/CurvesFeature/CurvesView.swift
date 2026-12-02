@@ -20,6 +20,7 @@ public struct CurvesView<Message: View>: View {
     CurvesMorph(
       progress: store?.isChartShown == true ? 1 : 0,
       plot: store?.shown,
+      older: store?.all?.older ?? [],
       canOpen: store?.canOpen == true,
       toggle: toggle,
       reduceMotion: reduceMotion,
@@ -48,6 +49,8 @@ public struct CurvesView<Message: View>: View {
 struct CurvesMorph<Message: View>: View, Animatable {
   nonisolated var progress: Double
   let plot: MemoryPlot?
+  /// Show all's older lines once fetched, also in today mode, so they fade out (see `MemoryChart.older`).
+  let older: [MemoryPlot.Line]
   let canOpen: Bool
   /// The Show all / Show today title, nil when there is no toggle.
   let toggle: String?
@@ -75,7 +78,7 @@ struct CurvesMorph<Message: View>: View, Animatable {
     VStack(spacing: Theme.Spacing.s) {
       MorphFrame(progress: layout) {
         if let plot, progress > 0 {
-          MemoryChart(plot: plot, showsLead: reduceMotion || progress >= 1)
+          MemoryChart(plot: plot, older: older, showsLead: reduceMotion || progress >= 1)
             .equatable()
             .opacity(chart)
             .overlayPreferenceValue(LeadTargets.self) { targets in
@@ -114,7 +117,8 @@ struct CurvesMorph<Message: View>: View, Animatable {
   }
 
   /// The launch mark at rest (it draws itself in), the releasing logo once the morph starts. A button once curves
-  /// are loaded.
+  /// are loaded; until then the tap gesture stays (so the mark keeps its identity) but VoiceOver sees an image
+  /// (AC 9), and the reducer ignores the tap.
   private func mark(release: Double) -> some View {
     Group {
       if release > 0 {
@@ -128,8 +132,9 @@ struct CurvesMorph<Message: View>: View, Animatable {
     .onTapGesture(perform: logoTapped)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(canOpen ? "Memory curves" : "Alfred la Carte")
-    .accessibilityAddTraits(canOpen ? .isButton : .isImage)
     .accessibilityAction { logoTapped() }
+    .accessibilityRemoveTraits(canOpen ? [] : .isButton)
+    .accessibilityAddTraits(canOpen ? .isButton : .isImage)
     .accessibilityIdentifier("study.logo")
   }
 

@@ -156,7 +156,9 @@ background for Show all's older lines):
 - Prediction: each line is two series split at now (sharing the point at now); the part after now has
   `.opacity(Chart.predictionOpacity)` (0.55) of the line's own style. Same width, solid.
 - Now: `RuleMark(x: now)`, `Theme.secondaryInk` at `Chart.nowOpacity`, `Chart.nowWidth` 0.75 pt, with
-  `.annotation(position: .bottom, alignment: .center, spacing: 4) { Text("Now") }`, which puts it on the date
+  `.annotation(position: .bottom, alignment: .center, spacing: 4, overflowResolution: (x: .fit(to: .plot), y: .disabled))
+  { Text("Now") }` (fit, so on a first day, with now on the plot's left edge, it shifts right instead of being cut;
+  QA 2026-12-02), which puts it on the date
   labels' baseline (measured equal).
 - y: `.chartYScale(domain: low...1, range: .plotDimension(startPadding: Chart.floorMargin))`, `low` = the lowest R of every point of the lines shown (both parts), floored at
   0.99 only if everything sits above it (so the domain never collapses). Today and Show all have different `low`;
@@ -207,8 +209,12 @@ background for Show all's older lines):
   state, so a render can draw any frame. Same approach as `LaCarteLaunchMark.frame(at:)`.
 
 **Show all toggle**: lines added or removed fade (`Motion.standard`), the y domain eases to its new `low` in the same
-animation; nothing morphs. The older layer is a conditional chart background with an opacity transition, so it fades
-in and out with the toggle; the `ChartProxy` it reads gives the final y scale during the toggle. The label is "Show today" (not "Today"), so it names the action, as "Show all" does
+animation; nothing morphs. Implementation (QA 2026-12-02): `MemoryChart` is `Animatable` over x start/end, `low` and
+the older layer's opacity, and turns Swift Charts' own animations off (`.transaction { $0.animation = nil }`): Swift
+Charts eased the Now `RuleMark` but held the vectorized `LinePlot`s in the old scale until the animation ended, then
+jumped. Every layer is now redrawn in the same eased scale each frame. The older lines of the cached Show all plot
+stay drawn after Show today until their opacity reaches 0 (clipped below the plot). The edge labels read the eased
+domain's values on each frame, and the start label shows only while now is more than 25 % in. The label is "Show today" (not "Today"), so it names the action, as "Show all" does
 (critic round 3).
 
 **Not decided by design, for the architect**: the client draws no `reviews` for older cards in Show all, so the all

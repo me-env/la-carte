@@ -5,15 +5,60 @@ import SwiftUI
 /// The memory chart (spec 035, docs/design-system.md "Memory chart"): one retrievability line per card, Health-trend
 /// quiet. Equatable so the morph's per-frame updates around it never redraw its lines. Show all's older lines are
 /// stroked on one `Canvas` layer behind the plot: thousands of Swift Charts series miss AC 14's 500 ms first frame.
-struct MemoryChart: View, Equatable {
+///
+/// Animatable over its domains and the older layer's opacity, with Swift Charts' own animations off: on a domain
+/// change Swift Charts eases a `RuleMark` but keeps vectorized `LinePlot`s in the old scale until the animation ends
+/// (then they jump), and the `Canvas` reads the final scale at once. Easing the domains here redraws every layer in
+/// the same scale on each frame.
+struct MemoryChart: View, Equatable, Animatable {
   let plot: MemoryPlot
+  /// Show all's older lines, kept after Show today so they fade out (`plot.older` is then empty).
+  let older: [MemoryPlot.Line]
   /// False while the morph's overlay draws the lead line.
   let showsLead: Bool
+  nonisolated var scale: Scale
 
   @Environment(\.colorScheme) private var colorScheme
 
+  init(plot: MemoryPlot, older: [MemoryPlot.Line], showsLead: Bool) {
+    self.plot = plot
+    self.older = older
+    self.showsLead = showsLead
+    scale = Scale(plot)
+  }
+
+  /// What eases on Show all / Show today: the x domain, the y floor and the older layer's opacity.
+  struct Scale: Equatable {
+    var start: Double
+    var end: Double
+    var low: Double
+    var olderOpacity: Double
+
+    init(_ plot: MemoryPlot) {
+      start = plot.start.timeIntervalSinceReferenceDate
+      end = plot.end.timeIntervalSinceReferenceDate
+      low = plot.low
+      olderOpacity = plot.older.isEmpty ? 0 : 1
+    }
+
+    /// The window's start date is labelled only when now is far enough in to leave room for "Now".
+    func showsStartLabel(now: Date) -> Bool {
+      (now.timeIntervalSinceReferenceDate - start) / (end - start) > 0.25
+    }
+  }
+
+  nonisolated var animatableData: AnimatablePair<AnimatablePair<Double, Double>, AnimatablePair<Double, Double>> {
+    get { AnimatablePair(AnimatablePair(scale.start, scale.end), AnimatablePair(scale.low, scale.olderOpacity)) }
+    set {
+      scale.start = newValue.first.first
+      scale.end = newValue.first.second
+      scale.low = newValue.second.first
+      scale.olderOpacity = newValue.second.second
+    }
+  }
+
   nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-    lhs.plot == rhs.plot && lhs.showsLead == rhs.showsLead
+    lhs.plot == rhs.plot && lhs.older == rhs.older && lhs.showsLead == rhs.showsLead && lhs.scale == rhs.scale
   }
 
   var body: some View {
@@ -22,19 +67,23 @@ struct MemoryChart: View, Equatable {
       RuleMark(x: .value("Now", plot.now))
         .foregroundStyle(Theme.secondaryInk.opacity(Theme.Chart.nowOpacity))
         .lineStyle(StrokeStyle(lineWidth: Theme.Chart.nowWidth))
-        .annotation(position: .bottom, alignment: .center, spacing: 4) { label(Text("Now")) }
+        // Fit to the plot: on a first day now sits on its left edge, and a centred label would be cut.
+        .annotation(
+          position: .bottom, alignment: .center, spacing: 4,
+          overflowResolution: AnnotationOverflowResolution(x: .fit(to: .plot), y: .disabled)
+        ) { label(Text("Now")) }
       lines(plot.today, style: Theme.ink.opacity(Theme.Chart.lineOpacity), width: Theme.Chart.lineWidth)
       if showsLead {
         lines([plot.lead], style: Theme.accent, width: Theme.Chart.leadWidth)
       }
     }
-    .chartXScale(domain: plot.start...plot.end)
-    .chartYScale(domain: plot.low...1, range: .plotDimension(startPadding: Theme.Chart.floorMargin))
+    .chartXScale(domain: start...end)
+    .chartYScale(domain: scale.low...1, range: .plotDimension(startPadding: Theme.Chart.floorMargin))
     .chartXAxis {
       AxisMarks(values: dateLabels) { value in
         let date = value.as(Date.self)
         AxisValueLabel(
-          anchor: date == plot.end ? .topTrailing : .topLeading, collisionResolution: .disabled, horizontalSpacing: 0
+          anchor: date == end ? .topTrailing : .topLeading, collisionResolution: .disabled, horizontalSpacing: 0
         ) {
           if let date {
             label(Text(date, format: .dateTime.month(.abbreviated).day()))
@@ -43,7 +92,7 @@ struct MemoryChart: View, Equatable {
       }
     }
     .chartYAxis {
-      AxisMarks(position: .trailing, values: [plot.low, 1]) { value in
+      AxisMarks(position: .trailing, values: [scale.low, 1]) { value in
         AxisValueLabel {
           if let share = value.as(Double.self) {
             label(Text(share, format: .percent.precision(.fractionLength(0))))
@@ -54,11 +103,10 @@ struct MemoryChart: View, Equatable {
     .chartLegend(.hidden)
     .chartPlotStyle { $0.background(.clear) }
     .chartBackground { proxy in
-      if !plot.older.isEmpty {
+      if scale.olderOpacity > 0, !olderLines.isEmpty {
         GeometryReader { geometry in
-          olderLines(proxy, geometry)
+          olderLayer(proxy, geometry)
         }
-        .transition(.opacity)
       }
     }
     .chartOverlay { proxy in
@@ -66,30 +114,35 @@ struct MemoryChart: View, Equatable {
         Color.clear.preference(key: LeadTargets.self, value: LeadTargets.Value(plot.tooth, proxy, geometry))
       }
     }
+    .transaction { $0.animation = nil }
     .accessibilityElement()
     .accessibilityLabel("Memory curves, \(plot.count) cards")
     .accessibilityIdentifier("curves.chart")
   }
 
-  /// The end date always; the start date only when now is far enough in to leave room for "Now".
+  private var start: Date { Date(timeIntervalSinceReferenceDate: scale.start) }
+  private var end: Date { Date(timeIntervalSinceReferenceDate: scale.end) }
+
+  private var olderLines: [MemoryPlot.Line] { plot.older.isEmpty ? older : plot.older }
+
   private var dateLabels: [Date] {
-    let nowShare = plot.now.timeIntervalSince(plot.start) / plot.end.timeIntervalSince(plot.start)
-    return nowShare > 0.25 ? [plot.start, plot.end] : [plot.end]
+    scale.showsStartLabel(now: plot.now) ? [start, end] : [end]
   }
 
   /// Older lines in one layer: each strand is faint inside it and the layer fades once, so overlaps stop darkening at
-  /// the layer's tone instead of piling into black knots. The layer fades in from the plot's left edge.
-  private func olderLines(_ proxy: ChartProxy, _ geometry: GeometryProxy) -> some View {
+  /// the layer's tone instead of piling into black knots. The layer fades in from the plot's left edge and is clipped
+  /// at the plot's bottom: after Show today it fades out in today's narrower range.
+  private func olderLayer(_ proxy: ChartProxy, _ geometry: GeometryProxy) -> some View {
     let past = GraphicsContext.Shading.style(Theme.ink.opacity(Theme.Chart.olderStrandOpacity))
     let future = GraphicsContext.Shading.style(
       Theme.ink.opacity(Theme.Chart.olderStrandOpacity * Theme.Chart.predictionOpacity)
     )
     let stroke = StrokeStyle(lineWidth: Theme.Chart.olderWidth, lineCap: .round, lineJoin: .round)
-    let paths = plot.older.map { line in
+    let paths = olderLines.map { line in
       (past: Path { $0.addLines(proxy.positions(line.past, in: geometry)) },
        future: Path { $0.addLines(proxy.positions(line.future, in: geometry)) })
     }
-    let opacity = Theme.Chart.olderLayerOpacity(isDark: colorScheme == .dark)
+    let opacity = Theme.Chart.olderLayerOpacity(isDark: colorScheme == .dark) * scale.olderOpacity
     let frame = proxy.plotFrame.map { geometry[$0] } ?? .zero
     let entry = GraphicsContext.Shading.linearGradient(
       Gradient(colors: [.clear, .black]),
@@ -98,6 +151,7 @@ struct MemoryChart: View, Equatable {
     )
     return Canvas { context, size in
       context.opacity = opacity
+      context.clip(to: Path(CGRect(x: 0, y: 0, width: size.width, height: frame.maxY)))
       context.drawLayer { layer in
         for path in paths {
           layer.stroke(path.past, with: past, style: stroke)
