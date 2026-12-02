@@ -1,6 +1,6 @@
 # QA: 038 Re-rate a past card — iOS (038b)
 
-Verdict: **FAIL**
+Verdict: **FAIL** (re-run after 217be45: bugs 1–3 fixed, new bug 4; see "Re-run" at the end)
 Date: 2026-12-02 · Simulator: iPhone 17 Pro / iOS 27 · branch `rerate` @ 9eab142 (base for comparison: 241945f, before the iOS merge)
 Runs (gitignored): `qa/screenshots/038-ios-mock/` (final mock run, recordings), `qa/screenshots/038-mock2/`
 (`study-revisit-dark`), `qa/screenshots/038-mock3/` (edge-drag recordings), `qa/screenshots/038-ios-e2e/` (live),
@@ -102,3 +102,79 @@ Tooling request: XCUITest can't tell which gesture recognizer won a drag. Here i
 recordings (`image-ops.py strip`) to see that the rating dial, not the pop, handled an edge pan. A DEBUG-only
 accessibility value on the Study container naming the last committed gesture ("pop", "rating", "cancelled") would
 make these checks direct.
+
+## Re-run after 217be45 (2026-12-02)
+
+Verdict: **FAIL**: bugs 1–3 are fixed, but there is a new visual bug in the re-rate return to live (bug 4).
+Branch `rerate` @ 217be45 + this QA commit. Runs (gitignored): `qa/screenshots/038-ios-mock2/` (mock, recordings),
+`qa/screenshots/038-ios-mock3/` (new test, recording), `qa/screenshots/038-ios-timing/` (latency alone),
+`qa/screenshots/038-ios-e2e2/` (live).
+- `scripts/ios-ui-test.sh --split --record 038-ios-mock2 -only-testing:LaCarteUITests/RerateUITests
+  -only-testing:LaCarteUITests/StudyUITests -only-testing:LaCarteUITests/RatingsUITests` ✅ 28 passed, 0 failed,
+  3 skipped (live variants), 3 shards
+- `scripts/ios-ui-test.sh --record 038-ios-mock3 -only-testing:…/RerateUITests/testRerate_edgeSwipesOtherSpeeds` ✅ 1 passed
+- `scripts/e2e.sh 038-ios-e2e2` ✅ 14 passed, 0 failed (includes `testRerate_rateBackRerate_liveAPI` and
+  `testStudy_revealRateToCaughtUp_liveAPI`)
+- Full UI suite: not run locally (affected classes only; CI runs the full suite)
+
+New test: `testRerate_edgeSwipesOtherSpeeds` covers the speeds the earlier tests didn't: a fast 70 % left-edge swipe on a
+**revealed** live card (bug 2), slow 70 % left-edge drags stepping back from a past card (bug 3b) and slow 70 %
+right-edge drags stepping forward (bug 3a). Each step is checked by swiping back and reading `study.rated`.
+
+| # | Result | Evidence |
+|---|---|---|
+| 13 | PASS | `testRerate_backSwipeShowsRatedCard` (light + dark), `038-ios-mock2/study-revisit-{light,dark}.png` |
+| 14 | PASS | `testRerate_edgeDragThresholds` steps 1–3: slow 20 % drags spring back on an unrevealed and a **revealed** live card, and an inner drag rates. Recording `038-ios-mock2/recordings/testRerate_edgeDragThresholds.mp4` 7.3–8.4 s: the live card follows the finger and springs back, with no dial and the row unchanged. Fast 70 % swipe on a revealed card goes back to serendipity "Rated Got it" with no dial (`038-ios-mock3/recordings/testRerate_edgeSwipesOtherSpeeds.mp4` 5.25–6.3 s) |
+| 15 | PASS | `testRerate_keepThenRerateForgot`, `038-ios-mock2/study-revisit-rerated-light.png` (see bug 4 for the transition) |
+| 16 | PASS | Keep: `testRerate_keepThenRerateForgot`. Right edge: fast (`testRerate_backSwipeShowsRatedCard`, `testRerate_stepsBackAndForward`) and slow (`edgeDragThresholds` steps 4–5, `edgeSwipesOtherSpeeds`) forward drags leave the rating unchanged; the slow 20 % drag springs back (recording 12.5–13.6 s, no dial) |
+| 17 | PASS | `testRerate_fromCaughtUp` (light + dark), `study-revisit-caughtup-*`, `study-caughtup-after-rerate-*` |
+| 18 | deferred | VoiceOver: out of scope (no VoiceOver tests until release) |
+| 19 | PASS | `038-ios-e2e2`: `testRerate_rateBackRerate_liveAPI` (activity `rated` → `rerated {again, previous good, button}`, MCP `review_history` 1 entry `again`); `study-revisit-live-light.png`, `study-rerated-live-light.png` |
+| 21 | PASS | `testStudy_frontRevealRateNext`, `testStudy_rateAllToCaughtUp`, `testStudy_revealRateToCaughtUp_liveAPI`, `testRatings_realDragsAnyDirection` and the whole `RatingsUITests` class (14 tests) pass |
+
+Earlier bugs:
+- **Bug 1 fixed**: `testRerate_onlyVisibleLayerInTree` passes (no `study.pastCard` or `study.rate.*` on an unrevealed
+  live card; no `study.card` or `study.reveal` on a past card at rest), and the four regressed Study/Ratings tests pass.
+- **Bug 2 fixed**: slow (20 %, held) and fast (70 %) left-edge drags on a revealed live card are edge pans. The
+  recordings show no dial.
+- **Bug 3 fixed**: (a) fast and slow right-edge drags from a past card go forward without re-rating, and a slow 20 %
+  drag springs back. (b) Fast (`stepsBackAndForward`) and slow (`edgeSwipesOtherSpeeds`, recording 10.4–12.3 s)
+  left-edge drags on a past card show the older card. Swiping back afterwards reads the original ratings.
+
+Other checks:
+- **Rating-drag latency** ✅: `testRatings_releaseTiming` run on its own (`038-ios-timing/release-timing.txt`): median
+  next-card delay good 0.02 / easy 0.02 / again 0.03 s (first run 0.03 / 0.03 / 0.02, base 0.02 / 0.02 / 0.02); drag-call
+  durations 0.48–0.73 s, as before. In the 3-shard run it was 0.04 / 0.06 / 0.05 s, which is load noise (the drag
+  calls were slower too). No added latency.
+- **No regression on screens** ✅: `study-card`, `study-card-revealed`, `study-caughtup` (light + dark), plus
+  `study-revisit-light`, `study-revisit-caughtup-*`, `study-rerate-failed-*`, `study-backswipe-midway-*` and
+  `study-caughtup-after-rerate-*`, are pixel-identical (y 57–850 pt, PIL diff > 8/255: none) to the first run
+  `038-ios-mock/`. That run was measured identical to base 241945f; the base renders are no longer on the SSD, so the
+  comparison is transitive.
+- **Keep pop (review question: one-frame flash?)** ✅: `testRerate_keepThenRerateForgot.mp4` 6.92–7.40 s, frame by
+  frame. The live card slides in from the right over the dimmed past card. There is no blank, duplicated or skipped
+  frame, and the luma over the card area moves smoothly (244.9 → 239.7 → 245.9) with no single-frame spike.
+- **Re-rate pop** ❌: bug 4.
+- Visual checklist (light + dark: revisit, revisit-caughtup, rerate-failed, midway, edge-steps-end): background edge to
+  edge, no default tint, "Rated Got it" in secondary ink, circle buttons aligned, no truncation ✅. Dynamic Type deferred.
+
+### Bugs (re-run)
+4. **On a successful re-rate, the outgoing past card shows two overlapping rating rows during the forward transition.**
+   Steps: mock deck, rate serendipity Got it, swipe back from the left edge, tap Forgot (`study.rate.again`).
+   Expected: the live screen slides in over the past card (spec 038 §4, "the forward transition") with one clean
+   rating row, as in the keep pop.
+   Actual: from about 0.1 s after the request settles, the past layer's row shows a second row on top of itself. A
+   copy with the new echo ("**Forgot**" semibold, then "Forgot · Got it") fades in about 120 pt to the left of the
+   real row and stays put, while the original row ("Forgot · **Got it**") slides away. For about 170 ms the labels
+   overlap ("For~~got~~Got it", "Forgot Forgot Got it Got it"). The stationary "**Forgot**" stays visible at the left
+   edge until the live layer covers it (about 0.35 s in all). The card text is not duplicated. This fits the
+   reviewer's hypothesis: a pop not driven by a finger starts after the store moved, and the source layer is removed and
+   re-added. The keep pop doesn't show it, because the row content doesn't change.
+   Evidence: `038-ios-mock2/recordings/testRerate_keepThenRerateForgot.mp4` 8.95–9.30 s (full frames 8.953 s and
+   9.038 s). The same happens on the re-rate from All caught up in light (`testRerate_fromCaughtUp.mp4` 8.5–8.75 s) and
+   dark (20.3–20.55 s). Extract with `uv run scripts/image-ops.py frames <mp4> --from 8.8 --to 9.4`.
+   A live button tap swaps cleanly in the same recording (5.25 s), so this is specific to the re-rate path.
+
+Tooling request (still open): a DEBUG-only accessibility value naming the last committed gesture (pop / rating /
+cancelled) would replace the frame-strip reading. A `track` mode that flags "text present in two places at once"
+would also have caught bug 4 without looking at frames.

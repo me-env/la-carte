@@ -143,6 +143,38 @@ final class RerateUITests: XCTestCase {
     assertLive(app, front: Self.cards[2].front, counter: nil)
   }
 
+  // MARK: - Edge pans at the other speed: fast left edge on a revealed card, slow left edge on a past card
+
+  @MainActor
+  func testRerate_edgeSwipesOtherSpeeds() {
+    XCUIDevice.shared.appearance = .light
+    let app = launch(api: .mock)
+    rateFirstCardGood(app)
+    // Fast (default velocity, no hold) 70 % left-edge swipe on a revealed live card: goes back, rates nothing.
+    revealCard(app, back: Self.cards[1].back)
+    edgeSwipe(app, from: 0, to: 0.7)
+    assertPast(app, card: 0, rated: "Got it")
+    edgeSwipe(app, from: 1, to: 0.3)
+    assertLive(app, front: Self.cards[1].front, counter: "2 new")
+    // Rate la carte Forgot, then slow 70 % left-edge drags step back one card at a time without re-rating.
+    revealCard(app, back: Self.cards[1].back)
+    el(app, "study.rate.again").tap()
+    waitForLabel(el(app, "study.front"), Self.cards[2].front)
+    edgeSwipe(app, from: 0, to: 0.7, velocity: .slow, hold: 0.4)
+    assertPast(app, card: 1, rated: "Forgot")
+    edgeSwipe(app, from: 0, to: 0.7, velocity: .slow, hold: 0.4)
+    assertPast(app, card: 0, rated: "Got it")
+    // Slow 70 % right-edge drags step forward without re-rating.
+    edgeSwipe(app, from: 1, to: 0.3, velocity: .slow, hold: 0.4)
+    assertPast(app, card: 1, rated: "Forgot")
+    edgeSwipe(app, from: 1, to: 0.3, velocity: .slow, hold: 0.4)
+    assertLive(app, front: Self.cards[2].front, counter: nil)
+    edgeSwipe(app, from: 0, to: 0.7)
+    assertPast(app, card: 1, rated: "Forgot")
+    edgeSwipe(app, from: 0, to: 0.7)
+    assertPast(app, card: 0, rated: "Got it")
+  }
+
   // MARK: - Accessibility identifiers: "at rest only the visible layer is in the accessibility tree"
 
   /// Also what keeps the existing Study tests' "no rating buttons before reveal" checks true (AC 21).
