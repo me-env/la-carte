@@ -150,7 +150,9 @@ struct StudyCardView: View {
         } onEnd: { translation in
           let fraction = swipeFraction(translation)
           let ease = StudyFeature.ease(forSwipe: fraction)
-          reward = canRate ? RatingDial.Release(value: ease).map { Reward(ease: ease, release: $0) } : nil
+          // On a past card, only a release that changes the rating earns the reward.
+          let rates = canRate && (!isPast || StudyFeature.rating(forEase: ease) != givenRating)
+          reward = rates ? RatingDial.Release(value: ease).map { Reward(ease: ease, release: $0) } : nil
           store.send(.swipeEnded(fraction: fraction))
         }
       )
@@ -161,7 +163,7 @@ struct StudyCardView: View {
         }
         cardActions
       }
-      .accessibilityAction(.escape) { store.send(.pastCardDismissed) }
+      .modifier(PastCardEscape(isPast: isPast) { store.send(.pastCardDismissed) })
       .accessibilityIdentifier(isPast ? "study.pastCard" : "study.card")
       // Above the faded card text; after the card's identifier, so the dial keeps its own.
       .overlay { swipeRing }
@@ -755,6 +757,20 @@ extension View {
       .balancedLines(alignment == .center && balance)
       .frame(width: width, alignment: frameAlignment)
       .frame(maxWidth: isBlock ? nil : .infinity, alignment: frameAlignment)
+  }
+}
+
+/// VoiceOver's escape leaves a past card; on the live card it stays the system's.
+private struct PastCardEscape: ViewModifier {
+  var isPast: Bool
+  var dismiss: () -> Void
+
+  func body(content: Content) -> some View {
+    if isPast {
+      content.accessibilityAction(.escape, dismiss)
+    } else {
+      content
+    }
   }
 }
 

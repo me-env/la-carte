@@ -574,6 +574,7 @@ public struct StudyFeature {
   private func rerate(_ rating: Rating?, state: inout State) -> Effect<Action> {
     guard state.canRerate, let rating, let rated = state.revisited else { return .none }
     guard rating != rated.rating, let reviewedAt = rated.card.lastReview else {
+      state.releasedRating = nil
       state.revisiting = nil
       return .none
     }

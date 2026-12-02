@@ -5,7 +5,7 @@ import UIKit
 /// A back or forward step between two of Study's screens, drawn as UIKit's navigation pop (spec 038). Positions are
 /// `history` indices, `history.count` being the live screen. `progress` is how far the newer screen has slid off to the
 /// right: 0 = it covers the older one, 1 = the older one is uncovered.
-struct Pop: Equatable {
+struct PopStep: Equatable {
   var older: Int
   var newer: Int
   var progress: CGFloat
@@ -13,10 +13,15 @@ struct Pop: Equatable {
   /// A release this fast (points per second) commits whatever the distance.
   static let flickVelocity: CGFloat = 300
 
-  /// A horizontal translation as a share of the width, within 0...1 (`translation` > 0 = to the right).
-  static func progress(_ translation: CGFloat, width: CGFloat) -> CGFloat {
+  /// A back swipe's progress: its rightward translation as a share of the width, within 0...1.
+  static func backProgress(_ translation: CGFloat, width: CGFloat) -> CGFloat {
     guard width > 0 else { return 0 }
     return min(max(translation / width, 0), 1)
+  }
+
+  /// A forward swipe's progress: from 1, less its leftward translation (negative) as a share of the width.
+  static func forwardProgress(_ translation: CGFloat, width: CGFloat) -> CGFloat {
+    1 - backProgress(-translation, width: width)
   }
 
   /// Where Study is: the screen shown and how many past cards there are.

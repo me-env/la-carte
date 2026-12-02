@@ -168,6 +168,36 @@ struct StudyRerateTests {
     #expect(sent.value == [.hard])
   }
 
+  /// A past card with no review date to replace is kept: the released grade's echo doesn't stay armed.
+  @Test func aDragOnAnotherGradeKeepsACardWithoutAReviewDateAndDropsItsEcho() async {
+    var state = revisiting(1)
+    state.history[1].card.lastReview = nil
+    let store = TestStore(initialState: state) {
+      StudyFeature()
+    }
+
+    await store.send(.swipeChanged(fraction: -0.13)) {
+      $0.swipeEase = StudyFeature.ease(forSwipe: -0.13)
+    }
+    await store.send(.swipeEnded(fraction: -0.13)) {
+      $0.swipeEase = nil
+      $0.revisiting = nil
+    }
+  }
+
+  /// AC 7: both swipes follow the finger; the forward one starts at 1 and its leftward (negative) pan brings it down.
+  @Test func backAndForwardSwipesFollowTheFinger() {
+    #expect(PopStep.backProgress(0, width: 400) == 0)
+    #expect(PopStep.backProgress(100, width: 400) == 0.25)
+    #expect(PopStep.backProgress(-50, width: 400) == 0)
+    #expect(PopStep.backProgress(500, width: 400) == 1)
+    #expect(PopStep.forwardProgress(0, width: 400) == 1)
+    #expect(PopStep.forwardProgress(-100, width: 400) == 0.75)
+    #expect(PopStep.forwardProgress(50, width: 400) == 1)
+    #expect(PopStep.forwardProgress(-500, width: 400) == 0)
+    #expect(PopStep.forwardProgress(-100, width: 0) == 1)
+  }
+
   /// AC 9.
   @Test func aRerateThatCantReachTheServerStaysOnThePastCard() async {
     let clock = TestClock()

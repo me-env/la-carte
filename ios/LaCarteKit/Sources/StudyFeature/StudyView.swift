@@ -10,7 +10,7 @@ public struct StudyView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @State private var reportMenuHeight: CGFloat = 360
   /// The back or forward swipe in progress, or its release settling (spec 038). Visual only: the reducer hears the commit.
-  @State private var pop: Pop?
+  @State private var pop: PopStep?
   @State private var layersWidth: CGFloat = 0
   /// VoiceOver moves to the past card a back step shows.
   @AccessibilityFocusState private var focusedPastCard: Card.ID?
@@ -150,12 +150,10 @@ public struct StudyView: View {
   /// laid out ahead, so a back swipe finds it ready.
   private var layers: some View {
     ZStack {
-      ForEach(pastLayers, id: \.self) { index in
-        let rated = store.history[index]
-        StudyCardView(store: store, card: rated.card, givenRating: rated.rating)
-          .id(rated.card.id)
-          .accessibilityFocused($focusedPastCard, equals: rated.card.id)
-          .modifier(PopLayer(role: role(of: index), width: layersWidth))
+      ForEach(pastLayers, id: \.rated.card.id) { layer in
+        StudyCardView(store: store, card: layer.rated.card, givenRating: layer.rated.rating)
+          .accessibilityFocused($focusedPastCard, equals: layer.rated.card.id)
+          .modifier(PopLayer(role: role(of: layer.position), width: layersWidth))
       }
       content
         .modifier(PopLayer(role: role(of: store.history.count), width: layersWidth))
@@ -171,10 +169,12 @@ public struct StudyView: View {
     )
     // A step the finger didn't drive (VoiceOver, keeping or changing a past rating) runs the same pop on its own; one
     // that changed the history itself (a re-rate refused for good) just cuts.
-    .onChange(of: Pop.Place(position: store.position, count: store.history.count)) { old, new in
+    .onChange(of: PopStep.Place(position: store.position, count: store.history.count)) { old, new in
       guard pop == nil, old.count == new.count, old.position != new.position else { return }
       let isBack = new.position < old.position
-      pop = Pop(older: min(old.position, new.position), newer: max(old.position, new.position), progress: isBack ? 0 : 1)
+      pop = PopStep(
+        older: min(old.position, new.position), newer: max(old.position, new.position), progress: isBack ? 0 : 1
+      )
       // Next turn: the pop's first frame has to be drawn before it can animate from it.
       Task { settle(at: isBack ? 1 : 0) }
     }
@@ -182,15 +182,15 @@ public struct StudyView: View {
     #if DEBUG
       .onChange(of: store.canGoBack, initial: true) { _, canGoBack in
         guard canGoBack, pop == nil, let progress = Self.backSwipePreview else { return }
-        pop = Pop(older: store.position - 1, newer: store.position, progress: progress)
+        pop = PopStep(older: store.position - 1, newer: store.position, progress: progress)
       }
     #endif
   }
 
   /// The past cards laid out: the one shown and the one a back swipe would bring, or the two a pop moves between.
-  private var pastLayers: [Int] {
+  private var pastLayers: [(position: Int, rated: StudyFeature.State.Rated)] {
     let positions = pop.map { [$0.older, $0.newer] } ?? [store.position - 1, store.position]
-    return positions.filter { store.history.indices.contains($0) }
+    return positions.filter { store.history.indices.contains($0) }.map { ($0, store.history[$0]) }
   }
 
   private func role(of position: Int) -> PopLayer.Role {
@@ -203,26 +203,26 @@ public struct StudyView: View {
   }
 
   private func backPanChanged(_ translation: CGFloat) {
-    if pop == nil { pop = Pop(older: store.position - 1, newer: store.position, progress: 0) }
-    pop?.progress = Pop.progress(translation, width: layersWidth)
+    if pop == nil { pop = PopStep(older: store.position - 1, newer: store.position, progress: 0) }
+    pop?.progress = PopStep.backProgress(translation, width: layersWidth)
   }
 
   /// Commits past half the width or on a rightward flick; `nil` = the system cancelled the pan.
   private func backPanEnded(velocity: CGFloat?) {
     guard let current = pop else { return }
-    if let velocity, current.progress > 0.5 || velocity >= Pop.flickVelocity { store.send(.backSwiped) }
+    if let velocity, current.progress > 0.5 || velocity >= PopStep.flickVelocity { store.send(.backSwiped) }
     settle(at: store.position == current.older ? 1 : 0, velocity: velocity ?? 0)
   }
 
   /// The mirror of the back swipe: the newer screen comes in from the right edge over the past card.
   private func forwardPanChanged(_ translation: CGFloat) {
-    if pop == nil { pop = Pop(older: store.position, newer: store.position + 1, progress: 1) }
-    pop?.progress = 1 + Pop.progress(translation, width: layersWidth)
+    if pop == nil { pop = PopStep(older: store.position, newer: store.position + 1, progress: 1) }
+    pop?.progress = PopStep.forwardProgress(translation, width: layersWidth)
   }
 
   private func forwardPanEnded(velocity: CGFloat?) {
     guard let current = pop else { return }
-    if let velocity, current.progress < 0.5 || velocity <= -Pop.flickVelocity { store.send(.forwardSwiped) }
+    if let velocity, current.progress < 0.5 || velocity <= -PopStep.flickVelocity { store.send(.forwardSwiped) }
     settle(at: store.position == current.newer ? 0 : 1, velocity: velocity ?? 0)
   }
 
