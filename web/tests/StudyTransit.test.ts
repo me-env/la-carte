@@ -124,4 +124,18 @@ describe("a lines card", () => {
       "Montparnasse–Bienvenüe: lines 4, 6, 12, 13",
     );
   });
+
+  it("an empty roundel keeps its filled slot's width: a bis line's capsule, with only '?' inside (design notes)", async () => {
+    const card = find("Montparnasse–Bienvenüe", "lines");
+    const bis = find("Pelleport").transit!.line!; // 3bis
+    await shown({ ...card, transit: { ...card.transit!, lines: [card.transit!.lines[0]!, bis] } });
+    const roundels = () => screen.getAllByTestId("study.lines.roundel");
+    const capsule = (el: Element) => el.classList.contains("px-2.75");
+    expect(roundels().map(capsule)).toEqual([false, true]);
+    expect(roundels().map((el) => el.querySelector("text")?.textContent?.trim())).toEqual(["?", "?"]);
+    expect(roundels().every((el) => el.querySelector("circle") !== null)).toBe(true);
+    await fireEvent.click(screen.getByTestId("study.card"));
+    expect(roundels().map(capsule)).toEqual([false, true]);
+    expect(roundels().map((el) => el.querySelector("text")?.textContent?.trim())).toEqual(["4", "3bis"]);
+  });
 });

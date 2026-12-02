@@ -21,6 +21,14 @@ export function isKnownType(type: string): type is NoteType {
   return Object.hasOwn(noteFields, type);
 }
 
+/** The station card angles this client draws; a card of another (future) angle is skipped like an unknown type. */
+export const transitAngles = ["neighbours", "lines"] as const;
+
+/** A card or note this client can show: a known type and, for a card with a `transit`, a known angle. */
+export function isKnown(item: { type: string; transit?: { angle: string } | null }): boolean {
+  return isKnownType(item.type) && (!item.transit || (transitAngles as readonly string[]).includes(item.transit.angle));
+}
+
 /** A line as the server sends it: the official colour and its text colour (content, not UI: spec 039 decision 12). */
 export interface TransitLine {
   line: string;
@@ -31,7 +39,7 @@ export interface TransitLine {
 /** What a station card shows, built by the server (spec 039 decision 9): a strip of `stops` with `hidden` as "?"
  *  (`neighbours`), or the station's `lines` (`lines`). `from` / `to` are the termini, null when one is in `stops`. */
 export interface Transit {
-  angle: "neighbours" | "lines";
+  angle: (typeof transitAngles)[number];
   network: string;
   line: TransitLine | null;
   stops: string[];

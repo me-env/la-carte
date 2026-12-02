@@ -87,10 +87,10 @@
           class={["flex flex-wrap justify-center gap-2", revealed && "animate-fade-in"]}
           data-testid={revealed ? "study.back" : undefined}
         >
-          <!-- Before reveal every roundel is the same 44 px circle, so a "bis" line is not hinted; a revealed "bis"
-               capsule may widen the row (accepted). -->
+          <!-- Before reveal every roundel is the same 44 px circle, centred in the filled roundel's slot (a capsule
+               for "bis"), so nothing moves on reveal. -->
           {#each transit.lines as line (line.line)}
-            <LineRoundel line={revealed ? line : null} size={44} testid="study.lines.roundel" />
+            <LineRoundel {line} empty={!revealed} size={44} testid="study.lines.roundel" />
           {/each}
         </div>
       {/key}
@@ -99,7 +99,9 @@
     <div role="group" aria-label={stripLabel(transit, revealed)} data-testid="study.strip">
       <!-- With a `from`, the stroke starts at the roundel's bottom edge; without, 8 px lower, at the first dot. -->
       <div class={["flex w-9 justify-center", transit.from === null && "pb-2"]}>
-        <LineRoundel line={transit.line} testid="study.strip.roundel" />
+        {#if transit.line}
+          <LineRoundel line={transit.line} testid="study.strip.roundel" />
+        {/if}
       </div>
       {#if transit.from !== null}
         {@render terminus(`↑ ${transit.from}`, true, "study.strip.from")}

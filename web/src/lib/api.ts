@@ -14,7 +14,7 @@ import type {
   Report,
   ReportReason,
 } from "./types";
-import { isKnownType } from "./types";
+import { isKnown } from "./types";
 
 export type ApiErrorKind = "unauthorized" | "offline" | "invalid" | "notFound" | "conflict" | "failed";
 
@@ -78,9 +78,9 @@ export function createApi(fetchFn: typeof fetch, session: Pick<Session, "accessT
     return (await (await send(method, path, body)).json()) as T;
   }
 
-  /** A list of cards or notes without the elements of a type this client doesn't know (spec 039 AC 27). */
+  /** A list of cards or notes without the elements of a type (or station angle) this client doesn't know (AC 27). */
   async function known<T extends { type: string }>(path: string): Promise<T[]> {
-    return (await json<T[]>("GET", path)).filter((item) => isKnownType(item.type));
+    return (await json<T[]>("GET", path)).filter(isKnown);
   }
 
   return {

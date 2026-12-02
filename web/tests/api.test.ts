@@ -50,6 +50,12 @@ describe("api", () => {
     expect((await api.notes()).map((note) => note.id)).toEqual(["n"]);
   });
 
+  it("skips a station card of an angle it doesn't know (a future `map`), keeps the others (spec 039 AC 27)", async () => {
+    const station = (id: string, angle: string) => ({ id, type: "station", transit: { angle } });
+    const { api } = setup([ok([station("a", "neighbours"), station("m", "map"), station("b", "lines")])]);
+    expect((await api.dueCards()).map((card) => card.id)).toEqual(["a", "b"]);
+  });
+
   it("calls each endpoint as APIClient does", async () => {
     // Lists for the list endpoints (0 /cards/due, 6–7 /notes), an object for the rest, then DELETE.
     const { api, fetch } = setup([

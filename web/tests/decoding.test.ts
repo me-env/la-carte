@@ -15,6 +15,7 @@ import type {
   Station,
   Transit,
 } from "../src/lib/types";
+import { isKnown } from "../src/lib/types";
 import analyticsConfig from "./fixtures/analytics-config.json";
 import analyticsConfigOff from "./fixtures/analytics-config-off.json";
 import cardReviewed from "./fixtures/card-reviewed.json";
@@ -87,6 +88,13 @@ describe("decoding real API responses", () => {
     expect(lines.prompt).toEqual(["lines"]);
     expect([lines.transit!.line, lines.transit!.hidden, lines.transit!.stops]).toEqual([null, null, []]);
     expect(lines.transit!.lines.map((line) => line.line).join(" · ")).toBe(lines.back);
+  });
+
+  it("a station card of an unknown angle (a future `map`) is skipped like an unknown type (spec 039 AC 27)", () => {
+    const cards = decode<Card[]>(cardsDueStation);
+    expect(cards.every(isKnown)).toBe(true);
+    const map = { ...cards[0]!, transit: { ...cards[0]!.transit!, angle: "map" } };
+    expect(isKnown(map)).toBe(false);
   });
 
   it("GET /notes/{id} of a station: fields name and network, and its station (spec 039 AC 26)", () => {
