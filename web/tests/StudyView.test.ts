@@ -385,6 +385,19 @@ describe("Study: going back to a rated card (spec 038, AC 20)", () => {
     expect(api.review).toHaveBeenCalledOnce();
   });
 
+  it("a rating key held on the past card and released after Esc rates nothing", async () => {
+    const { api } = await afterRating();
+    await press(" ");
+    await press("b");
+    await key("keydown", "1");
+    await press("Escape");
+    expect(screen.getByTestId("study.front").textContent?.trim()).toBe("front b");
+    await key("keyup", "1");
+    await settle();
+    expect(api.review).toHaveBeenCalledOnce();
+    expect(api.rerate).not.toHaveBeenCalled();
+  });
+
   it("echoes the given rating: its side semibold, the others secondary", async () => {
     await afterRating();
     await press("b");

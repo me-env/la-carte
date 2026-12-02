@@ -479,8 +479,15 @@ export class StudyStore {
   /** The question before reveal, the answer after. */
   startEdit(side: Side) {
     const card = this.card;
-    if (!card || this.phase.kind !== "studying" || this.editing || this.isSavingEdit || !this.canEditInline) return;
-    if (this.revisiting !== null) return;
+    if (
+      !card ||
+      this.phase.kind !== "studying" ||
+      this.revisiting !== null ||
+      this.editing ||
+      this.isSavingEdit ||
+      !this.canEditInline
+    )
+      return;
     if (side === "back" && !this.isRevealed) return;
     this.editing = { side, draft: text(card, side) };
     this.editFailed = false;

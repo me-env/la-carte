@@ -39,13 +39,12 @@
     return () => clearTimeout(timer);
   });
 
-  // A new card, a closed reveal or going back or forward drops a held key, so its keyup can't rate another card.
+  // A new card, a reveal or going back or forward drops a held key, so its keyup can't rate another card
+  // (a key pressed before the reveal never holds, so dropping on reveal loses nothing).
   $effect(() => {
-    void [store.card?.id, store.revisiting];
-    if (!store.isRevealed || store.revisiting !== null) {
-      ratingKeys.reset();
-      heldArrow = null;
-    }
+    void [store.card?.id, store.isRevealed, store.revisiting];
+    ratingKeys.reset();
+    heldArrow = null;
   });
 
   /** A sheet, popover or menu has the keys while it is open (the Cards and editor sheets too). */
