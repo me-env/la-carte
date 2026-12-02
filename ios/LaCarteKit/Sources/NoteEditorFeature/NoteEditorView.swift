@@ -66,8 +66,12 @@ public struct NoteEditorView: View {
             field("description", prompt: "Role, or how you know them")
               .lineLimit(1...3)
           }
+        case .station:
+          stationSections
         }
-        directionsSection
+        if !store.isReadOnly {
+          directionsSection
+        }
       }
       .scrollContentBackground(.hidden)
       .background(Theme.background)
@@ -81,13 +85,15 @@ public struct NoteEditorView: View {
           }
           .accessibilityIdentifier("editor.close")
         }
-        ToolbarItem(placement: .confirmationAction) {
-          Button(role: .confirm) {
-            store.send(.saveButtonTapped)
+        if !store.isReadOnly {
+          ToolbarItem(placement: .confirmationAction) {
+            Button(role: .confirm) {
+              store.send(.saveButtonTapped)
+            }
+            .disabled(!store.canSave)
+            .accessibilityLabel("Save")
+            .accessibilityIdentifier("editor.save")
           }
-          .disabled(!store.canSave)
-          .accessibilityLabel("Save")
-          .accessibilityIdentifier("editor.save")
         }
       }
       .confirmationDialog(
@@ -118,7 +124,56 @@ public struct NoteEditorView: View {
     case (.basic, false): "Edit card"
     case (.person, true): "New person"
     case (.person, false): "Edit person"
+    case (.station, _): "Station"
     }
+  }
+
+  /// A station, read-only (spec 039 AC 25): name, network and lines, its cards, then the data's credit.
+  @ViewBuilder private var stationSections: some View {
+    Section {
+      VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+        Text(store.fields["name"] ?? "")
+          .foregroundStyle(Theme.ink)
+        Text(store.fields["network"] ?? "")
+          .foregroundStyle(Theme.secondaryInk)
+        if let lines = store.note?.station?.lines, !lines.isEmpty {
+          TransitLinesRow(
+            lines: lines, revealed: true, size: Theme.Station.roundelSmall, font: Theme.Station.roundelSmallFont,
+            roundelIdentifier: "editor.station.line"
+          )
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("editor.station.lines")
+            .padding(.top, Theme.Spacing.xs)
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("editor.station")
+      .listRowBackground(Rectangle().fill(Theme.surface))
+    }
+    Section {
+      // One plain row per card, each `editor.station.cards` (the list's rows, in order).
+      ForEach(store.note?.cards ?? []) { card in
+        Text(Self.angleLabel(card))
+          .foregroundStyle(Theme.ink)
+          .listRowBackground(Rectangle().fill(Theme.surface))
+          .accessibilityIdentifier("editor.station.cards")
+      }
+    } header: {
+      Text("Cards")
+    } footer: {
+      if let attribution = store.note?.station?.attribution, !attribution.isEmpty {
+        Text(attribution)
+          .font(.meta)
+          .foregroundStyle(Theme.secondaryInk)
+          .accessibilityIdentifier("editor.station.attribution")
+      }
+    }
+  }
+
+  /// A station card's angle as the editor lists it: "Neighbours · 1", "Lines".
+  static func angleLabel(_ card: Note.Card) -> String {
+    card.prompt.enumerated().map { $0.offset == 0 ? $0.element.capitalized : $0.element }.joined(separator: " · ")
   }
 
   /// The preview is its own bare row above the URL's section, so that section keeps its rounded top.
@@ -235,6 +290,12 @@ public struct NoteEditorView: View {
   NoteEditorView(store: Store(initialState: NoteEditorFeature.State()) { NoteEditorFeature() })
 }
 
+#Preview("Station") {
+  NoteEditorView(
+    store: Store(initialState: NoteEditorFeature.State(note: [Note].transitFixtures[0])) { NoteEditorFeature() }
+  )
+}
+
 #Preview("Edit person") {
   NoteEditorView(
     store: Store(initialState: NoteEditorFeature.State(note: [Note].fixtures[0])) { NoteEditorFeature() }
@@ -247,6 +308,7 @@ extension NoteType {
     switch self {
     case .basic: fields
     case .person: ["name", "photo", "description"]
+    case .station: fields
     }
   }
 }

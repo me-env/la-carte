@@ -17,7 +17,7 @@ TOOLS = {
     "add_notes", "find_notes", "update_note", "add_direction", "remove_direction", "delete_note",
     "due_cards", "review_card", "deck_stats", "new_card_milestone", "list_reports",
     "update_report", "send_feedback", "list_feedback", "close_feedback", "activity_log",
-    "review_history", "struggling_cards",
+    "review_history", "struggling_cards", "list_networks", "add_network", "remove_network",
 }  # fmt: skip
 REMOVED_TOOLS = ("add_cards", "list_cards", "update_card", "delete_card")
 
@@ -159,6 +159,7 @@ async def test_lists_the_prompts(engine):
             "make_cards": "Make cards from text",
             "add_people": "Add people",
             "handle_reports": "Handle reports",
+            "learn_transit": "Learn a transit network",
         }
         assert all(p.description for p in prompts.values())
         assert [(a.name, a.required) for a in prompts["make_cards"].arguments] == [

@@ -16,6 +16,8 @@ public struct Card: Codable, Equatable, Identifiable, Sendable {
   public var lastReview: Date?
   public var createdAt: Date
   public var updatedAt: Date
+  /// What a `station` card's strip shows, built by the server (spec 039); nil for other types.
+  public var transit: Transit?
 
   public enum State: String, Codable, Sendable {
     case new, learning, review, relearning
@@ -35,7 +37,8 @@ public struct Card: Codable, Equatable, Identifiable, Sendable {
     due: Date,
     lastReview: Date? = nil,
     createdAt: Date,
-    updatedAt: Date
+    updatedAt: Date,
+    transit: Transit? = nil
   ) {
     self.id = id
     self.noteId = noteId ?? id
@@ -50,6 +53,7 @@ public struct Card: Codable, Equatable, Identifiable, Sendable {
     self.lastReview = lastReview
     self.createdAt = createdAt
     self.updatedAt = updatedAt
+    self.transit = transit
   }
 
   /// Tolerates a server older than notes (spec 014a): the missing keys get the `init` defaults.
@@ -68,7 +72,8 @@ public struct Card: Codable, Equatable, Identifiable, Sendable {
       due: container.decode(Date.self, forKey: .due),
       lastReview: container.decodeIfPresent(Date.self, forKey: .lastReview),
       createdAt: container.decode(Date.self, forKey: .createdAt),
-      updatedAt: container.decode(Date.self, forKey: .updatedAt)
+      updatedAt: container.decode(Date.self, forKey: .updatedAt),
+      transit: container.decodeIfPresent(Transit.self, forKey: .transit)
     )
   }
 }
@@ -76,12 +81,60 @@ public struct Card: Codable, Equatable, Identifiable, Sendable {
 /// The API's fixed set of note types (spec 014); `fields` lists each type's fields in display order.
 public enum NoteType: String, Codable, CaseIterable, Sendable {
   case basic, person
+  /// One station of a transit network (spec 039): made by the server from the network, never edited in the app.
+  case station
 
   public var fields: [String] {
     switch self {
     case .basic: ["front", "back"]
     case .person: ["photo", "name", "description"]
+    case .station: ["name", "network"]
     }
+  }
+}
+
+/// A `station` card's strip (spec 039 decision 9): a `neighbours` card shows `stops` along `line` with `stops[hidden]`
+/// as "?" and the path's termini `from` (top) / `to` (bottom), nil when that terminus is itself a stop; a `lines`
+/// card asks for the station's `lines`.
+public struct Transit: Codable, Equatable, Sendable {
+  public var angle: Angle
+  public var network: String
+  public var line: TransitLine?
+  public var stops: [String]
+  public var hidden: Int?
+  public var from: String?
+  public var to: String?
+  public var lines: [TransitLine]
+
+  public enum Angle: String, Codable, Sendable {
+    case neighbours, lines
+  }
+
+  public init(
+    angle: Angle, network: String, line: TransitLine? = nil, stops: [String] = [], hidden: Int? = nil,
+    from: String? = nil, to: String? = nil, lines: [TransitLine] = []
+  ) {
+    self.angle = angle
+    self.network = network
+    self.line = line
+    self.stops = stops
+    self.hidden = hidden
+    self.from = from
+    self.to = to
+    self.lines = lines
+  }
+}
+
+/// A metro line as the data names and colours it (`#RRGGBB`): content, drawn unaltered in every theme.
+public struct TransitLine: Codable, Hashable, Sendable {
+  public var line: String
+  public var color: String
+  public var textColor: String
+
+  public init(line: String, color: String, textColor: String) {
+    self.line = line
+    self.color = color
+    self.textColor = textColor
   }
 }
 
@@ -137,8 +190,24 @@ public struct Note: Codable, Equatable, Identifiable, Sendable {
   public var cards: [Card]
   /// The card Study serves first and when (spec 028); `nil` when every card is held by a report.
   public var next: Next?
+  /// The station's network and lines, for a `station` note (spec 039); nil for other types.
+  public var station: Station?
   public var createdAt: Date
   public var updatedAt: Date
+
+  /// What the app reads of `NoteRead.station`; its position and neighbours aren't drawn in v1.
+  public struct Station: Codable, Equatable, Sendable {
+    public var network: String
+    public var lines: [TransitLine]
+    /// The data's credit line ("Contains data from …"), shown with the station.
+    public var attribution: String
+
+    public init(network: String, lines: [TransitLine], attribution: String) {
+      self.network = network
+      self.lines = lines
+      self.attribution = attribution
+    }
+  }
 
   /// The server's pick of the note's next card in the study queue.
   public struct Next: Codable, Equatable, Sendable {
@@ -157,6 +226,7 @@ public struct Note: Codable, Equatable, Identifiable, Sendable {
     fields: [String: String],
     cards: [Card],
     next: Next? = nil,
+    station: Station? = nil,
     createdAt: Date,
     updatedAt: Date
   ) {
@@ -165,6 +235,7 @@ public struct Note: Codable, Equatable, Identifiable, Sendable {
     self.fields = fields
     self.cards = cards
     self.next = next
+    self.station = station
     self.createdAt = createdAt
     self.updatedAt = updatedAt
   }
@@ -184,6 +255,7 @@ public struct Note: Codable, Equatable, Identifiable, Sendable {
       fields: container.decode([String: String].self, forKey: .fields),
       cards: cards,
       next: next,
+      station: container.decodeIfPresent(Station.self, forKey: .station),
       createdAt: container.decode(Date.self, forKey: .createdAt),
       updatedAt: container.decode(Date.self, forKey: .updatedAt)
     )

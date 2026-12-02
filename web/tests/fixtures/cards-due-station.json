@@ -1,0 +1,308 @@
+[
+  {
+    "id": "39039950-b395-44c1-b6aa-28a1b498aa98",
+    "note_id": "f814c26e-8153-4b7f-87ca-6a133bcb3f4c",
+    "type": "station",
+    "prompt": [
+      "neighbours",
+      "1"
+    ],
+    "answer": [],
+    "fields": {
+      "name": "Châtelet",
+      "network": "Paris metro"
+    },
+    "front": "Line 1: Louvre–Rivoli · ? · Hôtel de Ville",
+    "back": "Châtelet",
+    "state": "new",
+    "due": "2026-12-02T22:53:15.554547Z",
+    "last_review": null,
+    "created_at": "2026-12-02T22:53:15.573547Z",
+    "updated_at": "2026-12-02T22:53:15.573547Z",
+    "transit": {
+      "angle": "neighbours",
+      "network": "Paris metro",
+      "line": {
+        "line": "1",
+        "color": "#FFBE00",
+        "text_color": "#000000"
+      },
+      "stops": [
+        "Palais Royal–Musée du Louvre",
+        "Louvre–Rivoli",
+        "Châtelet",
+        "Hôtel de Ville",
+        "Saint-Paul"
+      ],
+      "hidden": 2,
+      "from": "La Défense",
+      "to": "Château de Vincennes",
+      "lines": []
+    }
+  },
+  {
+    "id": "a627fc18-2e2c-4b9e-9659-df6cbae04807",
+    "note_id": "f814c26e-8153-4b7f-87ca-6a133bcb3f4c",
+    "type": "station",
+    "prompt": [
+      "lines"
+    ],
+    "answer": [],
+    "fields": {
+      "name": "Châtelet",
+      "network": "Paris metro"
+    },
+    "front": "Châtelet: which lines?",
+    "back": "1 · 4 · 7 · 11 · 14",
+    "state": "new",
+    "due": "2026-12-02T22:53:15.554547Z",
+    "last_review": null,
+    "created_at": "2026-12-02T22:53:15.574547Z",
+    "updated_at": "2026-12-02T22:53:15.574547Z",
+    "transit": {
+      "angle": "lines",
+      "network": "Paris metro",
+      "line": null,
+      "stops": [],
+      "hidden": null,
+      "from": null,
+      "to": null,
+      "lines": [
+        {
+          "line": "1",
+          "color": "#FFBE00",
+          "text_color": "#000000"
+        },
+        {
+          "line": "4",
+          "color": "#A0006E",
+          "text_color": "#FFFFFF"
+        },
+        {
+          "line": "7",
+          "color": "#FF82B4",
+          "text_color": "#000000"
+        },
+        {
+          "line": "11",
+          "color": "#6E491E",
+          "text_color": "#FFFFFF"
+        },
+        {
+          "line": "14",
+          "color": "#640082",
+          "text_color": "#FFFFFF"
+        }
+      ]
+    }
+  },
+  {
+    "id": "1e1657d1-7c82-4400-a908-a56b595a99f0",
+    "note_id": "b9f86162-4263-4edb-9fd9-efd45015b244",
+    "type": "station",
+    "prompt": [
+      "neighbours",
+      "1"
+    ],
+    "answer": [],
+    "fields": {
+      "name": "La Défense",
+      "network": "Paris metro"
+    },
+    "front": "Line 1: ? · Esplanade de La Défense",
+    "back": "La Défense",
+    "state": "new",
+    "due": "2026-12-02T22:53:15.554547Z",
+    "last_review": null,
+    "created_at": "2026-12-02T22:53:15.554547Z",
+    "updated_at": "2026-12-02T22:53:15.554547Z",
+    "transit": {
+      "angle": "neighbours",
+      "network": "Paris metro",
+      "line": {
+        "line": "1",
+        "color": "#FFBE00",
+        "text_color": "#000000"
+      },
+      "stops": [
+        "La Défense",
+        "Esplanade de La Défense",
+        "Pont de Neuilly"
+      ],
+      "hidden": 0,
+      "from": null,
+      "to": "Château de Vincennes",
+      "lines": []
+    }
+  },
+  {
+    "id": "659eeef9-b56d-4bd2-ae72-215ca7a48a4f",
+    "note_id": "e2c6bc9c-f881-46f3-9edd-04b7c14fe2d4",
+    "type": "station",
+    "prompt": [
+      "neighbours",
+      "13"
+    ],
+    "answer": [],
+    "fields": {
+      "name": "Les Agnettes",
+      "network": "Paris metro"
+    },
+    "front": "Line 13: Gabriel Péri · ? · Asnières–Gennevilliers–Les Courtilles",
+    "back": "Les Agnettes",
+    "state": "new",
+    "due": "2026-12-02T22:53:15.554547Z",
+    "last_review": null,
+    "created_at": "2026-12-02T22:53:15.634547Z",
+    "updated_at": "2026-12-02T22:53:15.634547Z",
+    "transit": {
+      "angle": "neighbours",
+      "network": "Paris metro",
+      "line": {
+        "line": "13",
+        "color": "#82C8E6",
+        "text_color": "#000000"
+      },
+      "stops": [
+        "Mairie de Clichy",
+        "Gabriel Péri",
+        "Les Agnettes",
+        "Asnières–Gennevilliers–Les Courtilles"
+      ],
+      "hidden": 2,
+      "from": "Châtillon–Montrouge",
+      "to": null,
+      "lines": []
+    }
+  },
+  {
+    "id": "7bab72ab-540d-4eab-90b5-be6d1a8723cf",
+    "note_id": "c035198e-570f-4da7-92fb-d6f128605058",
+    "type": "station",
+    "prompt": [
+      "neighbours",
+      "3bis"
+    ],
+    "answer": [],
+    "fields": {
+      "name": "Pelleport",
+      "network": "Paris metro"
+    },
+    "front": "Line 3bis: Gambetta · ? · Saint-Fargeau",
+    "back": "Pelleport",
+    "state": "new",
+    "due": "2026-12-02T22:53:15.554547Z",
+    "last_review": null,
+    "created_at": "2026-12-02T22:53:15.592547Z",
+    "updated_at": "2026-12-02T22:53:15.592547Z",
+    "transit": {
+      "angle": "neighbours",
+      "network": "Paris metro",
+      "line": {
+        "line": "3bis",
+        "color": "#82C8E6",
+        "text_color": "#000000"
+      },
+      "stops": [
+        "Gambetta",
+        "Pelleport",
+        "Saint-Fargeau",
+        "Porte des Lilas"
+      ],
+      "hidden": 1,
+      "from": null,
+      "to": null,
+      "lines": []
+    }
+  },
+  {
+    "id": "0807158e-d963-48b5-8119-96f0bf50c85d",
+    "note_id": "fd69caf8-147d-48d8-b669-5baadc69be07",
+    "type": "station",
+    "prompt": [
+      "neighbours",
+      "1"
+    ],
+    "answer": [],
+    "fields": {
+      "name": "Château de Vincennes",
+      "network": "Paris metro"
+    },
+    "front": "Line 1: Bérault · ?",
+    "back": "Château de Vincennes",
+    "state": "new",
+    "due": "2026-12-02T22:53:15.554547Z",
+    "last_review": null,
+    "created_at": "2026-12-02T22:53:15.589547Z",
+    "updated_at": "2026-12-02T22:53:15.589547Z",
+    "transit": {
+      "angle": "neighbours",
+      "network": "Paris metro",
+      "line": {
+        "line": "1",
+        "color": "#FFBE00",
+        "text_color": "#000000"
+      },
+      "stops": [
+        "Saint-Mandé",
+        "Bérault",
+        "Château de Vincennes"
+      ],
+      "hidden": 2,
+      "from": "La Défense",
+      "to": null,
+      "lines": []
+    }
+  },
+  {
+    "id": "55e3e2cb-161d-4926-ba1a-9ab3b0d254f2",
+    "note_id": "84d9c61b-60ad-4c36-aba0-d903c724904c",
+    "type": "station",
+    "prompt": [
+      "lines"
+    ],
+    "answer": [],
+    "fields": {
+      "name": "Montparnasse–Bienvenüe",
+      "network": "Paris metro"
+    },
+    "front": "Montparnasse–Bienvenüe: which lines?",
+    "back": "4 · 6 · 12 · 13",
+    "state": "new",
+    "due": "2026-12-02T22:53:15.554547Z",
+    "last_review": null,
+    "created_at": "2026-12-02T22:53:15.604547Z",
+    "updated_at": "2026-12-02T22:53:15.604547Z",
+    "transit": {
+      "angle": "lines",
+      "network": "Paris metro",
+      "line": null,
+      "stops": [],
+      "hidden": null,
+      "from": null,
+      "to": null,
+      "lines": [
+        {
+          "line": "4",
+          "color": "#A0006E",
+          "text_color": "#FFFFFF"
+        },
+        {
+          "line": "6",
+          "color": "#82DC73",
+          "text_color": "#000000"
+        },
+        {
+          "line": "12",
+          "color": "#00643C",
+          "text_color": "#FFFFFF"
+        },
+        {
+          "line": "13",
+          "color": "#82C8E6",
+          "text_color": "#000000"
+        }
+      ]
+    }
+  }
+]

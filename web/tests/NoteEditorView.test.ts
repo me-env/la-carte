@@ -7,6 +7,7 @@ import { ApiError } from "../src/lib/api";
 import type { Note } from "../src/lib/types";
 import { EditorStore } from "../src/state/editor.svelte";
 import { note, settle } from "./fakes";
+import noteStation from "./fixtures/note-station.json";
 
 const ada = note(
   "ada",
@@ -160,5 +161,31 @@ describe("NoteEditor", () => {
     expect(screen.getByRole("heading").textContent).toBe("Edit card");
     expect(screen.queryByTestId("editor.save")).toBeNull();
     expect(screen.getByTestId("editor.retry")).toBeTruthy();
+  });
+
+  it("a station: read-only name, network, lines, cards and attribution; no Save, no type picker (spec 039 AC 25)", async () => {
+    shown((noteStation as Note).id, noteStation as Note);
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Station");
+    const section = screen.getByTestId("editor.station");
+    expect(section.textContent).toContain("Châtelet");
+    expect(section.textContent).toContain("Paris metro");
+    expect(section.querySelector("textarea, input")).toBeNull();
+    const lines = screen.getByTestId("editor.station.lines").querySelectorAll("[role=img]");
+    expect([...lines].map((el) => el.getAttribute("aria-label"))).toEqual(["1", "4", "7", "11", "14"]);
+    const cards = screen.getByTestId("editor.station.cards").children;
+    expect([...cards].map((el) => el.textContent)).toEqual(["Neighbours · 1", "Lines"]);
+    expect(screen.getByTestId("editor.station.attribution").textContent?.trim()).toBe(
+      "Contains data from Île-de-France Mobilités (ODbL, Licence Ouverte 2.0)",
+    );
+    expect(screen.queryByTestId("editor.save")).toBeNull();
+    expect(screen.queryByTestId("editor.type.basic")).toBeNull();
+    expect(screen.getByTestId("editor.delete").textContent?.trim()).toBe("Delete station");
+  });
+
+  it("the new-note type picker never offers Station (spec 039 AC 25)", async () => {
+    shown();
+    await settle();
+    const options = [...document.querySelectorAll('[data-testid^="editor.type."]')];
+    expect(options.map((el) => el.getAttribute("data-testid"))).toEqual(["editor.type.basic", "editor.type.person"]);
   });
 });

@@ -4,9 +4,10 @@
   import type { Note } from "../lib/types";
 
   // One note in Cards (web-app.md §5, specs 014c, 028): the meta line (queue label, "N directions"), the key field
-  // in ink and the other in secondary ink, one line each; a person row leads with its 44 px photo. Click opens the
-  // editor; right-click or a long press opens the row's menu; Delete or Backspace deletes. `wide` (from 1024 px,
-  // §14.7): a list-pane row, no box, the queue label beside the key field, a 36 px photo; `selected` is the open note.
+  // in ink and the other in secondary ink, one line each (a station: its name, then its network, spec 039); a person
+  // row leads with its 44 px photo. Click opens the editor; right-click or a long press opens the row's menu; Delete
+  // or Backspace deletes. `wide` (from 1024 px, §14.7): a list-pane row, no box, the queue label beside the key field,
+  // a 36 px photo; `selected` is the open note.
   let {
     note,
     wide = false,
@@ -24,8 +25,12 @@
   } = $props();
 
   const isPerson = $derived(note.type === "person");
-  const title = $derived(note.fields[isPerson ? "name" : "front"] ?? "");
-  const subtitle = $derived(note.fields[isPerson ? "description" : "back"] ?? "");
+  /** The key field, then the other: front and back; a person's name and description; a station's name and network. */
+  const [titleField, subtitleField] = $derived(
+    ({ basic: ["front", "back"], person: ["name", "description"], station: ["name", "network"] } as const)[note.type],
+  );
+  const title = $derived(note.fields[titleField] ?? "");
+  const subtitle = $derived(note.fields[subtitleField] ?? "");
   const directions = $derived(directionsText(note));
   const photo = $derived(displayablePhoto(note.fields.photo, location.origin));
   /** The photo URL that failed to load: the placeholder until the note's photo changes. */

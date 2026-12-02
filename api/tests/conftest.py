@@ -22,6 +22,27 @@ USER = UUID("00000000-0000-4000-8000-000000000001")
 USER_EMAIL = "user@example.com"
 
 
+def tiny_network() -> dict:
+    """A small network as an agent would send it (spec 039): line 1 is one chain A-F; line 2
+    forks after C (G-C-H and G-C-I). C is the interchange. Stations about 1 km apart."""
+    names = "ABCDEFGHI"
+    return {
+        "city": "Testville",
+        "source": "https://example.org/gtfs.zip",
+        "licence": "ODbL 1.0",
+        "attribution": "Testville Transit",
+        "lines": [
+            {"line": "1", "color": "#FFCD00", "paths": [list("ABCDEF")]},
+            {"line": "2", "color": "#003CA6", "text_color": "#FFFFFF",
+             "paths": [list("GCH"), list("GCI")]},
+        ],
+        "stations": [
+            {"name": n, "lat": 48.80 + 0.009 * i, "lon": 2.30 + (0.01 if n in "GHI" else 0)}
+            for i, n in enumerate(names)
+        ],
+    }  # fmt: skip
+
+
 def add_user(engine: Engine, email: str, user_id: UUID | None = None) -> UUID:
     with Session(engine) as session:
         user = User(email=email) if user_id is None else User(id=user_id, email=email)

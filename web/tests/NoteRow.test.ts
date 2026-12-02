@@ -3,7 +3,9 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import NoteRow from "../src/components/NoteRow.svelte";
+import type { Note } from "../src/lib/types";
 import { note } from "./fakes";
+import noteStation from "./fixtures/note-station.json";
 
 afterEach(() => vi.useRealTimers());
 
@@ -64,5 +66,16 @@ describe("NoteRow", () => {
     });
     await view.rerender({ note: fixed });
     expect(screen.getByTestId("deck.row.ada.photo").tagName).toBe("IMG");
+  });
+
+  it("a station row: its name, then its network; its cards counted as cards (spec 039 AC 24)", () => {
+    const props = { onOpen: vi.fn(), onMenu: vi.fn(), onDelete: vi.fn() };
+    render(NoteRow, { ...props, note: noteStation as Note });
+    const row = screen.getByTestId(`deck.row.${noteStation.id}`);
+    expect([...row.querySelectorAll(":scope > span.block")].map((el) => el.textContent)).toEqual([
+      "Châtelet",
+      "Paris metro",
+    ]);
+    expect(screen.getByTestId(`deck.row.${noteStation.id}.state`).textContent).toBe("2 cards");
   });
 });

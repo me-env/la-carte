@@ -1,0 +1,124 @@
+{
+  "id": "f814c26e-8153-4b7f-87ca-6a133bcb3f4c",
+  "type": "station",
+  "fields": {
+    "name": "Châtelet",
+    "network": "Paris metro"
+  },
+  "cards": [
+    {
+      "id": "39039950-b395-44c1-b6aa-28a1b498aa98",
+      "prompt": [
+        "neighbours",
+        "1"
+      ],
+      "answer": [],
+      "state": "new",
+      "due": "2026-12-02T22:53:15.554547Z",
+      "last_review": null
+    },
+    {
+      "id": "a627fc18-2e2c-4b9e-9659-df6cbae04807",
+      "prompt": [
+        "lines"
+      ],
+      "answer": [],
+      "state": "new",
+      "due": "2026-12-02T22:53:15.554547Z",
+      "last_review": null
+    }
+  ],
+  "next": {
+    "card_id": "39039950-b395-44c1-b6aa-28a1b498aa98",
+    "ready_at": "2026-12-02T22:53:15.554547Z"
+  },
+  "created_at": "2026-12-02T22:53:15.573547Z",
+  "updated_at": "2026-12-02T22:53:15.573547Z",
+  "station": {
+    "network": "Paris metro",
+    "attribution": "Contains data from Île-de-France Mobilités (ODbL, Licence Ouverte 2.0)",
+    "lines": [
+      {
+        "line": "1",
+        "color": "#FFBE00",
+        "text_color": "#000000"
+      },
+      {
+        "line": "4",
+        "color": "#A0006E",
+        "text_color": "#FFFFFF"
+      },
+      {
+        "line": "7",
+        "color": "#FF82B4",
+        "text_color": "#000000"
+      },
+      {
+        "line": "11",
+        "color": "#6E491E",
+        "text_color": "#FFFFFF"
+      },
+      {
+        "line": "14",
+        "color": "#640082",
+        "text_color": "#FFFFFF"
+      }
+    ],
+    "position": {
+      "lat": 48.85863,
+      "lon": 2.34705
+    },
+    "neighbours": [
+      {
+        "line": "1",
+        "toward": "La Défense",
+        "station": "Louvre–Rivoli"
+      },
+      {
+        "line": "1",
+        "toward": "Château de Vincennes",
+        "station": "Hôtel de Ville"
+      },
+      {
+        "line": "4",
+        "toward": "Porte de Clignancourt",
+        "station": "Les Halles"
+      },
+      {
+        "line": "4",
+        "toward": "Bagneux–Lucie Aubrac",
+        "station": "Cité"
+      },
+      {
+        "line": "7",
+        "toward": "La Courneuve–8 mai 1945",
+        "station": "Pont Neuf"
+      },
+      {
+        "line": "7",
+        "toward": "Villejuif–Louis Aragon",
+        "station": "Pont Marie"
+      },
+      {
+        "line": "7",
+        "toward": "Mairie d'Ivry",
+        "station": "Pont Marie"
+      },
+      {
+        "line": "11",
+        "toward": "Rosny–Bois-Perrier",
+        "station": "Hôtel de Ville"
+      },
+      {
+        "line": "14",
+        "toward": "Saint-Denis–Pleyel",
+        "station": "Pyramides"
+      },
+      {
+        "line": "14",
+        "toward": "Aéroport d'Orly",
+        "station": "Gare de Lyon"
+      }
+    ]
+  }
+}

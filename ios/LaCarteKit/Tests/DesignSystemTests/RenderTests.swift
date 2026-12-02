@@ -1,8 +1,10 @@
+import APIClient
 import Foundation
 import SwiftUI
 import Testing
 import UIKit
 
+import APIClient
 @testable import DesignSystem
 
 /// Renders the logo and the design-system gallery to PNGs for design reviews (`scripts/design-review.py`).
@@ -78,6 +80,27 @@ struct RenderTests {
         .environment(\.appTheme, theme)
         .environment(\.colorScheme, scheme)
       try write(view, scale: 3, to: "gallery-\(name).png", expectedPixels: nil)
+    }
+  }
+
+  /// Spec 039: each mock-transit strip, front and revealed, on a 402 pt card width
+  /// (`strip-<card>-<front|revealed>-<theme>.png`).
+  @Test func transitStrips() throws {
+    let names = ["chatelet", "defense", "agnettes", "pelleport"]
+    let strips = [Card].transitFixtures.compactMap(\.transit).filter { $0.angle == .neighbours }
+    for (name, transit) in zip(names, strips) {
+      for revealed in [false, true] {
+        for (theme, appTheme, scheme) in Self.themes {
+          let view = TransitStrip(transit: transit, revealed: revealed)
+            .padding(Theme.Spacing.l)
+            .frame(width: 402)
+            .background(Theme.background)
+            .environment(\.appTheme, appTheme)
+            .environment(\.colorScheme, scheme)
+          let state = revealed ? "revealed" : "front"
+          try write(view, scale: 3, to: "strip-\(name)-\(state)-\(theme).png", expectedPixels: nil)
+        }
+      }
     }
   }
 
