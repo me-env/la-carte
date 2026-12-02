@@ -23,18 +23,17 @@ public struct StudyView: View {
   }
 
   public var body: some View {
-    // One top bar for every phase; only the content below it changes.
-    VStack(spacing: Theme.Spacing.m) {
-      topBar
-        .padding(.horizontal, Theme.Spacing.m)
-      layers
-        // No pull-to-refresh (spec 018): content that fits doesn't move under a drag.
-        .scrollBounceBehavior(.basedOnSize)
-    }
-    // Top-aligned: while the content is empty (last card rated, caught-up not loaded yet) the stack shrinks to
-    // the top bar, which must stay at the top of the safe area, not drop to the middle.
-    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-    .background(Theme.background)
+    // One top bar for every phase; only the content below it changes. An inset, not a stack: the pop's layers run
+    // under it to the screen's top edge while it stays put above them.
+    layers
+      // No pull-to-refresh (spec 018): content that fits doesn't move under a drag.
+      .scrollBounceBehavior(.basedOnSize)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .safeAreaInset(edge: .top, spacing: 0) {
+        topBar
+          .padding(.horizontal, Theme.Spacing.m)
+      }
+      .background(Theme.background)
     .sheet(isPresented: $store.isReportMenuShown) { reportMenu }
     .onAppear { store.send(.onAppear) }
     .onChange(of: scenePhase) { _, phase in
@@ -73,12 +72,8 @@ public struct StudyView: View {
             counterText(Self.text(notice))
               .accessibilityIdentifier(notice.isStepDone ? "study.milestoneNotice" : "study.reportNotice")
               .transition(.opacity)
-          } else if let revisited = store.revisited {
-            counterText("Rated \(StudyCardView.title(revisited.rating))")
-              .accessibilityIdentifier("study.rated")
-              .transition(.opacity)
-          } else if store.phase == .studying, !store.cards.isEmpty {
-            counter
+          } else if store.revisited != nil || (store.phase == .studying && !store.cards.isEmpty) {
+            counterCapsule
           }
         }
       }
@@ -110,7 +105,24 @@ public struct StudyView: View {
     store.ladder?.counter ?? (store.cards.count, "to review")
   }
 
-  /// A glass capsule, the peer of the two circles, that opens the ladder.
+  /// A glass capsule, the peer of the two circles: the counter that opens the ladder, or on a past card the rating
+  /// it was given (spec 038). The capsule stays; only its text cross-fades.
+  private var counterCapsule: some View {
+    ZStack {
+      if let revisited = store.revisited {
+        counterText("Rated \(StudyCardView.title(revisited.rating))")
+          .modifier(CapsuleLabel())
+          .accessibilityIdentifier("study.rated")
+          .transition(.opacity)
+      } else {
+        counter
+          .transition(.opacity)
+      }
+    }
+    .glassEffect(store.revisited == nil ? .regular.interactive() : .regular, in: .capsule)
+  }
+
+  /// Opens the ladder.
   private var counter: some View {
     let (count, unit) = counterValue
     return Button {
@@ -120,12 +132,10 @@ public struct StudyView: View {
         .monospacedDigit()
         .contentTransition(reduceMotion ? .opacity : .numericText(value: Double(count)))
         .animation(Theme.Motion.standard, value: count)
-        .padding(.horizontal, Theme.Spacing.m)
-        .frame(minHeight: 44)
+        .modifier(CapsuleLabel())
         .contentShape(.capsule)
     }
     .buttonStyle(.plain)
-    .glassEffect(.regular.interactive(), in: .capsule)
     .accessibilityLabel("Milestones")
     .accessibilityValue("\(count) \(unit)")
     .accessibilityIdentifier("study.remaining")
@@ -499,6 +509,15 @@ struct MilestonesList: View {
       .accessibilityLabel("\(row.label), \(row.done) of \(row.total)")
       .accessibilityIdentifier("study.milestone.\(row.kind.rawValue)")
     }
+  }
+}
+
+/// The counter capsule's padding, shared by its two texts so the capsule keeps its shape between them.
+private struct CapsuleLabel: ViewModifier {
+  func body(content: Content) -> some View {
+    content
+      .padding(.horizontal, Theme.Spacing.m)
+      .frame(minHeight: 44)
   }
 }
 

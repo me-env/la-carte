@@ -47,14 +47,20 @@ struct PopLayer: ViewModifier {
 
   func body(content: Content) -> some View {
     content
-      .padding([.horizontal, .bottom], Theme.Spacing.m)
+      // On every edge, so a scroll view inside never reaches the safe area and scrolls under the top bar.
+      .padding(Theme.Spacing.m)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
-      .background(Theme.background)
-      .overlay { Theme.Pop.dim.opacity(dim).allowsHitTesting(false) }
+      // Background, dim and shadow run under the top bar and the home indicator: no seam where the safe area starts.
+      .background(Theme.background, ignoresSafeAreaEdges: .all)
+      .overlay {
+        Rectangle().fill(Theme.Pop.dim).ignoresSafeArea().opacity(dim).allowsHitTesting(false)
+      }
       .background(alignment: .leading) {
-        LinearGradient(colors: [Theme.Pop.shadow.opacity(0), Theme.Pop.shadow], startPoint: .leading, endPoint: .trailing)
+        Rectangle().fill(Theme.Pop.shadow)
+          .mask(LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing))
           .frame(width: Theme.Pop.shadowWidth)
           .offset(x: -Theme.Pop.shadowWidth)
+          .ignoresSafeArea()
           .opacity(shadow)
           .allowsHitTesting(false)
       }
