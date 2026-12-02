@@ -13,18 +13,34 @@ public struct BalancedLines: Layout {
 
   public init(isEnabled: Bool = true) { self.isEnabled = isEnabled }
 
-  public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+  /// Each proposed width's result, so a layout pass bisects once per width, not again in `placeSubviews` and in every
+  /// later pass (a rating re-laid the card's four balanced texts some 20 times, spec 035 perf fix). SwiftUI empties
+  /// it whenever the text or its environment changes.
+  public typealias Cache = [CGFloat?: (width: CGFloat?, size: CGSize)]
+
+  public func makeCache(subviews: Subviews) -> Cache { [:] }
+
+  public func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
     guard let text = subviews.first else { return .zero }
     guard isEnabled else { return text.sizeThatFits(proposal) }
-    return Self.balanced(text, width: proposal.width).size
+    return Self.balanced(text, width: proposal.width, cache: &cache).size
   }
 
-  public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+  public func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
     guard let text = subviews.first else { return }
     guard isEnabled else { return text.place(at: bounds.origin, proposal: proposal) }
-    let width = Self.balanced(text, width: proposal.width).width
+    let width = Self.balanced(text, width: proposal.width, cache: &cache).width
     text.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center,
                proposal: ProposedViewSize(width: width, height: nil))
+  }
+
+  private static func balanced(
+    _ text: LayoutSubview, width: CGFloat?, cache: inout Cache
+  ) -> (width: CGFloat?, size: CGSize) {
+    if let result = cache[width] { return result }
+    let result = balanced(text, width: width)
+    cache[width] = result
+    return result
   }
 
   /// The width to propose to the text, and the size it then takes. Bisects between half the width (no balanced
