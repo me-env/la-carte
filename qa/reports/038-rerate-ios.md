@@ -4,7 +4,7 @@ Verdict: **FAIL** (re-run after 217be45: bugs 1–3 fixed, new bug 4; see "Re-ru
 Date: 2026-12-02 · Simulator: iPhone 17 Pro / iOS 27 · branch `rerate` @ 9eab142 (base for comparison: 241945f, before the iOS merge)
 Runs (gitignored): `qa/screenshots/038-ios-mock/` (final mock run, recordings), `qa/screenshots/038-mock2/`
 (`study-revisit-dark`), `qa/screenshots/038-mock3/` (edge-drag recordings), `qa/screenshots/038-ios-e2e/` (live),
-base: `/Volumes/cyprienricque_ssd/la-carte/qa-038-base/qa/screenshots/038-base/`
+base: a temporary base worktree on the external SSD (`qa/screenshots/038-base/`, not kept)
 Commands:
 - `scripts/ios-ui-test.sh --split --record 038-ios-mock -only-testing:…/RerateUITests …/RatingsUITests/testRatings_releaseTiming …/RatingsUITests/testRatings_realDragsAnyDirection …/StudyUITests` ❌ 9 passed, 7 failed, 3 skipped (live variants)
 - `scripts/e2e.sh 038-ios-e2e` ❌ 13 passed, 1 failed (`testStudy_revealRateToCaughtUp_liveAPI`, bug 1); the new `testRerate_rateBackRerate_liveAPI` passes
