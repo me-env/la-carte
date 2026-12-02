@@ -659,6 +659,8 @@ def update_card(session: Session, user_id: UUID, card_id: UUID, changes: CardUpd
     """Edits what this card shows: `front` sets its prompt field, `back` its answer field, on the
     note (so siblings see it). A side showing several fields can't be edited this way."""
     card = _card(session, user_id, card_id)
+    if _note(session, user_id, card.note_id).type == NoteType.station:
+        raise InvalidNote(transit.STATION_NOTES)
     fields: dict[str, str] = {}
     for side, value, names in (
         ("front", changes.front, card.prompt),
@@ -800,8 +802,9 @@ def add_network(
         cards[card.note_id][tuple(card.prompt)] = card
 
     notes_removed = cards_removed = 0
+    kept = {(station, tuple(prompt)) for station, prompt in wanted}
     for station, note in notes.items():
-        prompts = {tuple(prompt) for prompt in wanted.get(station, [])}
+        prompts = {prompt for name, prompt in kept if name == station}
         for prompt, card in cards[note.id].items():
             if prompt not in prompts:
                 session.delete(card)
@@ -812,28 +815,28 @@ def add_network(
 
     new_notes: list[Note] = []
     new_cards: list[Card] = []
-    for station, prompts in wanted.items():
+    for station, prompt in wanted:
         note = notes.get(station)
-        for prompt in prompts:
-            if note is not None and tuple(prompt) in cards.get(note.id, {}):
-                continue
-            created = now + len(new_cards) * timedelta(milliseconds=1)
-            if note is None:
-                fields = {"name": station, "network": name}
-                note = Note(user_id=user_id, type=NoteType.station, fields=fields,
-                            created_at=created, updated_at=created)  # fmt: skip
-                new_notes.append(note)
-            new_cards.append(
-                Card(
-                    user_id=user_id,
-                    note_id=note.id,
-                    prompt=prompt,
-                    answer=[],
-                    created_at=created,
-                    updated_at=created,
-                    due=now,
-                )  # fmt: skip
-            )
+        if note is not None and tuple(prompt) in cards.get(note.id, {}):
+            continue
+        created = now + len(new_cards) * timedelta(milliseconds=1)
+        if note is None:
+            fields = {"name": station, "network": name}
+            note = Note(user_id=user_id, type=NoteType.station, fields=fields,
+                        created_at=created, updated_at=created)  # fmt: skip
+            notes[station] = note
+            new_notes.append(note)
+        new_cards.append(
+            Card(
+                user_id=user_id,
+                note_id=note.id,
+                prompt=prompt,
+                answer=[],
+                created_at=created,
+                updated_at=created,
+                due=now,
+            )  # fmt: skip
+        )
 
     created = row is None
     row = row or TransitNetwork(user_id=user_id, name=name, data={}, angles=[], created_at=now)

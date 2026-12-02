@@ -298,7 +298,7 @@ def test_station_notes_are_read_only(client):  # AC 8
     patched = client.patch(f"/notes/{note['id']}", json={"fields": {"name": "Y"}})
     assert (patched.status_code, patched.json()) == (422, message)
     card = client.patch(f"/cards/{note['cards'][0]['id']}", json={"back": "Y"})
-    assert card.status_code == 422
+    assert (card.status_code, card.json()) == (422, message)
     assert client.delete(f"/notes/{note['id']}").status_code == 204
     assert client.get(f"/notes/{note['id']}").status_code == 404
 
@@ -530,6 +530,8 @@ def test_lines_card_follows_the_first_neighbours_card(session):  # decision 8
     assert c[("neighbours", "1")].created_at < c[("lines",)].created_at
     assert c[("lines",)].created_at < cards_by_station(session)["D"][("neighbours", "1")].created_at
     assert c[("lines",)].created_at < c[("neighbours", "2")].created_at
+    d = cards_by_station(session)["D"]
+    assert d[("neighbours", "1")].created_at < c[("neighbours", "2")].created_at  # line by line
 
 
 # --- AC 16: what agents read --------------------------------------------------------------------

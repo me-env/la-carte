@@ -77,9 +77,9 @@ any other city the agent fetches the official open data itself and the server ch
    checks the official source and imports corrected `data` (and, for a bundled network, `send_feedback` so the file
    gets fixed). A renamed station is a new station (its old schedule is dropped): rare enough.
 8. **Teaching order.** An import creates cards line by line (network line order, then each line's first path from
-   its first station), each station once, with strictly increasing `created_at` (1 ms apart), so new cards arrive in
-   path order: a station's strip shows the one just learned above it. A station's `lines` card is created right after
-   its first `neighbours` card; the siblings rule then spaces them.
+   its first station), with strictly increasing `created_at` (1 ms apart), so new cards arrive in path order: a
+   station's strip shows the one just learned above it. A station's `neighbours` card for a line is created when that
+   line is walked; its `lines` card right after its first card; the siblings rule then spaces them.
 9. **The server builds what the card shows** (`CardRead.transit`); clients draw it and never walk the network. Every
    station card also gets plain-text `front` / `back` for agents (`quiz_me`, `due_cards`) and old clients:
    `neighbours` → front `Line 1: Louvre–Rivoli · ? · Hôtel de Ville`, back `Châtelet`; `lines` → front

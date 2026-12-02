@@ -4,7 +4,7 @@
 "attribution":"Contains data from SYTRAL Mobilités / data.grandlyon.com (Licence Ouverte 2.0)",
 "lines":[
 {"line":"A","color":"#E8308A","text_color":"#FFFFFF","paths":[["Perrache","Ampère - Victor Hugo","Bellecour","Cordeliers","Hôtel de Ville - Louis Pradel","Foch","Masséna","Charpennes Charles Hernu","République Villeurbanne","Gratte-Ciel","Flachet - Alain Gilles","Cusset","Laurent Bonnevay","Vaulx-en-Velin La Soie"]]},
-{"line":"B","color":"#0075BF","text_color":"#FFFFFF","paths":[["Charpennes Charles Hernu","Brotteaux","Gare Part-Dieu - Vivier Merle","Place Guichard","Saxe - Gambetta","Jean Macé","Place Jean Jaurès","Debourg","Stade de Gerland Le LOU","Gare d'Oullins","Oullins Centre","Saint-Genis-Laval Hôpital Sud"]]},
+{"line":"B","color":"#0075BF","text_color":"#FFFFFF","paths":[["Charpennes Charles Hernu","Brotteaux","Gare Part-Dieu - Vivier Merle","Place Guichard","Saxe - Gambetta","Jean Macé","Place Jean Jaurès","Debourg","Stade de Gerland Le LOU","Gare d'Oullins","Oullins Centre","Saint-Genis-Laval Hôpital Lyon Sud"]]},
 {"line":"C","color":"#EC6608","text_color":"#FFFFFF","paths":[["Hôtel de Ville - Louis Pradel","Croix-Paquet","Croix-Rousse","Hénon","Cuire"]]},
 {"line":"D","color":"#009E3D","text_color":"#FFFFFF","paths":[["Gare de Vaise - Gérard Collomb","Valmy","Gorge de Loup","Vieux Lyon - Cathédrale Saint-Jean","Bellecour","Guillotière Gabriel Péri","Saxe - Gambetta","Garibaldi","Sans Souci","Monplaisir Lumière","Grange Blanche","Laennec","Mermoz - Pinel","Parilly","Gare de Vénissieux"]]}],
 "stations":[
@@ -43,7 +43,7 @@
 {"name":"Place Guichard","lat":45.7594,"lon":4.84761},
 {"name":"Place Jean Jaurès","lat":45.73785,"lon":4.83749},
 {"name":"République Villeurbanne","lat":45.77061,"lon":4.87367},
-{"name":"Saint-Genis-Laval Hôpital Sud","lat":45.70121,"lon":4.80467},
+{"name":"Saint-Genis-Laval Hôpital Lyon Sud","lat":45.70121,"lon":4.80467},
 {"name":"Sans Souci","lat":45.74777,"lon":4.86482},
 {"name":"Saxe - Gambetta","lat":45.75378,"lon":4.84701},
 {"name":"Stade de Gerland Le LOU","lat":45.7274,"lon":4.83127},

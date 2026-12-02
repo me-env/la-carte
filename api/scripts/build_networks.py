@@ -4,7 +4,9 @@
 # ///
 """Build the bundled metro networks (spec 039) from official open data.
 
-Run by hand from the repo root when a network changes, then review the diff and commit:
+Run by hand from the repo root when a network changes, then run scripts/api-test.sh (its
+test_bundled_files_are_valid applies the server's rules, transit.validate), review the diff and
+commit:
 
     uv run api/scripts/build_networks.py                 # all six networks
     uv run api/scripts/build_networks.py --only paris-metro --cache /some/dir
@@ -16,8 +18,7 @@ Method: GTFS feeds (Marseille, Lille, Toulouse, Rennes): metro routes, stop patt
 parent stations. Paris and Lyon publish open shapes + stations instead of an ODbL-compatible
 GTFS: stations are ordered by projecting them onto each shape. Either way every line yields
 candidate patterns; short turns (patterns inside a longer one) are dropped and the rest are
-oriented to start at one shared terminus. A self-check applies the server's rules before
-anything is written.
+oriented to start at one shared terminus.
 """
 
 import argparse
@@ -69,24 +70,27 @@ ATTRIBUTION = {
 }
 
 # Paris: per line, the shared first station and the terminuses a full path ends at, main trunk
-# first. Names must match the stations dataset; patterns ending elsewhere are short turns.
+# first. Names as in PARIS_NAMES; patterns ending elsewhere are short turns.
 PARIS_TERMINI: dict[str, tuple[str, tuple[str, ...]]] = {
     "1": ("La Défense", ("Château de Vincennes",)),
     "2": ("Porte Dauphine", ("Nation",)),
-    "3": ("Pont de Levallois", ("Gallieni",)),
+    "3": ("Pont de Levallois–Bécon", ("Gallieni",)),
     "3bis": ("Gambetta", ("Porte des Lilas",)),
-    "4": ("Porte de Clignancourt", ("Bagneux - Lucie Aubrac",)),
-    "5": ("Bobigny Pablo Picasso", ("Place d'Italie",)),
-    "6": ("Charles De Gaulle-Étoile", ("Nation",)),
-    "7": ("La Courneuve 8 Mai 1945", ("Villejuif - Louis Aragon", "Mairie d'Ivry")),
-    "7bis": ("Louis Blanc", ("Pré Saint-Gervais",)),
-    "8": ("Balard", ("Créteil - Pointe du Lac",)),
+    "4": ("Porte de Clignancourt", ("Bagneux–Lucie Aubrac",)),
+    "5": ("Bobigny–Pablo Picasso", ("Place d'Italie",)),
+    "6": ("Charles de Gaulle–Étoile", ("Nation",)),
+    "7": ("La Courneuve–8 mai 1945", ("Villejuif–Louis Aragon", "Mairie d'Ivry")),
+    "7bis": ("Louis Blanc", ("Pré-Saint-Gervais",)),
+    "8": ("Balard", ("Créteil–Pointe du Lac",)),
     "9": ("Pont de Sèvres", ("Mairie de Montreuil",)),
-    "10": ("Gare d'Austerlitz", ("Boulogne - Pont de Saint-Cloud",)),
-    "11": ("Châtelet", ("Rosny-Bois-Perrier",)),
+    "10": ("Gare d'Austerlitz", ("Boulogne–Pont de Saint-Cloud",)),
+    "11": ("Châtelet", ("Rosny–Bois-Perrier",)),
     "12": ("Mairie d'Aubervilliers", ("Mairie d'Issy",)),
-    "13": ("Châtillon-Montrouge", ("Saint-Denis - Université", "Les Courtilles")),
-    "14": ("Saint-Denis Pleyel", ("Aéroport d’Orly",)),
+    "13": (
+        "Châtillon–Montrouge",
+        ("Saint-Denis-Université", "Asnières–Gennevilliers–Les Courtilles"),
+    ),
+    "14": ("Saint-Denis–Pleyel", ("Aéroport d'Orly",)),
 }
 
 # Paris one-way loops whose tracks pass right by the other side's stations, so projection alone
@@ -95,11 +99,11 @@ PARIS_TERMINI: dict[str, tuple[str, tuple[str, ...]]] = {
 PARIS_ONE_WAY: dict[str, dict[str, str]] = {
     "10": {
         "Église d'Auteuil": "out",
-        "Michel Ange-Auteuil": "out",
+        "Michel-Ange–Auteuil": "out",
         "Porte d'Auteuil": "out",
         "Mirabeau": "back",
         "Chardon Lagache": "back",
-        "Michel Ange-Molitor": "back",
+        "Michel-Ange–Molitor": "back",
     },
 }
 
@@ -107,13 +111,88 @@ PARIS_ONE_WAY: dict[str, dict[str, str]] = {
 # only branch serving it. Checked against the IDFM GTFS stop patterns (not a source).
 PARIS_BRANCH_ONLY: dict[str, dict[str, str]] = {"7": {"Porte d'Italie": "Mairie d'Ivry"}}
 
+# Paris: the source mixes "-", " - ", " – " and spaces between name parts. Reviewed against the
+# English Wikipedia line pages (RATP-style): an en dash, unspaced, between name parts; hyphens
+# inside a name part stay ("Saint-Paul", "Champs-Élysées"); straight apostrophes. Source name ->
+# name. A build warns about an entry the source no longer has.
+PARIS_NAMES = {
+    "Alma-Marceau": "Alma–Marceau",
+    "Aubervilliers Pantin - Quatre Chemins": "Aubervilliers–Pantin–Quatre Chemins",
+    "Aéroport d’Orly": "Aéroport d'Orly",
+    "Bagneux - Lucie Aubrac": "Bagneux–Lucie Aubrac",
+    "Barbès-Rochechouart": "Barbès–Rochechouart",
+    "Bobigny Pablo Picasso": "Bobigny–Pablo Picasso",
+    "Bobigny-Pantin - Raymond Queneau": "Bobigny–Pantin–Raymond Queneau",
+    "Boulogne - Jean Jaurès": "Boulogne–Jean Jaurès",
+    "Boulogne - Pont de Saint-Cloud": "Boulogne–Pont de Saint-Cloud",
+    "Bréguet-Sabin": "Bréguet–Sabin",
+    "Buttes-Chaumont": "Buttes Chaumont",
+    "Censier-Daubenton": "Censier–Daubenton",
+    "Champs-Élysées – Clemenceau": "Champs-Élysées–Clemenceau",
+    "Charenton-Écoles": "Charenton–Écoles",
+    "Charles De Gaulle-Étoile": "Charles de Gaulle–Étoile",
+    "Chaussée d'Antin - La Fayette": "Chaussée d'Antin–La Fayette",
+    "Châtillon-Montrouge": "Châtillon–Montrouge",
+    "Cluny-La Sorbonne": "Cluny–La Sorbonne",
+    "Créteil - Pointe du Lac": "Créteil–Pointe du Lac",
+    "Créteil-Université": "Créteil–Université",
+    "Créteil–L’Échat": "Créteil–L'Échat",
+    "Esplanade de la Défense": "Esplanade de La Défense",
+    "Faidherbe Chaligny": "Faidherbe–Chaligny",
+    "Havre-Caumartin": "Havre–Caumartin",
+    "Javel - André Citroën": "Javel–André Citroën",
+    "La Courneuve 8 Mai 1945": "La Courneuve–8 mai 1945",
+    "La Motte Picquet-Grenelle": "La Motte-Picquet–Grenelle",
+    "La Tour Maubourg": "La Tour-Maubourg",
+    "Lamarck-Caulaincourt": "Lamarck–Caulaincourt",
+    "Le Kremlin-Bicêtre": "Le Kremlin–Bicêtre",
+    "Ledru Rollin": "Ledru-Rollin",
+    "Les Courtilles": "Asnières–Gennevilliers–Les Courtilles",
+    "Louvre-Rivoli": "Louvre–Rivoli",
+    "L’Haÿ-les-Roses": "L'Haÿ-les-Roses",
+    "Maisons-Alfort-Les Juilliottes": "Maisons-Alfort–Les Juilliottes",
+    "Maisons-Alfort-Stade": "Maisons-Alfort–Stade",
+    "Malakoff - Plateau de Vanves": "Malakoff–Plateau de Vanves",
+    "Malakoff - Rue Étienne Dolet": "Malakoff–Rue Étienne Dolet",
+    "Marcadet-Poissonniers": "Marcadet–Poissonniers",
+    "Maubert-Mutualité": "Maubert–Mutualité",
+    "Michel Ange-Auteuil": "Michel-Ange–Auteuil",
+    "Michel Ange-Molitor": "Michel-Ange–Molitor",
+    "Montparnasse-Bienvenüe": "Montparnasse–Bienvenüe",
+    "Montreuil - Hôpital": "Montreuil–Hôpital",
+    "Palais Royal - Musée du Louvre": "Palais Royal–Musée du Louvre",
+    "Pont de Levallois": "Pont de Levallois–Bécon",
+    "Pré Saint-Gervais": "Pré-Saint-Gervais",
+    "Quatre Septembre": "Quatre-Septembre",
+    "Reuilly-Diderot": "Reuilly–Diderot",
+    "Richard Lenoir": "Richard-Lenoir",
+    "Richelieu-Drouot": "Richelieu–Drouot",
+    "Romainville - Carnot": "Romainville–Carnot",
+    "Rosny-Bois-Perrier": "Rosny–Bois-Perrier",
+    "Réaumur Sébastopol": "Réaumur–Sébastopol",
+    "Saint-Denis - Porte de Paris": "Saint-Denis–Porte de Paris",
+    "Saint-Denis - Université": "Saint-Denis-Université",
+    "Saint-Denis Pleyel": "Saint-Denis–Pleyel",
+    "Saint-Sébastien-Froissart": "Saint-Sébastien–Froissart",
+    "Strasbourg-Saint-Denis": "Strasbourg–Saint-Denis",
+    "Sully-Morland": "Sully–Morland",
+    "Sèvres-Babylone": "Sèvres–Babylone",
+    "Sèvres-Lecourbe": "Sèvres–Lecourbe",
+    "Thiais - Orly": "Thiais–Orly",
+    "Trinité d'Estienne d'Orves": "Trinité–d'Estienne d'Orves",
+    "Villejuif - Gustave Roussy": "Villejuif–Gustave Roussy",
+    "Villejuif - Louis Aragon": "Villejuif–Louis Aragon",
+    "Villejuif - Léo Lagrange": "Villejuif–Léo Lagrange",
+    "Villejuif Paul Vaillant-Couturier": "Villejuif–Paul Vaillant-Couturier",
+}
+
 # Reviewed fix-ups for the sources' abbreviations and capitals (source name -> full name).
 LYON_NAMES = {
     "Gare de Vaise-G.Collomb": "Gare de Vaise - Gérard Collomb",
     "Hôtel de Ville L. Pradel": "Hôtel de Ville - Louis Pradel",
     "Gare Part-Dieu V.Merle": "Gare Part-Dieu - Vivier Merle",
     "Vieux Lyon Cat. St-Jean": "Vieux Lyon - Cathédrale Saint-Jean",
-    "St-Genis-Laval Hôp. Sud": "Saint-Genis-Laval Hôpital Sud",
+    "St-Genis-Laval Hôp. Sud": "Saint-Genis-Laval Hôpital Lyon Sud",
 }
 LILLE_NAMES = {
     "Chu - Eurasanté": "CHU - Eurasanté",
@@ -336,72 +415,6 @@ def dump(data: dict) -> str:
     )
 
 
-# --- Self-check (the server's validation rules) --------------------------------------------
-
-
-def check(data: dict) -> list[str]:
-    """Every rule the server applies to a bundled network; an empty list means clean."""
-    problems: list[str] = []
-    names = [s["name"] for s in data["stations"]]
-    folded = [n.strip().casefold() for n in names]
-    for n in {n for n in folded if folded.count(n) > 1}:
-        problems.append(f"Two stations named '{n}'.")
-    for s in data["stations"]:
-        if not 1 <= len(s["name"]) <= 80:
-            problems.append(f"'{s['name']}': name must be 1-80 chars.")
-        if not (-90 <= s["lat"] <= 90 and -180 <= s["lon"] <= 180):
-            problems.append(f"'{s['name']}': lat/lon out of range.")
-    coords = {s["name"]: (s["lon"], s["lat"]) for s in data["stations"]}
-    on_a_line: set[str] = set()
-    labels = [line["line"].casefold() for line in data["lines"]]
-    if not 1 <= len(labels) <= 60 or len(set(labels)) != len(labels):
-        problems.append("Lines must be 1-60, labels unique.")
-    for line in data["lines"]:
-        problems += check_line(line, coords)
-        on_a_line |= {s for path in line["paths"] for s in path}
-    problems += [f"'{n}' is on no line." for n in names if n not in on_a_line]
-    if len(names) > 1500:
-        problems.append("A network has at most 1500 stations.")
-    return problems
-
-
-def check_line(line: dict, coords: dict[str, Coord]) -> list[str]:
-    x, paths, problems = line["line"], line["paths"], []
-    if not 1 <= len(x) <= 12:
-        problems.append(f"Line '{x}': label must be 1-12 chars.")
-    for key in ("color", "text_color"):
-        if not re.fullmatch(r"#[0-9A-F]{6}", line.get(key, "")):
-            problems.append(f"Line {x}: {key} must be #RRGGBB.")
-    if not 1 <= len(paths) <= 4:
-        problems.append(f"Line {x}: needs 1-4 paths, has {len(paths)}.")
-    for path in paths:
-        if not 2 <= len(path) <= 200:
-            problems.append(f"Line {x}: a path needs 2-200 stations.")
-        problems += [
-            f"Line {x}: a path visits '{s}' twice." for s in set(path) if path.count(s) > 1
-        ]
-        problems += [f"Line {x}: '{s}' isn't in stations." for s in path if s not in coords]
-    if len({p[0] for p in paths if p}) > 1:
-        problems.append(f"Line {x}: every path must start at the same terminus.")
-    seen: list[list[str]] = []
-    for path in paths:
-        if path in seen or path[::-1] in seen:
-            problems.append(f"Line {x}: two paths are the same.")
-        seen.append(path)
-    hops = [
-        (metres(coords[a], coords[b]), a, b)
-        for path in paths
-        for a, b in zip(path, path[1:], strict=False)
-        if a in coords and b in coords
-    ]
-    if hops:
-        median = statistics.median(h for h, _, _ in hops)
-        for h, a, b in hops:
-            if h > 3000 and h > 4 * median:
-                problems.append(f"Line {x}: {a} -> {b} is {h / 1000:.1f} km (warning W1).")
-    return problems
-
-
 # --- Paris (IDFM open data) ----------------------------------------------------------------
 
 
@@ -462,10 +475,14 @@ def build_paris(cache: Path) -> tuple[dict, dict]:
     by_area: dict[int, list[dict]] = collections.defaultdict(list)
     for g in in_service:
         by_area[g["id_ref_zda"]].append(g)
-    area_name = {
+    source_name = {
         area: collections.Counter(clean(g["nom_gares"]) for g in gs).most_common(1)[0][0]
         for area, gs in by_area.items()
     }
+    unused = set(PARIS_NAMES) - set(source_name.values())
+    if unused:
+        print(f"  paris-metro: unused name fix-ups: {sorted(unused)}", file=sys.stderr)
+    area_name = {area: PARIS_NAMES.get(name, name) for area, name in source_name.items()}
     coords = {
         area_name[a]: mean_coord((g["geo_point_2d"]["lon"], g["geo_point_2d"]["lat"]) for g in gs)
         for a, gs in by_area.items()
@@ -667,10 +684,28 @@ def build_gtfs(cache: Path, slug: str) -> tuple[dict, dict]:
 # --- SOURCES.md ----------------------------------------------------------------------------
 
 
+NAME_CHECKS = {
+    "paris-metro": "English Wikipedia's Paris Métro line pages (RATP-style separators)",
+    "lyon-metro": "French Wikipedia (Saint-Genis-Laval: its Ligne B du métro de Lyon page)",
+}
+
+
+def renamed(slug: str) -> dict[str, str]:
+    if slug == "paris-metro":
+        return PARIS_NAMES
+    if slug == "lyon-metro":
+        return LYON_NAMES
+    return GTFS_NETWORKS[slug]["names"]
+
+
 def sources_section(slug: str, data: dict, sources: dict[str, tuple[str, str]]) -> str:
     rows = "\n".join(
         f"| {name} | <{url}> | {updated} |" for name, (url, updated) in sources.items()
     )
+    names = "\n".join(f"| {old} | {new} |" for old, new in renamed(slug).items())
+    checked = f", checked against {NAME_CHECKS[slug]}" if slug in NAME_CHECKS else ""
+    if names:
+        names = f"\nRenamed from the source{checked}:\n\n| Source | Name |\n|---|---|\n{names}\n"
     return (
         f"## {slug}\n\n"
         f"- City: {data['city']}; licence of the file: {data['licence']}\n"
@@ -678,7 +713,7 @@ def sources_section(slug: str, data: dict, sources: dict[str, tuple[str, str]]) 
         f"- Built: {TODAY.isoformat()}; {len(data['lines'])} lines, "
         f"{len(data['stations'])} stations\n\n"
         "| Dataset | URL | Source updated |\n|---|---|---|\n"
-        f"{rows}\n"
+        f"{rows}\n{names}"
     )
 
 
@@ -720,17 +755,10 @@ def main() -> int:
     cache = args.cache or Path(tempfile.mkdtemp(prefix="la-carte-networks-"))
     print(f"downloads: {cache}")
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    sections, failed = {}, False
+    sections = {}
     started = datetime.now(UTC)
     for slug in args.only or SLUGS:
         data, sources = build(slug, cache)
-        problems = check(data)
-        if problems:
-            failed = True
-            print(f"{slug}: NOT written, {len(problems)} problems:")
-            for p in problems:
-                print(f"  - {p}")
-            continue
         text = dump(data)
         (OUT_DIR / f"{slug}.json").write_text(text, encoding="utf-8")
         sections[slug] = sources_section(slug, data, sources)
@@ -742,7 +770,7 @@ def main() -> int:
     if sections:
         write_sources(sections)
     print(f"done in {(datetime.now(UTC) - started).total_seconds():.0f}s")
-    return 1 if failed else 0
+    return 0
 
 
 if __name__ == "__main__":
