@@ -87,6 +87,8 @@
           class={["flex flex-wrap justify-center gap-2", revealed && "animate-fade-in"]}
           data-testid={revealed ? "study.back" : undefined}
         >
+          <!-- Before reveal every roundel is the same 44 px circle, so a "bis" line is not hinted; a revealed "bis"
+               capsule may widen the row (accepted). -->
           {#each transit.lines as line (line.line)}
             <LineRoundel line={revealed ? line : null} size={44} testid="study.lines.roundel" />
           {/each}
@@ -106,10 +108,19 @@
         <div class="flex min-h-14 items-center gap-4">
           {@render column(row.strokeAbove, row.strokeBelow, row.isHidden ? metrics.hiddenDot : metrics.dot)}
           {#if row.isHidden}
-            <!-- "?" and the name share one cell, so the row has the larger one's size before and after. -->
+            <!-- "?" and the name share one cell, so the row has the larger one's size before and after. On reveal they
+                 cross-fade: the name fades in while a copy of "?" fades out over it. -->
             <span class="grid min-w-0 py-2 font-medium text-ink">
               <span class="invisible col-start-1 row-start-1 text-card-3" aria-hidden="true">{row.name}</span>
               <span class="invisible col-start-1 row-start-1 text-card-1" aria-hidden="true">?</span>
+              {#if revealed}
+                <span
+                  class="col-start-1 row-start-1 animate-fade-out self-center text-card-1 opacity-0"
+                  aria-hidden="true"
+                >
+                  ?
+                </span>
+              {/if}
               <span class="col-start-1 row-start-1 self-center" data-testid="study.strip.hidden">
                 {#if revealed}
                   <span class="block animate-fade-in text-card-3" data-testid="study.back">{row.name}</span>

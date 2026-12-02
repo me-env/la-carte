@@ -106,9 +106,9 @@ describe("a neighbours card", () => {
 
 describe("a lines card", () => {
   it("shows the station over one empty roundel per line, filled in order on reveal (AC 20)", async () => {
-    await shown(find("Montparnasse-Bienvenüe", "lines"));
+    await shown(find("Montparnasse–Bienvenüe", "lines"));
     const station = screen.getByTestId("study.lines.station");
-    expect(station.textContent?.trim()).toBe("Montparnasse-Bienvenüe");
+    expect(station.textContent?.trim()).toBe("Montparnasse–Bienvenüe");
     expect(station.classList.contains("text-ink")).toBe(true);
     const roundels = () => screen.getAllByTestId("study.lines.roundel");
     expect(roundels().map((el) => el.getAttribute("aria-label"))).toEqual(["?", "?", "?", "?"]);
@@ -121,7 +121,7 @@ describe("a lines card", () => {
     // The name recedes once the answer shows, as on every card (spec 017 #17).
     expect(station.classList.contains("text-ink-receded")).toBe(true);
     expect(screen.getByTestId("study.lines").getAttribute("aria-label")).toBe(
-      "Montparnasse-Bienvenüe: lines 4, 6, 12, 13",
+      "Montparnasse–Bienvenüe: lines 4, 6, 12, 13",
     );
   });
 });

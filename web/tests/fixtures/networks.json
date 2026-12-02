@@ -1,6 +1,6 @@
 [
   {
-    "id": "876983af-1203-48b6-bef7-53ac2ae42a09",
+    "id": "11652839-2845-4f35-94a0-8c9f4c0b1475",
     "name": "Paris metro",
     "city": "Paris",
     "bundled": true,
@@ -150,6 +150,118 @@
       {
         "line": "D",
         "color": "#009E3D",
+        "text_color": "#FFFFFF",
+        "stations": 15
+      }
+    ],
+    "angles": null,
+    "lines_chosen": null,
+    "cards": 0
+  },
+  {
+    "id": null,
+    "name": "Marseille metro",
+    "city": "Marseille",
+    "bundled": true,
+    "in_deck": false,
+    "source": "https://transport.data.gouv.fr/datasets/reseaux-de-transports-en-commun-de-la-metropole-daix-marseille-provence-et-des-bouches-du-rhone",
+    "licence": "Licence Ouverte 2.0",
+    "attribution": "Contains data from Métropole Aix-Marseille-Provence / RTM (Licence Ouverte 2.0)",
+    "stations": 29,
+    "lines": [
+      {
+        "line": "M1",
+        "color": "#009FE3",
+        "text_color": "#FFFFFF",
+        "stations": 18
+      },
+      {
+        "line": "M2",
+        "color": "#E30613",
+        "text_color": "#FFFFFF",
+        "stations": 13
+      }
+    ],
+    "angles": null,
+    "lines_chosen": null,
+    "cards": 0
+  },
+  {
+    "id": null,
+    "name": "Lille metro",
+    "city": "Lille",
+    "bundled": true,
+    "in_deck": false,
+    "source": "https://transport.data.gouv.fr/datasets/ilevia-localisation-des-arrets-bus-metro-et-tram-gtfs",
+    "licence": "Licence Ouverte 2.0",
+    "attribution": "Contains data from Métropole Européenne de Lille / Ilévia (Licence Ouverte 2.0)",
+    "stations": 60,
+    "lines": [
+      {
+        "line": "M1",
+        "color": "#FDC41F",
+        "text_color": "#000000",
+        "stations": 18
+      },
+      {
+        "line": "M2",
+        "color": "#E30613",
+        "text_color": "#FFFFFF",
+        "stations": 44
+      }
+    ],
+    "angles": null,
+    "lines_chosen": null,
+    "cards": 0
+  },
+  {
+    "id": null,
+    "name": "Toulouse metro",
+    "city": "Toulouse",
+    "bundled": true,
+    "in_deck": false,
+    "source": "https://transport.data.gouv.fr/datasets/tisseo-reseau-transport-urbain-toulousain",
+    "licence": "ODbL 1.0",
+    "attribution": "Contains data from Tisséo (ODbL)",
+    "stations": 37,
+    "lines": [
+      {
+        "line": "A",
+        "color": "#DB001B",
+        "text_color": "#FFFFFF",
+        "stations": 18
+      },
+      {
+        "line": "B",
+        "color": "#FFDD00",
+        "text_color": "#000000",
+        "stations": 20
+      }
+    ],
+    "angles": null,
+    "lines_chosen": null,
+    "cards": 0
+  },
+  {
+    "id": null,
+    "name": "Rennes metro",
+    "city": "Rennes",
+    "bundled": true,
+    "in_deck": false,
+    "source": "https://transport.data.gouv.fr/datasets/versions-des-horaires-theoriques-des-lignes-de-bus-et-de-metro-du-reseau-star-dans-les-formats-gtfs-et-netex-ainsi-que-les-urls-dacces-au-gtfs-rt-1",
+    "licence": "ODbL 1.0",
+    "attribution": "Contains data from STAR / Rennes Métropole (ODbL)",
+    "stations": 28,
+    "lines": [
+      {
+        "line": "a",
+        "color": "#EE1D23",
+        "text_color": "#FFFFFF",
+        "stations": 15
+      },
+      {
+        "line": "b",
+        "color": "#00893E",
         "text_color": "#FFFFFF",
         "stations": 15
       }

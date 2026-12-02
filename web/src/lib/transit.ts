@@ -41,10 +41,12 @@ export function isCapsule(label: string): boolean {
   return [...label].length > 2;
 }
 
-/** The strip's accessibility label: "Line 1, toward Château de Vincennes: Louvre–Rivoli, unknown station, …". */
+/** The strip's accessibility label: "Line 1, toward Château de Vincennes: Louvre–Rivoli, unknown station, …".
+ *  Without a `to`, the direction is the last stop, so it says "unknown station" too while that stop is the hidden one
+ *  (the label never names the answer before reveal). */
 export function stripLabel(transit: Transit, revealed: boolean): string {
-  const toward = transit.to ?? transit.stops.at(-1) ?? "";
   const stops = transit.stops.map((name, index) => (index === transit.hidden && !revealed ? "unknown station" : name));
+  const toward = transit.to ?? stops.at(-1) ?? "";
   return `Line ${transit.line?.line ?? ""}, toward ${toward}: ${stops.join(", ")}`;
 }
 

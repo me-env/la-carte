@@ -57,10 +57,25 @@ describe("labels", () => {
     expect(stripLabel(byName("Pelleport"), false)).toMatch(/^Line 3bis, toward Porte des Lilas: /);
   });
 
+  it("the strip never names the hidden stop before reveal, even as its direction (AC 17)", () => {
+    // The hidden stop is the line's last terminus: no `to`, so the direction is that stop.
+    const lastHidden = byName("Château de Vincennes");
+    expect([lastHidden.to, lastHidden.hidden]).toEqual([null, lastHidden.stops.length - 1]);
+    const last = "Château de Vincennes";
+    expect(stripLabel(lastHidden, false)).toMatch(/^Line 1, toward unknown station: /);
+    expect(stripLabel(lastHidden, false)).not.toContain(last);
+    expect(stripLabel(lastHidden, true).startsWith(`Line 1, toward ${last}: `)).toBe(true);
+    expect(stripLabel(lastHidden, true).endsWith(`, ${last}`)).toBe(true);
+    // The hidden stop is the first terminus (no `from`): the direction is the other end.
+    const firstHidden = { ...byName("La Défense"), to: null };
+    const [, b, c] = firstHidden.stops;
+    expect(stripLabel(firstHidden, false)).toBe(`Line 1, toward ${c}: unknown station, ${b}, ${c}`);
+  });
+
   it("the lines card says how many lines, then which (AC 20)", () => {
-    const lines = byName("Montparnasse-Bienvenüe", "lines").lines;
-    expect(linesLabel("Montparnasse-Bienvenüe", lines, false)).toBe("Montparnasse-Bienvenüe: 4 lines");
-    expect(linesLabel("Montparnasse-Bienvenüe", lines, true)).toBe("Montparnasse-Bienvenüe: lines 4, 6, 12, 13");
+    const lines = byName("Montparnasse–Bienvenüe", "lines").lines;
+    expect(linesLabel("Montparnasse–Bienvenüe", lines, false)).toBe("Montparnasse–Bienvenüe: 4 lines");
+    expect(linesLabel("Montparnasse–Bienvenüe", lines, true)).toBe("Montparnasse–Bienvenüe: lines 4, 6, 12, 13");
   });
 
   it("names a station's cards by angle (AC 25)", () => {

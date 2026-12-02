@@ -5,8 +5,9 @@
 
   // One note in Cards (web-app.md §5, specs 014c, 028): the meta line (queue label, "N directions"), the key field
   // in ink and the other in secondary ink, one line each (a station: its name, then its network, spec 039); a person
-  // row leads with its 44 px photo. Click opens the editor; right-click or a long press opens the row's menu; Delete or Backspace deletes. `wide` (from 1024 px,
-  // §14.7): a list-pane row, no box, the queue label beside the key field, a 36 px photo; `selected` is the open note.
+  // row leads with its 44 px photo. Click opens the editor; right-click or a long press opens the row's menu; Delete
+  // or Backspace deletes. `wide` (from 1024 px, §14.7): a list-pane row, no box, the queue label beside the key field,
+  // a 36 px photo; `selected` is the open note.
   let {
     note,
     wide = false,

@@ -120,7 +120,11 @@ describe("decoding real API responses", () => {
       );
       for (const line of network.lines) expect(sorted(line)).toEqual(["color", "line", "stations", "text_color"]);
     }
-    expect(list.map((network) => network.in_deck)).toEqual([true, false]);
+    // Paris imported, the other bundled networks not.
+    expect(list.map((network) => [network.name, network.in_deck]).filter(([, inDeck]) => inDeck)).toEqual([
+      ["Paris metro", true],
+    ]);
+    expect(list.length).toBeGreaterThan(1);
   });
 
   it("POST /cards/{id}/review: the rescheduled Card", () => {

@@ -2,11 +2,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, type Api } from "../src/lib/api";
 import type { Note } from "../src/lib/types";
+import { EditorStore } from "../src/state/editor.svelte";
+import { note, settle } from "./fakes";
 import noteStation from "./fixtures/note-station.json";
 
 const station = noteStation as Note;
-import { EditorStore } from "../src/state/editor.svelte";
-import { note, settle } from "./fakes";
 
 const ada = note(
   "ada",
