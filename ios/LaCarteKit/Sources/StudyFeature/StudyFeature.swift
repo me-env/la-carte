@@ -44,6 +44,11 @@ public struct StudyFeature {
     /// The index in `history` of the past card shown instead of the live screen; nil = the live screen.
     var revisiting: Int?
     var isRerating = false
+    /// Asked for while caught up: the queue at the next card's due time (spec 040).
+    var upcoming: Upcoming?
+    /// The cards come from `upcoming` or the snapshot, not yet from a queue load: the next load reconciles them.
+    var isProvisional = false
+    @ObservationStateIgnored var saved = SavedSnapshot()
 
     var revisited: Rated? { revisiting.map { history[$0] } }
 
@@ -99,7 +104,12 @@ public struct StudyFeature {
 
     var answerHint: String? { cards.first?.answerHint }
 
-    public init() {}
+    /// Restores the last queue, if any, so the first frame shows it (spec 040 decision 7).
+    public init() {
+      guard let snapshot = saved.value else { return }
+      @Dependency(\.date.now) var now
+      restore(snapshot, now: now)
+    }
 
     /// The side of the revealed card being edited in place (spec 010).
     public enum Field: Hashable, Sendable {
@@ -167,6 +177,8 @@ public struct StudyFeature {
     case autoRefreshFired
     case remainingTapped
     case queueResponse(Result<Queue, any Error>, afterRating: Bool)
+    /// The answer to the `upcomingCards` asked while caught up until `at` (spec 040).
+    case upcomingResponse(Result<[Card], any Error>, at: Date)
     /// The stats fetched after a rating or a report that left cards in the batch; only a rating shows a step notice.
     case ladderResponse(Result<DeckStats, any Error>, afterRating: Bool)
     case reviewResponse(Result<Reviewed, any Error>, rating: Rating)
@@ -276,7 +288,20 @@ public struct StudyFeature {
         state.draft = kept
         return endEdit(&state)
 
-      case .onAppear, .deckChanged:
+      case .onAppear:
+        // Another server's queue is another account's: start from nothing (spec 040 decision 8).
+        if let snapshot = state.saved.value, snapshot.baseURL != apiClient.baseURL() {
+          state.phase = .loading
+          state.cards = []
+          state.isRevealed = false
+          state.isProvisional = false
+          state.upcoming = nil
+          state.ladder = nil
+          state.saved.$value.withLock { $0 = nil }
+        }
+        return fetchQueue(&state)
+
+      case .deckChanged:
         return fetchQueue(&state)
 
       case .autoRefreshFired, .scenePhaseChanged(.active):
@@ -286,7 +311,13 @@ public struct StudyFeature {
         guard !state.isReviewing, !state.isRerating, state.editing == nil, !state.isSavingEdit else {
           return armAutoRefresh(state)
         }
+        state.promoteUpcoming(now: date.now)
         return fetchQueue(&state)
+
+      case .scenePhaseChanged(.inactive):
+        // On the way back from the background, before `.active`: shows due cards, fetches nothing (spec 018).
+        state.promoteUpcoming(now: date.now)
+        return .none
 
       case .scenePhaseChanged(.background):
         return .cancel(id: CancelID.autoRefresh)
@@ -371,6 +402,7 @@ public struct StudyFeature {
       case .signedOut:
         state.history = []
         state.revisiting = nil
+        state.saved.$value.withLock { $0 = nil }
         return .none
 
       case .deckButtonTapped:
@@ -398,14 +430,29 @@ public struct StudyFeature {
           state.swipeEase = nil
         }
         state.cards = IdentifiedArray(uniqueElements: cards)
+        state.isProvisional = false
         if cards.isEmpty {
           state.phase = queue.stats.total == 0 ? .empty : .caughtUp(nextDue: queue.stats.nextDue)
         } else {
           state.phase = .studying
         }
-        return .merge(notice, armAutoRefresh(state))
+        let upcoming = fetchUpcoming(&state)
+        let snapshot = StudySnapshot(
+          baseURL: apiClient.baseURL(), cards: Array(state.cards), stats: queue.stats, upcoming: state.upcoming
+        )
+        state.saved.$value.withLock { $0 = snapshot }
+        return .merge(notice, armAutoRefresh(state), upcoming)
+
+      case let .upcomingResponse(.success(cards), at):
+        guard state.phase == .caughtUp(nextDue: at) else { return .none }
+        state.upcoming = State.Upcoming(at: at, cards: cards)
+        return .none
+
+      case .upcomingResponse(.failure, _):
+        return .none
 
       case let .ladderResponse(.success(stats), afterRating):
+        state.saved.$value.withLock { $0?.stats = stats }
         return updateLadder(&state, stats: stats, afterRating: afterRating)
 
       case .ladderResponse(.failure, _):
@@ -420,7 +467,9 @@ public struct StudyFeature {
         state.history.removeAll { $0.card.id == reviewed.card.id }
         state.history.append(State.Rated(card: reviewed.card, rating: rating))
         state.history.removeFirst(max(0, state.history.count - Self.historyLimit))
-        return state.cards.isEmpty ? fetchQueue(&state, afterRating: true) : fetchLadder(afterRating: true)
+        // Provisional cards are reconciled by the next load; the rating cancelled the one in flight (spec 040).
+        return state.cards.isEmpty || state.isProvisional
+          ? fetchQueue(&state, afterRating: true) : fetchLadder(afterRating: true)
 
       case let .queueResponse(.failure(error), _), let .reviewResponse(.failure(error), _):
         state.isReviewing = false
@@ -551,6 +600,14 @@ public struct StudyFeature {
       state.curves = state.phase.isCaughtUp ? CurvesFeature.State() : nil
       return .none
     }
+    .onChange(of: \.cards) { _, state in
+      state.saved.$value.withLock { $0?.cards = Array(state.cards) }
+      return .none
+    }
+    .onChange(of: \.upcoming) { _, state in
+      state.saved.$value.withLock { $0?.upcoming = state.upcoming }
+      return .none
+    }
     .ifLet(\.curves, action: \.curves) { CurvesFeature() }
     activityLogging
   }
@@ -594,6 +651,7 @@ public struct StudyFeature {
     state.phase = .unauthorized
     state.history = []
     state.revisiting = nil
+    state.saved.$value.withLock { $0 = nil }
     return .merge(armAutoRefresh(state), .send(.delegate(.signInRequired(sessionExpired: true))))
   }
 
@@ -693,8 +751,10 @@ public struct StudyFeature {
       state.phase = .notSetUp
       state.cards = []
       state.isRevealed = false
+      state.isProvisional = false
       state.history = []
       state.revisiting = nil
+      state.saved.$value.withLock { $0 = nil }
       return .merge(
         .cancel(id: CancelID.load), .cancel(id: CancelID.autoRefresh),
         .send(.delegate(.signInRequired(sessionExpired: false)))
@@ -710,6 +770,21 @@ public struct StudyFeature {
     }
     .cancellable(id: CancelID.load, cancelInFlight: true)
     return .merge(.cancel(id: CancelID.ladder), load)
+  }
+
+  /// While caught up until a known time, asks once what will be due then (spec 040 decision 2); any other phase
+  /// forgets it. A newer load cancels the request.
+  private func fetchUpcoming(_ state: inout State) -> Effect<Action> {
+    guard case let .caughtUp(nextDue?) = state.phase else {
+      state.upcoming = nil
+      return .none
+    }
+    guard state.upcoming?.at != nextDue else { return .none }
+    state.upcoming = nil
+    return .run { [apiClient] send in
+      await send(.upcomingResponse(Result { try await apiClient.upcomingCards(nextDue, 100) }, at: nextDue))
+    }
+    .cancellable(id: CancelID.load)
   }
 }
 

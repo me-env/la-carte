@@ -26,6 +26,7 @@ struct StudyAutoRefreshTests {
         loads.withValue { $0 += 1; return $0 } == 1 ? [] : [cards[0]]
       }
       $0.apiClient.stats = { Self.stats(nextDue: now.addingTimeInterval(10)) }
+      $0.apiClient.upcomingCards = { _, _ in [] }
     }
 
     await store.send(.onAppear)
@@ -33,6 +34,9 @@ struct StudyAutoRefreshTests {
       $0.ladder = Ladder(stats: .plain)
       $0.phase = .caughtUp(nextDue: self.now.addingTimeInterval(10))
       $0.curves = CurvesFeature.State()
+    }
+    await store.receive(\.upcomingResponse) {
+      $0.upcoming = .init(at: self.now.addingTimeInterval(10), cards: [])
     }
     await clock.advance(by: .milliseconds(9_900))
     #expect(loads.value == 1)
@@ -43,6 +47,7 @@ struct StudyAutoRefreshTests {
       $0.cards = [self.cards[0]]
       $0.phase = .studying
       $0.curves = nil
+      $0.upcoming = nil
     }
     #expect(loads.value == 2)
   }
@@ -66,6 +71,7 @@ struct StudyAutoRefreshTests {
         return []
       }
       $0.apiClient.stats = { stats }
+      $0.apiClient.upcomingCards = { _, _ in [] }
     }
     let phase: StudyFeature.State.Phase = stats.total == 0 ? .empty : .caughtUp(nextDue: stats.nextDue)
 
@@ -74,6 +80,10 @@ struct StudyAutoRefreshTests {
       $0.ladder = Ladder(stats: .plain)
       $0.phase = phase
       $0.curves = phase.isCaughtUp ? CurvesFeature.State() : nil
+    }
+    if let nextDue = stats.nextDue {
+      // Asked once: the later loads find the same next due (spec 040).
+      await store.receive(\.upcomingResponse) { $0.upcoming = .init(at: nextDue, cards: []) }
     }
     for check in 1...3 {
       await clock.advance(by: .milliseconds(29_900))
@@ -100,6 +110,7 @@ struct StudyAutoRefreshTests {
         return []
       }
       $0.apiClient.stats = { Self.stats(nextDue: now.addingTimeInterval(-5)) }
+      $0.apiClient.upcomingCards = { _, _ in [] }
     }
 
     await store.send(.onAppear)
@@ -108,6 +119,7 @@ struct StudyAutoRefreshTests {
       $0.phase = .caughtUp(nextDue: self.now.addingTimeInterval(-5))
       $0.curves = CurvesFeature.State()
     }
+    await store.receive(\.upcomingResponse) { $0.upcoming = .init(at: self.now.addingTimeInterval(-5), cards: []) }
     await clock.advance(by: .milliseconds(900))
     #expect(loads.value == 1)
     await clock.advance(by: .milliseconds(100))

@@ -44,6 +44,23 @@ struct LiveAPIClientTests {
     #expect(components.queryItems == [.init(name: "from", value: "2026-11-30T01:00:00Z")])
   }
 
+  /// Spec 040 AC 3: `at` is rounded up to the whole second, so it never asks for a moment before `next_due`.
+  @Test(arguments: [
+    (1_796_033_700.4, "2026-11-30T10:15:01Z"),
+    (1_796_033_700, "2026-11-30T10:15:00Z"),
+  ])
+  func upcomingCardsAsksForTheQueueAtTheNextWholeSecond(at: TimeInterval, sent: String) async throws {
+    let (client, requests) = capturing(response: "[\(cardJSON)]")
+    let cards = try await client.upcomingCards(Date(timeIntervalSince1970: at), 100)
+
+    let request = try #require(requests.value.first)
+    let components = try #require(request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) })
+    #expect(request.httpMethod == "GET")
+    #expect(components.path == "/cards/due")
+    #expect(Set(components.queryItems ?? []) == [.init(name: "limit", value: "100"), .init(name: "at", value: sent)])
+    #expect(cards.map(\.front) == ["bonjour"])
+  }
+
   @Test func addNoteSendsTypeFieldsAndDirections() async throws {
     let (client, requests) = capturing(response: noteJSON)
     _ = try await client.addNote(

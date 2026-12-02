@@ -25,6 +25,7 @@ struct StudyCurvesTests {
       $0.apiClient.stats = {
         DeckStats(total: 3, due: 0, new: 0, reviewedToday: 3, nextDue: nextDues.withValue { $0.removeFirst() })
       }
+      $0.apiClient.upcomingCards = { _, _ in [] }
     }
     let stats = { (nextDue: Date?) in DeckStats(total: 3, due: 0, new: 0, reviewedToday: 3, nextDue: nextDue) }
 
@@ -34,6 +35,7 @@ struct StudyCurvesTests {
       $0.phase = .caughtUp(nextDue: self.now + 60)
       $0.curves = CurvesFeature.State()
     }
+    await store.receive(\.upcomingResponse) { $0.upcoming = .init(at: self.now + 60, cards: []) }
 
     // Caught up again with a new next due: the chart the user opened stays.
     let curves = Curves(
@@ -49,7 +51,9 @@ struct StudyCurvesTests {
     await store.receive(\.queueResponse) {
       $0.ladder = Ladder(stats: stats(self.now + 120))
       $0.phase = .caughtUp(nextDue: self.now + 120)
+      $0.upcoming = nil
     }
+    await store.receive(\.upcomingResponse) { $0.upcoming = .init(at: self.now + 120, cards: []) }
 
     await store.send(.deckChanged)
     await store.receive(\.queueResponse) {
@@ -57,6 +61,7 @@ struct StudyCurvesTests {
       $0.cards = [self.card]
       $0.phase = .studying
       $0.curves = nil
+      $0.upcoming = nil
     }
 
     await store.send(.deckChanged)
@@ -66,6 +71,7 @@ struct StudyCurvesTests {
       $0.phase = .caughtUp(nextDue: self.now + 60)
       $0.curves = CurvesFeature.State()
     }
+    await store.receive(\.upcomingResponse) { $0.upcoming = .init(at: self.now + 60, cards: []) }
     await store.skipInFlightEffects()
   }
 }

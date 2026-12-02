@@ -282,3 +282,38 @@ struct LengthFixturesTests {
     #expect(try await client.rerate(card.id, .good, now).card.due == now + 86_400)
   }
 }
+
+/// Spec 040: the mock answers `upcomingCards` with its queue at `max(at, now)`, as `GET /cards/due?at=` does.
+struct InMemoryUpcomingCardsTests {
+  let now = Date(timeIntervalSince1970: 1_795_000_000)
+
+  @Test func upcomingCardsServesTheQueueAtThatMoment() async throws {
+    var cards = [Card].fixtures
+    cards[0].due = now + 3600
+    cards[1].due = now + 3 * 3600
+    cards[2].due = now - 60
+    let client = APIClient.inMemory(cards: cards, now: now)
+
+    #expect(try await client.dueCards(100).map(\.id) == [cards[2].id])
+    #expect(try await client.upcomingCards(now + 2 * 3600, 100).map(\.id) == [cards[2].id, cards[0].id])
+    #expect(try await client.upcomingCards(now - 3600, 100).map(\.id) == [cards[2].id])
+    #expect(try await client.upcomingCards(now + 2 * 3600, 1).map(\.id) == [cards[2].id])
+  }
+
+  @Test func dueInMakesEveryCardAStartedReviewDueThenByTheRealClock() async throws {
+    let launch = Date()
+    let client = APIClient.inMemory(
+      notes: [Card].fixtures.map(\.basicNote), environment: ["LA_CARTE_DUE_IN": "-60"], now: launch
+    )
+    let due = try await client.dueCards(100)
+    #expect(due.map(\.id) == [Card].fixtures.map(\.id))
+    #expect(due.allSatisfy { $0.state == .review && $0.due == launch - 60 })
+
+    let later = APIClient.inMemory(
+      notes: [Card].fixtures.map(\.basicNote), environment: ["LA_CARTE_DUE_IN": "15"], now: launch
+    )
+    #expect(try await later.dueCards(100).isEmpty)
+    #expect(try await later.stats().nextDue == launch + 15)
+    #expect(try await later.upcomingCards(launch + 15, 100).count == 3)
+  }
+}
