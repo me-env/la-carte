@@ -291,9 +291,7 @@ def test_privacy_page_mentions_study_latency():  # AC 13
     with _app() as client:
         privacy = " ".join(client.get("/privacy").text.split())
     for sentence in (
-        "errors, and how long the app took to show the next card after a rating)",
-        "how fast the web app loads and how long the iPhone app takes to show the next card "
-        "(with the app and iOS version)",
-        "and how long the server took to answer",
+        "errors, and how fast the app responds)",
+        "how fast the apps and the server respond",
     ):
         assert sentence in privacy, sentence

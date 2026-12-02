@@ -139,10 +139,8 @@ None new.
   app. It can ship first.
 
 ### Privacy page (`site/privacy.html`)
-- "App activity" bullet: after "errors" add ", and how long the app took to show the next card after a rating".
-- Usage statistics paragraph: replace "how fast the web app loads" with "how fast the web app loads and how long the
-  iPhone app takes to show the next card (with the app and iOS version)".
-- "Server logs" bullet: append "and how long the server took to answer".
+- Kept generic at the owner's request (2026-12-02): "App activity" ends with "errors, and how fast the app responds";
+  the usage paragraph says "how fast the apps and the server respond"; the server-logs bullet is unchanged.
 - "Last updated" becomes the deploy date. The manager shows the text to the owner before deploy (as in 036).
 
 ## Dashboard (manager, PostHog MCP, once the key is live and the first iOS build with 037b reports)
