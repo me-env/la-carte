@@ -101,6 +101,8 @@ done
 # Spec 010 #16 edits greeting's back to "hello!" then PATCHes it back (net zero); StudyEdit runs before Study.
 # Spec 035 posts two notes to the EMPTY API, rates them over REST, opens the memory chart and deletes them (net zero;
 # Curves runs first).
+# Spec 038 #19 posts one card to the EMPTY API, rates it Got it, swipes back, re-rates it Forgot, checks /activity and
+# MCP review_history, and deletes it (net zero; Rerate runs before Study).
 # Spec 029 #32 studies 3 of the ACTIVITY API's 4 cards (its own deck, so order doesn't matter).
 # Spec 037 #12 studies the LATENCY API's 2 cards (its own deck, PostHog on).
 stage "e2e: live UI tests (ios-ui-test.sh)"
@@ -111,6 +113,7 @@ UI_WORKERS=1 "$ROOT/scripts/ios-ui-test.sh" "$RUN" \
   "-only-testing:LaCarteUITests/DeckUITests/testDeckLabels_matchStudy_liveAPI" \
   "-only-testing:LaCarteUITests/NotesUITests/testNoteEditor_personCreateDelete_liveAPI" \
   "-only-testing:LaCarteUITests/NotesUITests/testNotesStudy_unreachablePhoto_liveAPI" \
+  "-only-testing:LaCarteUITests/RerateUITests/testRerate_rateBackRerate_liveAPI" \
   "-only-testing:LaCarteUITests/ReportUITests/testReport_dropCard_liveAPI" \
   "-only-testing:LaCarteUITests/SettingsUITests/testSettings_setupOnDevice_liveAPI" \
   "-only-testing:LaCarteUITests/StudyEditUITests/testStudyEdit_appendToBack_liveAPI" \
