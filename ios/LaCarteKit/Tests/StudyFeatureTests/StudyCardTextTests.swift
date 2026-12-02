@@ -163,6 +163,23 @@ struct StudyTextLayoutTests {
     #expect(abs(StudyView.drawnWidth(of: "la mer", font: font, in: 370) - width("la mer")) < 0.5)
   }
 
+  /// A balanced side is laid out at its own widest line: at exactly that width, the line still fits whole.
+  @Test func drawnWidthAtALinesOwnWidthIsTheWholeLine() {
+    let font = CardFont.cardFaceMedium.uiFont(.large)
+    for text in ["What is the largest planet", "in the Solar System?", "Who composed The Magic Flute?"] {
+      let width = (text as NSString).size(withAttributes: [.font: font]).width
+      let drawn = StudyView.drawnWidth(of: text, font: font, in: width)
+      #expect(abs(drawn - width) < 0.5, "\(text): \(drawn) vs \(width)")
+    }
+  }
+
+  @Test func onlyTextWithASpaceIsBalanced() {
+    #expect(StudyView.balances("la mer"))
+    #expect(!StudyView.balances("Donaudampfschifffahrtsgesellschaftskapitän"))
+    #expect(!StudyView.balances(" Jupiter \n"))  // trimmed first
+    #expect(!StudyView.balances("10\u{00A0}km"))  // a non-breaking space stays unbreakable
+  }
+
   @Test func layoutDKeepsALeadingAnswerInsideANearlyFullSingleLine() {
     func line(_ width: CGFloat) -> StudyView.TextMeasure {
       StudyView.TextMeasure(width: width, drawnWidth: width, height: 34, twoLines: 34, column: 400)

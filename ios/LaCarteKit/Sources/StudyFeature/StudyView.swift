@@ -246,12 +246,12 @@ public struct StudyView: View {
               } else {
                 VStack(spacing: Theme.Spacing.m) {
                   // A leading question starts at the column's edge, so every paragraph shares one left edge (#16).
-                  prompt(card).placed(promptAlignment, asBlock: false, balance: card.text(.front).contains(" "))
+                  prompt(card).placed(promptAlignment, asBlock: false, balance: Self.balances(card.text(.front)))
                     .onGeometryChange(for: CGFloat.self, of: \.size.height) { questionHeight = $0 }
                   answer(card)
                     .animation(Theme.Motion.standard) { $0.opacity(store.isRevealed ? 1 : 0) }
                     .accessibilityHidden(!store.isRevealed)
-                    .placed(answerAlignment, asBlock: answerIsBlock, width: answerWidth, balance: card.text(.back).contains(" "))
+                    .placed(answerAlignment, asBlock: answerIsBlock, width: answerWidth, balance: Self.balances(card.text(.back)))
                     // Layout D: a leading answer's column is the question's widest line as drawn, at that line's place.
                     .frame(
                       width: answerWidth == nil ? nil : frontMeasure.width,
@@ -266,8 +266,8 @@ public struct StudyView: View {
             .frame(maxWidth: .infinity)
             .background(alignment: .top) {
               VStack {
-                probe(card.promptText, font: card.promptFont, balance: card.text(.front).contains(" "), into: $frontMeasure)
-                probe(card.answerText, font: answerFont(card), balance: card.text(.back).contains(" "), into: $backMeasure)
+                probe(card.promptText, font: card.promptFont, into: $frontMeasure)
+                probe(card.answerText, font: answerFont(card), into: $backMeasure)
               }
             }
             // A person card centres itself, not through the scroll view's alignment (kept for basic cards): that one
@@ -559,11 +559,13 @@ public struct StudyView: View {
   /// A hidden copy of a side's saved text in the column, cut to two lines, with the full text over it: a full text
   /// taller than the cut one has more lines. Laid out with the card, so it follows the width and text size. One
   /// callback per side: two writes to the same state in one layout pass lost one of them. Balanced like the side
-  /// (balancing keeps the line count), so a centred side's widths are the ones drawn.
+  /// (balancing keeps the line count), so a centred side's widths are the ones drawn. A side of 3+ lines is measured
+  /// balanced but drawn leading and unbalanced; only layouts B and C read its width, never the default D.
   private func probe(
-    _ text: String, font cardFont: CardFont, balance: Bool, into measure: Binding<TextMeasure>
+    _ text: String, font cardFont: CardFont, into measure: Binding<TextMeasure>
   ) -> some View {
     let font = cardFont.font
+    let balance = Self.balances(text)
     let textSize = min(dynamicTypeSize, .accessibility2)  // the card text's `dynamicTypeSize` cap
     return Text(text).font(font).lineLimit(2).fixedSize(horizontal: false, vertical: true)
       .frame(maxWidth: .infinity)
@@ -579,7 +581,10 @@ public struct StudyView: View {
             )
           } action: { measured in
             var measured = measured
-            let drawn = Self.drawnWidth(of: text, font: cardFont.uiFont(textSize), in: balance ? measured.width : measured.column)
+            // A balanced text is laid out in its own widest line, with a point to spare: TextKit and SwiftUI round
+            // differently, and at the exact width TextKit could wrap a word early.
+            let width = balance ? measured.width.rounded(.up) + 1 : measured.column
+            let drawn = Self.drawnWidth(of: text, font: cardFont.uiFont(textSize), in: width)
             measured.drawnWidth = min(drawn, measured.width)
             measure.wrappedValue = measured
           }
@@ -591,6 +596,12 @@ public struct StudyView: View {
   }
 
   nonisolated private static let twoLines = "study.twoLines"
+
+  /// Whether a card side's text gets balanced lines: a space check, so one word (a long compound) keeps its own
+  /// breaks. A non-breaking space rightly stays unbreakable; CJK text is never balanced, fine while the app is English.
+  static func balances(_ text: String) -> Bool {
+    text.trimmingCharacters(in: .whitespacesAndNewlines).contains(" ")
+  }
 
   /// The width a side's edit field keeps (the shown block's): a leading answer block's in B and C, a leading D answer's
   /// column; nil spans the column, as the question always does.

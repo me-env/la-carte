@@ -139,7 +139,8 @@ struct StudyRenders {
   }
 
   /// Line breaking (docs/design-system.md), revealed, light and dark: a short phrase, a wrapping question, and a long
-  /// one-word card that must hyphenate, not balance (`screen-study-wrap-<phrase|question|compound>-<theme>-<scheme>.png`).
+  /// one-word card that must hyphenate, not balance, and a question just over one line whose balanced widest line still
+  /// fills 85 % of the column (`screen-study-wrap-<phrase|question|compound|wide>-<theme>-<scheme>.png`).
   @Test func lineBreaking() throws {
     let dir = try #require(ProcessInfo.processInfo.environment["LA_CARTE_RENDER_DIR"])
     try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
@@ -147,6 +148,12 @@ struct StudyRenders {
       ("phrase", CardLines.card("to run, ran, run", "courir, couru, courant (v., irregular)")),
       ("question", CardLines.card("What is the largest planet in the Solar System?", "Jupiter, a gas giant mostly made of hydrogen and helium")),
       ("compound", CardLines.card("Donaudampfschifffahrtsgesellschaftskapitän", "Danube steamship company captain")),
+      // Just over one line: balanced, its widest line is still over 85 % of the column, so the long leading answer
+      // takes that line's width (layout D).
+      ("wide", CardLines.card(
+        "Which river flows through Vienna, Budapest, Belgrade and Bratislava?",
+        "The Danube, Europe's second-longest river: it rises in the Black Forest and runs through ten countries to the Black Sea"
+      )),
     ]
     for (name, card) in cards {
       for look in Self.looks.prefix(2) {
