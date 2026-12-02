@@ -178,3 +178,44 @@ Other checks:
 Tooling request (still open): a DEBUG-only accessibility value naming the last committed gesture (pop / rating /
 cancelled) would replace the frame-strip reading. A `track` mode that flags "text present in two places at once"
 would also have caught bug 4 without looking at frames.
+
+## Re-run after 9326712 (2026-12-02)
+
+Verdict: **PASS**. Bug 4 is fixed, bugs 1–3 stay fixed, rating-drag latency is unchanged and the screens at rest are
+pixel-identical. Branch `rerate` @ 9326712. Runs (gitignored): `qa/screenshots/038-ios-mock4/` (mock, recordings),
+`qa/screenshots/038-ios-e2e3/` (live).
+- `scripts/ios-ui-test.sh --split --record 038-ios-mock4 -only-testing:LaCarteUITests/RerateUITests
+  -only-testing:LaCarteUITests/StudyUITests -only-testing:LaCarteUITests/RatingsUITests` ✅ 29 passed, 0 failed,
+  3 skipped (live variants), 3 shards
+- `scripts/e2e.sh 038-ios-e2e3` ✅ 14 passed, 0 failed (includes `testRerate_rateBackRerate_liveAPI` and
+  `testStudy_revealRateToCaughtUp_liveAPI`); `study-revisit-live-light.png`, `study-rerated-live-light.png`
+- Full UI suite: not run locally (affected classes only; CI runs the full suite)
+
+Criteria 13–17, 19 and 21 pass again with the same tests and evidence as in the previous re-run, now from `038-ios-mock4`
+and `038-ios-e2e3`. Criterion 18 (VoiceOver) stays deferred.
+
+- **Bug 4 fixed** ✅: checked frame by frame (every recorded frame, tap times from `activities.tsv`):
+  - Keep → re-rate Forgot (`testRerate_keepThenRerateForgot.mp4`, tap 7.95 s, pop 8.13–8.43 s): the row switches to
+    "**Forgot** · Got it" in one frame (8.138 s), before the pop starts, and then slides out with the past card as a
+    single row (full frame 8.233 s). There is no second copy, no stationary "Forgot" and no overlapping labels.
+  - Re-rate from All caught up, light (`testRerate_fromCaughtUp.mp4`, tap 9.34 s, pop 9.54–9.79 s) and dark (tap
+    21.03 s, pop 21.21–21.47 s): same result. One row moves with the card, and "All caught up" slides in over it.
+- **Bugs 1–3 still fixed** ✅: `testRerate_onlyVisibleLayerInTree`, `testRerate_edgeDragThresholds`,
+  `testRerate_edgeSwipesOtherSpeeds` and `testRerate_stepsBackAndForward` pass, and so do the Study and Ratings classes.
+- **Rating-drag latency** ✅: `038-ios-mock4/release-timing.txt` gives a median next-card delay of good 0.02 / easy 0.02
+  / again 0.02 s, even in the 3-shard run (previous run alone: 0.02 / 0.02 / 0.03 s). Drag calls take 0.50–0.70 s, as
+  before.
+- **No regression on screens** ✅: all 66 screenshots shared with `038-ios-mock2` were compared (y 57–850 pt, PIL diff >
+  8/255). Every screen at rest is identical, including `study-card`, `study-card-revealed`, `study-caughtup` (light +
+  dark), `study-revisit-*`, `study-revisit-caughtup-*`, `study-revisit-rerated-light`, `study-rerate-failed-*`,
+  `study-backswipe-midway-*`, `study-caughtup-after-rerate-*`, `study-edge-steps-end-light` and every `study-drag-*`.
+  The only diffs are captures taken mid-animation, and they differ only in animation phase (viewed side by side):
+  `study-release-{easy,good}-overlay-light` and `study-long-45deg-rated-light` (dial release dots),
+  `study-doubletap-edit-{light,dark}` (keyboard still sliding up), `study-editing-after-drag-light` (caret blink),
+  `study-caughtup-before-rerate-light` (logo idle motion), plus the contact sheets built from them.
+- Observation (not a bug, same as the keep pop and earlier runs): during either pop the header pill cross-fades from
+  "Rated Got it" to the live header ("2 new") over about 50 ms. On a re-rate, the header shows "Rated Got it" for
+  about 0.1 s while the row already reads "**Forgot**". This is only visible frame by frame.
+
+Tooling request (still open): a DEBUG-only accessibility value naming the last committed gesture, and a `track` mode
+that flags text present in two places at once (see above).
