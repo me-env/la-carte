@@ -26,6 +26,7 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, case, col, delete, func, select
 
+from la_carte_api import transit
 from la_carte_api.models import (
     ACTIVE_REPORT,
     OWNED,
@@ -53,6 +54,11 @@ from la_carte_api.models import (
     FeedbackStatus,
     Identity,
     MeRead,
+    Network,
+    NetworkData,
+    NetworkImport,
+    NetworkImported,
+    NetworkLine,
     Note,
     NoteCreate,
     NoteNext,
@@ -70,6 +76,7 @@ from la_carte_api.models import (
     ReviewLog,
     Settings,
     StrugglingCard,
+    TransitNetwork,
     User,
     utcnow,
 )
@@ -127,6 +134,14 @@ NOTE_TYPES: dict[NoteType, NoteKind] = {
         directions_hint="photo -> name + description, name -> photo + description, "
         "description -> name + photo",
     ),
+    # Made by `add_network` only (spec 039): its cards are angles (`transit.ANGLES`).
+    NoteType.station: NoteKind(
+        fields=("name", "network"),
+        required=frozenset({"name", "network"}),
+        key="name",
+        default_directions=(),
+        directions_hint="",
+    ),
 }
 
 # Person fields removed by spec 014a's amendment, both folded into `description`.
@@ -145,6 +160,14 @@ class CardNotFound(NotFound):
 class NoteNotFound(NotFound):
     def __init__(self, note_id: UUID) -> None:
         super().__init__(f"No note with id {note_id}")
+
+
+class NetworkNotFound(NotFound):
+    def __init__(self, network: UUID | str) -> None:
+        if isinstance(network, UUID):
+            super().__init__(f"No network with id {network}")
+        else:
+            super().__init__(f"No network named '{network}' in the deck.")
 
 
 class ReportNotFound(NotFound):
@@ -314,7 +337,10 @@ def _way_of(card: Card) -> Way:
 
 
 def _card_order(card: Card, note: Note) -> tuple:
-    """Oldest first; cards created together follow the type's field order."""
+    """Oldest first; cards created together follow the type's field order. A station's cards
+    (angles, not fields) are never created together (`add_network`)."""
+    if note.type == NoteType.station:
+        return card.created_at, [], []
     fields = NOTE_TYPES[note.type].fields
     prompt, answer = _way_of(card)
     return card.created_at, [fields.index(f) for f in prompt], [fields.index(f) for f in answer]
@@ -358,14 +384,50 @@ def _note_reads(
     for card in session.exec(select(Card).where(col(Card.note_id).in_(list(cards)))):
         cards[card.note_id].append(card)
     nexts = _next_cards(session, user_id, now or utcnow())
-    return [
-        NoteRead.of(
+    networks = _networks_of(session, user_id, notes)
+    reads = []
+    for note in notes:
+        read = NoteRead.of(
             note,
             sorted(cards[note.id], key=lambda c, n=note: _card_order(c, n)),
             nexts.get(note.id),
         )
-        for note in notes
-    ]
+        if data := networks.get(note.fields.get("network", "")):
+            station = transit.station_view(note.fields["network"], data, note.fields["name"])
+            read = read.model_copy(update={"station": station})
+        reads.append(read)
+    return reads
+
+
+def _networks_of(session: Session, user_id: UUID, notes: Iterable[Note]) -> dict[str, NetworkData]:
+    """The networks the station notes among `notes` belong to, by name."""
+    names = {note.fields.get("network") for note in notes if note.type == NoteType.station}
+    if not names:
+        return {}
+    rows = session.exec(
+        select(TransitNetwork).where(
+            TransitNetwork.user_id == user_id, col(TransitNetwork.name).in_(names)
+        )
+    )
+    return {row.name: NetworkData.model_validate(row.data) for row in rows}
+
+
+def _card_reads(session: Session, user_id: UUID, rows: list[tuple[Card, Note]]) -> list[CardRead]:
+    """`CardRead`s; a station card also gets `transit` and its text `front` / `back`."""
+    networks = _networks_of(session, user_id, (note for _, note in rows))
+    return [_card_read(card, note, networks) for card, note in rows]
+
+
+def _card_read(card: Card, note: Note, networks: dict[str, NetworkData]) -> CardRead:
+    read = CardRead.of(card, note)
+    if note.type != NoteType.station:
+        return read
+    name, network = note.fields.get("name", ""), note.fields.get("network", "")
+    view = (data := networks.get(network)) and transit.card_view(network, data, name, card.prompt)
+    if not view:
+        return read.model_copy(update={"front": name, "back": ""})
+    shown, front, back = view
+    return read.model_copy(update={"transit": shown, "front": front, "back": back})
 
 
 def _matches(note: Note, needle: str) -> bool:
@@ -410,12 +472,12 @@ def list_cards(
     )
     needle = (query or "").strip().casefold()
     rows = ((card, note) for card, note in session.exec(statement) if _matches(note, needle))
-    return [CardRead.of(card, note) for card, note in islice(rows, limit)]
+    return _card_reads(session, user_id, list(islice(rows, limit)))
 
 
 def get_card(session: Session, user_id: UUID, card_id: UUID) -> CardRead:
     card = _card(session, user_id, card_id)
-    return CardRead.of(card, _note(session, user_id, card.note_id))
+    return _card_reads(session, user_id, [(card, _note(session, user_id, card.note_id))])[0]
 
 
 # --- Writing notes -----------------------------------------------------------------------------
@@ -453,6 +515,8 @@ def _add_notes(
     cards: list[Card] = []
     for i, new in enumerate(notes):
         try:
+            if new.type == NoteType.station:
+                raise InvalidNote(transit.STATION_NOTES)
             fields = _clean_fields(new.type, new.fields)
             ways = _ways(new.type, new.directions, fields)
             _check_ways_use_fields(ways, fields)
@@ -502,6 +566,8 @@ def update_note(
     review history stays)."""
     now = now or utcnow()
     note = _note(session, user_id, note_id)
+    if note.type == NoteType.station:
+        raise InvalidNote(transit.STATION_NOTES)
     cards = {_way_of(card): card for card in _cards_of(session, note)}
     fields = _clean_fields(note.type, {**note.fields, **(changes.fields or {})})
     if changes.directions is None:
@@ -529,6 +595,8 @@ def add_direction(
 ) -> NoteRead:
     """A new card for the note, due now."""
     note = _note(session, user_id, note_id)
+    if note.type == NoteType.station:
+        raise InvalidNote(transit.STATION_NOTES)
     current = [_way_of(card) for card in _cards_of(session, note)]
     if (way := _way(note.type, direction, note.fields)) in current:
         raise InvalidNote(f"This note already has the direction {_show(way)}.")
@@ -591,6 +659,8 @@ def update_card(session: Session, user_id: UUID, card_id: UUID, changes: CardUpd
     """Edits what this card shows: `front` sets its prompt field, `back` its answer field, on the
     note (so siblings see it). A side showing several fields can't be edited this way."""
     card = _card(session, user_id, card_id)
+    if _note(session, user_id, card.note_id).type == NoteType.station:
+        raise InvalidNote(transit.STATION_NOTES)
     fields: dict[str, str] = {}
     for side, value, names in (
         ("front", changes.front, card.prompt),
@@ -616,6 +686,198 @@ def delete_card(session: Session, user_id: UUID, card_id: UUID) -> None:
         delete_note(session, user_id, note.id)
     else:
         remove_direction(session, user_id, card_id)
+
+
+# --- Transit networks (spec 039) ---------------------------------------------------------------
+
+
+def _user_networks(session: Session, user_id: UUID) -> list[TransitNetwork]:
+    return list(session.exec(select(TransitNetwork).where(TransitNetwork.user_id == user_id)))
+
+
+def _network_named(session: Session, user_id: UUID, name: str) -> TransitNetwork | None:
+    key = name.strip().casefold()
+    return next((n for n in _user_networks(session, user_id) if n.name.casefold() == key), None)
+
+
+def _station_notes(session: Session, user_id: UUID, network: str) -> list[Note]:
+    notes = session.exec(select(Note).where(Note.user_id == user_id, Note.type == NoteType.station))
+    return [note for note in notes if note.fields.get("network") == network]
+
+
+def _network_cards(session: Session, user_id: UUID) -> dict[str, int]:
+    """network name -> how many cards its station notes have."""
+    counts: dict[str, int] = {}
+    rows = session.exec(
+        select(Note.fields, func.count(col(Card.id)))
+        .join(Card, col(Card.note_id) == col(Note.id))
+        .where(Note.user_id == user_id, Note.type == NoteType.station)
+        .group_by(col(Note.id))
+    )
+    for fields, cards in rows:
+        counts[fields["network"]] = counts.get(fields["network"], 0) + cards
+    return counts
+
+
+def _network(
+    name: str, data: NetworkData, row: TransitNetwork | None, cards: dict[str, int]
+) -> Network:
+    return Network(
+        id=row.id if row else None,
+        name=name,
+        city=data.city,
+        bundled=transit.bundled_name(name) is not None,
+        in_deck=row is not None,
+        source=data.source,
+        licence=data.licence,
+        attribution=data.attribution,
+        stations=len(data.stations),
+        lines=[
+            NetworkLine(
+                **transit.line_view(line).model_dump(),
+                stations=len({name for path in line.paths for name in path}),
+            )
+            for line in data.lines
+        ],
+        angles=row.angles if row else None,
+        lines_chosen=row.lines_chosen if row else None,
+        cards=cards.get(name, 0) if row else 0,
+    )
+
+
+def list_networks(session: Session, user_id: UUID) -> list[Network]:
+    """Every bundled network (bundle order), then the deck's other networks by name. A network
+    in the deck shows the data it was imported with."""
+    mine = {row.name.casefold(): row for row in _user_networks(session, user_id)}
+    cards = _network_cards(session, user_id)
+    networks = []
+    for name, data in transit.bundle().items():
+        row = mine.pop(name.casefold(), None)
+        stored = NetworkData.model_validate(row.data) if row else data
+        networks.append(_network(row.name if row else name, stored, row, cards))
+    for row in sorted(mine.values(), key=lambda row: row.name.casefold()):
+        networks.append(_network(row.name, NetworkData.model_validate(row.data), row, cards))
+    return networks
+
+
+def _not_bundled(name: str) -> transit.InvalidNetwork:
+    return transit.InvalidNetwork(
+        f"No bundled network named '{name}'. Bundled: {', '.join(transit.BUNDLE)}. For another "
+        "network, pass data built from official open data."
+    )
+
+
+def add_network(
+    session: Session, user_id: UUID, request: NetworkImport, now: datetime | None = None
+) -> tuple[NetworkImported, bool]:
+    """Adds the network or makes the deck match it again (decision 6); whether it was created.
+
+    Data used: `request.data`, else the current bundle when the name is bundled, else the data
+    stored with the deck's network. One `station` note per station with a card; per station a
+    `neighbours` card per chosen line and a `lines` card when 2+ lines serve it. Kept cards keep
+    their id and schedule; new ones are due now, created 1 ms apart in teaching order (decision
+    8); notes and cards no longer chosen are deleted (review history stays). Nothing is saved
+    when the data or the choice breaks a rule (`transit.InvalidNetwork`)."""
+    now = now or utcnow()
+    name = transit.check_name(request.network)
+    row = _network_named(session, user_id, name)
+    bundled = transit.bundled_name(name)
+    if request.data is not None:
+        data, source = request.data, None
+    elif bundled:
+        data, source = transit.bundle()[bundled], bundled
+    elif row:
+        data, source = NetworkData.model_validate(row.data), row.bundled_name
+    else:
+        raise _not_bundled(name)
+    name = row.name if row else (bundled or name)
+    data, warnings = transit.validate(data)
+    lines = transit.check_choice(name, data, request.angles, request.lines)
+    angles = [angle for angle in transit.ANGLES if angle in request.angles]
+    wanted = transit.plan(data, angles, lines)
+
+    notes = {note.fields["name"]: note for note in _station_notes(session, user_id, name)}
+    cards: dict[UUID, dict[tuple[str, ...], Card]] = {note.id: {} for note in notes.values()}
+    for card in session.exec(select(Card).where(col(Card.note_id).in_(list(cards)))):
+        cards[card.note_id][tuple(card.prompt)] = card
+
+    notes_removed = cards_removed = 0
+    kept = {(station, tuple(prompt)) for station, prompt in wanted}
+    for station, note in notes.items():
+        prompts = {prompt for name, prompt in kept if name == station}
+        for prompt, card in cards[note.id].items():
+            if prompt not in prompts:
+                session.delete(card)
+                cards_removed += 1
+        if not prompts:
+            session.delete(note)
+            notes_removed += 1
+
+    new_notes: list[Note] = []
+    new_cards: list[Card] = []
+    for station, prompt in wanted:
+        note = notes.get(station)
+        if note is not None and tuple(prompt) in cards.get(note.id, {}):
+            continue
+        created = now + len(new_cards) * timedelta(milliseconds=1)
+        if note is None:
+            fields = {"name": station, "network": name}
+            note = Note(user_id=user_id, type=NoteType.station, fields=fields,
+                        created_at=created, updated_at=created)  # fmt: skip
+            notes[station] = note
+            new_notes.append(note)
+        new_cards.append(
+            Card(
+                user_id=user_id,
+                note_id=note.id,
+                prompt=prompt,
+                answer=[],
+                created_at=created,
+                updated_at=created,
+                due=now,
+            )  # fmt: skip
+        )
+
+    created = row is None
+    row = row or TransitNetwork(user_id=user_id, name=name, data={}, angles=[], created_at=now)
+    row.bundled_name = source
+    row.data = data.model_dump()
+    row.angles = angles
+    row.lines_chosen = lines
+    row.updated_at = now
+    session.add(row)
+    session.add_all(new_notes)
+    session.flush()  # notes before their cards (foreign key; there is no ORM relationship)
+    session.add_all(new_cards)
+    session.commit()
+    network = _network(name, data, row, _network_cards(session, user_id))
+    imported = NetworkImported(
+        network=network,
+        notes_added=len(new_notes),
+        notes_removed=notes_removed,
+        cards_added=len(new_cards),
+        cards_removed=cards_removed,
+        new=new_card_count(session, user_id),
+        warnings=warnings,
+    )
+    return imported, created
+
+
+def remove_network(session: Session, user_id: UUID, network: UUID | str) -> None:
+    """Deletes the network (by id, or by name in any case) with its station notes and their
+    cards. Review history stays."""
+    if isinstance(network, UUID):
+        row = session.get(TransitNetwork, network)
+        row = row if row and row.user_id == user_id else None
+    else:
+        row = _network_named(session, user_id, network)
+    if row is None:
+        raise NetworkNotFound(network)
+    notes = [note.id for note in _station_notes(session, user_id, row.name)]
+    session.exec(delete(Card).where(col(Card.note_id).in_(notes)))
+    session.exec(delete(Note).where(col(Note.id).in_(notes)))
+    session.delete(row)
+    session.commit()
 
 
 # --- Studying ----------------------------------------------------------------------------------
@@ -708,7 +970,7 @@ def due_cards(
 ) -> list[CardRead]:
     """The servable queue (see `_queue`): what can be studied now."""
     queue, _ = _queue(session, user_id, now or utcnow())
-    return [CardRead.of(card, note) for card, note in queue[:limit]]
+    return _card_reads(session, user_id, queue[:limit])
 
 
 def review_card(
@@ -1013,7 +1275,8 @@ def _report_read(session: Session, report: Report) -> ReportRead:
     card = session.get(Card, report.card_id)
     if card is None or card.user_id != report.user_id:
         return ReportRead.of(report, None)
-    return ReportRead.of(report, CardRead.of(card, _note(session, card.user_id, card.note_id)))
+    note = _note(session, card.user_id, card.note_id)
+    return ReportRead.of(report, _card_reads(session, card.user_id, [(card, note)])[0])
 
 
 def report_card(
@@ -1320,14 +1583,14 @@ HISTORY_LIST_MAX = 1000
 STRUGGLING_LIST_MAX = 100
 
 
-def _card_reads(session: Session, user_id: UUID, card_ids: set[UUID]) -> dict[UUID, CardRead]:
+def _card_reads_by_id(session: Session, user_id: UUID, card_ids: set[UUID]) -> dict[UUID, CardRead]:
     """The user's cards that still exist among `card_ids`, as `CardRead`."""
     rows = session.exec(
         select(Card, Note)
         .join(Note, col(Card.note_id) == col(Note.id))
         .where(Card.user_id == user_id, col(Card.id).in_(card_ids))
-    )
-    return {card.id: CardRead.of(card, note) for card, note in rows}
+    ).all()
+    return {read.id: read for read in _card_reads(session, user_id, list(rows))}
 
 
 def review_history(
@@ -1358,7 +1621,7 @@ def review_history(
         col(ReviewLog.reviewed_at).desc(), col(ReviewLog.id).desc()
     ).limit(limit)
     logs = session.exec(statement).all()
-    cards = _card_reads(session, user_id, {log.card_id for log in logs})
+    cards = _card_reads_by_id(session, user_id, {log.card_id for log in logs})
     return [
         ReviewEntry(
             card_id=log.card_id,
@@ -1393,11 +1656,11 @@ def struggling_cards(
     )
     if since is not None:
         statement = statement.where(ReviewLog.reviewed_at >= _utc(since))
+    rows = session.exec(statement).all()
+    reads = _card_reads(session, user_id, [(card, note) for card, note, *_ in rows])
     return [
-        StrugglingCard(
-            card=CardRead.of(card, note), reviews=total, again=failures, last_again_at=last
-        )
-        for card, note, total, failures, last in session.exec(statement)
+        StrugglingCard(card=read, reviews=total, again=failures, last_again_at=last)
+        for read, (_, _, total, failures, last) in zip(reads, rows, strict=True)
     ]
 
 

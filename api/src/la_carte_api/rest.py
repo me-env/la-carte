@@ -9,7 +9,7 @@ from uuid import UUID
 from anyio import from_thread
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
-from la_carte_api import analytics, auth, deck
+from la_carte_api import analytics, auth, deck, transit
 from la_carte_api.analytics import Analytics
 from la_carte_api.auth import (
     AccountDeleter,
@@ -30,6 +30,9 @@ from la_carte_api.models import (
     Curves,
     DeckStats,
     MeRead,
+    Network,
+    NetworkImport,
+    NetworkImported,
     NoteCreate,
     NoteRead,
     NoteType,
@@ -105,6 +108,28 @@ def update_note(session: SessionDep, user: CurrentUser, note_id: UUID, body: Not
 @router.delete("/notes/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_note(session: SessionDep, user: CurrentUser, note_id: UUID):
     _call(deck.delete_note, session, user, note_id)
+
+
+# --- Transit networks (spec 039) ---------------------------------------------------------------
+
+
+@router.get("/networks", response_model=list[Network])
+def list_networks(session: SessionDep, user: CurrentUser):
+    return deck.list_networks(session, user)
+
+
+@router.post("/networks", response_model=NetworkImported, status_code=status.HTTP_201_CREATED)
+def add_network(session: SessionDep, user: CurrentUser, body: NetworkImport, response: Response):
+    """Adds the network (201) or makes the deck match it again (200)."""
+    imported, created = _call(deck.add_network, session, user, body)
+    if not created:
+        response.status_code = status.HTTP_200_OK
+    return imported
+
+
+@router.delete("/networks/{network_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_network(session: SessionDep, user: CurrentUser, network_id: UUID):
+    _call(deck.remove_network, session, user, network_id)
 
 
 # --- Cards -------------------------------------------------------------------------------------
@@ -300,5 +325,5 @@ def _call(operation, *args):
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from error
     except deck.ReviewNotReplaceable as error:
         raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
-    except deck.InvalidNote as error:
+    except (deck.InvalidNote, transit.InvalidNetwork) as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
