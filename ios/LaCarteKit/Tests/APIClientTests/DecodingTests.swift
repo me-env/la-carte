@@ -428,6 +428,12 @@ struct DecodingTests {
     #expect(notes.elements.map(\.type) == [.station])
   }
 
+  @Test func listsSkipStationCardsOfAnUnknownAngle() throws {
+    let map = Self.stationCard.replacingOccurrences(of: #""angle":"neighbours""#, with: #""angle":"map""#)
+    let cards = try JSONDecoder.api.decode(KnownTypes<Card>.self, from: Data("[\(map),\(Self.stationCard)]".utf8))
+    #expect(cards.elements.map(\.transit?.angle) == [.neighbours])
+  }
+
   @Test func aKnownTypeThatFailsToDecodeStillFailsTheList() {
     let broken = #"[{"id":"9d1f0c2e-1a2b-4c3d-8e4f-0000000000ff","type":"basic"}]"#
     #expect(throws: DecodingError.self) {

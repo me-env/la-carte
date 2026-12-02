@@ -1,6 +1,7 @@
 import APIClient
 import ComposableArchitecture
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import StudyFeature
@@ -45,6 +46,20 @@ struct StudyStationTests {
         == "This is the card 00000000-0000-0000-0000-000000000071 in the Alfred la Carte flashcard app.\n"
         + "Question: Line 1: Louvre–Rivoli · ? · Hôtel de Ville\nAnswer: Châtelet\n\n"
     )
+  }
+
+  /// A station card the server sent no strip for draws its plain-text sides; the text path would index its empty
+  /// `answer` and crash.
+  @Test func aStationCardWithoutAStripStillDraws() throws {
+    var card = strip
+    card.transit = nil
+    #expect(card.text(.back) == "")
+    for isRevealed in [false, true] {
+      var state = revealed(card)
+      state.isRevealed = isRevealed
+      let view = StudyView(store: Store(initialState: state) {}).frame(width: 402, height: 874)
+      #expect(try #require(ImageRenderer(content: view).cgImage).width > 0)
+    }
   }
 
   private func revealed(_ card: Card) -> StudyFeature.State {

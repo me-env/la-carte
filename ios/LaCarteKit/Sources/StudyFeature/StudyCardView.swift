@@ -52,8 +52,12 @@ struct StudyCardView: View {
           // transition, so the next card popped in.
           ZStack {
             Group {
-              if card.type == .station, let transit = card.transit {
-                station(transit)
+              if card.type == .station {
+                if let transit = card.transit {
+                  station(transit)
+                } else {
+                  stationWithoutStrip
+                }
               } else if card.type == .person {
                 person(card)
               } else {
@@ -453,6 +457,25 @@ struct StudyCardView: View {
     .accessibilityElement(children: .contain)
     .accessibilityActions { cardActions }
     .accessibilityIdentifier("study.front")
+  }
+
+  /// A station card the server sent no strip for: its plain-text sides, read-only. A station card has no answer
+  /// fields, so the basic card's text path would have none to show.
+  private var stationWithoutStrip: some View {
+    VStack(spacing: Theme.Spacing.m) {
+      Text(card.front)
+        .font(CardText.promptFont(card.front).font)
+        .foregroundStyle(isRevealed ? Theme.recededInk : Theme.ink)
+        .accessibilityIdentifier("study.front")
+      Text(card.back)
+        .font(CardText.answerFont(card.back, questionLeads: false).font)
+        .foregroundStyle(Theme.ink)
+        .opacity(isRevealed ? 1 : 0)
+        .accessibilityHidden(!isRevealed)
+        .accessibilityIdentifier("study.back")
+    }
+    .multilineTextAlignment(.center)
+    .accessibilityActions { cardActions }
   }
 
   /// A person card (spec 014d): photo, name and description end centred as one composition under the photo.

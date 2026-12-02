@@ -178,9 +178,10 @@ public struct TransitStrip: View {
       }
     }
 
-    /// "Line 1, toward Château de Vincennes: Palais Royal–Musée du Louvre, …, unknown station, …" (spec 039).
+    /// "Line 1, toward Château de Vincennes: Palais Royal–Musée du Louvre, …, unknown station, …" (spec 039). Before
+    /// reveal, a hidden last stop is never the direction: the label would name the answer.
     func accessibilityLabel(revealed: Bool) -> String {
-      let toward = to ?? rows.last?.name
+      let toward = to ?? rows.last.flatMap { $0.isHidden && !revealed ? nil : $0.name }
       let stops = rows.map { $0.isHidden && !revealed ? "unknown station" : $0.name }
       let heading = ["Line \(line ?? "")", toward.map { "toward \($0)" }].compactMap(\.self).joined(separator: ", ")
       return "\(heading): \(stops.joined(separator: ", "))"
@@ -188,14 +189,16 @@ public struct TransitStrip: View {
   }
 }
 
-/// A station's roundels in a centred wrapping row (spec 039). On a lines card they start as empty rings with "?" and
-/// fill on reveal; each slot is laid out for its filled roundel, so the row never moves.
+/// A station's roundels in a centred wrapping row (spec 039). On a lines card they start as same-size empty circles
+/// with "?", centred in their slot, so a capsule ("3bis") isn't given away; each slot keeps its filled roundel's width,
+/// so the row never moves on reveal.
 public struct TransitLinesRow: View {
   let lines: [TransitLine]
   let revealed: Bool
   let size: CGFloat
   let font: Font
   let roundelIdentifier: String
+  @ScaledMetric(relativeTo: .headline) private var unit: CGFloat = 1
 
   public init(
     lines: [TransitLine], revealed: Bool, size: CGFloat = Theme.Station.roundelLarge,
@@ -214,13 +217,14 @@ public struct TransitLinesRow: View {
         LineRoundel(line: line, size: size, font: font)
           .opacity(revealed ? 1 : 0)
           .overlay {
-            Capsule(style: .circular)
+            Circle()
               .strokeBorder(Theme.recededInk, lineWidth: Theme.Station.emptyRing)
               .overlay {
                 Text("?")
                   .font(font)
                   .foregroundStyle(Theme.recededInk)
               }
+              .frame(width: size * unit, height: size * unit)
               .opacity(revealed ? 0 : 1)
           }
           .animation(Theme.Motion.standard, value: revealed)

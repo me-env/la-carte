@@ -61,4 +61,27 @@ struct TransitStripTests {
     )
     #expect(layout.accessibilityLabel(revealed: true).contains("Louvre–Rivoli, Châtelet, Hôtel de Ville"))
   }
+
+  /// With no terminus beyond it, the hidden stop is the line's end: the label must not name it as the direction.
+  @Test func theAccessibilityLabelNeverNamesAHiddenEndStop() {
+    let last = TransitStrip.Layout(
+      Transit(
+        angle: .neighbours, network: "Paris metro", line: line1,
+        stops: ["Bérault", "Château de Vincennes"], hidden: 1, from: "La Défense"
+      )
+    )
+    #expect(last.accessibilityLabel(revealed: false) == "Line 1: Bérault, unknown station")
+    #expect(last.accessibilityLabel(revealed: true) == "Line 1, toward Château de Vincennes: Bérault, Château de Vincennes")
+
+    let first = TransitStrip.Layout(
+      Transit(
+        angle: .neighbours, network: "Paris metro", line: line1,
+        stops: ["La Défense", "Esplanade de La Défense"], hidden: 0, to: "Château de Vincennes"
+      )
+    )
+    #expect(
+      first.accessibilityLabel(revealed: false)
+        == "Line 1, toward Château de Vincennes: unknown station, Esplanade de La Défense"
+    )
+  }
 }
