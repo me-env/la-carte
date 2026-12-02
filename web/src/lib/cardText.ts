@@ -14,8 +14,8 @@ export const tierClass: Record<Tier, string> = {
   "card-body": "text-card-body",
 };
 /** One axis per paragraph: 1–2 lines centred and balanced, 3+ leading and pretty. */
-export const centredClass = "text-center text-balance";
-export const leadingClass = "text-left text-pretty";
+export const centredClass = "text-center text-balance card-wrap";
+export const leadingClass = "text-left text-pretty card-wrap";
 
 const segmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
 

@@ -74,7 +74,7 @@ width, about 45–75 characters per line.
 |---|---|---|---|
 | Card text, centred (≤ 2 lines) | `.balancedLines()` (`DesignSystem/LineBreaking.swift`); off for one-word text | `text-balance card-wrap` | Even lines read as one idea; breaks land after commas |
 | Card text, leading (3+ lines) | default `Text` (avoids a lone last word, see below) | `text-pretty card-wrap` | Good rag; no lone last word |
-| Titles, empty and caught-up messages | `.balancedLines()` | `h1–h3`: `text-wrap: balance` (base rule) | A 2-line title must not end on a stub |
+| Titles, empty and caught-up messages | `.balancedLines()` | `h1–h3, button, [role="status"]`: `text-wrap: balance` (base rule) | A 2-line title must not end on a stub |
 | Footnotes, guide paragraphs, alert text | default `Text` / system `Form` footers | `p, li`: `text-wrap: pretty` (base rule) | No lone last word |
 | Buttons, rows, chips | one line; system controls | `text-wrap: balance` if they ever wrap | Labels should fit; when they wrap, keep the lines even |
 | Tokens, URLs, codes | `.lineLimit(1)` + truncation or monospaced block | `break-all` / `overflow-wrap: anywhere` | They have no word breaks |
@@ -89,9 +89,9 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
 - **Web**: `text-wrap: balance` works in Chrome 114+, Firefox 121+ and Safari 17.5+ (Chrome up to 6 lines, Firefox
   up to 10). `text-wrap: pretty` works in Chrome 117+ (last 4 lines only) and Safari 26+ (whole paragraph: evens the
   rag, avoids short last lines). Firefox falls back to normal wrapping. `hyphens: auto` needs `lang`
-  (`<html lang="en">`). `card-wrap` = `hyphens: auto; hyphenate-limit-chars: 10 4 4; overflow-wrap: break-word`: a
-  word of 10+ letters may hyphenate (4+ letters on each side), and anything longer still breaks instead of being
-  clipped (`hyphenate-limit-chars`: Chrome 109+, Firefox 137+, Safari 27.3+). Balance never makes a box narrower, so
+  (`<html lang="en">`). `card-wrap` = `hyphens: auto; hyphenate-limit-chars: 10 4 4; overflow-wrap: break-word`, plus
+  `-webkit-hyphenate-limit-before/after: 4` so Safari < 27.3 keeps the 4 + 4: a word of 10+ letters may hyphenate (4+ letters on
+  each side), and anything longer still breaks instead of being clipped (`hyphenate-limit-chars`: Chrome 109+, Firefox 137+, Safari 27.3+). Balance never makes a box narrower, so
   don't balance a box that is sized to its text and has a background.
 - **Punctuation**: both follow Unicode line breaking (UAX #14). A line never ends on "(" or an opening quote, and
   never starts with ")", ",", "." or "?". Balance then tends to put the break after a comma ("courir, couru, /

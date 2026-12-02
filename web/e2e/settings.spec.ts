@@ -377,7 +377,8 @@ test("tokens_list: rows with name and detail, stats tokens hidden, Back returns 
   const expiringDetail = await detail(expiring.id);
   const expiresYear = String(new Date(expiring.expires_at).getFullYear());
   expect(expiringDetail).toMatch(/^Created \d{1,2} \w{3} · Never used · Expires \d{1,2} \w{3}( \d{4})?$/);
-  expect(expiringDetail.endsWith(year), "30 days on").toBe(expiresYear !== year);
+  // 30 days on: the year shows only when it isn't this year (from 2 Dec, the expiry is next year).
+  expect(expiringDetail.endsWith(` ${expiresYear}`), "30 days on").toBe(expiresYear !== year);
   expect(await detail(yearly.id)).toMatch(new RegExp(`· Expires \\d{1,2} \\w{3} ${Number(year) + 1}$`));
   // Each part stays on one line (no break inside "Last used 2 hours ago").
   for (const part of await page.getByTestId(`tokens.row.${e2e.id}`).locator("small span").all())
