@@ -7,6 +7,7 @@ import {
   expectedSignedOut401,
   newUser,
   rest,
+  shot,
   signIn,
   test,
   type User,
@@ -41,7 +42,7 @@ async function studyDeck(page: Page, pairs: [string, string][]): Promise<User> {
   return user;
 }
 
-test("study_fullFlow: Space/Enter/click reveal, keys 1–4 and arrows, buttons, '15 new done', all caught up (AC 8–12, 19)", async ({
+test("study_fullFlow: Space/Enter/click reveal, keys 1–4 and arrows, buttons, all caught up with no '15 new done' over it (AC 8–12, 19)", async ({
   page,
 }) => {
   test.setTimeout(90_000);
@@ -83,13 +84,64 @@ test("study_fullFlow: Space/Enter/click reveal, keys 1–4 and arrows, buttons, 
     await expect.poll(() => ratings.length).toBe(index + 1);
   }
   expect(ratings).toEqual(steps.map((step) => step[2]));
-  await expect(page.getByTestId("study.milestoneNotice")).toHaveText("15 new done");
+  // The last rating ends the 15-card step and the deck: All caught up already says so, no "15 new done" over it.
   await expect(page.getByTestId("study.message")).toHaveText("All caught up");
+  await expectNoStepNotice(page);
   await expect(page.getByTestId("study.logo")).toBeVisible();
   await expect(page.getByTestId("study.nextDue")).toHaveText(/^Next card in /);
   // The server agrees: nothing left to study now.
   expect(await rest(user, "GET", "/cards/due")).toEqual([]);
 });
+
+/** The step notice is absent at every sample over the next 3 s (it would last 2 s). Plain counts, no retrying
+ *  `expect`: that would wait for a notice to fade and pass. */
+async function expectNoStepNotice(page: Page) {
+  for (let i = 0; i < 30; i++) {
+    expect(await page.getByTestId("study.milestoneNotice").count(), "a step notice over All caught up").toBe(0);
+    await page.waitForTimeout(100);
+  }
+}
+
+for (const scheme of ["light", "dark"] as const) {
+  test.describe(() => {
+    test.use({
+      colorScheme: scheme,
+      // In WebKit, page.screenshot injects a <style> the CSP refuses (as in screens.spec.ts); study_fullFlow, which
+      // takes no screenshot, holds AC 4 at zero.
+      allowConsole: {
+        patterns: [
+          expectedSignedOut401,
+          /^style-src-elem blocked inline on \/app\/$/,
+          /^Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear/,
+        ],
+      },
+    });
+    test(`study_stepNotice_${scheme}: a step that ends with cards left shows '15 new done'; the deck's end shows none (AC 14)`, async ({
+      page,
+      browserName,
+    }) => {
+      test.setTimeout(90_000);
+      const words = Array.from({ length: 16 }, (_, i) => [`word ${i + 1}`, `answer ${i + 1}`] as [string, string]);
+      await studyDeck(page, words);
+      const ratings = recordRatings(page);
+      for (let index = 0; index < 15; index++) {
+        await expect(front(page)).toHaveText(`word ${index + 1}`);
+        await page.keyboard.press("Space");
+        await expect(back(page)).toHaveText(`answer ${index + 1}`);
+        await page.keyboard.press("3");
+        await expect.poll(() => ratings.length).toBe(index + 1);
+      }
+      await expect(page.getByTestId("study.milestoneNotice")).toHaveText("15 new done");
+      await expect(front(page)).toHaveText("word 16");
+      await shot(page, browserName, `study-step-notice-${scheme}`);
+      await page.keyboard.press("Space");
+      await page.keyboard.press("3");
+      await expect(page.getByTestId("study.message")).toHaveText("All caught up");
+      await expectNoStepNotice(page);
+      await shot(page, browserName, `study-caughtup-no-notice-${scheme}`);
+    });
+  });
+}
 
 test("study_ratingBeforeRevealDoesNothing (AC 11)", async ({ page }) => {
   await studyDeck(page, [["greeting", "hello"]]);
