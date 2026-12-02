@@ -87,6 +87,41 @@ public enum Theme {
     }
   }
 
+  /// A station card (spec 039 "Design notes", docs/design-system.md "Content colours"): a line strip, or a station's
+  /// roundels. Line colours are content (`Color(hex:)`), never tokens; everything else here is. Sizes are at the
+  /// default text size: roundels, the dot column and rows scale with Dynamic Type, the stroke, dots and rings don't.
+  public enum Station {
+    /// The strip's column, centred in the card; its width never depends on the labels.
+    public static let maxWidth: CGFloat = 340
+    public static let stroke: CGFloat = 6
+    public static let dot: CGFloat = 14
+    /// The hidden stop's dot.
+    public static let hiddenDot: CGFloat = 22
+    public static let dotRing: CGFloat = 3.5
+    /// A stop's row at least; a wrapped name grows it.
+    public static let rowPitch: CGFloat = 56
+    /// A terminus ("↑ La Défense") row at least.
+    public static let terminusPitch: CGFloat = 44
+    /// The strip's roundel, also the dot column's width; a lines card's roundels; the editor's.
+    public static let roundel: CGFloat = 36
+    public static let roundelLarge: CGFloat = 44
+    public static let roundelSmall: CGFloat = 28
+    /// A capsule roundel's ("3bis") side padding, at `roundel` size.
+    public static let capsulePadding: CGFloat = 11
+    /// A lines card's empty roundel.
+    public static let emptyRing: CGFloat = 1.5
+    /// Between a lines card's station name and its roundels.
+    public static let linesGap = Spacing.l + Spacing.xs
+    /// Stop names: regular, so the "?" is the screen's one strong weight.
+    public static let stopFont = Font.title3
+    public static let hiddenFont = Font.cardFace
+    public static let revealedFont = Font.cardFaceSmall
+    public static let terminusFont = Font.subheadline
+    public static let roundelFont = Font.system(.title3, weight: .semibold)
+    public static let roundelLargeFont = Font.system(.title2, weight: .semibold)
+    public static let roundelSmallFont = Font.system(.subheadline, weight: .semibold)
+  }
+
   /// The memory chart (spec 035, docs/design-system.md "Memory chart"): thin lines, no grid, the lead line pink.
   public enum Chart {
     /// Plot height as a share of its width (4:3).
@@ -293,6 +328,11 @@ public enum CardText {
 }
 
 extension Color {
+  /// A line's colour from the data (`#RRGGBB`, validated by the server, spec 039 V3); anything else reads as black.
+  public init(hex: String) {
+    self.init(hex: UInt32(hex.dropFirst(), radix: 16) ?? 0)
+  }
+
   fileprivate init(hex: UInt32) {
     self.init(
       .sRGB,
