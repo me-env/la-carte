@@ -123,7 +123,7 @@ any other city the agent fetches the official open data itself and the server ch
 | 4 | Importing again with other angles/lines: kept cards keep `id`, `state`, `due`; added ones are `new`; dropped cards and notes of stations no longer chosen are deleted and their `ReviewLog` rows stay; a deleted station note comes back | unit |
 | 5 | A `neighbours` card's `transit`: `line` = its line, `stops` = up to 2 stations before and after along the first path holding the station, top = the path's first station side, `hidden` = the station's index; `from` / `to` = the path's termini, `null` when that terminus is itself in `stops` (so a terminus station has `hidden` 0 or last and its own name is never in `from`/`to`). Cases tested: middle (Châtelet, line 1), terminus (La Défense: `hidden` 0, `from` null), second stop, a branch-only station (Mairie d'Ivry branch), a trunk station of line 7 (first path) | unit |
 | 6 | A `lines` card's `transit.lines` lists the station's lines in network line order; `stops` = `[]`, `line` = `null`; `front` / `back` follow decision 9 for both angles | unit |
-| 7 | `GET /notes/{id}` / `find_notes` of a station note: `fields` = `{name, network}`, `station` = `{network, lines, position: {lat, lon}, neighbours: [{line, toward, station}]}` (one entry per line and terminus direction); basic/person notes have `station: null` | unit |
+| 7 | `GET /notes/{id}` / `find_notes` of a station note: `fields` = `{name, network}`, `station` = `{network, attribution, lines, position: {lat, lon}, neighbours: [{line, toward, station}]}` (one entry per line and terminus direction); basic/person notes have `station: null` | unit |
 | 8 | `POST /notes` / `add_notes` with `type: station`, `PATCH /notes/{id}` / `update_note` / `add_direction` on a station note → 422 / `ToolError` "Station notes come from a network: use add_network."; `DELETE /notes/{id}` deletes it | unit |
 | 9 | Agent `data` breaking each validation rule V1–V12 is refused with that rule's message and nothing is saved (one test per rule) | unit |
 | 10 | A hop longer than 3 km and more than 4× the line's median hop is saved and listed in the reply's `warnings` ("Line 7: Porte d'Italie → Saint-Lazare is 6.1 km, far longer than the line's other hops: check the order.") | unit |
@@ -235,7 +235,7 @@ path; a station's neighbours are read from the paths.
 No new feature module; the strip is presentational.
 - `APIClient` models: `NoteType.station` (`fields` `["name", "network"]`); `Card.transit: Transit?` =
   `{angle, network, line: TransitLine?, stops: [String], hidden: Int?, from: String?, to: String?, lines: [TransitLine]}`;
-  `TransitLine` = `{line, color, textColor}`; `Note.station: Station?` = `{network, lines: [TransitLine]}` (the
+  `TransitLine` = `{line, color, textColor}`; `Note.station: Station?` = `{network, attribution, lines: [TransitLine]}` (the
   rest of the API object is not decoded); `Network` + `listNetworks()` only if needed by a test helper (else none: the
   app doesn't import networks in v1). Lossy list decoding for unknown types (AC 27) in `APIClient`.
   `InMemoryAPIClient` gets a `mock-transit` deck (`LA_CARTE_API=mock-transit`): Paris line 1 Châtelet + La Défense,
@@ -282,7 +282,7 @@ REST:
   "line": {"line": "1", "color": "#FFBE00", "text_color": "#000000"},
   "stops": ["Palais Royal–Musée du Louvre", "Louvre–Rivoli", "Châtelet", "Hôtel de Ville", "Saint-Paul"],
   "hidden": 2, "from": "La Défense", "to": "Château de Vincennes", "lines": []}
-"station": {"network": "Paris metro", "lines": [{"line": "1", …}, …], "position": {"lat": 48.8586, "lon": 2.347},
+"station": {"network": "Paris metro", "attribution": "Contains data from Île-de-France Mobilités (ODbL, Licence Ouverte 2.0)", "lines": [{"line": "1", …}, …], "position": {"lat": 48.8586, "lon": 2.347},
   "neighbours": [{"line": "1", "toward": "La Défense", "station": "Louvre–Rivoli"}, …]}
 ```
 MCP tools (thin wrappers, same schemas): `list_networks()`, `add_network(network, angles, lines=None, data=None)`,
