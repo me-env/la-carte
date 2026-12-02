@@ -431,7 +431,8 @@ struct StudyCardView: View {
   /// A station card (spec 039): its strip or its lines, revealed in place; no inline edit (AC 23). `study.front` wraps
   /// the whole prompt; `study.back` is the revealed stop name (strip) or the roundel row (lines), as on the web.
   private func station(_ transit: Transit) -> some View {
-    // Its own container around the strip's or the lines' one, so both identifiers stay.
+    // Its own container around the strip's or the lines' one. A container whose only child is another container
+    // merges into it (one element, the outer id wins), so a hidden, empty sibling keeps the two apart.
     VStack(spacing: 0) {
       switch transit.angle {
       case .neighbours:
@@ -453,6 +454,7 @@ struct StudyCardView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("study.lines")
       }
+      Color.clear.frame(width: 0, height: 0).accessibilityElement().accessibilityHidden(true)
     }
     .accessibilityElement(children: .contain)
     .accessibilityActions { cardActions }

@@ -83,17 +83,25 @@ public struct TransitStrip: View {
   private func stop(_ row: Layout.Row) -> some View {
     Group {
       if row.isHidden {
+        // Laid out for both the "?" and the name, so nothing moves; only the one shown is drawn and in the tree.
         ZStack(alignment: .leading) {
-          Text("?")
-            .font(Theme.Station.hiddenFont)
-            .opacity(revealed ? 0 : 1)
-            .accessibilityHidden(revealed)
-          Text(row.name)
-            .font(Theme.Station.revealedFont)
-            .opacity(revealed ? 1 : 0)
-            .accessibilityHidden(!revealed)
-            .accessibilityIdentifier("study.back")
+          Text("?").font(Theme.Station.hiddenFont).hidden()
+          Text(row.name).font(Theme.Station.revealedFont).hidden()
         }
+        .overlay(alignment: .leading) {
+          if revealed {
+            Text(row.name)
+              .font(Theme.Station.revealedFont)
+              .transition(.opacity)
+              .accessibilityIdentifier("study.back")
+          } else {
+            Text("?")
+              .font(Theme.Station.hiddenFont)
+              .transition(.opacity)
+          }
+        }
+        // The row's frame is its elements' union: this one spans the slot, so it doesn't change on reveal either.
+        .background { Color.clear.accessibilityElement().accessibilityHidden(true) }
         .foregroundStyle(Theme.ink)
         .animation(Theme.Motion.standard, value: revealed)
         .accessibilityElement(children: .contain)
