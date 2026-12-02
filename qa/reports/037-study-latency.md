@@ -1,8 +1,43 @@
 # QA: 037 Study latency
 
-Verdict: **FAIL** (one spec deviation in the request log line, bug 1; everything else passes)
-Date: 2026-12-02 · Simulator: iPhone 17 Pro / iOS 27 · Branch `study-latency` @ 9cbb803 (037a + 037b + main)
-Runs: `qa/screenshots/037-e2e/` (live), `qa/screenshots/037-mock/` (Study regression)
+Verdict: **PASS** (re-validation of 21a9ec7: bug 1 fixed, see "Re-validation" below)
+Date: 2026-12-02 · Simulator: iPhone 17 Pro / iOS 27 · Branch `study-latency` @ 21a9ec7 (first run @ 9cbb803)
+Runs: `qa/screenshots/037b-e2e/` (live, re-validation), `qa/screenshots/037-e2e/` (live, first run),
+`qa/screenshots/037-mock/` (Study regression)
+
+## Re-validation @ 21a9ec7 (route templates for OAuth/mount routes; `uvicorn.access` no longer exported)
+- `scripts/e2e.sh 037b-e2e` ✅ 13 passed, 0 failed, 0 skipped (2.4 min), including
+  `StudyLatencyUITests/testStudyLatency_loggedAndForwarded_liveAPI`
+- `scripts/api-test.sh` ✅ 960 passed, fake sign-in OK
+- **Route templates (bug 1)**, `037b-e2e/logs/api/api.log` (the e2e sign-in): `GET /authorize 302`,
+  `GET /oauth/fake/authorize 302`, `GET /oauth/callback 302`, `POST /token 200`, `POST /me/tokens 201`; 0 `unmatched`
+  in `api.log`, `api-empty.log`, `api-activity.log`. The only `unmatched` in the run is `api-latency.log`'s
+  `GET unmatched 404` for the test's deliberate `GET /no-such-route`.
+- **Supplementary run** (fake-provider API with `phc_test` and `qa/tools/posthog-capture.py`, outside the repo run
+  folder): `scripts/api-fake-signin.sh`, then curl. Logged templates: `/.well-known/oauth-authorization-server` 200,
+  `/.well-known/oauth-protected-resource/mcp` 200, `/.well-known/oauth-protected-resource` 200, `/authorize` 400,
+  `POST /token` 401, `POST /register` 400, `POST /mcp` 401, `/privacy`, `/support`, `/` 200,
+  `/app/{path:path}` 404 (a matched route answering 404: correct, it is not `unmatched`),
+  `POST /cards/{card_id}/review` 200 and 404 (unknown id). `unmatched 404` appears only for `/nope`,
+  `/cards/<uuid>/nothing` and `POST /cards//review`, which are real no-route 404s.
+- **Exported PostHog log records** (OTLP protobuf decoded from the capture): e2e has 31 records
+  (25 `la_carte_api.http`, matching the 25 non-health request lines in `api-latency.log`, plus 6 `uvicorn.error`);
+  the supplementary run has 37 + 17. There are **0 `uvicorn.access` records and 0 card UUIDs** in any record body or
+  attribute (the reviewed card's id `602fb7ac-…` is absent). The only IP-shaped string is uvicorn's startup line
+  `Uvicorn running on http://127.0.0.1:<port>`: that's the server's bind address, not a client's. No client
+  IP is present.
+- **`study_latency` captures** (`037b-e2e/study-latency-posthog.json` against `study-latency-activity.json`): 2
+  captures for 2 ratings. `next_card`: review 42, refill null, request 42, render 8, total 50, server 20 (log
+  `review 200 20.0ms`), `refill: false`. `caught_up`: review 16 + refill 27 = request 43, + render 18 = total 61,
+  server 11 (log `10.9ms`), `refill: true`. `timestamp` equals `at`, `process_person_profile: false`,
+  `app: la-carte`, `source: ios`, one daily `distinct_id`. There is no `card_id`, `session`, `tz` or event id.
+  `review_rated.duration_ms` 9 and 6 (int).
+  The fixture logged 0 `PostHog send failed` warnings.
+- Screens: `037b-e2e/latency-live-{revealed,next-card,caught-up}-light.png` look the same as the first run.
+  The revealed shot is taken mid crossfade ("Show answer" fading under "Forgot / Got it"), the same frame as
+  `037-e2e`. That's the snapshot timing, not an app change (21a9ec7 touches only `api/` and docs).
+
+## First run @ 9cbb803
 Commands:
 - `scripts/e2e.sh 037-e2e` ✅ 13 passed, 0 failed (2.7 min), including the new
   `StudyLatencyUITests/testStudyLatency_loggedAndForwarded_liveAPI`
@@ -77,7 +112,9 @@ No changed line break, truncation, layout shift or colour. The design-system che
 no visible change, and the light and dark screens match main.
 
 ## Bugs
-1. **Routes outside FastAPI's router log as `unmatched` with real statuses (spec 037 decision 2).**
+None open. Bug 1 below is **fixed in 21a9ec7** (verified above).
+
+1. ~~**Routes outside FastAPI's router log as `unmatched` with real statuses (spec 037 decision 2).**~~ Fixed.
    Steps: start the API (`LA_CARTE_OWNER_EMAIL=e2e@example.com LA_CARTE_API_TOKEN=tok LA_CARTE_PORT=18913 uv run
    la-carte-api`), then `curl /.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource/mcp`,
    `/authorize`, `POST /token`, or run `scripts/api-fake-signin.sh` (`/authorize`, `/oauth/fake/authorize`,
@@ -92,8 +129,8 @@ no visible change, and the light and dark screens match main.
    for one OAuth route (e.g. `/.well-known/oauth-authorization-server` → its path, `POST /token` → `/token`).
 
 ## Observations (not blocking)
-- The exported `uvicorn.access` records still hold raw paths with card ids (`POST /cards/<UUID>/review`). This is
-  036 observation 1, unchanged. The new `la_carte_api.http` records hold no id, as 037 requires.
+- ~~The exported `uvicorn.access` records still hold raw paths with card ids.~~ Resolved in 21a9ec7:
+  `uvicorn.access` isn't exported any more (it stays on stdout), so 036 observation 1 is closed too.
 - `qa/tools/posthog-capture.py` first answered `{"status":"Ok"}`, which posthog-python 8 (capture v1) treats as an
   unreadable success, so it logged `PostHog send failed: CaptureError` once (`037-e2e/logs/api/api-latency.log`).
   The events had been delivered, and nothing was re-sent. The fixture now answers `{"results":{}}`; re-checked:
