@@ -126,8 +126,13 @@ def add_card(session: SessionDep, user: CurrentUser, body: CardCreate):
 
 
 @router.get("/cards/due", response_model=list[CardRead])
-def due_cards(session: SessionDep, user: CurrentUser, limit: int = Query(20, le=200)):
-    return deck.due_cards(session, user, limit)
+def due_cards(
+    session: SessionDep,
+    user: CurrentUser,
+    limit: int = Query(20, le=200),
+    at: datetime | None = None,
+):
+    return deck.due_cards(session, user, limit, at=at)
 
 
 @router.get("/cards/curves", response_model=Curves)

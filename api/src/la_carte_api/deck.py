@@ -704,10 +704,16 @@ def _queue(
 
 
 def due_cards(
-    session: Session, user_id: UUID, limit: int = 20, now: datetime | None = None
+    session: Session,
+    user_id: UUID,
+    limit: int = 20,
+    now: datetime | None = None,
+    at: datetime | None = None,
 ) -> list[CardRead]:
-    """The servable queue (see `_queue`): what can be studied now."""
-    queue, _ = _queue(session, user_id, now or utcnow())
+    """The servable queue (see `_queue`): what can be studied now, or, with `at` (naive = UTC),
+    what will be servable at `max(at, now)` if the deck doesn't change meanwhile (spec 040)."""
+    now = now or utcnow()
+    queue, _ = _queue(session, user_id, max(_utc(at), now) if at else now)
     return [CardRead.of(card, note) for card, note in queue[:limit]]
 
 
