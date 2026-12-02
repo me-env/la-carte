@@ -35,6 +35,8 @@ describe("Study", () => {
     expect(front.textContent?.trim()).toBe("serendipity");
     expect(front.className).toContain("text-card-1");
     expect(front.className).toContain("text-center");
+    expect(front.className).toContain("text-balance");
+    expect(front.className).toContain("card-wrap"); // long words hyphenate or break, never clip
     expect(screen.queryByTestId("study.back")).toBeNull();
     expect(document.querySelector('[aria-hidden="true"].invisible')?.className).toContain("text-card-body");
     expect(screen.getByTestId("study.reveal").textContent).toContain("Show answer");
