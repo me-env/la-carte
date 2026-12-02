@@ -13,7 +13,7 @@
 
   // The note editor (web-app.md §5, specs 014c, 027, 009b): the sheet at /app/cards/new and /app/cards/<id>. Close,
   // the title, Save (disabled until valid; ⌘/Ctrl+Enter); Basic | Person for a new note; the fields in one group;
-  // an https photo's 88 px preview; the directions as checkmark rows; "Delete card" for an existing note.
+  // an https photo's 88 px preview; the directions as checkmark rows; "Delete card" for an existing note ("Delete station" for a station).
   // Closing (the close button, Esc) asks "Discard changes?" first when there are changes; `onLeave` leaves the route.
   // `wide` (from 1024 px, §14.8): the detail pane beside the list: Revert and Save in the toolbar, no Close, the form
   // left-aligned, "Added <date>" beside Delete; ⌘/Ctrl+S saves too, and Esc in a field goes back to the list (`onEscape`).
@@ -86,6 +86,8 @@
 
   const button =
     "inline-flex h-11 cursor-pointer items-center rounded-thumb px-3 text-subheadline font-medium focus-ring keys:h-8";
+  // A station deletes the station note with all its cards (spec 039 user story), so it says so.
+  const deleteLabel = $derived(store.isReadOnly ? "Delete station" : "Delete card");
 </script>
 
 <svelte:window
@@ -308,7 +310,7 @@
               data-testid="editor.delete"
               onclick={() => store.delete()}
             >
-              Delete card
+              {deleteLabel}
             </button>
           </div>
         {:else if store.note}
@@ -319,7 +321,7 @@
               data-testid="editor.delete"
               onclick={() => store.delete()}
             >
-              Delete card
+              {deleteLabel}
             </button>
           </div>
         {/if}

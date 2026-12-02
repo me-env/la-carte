@@ -179,7 +179,7 @@ describe("NoteEditor", () => {
     );
     expect(screen.queryByTestId("editor.save")).toBeNull();
     expect(screen.queryByTestId("editor.type.basic")).toBeNull();
-    expect(screen.getByTestId("editor.delete")).toBeTruthy();
+    expect(screen.getByTestId("editor.delete").textContent?.trim()).toBe("Delete station");
   });
 
   it("the new-note type picker never offers Station (spec 039 AC 25)", async () => {

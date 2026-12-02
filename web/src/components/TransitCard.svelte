@@ -8,7 +8,8 @@
   // at its ends, every stop's dot on it, the hidden stop as "?" until revealed (its row reserves the name's room, so
   // nothing moves). `lines`: the station's name over one roundel per line, empty until revealed.
   // The line colours are SVG attributes (data, not tokens); the SVG sizes come from `metrics`, the boxes from the
-  // classes: stop rows min-h-14 (56 px), termini rows min-h-11 (44), the dot column w-9 (36).
+  // classes: stop rows min-h-14 (56 px; 48 from md, so a 5-stop strip fits Study's 600 px column), termini rows
+  // min-h-11 (44), the dot column w-9 (36).
   let { card, revealed }: { card: Card; revealed: boolean } = $props();
 
   const transit = $derived(card.transit!);
@@ -18,28 +19,17 @@
 <!-- The dot column of one row: the stroke above and/or below the middle, and a dot of `dot` px (none when 0). -->
 {#snippet column(above: boolean, below: boolean, dot: number)}
   <div class="relative w-9 shrink-0 self-stretch" aria-hidden="true">
-    <!-- crispEdges: rows of fractional height would otherwise leave a faint seam where two segments meet. -->
+    <!-- One segment per row: from 1 px into the row above (so two rows never leave a seam at any pixel ratio) or the
+         middle, down to the bottom or the middle. -->
     <svg class="absolute inset-0 size-full overflow-visible">
-      {#if above}
+      {#if above || below}
         <line
           x1="50%"
           x2="50%"
-          y1="0"
-          y2="50%"
+          y1={above ? "-1" : "50%"}
+          y2={below ? "100%" : "50%"}
           stroke={color}
           stroke-width={metrics.stroke}
-          shape-rendering="crispEdges"
-        />
-      {/if}
-      {#if below}
-        <line
-          x1="50%"
-          x2="50%"
-          y1="50%"
-          y2="100%"
-          stroke={color}
-          stroke-width={metrics.stroke}
-          shape-rendering="crispEdges"
         />
       {/if}
       {#if dot > 0}
@@ -107,7 +97,7 @@
         {@render terminus(`↑ ${transit.from}`, true, "study.strip.from")}
       {/if}
       {#each stripRows(transit) as row, index (index)}
-        <div class="flex min-h-14 items-center gap-4">
+        <div class="flex min-h-14 items-center gap-4 md:min-h-12">
           {@render column(row.strokeAbove, row.strokeBelow, row.isHidden ? metrics.hiddenDot : metrics.dot)}
           {#if row.isHidden}
             <!-- "?" and the name share one cell, so the row has the larger one's size before and after. On reveal they
