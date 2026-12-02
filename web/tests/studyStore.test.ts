@@ -120,6 +120,57 @@ describe("reveal and rate (ACs 9, 11, 12)", () => {
     expect(store.notice).toBeNull();
   });
 
+  it("no step notice on All caught up: every review is done", async () => {
+    const { store, queues } = await loaded({
+      cards: [[basicCard("a")]],
+      stats: [stats({ reviews_total: 1, reviews_done: 0 }), stats({ reviews_total: 1, reviews_done: 1 })],
+    });
+    queues.dueCards = [[]];
+    store.reveal();
+    store.rate("good");
+    await settle();
+    expect(store.phase.kind).toBe("caughtUp");
+    expect(store.notice).toBeNull();
+  });
+
+  it("a step notice already shown goes when the session becomes caught up", async () => {
+    const { store, queues } = await loaded({
+      cards: [[basicCard("a"), basicCard("b")]],
+      stats: [stats({ reviews_total: 2, reviews_done: 1 }), stats({ reviews_total: 2, reviews_done: 2 })],
+    });
+    store.reveal();
+    store.rate("good");
+    await settle();
+    expect(store.notice).toEqual({ kind: "stepDone", label: "Reviews" });
+    queues.dueCards = [[]];
+    store.refresh();
+    await settle();
+    expect(store.phase.kind).toBe("caughtUp");
+    expect(store.notice).toBeNull();
+  });
+
+  it("a step's stats landing after the session became caught up show no notice", async () => {
+    let release!: () => void;
+    const { store, api, queues } = await loaded({
+      cards: [[basicCard("a"), personCard("p")]],
+      stats: [stats({ reviews_total: 2, reviews_done: 1 })],
+    });
+    api.stats.mockImplementationOnce(
+      () => new Promise((resolve) => (release = () => resolve(stats({ reviews_total: 2, reviews_done: 2 })))),
+    );
+    store.reveal();
+    store.rate("good");
+    await settle();
+    // The last card's photo fails and its report too: the store falls back to All caught up on its own /stats.
+    queues.reportCard = [new ApiError("offline")];
+    store.photoFailed("p", "https://example.com/ada.jpg", "front");
+    await settle();
+    expect(store.phase.kind).toBe("caughtUp");
+    release();
+    await settle();
+    expect(store.notice).toBeNull();
+  });
+
   it("a slow load answering after a rating doesn't bring the rated card back", async () => {
     let release!: () => void;
     const { store, api } = await loaded({ cards: [[basicCard("a"), basicCard("b")]] });
