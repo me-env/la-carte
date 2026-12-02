@@ -147,7 +147,7 @@ QA hooks (built by ios-engineer, DEBUG and `mock*` modes only, listed in `docs/a
 - Module: `StudyFeature` (unchanged composition). `APIClient`: `upcomingCards` (+ live, in-memory, hooks).
   `AppFeature/Bootstrap`: the snapshot-deleting rule.
 - State: `upcoming: Upcoming?` (`struct Upcoming: Codable, Equatable { at: Date; cards: [Card] }`),
-  `isProvisional = false`, `@Shared(.studySnapshot) var snapshot: StudySnapshot?`. `State.init()` restores
+  `isProvisional = false`, `saved: SavedSnapshot` (wraps `@Shared(.studySnapshot) var value: StudySnapshot?`; its `==` is always true, see docs/tca-conventions.md, so snapshot writes are checked with `#expect` on the file). `State.init()` restores
   (decision 7). `StudySnapshot` and the `.studySnapshot` key live in `StudyFeature` (public: `bootstrap` needs the
   file URL).
 - Actions: new `upcomingResponse(Result<[Card], any Error>, at: Date)`; `scenePhaseChanged(.inactive)` now promotes.
