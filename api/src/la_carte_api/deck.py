@@ -21,7 +21,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import fsrs
 from fsrs.scheduler import FUZZ_RANGES
 from pydantic import ValidationError
+from sqlalchemy import and_, exists, or_, update
 from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.orm import aliased
 from sqlmodel import Session, case, col, delete, func, select
 
 from la_carte_api.models import (
@@ -81,6 +83,11 @@ _DAY = timedelta(days=1)
 # that card's own next due (user decision 2026-11-22: a weak note comes back sooner).
 SIBLING_BURY = timedelta(hours=6)
 LEARNING = (CardState.learning, CardState.relearning)  # never buried; wins within its note
+
+# Spec 038: a card's latest review can be replaced while at most this old; over REST the caller
+# names it by its time, matched within REVIEW_MATCH.
+REPLACE_WINDOW = timedelta(hours=24)
+REVIEW_MATCH = timedelta(seconds=1)
 
 # Spec 021: `Settings.new_cards_per_day` is the size M of the new-card steps the app shows
 # (display only: nothing is held back). A stored 0 reads as the default.
@@ -165,6 +172,13 @@ class InvalidNote(ValueError):
 
 class InvalidSetting(ValueError):
     """A deck setting outside its range (e.g. the new-card milestone not in 1-200)."""
+
+
+class ReviewNotReplaceable(ValueError):
+    """The card has no review that `replace_last_review` may replace (spec 038 decision 7)."""
+
+    def __init__(self) -> None:
+        super().__init__("This review can no longer be changed")
 
 
 class UnknownTimeZone(ValueError):
@@ -719,14 +733,95 @@ def review_card(
         confidence=confidence,
         stability_before=card.stability,  # the memory state before this review: null when new
         last_review_before=card.last_review,
+        state_before=card.fsrs_state,  # the rest of it, to replace this review (spec 038)
+        step_before=card.step,
+        difficulty_before=card.difficulty,
+        due_before=card.due,
     )
-    scheduled, _ = _scheduler.review_card(card.to_fsrs(), rating.to_fsrs(), review_datetime=now)
-    if scheduled.state == fsrs.State.Review:
-        scheduled.due = _balanced_due(session, card, scheduled.due, now, rng or _rng)
-    card.apply_fsrs(scheduled)
+    _schedule(session, card, rating, now, rng or _rng)
     session.add(log)
     session.commit()
     return get_card(session, user_id, card_id)
+
+
+def replace_last_review(
+    session: Session,
+    user_id: UUID,
+    card_id: UUID,
+    rating: Rating,
+    reviewed_at: datetime | None = None,
+    now: datetime | None = None,
+    confidence: float | None = None,
+    rng: Random | None = None,
+) -> tuple[CardRead, Rating]:
+    """Replaces the card's latest review by one rated `rating` at the same time (spec 038): the
+    card gets back its state from before that review and is rescheduled from `rating` at the
+    review's `reviewed_at`; the `ReviewLog` row keeps its time and gets the new rating and
+    `confidence`. Returns the card and the replaced rating.
+
+    `ReviewNotReplaceable` when the card has no review, the latest is older than
+    `REPLACE_WINDOW` or predates 038, or `reviewed_at` (when given) is not it within
+    `REVIEW_MATCH`. Nothing changes then."""
+    now = now or utcnow()
+    card = _card(session, user_id, card_id)
+    log = session.exec(
+        select(ReviewLog)
+        .where(ReviewLog.user_id == user_id, ReviewLog.card_id == card.id)
+        .order_by(col(ReviewLog.reviewed_at).desc(), col(ReviewLog.id).desc())
+        .limit(1)
+    ).first()
+    if (
+        log is None
+        or log.due_before is None
+        or now - log.reviewed_at > REPLACE_WINDOW
+        or (reviewed_at is not None and abs(reviewed_at - log.reviewed_at) > REVIEW_MATCH)
+    ):
+        raise ReviewNotReplaceable()
+    previous = log.rating
+    card.fsrs_state = log.state_before
+    card.step = log.step_before
+    card.stability = log.stability_before
+    card.difficulty = log.difficulty_before
+    card.due = log.due_before
+    card.last_review = log.last_review_before
+    _schedule(session, card, rating, log.reviewed_at, rng or _rng)
+    if not _rewrite_if_latest(session, log, rating, confidence):  # a review landed meanwhile
+        session.rollback()
+        raise ReviewNotReplaceable()
+    session.commit()
+    return get_card(session, user_id, card_id), previous
+
+
+def _rewrite_if_latest(
+    session: Session, log: ReviewLog, rating: Rating, confidence: float | None
+) -> bool:
+    """Sets the log's rating and confidence only if it is still the card's latest review, in one
+    statement: a review committed since `log` was read wins. Whether it was written."""
+    other = aliased(ReviewLog)
+    later = select(other.id).where(
+        other.card_id == log.card_id,
+        or_(
+            other.reviewed_at > log.reviewed_at,
+            and_(other.reviewed_at == log.reviewed_at, other.id > log.id),
+        ),
+    )
+    result = session.exec(
+        update(ReviewLog)
+        .where(col(ReviewLog.id) == log.id, ~exists(later))
+        .values(rating=rating, confidence=confidence)
+        .execution_options(synchronize_session=False)
+    )
+    session.expire(log)
+    return result.rowcount == 1
+
+
+def _schedule(session: Session, card: Card, rating: Rating, at: datetime, rng: Random) -> None:
+    """Applies `rating` given at `at` to the card's FSRS state; a review interval of 3+ days
+    moves to a lighter nearby day (`_balanced_due`)."""
+    scheduled, _ = _scheduler.review_card(card.to_fsrs(), rating.to_fsrs(), review_datetime=at)
+    if scheduled.state == fsrs.State.Review:
+        scheduled.due = _balanced_due(session, card, scheduled.due, at, rng)
+    card.apply_fsrs(scheduled)
 
 
 def _balance_window(interval: int) -> tuple[int, int]:

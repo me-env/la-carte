@@ -84,6 +84,12 @@ def review_rated(rating: Rating, source: str, has_confidence: bool, duration_ms:
     return Event("review_rated", properties | {"duration_ms": round(duration_ms)})
 
 
+def review_replaced(rating: Rating, previous: Rating, source: str, duration_ms: float) -> Event:
+    """A replaced review (spec 038), instead of a second `review_rated`."""
+    properties = {"rating": rating.value, "previous_rating": previous.value, "source": source}
+    return Event("review_replaced", properties | {"duration_ms": round(duration_ms)})
+
+
 def elapsed_ms(start: float) -> float:
     """Milliseconds since `start` (a `time.perf_counter()` value)."""
     return (time.perf_counter() - start) * 1000

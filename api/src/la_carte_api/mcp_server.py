@@ -68,7 +68,8 @@ outside this deck.
 
 Quiz: `due_cards` (most at risk of being forgotten first; siblings of a just-reviewed card are
 held back until that card is due again, at most 6 hours; a card still being (re)learned, e.g. just
-failed, is never held back), then `review_card`.
+failed, is never held back), then `review_card`. If the user corrects a rating, call
+`review_card` again with `replace_last=true`.
 New cards are never held back: all are studyable at once, after due reviews, oldest first. The
 app shows them in steps of `milestone` cards (default 15). After adding, tell the user how many new
 cards wait (`new`). Change the step size with `new_card_milestone` only when the user asks.
@@ -234,7 +235,7 @@ def build_mcp(
                 return operation(session, caller(), *args)
             except (
                 deck.NotFound, deck.InvalidNote, deck.InvalidReport, deck.InvalidSetting,
-                deck.InvalidFeedback,
+                deck.InvalidFeedback, deck.ReviewNotReplaceable,
             ) as error:  # fmt: skip
                 raise ToolError(str(error)) from error
 
@@ -339,14 +340,29 @@ def build_mcp(
         card_id: UUID,
         rating: Rating,
         confidence: Annotated[float | None, Field(ge=0, le=1)] = None,
+        replace_last: bool = False,
     ) -> CardRead:
         """Record a review: again (forgot), hard, good, or easy. Returns the rescheduled card. Its
         siblings are then held back from `due_cards` until it is due again, at most 6 hours
         (except siblings in (re)learning, which come back at their own due).
 
         `confidence` is optional: pass it only when you have a measured 0-1 value (e.g. from a
-        slider); never guess one. It is stored with the review; scheduling uses `rating` only."""
+        slider); never guess one. It is stored with the review; scheduling uses `rating` only.
+
+        `replace_last=true`: the user meant another rating for the review you just recorded: the
+        card is rescheduled as if only `rating` had been given then, and that review's rating is
+        replaced (history shows only the new one). Only the card's latest review, within 24 h;
+        otherwise an error and nothing changes."""
         start = time.perf_counter()
+        if replace_last:
+            card, previous = run(
+                partial(deck.replace_last_review, confidence=confidence), card_id, rating
+            )
+            replaced = analytics.review_replaced(
+                rating, previous, "mcp", analytics.elapsed_ms(start)
+            )
+            usage.capture(replaced, caller())
+            return card
         card = run(partial(deck.review_card, confidence=confidence), card_id, rating)
         rated = analytics.review_rated(
             rating, "mcp", confidence is not None, analytics.elapsed_ms(start)
@@ -494,7 +510,8 @@ def build_mcp(
         easy), `confidence` (0-1 or null) and the current `card` (null once deleted). Filters:
         `since <= reviewed_at < until` (ISO 8601, naive = UTC; for a local day pass its UTC
         offset), `card_id`, `note_id` (its current cards), `rating`; `limit` 1-1000 (default
-        100). If you get `limit` entries, narrow the window. Read-only."""
+        100). If you get `limit` entries, narrow the window. A corrected rating shows only its new
+        value. Read-only."""
         return run(deck.review_history, since, until, card_id, note_id, rating, limit)
 
     @mcp.tool()
