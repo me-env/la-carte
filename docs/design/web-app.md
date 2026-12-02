@@ -329,7 +329,8 @@ so mobile Safari's bars don't hide the rating row.
 | R | the report menu | double-tap elsewhere on the card (spec 015) |
 | D | open Cards (Deck); `/` focuses search there | `list.bullet` |
 | N | new card | `plus` |
-| Esc | close the sheet / popover / edit | close button |
+| B | previous card: the last rated card, to change its rating (spec 038) | left-edge back swipe |
+| Esc | close the sheet / popover / edit; on a previous card, back to studying (spec 038) | close button / forward swipe |
 | ⌘/Ctrl + Enter | Save in the editor | `checkmark` |
 
 Digits follow the four buttons' reading order (and Anki's 1–4, which keyboard users of flashcard apps know); the

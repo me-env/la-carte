@@ -29,7 +29,7 @@ work in flight (one git worktree per engineer instance). Groomed 2026-11-21.
 | 7 | Themes (light / dark / forest) | `@Shared(.appStorage)` | done | — | 004 |
 | 8 | MCP prompts: "quiz me", "make cards from this text" | Agent ergonomics | done | — | 005 |
 | 9 | Offline review queue | Only if needed: no user report of it yet | deferred | — | |
-| 10 | Undo last rating (`arrow.uturn.backward` on study) | Split from 001. Needs an API undo (restore the card's previous FSRS state + drop the log row): spec after 011, touches Study | backlog | architect | |
+| 10 | **Swipe back to a rated card and change its rating** (was "undo last rating"): left-edge back swipe on Study (pop-style, interactive) through the session's rated cards; another rating replaces the review in place (`PUT /cards/{id}/review`, FSRS state restored from the stored prior state, ≤ 24 h, latest review only), MCP `review_card(replace_last=true)`; web Back button + `B` | User request 2026-12-02. Built on 037 (branch `rerate` from `study-latency`). 038a `api/**` ∥ 038b `StudyFeature/**`, `APIClient/**`, `ActivityClient/**` ∥ 038c `web/**` | ready | api-engineer ∥ ios-engineer ∥ web-engineer → qa-validator | [038](038-rerate.md) |
 | 11 | **Refresh**: pull-to-refresh on study + deck, reload on return to foreground | Split from 001. Pull-to-refresh removed by 018 | done | — | [006](006-refresh.md) |
 | 12 | Deck pagination beyond 500 cards | Split from 002. Deferred: one personal deck, search is server-side over all cards; revisit when a deck nears 500 | deferred | — | |
 | 13 | **Widget**: Home Screen systemSmall, due-now count + study streak | API part merged (`/stats?tz=`, streak); iOS part in a worktree | in-progress | ios-engineer | [007](007-widget.md) |

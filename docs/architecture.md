@@ -38,11 +38,16 @@ Rules:
   Steps: 012 (reviewlog loses its FK), 013 (`reviewlog.confidence`), 014 (cards → notes, below), 015 (creates
   `report` through `_rebuild_if`: backup + one transaction; skipped once it exists), 021 (creates `settings` the
   same way, no row; adds the nullable `reviewlog.stability_before` / `last_review_before` in place, like
-  `confidence`: rows from before read NULL).
+  `confidence`: rows from before read NULL), 038 (adds the nullable `reviewlog.state_before` / `step_before` /
+  `difficulty_before` / `due_before` in place, the same way).
 - Review history (`ReviewLog`) is never deleted: `card_id` has no foreign key, so deleting a card keeps its reviews
   and `streak` / `reviewed_today` don't change (spec 012). Each row also stores the card's memory state just before
   that review (`stability_before`, `last_review_before`; null when the card was new), written by `deck.review_card`
-  and used only for the day's at-risk snapshot (spec 021); not exposed.
+  and used only for the day's at-risk snapshot (spec 021); not exposed. Since spec 038 a row also stores
+  `state_before`, `step_before`, `difficulty_before`, `due_before` (rows from before read NULL), so the card's latest
+  review (≤ `deck.REPLACE_WINDOW` = 24 h old) can be **replaced**: `deck.replace_last_review` restores that state,
+  applies the new rating at the original `reviewed_at`, and updates the row in place (`rating`, `confidence`). The
+  only change to a `ReviewLog` row ever made; history, stats and curves see one review with the new rating.
 
 ### Notes and cards (spec 014)
 - **Note** = one thing the user knows: `type` + named string `fields` (JSON). Types are fixed in `deck.NOTE_TYPES`:
@@ -239,6 +244,7 @@ Chromium + WebKit, fake identity provider): `scripts/web-e2e.sh`.
 | GET | `/cards/curves` | `?since=`, `?from=` (ISO 8601; invalid → 422) | `{decay, cards: [{id, stability, last_review, reviews: [{reviewed_at, rating, stability_before, last_review_before}]}]}`: memory curves (spec 035). Every reviewed card, `last_review` descending (ties: id), reviews ascending; `since` keeps cards with a review at or after it, `from` keeps only reviews at or after it (a card is kept with none); `decay` = FSRS `w[20]`; no card text |
 | GET/PATCH/DELETE | `/cards/{id}` | PATCH `{front?, back?}` edits the note field this card shows on that side (422 if the side has several fields: use `PATCH /notes/{note_id}`); DELETE removes the direction, and the note with its last card | `Card` / 204 |
 | POST | `/cards/{id}/review` | `{rating: again\|hard\|good\|easy, confidence?: 0–1}` (`confidence`: optional measured drag value, stored in `ReviewLog`, not used by FSRS; outside [0, 1] → 422 — spec 013) | rescheduled `Card` |
+| PUT | `/cards/{id}/review` | `{rating, reviewed_at, confidence?}`: replace the card's latest review (`reviewed_at` must match it within 1 s; ≤ 24 h old; recorded since 038), else 409 `{"detail": "This review can no longer be changed"}`; unknown card 404 — spec 038 | rescheduled `Card` |
 | POST | `/cards/{id}/report` | `{reason: wrong\|drop\|doubt\|rephrase\|other\|broken_photo, comment?: string}` (`comment` trimmed, 1–500 chars, required for `other`; bad reason/comment → 422 `{"detail": …}`; unknown card → 404 — spec 015) | `Report` (201); the card is held out of study. `broken_photo` (filed by the app) is idempotent: an active one on the card is returned with 200, no new row |
 | GET | `/stats` | `?tz=` (IANA name, default `UTC`; unknown → 422 `{"detail": "Unknown time zone: <name>"}`) | `{total, due, new, reviewed_today, next_due, new_today, milestone, streak, streak_start, history_start, history, due_new, at_risk_total, at_risk_done, reviews_total, reviews_done}` (`due` / `next_due`: servable queue, see burying — spec 014; `due_new`: never-reviewed cards in that queue; `new_today`: distinct cards first reviewed today, `milestone`: the stored new-card step size, 0 → 15, `at_risk_total` / `at_risk_done` (0 / 0 when the step doesn't exist today) and `reviews_total` / `reviews_done`: the daily ladder, display only, see "The daily ladder" — spec 021; `history`: one letter per local day from `history_start` (first review day, or today) to today, `s` studied / `f` frozen / `m` missed / `p` today not yet studied; a missed day is frozen when the day before is studied, no freeze in the 6 days before, and the day after is studied or today; `streak` = trailing `s`/`f` days ending today, or yesterday while today is `p`, starting `streak_start` (null when 0) — spec 024; all per-day fields use local days in `tz` — spec 007) |
 | POST | `/activity` | `{events: [{id, kind, at, tz, session, app_version, build, os, card_id, data}]}` (≤ 500, else 413; each event validated on its own — spec 029; kind `study_latency` is also forwarded to PostHog — spec 037) | `{stored, duplicates, rejected}` |
@@ -257,7 +263,7 @@ key (basic `front`, person `name`; casefolded, trimmed) matches an existing note
 nothing on a validation error), `find_notes(query, type, limit=50)`, `update_note(note_id, fields)`,
 `add_direction(note_id, prompt, answer=None)`, `remove_direction(card_id)` (refuses the last card), `delete_note(note_id)`.
 
-Cards: `due_cards` (servable queue), `review_card(card_id, rating, confidence=None)`, `deck_stats(tz="UTC")`
+Cards: `due_cards` (servable queue), `review_card(card_id, rating, confidence=None, replace_last=False)` (`replace_last`: replace the card's latest review, spec 038), `deck_stats(tz="UTC")`
 (the same `DeckStats` as `/stats`; fields, the ladder, freezes and the `history` alphabet explained in its docstring).
 REST `POST /notes` / `POST /cards` always add.
 
