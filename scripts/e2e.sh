@@ -105,6 +105,8 @@ done
 # MCP review_history, and deletes it (net zero; Rerate runs before Study).
 # Spec 029 #32 studies 3 of the ACTIVITY API's 4 cards (its own deck, so order doesn't matter).
 # Spec 037 #12 studies the LATENCY API's 2 cards (its own deck, PostHog on).
+# Spec 039 imports Paris metro lines 1, 3bis, 13 into the EMPTY API (POST /networks), studies La Défense's strip and
+# removes the network again (DELETE /networks/{id}: net zero; Transit runs after Study).
 stage "e2e: live UI tests (ios-ui-test.sh)"
 UI_WORKERS=1 "$ROOT/scripts/ios-ui-test.sh" "$RUN" \
   "-only-testing:LaCarteUITests/ActivityUITests/testActivity_eventsArriveAfterRelaunch_liveAPI" \
@@ -121,4 +123,5 @@ UI_WORKERS=1 "$ROOT/scripts/ios-ui-test.sh" "$RUN" \
   "-only-testing:LaCarteUITests/StudyMilestonesUITests/testStudyMilestones_ladderFromStats_liveAPI" \
   "-only-testing:LaCarteUITests/StudyUITests/testStudy_revealRateToCaughtUp_liveAPI" \
   "-only-testing:LaCarteUITests/StudyUITests/testStudy_emptyDeck_liveAPI" \
-  "-only-testing:LaCarteUITests/ThemeUITests/testTheme_forestDeck_liveAPI"
+  "-only-testing:LaCarteUITests/ThemeUITests/testTheme_forestDeck_liveAPI" \
+  "-only-testing:LaCarteUITests/TransitUITests/testTransit_importedStrip_liveAPI"
