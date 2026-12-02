@@ -1,5 +1,6 @@
 """REST API consumed by the iOS app."""
 
+import time
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID
@@ -161,8 +162,12 @@ def review_card(
     usage: Usage,
     source: Source,
 ):
+    start = time.perf_counter()
     card = _call(deck.review_card, session, user, card_id, body.rating, None, body.confidence)
-    usage.capture(analytics.review_rated(body.rating, source, body.confidence is not None), user)
+    rated = analytics.review_rated(
+        body.rating, source, body.confidence is not None, analytics.elapsed_ms(start)
+    )
+    usage.capture(rated, user)
     return card
 
 
@@ -237,12 +242,17 @@ def revoke_token(session: SessionDep, user: CurrentUser, token_id: UUID):
 
 
 @router.post("/activity", response_model=ActivityIngest)
-def post_activity(session: SessionDep, user: CurrentUser, body: ActivityBatch):
-    """The app's activity events; each is validated on its own (invalid ones are `rejected`)."""
+def post_activity(session: SessionDep, user: CurrentUser, body: ActivityBatch, usage: Usage):
+    """The app's activity events; each is validated on its own (invalid ones are `rejected`).
+    Each newly stored valid `study_latency` also goes to PostHog, anonymized (spec 037)."""
     try:
-        return deck.ingest_activity(session, user, body.events)
+        counts, stored = deck.store_activity(session, user, body.events)
     except deck.TooManyEvents as error:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, str(error)) from error
+    for event in stored:
+        if latency := analytics.study_latency(event):
+            usage.capture(latency, user, timestamp=event.at)
+    return counts
 
 
 @router.get("/activity", response_model=list[ActivityEventRead])

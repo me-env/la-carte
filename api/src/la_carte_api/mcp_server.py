@@ -2,6 +2,7 @@
 
 Every call runs as the user of the bearer token (spec 030a): `get_access_token().subject`."""
 
+import time
 from datetime import datetime
 from functools import partial
 from typing import Annotated
@@ -345,8 +346,12 @@ def build_mcp(
 
         `confidence` is optional: pass it only when you have a measured 0-1 value (e.g. from a
         slider); never guess one. It is stored with the review; scheduling uses `rating` only."""
+        start = time.perf_counter()
         card = run(partial(deck.review_card, confidence=confidence), card_id, rating)
-        usage.capture(analytics.review_rated(rating, "mcp", confidence is not None), caller())
+        rated = analytics.review_rated(
+            rating, "mcp", confidence is not None, analytics.elapsed_ms(start)
+        )
+        usage.capture(rated, caller())
         return card
 
     @mcp.tool()

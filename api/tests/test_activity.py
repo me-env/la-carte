@@ -86,9 +86,9 @@ def test_a_repeated_id_within_one_batch_is_stored_once(client):
 
 def test_counts_come_from_the_rows_really_inserted(session):  # 2
     stored, new = _event(), _event()
-    deck.ingest_activity(session, USER, [stored])  # e.g. a concurrent retry got there first
+    deck.store_activity(session, USER, [stored])  # e.g. a concurrent retry got there first
 
-    result = deck.ingest_activity(session, USER, [stored, new, new, _event(kind="Bad")])
+    result = deck.store_activity(session, USER, [stored, new, new, _event(kind="Bad")])[0]
 
     assert result.model_dump() == {"stored": 1, "duplicates": 2, "rejected": 1}
     assert len(deck.list_activity(session, USER)) == 2
@@ -259,8 +259,8 @@ def test_startup_prunes_events_older_than_90_days(tmp_path):  # 8
     recent = _event(at=(now - timedelta(days=89)).isoformat())
     with Session(engine) as session:
         [card] = deck.add_cards(session, USER, [CardCreate(front="chat", back="cat")]).added
-        deck.ingest_activity(session, USER, [old], now=now - timedelta(days=91))  # received then
-        deck.ingest_activity(session, USER, [recent], now=now - timedelta(days=89))
+        deck.store_activity(session, USER, [old], now=now - timedelta(days=91))  # received then
+        deck.store_activity(session, USER, [recent], now=now - timedelta(days=89))
     engine.dispose()
 
     create_app(Settings(database_url=url, _env_file=None)).state.engine.dispose()
@@ -278,9 +278,9 @@ def test_prune_activity_uses_the_retention_cutoff_on_the_server_clock(session): 
     old_device_clock = (cutoff - timedelta(days=30)).isoformat()  # `at` alone would prune it
     expired = _event(at=now.isoformat())  # a device clock ahead: `at` alone would keep it
     kept = [_event(at=old_device_clock), _event(at=old_device_clock)]
-    deck.ingest_activity(session, USER, [expired], now=cutoff - timedelta(seconds=1))
-    deck.ingest_activity(session, USER, kept[:1], now=cutoff)
-    deck.ingest_activity(session, USER, kept[1:], now=now)
+    deck.store_activity(session, USER, [expired], now=cutoff - timedelta(seconds=1))
+    deck.store_activity(session, USER, kept[:1], now=cutoff)
+    deck.store_activity(session, USER, kept[1:], now=now)
 
     assert deck.prune_activity(session, now=now) == 1
     listed = _ids([e.model_dump(mode="json") for e in deck.list_activity(session, USER)])

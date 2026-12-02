@@ -1,12 +1,12 @@
 import json
 from datetime import UTC, date, datetime
 from enum import StrEnum
-from typing import Any
+from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import fsrs
-from pydantic import AwareDatetime, BaseModel, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, field_validator, model_validator
 from pydantic import Field as PydanticField
 from sqlmodel import JSON, Column, Field, ForeignKey, Index, SQLModel, Uuid
 
@@ -654,6 +654,25 @@ class ActivityEventIn(BaseModel):
         if len(json.dumps(value, separators=(",", ":")).encode()) > ACTIVITY_DATA_MAX:
             raise ValueError(f"data is at most {ACTIVITY_DATA_MAX} bytes")
         return value
+
+
+STUDY_LATENCY = "study_latency"  # activity kind (spec 037), forwarded to PostHog when valid
+LatencyMs = Annotated[int, PydanticField(ge=0, le=60_000)]
+
+
+class StudyLatencyData(BaseModel):
+    """The `data` of a `study_latency` event (spec 037): a rating's tap → next card (or "All caught
+    up"), in ms. Only a valid one is forwarded to PostHog; any event is stored as sent (029)."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    outcome: Literal["next_card", "caught_up"]
+    total_ms: LatencyMs
+    request_ms: LatencyMs
+    review_ms: LatencyMs
+    refill_ms: LatencyMs | None
+    server_ms: LatencyMs | None
+    render_ms: LatencyMs
 
 
 class ActivityBatch(BaseModel):

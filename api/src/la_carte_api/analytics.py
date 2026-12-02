@@ -36,7 +36,16 @@ from pydantic import ValidationError
 
 from la_carte_api import deck
 from la_carte_api.config import Settings
-from la_carte_api.models import NoteCreate, NoteType, Rating, TokenKind, utcnow
+from la_carte_api.models import (
+    STUDY_LATENCY,
+    ActivityEventIn,
+    NoteCreate,
+    NoteType,
+    Rating,
+    StudyLatencyData,
+    TokenKind,
+    utcnow,
+)
 
 log = logging.getLogger(__name__)
 
@@ -67,11 +76,35 @@ def source_of(kind: TokenKind, client_id: str | None) -> str:
     return "token"
 
 
-def review_rated(rating: Rating, source: str, has_confidence: bool) -> Event:
-    return Event(
-        "review_rated",
-        {"rating": rating.value, "source": source, "has_confidence": has_confidence},
-    )
+def review_rated(rating: Rating, source: str, has_confidence: bool, duration_ms: float) -> Event:
+    """`duration_ms`: the server time of the rating, entry to commit (spec 037), integer ms."""
+    properties = {"rating": rating.value, "source": source, "has_confidence": has_confidence}
+    return Event("review_rated", properties | {"duration_ms": round(duration_ms)})
+
+
+def elapsed_ms(start: float) -> float:
+    """Milliseconds since `start` (a `time.perf_counter()` value)."""
+    return (time.perf_counter() - start) * 1000
+
+
+def study_latency(event: ActivityEventIn) -> Event | None:
+    """The app's `study_latency` activity event as a PostHog event (spec 037 decision 6), or None
+    for another kind or invalid `data`. Only the timings and the app/iOS versions: never the
+    session, card, time zone or event id."""
+    if event.kind != STUDY_LATENCY:
+        return None
+    try:
+        data = StudyLatencyData.model_validate(event.data)
+    except ValidationError:
+        return None
+    properties = data.model_dump() | {
+        "refill": data.refill_ms is not None,
+        "app_version": event.app_version,
+        "build": event.build,
+        "os": event.os,
+        "source": "ios",
+    }
+    return Event(STUDY_LATENCY, properties)
 
 
 def notes_added(
@@ -249,17 +282,22 @@ class Analytics:
             salt = self._salt
         return hmac.new(salt, str(user_id).encode(), hashlib.sha256).hexdigest()[:32]
 
-    def capture(self, event: Event, user_id: UUID | None = None) -> None:
-        """Queues the event (a user's anonymized id, or a fresh random one). Never raises."""
+    def capture(
+        self, event: Event, user_id: UUID | None = None, timestamp: datetime | None = None
+    ) -> None:
+        """Queues the event (a user's anonymized id, or a fresh random one), at `timestamp` when
+        it happened earlier (default: now). Never raises."""
         if self.client is None:
             return
         try:
             distinct_id = self.anonymous_id(user_id) if user_id else str(uuid4())
+            when = {"timestamp": timestamp} if timestamp else {}
             self.client.capture(
                 event.name,
                 distinct_id=distinct_id,
                 properties={**event.properties, "app": APP, "$process_person_profile": False},
                 options={"process_person_profile": False},
+                **when,
             )
         except Exception as error:  # analytics must never break a request
             log.warning("PostHog capture failed: %s", type(error).__name__)

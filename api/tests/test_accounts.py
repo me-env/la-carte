@@ -317,7 +317,7 @@ async def test_cross_user_matrix_mcp(engine):  # AC 4
         a_report = deck.report_card(session, user_a, notes[1].cards[0].id,
                                     ReportCreate(reason="wrong"))[0].id  # fmt: skip
         a_feedback = deck.send_feedback(session, user_a, "A's feedback").id
-        deck.ingest_activity(session, user_a, [_event(a_card)])
+        deck.store_activity(session, user_a, [_event(a_card)])
         deck.set_milestone(session, user_a, 7)
         a_ids = {str(i) for i in (a_note, a_card, a_report, a_feedback, notes[1].id)}
         a_ids |= {str(c.id) for n in notes for c in n.cards}
@@ -779,7 +779,7 @@ def three_users(engine):
             ids[name] = add_user(engine, email)
             if name != "C":
                 deck.send_feedback(session, ids[name], f"{name}'s feedback")
-            deck.ingest_activity(session, ids[name], [_event(kind="app_open"), _event()])
+            deck.store_activity(session, ids[name], [_event(kind="app_open"), _event()])
     return ids
 
 
@@ -834,7 +834,7 @@ async def test_the_owner_reads_and_closes_everyones_feedback(engine, three_users
         [a_note] = deck.add_notes(session, ids["A"], [_basic("chat")]).added
         a_card = a_note.cards[0].id
         a_report = deck.report_card(session, ids["A"], a_card, ReportCreate(reason="drop"))[0]
-        deck.ingest_activity(session, ids["A"], [_event(a_card, kind="card_rated")])
+        deck.store_activity(session, ids["A"], [_event(a_card, kind="card_rated")])
         a_events = deck.list_activity(session, ids["A"])
     async with mcp_client(engine, ids["O"], settings) as client:
         feedback = await _feedback(client)
@@ -895,18 +895,18 @@ def test_the_owner_gets_404_on_other_users_rest_data():  # AC 16 (REST)
 def test_an_event_id_of_another_user_is_rejected(engine, session):  # decision 3
     user_a, user_b = add_user(engine, A_EMAIL), add_user(engine, B_EMAIL)
     event = _event()
-    assert deck.ingest_activity(session, user_a, [event]).stored == 1
-    again = deck.ingest_activity(session, user_a, [event])
+    assert deck.store_activity(session, user_a, [event])[0].stored == 1
+    again = deck.store_activity(session, user_a, [event])[0]
     assert (again.stored, again.duplicates, again.rejected) == (0, 1, 0)
-    other = deck.ingest_activity(session, user_b, [event, _event()])
+    other = deck.store_activity(session, user_b, [event, _event()])[0]
     assert (other.stored, other.duplicates, other.rejected) == (1, 0, 1)
     assert session.get(ActivityEvent, UUID(event["id"])).user_id == user_a
 
 
 async def test_activity_is_pruned_daily_while_running(engine, session, monkeypatch):
     user = add_user(engine, A_EMAIL)
-    deck.ingest_activity(session, user, [_event()], now=utcnow() - timedelta(days=91))
-    deck.ingest_activity(session, user, [_event()])
+    deck.store_activity(session, user, [_event()], now=utcnow() - timedelta(days=91))
+    deck.store_activity(session, user, [_event()])
     runs = []
     real = app_module.prune
     monkeypatch.setattr(app_module, "prune", lambda e: runs.append(real(e)))
