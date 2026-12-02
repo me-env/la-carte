@@ -84,7 +84,7 @@ app gets the same with a Back button and the `B` key.
     the re-rated card, `data` `{rating, previous_rating, input: "button"|"drag"}`. A failed re-rate logs
     `api_error {request: "rerate", …}`. Going back, going forward and keeping log nothing; the revisited card logs no
     `card_shown`, and coming back to the live card logs one only if the live card changed (existing rule).
-11. **Web (`/app`)**: same model in the study store. A `B` key and a Back icon button (`study.back`,
+11. **Web (`/app`)**: same model in the study store. A `B` key and a Back icon button (`study.previous`,
     `arrow.uturn.backward`, label "Previous card", in the top bar left of the centre slot, shown only when there is an
     older card to go to) step back one card; `Esc` returns to the live card; the rating keys/buttons on a past card
     follow decision 4 (the given rating's key/button keeps, another re-rates). Transition: the past card fades in
@@ -137,7 +137,7 @@ app gets the same with a Back button and the `B` key.
 | 17 | UI: rate the last mock card → "All caught up"; a left-edge swipe shows that card with "Rated …"; re-rating it Forgot returns to Study with the card due again (mock: due in 10 min → still caught up, `study.nextDue` shows the sooner time) | UI |
 | 18 | UI (VoiceOver path): `study.card` offers the accessibility action "Previous Card"; `study.pastCard` offers "Next Card" and the rating actions; performing "Previous Card" shows the past card | UI |
 | 19 | Live (`e2e.sh`): rate a card Got it, swipe back, rate Forgot; `GET /activity` has `rated` then `rerated {rating: again, previous_rating: good}`; MCP `review_history(card_id)` lists one review, `again` | UI (live) |
-| 20 | Web: after rating a card, `study.back` appears; clicking it (or `B`) shows the card with `study.rated` "Rated Got it"; clicking `study.rate.again` sends `PUT` and returns to the live card; `Esc` and the given rating's key return without a request; `?` lists `B` "Previous card"; `study.back` is absent before any rating | vitest + Playwright |
+| 20 | Web: after rating a card, `study.previous` appears; clicking it (or `B`) shows the card with `study.rated` "Rated Got it"; clicking `study.rate.again` sends `PUT` and returns to the live card; `Esc` and the given rating's key return without a request; `?` lists `B` "Previous card"; `study.previous` is absent before any rating | vitest + Playwright |
 | 21 | Existing Study tests (iOS, web) pass with only mechanical changes (`reviewResponse` carrying the rating) | unit / vitest |
 
 ## Screens & states
@@ -180,7 +180,7 @@ No-regression: `study-card`, `study-card-revealed`, `study-caughtup` unchanged.
   `study.pastCard` when an older entry exists; "Next Card" on `study.pastCard`; the escape gesture
   (`accessibilityAction(.escape)`) on `study.pastCard` returns to the live screen. The rating actions on
   `study.pastCard` follow decision 4. VoiceOver focus moves to `study.pastCard` on back.
-- Web: `study.back` (button), `study.rated`, `study.pastCard`.
+- Web: `study.previous` (button; `study.back` already names the revealed answer), `study.rated`, `study.pastCard`.
 - The re-rate failure uses the existing non-step notice id (`study.reportNotice`).
 
 ## Phases (all three start now, in parallel worktrees branched from `rerate`; the contract above is fixed)
@@ -189,7 +189,7 @@ No-regression: `study-card`, `study-card-revealed`, `study-caughtup` unchanged.
 - **038b, ios-engineer** (`APIClient/**`, `ActivityClient/**`, `StudyFeature/**`): state/actions, edge-pan
   representable + pop transition, in-memory `rerate`, DEBUG `-backSwipePreview` / `-rerateFails`. Codes against
   the in-memory client.
-- **038c, web-engineer** (`web/**` except `e2e`): store, `B`/`Esc`, `study.back`, `api.rerate`, `?` sheet row,
+- **038c, web-engineer** (`web/**` except `e2e`): store, `B`/`Esc`, `study.previous`, `api.rerate`, `?` sheet row,
   web-app.md §4 key row.
 - **QA** after all three merge: XCUITest ACs 13–18 (mock), 19 (live), Playwright AC 20; screenshots above.
   design-critic looks at `study-backswipe-midway` and `study-revisit` against a system back swipe before the user sees it.
