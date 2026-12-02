@@ -1136,17 +1136,24 @@ def _valid_event(raw: object) -> ActivityEventIn | None:
 def ingest_activity(
     session: Session, user_id: UUID, events: list[Any], now: datetime | None = None
 ) -> ActivityIngest:
+    """`store_activity`'s counts."""
+    return store_activity(session, user_id, events, now)[0]
+
+
+def store_activity(
+    session: Session, user_id: UUID, events: list[Any], now: datetime | None = None
+) -> tuple[ActivityIngest, list[ActivityEventIn]]:
     """Stores the app's events, validating each on its own: invalid ones are skipped (`rejected`),
     ids the user already stored are ignored (`duplicates`), ids another user stored are
     `rejected`. More than `ACTIVITY_BATCH_MAX` → `TooManyEvents`, nothing stored. Touches nothing
-    else."""
+    else. Also returns the events this call newly stored (spec 037: only those are forwarded)."""
     if len(events) > ACTIVITY_BATCH_MAX:
         raise TooManyEvents()
     valid = [event for raw in events if (event := _valid_event(raw))]
     unique: dict[UUID, ActivityEventIn] = {}
     for event in valid:
         unique.setdefault(event.id, event)  # first wins on a repeated id
-    stored = 0
+    inserted: set[UUID] = set()
     foreign = set(
         session.exec(
             select(ActivityEvent.id).where(
@@ -1162,15 +1169,18 @@ def ingest_activity(
         if event.id not in foreign
     ]
     if values:
-        statement = insert(ActivityEvent.__table__).values(values)
-        result = session.exec(statement.on_conflict_do_nothing(index_elements=["id"]))
-        stored = result.rowcount  # rows really inserted: right even under a concurrent retry
+        table = ActivityEvent.__table__
+        statement = insert(table).values(values).on_conflict_do_nothing(index_elements=["id"])
+        # rows really inserted: right even under a concurrent retry
+        inserted = set(session.exec(statement.returning(table.c.id)).scalars())
         session.commit()
-    return ActivityIngest(
+    stored = len(inserted)
+    counts = ActivityIngest(
         stored=stored,
         duplicates=len(valid) - taken - stored,
         rejected=len(events) - len(valid) + taken,
     )
+    return counts, [event for event in unique.values() if event.id in inserted]
 
 
 def _utc(moment: datetime) -> datetime:

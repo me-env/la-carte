@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -23,6 +24,10 @@ from la_carte_api.rest import router
 from la_carte_api.site import PAGE_HEADERS, PAGES, SITE, MediaFiles, render_pages
 
 log = logging.getLogger(__name__)
+# One line per request (spec 037), always at INFO: stdout via the root handler the MCP server sets
+# up, and PostHog Logs when the key is set.
+http_log = logging.getLogger("la_carte_api.http")
+http_log.setLevel(logging.INFO)
 STATIC = Path(__file__).parent / "static"
 # The la carte icon (rendered by docs/design/brand/render.py), for clients showing the site icon.
 ICONS = {
@@ -124,6 +129,53 @@ def with_scope_challenge(app: ASGIApp) -> ASGIApp:
     return wrapped
 
 
+def route_template(scope: Scope) -> str:
+    """The matched route's template (`/cards/{card_id}/review`, `/mcp`), never the raw path;
+    `unmatched` when nothing matched (the catch-all `/` mount)."""
+    return getattr(scope.get("route"), "path", "") or "unmatched"
+
+
+def log_request(method: str, route: str, status: int, ms: float) -> None:
+    """Spec 037 decision 2: one line per request, its attributes filterable in PostHog Logs."""
+    attributes = {"http.method": method, "http.route": route, "http.status_code": status}
+    http_log.info("%s %s %d %.1fms", method, route, status, ms, extra=attributes | {
+        "duration_ms": ms
+    })  # fmt: skip
+
+
+def with_server_timing(app: ASGIApp) -> ASGIApp:
+    """Spec 037: `Server-Timing: app;dur=<ms>` on every response (receipt → response start) and a
+    request log line (not for `/health`). Pure ASGI: `/mcp` streams pass through unbuffered."""
+
+    async def wrapped(scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await app(scope, receive, send)
+            return
+        start = time.perf_counter()
+        started = False
+
+        async def send_with_timing(message: Message) -> None:
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+                ms = (time.perf_counter() - start) * 1000
+                timing = (b"server-timing", f"app;dur={ms:.1f}".encode())
+                message = {**message, "headers": [*message.get("headers", []), timing]}
+                if scope["path"] != "/health":
+                    log_request(scope["method"], route_template(scope), message["status"], ms)
+            await send(message)
+
+        try:
+            await app(scope, receive, send_with_timing)
+        except Exception:
+            if not started:  # Starlette's error middleware answers 500 outside this one
+                ms = (time.perf_counter() - start) * 1000
+                log_request(scope["method"], route_template(scope), 500, ms)
+            raise
+
+    return wrapped
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
     quiet_access_log()
@@ -196,4 +248,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )  # spec 034
     # Serves /mcp (bearer-checked by the SDK) and /register; mounted last.
     app.mount("/", with_scope_challenge(mcp_app))
+    app.add_middleware(with_server_timing)  # spec 037
     return app

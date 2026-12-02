@@ -21,7 +21,7 @@
 
 <main class="doc">
   <h1>Privacy policy</h1>
-  <p class="updated">Last updated: 1 December 2026</p>
+  <p class="updated">Last updated: 2 December 2026</p>
 
   <p class="lead">la carte is a flashcard app with spaced repetition. This service is run by {{operator}}.<!-- if support_email -->
     Contact: <a href="mailto:{{support_email}}">{{support_email}}</a>.<!-- end --></p>
@@ -39,21 +39,21 @@
       or your agents send.</li>
     <li><strong>App activity:</strong> what you do in the app (a card shown, revealed or rated and how long that
       took, notes created, edited or deleted, a report sent, a photo that failed to load, the app opened or closed,
-      errors), with the app version, the iOS version, your time zone and a random id for each app session. It never
+      errors, and how long the app took to show the next card after a rating), with the app version, the iOS version, your time zone and a random id for each app session. It never
       contains card text. We keep it for 90 days.</li>
     <li><strong>Connected agents:</strong> the name an AI agent registers with when you connect it, and its sign-in
       tokens.</li>
     <li><strong>Sign-in tokens.</strong> Our own tokens are stored only as one-way hashes. For Sign in with Apple we
       keep a token from Apple that is used only to revoke Apple sign-in when you delete your account.</li>
-    <li><strong>Server logs:</strong> like most web servers, ours records each request’s IP address, time and path
-      (without the query string: never your searches or card text), to keep the service running and secure. They are rotated automatically: only the newest few megabytes are kept.</li>
+    <li><strong>Server logs:</strong> like most web servers, ours records each request’s IP address, time, path
+      (without the query string: never your searches or card text) and how long the server took to answer, to keep the service running and secure. They are rotated automatically: only the newest few megabytes are kept.</li>
   </ul>
   <p>We don’t collect passwords (la carte has none), names, photos, contacts, location, payment details or
     advertising identifiers. There are no ads and no tracking.</p>
   <p><strong>Usage statistics and server logs.</strong> To see how la carte is used and fix problems, we send
     PostHog, an analytics service hosted in the EU, counts of what happens: a card rated (and how), notes added (how
     many, never what), sign-ins (Apple or Google), pages viewed on this site and in the web app, how fast the web
-    app loads, and which tools AI agents call, how long they take and whether they fail. These events are
+    app loads and how long the iPhone app takes to show the next card (with the app and iOS version), and which tools AI agents call, how long they take and whether they fail. These events are
     anonymized: they carry a code that changes every day and can’t be traced back to your account, never your
     email, and never contain card text, notes, photo links, searches or what agents send or receive. The server’s
     technical logs go there too, without card text, emails or tokens. The web app sets no cookie and stores nothing
