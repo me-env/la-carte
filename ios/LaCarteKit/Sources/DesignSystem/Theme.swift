@@ -71,10 +71,12 @@ public enum Theme {
   public enum Pop {
     /// Where the older screen starts, as a share of the width to the left.
     public static let parallax: CGFloat = 0.3
-    /// Over the older screen at the start of a pop.
-    public static let dim = Color.black.opacity(0.1)
+    /// Over the older screen at the start of a pop. Darker on dark backgrounds, where a light dim doesn't show.
+    public static let dim = ThemeColor(light: .black.opacity(0.1), dark: .black.opacity(0.4), forest: .black.opacity(0.4))
     /// The newer screen's edge shadow, darkest against its edge.
-    public static let shadow = Color.black.opacity(0.12)
+    public static let shadow = ThemeColor(
+      light: .black.opacity(0.12), dark: .black.opacity(0.45), forest: .black.opacity(0.45)
+    )
     public static let shadowWidth: CGFloat = 10
     static let duration = 0.35
 
