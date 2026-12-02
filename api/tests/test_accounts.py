@@ -9,7 +9,7 @@ from datetime import timedelta
 from uuid import UUID, uuid4
 
 import pytest
-from conftest import add_user, app_token_for, bearer, mcp_client, token_for
+from conftest import add_user, app_token_for, bearer, mcp_client, tiny_network, token_for
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect, text
@@ -27,6 +27,7 @@ from la_carte_api.models import (
     Card,
     Direction,
     Identity,
+    NetworkImport,
     NoteCreate,
     Rating,
     ReportCreate,
@@ -47,6 +48,7 @@ def anyio_backend():
 MCP_HEADERS = {"Accept": "application/json, text/event-stream"}
 DOCS = {"/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"}  # FastAPI's own, public
 A_EMAIL, B_EMAIL, OWNER_EMAIL = "a@example.com", "b@example.com", "owner@example.com"
+NETWORK = {"network": "Testville metro", "angles": ["neighbours", "lines"], "data": tiny_network()}
 
 
 def _app(**settings) -> TestClient:
@@ -71,6 +73,7 @@ def _url(path: str) -> str:
         path.replace("{note_id}", str(uuid4()))
         .replace("{card_id}", str(uuid4()))
         .replace("{token_id}", str(uuid4()))
+        .replace("{network_id}", str(uuid4()))
     )
 
 
@@ -211,8 +214,9 @@ def _fill(client: TestClient, token: str) -> dict:
     report = client.post(f"/cards/{cards[2]}/report", json={"reason": "wrong"}, headers=h).json()
     event = _event(UUID(cards[0]))
     client.post("/activity", json={"events": [event]}, headers=h)
+    imported = client.post("/networks", json=NETWORK, headers=h).json()
     return {"notes": [n["id"] for n in notes], "cards": cards, "report": report["id"],
-            "event": event["id"]}  # fmt: skip
+            "event": event["id"], "network": imported["network"]["id"]}  # fmt: skip
 
 
 def _owned_rows(engine, user_id: UUID) -> dict[str, list]:
@@ -238,7 +242,7 @@ def _owned_rows(engine, user_id: UUID) -> dict[str, list]:
 def _rest_cases(a: dict, b_card: str) -> dict:
     """(method, path) -> (url, body, check): what B gets when using A's ids."""
     note, card = a["notes"][0], a["cards"][0]
-    a_ids = set(a["notes"]) | set(a["cards"]) | {a["report"], a["event"]}
+    a_ids = set(a["notes"]) | set(a["cards"]) | {a["report"], a["event"], a["network"]}
 
     def none_of_a(response):
         assert response.status_code in (200, 201), response.text
@@ -273,6 +277,9 @@ def _rest_cases(a: dict, b_card: str) -> dict:
         ("POST", "/cards/{card_id}/report"): (f"/cards/{card}/report", {"reason": "drop"},
                                               not_found),
         ("GET", "/stats"): ("/stats", None, none_of_a),
+        ("GET", "/networks"): ("/networks", None, none_of_a),
+        ("POST", "/networks"): ("/networks", NETWORK, none_of_a),
+        ("DELETE", "/networks/{network_id}"): (f"/networks/{a['network']}", None, not_found),
         ("POST", "/activity"): (
             "/activity", {"events": [_event(UUID(b_card), UUID(a["event"]))]}, rejected
         ),
@@ -325,6 +332,8 @@ async def test_cross_user_matrix_mcp(engine):  # AC 4
         deck.set_milestone(session, user_a, 7)
         a_ids = {str(i) for i in (a_note, a_card, a_report, a_feedback, notes[1].id)}
         a_ids |= {str(c.id) for n in notes for c in n.cards}
+        imported, _ = deck.add_network(session, user_a, NetworkImport(**NETWORK))
+        a_ids.add(str(imported.network.id))
     before = _owned_rows(engine, user_a)
 
     def nothing_of_a(result):
@@ -358,6 +367,11 @@ async def test_cross_user_matrix_mcp(engine):  # AC 4
         "activity_log": ({}, nothing_of_a),
         "review_history": ({}, nothing_of_a),
         "struggling_cards": ({}, nothing_of_a),
+        "list_networks": ({}, nothing_of_a),
+        "remove_network": ({"network": NETWORK["network"]},  # A's, by name
+                           lambda r: r.is_error and "No network named" in r.content[0].text
+                           or pytest.fail(str(r))),
+        "add_network": (NETWORK, nothing_of_a),
     }  # fmt: skip
     async with mcp_client(engine, user_b) as client:
         tools = {tool.name for tool in (await client.list_tools()).tools}

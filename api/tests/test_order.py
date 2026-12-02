@@ -272,7 +272,7 @@ async def test_rest_mcp_and_deck_agree(client, anyio_backend):  # AC 9 + AC 12 (
     assert [c["id"] for c in rest] == expected
     assert set(rest[0]) == {
         "answer", "back", "created_at", "due", "fields", "front", "id", "last_review",
-        "note_id", "prompt", "state", "type", "updated_at",
+        "note_id", "prompt", "state", "type", "updated_at", "transit",
     }  # fmt: skip
 
     async with mcp_client(engine) as mcp:
