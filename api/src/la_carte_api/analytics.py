@@ -79,7 +79,7 @@ def source_of(kind: TokenKind, client_id: str | None) -> str:
 def review_rated(rating: Rating, source: str, has_confidence: bool, duration_ms: float) -> Event:
     """`duration_ms`: the server time of the rating, entry to commit (spec 037), integer ms."""
     properties = {"rating": rating.value, "source": source, "has_confidence": has_confidence}
-    return Event("review_rated", properties | {"duration_ms": round(max(duration_ms, 0.0))})
+    return Event("review_rated", properties | {"duration_ms": round(duration_ms)})
 
 
 def elapsed_ms(start: float) -> float:

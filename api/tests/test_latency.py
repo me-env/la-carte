@@ -235,6 +235,9 @@ def test_store_activity_returns_only_new_events(session):  # AC 5 (deck)
 def test_study_latency_data_is_strict(change, forwarded):  # AC 5 (StudyLatencyData)
     event = ActivityEventIn.model_validate(_latency(change))
     assert (analytics.study_latency(event) is not None) is forwarded
+
+
+def test_study_latency_without_timings_is_not_forwarded():  # AC 5 (StudyLatencyData)
     missing = ActivityEventIn.model_validate(_latency() | {"data": {"outcome": "next_card"}})
     assert analytics.study_latency(missing) is None
 

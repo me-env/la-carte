@@ -114,7 +114,7 @@ def _seed(path: Path, key: str | None = None) -> list[str]:
             "os": "iOS 26",
             "data": {"note": MARKERS[4]},
         }
-        assert deck.ingest_activity(session, alice, [event]).stored == 1
+        assert deck.store_activity(session, alice, [event])[0].stored == 1
         hashes = [token.hash for token in session.exec(select(ApiToken)).all()]
     engine.dispose()
     return tokens + hashes

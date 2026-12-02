@@ -138,9 +138,8 @@ def route_template(scope: Scope) -> str:
 def log_request(method: str, route: str, status: int, ms: float) -> None:
     """Spec 037 decision 2: one line per request, its attributes filterable in PostHog Logs."""
     attributes = {"http.method": method, "http.route": route, "http.status_code": status}
-    http_log.info("%s %s %d %.1fms", method, route, status, ms, extra=attributes | {
-        "duration_ms": ms
-    })  # fmt: skip
+    extra = attributes | {"duration_ms": ms}
+    http_log.info("%s %s %d %.1fms", method, route, status, ms, extra=extra)
 
 
 def with_server_timing(app: ASGIApp) -> ASGIApp:
@@ -158,7 +157,7 @@ def with_server_timing(app: ASGIApp) -> ASGIApp:
             nonlocal started
             if message["type"] == "http.response.start":
                 started = True
-                ms = (time.perf_counter() - start) * 1000
+                ms = analytics.elapsed_ms(start)
                 timing = (b"server-timing", f"app;dur={ms:.1f}".encode())
                 message = {**message, "headers": [*message.get("headers", []), timing]}
                 if scope["path"] != "/health":
@@ -169,7 +168,7 @@ def with_server_timing(app: ASGIApp) -> ASGIApp:
             await app(scope, receive, send_with_timing)
         except Exception:
             if not started:  # Starlette's error middleware answers 500 outside this one
-                ms = (time.perf_counter() - start) * 1000
+                ms = analytics.elapsed_ms(start)
                 log_request(scope["method"], route_template(scope), 500, ms)
             raise
 

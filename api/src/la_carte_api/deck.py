@@ -1133,13 +1133,6 @@ def _valid_event(raw: object) -> ActivityEventIn | None:
         return None
 
 
-def ingest_activity(
-    session: Session, user_id: UUID, events: list[Any], now: datetime | None = None
-) -> ActivityIngest:
-    """`store_activity`'s counts."""
-    return store_activity(session, user_id, events, now)[0]
-
-
 def store_activity(
     session: Session, user_id: UUID, events: list[Any], now: datetime | None = None
 ) -> tuple[ActivityIngest, list[ActivityEventIn]]:
