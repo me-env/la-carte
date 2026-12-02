@@ -199,7 +199,7 @@
 
 {#snippet notes()}
   {#if store.deleteFailed}
-    <p class="mb-4 text-center text-footnote text-ink-secondary" role="alert" data-testid="deck.error">
+    <p class="mb-4 text-center text-footnote text-balance text-ink-secondary" role="alert" data-testid="deck.error">
       Couldn't delete the card. Try again.
     </p>
   {/if}

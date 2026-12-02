@@ -127,8 +127,8 @@
   /* One clear control everywhere (§6 `SearchField`): the engines' own (Chromium blue, WebKit grey) are hidden. */
   input[type="search"]::-webkit-search-cancel-button, input[type="search"]::-webkit-search-decoration { appearance: none; display: none; }
   /* Line breaking (design-system.md "Line breaking"): short centred text balanced, paragraphs without a lone last word. */
-  h1, h2, h3, button, [role="alert"], [role="status"] { text-wrap: balance; }
-  p, li, dd, figcaption { text-wrap: pretty; }
+  h1, h2, h3, button, [role="status"] { text-wrap: balance; }
+  p, li { text-wrap: pretty; }
 }
 
 /* ---------- Variants ---------- */
