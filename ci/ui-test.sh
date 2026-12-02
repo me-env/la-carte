@@ -4,13 +4,33 @@
 # Busy") is retried inside the scripts themselves (scripts/_ui-retry.sh), never here: their logs mention it even
 # when the retry then ran and a test really failed. Test failures: only the full-suite shards retry them
 # (xcodebuild -retry-tests-on-failure, set in ci.yml); this script flags each test that passed only on retry.
+# UI_TEST_DEADLINE=<s>: after that many seconds, interrupt this command's own xcodebuild (SIGINT: it ends the run and
+# writes the result bundle) so the script still exports screenshots + logs before the step's timeout-minutes kills
+# everything (backlog 99). Set it a few minutes below the step timeout; the run then fails with an ::error.
 #
 #   ci/ui-test.sh scripts/ios-ui-test.sh ci-deck -only-testing:…
 set -uo pipefail
 LOG="${RUNNER_TEMP:-/tmp}/ui-test-$$.log"
-infra() { [ -n "${UI_TEST_PRODUCTS:-}" ] && grep -q "^TESTS: none run" "$LOG"; }
+STOPPED="$LOG.deadline"; rm -f "$STOPPED"
+infra() { [ -n "${UI_TEST_PRODUCTS:-}" ] && [ ! -f "$STOPPED" ] && grep -q "^TESTS: none run" "$LOG"; }
+descendants() { local c; for c in $(pgrep -P "$1"); do echo "$c"; descendants "$c"; done; }
+xcodebuilds() { local p; for p in $(descendants "$1"); do [ "$(basename "$(ps -o comm= -p "$p" 2>/dev/null)")" = xcodebuild ] && echo "$p"; done; }
+if [ -n "${UI_TEST_DEADLINE:-}" ]; then
+  ME=$$
+  (
+    sleep "$UI_TEST_DEADLINE"
+    touch "$STOPPED"
+    echo "::error title=UI tests stopped at the deadline::still running after ${UI_TEST_DEADLINE} s: interrupted to keep the screenshots and logs (docs/ci-cd.md → Shards)"
+    pids=$(xcodebuilds "$ME"); [ -z "$pids" ] || kill -INT $pids 2>/dev/null
+    sleep 90  # SIGINT normally ends xcodebuild in seconds; force it so the export still runs
+    pids=$(xcodebuilds "$ME"); [ -z "$pids" ] || kill -KILL $pids 2>/dev/null
+  ) &
+  WATCHDOG=$!
+  trap 'c=$(pgrep -P "$WATCHDOG"); kill "$WATCHDOG" 2>/dev/null; [ -z "$c" ] || kill $c 2>/dev/null' EXIT  # + its sleep
+fi
 "$@" 2>&1 | tee "$LOG"
 STATUS=${PIPESTATUS[0]}
+if [ -f "$STOPPED" ] && [ "$STATUS" -eq 0 ]; then STATUS=1; fi  # stopped tests never pass
 if [ "$STATUS" -ne 0 ] && infra; then
   echo "::warning title=CI infra (not a test failure)::prebuilt products ran no test; retrying once"
   sleep 30
