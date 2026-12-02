@@ -266,6 +266,12 @@ class ReviewLog(SQLModel, table=True):
     # The card's memory state just before this review; null when it was new (spec 021).
     stability_before: float | None = None
     last_review_before: datetime | None = Field(default=None, sa_type=UTCDateTime)
+    # The rest of the card's FSRS state before this review, so it can be replaced (spec 038);
+    # null on rows recorded before 038 (`due_before` is always set since).
+    state_before: int | None = None
+    step_before: int | None = None
+    difficulty_before: float | None = None
+    due_before: datetime | None = Field(default=None, sa_type=UTCDateTime)
 
 
 class Report(SQLModel, table=True):
@@ -476,6 +482,13 @@ class ReviewCreate(BaseModel):
     confidence: float | None = PydanticField(
         default=None, ge=0, le=1, description="Measured 0-1 confidence; stored, not scheduled."
     )
+
+
+class ReviewReplace(ReviewCreate):
+    """`PUT /cards/{id}/review` (spec 038): the card's latest review, recorded at `reviewed_at`
+    (within 1 s), now rated `rating`."""
+
+    reviewed_at: AwareDatetime
 
 
 class DeckStats(BaseModel):

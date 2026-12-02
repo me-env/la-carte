@@ -266,6 +266,10 @@ def _rest_cases(a: dict, b_card: str) -> dict:
         ("DELETE", "/cards/{card_id}"): (f"/cards/{card}", None, not_found),
         ("POST", "/cards/{card_id}/review"): (f"/cards/{card}/review", {"rating": "again"},
                                               not_found),
+        ("PUT", "/cards/{card_id}/review"): (
+            f"/cards/{card}/review", {"rating": "again", "reviewed_at": "2026-12-02T09:00:00Z"},
+            not_found,
+        ),
         ("POST", "/cards/{card_id}/report"): (f"/cards/{card}/report", {"reason": "drop"},
                                               not_found),
         ("GET", "/stats"): ("/stats", None, none_of_a),
@@ -456,6 +460,7 @@ CREATE INDEX ix_card_note_id ON card (note_id);
 NOTE, CARD = "11111111111111111111111111111111", "22222222222222222222222222222222"
 T = "2026-11-20 08:00:00.000000"
 OWNED = ("note", "card", "reviewlog", "report", "feedback", "activityevent")
+SKIPPED_COLUMNS = {"user_id", "state_before", "step_before", "difficulty_before", "due_before"}
 
 
 def _pre_030_db(path) -> str:
@@ -484,11 +489,14 @@ def _pre_030_db(path) -> str:
 
 
 def _dump(path) -> dict[str, list]:
-    """Every owned row without `user_id`, and the milestone."""
+    """Every owned row without `user_id` and 038's `reviewlog` columns (added after 030, NULL in
+    old rows: `test_rerate`), and the milestone."""
     db = sqlite3.connect(path)
     rows = {}
     for table in OWNED:
-        columns = [r[1] for r in db.execute(f"PRAGMA table_info({table})") if r[1] != "user_id"]
+        columns = [
+            r[1] for r in db.execute(f"PRAGMA table_info({table})") if r[1] not in SKIPPED_COLUMNS
+        ]
         rows[table] = sorted(db.execute(f"SELECT {', '.join(columns)} FROM {table}").fetchall())
     rows["milestone"] = db.execute("SELECT new_cards_per_day FROM settings").fetchall()
     db.close()

@@ -234,6 +234,8 @@ def _migrate(engine: Engine, owner_email: str | None = None) -> None:
     - Spec 015: the `report` table is created (with a backup, like the rebuilds).
     - Spec 021: the `settings` table is created, without a row (a missing row = the defaults);
       `reviewlog.stability_before` / `last_review_before` (nullable) are added; old rows read NULL.
+    - Spec 038: `reviewlog.state_before` / `step_before` / `difficulty_before` / `due_before`
+      (nullable) are added the same way.
     - Spec 030a: every owned table gets `user_id`; existing rows go to a new `user` row for
       `owner_email` (refused before any step, file untouched, when there is data and no owner);
       `settings` is rebuilt keyed by `user_id`. Rebuilds before it that copy rows (012, 014)
@@ -249,7 +251,9 @@ def _migrate(engine: Engine, owner_email: str | None = None) -> None:
         )
         _add_columns(
             db, "reviewlog",
-            {"confidence": "FLOAT", "stability_before": "FLOAT", "last_review_before": "DATETIME"},
+            {"confidence": "FLOAT", "stability_before": "FLOAT", "last_review_before": "DATETIME",
+             "state_before": "INTEGER", "step_before": "INTEGER", "difficulty_before": "FLOAT",
+             "due_before": "DATETIME"},
         )  # fmt: skip
         _rebuild_if(db, engine, "014", lambda: "front" in _columns(db, "card"), _cards_to_notes)
         _rebuild_if(db, engine, "014a", lambda: _has_person_roles(db), _fold_person_roles)

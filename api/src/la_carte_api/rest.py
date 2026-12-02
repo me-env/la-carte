@@ -39,6 +39,7 @@ from la_carte_api.models import (
     ReportCreate,
     ReportRead,
     ReviewCreate,
+    ReviewReplace,
 )
 
 router = APIRouter()
@@ -171,6 +172,28 @@ def review_card(
     return card
 
 
+@router.put("/cards/{card_id}/review", response_model=CardRead)
+def replace_review(
+    session: SessionDep,
+    user: CurrentUser,
+    card_id: UUID,
+    body: ReviewReplace,
+    usage: Usage,
+    source: Source,
+):
+    """Replaces the card's latest review, the one at `reviewed_at` (spec 038); 409 when it can't
+    be (not the latest, older than 24 h, or recorded before 038)."""
+    start = time.perf_counter()
+    card, previous = _call(
+        deck.replace_last_review, session, user, card_id, body.rating, body.reviewed_at, None,
+        body.confidence,
+    )  # fmt: skip
+    usage.capture(
+        analytics.review_replaced(body.rating, previous, source, analytics.elapsed_ms(start)), user
+    )
+    return card
+
+
 @router.post(
     "/cards/{card_id}/report", response_model=ReportRead, status_code=status.HTTP_201_CREATED
 )
@@ -270,10 +293,13 @@ def list_activity(
 
 
 def _call(operation, *args):
-    """Runs a deck operation; not found → 404, a broken note rule → 422 `{"detail": message}`."""
+    """Runs a deck operation; not found → 404, a broken note rule → 422, a review that can't be
+    replaced → 409, each `{"detail": message}`."""
     try:
         return operation(*args)
     except deck.NotFound as error:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(error)) from error
+    except deck.ReviewNotReplaceable as error:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(error)) from error
     except deck.InvalidNote as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
