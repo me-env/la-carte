@@ -34,6 +34,12 @@ struct StudyRenders {
     }
     shots.append(("revealed-short", studying(Fixture.short, revealed: true), false))
     shots.append(("revealed-long", studying(Fixture.longAnswer, revealed: true), false))
+    // Spec 039: each mock-transit card (`screen-study-station-<name>-<q|rev>-…png`).
+    let stations = ["chatelet", "chatelet-lines", "defense", "agnettes", "pelleport", "republique"]
+    for (name, card) in zip(stations, [Card].transitFixtures) {
+      shots.append(("station-\(name)-q", studying(card), false))
+      shots.append(("station-\(name)-rev", studying(card, revealed: true), false))
+    }
     // A held rating drag (spec 019): the dial is centred, since the touch point is view state. The store holds the
     // projected value only, so an "up" drag renders as the "right" one of the same length (UI tests hold it with
     // `-studySwipePreviewUp`). Forgot, Hard, dead zone left, touch-down, dead zone right, Got it, Easy.

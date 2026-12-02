@@ -241,15 +241,16 @@ extension DeckFeature.Destination.State: Equatable {}
 
 /// What a deck row shows for a note (spec 014c #2).
 extension Note {
-  /// The key field: `front`, or a person's `name`.
+  /// The key field: `front`, or a person's or station's `name`.
   var title: String {
-    fields[type == .person ? "name" : "front"] ?? ""
+    fields[type == .basic ? "front" : "name"] ?? ""
   }
 
   var subtitle: String {
     switch type {
     case .basic: fields["back"] ?? ""
     case .person: fields["description"] ?? ""
+    case .station: fields["network"] ?? ""
     }
   }
 
@@ -257,9 +258,10 @@ extension Note {
     fields["photo"].flatMap(URL.init(string:))
   }
 
-  /// How many directions it's studied in; nothing for a one-card note.
+  /// How many directions (a station's angles: cards) it's studied in; nothing for a one-card note.
   var stateText: String? {
-    cards.count > 1 ? "\(cards.count) directions" : nil
+    guard cards.count > 1 else { return nil }
+    return "\(cards.count) \(type == .station ? "cards" : "directions")"
   }
 
   /// What Study does with the note, from the server's `next` (spec 028): in the queue now, or which calendar day it

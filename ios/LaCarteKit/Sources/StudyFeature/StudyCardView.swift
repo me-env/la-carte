@@ -43,7 +43,7 @@ struct StudyCardView: View {
   /// person card's text prompt, spec 014d, and a basic question that would sit high: it starts centred, spec 017).
   /// The rating row shares the card text's `.accessibility2` cap so it never outgrows the card.
   var body: some View {
-    let lift = card.type == .person || reduceMotion
+    let lift = card.type != .basic || reduceMotion
       ? 0 : Self.revealLift(card: cardHeight, question: questionHeight, pair: pairHeight)
     return VStack(spacing: Theme.Spacing.m) {
       ScrollViewReader { proxy in
@@ -52,7 +52,9 @@ struct StudyCardView: View {
           // transition, so the next card popped in.
           ZStack {
             Group {
-              if card.type == .person {
+              if card.type == .station, let transit = card.transit {
+                station(transit)
+              } else if card.type == .person {
                 person(card)
               } else {
                 VStack(spacing: Theme.Spacing.m) {
@@ -420,6 +422,37 @@ struct StudyCardView: View {
 
     /// 3+ lines: the side is leading-aligned.
     var isMultiline: Bool { height > twoLines + 1 }
+  }
+
+  /// A station card (spec 039): its strip or its lines, revealed in place; no inline edit (AC 23). `study.front` wraps
+  /// the whole prompt; `study.back` is the revealed stop name (strip) or the roundel row (lines), as on the web.
+  private func station(_ transit: Transit) -> some View {
+    // Its own container around the strip's or the lines' one, so both identifiers stay.
+    VStack(spacing: 0) {
+      switch transit.angle {
+      case .neighbours:
+        TransitStrip(transit: transit, revealed: isRevealed)
+      case .lines:
+        VStack(spacing: Theme.Station.linesGap) {
+          // Recedes on reveal, as every card's question (spec 017 #17).
+          Text(card.fields["name"] ?? "")
+            .font(.cardFace)
+            .animation(Theme.Motion.standard) { $0.foregroundStyle(isRevealed ? Theme.recededInk : Theme.ink) }
+            .multilineTextAlignment(.center)
+            .balancedLines()
+            .accessibilityIdentifier("study.lines.station")
+          TransitLinesRow(lines: transit.lines, revealed: isRevealed, roundelIdentifier: "study.lines.roundel")
+            .frame(maxWidth: Theme.Station.maxWidth)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("study.back")
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("study.lines")
+      }
+    }
+    .accessibilityElement(children: .contain)
+    .accessibilityActions { cardActions }
+    .accessibilityIdentifier("study.front")
   }
 
   /// A person card (spec 014d): photo, name and description end centred as one composition under the photo.

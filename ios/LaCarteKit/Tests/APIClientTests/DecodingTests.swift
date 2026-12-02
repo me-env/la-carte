@@ -314,4 +314,133 @@ struct DecodingTests {
     #expect(card.reviews[1].lastReviewBefore == card.reviews[0].reviewedAt)
     #expect(card.reviews[1].reviewedAt == card.lastReview)
   }
+
+  // MARK: Spec 039: station notes and cards
+
+  static let stationCard = """
+    {"id":"9d1f0c2e-1a2b-4c3d-8e4f-000000000001","note_id":"9d1f0c2e-1a2b-4c3d-8e4f-000000000010",
+     "type":"station","prompt":["neighbours","1"],"answer":[],
+     "fields":{"name":"Châtelet","network":"Paris metro"},
+     "front":"Line 1: Louvre–Rivoli · ? · Hôtel de Ville","back":"Châtelet",
+     "state":"new","due":"2026-12-02T10:00:00Z","last_review":null,
+     "created_at":"2026-12-02T10:00:00.001Z","updated_at":"2026-12-02T10:00:00.001Z",
+     "transit":{"angle":"neighbours","network":"Paris metro",
+       "line":{"line":"1","color":"#FFBE00","text_color":"#000000"},
+       "stops":["Palais Royal–Musée du Louvre","Louvre–Rivoli","Châtelet","Hôtel de Ville","Saint-Paul"],
+       "hidden":2,"from":"La Défense","to":"Château de Vincennes","lines":[]}}
+    """
+
+  @Test func decodesANeighboursCard() throws {
+    let card = try JSONDecoder.api.decode(Card.self, from: Data(Self.stationCard.utf8))
+    #expect(card.type == .station)
+    #expect(card.prompt == ["neighbours", "1"])
+    #expect(card.answer == [])
+    #expect(card.back == "Châtelet")
+    #expect(
+      card.transit
+        == Transit(
+          angle: .neighbours, network: "Paris metro",
+          line: TransitLine(line: "1", color: "#FFBE00", textColor: "#000000"),
+          stops: ["Palais Royal–Musée du Louvre", "Louvre–Rivoli", "Châtelet", "Hôtel de Ville", "Saint-Paul"],
+          hidden: 2, from: "La Défense", to: "Château de Vincennes"
+        )
+    )
+  }
+
+  @Test func decodesALinesCard() throws {
+    let json = """
+      {"id":"9d1f0c2e-1a2b-4c3d-8e4f-000000000002","note_id":"9d1f0c2e-1a2b-4c3d-8e4f-000000000010",
+       "type":"station","prompt":["lines"],"answer":[],
+       "fields":{"name":"Châtelet","network":"Paris metro"},
+       "front":"Châtelet: which lines?","back":"1 · 4 · 7 · 11 · 14",
+       "state":"new","due":"2026-12-02T10:00:00Z","last_review":null,
+       "created_at":"2026-12-02T10:00:00.002Z","updated_at":"2026-12-02T10:00:00.002Z",
+       "transit":{"angle":"lines","network":"Paris metro","line":null,"stops":[],"hidden":null,"from":null,"to":null,
+         "lines":[{"line":"1","color":"#FFBE00","text_color":"#000000"},
+                  {"line":"4","color":"#A0006E","text_color":"#FFFFFF"}]}}
+      """
+    let card = try JSONDecoder.api.decode(Card.self, from: Data(json.utf8))
+    let transit = try #require(card.transit)
+    #expect(transit.angle == .lines)
+    #expect(transit.line == nil)
+    #expect(transit.hidden == nil)
+    #expect(transit.lines.map(\.line) == ["1", "4"])
+    #expect(transit.lines[1].textColor == "#FFFFFF")
+  }
+
+  @Test func aBasicCardHasNoTransit() throws {
+    let json = """
+      {"id":"65f15766-7ab3-4c84-bb05-ae180e083bef","front":"bonjour","back":"hello","transit":null,
+       "state":"new","due":"2026-11-20T22:14:52Z","last_review":null,
+       "created_at":"2026-11-20T22:14:52Z","updated_at":"2026-11-20T22:14:52Z"}
+      """
+    #expect(try JSONDecoder.api.decode(Card.self, from: Data(json.utf8)).transit == nil)
+  }
+
+  static let stationNote = """
+    {"id":"9d1f0c2e-1a2b-4c3d-8e4f-000000000010","type":"station",
+     "fields":{"name":"Châtelet","network":"Paris metro"},
+     "cards":[{"id":"9d1f0c2e-1a2b-4c3d-8e4f-000000000001","prompt":["neighbours","1"],"answer":[],
+               "state":"new","due":"2026-12-02T10:00:00Z","last_review":null},
+              {"id":"9d1f0c2e-1a2b-4c3d-8e4f-000000000002","prompt":["lines"],"answer":[],
+               "state":"new","due":"2026-12-02T10:00:00Z","last_review":null}],
+     "next":{"card_id":"9d1f0c2e-1a2b-4c3d-8e4f-000000000001","ready_at":"2026-12-02T10:00:00Z"},
+     "station":{"network":"Paris metro",
+       "lines":[{"line":"1","color":"#FFBE00","text_color":"#000000"},
+                {"line":"4","color":"#A0006E","text_color":"#FFFFFF"}],
+       "position":{"lat":48.8586,"lon":2.347},
+       "attribution":"Contains data from Île-de-France Mobilités (ODbL, Licence Ouverte 2.0)",
+       "neighbours":[{"line":"1","toward":"La Défense","station":"Louvre–Rivoli"},
+                     {"line":"1","toward":"Château de Vincennes","station":"Hôtel de Ville"}]},
+     "created_at":"2026-12-02T10:00:00.001Z","updated_at":"2026-12-02T10:00:00.001Z"}
+    """
+
+  @Test func decodesAStationNote() throws {
+    let note = try JSONDecoder.api.decode(Note.self, from: Data(Self.stationNote.utf8))
+    #expect(note.type == .station)
+    #expect(note.fields == ["name": "Châtelet", "network": "Paris metro"])
+    #expect(note.cards.map(\.prompt) == [["neighbours", "1"], ["lines"]])
+    #expect(note.station?.network == "Paris metro")
+    #expect(note.station?.lines.map(\.line) == ["1", "4"])
+    #expect(note.station?.attribution == "Contains data from Île-de-France Mobilités (ODbL, Licence Ouverte 2.0)")
+  }
+
+  @Test func aPersonNoteHasNoStation() throws {
+    let json = """
+      {"id":"0b3c8a52-4f43-4a57-9d55-3b0f4c1d9e21","type":"person","fields":{"name":"Ada Example"},"cards":[],
+       "next":null,"station":null,"created_at":"2026-11-20T22:14:52Z","updated_at":"2026-11-20T22:14:52Z"}
+      """
+    #expect(try JSONDecoder.api.decode(Note.self, from: Data(json.utf8)).station == nil)
+  }
+
+  /// AC 27: a type this build doesn't know is skipped, the rest of the list kept.
+  @Test func listsSkipElementsOfAnUnknownType() throws {
+    let future = """
+      {"id":"9d1f0c2e-1a2b-4c3d-8e4f-0000000000ff","type":"future","fields":{},"cards":[],"front":"?","back":"?"}
+      """
+    let cards = try JSONDecoder.api.decode(
+      KnownTypes<Card>.self, from: Data("[\(future),\(Self.stationCard)]".utf8)
+    )
+    #expect(cards.elements.map(\.back) == ["Châtelet"])
+    let notes = try JSONDecoder.api.decode(
+      KnownTypes<Note>.self, from: Data("[\(Self.stationNote),\(future)]".utf8)
+    )
+    #expect(notes.elements.map(\.type) == [.station])
+  }
+
+  @Test func aKnownTypeThatFailsToDecodeStillFailsTheList() {
+    let broken = #"[{"id":"9d1f0c2e-1a2b-4c3d-8e4f-0000000000ff","type":"basic"}]"#
+    #expect(throws: DecodingError.self) {
+      try JSONDecoder.api.decode(KnownTypes<Card>.self, from: Data(broken.utf8))
+    }
+  }
+
+  @Test func theMockTransitDeckDecodes() {
+    #expect([Card].transitFixtures.count == 6)
+    #expect([Card].transitFixtures.allSatisfy { $0.type == .station && $0.transit != nil })
+    #expect([Note].transitFixtures.map { $0.fields["name"] } == [
+      "Châtelet", "La Défense", "Les Agnettes", "Pelleport", "République",
+    ])
+    #expect([Note].transitFixtures[0].station?.lines.map(\.line) == ["1", "4", "7", "11", "14"])
+  }
 }
