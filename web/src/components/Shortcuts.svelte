@@ -16,6 +16,7 @@
     { keys: ["4", "↑"], action: "Easy" },
     { keys: ["E"], action: "Edit the card's text" },
     { keys: ["R"], action: "Report or ask about the card" },
+    { keys: ["B"], action: "Previous card" },
   ];
   const modifier = modifierKey(platform());
   const rows: Row[] = $derived(

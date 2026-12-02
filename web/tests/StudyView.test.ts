@@ -331,3 +331,123 @@ describe("Study", () => {
     }
   });
 });
+
+describe("Study: going back to a rated card (spec 038, AC 20)", () => {
+  /** Shows a, b; rates a with `rating` (Got it by default) through the row. */
+  async function afterRating(rating = "good") {
+    const setup = await shown({ cards: [[basicCard("a"), basicCard("b")]] });
+    expect(screen.queryByTestId("study.previous")).toBeNull();
+    await press(" ");
+    await fireEvent.click(screen.getByTestId(`study.rate.${rating}`));
+    await settle();
+    return setup;
+  }
+
+  it("Back appears after a rating and shows the card, revealed, with Rated Got it", async () => {
+    await afterRating();
+    const back = screen.getByTestId("study.previous");
+    expect(back.getAttribute("aria-label")).toBe("Previous card");
+    await fireEvent.click(back);
+    const past = screen.getByTestId("study.pastCard");
+    expect(past.className).toContain("motion-safe:animate-fade-in");
+    expect(screen.getByTestId("study.front").textContent?.trim()).toBe("front a");
+    expect(screen.getByTestId("study.back").textContent?.trim()).toBe("back a");
+    expect(screen.getByTestId("study.rated").textContent?.trim()).toBe("Rated Got it");
+    expect(screen.queryByTestId("study.card")).toBeNull();
+    expect(screen.queryByTestId("study.remaining")).toBeNull();
+    // Only one card was rated: nothing older, so no Back.
+    expect(screen.queryByTestId("study.previous")).toBeNull();
+  });
+
+  it("B goes back; another rating's button re-rates with PUT and returns to the live card", async () => {
+    const { api } = await afterRating();
+    await press("b");
+    expect(screen.getByTestId("study.rated").textContent?.trim()).toBe("Rated Got it");
+    await fireEvent.click(screen.getByTestId("study.rate.again"));
+    await settle();
+    expect(api.rerate).toHaveBeenCalledWith("a", "again", "2026-11-30T12:00:00Z");
+    expect(screen.queryByTestId("study.pastCard")).toBeNull();
+    expect(screen.getByTestId("study.front").textContent?.trim()).toBe("front b");
+    await press("B");
+    expect(screen.getByTestId("study.rated").textContent?.trim()).toBe("Rated Forgot");
+  });
+
+  it("Esc and the given rating's key return to the live card without a request", async () => {
+    const { api } = await afterRating();
+    await press("b");
+    await press("Escape");
+    expect(screen.queryByTestId("study.pastCard")).toBeNull();
+    expect(screen.getByTestId("study.front").textContent?.trim()).toBe("front b");
+    await press("b");
+    await press("3");
+    expect(screen.queryByTestId("study.pastCard")).toBeNull();
+    expect(api.rerate).not.toHaveBeenCalled();
+    expect(api.review).toHaveBeenCalledOnce();
+  });
+
+  it("echoes the given rating: its side semibold, the others secondary", async () => {
+    await afterRating();
+    await press("b");
+    expect(screen.getByTestId("study.rate.good").className).toContain("font-semibold");
+    for (const other of ["again", "hard", "easy"]) {
+      expect(screen.getByTestId(`study.rate.${other}`).className).toContain("text-ink-secondary");
+    }
+  });
+
+  it("on a phone, the side echoing Hard reads Hard and keeps it", async () => {
+    const { api } = await afterRating("hard");
+    await press("b");
+    expect(screen.getByTestId("study.rated").textContent?.trim()).toBe("Rated Hard");
+    expect(labels("again").shown).toBe("Hard");
+    const left = screen.getByTestId("study.rate.again").className;
+    expect(left).toContain("font-semibold");
+    expect(left).toContain("md:text-ink-secondary"); // from 720 px Hard has its own button
+    await fireEvent.click(screen.getByTestId("study.rate.again"));
+    expect(api.rerate).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("study.pastCard")).toBeNull();
+  });
+
+  it("from 720 px, Forgot on a card rated Hard re-rates it Forgot", async () => {
+    const { api } = await afterRating("hard");
+    await press("b");
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    await fireEvent.click(screen.getByTestId("study.rate.again"));
+    vi.unstubAllGlobals();
+    expect(api.rerate).toHaveBeenCalledWith("a", "again", "2026-11-30T12:00:00Z");
+  });
+
+  it("a failed re-rate says Couldn't change the rating on the past card", async () => {
+    const { queues } = await afterRating();
+    await press("b");
+    queues.rerate = [new ApiError("offline")];
+    await fireEvent.click(screen.getByTestId("study.rate.again"));
+    await settle();
+    expect(screen.getByTestId("study.pastCard")).toBeTruthy();
+    expect(screen.getByTestId("study.reportNotice").textContent?.trim()).toBe("Couldn't change the rating");
+  });
+
+  it("Back stays while there is an older card, and is off while a re-rate is in flight", async () => {
+    const { queues } = await shown({ cards: [[basicCard("a"), basicCard("b"), basicCard("c")]] });
+    for (const rating of ["good", "again"]) {
+      await press(" ");
+      await fireEvent.click(screen.getByTestId(`study.rate.${rating}`));
+      await settle();
+    }
+    await press(" "); // the live card's answer and Back side by side: distinct ids
+    expect(screen.getByTestId("study.back").textContent?.trim()).toBe("back c");
+    await fireEvent.click(screen.getByTestId("study.previous"));
+    expect(screen.getByTestId("study.rated").textContent?.trim()).toBe("Rated Forgot");
+    queues.rerate = [() => new Promise(() => {}) as never];
+    await fireEvent.click(screen.getByTestId("study.rate.good"));
+    expect((screen.getByTestId("study.previous") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("? lists B, Previous card", async () => {
+    await shown({ cards: [[basicCard("a")]] });
+    await press("?");
+    const row = [...screen.getByTestId("study.shortcuts").querySelectorAll("li")].find((li) =>
+      li.textContent?.includes("Previous card"),
+    );
+    expect(row?.textContent?.replace(/\s+/g, " ").trim()).toBe("Previous card B");
+  });
+});

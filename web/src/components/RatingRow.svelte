@@ -5,17 +5,39 @@
 
   // Show answer, then Forgot · Got it on a phone; from 720 px Forgot · Hard · Got it · Easy (spec 034 AC 10). Caps:
   // ← → with two buttons, 1 2 3 4 with four. While ↓/↑ is held, a phone's Forgot / Got it read Hard / Easy (019 #6).
+  // On a past card (spec 038) the row echoes its `given` rating as a held drag does: that side reads the grade in
+  // semibold, the others secondary; a button sends the rating it reads (the store keeps the given one).
   let {
     revealed,
     heldArrow,
+    given = null,
     onReveal,
     onRate,
   }: {
     revealed: boolean;
     heldArrow: Rating | null;
+    given?: Rating | null;
     onReveal: () => void;
     onRate: (rating: Rating) => void;
   } = $props();
+
+  const relabel = $derived(heldArrow ?? given);
+
+  const isLeft = (rating: Rating) => rating === "again" || rating === "hard";
+
+  /** Forgot and Got it stand for their whole side on a phone; Hard and Easy show from 720 px only. */
+  function ink(rating: Rating): string {
+    if (!given) return "text-ink";
+    if (rating === given) return "font-semibold text-ink";
+    const phoneSide = (rating === "again" || rating === "good") && isLeft(rating) === isLeft(given);
+    return phoneSide ? "font-semibold text-ink md:font-normal md:text-ink-secondary" : "text-ink-secondary";
+  }
+
+  /** With two buttons, the side echoing Hard or Easy sends that grade. Read at click time: no listener needed. */
+  function rateSide(rating: Rating, echoed: Rating) {
+    const fourButtons = matchMedia("(min-width: 45rem)").matches;
+    onRate(given === echoed && !fourButtons ? echoed : rating);
+  }
 </script>
 
 <!-- Below 720 px both labels share one cell, the inactive one invisible, so the button never changes width. -->
@@ -40,19 +62,19 @@
       {#snippet hint()}<KeyHint>Space</KeyHint>{/snippet}
     </TextButton>
   {:else}
-    <TextButton testid="study.rate.again" column onclick={() => onRate("again")}>
-      {@render relabelled("Forgot", "Hard", heldArrow === "hard")}
+    <TextButton testid="study.rate.again" column ink={ink("again")} onclick={() => rateSide("again", "hard")}>
+      {@render relabelled("Forgot", "Hard", relabel === "hard")}
       {#snippet hint()}<KeyHint>{@render twoOrFour("←", "1")}</KeyHint>{/snippet}
     </TextButton>
-    <TextButton testid="study.rate.hard" column wide onclick={() => onRate("hard")}>
+    <TextButton testid="study.rate.hard" column wide ink={ink("hard")} onclick={() => onRate("hard")}>
       Hard
       {#snippet hint()}<KeyHint>2</KeyHint>{/snippet}
     </TextButton>
-    <TextButton testid="study.rate.good" column onclick={() => onRate("good")}>
-      {@render relabelled("Got it", "Easy", heldArrow === "easy")}
+    <TextButton testid="study.rate.good" column ink={ink("good")} onclick={() => rateSide("good", "easy")}>
+      {@render relabelled("Got it", "Easy", relabel === "easy")}
       {#snippet hint()}<KeyHint>{@render twoOrFour("→", "3")}</KeyHint>{/snippet}
     </TextButton>
-    <TextButton testid="study.rate.easy" column wide onclick={() => onRate("easy")}>
+    <TextButton testid="study.rate.easy" column wide ink={ink("easy")} onclick={() => onRate("easy")}>
       Easy
       {#snippet hint()}<KeyHint>4</KeyHint>{/snippet}
     </TextButton>

@@ -41,9 +41,10 @@ async function kind(promise: Promise<unknown>) {
 
 describe("api", () => {
   it("calls each endpoint as APIClient does", async () => {
-    const { api, fetch } = setup([...Array.from({ length: 10 }, () => ok({})), new Response(null, { status: 204 })]);
+    const { api, fetch } = setup([...Array.from({ length: 11 }, () => ok({})), new Response(null, { status: 204 })]);
     await api.dueCards(100);
     await api.review("c1", "good");
+    await api.rerate("c1", "again", "2026-12-02T09:14:03.120Z");
     await api.updateCard("c1", "front", "back");
     await api.reportCard("c1", "other", "typo");
     await api.reportCard("c1", "wrong");
@@ -57,6 +58,7 @@ describe("api", () => {
     expect(calls.map(([path, init]) => [init.method, path, init.body])).toEqual([
       ["GET", "/cards/due?limit=100", undefined],
       ["POST", "/cards/c1/review", '{"rating":"good"}'],
+      ["PUT", "/cards/c1/review", '{"rating":"again","reviewed_at":"2026-12-02T09:14:03.120Z"}'],
       ["PATCH", "/cards/c1", '{"front":"front","back":"back"}'],
       ["POST", "/cards/c1/report", '{"reason":"other","comment":"typo"}'],
       ["POST", "/cards/c1/report", '{"reason":"wrong"}'],
@@ -131,6 +133,10 @@ describe("api", () => {
   it("maps the failures to one kind each", async () => {
     expect(await kind(setup([new TypeError("Failed to fetch")]).api.dueCards())).toBe("offline");
     expect(await kind(setup([status(404)]).api.deleteNote("n"))).toBe("notFound");
+    const conflict = { detail: "This review can no longer be changed" };
+    expect(await kind(setup([status(409, conflict)]).api.rerate("c1", "good", "2026-12-02T09:14:03Z"))).toBe(
+      "conflict",
+    );
     expect(await kind(setup([status(500)]).api.me())).toBe("failed");
     const invalid = setup([status(422, { detail: "You have 20 tokens." })]).api.createToken("x", 90);
     await expect(invalid).rejects.toMatchObject({ kind: "invalid", detail: "You have 20 tokens." });

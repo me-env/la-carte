@@ -3,7 +3,7 @@
   import { nextDueText } from "../lib/format";
   import { commandFor, isShortcut, RatingKeys } from "../lib/keys";
   import type { Rating } from "../lib/types";
-  import { noticeText, type StudyStore } from "../state/study.svelte";
+  import { noticeText, ratingTitle, type StudyStore } from "../state/study.svelte";
   import CardFace from "./CardFace.svelte";
   import Counter from "./Counter.svelte";
   import IconButton from "./IconButton.svelte";
@@ -15,6 +15,8 @@
   // Study (web-app.md §5): the bar (Deck, the counter or a notice, Add), the card, the rating row, in the phone's
   // composition, moved into a centred 640 × 600 column from 720 px. Deck and Add (and D, N) open the sheets' routes.
   // From 1024 px the sidebar has Cards and New card: App passes neither, and the bar keeps only its middle slot.
+  // Back (and B) shows the cards rated this session, newest first; Esc returns to the live card (spec 038). Its id is
+  // `study.previous`: `study.back` is the answer's.
   let {
     store,
     wide = false,
@@ -37,10 +39,10 @@
     return () => clearTimeout(timer);
   });
 
-  // A new card or a closed reveal drops a held key, so its keyup can't rate the next card.
+  // A new card, a closed reveal or going back or forward drops a held key, so its keyup can't rate another card.
   $effect(() => {
-    void store.card?.id;
-    if (!store.isRevealed) {
+    void [store.card?.id, store.revisiting];
+    if (!store.isRevealed || store.revisiting !== null) {
       ratingKeys.reset();
       heldArrow = null;
     }
@@ -59,7 +61,7 @@
   function onkeydown(event: KeyboardEvent) {
     if (!isShortcut(event) || isOverlayOpen()) return;
     // A rating key before the reveal is nothing: it neither rates nor holds (so its keyup can't rate after a reveal).
-    if (store.isRevealed && ratingKeys.press(event.key, event.repeat)) {
+    if ((store.isRevealed || store.revisited) && ratingKeys.press(event.key, event.repeat)) {
       event.preventDefault();
       heldArrow = ratingKeys.heldArrow;
       return;
@@ -87,12 +89,17 @@
         event.preventDefault();
         onAdd();
         break;
+      case "back":
+        event.preventDefault();
+        store.back();
+        break;
       case "shortcuts":
         event.preventDefault();
         shortcutsOpen = true;
         break;
       case "escape":
         store.cancelEdit();
+        store.toLive();
         break;
     }
   }
@@ -125,8 +132,18 @@
       {:else}
         <span class="size-11 shrink-0"></span>
       {/if}
-      <!-- The slot is 44 px whatever it holds, so the card never moves when a notice replaces the counter. -->
-      <div class="flex min-h-11 min-w-0 items-center justify-center">
+      <!-- The slot is 44 px whatever it holds, so the card never moves when a notice replaces the counter. Back sits
+           at its left, balanced by a spacer at its right so the text stays centred. -->
+      <div class="flex min-h-11 min-w-0 items-center justify-center gap-2">
+        {#if store.hasOlder}
+          <IconButton
+            icon="uturnBackward"
+            label="Previous card"
+            testid="study.previous"
+            disabled={store.isRerating}
+            onclick={() => store.back()}
+          />
+        {/if}
         {#if store.editing !== null}
           <!-- With a keyboard only: on touch the on-screen keyboard says it, as on iOS. -->
           <p class="hidden text-subheadline text-ink-secondary keys:sm:block">Enter to save · Esc to cancel</p>
@@ -142,9 +159,14 @@
           >
             {noticeText(store.notice)}
           </p>
+        {:else if store.revisited}
+          <p class="text-center text-subheadline text-ink-secondary" data-testid="study.rated">
+            Rated {ratingTitle[store.revisited.rating]}
+          </p>
         {:else if store.phase.kind === "studying" && store.cards.length > 0}
           <Counter count={store.counter.count} unit={store.counter.unit} ladder={store.ladder} />
         {/if}
+        {#if store.hasOlder}<span class="size-11 shrink-0"></span>{/if}
       </div>
       {#if onAdd}
         <IconButton icon="plus" label="Add card" testid="study.add" onclick={onAdd} />
@@ -153,7 +175,11 @@
       {/if}
     </header>
 
-    {#if store.phase.kind === "studying" && store.card}
+    {#if store.revisited}
+      {#key store.revisiting}
+        <CardFace {store} past={store.revisited.card} />
+      {/key}
+    {:else if store.phase.kind === "studying" && store.card}
       <CardFace {store} />
     {:else}
       <main id="study-stage" class="grid min-h-0 flex-1 place-items-center overflow-y-auto px-6">
@@ -178,7 +204,15 @@
       </main>
     {/if}
 
-    {#if store.phase.kind === "studying" && store.card}
+    {#if store.revisited}
+      <RatingRow
+        revealed
+        {heldArrow}
+        given={store.revisited.rating}
+        onReveal={() => {}}
+        onRate={(rating) => store.rate(rating)}
+      />
+    {:else if store.phase.kind === "studying" && store.card}
       <RatingRow
         revealed={store.isRevealed}
         {heldArrow}

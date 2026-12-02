@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../src/lib/api";
 import { autoRefreshInterval, noticeDuration, noticeText } from "../src/state/study.svelte";
-import { basicCard, personCard, settle, stats, studyStore } from "./fakes";
+import { basicCard, personCard, reviewed, settle, stats, studyStore } from "./fakes";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -337,5 +337,199 @@ describe("inline edit (AC 18)", () => {
     store.reveal();
     store.startEdit("back");
     expect(store.editing).toBeNull();
+  });
+});
+
+describe("going back to a rated card (spec 038)", () => {
+  /** Rates a then b (good, again) out of a, b, c. */
+  async function rated() {
+    const setup = await loaded({ cards: [[basicCard("a"), basicCard("b"), basicCard("c")]] });
+    for (const rating of ["good", "again"] as const) {
+      setup.store.reveal();
+      setup.store.rate(rating);
+      await settle();
+    }
+    return setup;
+  }
+
+  it("steps back newest first, then stops; Esc returns to the untouched live card, with no request (AC 20)", async () => {
+    const { store, api } = await rated();
+    store.reveal();
+    const calls = () => [api.dueCards.mock.calls.length, api.stats.mock.calls.length, api.review.mock.calls.length];
+    const before = calls();
+    expect(store.hasOlder).toBe(true);
+    store.back();
+    expect(store.revisited).toMatchObject({ card: { id: "b" }, rating: "again" });
+    store.back();
+    expect(store.revisited).toMatchObject({ card: { id: "a" }, rating: "good" });
+    expect(store.hasOlder).toBe(false);
+    store.back();
+    expect(store.revisited?.card.id).toBe("a");
+    store.toLive();
+    expect(store.revisited).toBeUndefined();
+    expect(store.card?.id).toBe("c");
+    expect(store.isRevealed).toBe(true);
+    expect(store.cards.map((c) => c.id)).toEqual(["c"]);
+    expect(calls()).toEqual(before);
+    expect(api.rerate).not.toHaveBeenCalled();
+  });
+
+  it("has nothing to go back to before a rating", async () => {
+    const { store } = await loaded({ cards: [[basicCard("a")]] });
+    expect(store.hasOlder).toBe(false);
+    store.back();
+    expect(store.revisiting).toBeNull();
+  });
+
+  it("on a past card, the live card can't be revealed, rated, edited or reported", async () => {
+    const { store, api } = await rated();
+    store.back();
+    store.reveal();
+    expect(store.isRevealed).toBe(false);
+    expect(store.canRate).toBe(false);
+    store.startEdit("front");
+    expect(store.editing).toBeNull();
+    store.openReportMenu();
+    expect(store.isReportMenuShown).toBe(false);
+    expect(api.review).toHaveBeenCalledTimes(2);
+  });
+
+  it("is off while editing, rating or reporting, and while loading, offline or empty", async () => {
+    const { store, queues } = await rated();
+    store.startEdit("front");
+    expect(store.canGoBack).toBe(false);
+    store.cancelEdit();
+    store.reveal();
+    store.openReportMenu();
+    expect(store.canGoBack).toBe(false);
+    store.closeReportMenu();
+    queues.review = [() => new Promise(() => {}) as never];
+    store.rate("good");
+    expect(store.canGoBack).toBe(false);
+
+    const other = await rated();
+    other.queues.dueCards = [new ApiError("offline")];
+    other.store.retry();
+    expect(other.store.hasOlder).toBe(false); // loading
+    await settle();
+    expect(other.store.phase.kind).toBe("offline");
+    expect(other.store.hasOlder).toBe(false);
+  });
+
+  it("from All caught up shows the last rated card", async () => {
+    const { store } = await loaded({ cards: [[basicCard("a")], []], stats: [stats({ next_due: null })] });
+    store.reveal();
+    store.rate("easy");
+    await settle();
+    expect(store.phase.kind).toBe("caughtUp");
+    store.back();
+    expect(store.revisited).toMatchObject({ card: { id: "a" }, rating: "easy" });
+  });
+
+  it("keeps a card rated twice once, with its latest rating, and at most 100 cards", async () => {
+    const cards = Array.from({ length: 102 }, (_, i) => basicCard(`c${i}`));
+    const { store, queues } = await loaded({ cards: [[cards[0]!]] });
+    store.reveal();
+    store.rate("again");
+    await settle();
+    queues.dueCards = [[cards[0]!]];
+    store.load();
+    await settle();
+    store.reveal();
+    store.rate("good");
+    await settle();
+    expect(store.history).toHaveLength(1);
+    expect(store.history[0]).toMatchObject({ card: { id: "c0" }, rating: "good" });
+
+    const many = await loaded({ cards: [cards] });
+    for (let i = 0; i < 102; i++) {
+      many.store.reveal();
+      many.store.rate("good");
+      await settle();
+    }
+    expect(many.store.history).toHaveLength(100);
+    expect(many.store.history[0]?.card.id).toBe("c2");
+  });
+
+  it("the given rating keeps it: no request, back to the live card (AC 20)", async () => {
+    const { store, api } = await rated();
+    store.back();
+    store.rate("again");
+    expect(store.revisiting).toBeNull();
+    expect(api.rerate).not.toHaveBeenCalled();
+  });
+
+  it("another rating replaces the review, then the live card and a queue reload (AC 20)", async () => {
+    const { store, api, queues } = await rated();
+    store.back();
+    store.back();
+    let answer!: (card: ReturnType<typeof basicCard>) => void;
+    queues.rerate = [() => new Promise((resolve) => (answer = resolve)) as never];
+    const loads = api.dueCards.mock.calls.length;
+    store.rate("again");
+    expect(api.rerate).toHaveBeenCalledWith("a", "again", "2026-11-30T12:00:00Z");
+    expect(store.isRerating).toBe(true);
+    // Nothing else while it is in flight.
+    store.rate("hard");
+    store.toLive();
+    store.refresh();
+    expect(store.canGoBack).toBe(false);
+    expect(api.rerate).toHaveBeenCalledOnce();
+    expect(store.revisited?.card.id).toBe("a");
+    expect(api.dueCards.mock.calls.length).toBe(loads);
+
+    answer({ ...basicCard("a"), last_review: "2026-11-30T12:00:00Z", state: "relearning" });
+    await settle();
+    expect(store.isRerating).toBe(false);
+    expect(store.revisiting).toBeNull();
+    expect(store.history.map((r) => [r.card.id, r.rating])).toEqual([
+      ["a", "again"],
+      ["b", "again"],
+    ]);
+    expect(api.dueCards.mock.calls.length).toBe(loads + 1);
+    expect(store.notice).toBeNull();
+  });
+
+  it("a network failure stays on the past card with Couldn't change the rating, until the next action", async () => {
+    const { store, queues } = await rated();
+    store.back();
+    queues.rerate = [new ApiError("offline")];
+    store.rate("good");
+    await settle();
+    expect(store.revisited?.card.id).toBe("b");
+    expect(store.notice).toEqual({ kind: "rerateFailed" });
+    expect(noticeText(store.notice!)).toBe("Couldn't change the rating");
+    vi.advanceTimersByTime(noticeDuration);
+    expect(store.notice).toEqual({ kind: "rerateFailed" });
+    queues.rerate = [reviewed("b")];
+    store.rate("good");
+    await settle();
+    expect(store.revisiting).toBeNull();
+    expect(store.history[1]?.rating).toBe("good");
+  });
+
+  it("404 or 409 drops the entry and returns to the live card with the notice", async () => {
+    for (const kind of ["notFound", "conflict"] as const) {
+      const { store, queues } = await rated();
+      store.back();
+      queues.rerate = [new ApiError(kind)];
+      store.rate("good");
+      await settle();
+      expect(store.revisiting).toBeNull();
+      expect(store.history.map((r) => r.card.id)).toEqual(["a"]);
+      expect(store.notice).toEqual({ kind: "rerateFailed" });
+    }
+  });
+
+  it("401 signs out and clears the history", async () => {
+    const { store, queues, env } = await rated();
+    store.back();
+    queues.rerate = [new ApiError("unauthorized")];
+    store.rate("good");
+    await settle();
+    expect(store.phase).toEqual({ kind: "unauthorized" });
+    expect(env.onSignedOut).toHaveBeenCalledOnce();
+    expect(store.history).toEqual([]);
+    expect(store.revisiting).toBeNull();
   });
 });
