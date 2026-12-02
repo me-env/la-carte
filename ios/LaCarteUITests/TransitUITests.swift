@@ -38,6 +38,7 @@ final class TransitUITests: XCTestCase {
       assertStripOrder(app, hiddenIndex: 2)
       assertStripCentred(app)
       for r in Self.ratings { XCTAssertFalse(el(app, "study.rate.\(r)").exists, "rating shown before reveal") }
+      assertOnlyShownLabel(app, hidden: "Châtelet")
       let before = stripFrames(app)
       note("châtelet front frames: \(before)")
       snapshot("study-strip-front", appearance: appearance)
@@ -54,7 +55,8 @@ final class TransitUITests: XCTestCase {
         guard let moved = after[id] else { XCTFail("\(id) gone on reveal"); continue }
         XCTAssertTrue(same(frame, moved), "AC 18: \(id) moved on reveal \(frame) → \(moved)")
       }
-      assertTextsReadable(in: app, ignoring: ["study.back"])  // the faded-out "?" or name stays in the tree (bug 2)
+      assertOnlyShownLabel(app, hidden: "?")
+      assertTextsReadable(in: app)
       snapshot("study-strip-revealed", appearance: appearance)
 
       // AC 19: La Défense, terminus: no `from`, "?" is the first stop, ↓ Château de Vincennes.
@@ -75,13 +77,13 @@ final class TransitUITests: XCTestCase {
       XCTAssertEqual(el(app, "study.strip.from").label, "↑ Châtillon–Montrouge")
       XCTAssertFalse(el(app, "study.strip.to").exists, "AC 19: a to label when the last stop is the terminus")
       assertStripOrder(app, hiddenIndex: 2)
-      assertTextsReadable(in: app, ignoring: ["study.back"])  // the faded-out "?" or name stays in the tree (bug 2)
+      assertTextsReadable(in: app)
       let longName = stops(app).last!
       note("long name frame: \(longName.frame)")
       XCTAssertLessThanOrEqual(longName.frame.maxX, strip.frame.maxX + 0.5, "long name past the strip column")
       snapshot("study-strip-longnames", appearance: appearance)
       revealHidden(app, "Les Agnettes")
-      assertTextsReadable(in: app, ignoring: ["study.back"])  // the faded-out "?" or name stays in the tree (bug 2)
+      assertTextsReadable(in: app)
       snapshot("study-strip-longnames-revealed", appearance: appearance)
 
       // 3bis: a capsule roundel, both ends are stops (no from / to).
@@ -285,11 +287,13 @@ final class TransitUITests: XCTestCase {
 
   @MainActor
   private func revealHidden(_ app: XCUIApplication, _ name: String, file: StaticString = #filePath, line: UInt = #line) {
+    assertOnlyShownLabel(app, hidden: name, file: file, line: line)
     let before = stripFrames(app)
     el(app, "study.card").tap()
     waitForHidden(app, name, file: file, line: line)
     assertRatingsShown(app, file: file, line: line)
     Thread.sleep(forTimeInterval: 0.5)
+    assertOnlyShownLabel(app, hidden: "?", file: file, line: line)
     let after = stripFrames(app)
     for (key, frame) in before {
       XCTAssertTrue(same(frame, after[key] ?? .null), "\(key) moved on reveal \(frame) → \(String(describing: after[key]))",
@@ -381,6 +385,19 @@ final class TransitUITests: XCTestCase {
     XCTAssertEqual(el(app, "study.strip.roundel").frame.minX, start, accuracy: 0.5,
                    "strip column doesn't start at \(start) (340 pt centred in \(card))", file: file, line: line)
     XCTAssertLessThanOrEqual(strip.maxX, start + column + 0.5, "strip content past its 340 pt column: \(strip)", file: file, line: line)
+  }
+
+  /// Only the shown label of the hidden stop is in the accessibility tree: `hidden` (the name before reveal, the "?"
+  /// after) must not be there as text.
+  @MainActor
+  private func assertOnlyShownLabel(_ app: XCUIApplication, hidden: String, file: StaticString = #filePath, line: UInt = #line) {
+    let texts = app.staticTexts.matching(NSPredicate(format: "label == %@", hidden)).allElementsBoundByIndex
+      .filter { $0.exists && !$0.frame.isEmpty }
+    XCTAssertTrue(texts.isEmpty, "faded-out \"\(hidden)\" still in the accessibility tree: \(texts.map(\.identifier))",
+                  file: file, line: line)
+    if hidden != "?" {
+      XCTAssertFalse(el(app, "study.back").exists, "study.back exists before reveal", file: file, line: line)
+    }
   }
 
   private func same(_ a: CGRect, _ b: CGRect) -> Bool {

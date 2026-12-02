@@ -48,6 +48,29 @@ async function stripBoxes(
   return boxes;
 }
 
+/** The whole strip is on screen, above the rating row when it shows (bug 3 of the first 039 run: clipped at 1440). */
+async function expectStripVisible(page: Page, what: string) {
+  const viewport = page.viewportSize()!;
+  const strip = (await id(page, "study.strip").boundingBox())!;
+  expect(strip.y, `${what}: strip starts above the viewport`).toBeGreaterThanOrEqual(0);
+  expect(strip.y + strip.height, `${what}: strip past the viewport`).toBeLessThanOrEqual(viewport.height);
+  const last = id(page, "study.strip.to");
+  const bottom = (await last.count()) > 0 ? last : id(page, "study.strip.stop").last();
+  const lastBox = (await bottom.boundingBox())!;
+  const visible = await bottom.evaluate((node) => {
+    const r = node.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + Math.min(10, r.width / 2), r.bottom - 2);
+    return hit !== null && (node === hit || node.contains(hit));
+  });
+  expect(visible, `${what}: last strip label covered or clipped at its bottom`).toBe(true);
+  if ((await id(page, "study.rate.good").count()) > 0) {
+    const rate = (await id(page, "study.rate.good").boundingBox())!;
+    expect(lastBox.y + lastBox.height, `${what}: last strip label under the rating row`).toBeLessThanOrEqual(
+      rate.y + 0.5,
+    );
+  }
+}
+
 function expectSameBoxes(before: Record<string, object>, after: Record<string, object>, what: string) {
   expect(Object.keys(after).sort(), `${what}: elements changed`).toEqual(Object.keys(before).sort());
   for (const [key, box] of Object.entries(before)) {
@@ -145,12 +168,14 @@ for (const size of sizes) {
         await page.mouse.move(0, 0);
         await page.waitForTimeout(400);
         const before = await stripBoxes(page);
+        await expectStripVisible(page, "Châtelet front");
         await capture("study-strip-front");
         await page.keyboard.press("Space");
         await expect(id(page, "study.strip.hidden")).toHaveText("Châtelet");
         await expect(id(page, "study.rate.good")).toBeVisible();
         await page.waitForTimeout(400);
         expectSameBoxes(before, await stripBoxes(page), "Châtelet reveal");
+        await expectStripVisible(page, "Châtelet revealed");
         await capture("study-strip-revealed");
 
         // 3bis: a capsule roundel, wider than tall.
@@ -179,6 +204,7 @@ for (const size of sizes) {
         await expect(id(page, "study.strip.hidden")).toHaveText("Les Agnettes");
         await page.waitForTimeout(400);
         expectSameBoxes(longBefore, await stripBoxes(page), "Les Agnettes reveal");
+        await expectStripVisible(page, "Les Agnettes revealed");
         await capture("study-strip-longnames-revealed");
       });
 
@@ -291,6 +317,7 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(id(page, "editor.save")).toHaveCount(0);
       await expect(id(page, "editor.type")).toHaveCount(0);
       await expect(station.locator("input, textarea")).toHaveCount(0);
+      await expect(id(page, "editor.delete").first()).toHaveText("Delete station");
       await capture("editor-station");
       await id(page, "editor.close").click();
       await expect(station).toHaveCount(0);

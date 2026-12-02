@@ -1,6 +1,6 @@
 # QA: 039 Transit stations (line strips, lines cards, station view)
 
-Verdict: **FAIL** (2 blocking bugs: iOS container ids `study.strip` / `study.lines` missing; web desktop strip clipped at 1440 × 900)
+Verdict: **PASS** on re-run (see "Re-run" below). First run: FAIL (2 blocking bugs: iOS container ids `study.strip` / `study.lines` missing; web desktop strip clipped at 1440 × 900)
 Date: 2026-12-03 · Simulator: iPhone 17 Pro / iOS 27 · Branch `subway-proposal` (HEAD 66f7a05 + these tests)
 Runs: `qa/screenshots/039-mock/` (forest, report menu, deck, editor), `qa/screenshots/039-mock-strips/` (strips + lines,
 light + dark), `qa/screenshots/039-e2e/` (live), `qa/screenshots/039-web/web/{chromium,webkit}/`
@@ -75,3 +75,42 @@ Not bugs, noted: the web wraps "Asnières–Gennevilliers–Les / Courtilles" (i
 station view's button reads "Delete card" for a 2-card station.
 
 Left for later: AC 21's largest-text-size scroll (deferred by rule); full UI suite (CI).
+
+## Re-run (2026-12-03, HEAD c129790: iOS fix 58c7f5a, web fix 6a8b5b8)
+
+Verdict: **PASS**. All 5 bugs above fixed; no regression in the re-run classes.
+
+Runs (`LACARTE_AGENT=qa-039-2`):
+- `scripts/ios-ui-test.sh --split --record 039-mock-r2 -only-testing:LaCarteUITests/TransitUITests -only-testing:LaCarteUITests/StudyUITests`:
+  ✅ 9 passed, 0 failed, 3 skipped (the `_liveAPI` tests) → `qa/screenshots/039-mock-r2/` (+ `recordings/`)
+- `scripts/e2e.sh 039-e2e-r2`: ✅ 15/15 (incl. `testTransit_importedStrip_liveAPI`) → `qa/screenshots/039-e2e-r2/`
+- `scripts/web-e2e.sh 039-web-r2 transit.spec.ts`: ✅ 13 passed, 7 skipped by design (WebKit 390 light only) →
+  `qa/screenshots/039-web-r2/web/{chromium,webkit}/`
+- Full UI suite: not run locally (CI's job).
+
+Test changes: `TransitUITests` drops the `assertTextsReadable(ignoring: ["study.back"])` allowance and adds
+`assertOnlyShownLabel` (before reveal: no `study.back`, no text equal to the station name; after: no "?" text) on every
+strip reveal; `transit.spec.ts` adds `expectStripVisible` (strip inside the viewport, its last label hit-testable and
+above the rating row) and asserts `editor.delete` reads "Delete station".
+
+| Bug | Result | Evidence |
+|---|---|---|
+| 1 `study.strip` / `study.lines` ids | FIXED | `testTransit_studyStrips` final check green (no missing ids, light + dark); `study.strip` frame logged (31, 240.7, 316.7 × 391.7 pt) |
+| 2 faded label in the a11y tree | FIXED | `assertOnlyShownLabel` + `assertTextsReadable` (no allowance) green on all 4 strips, light + dark |
+| 3 web strip clipped at 1440 × 900 | FIXED | `web-study-strip-{front,revealed}-1440-{light,dark}.png`: roundel → "↓ Château de Vincennes" whole, ~45 px above the rating row; `-longnames-revealed-1440-light.png` whole; `expectStripVisible` green |
+| 4 web 1-px stroke seam | FIXED | scan of every stroke column (1440: x 1362–1373 px; 390: x 80–91 px) on all 30 strip PNGs (chromium + webkit): no off-colour run < 5 px; only gaps are dot holes (10 px, hidden dot 28 px) and roundel text |
+| 5 web "Delete card" on stations | FIXED | `web-editor-station-390-{light,dark}.png`: "Delete station"; asserted in the test |
+
+Re-checked criteria:
+- AC 18 "nothing moves on reveal": iOS frames identical ±0.5 pt on all strips and the lines card (test);
+  `screen-sample compare` front → revealed: dot column 25–75 pt **0 pt** on Châtelet, terminus, long names, 3bis, light +
+  dark; Châtelet labels above/below the hidden row 0 pt; lines card row 0 pt. Recording (`testTransit_studyStrips.mp4`):
+  during the reveal only the hidden label region changes (light 6.80 → 7.00 s, dark 30.45 → 30.65 s); dot column and
+  label regions above/below: 0 events. Web: `stripBoxes` ±0.5 px (test) and `compare` 0 px on dot column and labels
+  above/below the hidden row at 390 and 1440, light + dark; lines card 0 px.
+- "?" ↔ name cross-fade (`Theme.Motion.standard`, easeInOut 0.25 s): the hidden-label region changes smoothly over 200 ms
+  (10–90 % 133 ms) in light and dark, one monotonic event; the mid-fade frame (t 6.883 s) shows "?" fading under
+  "Châtelet" on the same leading edge, nothing else moving.
+- 390 + 1440 screenshots, light + dark, opened: `web-study-strip-front-390-light.png`, `-revealed-390-dark.png`,
+  `-front-1440-light.png`, `-revealed-1440-dark.png`; iOS `study-strip-front-dark.png`, `study-strip-revealed-light.png`,
+  `study-lines-revealed-dark.png`. Visual checklist: no item fails (the two unchecked items above are now fixed).
