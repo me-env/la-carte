@@ -160,6 +160,9 @@ struct DecodingTests {
     #expect(Reviewed.serverMs(serverTiming: "cdn;dur=1, app ; desc=\"api\" ; dur=99.5") == 100)
     #expect(Reviewed.serverMs(serverTiming: "app") == nil)
     #expect(Reviewed.serverMs(serverTiming: "") == nil)
+    #expect(Reviewed.serverMs(serverTiming: "app;dur=nan") == nil)
+    #expect(Reviewed.serverMs(serverTiming: "app;dur=inf") == nil)
+    #expect(Reviewed.serverMs(serverTiming: "app;dur=1e20") == nil)
   }
 
   @Test func reportReasonsEncodeAsTheAPISpellsThem() throws {

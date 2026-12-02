@@ -102,7 +102,7 @@ public struct Reviewed: Equatable, Sendable {
       let parts = metric.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }
       guard parts.first == "app" else { continue }
       let duration = parts.dropFirst().first { $0.hasPrefix("dur=") }?.dropFirst(4)
-      return duration.flatMap { Double($0) }.map { Int($0.rounded()) }
+      return duration.flatMap { Double($0) }.flatMap { Int(exactly: $0.rounded()) }
     }
     return nil
   }

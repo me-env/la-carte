@@ -141,19 +141,23 @@ extension StudyFeature {
       let reviewMs = latency.reviewMs
     else { return [] }
     state.activityTrail.latency = nil
-    let totalMs = Self.milliseconds(from: latency.startedAt, to: now) ?? 0
+    let totalMs = Self.milliseconds(from: latency.startedAt, to: now)
     guard totalMs <= 60_000 else { return [] }
     return [
       .studyLatency(
         outcome: outcome, totalMs: totalMs, requestMs: reviewMs + (latency.refillMs ?? 0), reviewMs: reviewMs,
         refillMs: latency.refillMs, serverMs: latency.serverMs,
-        renderMs: Self.milliseconds(from: latency.refilledAt ?? reviewedAt, to: now) ?? 0
+        renderMs: Self.milliseconds(from: latency.refilledAt ?? reviewedAt, to: now)
       )
     ]
   }
 
   private static func milliseconds(from start: Date?, to end: Date?) -> Int? {
     guard let start, let end else { return nil }
-    return Int((end.timeIntervalSince(start) * 1000).rounded())
+    return milliseconds(from: start, to: end)
+  }
+
+  private static func milliseconds(from start: Date, to end: Date) -> Int {
+    Int((end.timeIntervalSince(start) * 1000).rounded())
   }
 }

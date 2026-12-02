@@ -161,6 +161,7 @@ struct LiveAPIClientTests {
   /// Spec 037 AC 6: the review's server time is the `app` metric of `Server-Timing`, rounded.
   @Test(arguments: [
     ("app;dur=12.4", 12), ("db;dur=3, app;dur=7.6", 8), ("app;dur=abc", nil), ("db;dur=3", nil), (nil, nil),
+    ("app;dur=nan", nil), ("app;dur=inf", nil), ("app;dur=1e20", nil),
   ] as [(String?, Int?)])
   func reviewReadsTheServerTime(header: String?, serverMs: Int?) async throws {
     let (client, requests) = capturing(response: cardJSON, headers: header.map { ["Server-Timing": $0] })
