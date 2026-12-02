@@ -12,6 +12,7 @@
   import type { Card } from "../lib/types";
   import { text, type Side, type StudyStore } from "../state/study.svelte";
   import PersonCard from "./PersonCard.svelte";
+  import TransitCard from "./TransitCard.svelte";
 
   // The card (spec 017; web-app.md §5): the question, and the answer in a slot reserved before reveal so the question
   // never moves. Tier from characters, axis from rendered lines. Click reveals; a double-click on a text edits it
@@ -123,6 +124,9 @@
         }}
       />
     {/key}
+  {:else if card.transit}
+    <!-- A station card (spec 039): no inline edit (AC 23: canEditInline is basic only); the report menu stays. -->
+    <TransitCard {card} {revealed} />
   {:else}
     {@const questionClasses = [
       "font-medium tracking-title transition-colors",

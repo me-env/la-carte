@@ -26,12 +26,17 @@ export interface DirectionRow {
 const uuid = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
 
 /** The order of a catalog direction's answer fields in its label and id (spec 014c): name before photo. */
-const answerOrder: Record<NoteType, string[]> = { basic: ["front", "back"], person: ["name", "photo", "description"] };
+const answerOrder: Record<NoteType, string[]> = {
+  basic: ["front", "back"],
+  person: ["name", "photo", "description"],
+  station: [],
+};
 
 /** Basic starts with both directions (spec 027); person with none, to be picked deliberately (014c). */
-const defaultDirections: Record<NoteType, string[]> = { basic: ["front-back", "back-front"], person: [] };
+const defaultDirections: Record<NoteType, string[]> = { basic: ["front-back", "back-front"], person: [], station: [] };
 
-const requiredFields: Record<NoteType, string[]> = { basic: ["front", "back"], person: ["name"] };
+/** A station is never saved from here (spec 039 decision 7): nothing to require. */
+const requiredFields: Record<NoteType, string[]> = { basic: ["front", "back"], person: ["name"], station: [] };
 
 export const fieldLabels: Record<string, string> = {
   front: "Front",
@@ -39,6 +44,7 @@ export const fieldLabels: Record<string, string> = {
   photo: "Photo URL",
   name: "Name",
   description: "Description",
+  network: "Network",
 };
 
 export const fieldPlaceholders: Record<string, string> = {
@@ -89,9 +95,11 @@ export class EditorStore {
   error = $state<string | null>(null);
   /** "Discard changes?" is on screen. */
   isDiscardShown = $state(false);
+  /** A station's data attribution, from its network (spec 039 AC 25); null until known. */
+  attribution = $state<string | null>(null);
 
   constructor(
-    private readonly api: Pick<Api, "note" | "addNote" | "updateNote" | "deleteNote">,
+    private readonly api: Pick<Api, "note" | "addNote" | "updateNote" | "deleteNote" | "networks">,
     private readonly env: EditorEnvironment,
     /** The note's id, null for a new note. */
     private readonly noteId: string | null,
@@ -129,6 +137,20 @@ export class EditorStore {
     this.fields = this.originalFields;
     this.on = this.originalOn;
     this.phase = "editing";
+    if (note.type === "station") this.loadAttribution(note.fields.network ?? "");
+  }
+
+  /** The attribution line under a station; without it (offline, network gone) the station still shows. */
+  private loadAttribution(network: string) {
+    this.api.networks().then(
+      (networks) => (this.attribution = networks.find((item) => item.name === network)?.attribution ?? null),
+      () => {},
+    );
+  }
+
+  /** A station comes from its network: shown, deletable, never edited (spec 039 decision 7). */
+  get isReadOnly(): boolean {
+    return this.note?.type === "station";
   }
 
   /** Saved in the pane (wide): the saved note becomes the one loaded, so the editor is clean and stays mounted. */
@@ -138,6 +160,7 @@ export class EditorStore {
 
   get title(): string {
     // An existing note keeps "Edit" while it loads or can't be loaded ("Edit card": its type is unknown then).
+    if (this.isReadOnly) return "Station";
     return `${this.noteId === null ? "New" : "Edit"} ${this.type === "person" ? "person" : "card"}`;
   }
 
@@ -213,7 +236,7 @@ export class EditorStore {
   }
 
   get canSave(): boolean {
-    return this.phase === "editing" && this.isValid && !this.isSaving;
+    return this.phase === "editing" && !this.isReadOnly && this.isValid && !this.isSaving;
   }
 
   /** Save from 1024 px (web-app.md §14.8): only once something changed. */

@@ -7,6 +7,7 @@ import type {
   Card,
   DeckStats,
   Me,
+  Network,
   Note,
   NoteDraft,
   PersonalToken,
@@ -14,6 +15,7 @@ import type {
   Report,
   ReportReason,
 } from "./types";
+import { isKnownType } from "./types";
 
 export type ApiErrorKind = "unauthorized" | "offline" | "invalid" | "notFound" | "conflict" | "failed";
 
@@ -77,8 +79,13 @@ export function createApi(fetchFn: typeof fetch, session: Pick<Session, "accessT
     return (await (await send(method, path, body)).json()) as T;
   }
 
+  /** A list of cards or notes without the elements of a type this client doesn't know (spec 039 AC 27). */
+  async function known<T extends { type: string }>(path: string): Promise<T[]> {
+    return (await json<T[]>("GET", path)).filter((item) => isKnownType(item.type));
+  }
+
   return {
-    dueCards: (limit = 100) => json<Card[]>("GET", `/cards/due?limit=${limit}`),
+    dueCards: (limit = 100) => known<Card>(`/cards/due?limit=${limit}`),
     stats: () => json<DeckStats>("GET", `/stats?tz=${encodeURIComponent(timeZone())}`),
     review: (id: string, rating: Rating) => json<Card>("POST", `/cards/${id}/review`, { rating }),
     /** Replaces the card's latest review, the one recorded at `reviewedAt` (its `last_review`; spec 038). */
@@ -88,8 +95,7 @@ export function createApi(fetchFn: typeof fetch, session: Pick<Session, "accessT
     reportCard: (id: string, reason: ReportReason, comment?: string) =>
       json<Report>("POST", `/cards/${id}/report`, comment === undefined ? { reason } : { reason, comment }),
     // 500 is the API's maximum: the list must not be cut at the default 100 (as iOS).
-    notes: (query?: string) =>
-      json<Note[]>("GET", `/notes?limit=500${query ? `&query=${encodeURIComponent(query)}` : ""}`),
+    notes: (query?: string) => known<Note>(`/notes?limit=500${query ? `&query=${encodeURIComponent(query)}` : ""}`),
     /** The id may come from the address bar (a deep link): encoded. */
     note: (id: string) => json<Note>("GET", `/notes/${encodeURIComponent(id)}`),
     addNote: (draft: NoteDraft) => json<Note>("POST", "/notes", draft),
@@ -97,6 +103,8 @@ export function createApi(fetchFn: typeof fetch, session: Pick<Session, "accessT
     updateNote: (id: string, draft: Partial<Pick<NoteDraft, "fields" | "directions">>) =>
       json<Note>("PATCH", `/notes/${id}`, draft),
     deleteNote: (id: string) => empty("DELETE", `/notes/${id}`),
+    /** Bundled networks and the deck's: a station's attribution (spec 039). */
+    networks: () => json<Network[]>("GET", "/networks"),
     me: () => json<Me>("GET", "/me"),
     deleteMe: () => empty("DELETE", "/me"),
     listTokens: () => json<PersonalToken[]>("GET", "/me/tokens"),

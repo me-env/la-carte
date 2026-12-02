@@ -1,11 +1,13 @@
 <script lang="ts">
   import { addedText } from "../lib/format";
+  import { angleLabel } from "../lib/transit";
   import { isSaveKey } from "../lib/keys";
   import { noteFields, type NoteType } from "../lib/types";
   import { fieldLabels, fieldPlaceholders, type EditorStore } from "../state/editor.svelte";
   import Alert from "./Alert.svelte";
   import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
+  import LineRoundel from "./LineRoundel.svelte";
   import Segmented from "./Segmented.svelte";
   import Sheet from "./Sheet.svelte";
 
@@ -15,6 +17,7 @@
   // Closing (the close button, Esc) asks "Discard changes?" first when there are changes; `onLeave` leaves the route.
   // `wide` (from 1024 px, §14.8): the detail pane beside the list: Revert and Save in the toolbar, no Close, the form
   // left-aligned, "Added <date>" beside Delete; ⌘/Ctrl+S saves too, and Esc in a field goes back to the list (`onEscape`).
+  // A station (spec 039 AC 25) is read-only: its name, network, lines, cards and data attribution; no Save, Delete stays.
   let {
     store,
     wide = false,
@@ -92,13 +95,46 @@
   }}
 />
 
+{#snippet station()}
+  <div data-testid="editor.station">
+    <div class="separators-inset mt-4 overflow-hidden rounded-row bg-surface ring-1 ring-hairline">
+      {#each noteFields.station as name (name)}
+        <div class="grid min-h-11 gap-0.5 px-4 py-2.75">
+          <span class="text-footnote text-ink-secondary">{fieldLabels[name]}</span>
+          <span class="text-ink">{store.fields[name]}</span>
+        </div>
+      {/each}
+    </div>
+    <h3 class="mx-4 mt-6 mb-2 text-body font-semibold">Lines</h3>
+    <div class="flex flex-wrap gap-2 px-4" data-testid="editor.station.lines">
+      {#each store.note?.station?.lines ?? [] as line (line.line)}
+        <LineRoundel {line} />
+      {/each}
+    </div>
+    <h3 class="mx-4 mt-6 mb-2 text-body font-semibold">Cards</h3>
+    <div
+      class="separators-inset overflow-hidden rounded-row bg-surface ring-1 ring-hairline"
+      data-testid="editor.station.cards"
+    >
+      {#each store.note?.cards ?? [] as card (card.id)}
+        <div class={["flex items-center px-4", wide ? "min-h-10 py-2" : "min-h-11 py-2.75"]}>{angleLabel(card)}</div>
+      {/each}
+    </div>
+    {#if store.attribution}
+      <p class="mx-4 mt-2 text-footnote text-ink-secondary" data-testid="editor.station.attribution">
+        {store.attribution}
+      </p>
+    {/if}
+  </div>
+{/snippet}
+
 <Sheet inline={wide} labelledby="editor-title" onClose={close}>
   {#if wide}
     <header class="flex h-13 shrink-0 items-center justify-between gap-2 border-b border-hairline px-6">
       <h2 id="editor-title" class="truncate text-subheadline font-semibold outline-none" tabindex="-1">
         {store.title}
       </h2>
-      {#if store.phase === "editing"}
+      {#if store.phase === "editing" && !store.isReadOnly}
         <div class="flex shrink-0 items-center gap-2">
           {#if store.isDirty}
             <button
@@ -131,7 +167,7 @@
     <header class="flex items-center justify-between gap-2 p-4">
       <IconButton icon="xmark" label="Close" testid="editor.close" onclick={close} />
       <h2 id="editor-title" class="text-body font-semibold outline-none" tabindex="-1">{store.title}</h2>
-      {#if store.phase === "notFound" || store.phase === "offline"}
+      {#if store.phase === "notFound" || store.phase === "offline" || store.isReadOnly}
         <span class="size-11 shrink-0"></span><!-- no Save: keeps the title centred -->
       {:else}
         <IconButton
@@ -162,100 +198,104 @@
           {/if}
         </div>
       {:else if store.phase === "editing"}
-        {#if !store.note}
-          <Segmented
-            options={types}
-            value={store.type}
-            label="Type"
-            testid="editor.type"
-            class={wide ? "my-4 w-55 grid-cols-2" : "mx-auto my-4 w-55 grid-cols-2"}
-            onChange={(type) => store.setType(type)}
-          />
-        {/if}
-
-        {#if store.type === "person" && store.photoPreview}
-          {#if failedPhoto === store.photoPreview}
-            <div
-              class={["size-22 rounded-full bg-hairline", wide ? "mt-6" : "mx-auto mt-4"]}
-              data-testid="editor.photoPreview"
-            ></div>
-          {:else}
-            <img
-              class={["size-22 rounded-full bg-hairline object-cover", wide ? "mt-6" : "mx-auto mt-4"]}
-              src={store.photoPreview}
-              alt=""
-              data-testid="editor.photoPreview"
-              onerror={() => (failedPhoto = store.photoPreview)}
+        {#if store.isReadOnly}
+          {@render station()}
+        {:else}
+          {#if !store.note}
+            <Segmented
+              options={types}
+              value={store.type}
+              label="Type"
+              testid="editor.type"
+              class={wide ? "my-4 w-55 grid-cols-2" : "mx-auto my-4 w-55 grid-cols-2"}
+              onChange={(type) => store.setType(type)}
             />
           {/if}
-        {/if}
 
-        <div
-          class="separators-inset mt-4 overflow-hidden rounded-row bg-surface ring-1 ring-hairline"
-          {@attach focusFirstField}
-        >
-          {#each noteFields[store.type] as name (name)}
-            <label class="grid min-h-11 w-full gap-0.5 px-4 py-2.75 text-left">
-              <span class="text-footnote text-ink-secondary">{fieldLabels[name]}</span>
-              {#if name === "photo"}
-                <input
-                  class="min-h-6 bg-transparent text-ellipsis text-ink outline-none placeholder:text-ink-secondary"
-                  type="url"
-                  autocomplete="off"
-                  placeholder={fieldPlaceholders[name]}
-                  data-testid="editor.photo"
-                  value={store.fields.photo}
-                  oninput={(event) => store.setField("photo", event.currentTarget.value)}
-                />
-              {:else}
-                <textarea
-                  class="field-sizing-content min-h-6 resize-none bg-transparent text-ink outline-none placeholder:text-ink-secondary"
-                  rows="1"
-                  placeholder={fieldPlaceholders[name]}
-                  data-testid="editor.{name}"
-                  value={store.fields[name]}
-                  oninput={(event) => store.setField(name, event.currentTarget.value)}></textarea>
-              {/if}
-            </label>
-          {/each}
-        </div>
-        {#if failedPhoto !== null && failedPhoto === store.photoPreview}
-          <p class="mx-4 mt-2 text-footnote text-ink-secondary">Couldn't load this photo</p>
-        {/if}
+          {#if store.type === "person" && store.photoPreview}
+            {#if failedPhoto === store.photoPreview}
+              <div
+                class={["size-22 rounded-full bg-hairline", wide ? "mt-6" : "mx-auto mt-4"]}
+                data-testid="editor.photoPreview"
+              ></div>
+            {:else}
+              <img
+                class={["size-22 rounded-full bg-hairline object-cover", wide ? "mt-6" : "mx-auto mt-4"]}
+                src={store.photoPreview}
+                alt=""
+                data-testid="editor.photoPreview"
+                onerror={() => (failedPhoto = store.photoPreview)}
+              />
+            {/if}
+          {/if}
 
-        <h3 class="mx-4 mt-6 mb-2 text-body font-semibold">Directions</h3>
-        <div class="separators-inset overflow-hidden rounded-row bg-surface ring-1 ring-hairline">
-          {#each store.catalog as row (row.id)}
-            {@const isOn = store.on.includes(row.id)}
-            {@const unavailable = store.isUnavailable(row)}
-            <button
-              type="button"
-              role="checkbox"
-              aria-checked={isOn}
-              class={[
-                "flex w-full cursor-pointer items-center justify-between gap-4 px-4 text-left focus-ring focus-ring-inset hover:bg-ink/4 disabled:cursor-default disabled:hover:bg-transparent",
-                wide ? "min-h-10 py-2" : "min-h-11 py-2.75",
-                unavailable && "text-ink-secondary",
-              ]}
-              disabled={unavailable}
-              data-testid="editor.direction.{row.id}"
-              onclick={() => store.toggle(row)}
-            >
-              <span>{row.label}</span>
-              {#if isOn}<Icon name="checkmark" size={wide ? "size-4.5" : undefined} />{/if}
-            </button>
-          {/each}
-        </div>
-        {#if store.on.length === 0}
-          <p class="mx-4 mt-2 text-footnote text-ink-secondary" data-testid="editor.directionsHint">
-            Choose at least one direction
-          </p>
-        {:else}
-          <p class="mx-4 mt-2 text-footnote text-ink-secondary">
-            {store.type === "person"
-              ? "Each direction is its own card: it shows that field and asks for the rest."
-              : "Each direction is its own card."}
-          </p>
+          <div
+            class="separators-inset mt-4 overflow-hidden rounded-row bg-surface ring-1 ring-hairline"
+            {@attach focusFirstField}
+          >
+            {#each noteFields[store.type] as name (name)}
+              <label class="grid min-h-11 w-full gap-0.5 px-4 py-2.75 text-left">
+                <span class="text-footnote text-ink-secondary">{fieldLabels[name]}</span>
+                {#if name === "photo"}
+                  <input
+                    class="min-h-6 bg-transparent text-ellipsis text-ink outline-none placeholder:text-ink-secondary"
+                    type="url"
+                    autocomplete="off"
+                    placeholder={fieldPlaceholders[name]}
+                    data-testid="editor.photo"
+                    value={store.fields.photo}
+                    oninput={(event) => store.setField("photo", event.currentTarget.value)}
+                  />
+                {:else}
+                  <textarea
+                    class="field-sizing-content min-h-6 resize-none bg-transparent text-ink outline-none placeholder:text-ink-secondary"
+                    rows="1"
+                    placeholder={fieldPlaceholders[name]}
+                    data-testid="editor.{name}"
+                    value={store.fields[name]}
+                    oninput={(event) => store.setField(name, event.currentTarget.value)}></textarea>
+                {/if}
+              </label>
+            {/each}
+          </div>
+          {#if failedPhoto !== null && failedPhoto === store.photoPreview}
+            <p class="mx-4 mt-2 text-footnote text-ink-secondary">Couldn't load this photo</p>
+          {/if}
+
+          <h3 class="mx-4 mt-6 mb-2 text-body font-semibold">Directions</h3>
+          <div class="separators-inset overflow-hidden rounded-row bg-surface ring-1 ring-hairline">
+            {#each store.catalog as row (row.id)}
+              {@const isOn = store.on.includes(row.id)}
+              {@const unavailable = store.isUnavailable(row)}
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={isOn}
+                class={[
+                  "flex w-full cursor-pointer items-center justify-between gap-4 px-4 text-left focus-ring focus-ring-inset hover:bg-ink/4 disabled:cursor-default disabled:hover:bg-transparent",
+                  wide ? "min-h-10 py-2" : "min-h-11 py-2.75",
+                  unavailable && "text-ink-secondary",
+                ]}
+                disabled={unavailable}
+                data-testid="editor.direction.{row.id}"
+                onclick={() => store.toggle(row)}
+              >
+                <span>{row.label}</span>
+                {#if isOn}<Icon name="checkmark" size={wide ? "size-4.5" : undefined} />{/if}
+              </button>
+            {/each}
+          </div>
+          {#if store.on.length === 0}
+            <p class="mx-4 mt-2 text-footnote text-ink-secondary" data-testid="editor.directionsHint">
+              Choose at least one direction
+            </p>
+          {:else}
+            <p class="mx-4 mt-2 text-footnote text-ink-secondary">
+              {store.type === "person"
+                ? "Each direction is its own card: it shows that field and asks for the rest."
+                : "Each direction is its own card."}
+            </p>
+          {/if}
         {/if}
         {#if store.error}
           <p class="mx-4 mt-2 text-footnote text-ink" role="alert" data-testid="editor.error">{store.error}</p>

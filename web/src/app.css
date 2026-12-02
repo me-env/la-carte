@@ -52,6 +52,7 @@
 
   --container-measure: 640px;  /* Study's column, sheets, lists and forms */
   --container-card: 34rem;     /* the card text column (578 px) */
+  --container-strip: 340px;    /* a station card's line strip (spec 039 design notes) */
   --container-signin: 22rem;
   --container-alert: 300px;
   --container-sidebar: 232px;  /* desktop (lg): the sidebar */

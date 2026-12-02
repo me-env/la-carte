@@ -2,7 +2,8 @@
 // runtime validation: the same origin serves both sides of one commit; tests/decoding.test.ts parses real responses.
 // Dates stay ISO strings on the wire; `format.ts` reads them.
 
-export type NoteType = "basic" | "person";
+/** `station` notes come from a network (spec 039): read-only here, their cards are angles. */
+export type NoteType = "basic" | "person" | "station";
 export type CardState = "new" | "learning" | "review" | "relearning";
 export type Rating = "again" | "hard" | "good" | "easy";
 /** `broken_photo` is filed by the app only, never offered in the menu (spec 015). */
@@ -12,7 +13,58 @@ export type ReportReason = "wrong" | "drop" | "doubt" | "rephrase" | "other" | "
 export const noteFields: Record<NoteType, string[]> = {
   basic: ["front", "back"],
   person: ["photo", "name", "description"],
+  station: ["name", "network"],
 };
+
+/** A type this client knows: an element of another type is skipped, not shown (spec 039 AC 27). */
+export function isKnownType(type: string): type is NoteType {
+  return Object.hasOwn(noteFields, type);
+}
+
+/** A line as the server sends it: the official colour and its text colour (content, not UI: spec 039 decision 12). */
+export interface TransitLine {
+  line: string;
+  color: string;
+  text_color: string;
+}
+
+/** What a station card shows, built by the server (spec 039 decision 9): a strip of `stops` with `hidden` as "?"
+ *  (`neighbours`), or the station's `lines` (`lines`). `from` / `to` are the termini, null when one is in `stops`. */
+export interface Transit {
+  angle: "neighbours" | "lines";
+  network: string;
+  line: TransitLine | null;
+  stops: string[];
+  hidden: number | null;
+  from: string | null;
+  to: string | null;
+  lines: TransitLine[];
+}
+
+/** A station note's place in its network, derived by the server (spec 039 decision 3). */
+export interface Station {
+  network: string;
+  lines: TransitLine[];
+  position: { lat: number; lon: number };
+  neighbours: { line: string; toward: string; station: string }[];
+}
+
+/** `GET /networks`: a bundled network or one in the deck (spec 039). */
+export interface Network {
+  id: string | null;
+  name: string;
+  city: string;
+  bundled: boolean;
+  in_deck: boolean;
+  source: string;
+  licence: string;
+  attribution: string;
+  stations: number;
+  lines: (TransitLine & { stations: number })[];
+  angles: Transit["angle"][] | null;
+  lines_chosen: string[] | null;
+  cards: number;
+}
 
 /** One direction of a note, as `/cards` returns it. */
 export interface Card {
@@ -30,6 +82,8 @@ export interface Card {
   last_review: string | null;
   created_at: string;
   updated_at: string;
+  /** A station card's strip or lines; null for basic and person. */
+  transit: Transit | null;
 }
 
 /** A card as nested in a `Note`. */
@@ -56,6 +110,8 @@ export interface Note {
   next: { card_id: string; ready_at: string } | null;
   created_at: string;
   updated_at: string;
+  /** A station note's lines and neighbours; null for basic and person. */
+  station: Station | null;
 }
 
 /** What the note editor saves: `POST /notes` whole, `PATCH /notes/{id}` its fields and directions. */
