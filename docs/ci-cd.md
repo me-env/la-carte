@@ -23,9 +23,9 @@ push to main ──┬─ API ────────────────�
                ├─ iOS unit tests                     ├─► Deploy API (Dokploy) → wait → scripts/api-live-check.sh
                └─ iOS UI build (once: build-for-testing → artifact `ui-products`)
                     ├─ iOS E2E (live API), same build ┘    ≈ 19 min after the run starts
-                    └─ iOS UI, 9 shards (light + dark), no build: download, boot, test
-                         notes │ deck │ edit-settings │ widget-lengths │ ratings-activity │ theme-report │
-                         study-logo │ connect-ai │ rest
+                    └─ iOS UI, 10 shards (light + dark), no build: download, boot, test
+                         notes │ deck │ edit-study │ widget-lengths │ ratings │ theme-report │ study-logo │
+                         connect-ai-agents │ connect-ai-settings │ rest
 
 nightly 03:00 UTC (schedule) and manual run (workflow_dispatch): same jobs as a push to main.
 The deploy job runs only on push and on a manual run of main.
@@ -177,7 +177,12 @@ mode. `qa-validator` owns the list. Keep it under about 10 tests and pick tests 
 **Shards** (job `ios-ui`, matrix): whole `XCTestCase` classes, balanced on measured CI durations. Every shard prints
 its `### Test time` (minutes per class, retries included; `ci/summary.sh --timing`) on the run's page, and a
 `UI shard near its timeout` warning above 30 min of tests (the step times out at 40, the job at 55: download up to
-6 min on xcode-27 + boot + tests + upload). The `rest` shard runs
+6 min on xcode-27 + boot + tests + upload). At 36 min `ci/ui-test.sh` (`UI_TEST_DEADLINE: 2160`) interrupts the
+shard's xcodebuild (SIGINT: it writes the result bundle) and fails the run with an `UI tests stopped at the deadline`
+error, so the script still exports screenshots + logs (≈ 20 s) and the job uploads them; a failed shard also uploads
+its `xcresult-<shard>` (7 days, open in Xcode). Checked locally (`UI_TEST_DEADLINE=420`, DeckUITests): stopped at
+420 s, 49 screenshots + logs exported, the running test reported `Testing was canceled`. Before (backlog 99), the 40 min timeout killed the export and a
+timed-out shard kept nothing (46737257204 connect-ai: "No files were found"). The `rest` shard runs
 `-only-testing:LaCarteUITests` minus every class the other shards name, so a new class runs there without any change.
 On that warning, move a class to the smallest named shard (and add it to `rest`'s skips). `MarketingUITests` (demo
 frames) never runs on CI. The `*_liveAPI` tests skip in the mock shards and run in E2E.
@@ -194,21 +199,27 @@ that ran in both 46602676807 and 46632217665; 27 tests were faster, 37 over 1.5�
 xcode-27 run 46632217665 where the class finished, else 1.25 × the macos-26 mean of runs 46544230927, 46545248012,
 46602676807, 46604262858, 46619299226 (retries included).
 
-| Shard | Classes (est. min on xcode-27) | Tests (est.) |
+| Shard | Classes (min of tests on xcode-27, runs 46712499360 / 46737257204, retries included) | Tests |
 |---|---|---|
-| notes | Notes 18.7, StudyRevealLift 1.3 | 20.0 |
-| deck | Deck 22.4 | 22.4 |
-| edit-settings | StudyEdit 7.0, Settings 8.9, Study 2.4, LaCarte 1.6, Launch 1.0 | 20.9 |
-| widget-lengths | Widget 16.2, StudyLengths 5.7 (≈ 11 while the forest test is quarantined) | 21.9 |
-| ratings-activity | Ratings ≈ 15 (19 with a retry), Activity 6.6 | 21.6 |
-| theme-report | Theme 12.3, Report 10.0 | 22.3 |
-| study-logo | StudyAnswerAlign 6.5, StudyMilestones ≈ 6 (12 with a retry), Logo 5.0, Refresh 3.9 | 21.4 |
-| connect-ai | ConnectAI ≈ 20 (5 tests, 20–141 s each locally) | ≈ 20 |
-| rest | AccessTokens ≈ 4.5 (capMessage stubbed, f20e389: 25 s locally), SignIn ≈ 10 with a retry (+ any new class) | ≈ 15 |
+| notes | Notes 17.8–22.7, StudyRevealLift 1.2–1.9 | 20–25 |
+| deck | Deck 24.8–26.5 | 25–27 |
+| edit-study | StudyEdit 11.6–12.0, Study 5.3–7.3, LaCarte 1.7–1.8, Launch 1.0–1.7 | 20–23 |
+| widget-lengths | Widget 14.1–17.0, StudyLengths 6.5–9.2 | 21–26 |
+| ratings | Ratings 17.4–21.1 | 17–21 |
+| theme-report | Theme 13.7, Report 10.1 (46712499360's was cancelled) | 24 |
+| study-logo | StudyAnswerAlign 6.4–8.7, StudyMilestones 7.4–11.3, Logo 3.8–6.0, Refresh 3.5–6.6 | 26–27 |
+| connect-ai-agents | ConnectAI `codingAgentGuidesAndToken_{claudeCodeCodex,openCodePiVibeCLI}_{light,dark}` ≈ 4–4.5 each (half of the 7.5–9 min two-appearance tests), Activity 8.4–9.5 | ≈ 26–27 |
+| connect-ai-settings | ConnectAI `listGuidesCopyAndClose_{light,dark}` ≈ 3.5 each, `editorGuides` 5.0–5.2, `openLeavesForPage` (never reached on CI, ≈ 2 est.); Settings 11.3–12.0 | ≈ 25–27 |
+| rest | SignIn 9.0–16.1, AccessTokens 6.5–8.0 (before the capMessage stub, f20e389) (+ any new class) | 16–24 |
 
-Why 9: 8 shards would need ≈ 24 min of tests each on xcode-27 with indivisible classes of 20–22 min, i.e. ≈ 30 on a
-slow runner, at the warning line. The 9th shard runs in a third wave (≈ +10 min wall-clock on a full run in the
-wave model above), a fair price for a green `main`.
+Each shard job ≈ tests + 2 min (xcodebuild, export) + 5 min (download, boot): ≈ 27–34 min. The worst shard leaves
+≈ 9 min under the 36 min deadline: one retried test (≈ 4–5 min on CI) fits; a test burning its 600 s allowance and
+its retry does not, by design (it is stopped, its screenshots uploaded).
+
+Why 10: ConnectAI alone needed 35–40+ min (5 tests of 5–9 min on CI, two of them retried) and timed out in both runs;
+edit-settings ran 32–34 min of tests. 255 worst-case minutes over 9 shards would be ≈ 28 each, at the warning line.
+The 10th shard costs ≈ 7 macOS runner-minutes (download + boot) and at most one more short wave on the 5 macOS
+slots (≈ +10 min wall-clock on a full run), a fair price for a green `main`.
 
 2026-11-25: `rest` had grown to Logo + Notes + StudyEdit + StudyLengths + StudyMilestones + Refresh + Widget
 (≈ 48 min of tests) and hit the 40 min step timeout on every run since 2026-11-23 (runs 45137446390, 45165043450,
@@ -221,6 +232,9 @@ wave model above), a fair price for a green `main`.
 28–43 min: `rest` hit the 40 min step timeout in 46545248012 and 46619299226 (macos-26) and 46632217665 (xcode-27,
 where AccessTokens + 1 ConnectAI test alone took 19 min). ConnectAI got its own shard; every shard rebalanced for the
 1.25× slower xcode-27 (table above).
+2026-12-02: connect-ai still hit the 40 min step timeout (46712499360, 46737257204; 10 min allowance exceeded, then
+the retry). QA split its long tests into light/dark (6afb161); they run in `connect-ai-agents` with Activity, the
+rest of ConnectAI with Settings (`connect-ai-settings`), edit-settings → `edit-study`, ratings-activity → `ratings`.
 
 **Quarantine** (`-skip-testing` in the shard, `ci.yml`). A quarantined test still runs locally and in
 `ui-only.yml`; the owner fixes it, then removes the skip.

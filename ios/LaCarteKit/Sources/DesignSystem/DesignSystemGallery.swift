@@ -67,6 +67,17 @@ struct DesignSystemGalleryContent: View {
         .foregroundStyle(Theme.ink)
       }
 
+      section("Line breaking") {
+        VStack(spacing: Theme.Spacing.m) {
+          Text("What is the largest planet in the Solar System?").font(.cardFaceMedium).balancedLines()
+          Text("How tall is the Eiffel Tower, including its antennas, in metres?").font(.cardFaceSmall).balancedLines()
+          Text("courir, couru, courant (v., irregular)").font(.cardFace).balancedLines()
+        }
+        .multilineTextAlignment(.center)
+        .foregroundStyle(Theme.ink)
+        .frame(maxWidth: .infinity)
+      }
+
       section("Buttons") {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
           HStack(spacing: Theme.Spacing.m) {

@@ -1,10 +1,11 @@
 // Render harness (never in dist/): mounts one screen in one state with a fake api, for scripts/web-render.sh.
 //   vite build --mode render && vite preview --mode render --outDir dist-render
 //   http://127.0.0.1:<port>/app/render.html#<screen>[.forest]   (a trailing "/" is ignored)
-// Screens: signin-idle, signin-error, study-front, study-revealed, study-long, study-person-front,
-// study-person-revealed, study-milestones, study-report, study-report-other, study-edit, study-caughtup, study-empty,
-// study-offline, study-shortcuts; deck-list, deck-search, deck-nomatch, deck-menu, deck-empty, deck-offline,
-// editor-new-basic, editor-new-person, editor-edit-person, editor-invalid, editor-discard, editor-notfound;
+// Screens: signin-idle, signin-error, study-front, study-revealed, study-long, study-phrase, study-planet, study-compound,
+// study-person-front, study-person-revealed, study-milestones, study-report, study-report-other, study-edit,
+// study-caughtup, study-empty, study-offline, study-shortcuts; deck-list, deck-search, deck-nomatch, deck-menu,
+// deck-empty, deck-offline, editor-new-basic, editor-new-person, editor-edit-person, editor-invalid, editor-discard,
+// editor-notfound;
 // settings, settings-forest, settings-delete, settings-error, tokens-list, tokens-empty, tokens-revoke, tokens-create,
 // tokens-created.
 // The whole app at a route (the desktop shell from 1024 px, web-app.md §14): app-study, app-revealed, app-cards,
@@ -63,6 +64,16 @@ const long = card(
     "just before you would have lost it?",
   "You forget it more slowly: each well-timed review makes the memory more stable, so the next interval can be longer.",
 );
+
+// Line breaking (design-system.md "Line breaking"): a 2-line phrase (balanced), a 3+ line question (pretty), and a
+// German compound longer than the column (hyphenates instead of clipping).
+const phrase = card("ph", "How tall is the Eiffel Tower, including its antennas?", "330 m (1,083 ft)");
+const planet = card(
+  "pl",
+  "Which planet in our solar system has the shortest day, spinning once on its axis in under ten hours?",
+  "Jupiter",
+);
+const compound = card("de", "Donaudampfschifffahrtsgesellschaftskapitän", "Danube steamship company captain");
 
 const ladder: DeckStats = {
   total: 120,
@@ -311,6 +322,9 @@ const screens: Record<string, () => unknown> = {
   "study-front": () => study(store([short])),
   "study-revealed": () => study(store([short]), (s) => s.reveal()),
   "study-long": () => study(store([long]), (s) => s.reveal()),
+  "study-phrase": () => study(store([phrase]), (s) => s.reveal()),
+  "study-planet": () => study(store([planet]), (s) => s.reveal()),
+  "study-compound": () => study(store([compound]), (s) => s.reveal()),
   "study-person-front": () => study(store([person(["photo"])])),
   "study-person-revealed": () => study(store([person(["photo"])]), (s) => s.reveal()),
   "study-milestones": () => study(store([short]), () => document.getElementById("milestones")?.showPopover()),

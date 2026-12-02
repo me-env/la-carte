@@ -100,7 +100,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <main
   id="study-stage"
-  class="stage-box grid min-h-0 flex-1 items-center-safe overflow-y-auto px-6"
+  class="stage-box grid min-h-0 flex-1 grid-cols-1 items-center-safe overflow-y-auto px-6"
   data-testid="study.card"
   {onclick}
   {ondblclick}

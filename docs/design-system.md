@@ -67,6 +67,44 @@ screen; longer card text scrolls (its scroll indicators flash on reveal).
 
 Spacing `Theme.Spacing.xs/s/m/l/xl` = 4/8/16/24/40 (`xs` only for a caption tight under its sample). Radius `Theme.Radius.row` 12, `Theme.Radius.photo` 20 (card-face photo, continuous). Photo sizes `Theme.Photo.thumbnail/preview/card/cardCompact` = 44/88/240/160 pt (card is a width, 4:5 portrait; compact at accessibility sizes; spec 014). Screen side margin 16–24.
 
+### Line breaking
+Short centred text is balanced (even lines, so no full line sits over a stub). Paragraphs avoid one short word alone
+on the last line. Long words hyphenate rather than clip. Text is never justified: our columns are narrow, and
+justified text gets uneven gaps that line up into "rivers". The card column (≈ 34 em) is already a good reading
+width, about 45–75 characters per line.
+
+| Text | iOS (SwiftUI) | Web (`/app`, site) | Why |
+|---|---|---|---|
+| Card text, centred (≤ 2 lines) | `.balancedLines()` (`DesignSystem/LineBreaking.swift`); off for one-word text | `text-balance card-wrap` | Even lines read as one idea; breaks land after commas |
+| Card text, leading (3+ lines) | default `Text` (avoids a lone last word, see below) | `text-pretty card-wrap` | Good rag; no lone last word |
+| Titles, empty and caught-up messages | `.balancedLines()` | `h1–h3, button, [role="status"]`: `text-wrap: balance` (base rule) | A 2-line title must not end on a stub |
+| Footnotes, guide paragraphs, alert text | default `Text` / system `Form` footers | `p, li`: `text-wrap: pretty` (base rule) | No lone last word |
+| Buttons, rows, chips | one line; system controls | `text-wrap: balance` if they ever wrap | Labels should fit; when they wrap, keep the lines even |
+| Tokens, URLs, codes | `.lineLimit(1)` + truncation or monospaced block | `break-all` / `overflow-wrap: anywhere` | They have no word breaks |
+
+What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
+- **SwiftUI `Text`** wraps like TextKit's `.standard` strategy: it avoids a one-word last line and hyphenates a
+  word too long for the line (with the English hyphenation rules, so "Donaudampfschifffahrtsge-sellschaft"). It
+  has no balanced wrapping, line-break strategy or hyphenation setting. It ignores a paragraph style's
+  `hyphenationFactor`, and `TextRenderer` only draws lines that are already broken. Hence `BalancedLines`, a
+  `Layout` that proposes the narrowest width that keeps the line count (the CSS `balance` algorithm). Don't add
+  `.typesettingLanguage` to fix German hyphenation: it also tightens line spacing by about 20%.
+- **Web**: `text-wrap: balance` works in Chrome 114+, Firefox 121+ and Safari 17.5+ (Chrome up to 6 lines, Firefox
+  up to 10). `text-wrap: pretty` works in Chrome 117+ (last 4 lines only) and Safari 26+ (whole paragraph: evens the
+  rag, avoids short last lines). Firefox falls back to normal wrapping. `hyphens: auto` needs `lang`
+  (`<html lang="en">`). `card-wrap` = `hyphens: auto; hyphenate-limit-chars: 10 4 4; overflow-wrap: break-word`, plus
+  `-webkit-hyphenate-limit-before/after: 4` so Safari < 27.3 keeps the 4 + 4: a word of 10+ letters may hyphenate (4+ letters on
+  each side), and anything longer still breaks instead of being clipped (`hyphenate-limit-chars`: Chrome 109+, Firefox 137+, Safari 27.3+). Balance never makes a box narrower, so
+  don't balance a box that is sized to its text and has a background.
+- **Punctuation**: both follow Unicode line breaking (UAX #14). A line never ends on "(" or an opening quote, and
+  never starts with ")", ",", "." or "?". Balance then tends to put the break after a comma ("courir, couru, /
+  courant (v., irregular)", "How tall is the Eiffel Tower, / including its antennas, in metres?"). Renders of
+  glossary cards ("le chat (m.)", "to run, ran, run", "330 m (1,083 ft)") showed no broken pairs, so there is no
+  custom break pass. If a card's number and unit must never split, the card text itself carries a no-break space
+  (U+00A0); the app adds none.
+- **Not used**: `hanging-punctuation` (Safari only; our text is centred or short), justification, manual `\n` in UI copy
+  (it breaks at other widths and text sizes).
+
 ## Components
 - `CircleIconButton(systemImage, accessibilityLabel:)` — 44pt Liquid Glass circle, like the system toolbar buttons on
   Deck, Settings and the editor. SF Symbols at regular weight: `list.bullet`, `plus`, `xmark`, `checkmark`, `gearshape`,
