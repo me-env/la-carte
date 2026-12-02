@@ -1,6 +1,8 @@
 # Proposal: subway cards (Paris metro first)
 
-Status: **proposal for discussion with the user**, not a spec. Nothing here is decided. Once the user answers
+Status: **superseded by `docs/specs/039-transit-stations.md`** (user decisions 2026-12-02: station-centric notes,
+angles, visual strip first, six French metros bundled under ODbL). Kept for its research. Originally: proposal for
+discussion with the user, not a spec. Once the user answers
 the questions at the end, the architect turns the chosen slice into a numbered spec.
 
 Goal: let the user learn a city's subway (Paris metro first) with la carte, and later "know the city".
@@ -300,8 +302,8 @@ it; the map adds geography.
 ### 6.4 Existing apps and data
 
 **Apps.**
-- **Metro Memory** (<https://metro-memory.com>, Paris at <https://memory.pour.paris>; MIT code
-  <https://github.com/benjamintd/metro-memory.com>): type station names, each appears on a map; free recall, no
+- **Metro Memory** (<https://metro-memory.com>, a **web game**, not an iOS app; its Paris version is "Paris de tête" at
+  <https://memory.pour.paris>; MIT code <https://github.com/benjamintd/metro-memory.com>): type station names, each appears on a map; free recall, no
   timer, 30 cities. Praised as addictive and good at showing gaps
   (<https://www.theweek.com/tech/why-the-metro-memory-game-is-so-addictive>,
   <https://www.timeout.fr/paris/actualites/ce-jeu-vous-defie-de-retrouver-le-maximum-de-stations-de-metro-de-tete-100923>).

@@ -118,6 +118,22 @@ Rules:
   role/context mapped to `description`; a card duplicating a sibling's direction is deleted (reviews stay). Backup
   `<db>.pre-014a-<timestamp>.bak`.
 
+### Transit networks (spec 039)
+- **`station` note** = one station of a user's network: `fields` `{name, network}` (strings), never created or edited
+  through the note tools (422 / `ToolError` "Station notes come from a network: use add_network."), deletable. Its
+  cards are **angles**, not directions: `prompt` = `["neighbours", "<line>"]` (one per line serving it) or
+  `["lines"]` (stations with ≥ 2 lines), `answer` = `[]`. Siblings and burying as for any note.
+- **`transitnetwork` table** (per user, created by `create_all`): `{id, user_id, name, bundled_name, data, angles,
+  lines_chosen, created_at, updated_at}`; `data` = `{city, source, licence, attribution, lines: [{line, color,
+  text_color, paths: [[station name]]}], stations: [{name, lat, lon}]}`. A line's paths (1–4) share their first
+  station; forks and one-way loops are extra paths; a station's strip uses the first path holding it.
+- **Bundle**: `networks/<slug>.json` (French metros, official open data, built by `api/scripts/build_networks.py`,
+  sources and licences in `networks/SOURCES.md`). Importing (`deck.add_network`, REST `POST /networks`, MCP
+  `add_network`) makes the deck match the network: kept cards keep their schedule, the rest is added/deleted.
+  Validation in `transit.py` (structure only; long hops are warnings).
+- Reads: `Card.transit` (what the strip shows, built server-side) and `Note.station` (lines, position, neighbours);
+  `front` / `back` carry a text version for agents.
+
 ### Accounts and auth (spec 030)
 Principles (non-negotiable):
 - **Never passwords.** No passwords or password hashes are stored; no password login, reset or magic link, ever.
@@ -250,10 +266,16 @@ Chromium + WebKit, fake identity provider): `scripts/web-e2e.sh`.
 | POST | `/activity` | `{events: [{id, kind, at, tz, session, app_version, build, os, card_id, data}]}` (≤ 500, else 413; each event validated on its own — spec 029; kind `study_latency` is also forwarded to PostHog — spec 037) | `{stored, duplicates, rejected}` |
 | GET | `/activity` | `?since=&until=&card_id=&kind=&session=&limit=` (≤ 1000, default 100) | `[ActivityEvent]` newest first (`ActivityEventRead`, + `local_at`) |
 
-`Note` = `{id, type, fields, cards: [{id, prompt, answer, state, due, last_review}], next: {card_id, ready_at} | null, created_at, updated_at}`.
+| GET | `/networks` | — | `[Network]`: bundled networks and the user's (spec 039) |
+| POST | `/networks` | `{network, angles, lines?, data?}` | `{network, notes_added, notes_removed, cards_added, cards_removed, new, warnings}` (201 created / 200 updated; invalid data → 422) — spec 039 |
+| DELETE | `/networks/{id}` | — | 204 (the network, its station notes and cards; history kept) |
+
+`Note` = `{id, type, fields, cards: [{id, prompt, answer, state, due, last_review}], next: {card_id, ready_at} | null, station, created_at, updated_at}`
+(`station`: `{network, lines, position, neighbours}` for a `station` note, else `null` — spec 039).
 `Card` = `{id, note_id, type, prompt, answer, fields, front, back, state: new|learning|review|relearning, due,
 last_review, created_at, updated_at}`; `fields` = the whole note's; `front` / `back` = prompt / answer values joined
-by `"\n"` (for old clients).
+by `"\n"` (for old clients); `transit` = what a `station` card's strip shows, else `null` (spec 039). Clients skip a
+card or note of a `type` they don't know instead of failing the list (spec 039).
 `Report` = `{id, card_id, note_id, reason, comment, status, resolution, created_at, updated_at, resolved_at, card}`;
 `card` = the current `Card`, or `null` once deleted.
 
@@ -288,6 +310,9 @@ missing | friction | other; `message` trimmed, 1–2000 chars, else `ToolError`)
 Activity (spec 029): `activity_log(since, until, card_id, kind, session, limit=100, user=None)` → `[ActivityEventRead]`
 newest first, the same as `GET /activity`. `user` (an email, owner only, spec 030a): the activity of a user who sent
 feedback; anyone else, or a user with no feedback → `ToolError` "user not found". `list_feedback` / `list_reports` descriptions point to it for correlation.
+
+Transit (spec 039): `list_networks()`, `add_network(network, angles, lines=None, data=None)` (bundled by name, or
+`data` built from official open data; re-import updates), `remove_network(network)`; prompt `learn_transit(network)`.
 
 History (spec 031, MCP only): `review_history(since, until, card_id, note_id, rating, limit=100)` → `[ReviewEntry]`
 = `{card_id, reviewed_at, rating, confidence, card: Card | null}` over `ReviewLog` (app and MCP ratings, never
