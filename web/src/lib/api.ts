@@ -7,7 +7,6 @@ import type {
   Card,
   DeckStats,
   Me,
-  Network,
   Note,
   NoteDraft,
   PersonalToken,
@@ -103,8 +102,6 @@ export function createApi(fetchFn: typeof fetch, session: Pick<Session, "accessT
     updateNote: (id: string, draft: Partial<Pick<NoteDraft, "fields" | "directions">>) =>
       json<Note>("PATCH", `/notes/${id}`, draft),
     deleteNote: (id: string) => empty("DELETE", `/notes/${id}`),
-    /** Bundled networks and the deck's: a station's attribution (spec 039). */
-    networks: () => json<Network[]>("GET", "/networks"),
     me: () => json<Me>("GET", "/me"),
     deleteMe: () => empty("DELETE", "/me"),
     listTokens: () => json<PersonalToken[]>("GET", "/me/tokens"),

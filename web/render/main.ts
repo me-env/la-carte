@@ -23,14 +23,13 @@ import Study from "../src/components/Study.svelte";
 import { ApiError, type Api } from "../src/lib/api";
 import { navigate } from "../src/lib/router";
 import type { Session } from "../src/lib/session";
-import type { Card, DeckStats, Network, Note, PersonalToken } from "../src/lib/types";
+import type { Card, DeckStats, Note, PersonalToken } from "../src/lib/types";
 import { DeckStore } from "../src/state/deck.svelte";
 import { EditorStore } from "../src/state/editor.svelte";
 import { SettingsStore } from "../src/state/settings.svelte";
 import { StudyStore } from "../src/state/study.svelte";
 import { TokensStore } from "../src/state/tokens.svelte";
 import stationCards from "../tests/fixtures/cards-due-station.json";
-import networks from "../tests/fixtures/networks.json";
 import noteStation from "../tests/fixtures/note-station.json";
 import portrait from "./portrait.svg";
 
@@ -207,7 +206,6 @@ const editorApi = {
   addNote: () => new Promise<Note>(() => {}),
   updateNote: () => new Promise<Note>(() => {}),
   deleteNote: () => Promise.resolve(),
-  networks: () => Promise.resolve(networks as Network[]),
 };
 const editorEnv = { onSignedOut() {}, onSaved() {}, onDeleted() {} };
 
@@ -344,8 +342,8 @@ const screens: Record<string, () => unknown> = {
   "study-strip-terminus": () => study(store([station("La Défense")])),
   "study-strip-longnames": () => study(store([station("Les Agnettes")])),
   "study-strip-bis": () => study(store([station("Pelleport")])),
-  "study-lines-front": () => study(store([station("République", "lines")])),
-  "study-lines-revealed": () => study(store([station("République", "lines")]), (s) => s.reveal()),
+  "study-lines-front": () => study(store([station("Montparnasse-Bienvenüe", "lines")])),
+  "study-lines-revealed": () => study(store([station("Montparnasse-Bienvenüe", "lines")]), (s) => s.reveal()),
   "deck-stations": () => deck(deckStore([noteStation as Note, ...notes])),
   "editor-station": () => editor(() => new EditorStore(editorApi, editorEnv, "station", noteStation as Note)),
   "study-milestones": () => study(store([short]), () => document.getElementById("milestones")?.showPopover()),

@@ -4,8 +4,8 @@
 
 import type { NoteCard, Transit, TransitLine } from "./types";
 
-/** The drawn sizes in px, in one place while design-lead settles them (spec 039 design notes). Row pitch (56), the
- *  dot column (36), the stroke's 24 px past an end dot and the block's 340 px are classes in `TransitCard.svelte`. */
+/** The SVG sizes in px (spec 039 "Design notes"). The box sizes are classes: rows (stops 56, termini 44), the dot
+ *  column (36), the roundels (`LineRoundel`) and the block's 340 px (`max-w-strip`). */
 export const metrics = {
   /** The stroke's width. */
   stroke: 6,
@@ -13,12 +13,8 @@ export const metrics = {
   dot: 14,
   hiddenDot: 22,
   ring: 3.5,
-  /** The strip's roundel (height); the lines card's roundels; the empty roundel's ring. */
-  roundel: 36,
-  linesRoundel: 44,
+  /** The lines card's empty roundel: its ring's width. */
   emptyRing: 1.5,
-  /** A roundel's width per label character beyond two ("3bis"), so the capsule fits its label. */
-  capsulePerChar: 10,
 };
 
 /** One stop of a strip, top to bottom. The stroke runs above (below) its dot unless it is the strip's first (last)
@@ -40,10 +36,9 @@ export function stripRows(transit: Transit): StripRow[] {
   }));
 }
 
-/** A roundel's box: a circle for one or two characters, a capsule for "3bis", "7bis". */
-export function roundelSize(label: string, height: number): { width: number; height: number } {
-  const extra = Math.max(0, [...label].length - 2);
-  return { width: height + extra * metrics.capsulePerChar, height };
+/** A roundel is a circle for one or two characters, a capsule for "3bis", "7bis". */
+export function isCapsule(label: string): boolean {
+  return [...label].length > 2;
 }
 
 /** The strip's accessibility label: "Line 1, toward Château de Vincennes: Louvre–Rivoli, unknown station, …". */

@@ -1,5 +1,5 @@
 {
-  "id": "b3e1d7a2-5c4f-4e8a-9d61-7f2a0c3b4e01",
+  "id": "12b7f29b-5d3a-4924-838e-43993808ec81",
   "type": "station",
   "fields": {
     "name": "Châtelet",
@@ -7,35 +7,36 @@
   },
   "cards": [
     {
-      "id": "6f1c2a4e-1b7d-4c55-9a43-0c9e3f5d2a01",
+      "id": "dacc3867-9c09-4d5b-9de9-5cd320d69624",
       "prompt": [
         "neighbours",
         "1"
       ],
       "answer": [],
       "state": "new",
-      "due": "2026-12-02T09:00:00.001Z",
+      "due": "2026-12-02T22:38:09.427199Z",
       "last_review": null
     },
     {
-      "id": "6f1c2a4e-1b7d-4c55-9a43-0c9e3f5d2a02",
+      "id": "536a2221-2fe1-41ff-bf99-d971eecb51bc",
       "prompt": [
         "lines"
       ],
       "answer": [],
       "state": "new",
-      "due": "2026-12-02T09:00:00.002Z",
+      "due": "2026-12-02T22:38:09.427199Z",
       "last_review": null
     }
   ],
   "next": {
-    "card_id": "6f1c2a4e-1b7d-4c55-9a43-0c9e3f5d2a01",
-    "ready_at": "2026-12-02T09:00:00.001Z"
+    "card_id": "dacc3867-9c09-4d5b-9de9-5cd320d69624",
+    "ready_at": "2026-12-02T22:38:09.427199Z"
   },
-  "created_at": "2026-12-02T09:00:00.001Z",
-  "updated_at": "2026-12-02T09:00:00.001Z",
+  "created_at": "2026-12-02T22:38:09.447199Z",
+  "updated_at": "2026-12-02T22:38:09.447199Z",
   "station": {
     "network": "Paris metro",
+    "attribution": "Contains data from Île-de-France Mobilités (ODbL, Licence Ouverte 2.0)",
     "lines": [
       {
         "line": "1",
@@ -44,34 +45,34 @@
       },
       {
         "line": "4",
-        "color": "#BE418D",
+        "color": "#A0006E",
         "text_color": "#FFFFFF"
       },
       {
         "line": "7",
-        "color": "#FA9ABA",
+        "color": "#FF82B4",
         "text_color": "#000000"
       },
       {
         "line": "11",
-        "color": "#8D5E2A",
+        "color": "#6E491E",
         "text_color": "#FFFFFF"
       },
       {
         "line": "14",
-        "color": "#62259D",
+        "color": "#640082",
         "text_color": "#FFFFFF"
       }
     ],
     "position": {
-      "lat": 48.8586,
-      "lon": 2.347
+      "lat": 48.85863,
+      "lon": 2.34705
     },
     "neighbours": [
       {
         "line": "1",
         "toward": "La Défense",
-        "station": "Louvre–Rivoli"
+        "station": "Louvre-Rivoli"
       },
       {
         "line": "1",
@@ -85,22 +86,27 @@
       },
       {
         "line": "4",
-        "toward": "Bagneux–Lucie Aubrac",
+        "toward": "Bagneux - Lucie Aubrac",
         "station": "Cité"
       },
       {
         "line": "7",
-        "toward": "La Courneuve–8 Mai 1945",
+        "toward": "La Courneuve 8 Mai 1945",
         "station": "Pont Neuf"
       },
       {
         "line": "7",
-        "toward": "Villejuif–Louis Aragon",
+        "toward": "Villejuif - Louis Aragon",
+        "station": "Pont Marie"
+      },
+      {
+        "line": "7",
+        "toward": "Mairie d'Ivry",
         "station": "Pont Marie"
       },
       {
         "line": "11",
-        "toward": "Mairies des Lilas",
+        "toward": "Rosny-Bois-Perrier",
         "station": "Hôtel de Ville"
       },
       {
@@ -110,7 +116,7 @@
       },
       {
         "line": "14",
-        "toward": "Aéroport d'Orly",
+        "toward": "Aéroport d’Orly",
         "station": "Gare de Lyon"
       }
     ]

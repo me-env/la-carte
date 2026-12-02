@@ -51,11 +51,10 @@ describe("api", () => {
   });
 
   it("calls each endpoint as APIClient does", async () => {
-    // Lists for the list endpoints (0 /cards/due, 6–7 /notes), an object for the rest, then DELETE and /networks.
+    // Lists for the list endpoints (0 /cards/due, 6–7 /notes), an object for the rest, then DELETE.
     const { api, fetch } = setup([
       ...Array.from({ length: 11 }, (_, index) => ok([0, 6, 7].includes(index) ? [] : {})),
       new Response(null, { status: 204 }),
-      ok([]),
     ]);
     await api.dueCards(100);
     await api.review("c1", "good");
@@ -69,7 +68,6 @@ describe("api", () => {
     await api.addNote({ type: "basic", fields: { front: "f", back: "b" }, directions: [{ prompt: ["front"] }] });
     await api.updateNote("n1", { fields: { back: "" }, directions: [] });
     await api.deleteNote("n1");
-    await api.networks();
     const calls = fetch.mock.calls as unknown as [string, RequestInit][];
     expect(calls.map(([path, init]) => [init.method, path, init.body])).toEqual([
       ["GET", "/cards/due?limit=100", undefined],
@@ -84,7 +82,6 @@ describe("api", () => {
       ["POST", "/notes", '{"type":"basic","fields":{"front":"f","back":"b"},"directions":[{"prompt":["front"]}]}'],
       ["PATCH", "/notes/n1", '{"fields":{"back":""},"directions":[]}'],
       ["DELETE", "/notes/n1", undefined],
-      ["GET", "/networks", undefined],
     ]);
     expect(calls[0]![1].headers).toEqual({ Authorization: "Bearer at-1" });
     expect(calls[1]![1].headers).toEqual({ Authorization: "Bearer at-1", "Content-Type": "application/json" });

@@ -95,11 +95,9 @@ export class EditorStore {
   error = $state<string | null>(null);
   /** "Discard changes?" is on screen. */
   isDiscardShown = $state(false);
-  /** A station's data attribution, from its network (spec 039 AC 25); null until known. */
-  attribution = $state<string | null>(null);
 
   constructor(
-    private readonly api: Pick<Api, "note" | "addNote" | "updateNote" | "deleteNote" | "networks">,
+    private readonly api: Pick<Api, "note" | "addNote" | "updateNote" | "deleteNote">,
     private readonly env: EditorEnvironment,
     /** The note's id, null for a new note. */
     private readonly noteId: string | null,
@@ -137,15 +135,6 @@ export class EditorStore {
     this.fields = this.originalFields;
     this.on = this.originalOn;
     this.phase = "editing";
-    if (note.type === "station") this.loadAttribution(note.fields.network ?? "");
-  }
-
-  /** The attribution line under a station; without it (offline, network gone) the station still shows. */
-  private loadAttribution(network: string) {
-    this.api.networks().then(
-      (networks) => (this.attribution = networks.find((item) => item.name === network)?.attribution ?? null),
-      () => {},
-    );
   }
 
   /** A station comes from its network: shown, deletable, never edited (spec 039 decision 7). */

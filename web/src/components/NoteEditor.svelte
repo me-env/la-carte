@@ -108,7 +108,7 @@
     <h3 class="mx-4 mt-6 mb-2 text-body font-semibold">Lines</h3>
     <div class="flex flex-wrap gap-2 px-4" data-testid="editor.station.lines">
       {#each store.note?.station?.lines ?? [] as line (line.line)}
-        <LineRoundel {line} />
+        <LineRoundel {line} size={28} />
       {/each}
     </div>
     <h3 class="mx-4 mt-6 mb-2 text-body font-semibold">Cards</h3>
@@ -120,11 +120,9 @@
         <div class={["flex items-center px-4", wide ? "min-h-10 py-2" : "min-h-11 py-2.75"]}>{angleLabel(card)}</div>
       {/each}
     </div>
-    {#if store.attribution}
-      <p class="mx-4 mt-2 text-footnote text-ink-secondary" data-testid="editor.station.attribution">
-        {store.attribution}
-      </p>
-    {/if}
+    <p class="mx-4 mt-2 text-footnote text-ink-secondary" data-testid="editor.station.attribution">
+      {store.note?.station?.attribution}
+    </p>
   </div>
 {/snippet}
 

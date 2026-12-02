@@ -1,8 +1,7 @@
 // The note editor's logic (spec 034 ACs 28–32, specs 014c, 027): defaults, validity, the bodies it sends, dirty.
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, type Api } from "../src/lib/api";
-import type { Network, Note } from "../src/lib/types";
-import networks from "./fixtures/networks.json";
+import type { Note } from "../src/lib/types";
 import noteStation from "./fixtures/note-station.json";
 
 const station = noteStation as Note;
@@ -21,7 +20,6 @@ function setup(noteId: string | null = null, known?: Note, fetched: () => Promis
     addNote: vi.fn(async () => note("new")),
     updateNote: vi.fn<Api["updateNote"]>(async () => note("upd")),
     deleteNote: vi.fn(async (id: string) => void id),
-    networks: vi.fn(async () => networks as Network[]),
   };
   const env = { onSignedOut: vi.fn(), onSaved: vi.fn(), onDeleted: vi.fn() };
   return { store: new EditorStore(api, env, noteId, known, "http://127.0.0.1:8000"), api, env };
@@ -299,28 +297,13 @@ describe("EditorStore: Revert and Save from 1024 px (AC 54)", () => {
     expect(store.fields.description).toBe("Mathematician");
   });
 
-  it("a station is read-only: its title, no Save, its network's attribution (spec 039 AC 25)", async () => {
-    const { store, api } = setup("b3e1d7a2-5c4f-4e8a-9d61-7f2a0c3b4e01", station);
-    await settle();
+  it("a station is read-only: its title, no Save (spec 039 AC 25)", () => {
+    const { store, api } = setup(station.id, station);
     expect([store.title, store.isReadOnly, store.canSave, store.isDirty]).toEqual(["Station", true, false, false]);
     expect(store.fields).toEqual({ name: "Châtelet", network: "Paris metro" });
-    expect(store.attribution).toBe("Contains data from Île-de-France Mobilités (ODbL, Licence Ouverte 2.0)");
     store.save();
     store.setType("basic");
     expect(api.updateNote).not.toHaveBeenCalled();
     expect(store.type).toBe("station");
-  });
-
-  it("a station whose network can't be read still shows, without attribution", async () => {
-    // Fetched, so the networks call comes after the failure is queued.
-    const { store, api } = setup("b3e1d7a2-5c4f-4e8a-9d61-7f2a0c3b4e01", undefined, async () => station);
-    api.networks.mockRejectedValueOnce(new ApiError("offline"));
-    await settle();
-    expect([store.phase, store.attribution]).toEqual(["editing", null]);
-  });
-
-  it("basic and person notes don't ask for networks", () => {
-    const { api } = setup("ada", ada);
-    expect(api.networks).not.toHaveBeenCalled();
   });
 });

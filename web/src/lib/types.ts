@@ -44,6 +44,8 @@ export interface Transit {
 /** A station note's place in its network, derived by the server (spec 039 decision 3). */
 export interface Station {
   network: string;
+  /** The network data's credit, shown with the station (AC 25). */
+  attribution: string;
   lines: TransitLine[];
   position: { lat: number; lon: number };
   neighbours: { line: string; toward: string; station: string }[];

@@ -53,7 +53,7 @@ describe("askAI", () => {
     const station = (stationCards as unknown as Card[])[0]!;
     expect(askText(station)).toBe(
       `This is the card ${station.id} in the Alfred la Carte flashcard app.\n` +
-        "Question: Line 1: Louvre–Rivoli · ? · Hôtel de Ville\nAnswer: Châtelet\n\n",
+        `Question: ${station.front}\nAnswer: ${station.back}\n\n`,
     );
   });
 });

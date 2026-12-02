@@ -1,7 +1,6 @@
 // The web's DecodingTests (spec 034 decision 9): real API responses (tests/fixtures, captured from a local API)
 // carry exactly the keys `lib/types.ts` declares. A contract change fails here until the types follow.
-// The station fixtures (cards-due-station, note-station, networks) are written from spec 039's contract until 039a's
-// API can be captured.
+// The station fixtures: Paris metro lines 1, 3bis and 13 imported through POST /networks on a scratch API.
 import { describe, expect, it } from "vitest";
 import type {
   AnalyticsConfig,
@@ -95,7 +94,7 @@ describe("decoding real API responses", () => {
     expect(sorted(note)).toEqual(noteKeys);
     for (const card of note.cards) expect(sorted(card)).toEqual(noteCardKeys);
     expect(sorted(note.fields)).toEqual(["name", "network"]);
-    expect(sorted(note.station!)).toEqual(keys<Station>("network", "lines", "position", "neighbours"));
+    expect(sorted(note.station!)).toEqual(keys<Station>("network", "attribution", "lines", "position", "neighbours"));
     expect(sorted(note.station!.neighbours[0]!)).toEqual(["line", "station", "toward"]);
   });
 

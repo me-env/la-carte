@@ -71,11 +71,11 @@ describe("NoteRow", () => {
   it("a station row: its name, then its network; its cards counted as cards (spec 039 AC 24)", () => {
     const props = { onOpen: vi.fn(), onMenu: vi.fn(), onDelete: vi.fn() };
     render(NoteRow, { ...props, note: noteStation as Note });
-    const row = screen.getByTestId("deck.row.b3e1d7a2-5c4f-4e8a-9d61-7f2a0c3b4e01");
+    const row = screen.getByTestId(`deck.row.${noteStation.id}`);
     expect([...row.querySelectorAll(":scope > span.block")].map((el) => el.textContent)).toEqual([
       "Châtelet",
       "Paris metro",
     ]);
-    expect(screen.getByTestId("deck.row.b3e1d7a2-5c4f-4e8a-9d61-7f2a0c3b4e01.state").textContent).toBe("2 cards");
+    expect(screen.getByTestId(`deck.row.${noteStation.id}.state`).textContent).toBe("2 cards");
   });
 });

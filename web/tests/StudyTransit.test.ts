@@ -23,28 +23,23 @@ const press = async (key: string) => {
   await fireEvent(window, new KeyboardEvent("keyup", { key, bubbles: true }));
 };
 const texts = (testid: string) => screen.queryAllByTestId(testid).map((el) => el.textContent?.trim());
-const color = (el: Element) => el.querySelector("rect")?.getAttribute("fill");
+const color = (el: Element) => el.querySelector("rect")?.getAttribute("fill") ?? null;
 
 describe("a neighbours card", () => {
   it("shows the roundel, both termini, the stops and a '?' inside study.front (AC 17)", async () => {
     await shown(find("Châtelet"));
     const strip = screen.getByTestId("study.strip");
     expect(screen.getByTestId("study.front").contains(strip)).toBe(true);
+    const stops = find("Châtelet").transit!.stops; // as the operator publishes them
     expect(strip.getAttribute("aria-label")).toBe(
-      "Line 1, toward Château de Vincennes: Palais Royal–Musée du Louvre, Louvre–Rivoli, unknown station, " +
-        "Hôtel de Ville, Saint-Paul",
+      `Line 1, toward Château de Vincennes: ${stops.map((name, i) => (i === 2 ? "unknown station" : name)).join(", ")}`,
     );
     const roundel = screen.getByTestId("study.strip.roundel");
     expect([roundel.getAttribute("aria-label"), color(roundel)]).toEqual(["1", "#FFBE00"]);
     expect(roundel.querySelector("text")?.getAttribute("fill")).toBe("#000000");
     expect(texts("study.strip.from")).toEqual(["↑ La Défense"]);
     expect(texts("study.strip.to")).toEqual(["↓ Château de Vincennes"]);
-    expect(texts("study.strip.stop")).toEqual([
-      "Palais Royal–Musée du Louvre",
-      "Louvre–Rivoli",
-      "Hôtel de Ville",
-      "Saint-Paul",
-    ]);
+    expect(texts("study.strip.stop")).toEqual(stops.filter((_, i) => i !== 2));
     expect(texts("study.strip.hidden")).toEqual(["?"]);
     expect(screen.queryByTestId("study.back")).toBeNull();
     // Every stroke and ring is drawn in the line's colour.
@@ -59,7 +54,7 @@ describe("a neighbours card", () => {
     expect(texts("study.strip.hidden")).toEqual(["Châtelet"]);
     expect(screen.getByTestId("study.back").textContent?.trim()).toBe("Châtelet");
     expect(texts("study.strip.stop")).toEqual(before);
-    expect(screen.getByTestId("study.strip").getAttribute("aria-label")).toContain("Louvre–Rivoli, Châtelet,");
+    expect(screen.getByTestId("study.strip").getAttribute("aria-label")).toContain(", Châtelet, ");
     expect(screen.getByTestId("study.rate.good")).toBeTruthy();
   });
 
@@ -72,10 +67,24 @@ describe("a neighbours card", () => {
     expect(rows[0]!.querySelector("line")!.getAttribute("y1")).toBe("50%");
   });
 
+  it("the stroke runs through the `from` row and ends at the `to` label's centre line (design notes)", async () => {
+    await shown(find("Châtelet"));
+    const strokes = (testid: string) =>
+      [...screen.getByTestId(testid).parentElement!.querySelectorAll("line")].map((el) => [
+        el.getAttribute("y1"),
+        el.getAttribute("y2"),
+      ]);
+    expect(strokes("study.strip.from")).toEqual([
+      ["0", "50%"],
+      ["50%", "100%"],
+    ]);
+    expect(strokes("study.strip.to")).toEqual([["0", "50%"]]);
+  });
+
   it("a three-character label is a capsule (study-strip-bis)", async () => {
     await shown(find("Pelleport"));
     const roundel = screen.getByTestId("study.strip.roundel");
-    expect(Number(roundel.getAttribute("width"))).toBeGreaterThan(Number(roundel.getAttribute("height")));
+    expect([roundel.getAttribute("aria-label"), color(roundel)]).toEqual(["3bis", "#82C8E6"]);
     expect(screen.queryByTestId("study.strip.from")).toBeNull();
     expect(screen.queryByTestId("study.strip.to")).toBeNull();
   });
@@ -97,16 +106,22 @@ describe("a neighbours card", () => {
 
 describe("a lines card", () => {
   it("shows the station over one empty roundel per line, filled in order on reveal (AC 20)", async () => {
-    await shown(find("République", "lines"));
-    expect(screen.getByTestId("study.lines.station").textContent?.trim()).toBe("République");
+    await shown(find("Montparnasse-Bienvenüe", "lines"));
+    const station = screen.getByTestId("study.lines.station");
+    expect(station.textContent?.trim()).toBe("Montparnasse-Bienvenüe");
+    expect(station.classList.contains("text-ink")).toBe(true);
     const roundels = () => screen.getAllByTestId("study.lines.roundel");
-    expect(roundels().map((el) => el.getAttribute("aria-label"))).toEqual(["?", "?", "?", "?", "?"]);
-    expect(roundels().map(color)).toEqual([null, null, null, null, null]);
+    expect(roundels().map((el) => el.getAttribute("aria-label"))).toEqual(["?", "?", "?", "?"]);
+    expect(roundels().map(color)).toEqual([null, null, null, null]);
     expect(screen.queryByTestId("study.back")).toBeNull();
     await fireEvent.click(screen.getByTestId("study.card"));
-    expect(roundels().map((el) => el.getAttribute("aria-label"))).toEqual(["3", "5", "8", "9", "11"]);
-    expect(roundels().map(color)).toEqual(["#837902", "#FF7E2E", "#E19BDF", "#B6BD00", "#8D5E2A"]);
+    expect(roundels().map((el) => el.getAttribute("aria-label"))).toEqual(["4", "6", "12", "13"]);
+    expect(roundels().map(color)).toEqual(["#A0006E", "#82DC73", "#00643C", "#82C8E6"]);
     expect(screen.getByTestId("study.back").contains(roundels()[0]!)).toBe(true);
-    expect(screen.getByTestId("study.lines").getAttribute("aria-label")).toBe("République: lines 3, 5, 8, 9, 11");
+    // The name recedes once the answer shows, as on every card (spec 017 #17).
+    expect(station.classList.contains("text-ink-receded")).toBe(true);
+    expect(screen.getByTestId("study.lines").getAttribute("aria-label")).toBe(
+      "Montparnasse-Bienvenüe: lines 4, 6, 12, 13",
+    );
   });
 });

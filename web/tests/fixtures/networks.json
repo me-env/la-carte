@@ -1,6 +1,6 @@
 [
   {
-    "id": "0d6c1f3e-8a2b-4b7e-9f10-2c4d6e8a0b11",
+    "id": "876983af-1203-48b6-bef7-53ac2ae42a09",
     "name": "Paris metro",
     "city": "Paris",
     "bundled": true,
@@ -8,7 +8,7 @@
     "source": "https://data.iledefrance-mobilites.fr/explore/dataset/emplacement-des-gares-idf/",
     "licence": "ODbL 1.0",
     "attribution": "Contains data from Île-de-France Mobilités (ODbL, Licence Ouverte 2.0)",
-    "stations": 61,
+    "stations": 321,
     "lines": [
       {
         "line": "1",
@@ -17,16 +17,94 @@
         "stations": 25
       },
       {
+        "line": "2",
+        "color": "#0055C8",
+        "text_color": "#FFFFFF",
+        "stations": 25
+      },
+      {
+        "line": "3",
+        "color": "#6E6E00",
+        "text_color": "#FFFFFF",
+        "stations": 25
+      },
+      {
         "line": "3bis",
-        "color": "#6EC4E8",
+        "color": "#82C8E6",
         "text_color": "#000000",
         "stations": 4
       },
       {
+        "line": "4",
+        "color": "#A0006E",
+        "text_color": "#FFFFFF",
+        "stations": 29
+      },
+      {
+        "line": "5",
+        "color": "#FF5A00",
+        "text_color": "#000000",
+        "stations": 22
+      },
+      {
+        "line": "6",
+        "color": "#82DC73",
+        "text_color": "#000000",
+        "stations": 28
+      },
+      {
+        "line": "7",
+        "color": "#FF82B4",
+        "text_color": "#000000",
+        "stations": 38
+      },
+      {
+        "line": "7bis",
+        "color": "#82DC73",
+        "text_color": "#000000",
+        "stations": 8
+      },
+      {
+        "line": "8",
+        "color": "#D282BE",
+        "text_color": "#000000",
+        "stations": 38
+      },
+      {
+        "line": "9",
+        "color": "#D2D200",
+        "text_color": "#000000",
+        "stations": 37
+      },
+      {
+        "line": "10",
+        "color": "#DC9600",
+        "text_color": "#000000",
+        "stations": 23
+      },
+      {
+        "line": "11",
+        "color": "#6E491E",
+        "text_color": "#FFFFFF",
+        "stations": 19
+      },
+      {
+        "line": "12",
+        "color": "#00643C",
+        "text_color": "#FFFFFF",
+        "stations": 31
+      },
+      {
         "line": "13",
-        "color": "#6EC4E8",
+        "color": "#82C8E6",
         "text_color": "#000000",
         "stations": 32
+      },
+      {
+        "line": "14",
+        "color": "#640082",
+        "text_color": "#FFFFFF",
+        "stations": 21
       }
     ],
     "angles": [
@@ -38,7 +116,7 @@
       "3bis",
       "13"
     ],
-    "cards": 72
+    "cards": 82
   },
   {
     "id": null,
@@ -46,16 +124,34 @@
     "city": "Lyon",
     "bundled": true,
     "in_deck": false,
-    "source": "https://data.grandlyon.com/",
+    "source": "https://www.data.gouv.fr/datasets/lignes-de-metro-et-funiculaire-du-reseau-transports-en-commun-lyonnais",
     "licence": "Licence Ouverte 2.0",
     "attribution": "Contains data from SYTRAL Mobilités / data.grandlyon.com (Licence Ouverte 2.0)",
-    "stations": 14,
+    "stations": 42,
     "lines": [
       {
         "line": "A",
-        "color": "#EC4899",
+        "color": "#E8308A",
         "text_color": "#FFFFFF",
         "stations": 14
+      },
+      {
+        "line": "B",
+        "color": "#0075BF",
+        "text_color": "#FFFFFF",
+        "stations": 12
+      },
+      {
+        "line": "C",
+        "color": "#EC6608",
+        "text_color": "#FFFFFF",
+        "stations": 5
+      },
+      {
+        "line": "D",
+        "color": "#009E3D",
+        "text_color": "#FFFFFF",
+        "stations": 15
       }
     ],
     "angles": null,
