@@ -27,7 +27,8 @@ extension StudyFeature.State {
   }
 
   /// The persisted snapshot. Always equal, like `ActivityTrail`: it only mirrors `cards`, the last stats and
-  /// `upcoming`, which tests already compare; the snapshot's own tests read it.
+  /// `upcoming`, which tests already compare; with the file in State, an answer the TestStore already received
+  /// would write it under the previous step's assertion. The snapshot's own tests read the file.
   struct SavedSnapshot: Equatable {
     @Shared(.studySnapshot) var value: StudySnapshot?
 
@@ -49,6 +50,20 @@ extension StudyFeature.State {
       upcoming = snapshot.upcoming
       if !promoteUpcoming(now: now) { curves = CurvesFeature.State() }
     }
+  }
+
+  /// Another account may come next (spec 040 decision 8): nothing of this one stays on screen or on disk.
+  mutating func clearAccount(phase: Phase) {
+    self.phase = phase
+    cards = []
+    isRevealed = false
+    isProvisional = false
+    upcoming = nil
+    ladder = nil
+    curves = nil
+    history = []
+    revisiting = nil
+    saved.$value.withLock { $0 = nil }
   }
 
   /// Shows the upcoming cards once their time has passed (spec 040 decision 3): synchronously, provisional, with the

@@ -1,18 +1,20 @@
 @testable import APIClient
 import ComposableArchitecture
+import DependenciesTestSupport
 import Foundation
 import Testing
 
 @testable import CurvesFeature
 @testable import StudyFeature
 
-/// Spec 035 #8: the memory curves live only while Study is caught up.
+/// Spec 035 #8: caught up starts from the logo; leaving it keeps the curves while the screen fades out (spec 040).
 @MainActor
+@Suite(.dependencies { $0.apiClient.baseURL = { nil } })
 struct StudyCurvesTests {
   let card = [Card].fixtures[0]
   let now = Date(timeIntervalSince1970: 1_767_225_600)
 
-  @Test func curvesExistOnlyWhileCaughtUp() async {
+  @Test func curvesStartFromTheLogoEachTimeStudyIsCaughtUp() async {
     let cards = LockIsolated<[[Card]]>([[], [], [card], []])
     let nextDues = LockIsolated<[Date?]>([now + 60, now + 120, nil, now + 60])
     let store = TestStore(initialState: StudyFeature.State()) {
@@ -60,7 +62,6 @@ struct StudyCurvesTests {
       $0.ladder = Ladder(stats: stats(nil))
       $0.cards = [self.card]
       $0.phase = .studying
-      $0.curves = nil
       $0.upcoming = nil
     }
 

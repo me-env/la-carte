@@ -1,6 +1,7 @@
 import ActivityClient
 @testable import APIClient
 import ComposableArchitecture
+import DependenciesTestSupport
 import Foundation
 import Testing
 
@@ -8,6 +9,7 @@ import Testing
 
 /// Spec 038 AC 7-11: going back through the session's rated cards and changing a rating.
 @MainActor
+@Suite(.dependencies { $0.apiClient.baseURL = { nil } })
 struct StudyRerateTests {
   let cards = [Card].fixtures
   let reviewedAt = Date(timeIntervalSince1970: 1_796_202_843)
@@ -263,6 +265,8 @@ struct StudyRerateTests {
     await store.receive(\.rerateResponse) {
       $0.isRerating = false
       $0.phase = .unauthorized
+      $0.cards = []
+      $0.isRevealed = false
       $0.history = []
       $0.revisiting = nil
     }
@@ -396,6 +400,9 @@ struct StudyRerateTests {
     }
 
     await store.send(.signedOut) {
+      $0.phase = .notSetUp
+      $0.cards = []
+      $0.isRevealed = false
       $0.history = []
       $0.revisiting = nil
     }

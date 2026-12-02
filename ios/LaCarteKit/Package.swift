@@ -35,6 +35,7 @@ let package = Package(
       name: "AppFeatureTests",
       dependencies: [
         "AppFeature", "APIClient", "DeckFeature", "NoteEditorFeature", "SettingsFeature", "SignInFeature", "StudyFeature",
+        .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
       ]
     ),
     // Own bundle: its window renders hold the main actor for seconds, which starved the TestStore tests beside it.
@@ -125,7 +126,10 @@ let package = Package(
     ),
     .testTarget(
       name: "StudyFeatureTests",
-      dependencies: ["StudyFeature", "ActivityClient", "APIClient", "AskAIClient", "CurvesFeature", "DesignSystem"]
+      dependencies: [
+        "StudyFeature", "ActivityClient", "APIClient", "AskAIClient", "CurvesFeature", "DesignSystem",
+        .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+      ]
     ),
 
     // MARK: Clients (dependencies, no UI, no TCA)

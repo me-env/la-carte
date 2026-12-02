@@ -1,5 +1,6 @@
 @testable import APIClient
 import ComposableArchitecture
+import DependenciesTestSupport
 import CurvesFeature
 import Foundation
 import Testing
@@ -8,6 +9,7 @@ import Testing
 
 /// Spec 021 AC 17-19: one queue load fetches cards and stats together, ratings refresh the ladder, step notices.
 @MainActor
+@Suite(.dependencies { $0.apiClient.baseURL = { nil } })
 struct StudyLadderTests {
   let cards = [Card].fixtures
   let nextDue = Date(timeIntervalSince1970: 1_795_217_048)

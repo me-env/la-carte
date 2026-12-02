@@ -82,6 +82,9 @@ public struct StudyFeature {
   trailing `Reduce` that maps `(action, state)` to an event, so the core reducer stays unchanged. It measures durations with
   `ActivityClient.now` (not `\.date`), and keeps its bookkeeping in state whose `==` is always `true` (`ActivityTrail`).
 - Shared/persisted state (e.g. user settings): `@Shared(.appStorage(…))` / `@Shared(.fileStorage(…))`.
+  Exception: a file that only mirrors state written by effect answers (Study's queue snapshot, spec 040) sits in an
+  always-equal wrapper (`SavedSnapshot`, like `ActivityTrail`). `@Shared` is a reference, so an answer the TestStore
+  already received writes it under the previous step's assertion; its tests read the file with `#expect` instead.
 
 **Views**
 - `let store: StoreOf<Feature>` (or `@Bindable var store` when deriving bindings).

@@ -1,6 +1,7 @@
 import ActivityClient
 @testable import APIClient
 import ComposableArchitecture
+import DependenciesTestSupport
 import CurvesFeature
 import Foundation
 import Testing
@@ -10,6 +11,7 @@ import Testing
 /// Spec 040: Study shows what it already knows on the first frame (the server's answer for the next due time, or the
 /// last queue on disk) and lets the next load reconcile it.
 @MainActor
+@Suite(.dependencies { $0.apiClient.baseURL = { nil } })
 struct StudyInstantFrameTests {
   let cards = [Card].fixtures
   let now = Date(timeIntervalSince1970: 1_767_225_600)
@@ -84,7 +86,6 @@ struct StudyInstantFrameTests {
     await store.receive(\.queueResponse) {
       $0.cards = IdentifiedArray(uniqueElements: due)
       $0.phase = !due.isEmpty ? .studying : stats.total == 0 ? .empty : .caughtUp(nextDue: nil)
-      if !$0.phase.isCaughtUp { $0.curves = nil }
       $0.upcoming = nil
     }
     await store.send(.scenePhaseChanged(.background))
@@ -115,7 +116,6 @@ struct StudyInstantFrameTests {
       $0.cards = [self.cards[0], self.cards[1]]
       $0.isProvisional = true
       $0.upcoming = nil
-      $0.curves = nil
     }
     await store.receive(\.queueResponse) {
       $0.isProvisional = false
@@ -138,7 +138,6 @@ struct StudyInstantFrameTests {
       $0.cards = [self.cards[0]]
       $0.isProvisional = true
       $0.upcoming = nil
-      $0.curves = nil
     }
     await store.receive(\.queueResponse) {
       $0.isProvisional = false
@@ -158,7 +157,6 @@ struct StudyInstantFrameTests {
       $0.cards = [self.cards[0], self.cards[1]]
       $0.isProvisional = true
       $0.upcoming = nil
-      $0.curves = nil
     }
   }
 
@@ -346,7 +344,6 @@ struct StudyInstantFrameTests {
       $0.cards = [self.cards[0]]
       $0.isProvisional = true
       $0.upcoming = nil
-      $0.curves = nil
     }
     await store.receive(\.queueResponse) {
       $0.isProvisional = false
@@ -507,32 +504,93 @@ struct StudyInstantFrameTests {
     @Shared(.studySnapshot) var snapshot
     let saved = StudySnapshot(cards: [cards[0]], stats: .plain)
 
-    $snapshot.withLock { $0 = saved }
-    let notSetUp = TestStore(initialState: StudyFeature.State.withoutRestoring()) {
+    let notSetUp = TestStore(initialState: StudyFeature.State.withoutRestoring(saved)) {
       StudyFeature()
     } withDependencies: {
       $0.apiClient.isConfigured = { false }
     }
-    notSetUp.exhaustivity = .off
-    await notSetUp.send(.onAppear)
-    #expect(snapshot == nil)
-    await notSetUp.skipReceivedActions()
-
-    $snapshot.withLock { $0 = saved }
-    let signedOut = TestStore(initialState: StudyFeature.State.withoutRestoring()) { StudyFeature() }
-    await signedOut.send(.signedOut)
-    #expect(snapshot == nil)
-
-    $snapshot.withLock { $0 = saved }
-    let expired = TestStore(initialState: StudyFeature.State.withoutRestoring()) {
-      StudyFeature()
-    } withDependencies: {
-      $0.continuousClock = TestClock()
+    await notSetUp.send(.onAppear) {
+      $0.phase = .notSetUp
     }
-    expired.exhaustivity = .off
-    await expired.send(.queueResponse(.failure(APIError(statusCode: 401, message: "")), afterRating: false))
     #expect(snapshot == nil)
-    await expired.skipReceivedActions()
+    await notSetUp.receive(\.delegate.signInRequired, false)
+
+    let signedOut = TestStore(initialState: StudyFeature.State.withoutRestoring(saved)) { StudyFeature() }
+    await signedOut.send(.signedOut) {
+      $0.phase = .notSetUp
+    }
+    #expect(snapshot == nil)
+
+    let expired = TestStore(initialState: StudyFeature.State.withoutRestoring(saved)) { StudyFeature() }
+    await expired.send(.queueResponse(.failure(APIError(statusCode: 401, message: "")), afterRating: false)) {
+      $0.phase = .unauthorized
+    }
+    #expect(snapshot == nil)
+    await expired.receive(\.delegate.signInRequired, true)
+  }
+
+  @Test func afterSigningOutNothingOfTheAccountIsPromotedOrRefreshed() async {
+    @Shared(.studySnapshot) var snapshot
+    let clock = TestClock()
+    let date = LockIsolated(now)
+    let configured = LockIsolated(true)
+    let nextDue = now + 60
+    let store = TestStore(initialState: StudyFeature.State()) {
+      StudyFeature()
+    } withDependencies: { [cards] in
+      $0.continuousClock = clock
+      $0.date = DateGenerator { date.value }
+      $0.apiClient.isConfigured = { configured.value }
+      $0.apiClient.dueCards = { _ in [] }
+      $0.apiClient.stats = { Self.stats(nextDue: nextDue) }
+      $0.apiClient.upcomingCards = { _, _ in [cards[0]] }
+    }
+
+    await store.send(.onAppear)
+    await store.receive(\.queueResponse) {
+      $0.ladder = Ladder(stats: Self.stats(nextDue: nextDue))
+      $0.phase = .caughtUp(nextDue: nextDue)
+      $0.curves = CurvesFeature.State()
+    }
+    await store.receive(\.upcomingResponse) { $0.upcoming = .init(at: nextDue, cards: [self.cards[0]]) }
+
+    configured.setValue(false)
+    await store.send(.signedOut) {
+      $0.phase = .notSetUp
+      $0.upcoming = nil
+      $0.ladder = nil
+      $0.curves = nil
+    }
+    #expect(snapshot == nil)
+    date.setValue(nextDue + 60)
+    await store.send(.scenePhaseChanged(.inactive))
+    await store.send(.scenePhaseChanged(.active))
+    await store.receive(\.delegate.signInRequired, false)
+    // The timer armed while caught up is gone: nothing fires.
+    await clock.advance(by: .seconds(300))
+  }
+
+  @Test func aQueueAnswerInFlightAtSignOutNeverLands() async {
+    @Shared(.studySnapshot) var snapshot
+    let (answers, answer) = AsyncStream.makeStream(of: Void.self)
+    let store = TestStore(initialState: StudyFeature.State()) {
+      StudyFeature()
+    } withDependencies: { [cards] in
+      $0.apiClient.isConfigured = { true }
+      $0.apiClient.dueCards = { _ in
+        for await _ in answers { return cards }
+        return cards
+      }
+      $0.apiClient.stats = { .plain }
+    }
+
+    await store.send(.onAppear)
+    await store.send(.signedOut) {
+      $0.phase = .notSetUp
+    }
+    answer.yield()
+    await store.finish()
+    #expect(snapshot == nil)
   }
 
   // MARK: Helpers
@@ -572,13 +630,10 @@ struct StudyInstantFrameTests {
 }
 
 extension StudyFeature.State {
-  /// A fresh state while a snapshot is on disk, for the tests about clearing it.
-  fileprivate static func withoutRestoring() -> Self {
-    @Shared(.studySnapshot) var saved
-    let snapshot = saved
-    $saved.withLock { $0 = nil }
+  /// A fresh state while `snapshot` is on disk, for the tests about clearing it.
+  fileprivate static func withoutRestoring(_ snapshot: StudySnapshot) -> Self {
     let state = Self()
-    $saved.withLock { $0 = snapshot }
+    state.saved.$value.withLock { $0 = snapshot }
     return state
   }
 }

@@ -1,6 +1,7 @@
 @testable import APIClient
 import AskAIClient
 import ComposableArchitecture
+import DependenciesTestSupport
 import CurvesFeature
 import Foundation
 import Testing
@@ -9,6 +10,7 @@ import Testing
 
 /// Spec 015b (report a card, broken photos) and 016 (ask about this card: copy, open the picked app).
 @MainActor
+@Suite(.dependencies { $0.apiClient.baseURL = { nil } })
 struct StudyReportTests {
   let cards = [Card].fixtures
   let person = [Note].fixtures[0]
@@ -508,6 +510,7 @@ struct StudyReportTests {
 
   @Test func aSkippedCardWhoseReportFailedComesBackOnTheNextLoad() async {
     let photoCard = Card(note: person, card: person.cards[0])
+    let stats = DeckStats(total: 1, due: 1, new: 1, reviewedToday: 0, nextDue: nil)
     let store = TestStore(initialState: studying([photoCard])) {
       StudyFeature()
     } withDependencies: {
@@ -515,7 +518,7 @@ struct StudyReportTests {
       $0.apiClient.isConfigured = { true }
       $0.apiClient.reportCard = { _, _, _ in throw Offline() }
       $0.apiClient.dueCards = { _ in [photoCard] }
-      $0.apiClient.stats = { DeckStats(total: 1, due: 1, new: 1, reviewedToday: 0, nextDue: nil) }
+      $0.apiClient.stats = { stats }
     }
 
     await store.send(.photoLoadFailed(cardID: photoCard.id, url: "https://example.org/a.jpg", side: .front)) {
@@ -536,7 +539,6 @@ struct StudyReportTests {
       $0.ladder = Ladder(stats: .plain)
       $0.cards = [photoCard]
       $0.phase = .studying
-      $0.curves = nil
     }
   }
 

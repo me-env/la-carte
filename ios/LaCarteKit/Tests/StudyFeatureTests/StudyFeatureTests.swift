@@ -1,5 +1,6 @@
 @testable import APIClient
 import ComposableArchitecture
+import DependenciesTestSupport
 import CurvesFeature
 import Foundation
 import Testing
@@ -7,6 +8,7 @@ import Testing
 @testable import StudyFeature
 
 @MainActor
+@Suite(.dependencies { $0.apiClient.baseURL = { nil } })
 struct StudyFeatureTests {
   let cards = [Card].fixtures
   struct Offline: Error {}
@@ -590,6 +592,8 @@ struct StudyFeatureTests {
     await store.receive(\.reviewResponse) {
       $0.isReviewing = false
       $0.phase = .unauthorized
+      $0.cards = []
+      $0.isRevealed = false
     }
     await store.receive(\.delegate.signInRequired, true)
   }

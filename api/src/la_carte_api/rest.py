@@ -1,7 +1,7 @@
 """REST API consumed by the iOS app."""
 
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 from functools import partial
 from typing import Annotated
 from uuid import UUID
@@ -41,6 +41,7 @@ from la_carte_api.models import (
     ReportRead,
     ReviewCreate,
     ReviewReplace,
+    utcnow,
 )
 
 router = APIRouter()
@@ -132,7 +133,11 @@ def due_cards(
     limit: int = Query(20, le=200),
     at: datetime | None = None,
 ):
-    return deck.due_cards(session, user, limit, at=at)
+    # `at` (naive = UTC) asks for the queue as it will be then, never earlier than now (spec 040).
+    now = utcnow()
+    if at:
+        now = max(at.replace(tzinfo=at.tzinfo or UTC), now)
+    return deck.due_cards(session, user, limit, now=now)
 
 
 @router.get("/cards/curves", response_model=Curves)

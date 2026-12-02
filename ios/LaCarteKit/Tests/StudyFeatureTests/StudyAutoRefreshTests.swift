@@ -1,5 +1,6 @@
 @testable import APIClient
 import ComposableArchitecture
+import DependenciesTestSupport
 import CurvesFeature
 import Foundation
 import Testing
@@ -8,6 +9,7 @@ import Testing
 
 /// Spec 018: Study reloads by itself when the next card is due and every 30 s while there is nothing to study.
 @MainActor
+@Suite(.dependencies { $0.apiClient.baseURL = { nil } })
 struct StudyAutoRefreshTests {
   let cards = [Card].fixtures
   let now = Date(timeIntervalSince1970: 1_767_225_600)
@@ -46,7 +48,6 @@ struct StudyAutoRefreshTests {
       $0.ladder = Ladder(stats: .plain)
       $0.cards = [self.cards[0]]
       $0.phase = .studying
-      $0.curves = nil
       $0.upcoming = nil
     }
     #expect(loads.value == 2)
@@ -221,7 +222,6 @@ struct StudyAutoRefreshTests {
       $0.ladder = Ladder(stats: .plain)
       $0.cards = [self.cards[0]]
       $0.phase = .studying
-      $0.curves = nil
     }
     await clock.advance(by: .seconds(300))
 
@@ -229,13 +229,15 @@ struct StudyAutoRefreshTests {
     await store.send(.scenePhaseChanged(.active))
     await store.receive(\.queueResponse) {
       $0.phase = .unauthorized
+      $0.cards = []
+      $0.ladder = nil
+      $0.curves = nil
     }
     await store.receive(\.delegate.signInRequired, true)
     await clock.advance(by: .seconds(300))
 
     configured.setValue(false)
     await store.send(.deckChanged) {
-      $0.cards = []
       $0.phase = .notSetUp
     }
     await store.receive(\.delegate.signInRequired, false)

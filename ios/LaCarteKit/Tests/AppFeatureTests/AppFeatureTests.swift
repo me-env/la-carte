@@ -1,5 +1,6 @@
 @testable import APIClient
 import ComposableArchitecture
+import DependenciesTestSupport
 @testable import DeckFeature
 import Foundation
 import Testing
@@ -11,7 +12,7 @@ import Testing
 @testable import StudyFeature
 
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(1)), .dependencies { $0.apiClient.baseURL = { nil } })
 struct AppFeatureTests {
   // Alone in its test bundle; see "Main serial executor" in docs/testing.md.
   init() { uncheckedUseMainSerialExecutor = true }
@@ -265,7 +266,9 @@ struct AppFeatureTests {
     await store.receive(\.destination.settings.delegate.signedOut) {
       $0.destination = .signIn(SignInFeature.State())
     }
-    await store.receive(\.study.signedOut)
+    await store.receive(\.study.signedOut) {
+      $0.study.phase = .notSetUp
+    }
     #expect(signedOut.value)
     #expect(snapshot == nil)
   }
@@ -295,7 +298,9 @@ struct AppFeatureTests {
     await store.receive(\.destination.settings.delegate.signedOut) {
       $0.destination = .signIn(SignInFeature.State())
     }
-    await store.receive(\.study.signedOut)
+    await store.receive(\.study.signedOut) {
+      $0.study.phase = .notSetUp
+    }
   }
 
   @Test func launchRetriesTheWidgetToken() async {

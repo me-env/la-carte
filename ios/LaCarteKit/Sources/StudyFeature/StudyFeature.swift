@@ -291,13 +291,7 @@ public struct StudyFeature {
       case .onAppear:
         // Another server's queue is another account's: start from nothing (spec 040 decision 8).
         if let snapshot = state.saved.value, snapshot.baseURL != apiClient.baseURL() {
-          state.phase = .loading
-          state.cards = []
-          state.isRevealed = false
-          state.isProvisional = false
-          state.upcoming = nil
-          state.ladder = nil
-          state.saved.$value.withLock { $0 = nil }
+          state.clearAccount(phase: .loading)
         }
         return fetchQueue(&state)
 
@@ -400,10 +394,7 @@ public struct StudyFeature {
         return .none
 
       case .signedOut:
-        state.history = []
-        state.revisiting = nil
-        state.saved.$value.withLock { $0 = nil }
-        return .none
+        return forgetAccount(&state, phase: .notSetUp)
 
       case .deckButtonTapped:
         return .merge(endEdit(&state), .send(.delegate(.deckRequested)))
@@ -598,9 +589,10 @@ public struct StudyFeature {
         return .none
       }
     }
-    // Caught up from any other phase starts from the logo again; any other phase drops the curves (spec 035).
+    // Caught up from any other phase starts from the logo again (spec 035). Leaving it keeps the curves, so the
+    // outgoing screen fades out as it was, chart included (spec 040).
     .onChange(of: \.phase.isCaughtUp) { _, state in
-      state.curves = state.phase.isCaughtUp ? CurvesFeature.State() : nil
+      if state.phase.isCaughtUp { state.curves = CurvesFeature.State() }
       return .none
     }
     .onChange(of: \.cards) { _, state in
@@ -651,11 +643,13 @@ public struct StudyFeature {
 
   /// The server refused the credential: only signing in helps, and the session's history goes with it.
   private func unauthorized(_ state: inout State) -> Effect<Action> {
-    state.phase = .unauthorized
-    state.history = []
-    state.revisiting = nil
-    state.saved.$value.withLock { $0 = nil }
-    return .merge(armAutoRefresh(state), .send(.delegate(.signInRequired(sessionExpired: true))))
+    .merge(forgetAccount(&state, phase: .unauthorized), .send(.delegate(.signInRequired(sessionExpired: true))))
+  }
+
+  /// `clearAccount`, and cancels the loads, ladder and timer in flight, so a late answer can't write the account back.
+  private func forgetAccount(_ state: inout State, phase: State.Phase) -> Effect<Action> {
+    state.clearAccount(phase: phase)
+    return .merge(.cancel(id: CancelID.load), .cancel(id: CancelID.ladder), .cancel(id: CancelID.autoRefresh))
   }
 
   /// Sends the report as a rating would: it blocks the buttons, the drag and refresh until it's answered.
@@ -752,17 +746,7 @@ public struct StudyFeature {
   /// post-rating ladder, whose older stats would overwrite the load's.
   private func fetchQueue(_ state: inout State, afterRating: Bool = false) -> Effect<Action> {
     guard apiClient.isConfigured() else {
-      state.phase = .notSetUp
-      state.cards = []
-      state.isRevealed = false
-      state.isProvisional = false
-      state.history = []
-      state.revisiting = nil
-      state.saved.$value.withLock { $0 = nil }
-      return .merge(
-        .cancel(id: CancelID.load), .cancel(id: CancelID.autoRefresh),
-        .send(.delegate(.signInRequired(sessionExpired: false)))
-      )
+      return .merge(forgetAccount(&state, phase: .notSetUp), .send(.delegate(.signInRequired(sessionExpired: false))))
     }
     let load: Effect<Action> = .run { [apiClient] send in
       let queue = await Result {

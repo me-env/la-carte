@@ -117,21 +117,17 @@ def test_an_unparsable_at_is_422(client):  # AC 2
     assert client.get("/cards/due", params={"at": "abc"}).status_code == 422
 
 
-def test_deck_due_cards_reads_at_as_max_of_at_and_now(session):  # AC 1-2, at the deck level
+def test_deck_due_cards_serves_the_queue_at_now(session):  # AC 1, at the deck level
     now = datetime(2026, 12, 2, 12, tzinfo=UTC)
     due, in_1h = _add(session, "due", "in 1h", now=now)
     _put(session, due, fsrs.State.Review, now - DAY)
     _put(session, in_1h, fsrs.State.Review, now + HOUR)
 
     def ids(at):
-        return [c.id for c in deck.due_cards(session, USER, now=now, at=at)]
+        return [c.id for c in deck.due_cards(session, USER, now=at)]
 
-    assert ids(None) == [due.id]
-    assert ids(now - DAY) == [due.id]
+    assert ids(now) == [due.id]
     assert set(ids(now + 2 * HOUR)) == {due.id, in_1h.id}
-    # Naive = UTC: 12:30 naive is past `now` + 30 min, not before the 1 h card in any zone.
-    assert ids(datetime(2026, 12, 2, 12, 30)) == [due.id]
-    assert set(ids(datetime(2026, 12, 2, 14))) == {due.id, in_1h.id}
 
 
 @pytest.mark.anyio

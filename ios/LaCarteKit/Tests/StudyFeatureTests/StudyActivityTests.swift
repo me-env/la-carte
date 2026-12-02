@@ -1,6 +1,7 @@
 import ActivityClient
 @testable import APIClient
 import ComposableArchitecture
+import DependenciesTestSupport
 import Foundation
 import Testing
 
@@ -8,6 +9,7 @@ import Testing
 
 /// Spec 029 AC 21-26: what Study logs. State assertions are unchanged by logging (AC 29).
 @MainActor
+@Suite(.dependencies { $0.apiClient.baseURL = { nil } })
 struct StudyActivityTests {
   let cards = [Card].fixtures
   let now = LockIsolated(Date(timeIntervalSince1970: 1_795_598_043))

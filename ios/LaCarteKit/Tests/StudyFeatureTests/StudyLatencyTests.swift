@@ -1,6 +1,7 @@
 import ActivityClient
 @testable import APIClient
 import ComposableArchitecture
+import DependenciesTestSupport
 import CurvesFeature
 import Foundation
 import Testing
@@ -9,6 +10,7 @@ import Testing
 
 /// Spec 037 AC 7-9: a rating's `study_latency`, timed on the activity clock. State assertions are unchanged.
 @MainActor
+@Suite(.dependencies { $0.apiClient.baseURL = { nil } })
 struct StudyLatencyTests {
   let cards = [Card].fixtures
   let now = LockIsolated(Date(timeIntervalSince1970: 1_795_598_043))

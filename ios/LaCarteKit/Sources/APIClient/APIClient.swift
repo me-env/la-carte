@@ -39,12 +39,7 @@ public struct APIClient: Sendable {
 }
 
 extension APIClient: TestDependencyKey {
-  /// `baseURL` is a plain read that every queue load stamps on Study's snapshot (spec 040): no server, not a failure.
-  public static let testValue = {
-    var client = APIClient()
-    client.baseURL = { nil }
-    return client
-  }()
+  public static let testValue = APIClient()
   public static var previewValue: APIClient { .inMemory(cards: .fixtures) }
 }
 
