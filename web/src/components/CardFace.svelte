@@ -9,15 +9,19 @@
     promptTier,
     tierClass,
   } from "../lib/cardText";
+  import type { Card } from "../lib/types";
   import { text, type Side, type StudyStore } from "../state/study.svelte";
   import PersonCard from "./PersonCard.svelte";
 
   // The card (spec 017; web-app.md §5): the question, and the answer in a slot reserved before reveal so the question
   // never moves. Tier from characters, axis from rendered lines. Click reveals; a double-click on a text edits it
-  // (spec 010), elsewhere on the card it opens the report menu (spec 015).
-  let { store }: { store: StudyStore } = $props();
+  // (spec 010), elsewhere on the card it opens the report menu (spec 015). A `past` card (spec 038) shows revealed,
+  // fades in, and takes no clicks: it can't be edited or reported.
+  let { store, past }: { store: StudyStore; past?: Card } = $props();
 
-  const card = $derived(store.card!);
+  const card = $derived(past ?? store.card!);
+  const revealed = $derived(past !== undefined || store.isRevealed);
+  const editing = $derived(past ? null : store.editing);
   const question = $derived(text(card, "front"));
   const answer = $derived(text(card, "back"));
   const questionTier = $derived(tierClass[promptTier(question)]);
@@ -53,16 +57,17 @@
   let revealedBefore = false;
 
   function onclick(event: MouseEvent) {
+    if (past) return;
     if (event.detail <= 1) revealedBefore = store.isRevealed;
     store.reveal();
   }
 
   function ondblclick() {
-    if (revealedBefore) store.openReportMenu();
+    if (!past && revealedBefore) store.openReportMenu();
   }
 
   function editText(side: Side, event: MouseEvent) {
-    if (!store.canEditInline) return;
+    if (past || !store.canEditInline) return;
     event.stopPropagation();
     store.startEdit(side);
   }
@@ -100,8 +105,11 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <main
   id="study-stage"
-  class="stage-box grid min-h-0 flex-1 grid-cols-1 items-center-safe overflow-y-auto px-6"
-  data-testid="study.card"
+  class={[
+    "stage-box grid min-h-0 flex-1 grid-cols-1 items-center-safe overflow-y-auto px-6",
+    past && "motion-safe:animate-fade-in",
+  ]}
+  data-testid={past ? "study.pastCard" : "study.card"}
   {onclick}
   {ondblclick}
 >
@@ -109,8 +117,10 @@
     {#key card.id}
       <PersonCard
         {card}
-        revealed={store.isRevealed}
-        onPhotoFailed={(url, side) => store.photoFailed(card.id, url, side)}
+        {revealed}
+        onPhotoFailed={(url, side) => {
+          if (!past) store.photoFailed(card.id, url, side);
+        }}
       />
     {/key}
   {:else}
@@ -118,7 +128,7 @@
       "font-medium tracking-title transition-colors",
       questionTier,
       questionLeads ? leadingClass : centredClass,
-      store.isRevealed ? "text-ink-receded" : "text-ink",
+      revealed ? "text-ink-receded" : "text-ink",
     ].join(" ")}
     {@const answerClasses = [
       answerTierClass,
@@ -126,7 +136,7 @@
       answerLeads ? leadingClass : centredClass,
     ].join(" ")}
     <div class="mx-auto flex w-full max-w-card flex-col gap-6">
-      {#if store.editing?.side === "front"}
+      {#if editing?.side === "front"}
         {@render field("front", questionClasses)}
       {:else}
         <p
@@ -138,9 +148,9 @@
           {question}
         </p>
       {/if}
-      {#if store.editing?.side === "back"}
+      {#if editing?.side === "back"}
         {@render field("back", `${answerClasses} text-ink`)}
-      {:else if store.isRevealed}
+      {:else if revealed}
         <p
           bind:this={answerEl}
           class="{answerClasses} animate-fade-in text-ink"

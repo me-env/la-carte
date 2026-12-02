@@ -31,8 +31,8 @@ describe("keys", () => {
     expect(ratingFor("toString")).toBeUndefined();
   });
 
-  it("maps Space, Enter, E, R, D, N, ? and Esc", () => {
-    expect([" ", "Enter", "e", "R", "d", "D", "n", "N", "?", "Escape"].map(commandFor)).toEqual([
+  it("maps Space, Enter, E, R, D, N, B, ? and Esc", () => {
+    expect([" ", "Enter", "e", "R", "d", "D", "n", "N", "b", "B", "?", "Escape"].map(commandFor)).toEqual([
       "reveal",
       "reveal",
       "edit",
@@ -41,6 +41,8 @@ describe("keys", () => {
       "deck",
       "add",
       "add",
+      "back",
+      "back",
       "shortcuts",
       "escape",
     ]);

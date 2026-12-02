@@ -15,7 +15,7 @@ import type {
   ReportReason,
 } from "./types";
 
-export type ApiErrorKind = "unauthorized" | "offline" | "invalid" | "notFound" | "failed";
+export type ApiErrorKind = "unauthorized" | "offline" | "invalid" | "notFound" | "conflict" | "failed";
 
 export class ApiError extends Error {
   constructor(
@@ -64,6 +64,7 @@ export function createApi(fetchFn: typeof fetch, session: Pick<Session, "accessT
     if (response.ok) return response;
     if (response.status === 401) throw new ApiError("unauthorized");
     if (response.status === 404) throw new ApiError("notFound");
+    if (response.status === 409) throw new ApiError("conflict");
     if (response.status === 422) throw new ApiError("invalid", await detailOf(response));
     throw new ApiError("failed");
   }
@@ -80,6 +81,9 @@ export function createApi(fetchFn: typeof fetch, session: Pick<Session, "accessT
     dueCards: (limit = 100) => json<Card[]>("GET", `/cards/due?limit=${limit}`),
     stats: () => json<DeckStats>("GET", `/stats?tz=${encodeURIComponent(timeZone())}`),
     review: (id: string, rating: Rating) => json<Card>("POST", `/cards/${id}/review`, { rating }),
+    /** Replaces the card's latest review, the one recorded at `reviewedAt` (its `last_review`; spec 038). */
+    rerate: (id: string, rating: Rating, reviewedAt: string) =>
+      json<Card>("PUT", `/cards/${id}/review`, { rating, reviewed_at: reviewedAt }),
     updateCard: (id: string, front: string, back: string) => json<Card>("PATCH", `/cards/${id}`, { front, back }),
     reportCard: (id: string, reason: ReportReason, comment?: string) =>
       json<Report>("POST", `/cards/${id}/report`, comment === undefined ? { reason } : { reason, comment }),

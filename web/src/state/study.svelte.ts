@@ -1,5 +1,6 @@
 // Study (spec 001 and the specs it grew), the web port of iOS `StudyFeature`: the queue of due cards, reveal, rate,
-// the ladder (021), reports and Ask AI (015, 016), inline edit (010), broken photos (014d / 015) and auto-refresh (018).
+// the ladder (021), reports and Ask AI (015, 016), inline edit (010), broken photos (014d / 015), auto-refresh (018)
+// and going back to a rated card to change its rating (038).
 // The API decides everything about scheduling; this only shows what it serves.
 
 import { ApiError, type Api } from "../lib/api";
@@ -18,12 +19,26 @@ export type Phase =
 export type Notice =
   | { kind: "reported" }
   | { kind: "failed" }
+  /** A re-rate (038) failed; like `failed`, it stays until the next action. */
+  | { kind: "rerateFailed" }
   /** After "Ask about this card": "Copied", "Opened in Claude", "Couldn't copy" (askNotice). */
   | { kind: "asked"; text: string }
   /** A ladder step a rating just completed: its label ("At risk", "15 new"). */
   | { kind: "stepDone"; label: string };
 
 export type Side = "front" | "back";
+
+/** A card rated this session (038): the card as the review returned it, and the rating it now has. */
+export interface Rated {
+  card: Card;
+  rating: Rating;
+}
+
+/** The rating row's titles, for "Rated Got it". */
+export const ratingTitle: Record<Rating, string> = { again: "Forgot", hard: "Hard", good: "Got it", easy: "Easy" };
+
+/** How many rated cards Back can reach (038 decision 1). */
+export const historyLimit = 100;
 
 export interface StudyEnvironment {
   /** No credential left (the refresh answered 401): the app shows sign-in with "You were signed out." */
@@ -45,6 +60,8 @@ export const noticeText = (notice: Notice): string => {
       return "Reported";
     case "failed":
       return "Couldn't send the report";
+    case "rerateFailed":
+      return "Couldn't change the rating";
     case "asked":
       return notice.text;
     case "stepDone":
@@ -66,6 +83,11 @@ export class StudyStore {
   isReportMenuShown = $state(false);
   isReportCommentShown = $state(false);
   reportComment = $state("");
+  /** The cards rated this session, oldest first, each once (its latest rating). */
+  history = $state.raw<Rated[]>([]);
+  /** The index in `history` of the past card shown; null = the live card (or caught up). */
+  revisiting = $state<number | null>(null);
+  isRerating = $state(false);
 
   /** Cards whose broken photo was reported this session: sent once, and never served again. */
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, never rendered
@@ -77,7 +99,7 @@ export class StudyStore {
   private refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
-    private readonly api: Pick<Api, "dueCards" | "stats" | "review" | "updateCard" | "reportCard">,
+    private readonly api: Pick<Api, "dueCards" | "stats" | "review" | "rerate" | "updateCard" | "reportCard">,
     private readonly env: StudyEnvironment,
   ) {}
 
@@ -85,9 +107,39 @@ export class StudyStore {
     return this.cards[0];
   }
 
-  /** The rating buttons and keys work. */
+  /** The rating buttons and keys work on the live card. */
   get canRate(): boolean {
-    return this.phase.kind === "studying" && this.isRevealed && this.editing === null && !this.isReviewing;
+    return (
+      this.phase.kind === "studying" &&
+      this.isRevealed &&
+      this.editing === null &&
+      !this.isReviewing &&
+      this.revisiting === null
+    );
+  }
+
+  /** The past card shown instead of the live one, if any. */
+  get revisited(): Rated | undefined {
+    return this.revisiting === null ? undefined : this.history[this.revisiting];
+  }
+
+  /** There is an older rated card to go back to: Back is shown. */
+  get hasOlder(): boolean {
+    if (this.revisiting !== null) return this.revisiting > 0;
+    return this.history.length > 0 && (this.phase.kind === "studying" || this.phase.kind === "caughtUp");
+  }
+
+  /** Back works: an older card, and nothing under way on the live card. */
+  get canGoBack(): boolean {
+    if (!this.hasOlder || this.isRerating) return false;
+    if (this.revisiting !== null) return true;
+    return (
+      this.editing === null &&
+      !this.isSavingEdit &&
+      !this.isReviewing &&
+      !this.isReportMenuShown &&
+      !this.isReportCommentShown
+    );
   }
 
   /** The report menu is offered exactly when the card can be rated. */
@@ -127,7 +179,7 @@ export class StudyStore {
 
   /** The tab became visible, or the auto-refresh timer fired: reload unless a rating or an edit is under way. */
   refresh() {
-    if (this.isReviewing || this.editing || this.isSavingEdit) return this.armAutoRefresh();
+    if (this.isReviewing || this.isRerating || this.editing || this.isSavingEdit) return this.armAutoRefresh();
     this.fetchQueue(false);
   }
 
@@ -193,6 +245,8 @@ export class StudyStore {
     this.isReviewing = false;
     if (error instanceof ApiError && error.kind === "unauthorized") {
       this.phase = { kind: "unauthorized" };
+      this.history = [];
+      this.revisiting = null;
       this.stopAutoRefresh();
       this.env.onSignedOut();
       return;
@@ -225,11 +279,13 @@ export class StudyStore {
   // ---------- Studying ----------
 
   reveal() {
-    if (this.phase.kind !== "studying" || this.editing) return;
+    if (this.phase.kind !== "studying" || this.editing || this.revisiting !== null) return;
     this.isRevealed = true;
   }
 
+  /** On a past card this keeps or changes its rating (`rerate`). */
   rate(rating: Rating) {
+    if (this.revisiting !== null) return this.rerate(this.revisiting, rating);
     const card = this.card;
     if (!this.canRate || !card) return;
     this.isReviewing = true;
@@ -237,8 +293,9 @@ export class StudyStore {
     this.notice = null;
     this.loadId++; // a load in flight may predate the review and would bring the rated card back
     this.api.review(card.id, rating).then(
-      () => {
+      (reviewed) => {
         this.isReviewing = false;
+        this.remember({ card: reviewed, rating });
         this.isRevealed = false;
         this.cards = this.cards.filter((c) => c.id !== card.id);
         if (this.cards.length === 0) this.fetchQueue(true);
@@ -248,13 +305,62 @@ export class StudyStore {
     );
   }
 
+  /** A card rated again this session keeps only its latest entry: only a card's latest review can be replaced. */
+  private remember(rated: Rated) {
+    const others = this.history.filter((entry) => entry.card.id !== rated.card.id);
+    this.history = [...others, rated].slice(-historyLimit);
+  }
+
+  // ---------- Going back (038) ----------
+
+  /** B / Back: one card further back. */
+  back() {
+    if (!this.canGoBack) return;
+    this.revisiting = (this.revisiting ?? this.history.length) - 1;
+    this.notice = null;
+    this.editFailed = false;
+  }
+
+  /** Esc: back to the live card. */
+  toLive() {
+    if (this.revisiting !== null && !this.isRerating) this.revisiting = null;
+  }
+
+  /** The given rating keeps it (no request); another one replaces the review, then the queue reloads. */
+  private rerate(index: number, rating: Rating) {
+    const entry = this.history[index];
+    if (this.isRerating || !entry) return;
+    if (rating === entry.rating) return this.toLive();
+    const reviewedAt = entry.card.last_review;
+    if (!reviewedAt) return; // never: a reviewed card has one
+    this.isRerating = true;
+    this.notice = null;
+    this.api.rerate(entry.card.id, rating, reviewedAt).then(
+      (card) => {
+        this.isRerating = false;
+        this.history = this.history.map((rated) => (rated.card.id === entry.card.id ? { card, rating } : rated));
+        this.revisiting = null;
+        this.fetchQueue(false);
+      },
+      (error) => {
+        this.isRerating = false;
+        if (error instanceof ApiError && error.kind === "unauthorized") return this.failed(error);
+        if (error instanceof ApiError && (error.kind === "notFound" || error.kind === "conflict")) {
+          this.history = this.history.filter((rated) => rated.card.id !== entry.card.id);
+          this.revisiting = null;
+        }
+        this.notice = { kind: "rerateFailed" };
+      },
+    );
+  }
+
   // ---------- Notices ----------
 
   private show(notice: Notice) {
     this.notice = notice;
     clearTimeout(this.noticeTimer);
     this.noticeTimer = setTimeout(() => {
-      if (this.notice?.kind !== "failed") this.notice = null;
+      if (this.notice?.kind !== "failed" && this.notice?.kind !== "rerateFailed") this.notice = null;
     }, noticeDuration);
   }
 
@@ -373,7 +479,15 @@ export class StudyStore {
   /** The question before reveal, the answer after. */
   startEdit(side: Side) {
     const card = this.card;
-    if (!card || this.phase.kind !== "studying" || this.editing || this.isSavingEdit || !this.canEditInline) return;
+    if (
+      !card ||
+      this.phase.kind !== "studying" ||
+      this.revisiting !== null ||
+      this.editing ||
+      this.isSavingEdit ||
+      !this.canEditInline
+    )
+      return;
     if (side === "back" && !this.isRevealed) return;
     this.editing = { side, draft: text(card, side) };
     this.editFailed = false;

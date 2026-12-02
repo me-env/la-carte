@@ -3,7 +3,7 @@
 
 import type { Rating } from "./types";
 
-export type Command = "reveal" | "edit" | "report" | "deck" | "add" | "shortcuts" | "escape";
+export type Command = "reveal" | "edit" | "report" | "deck" | "add" | "back" | "shortcuts" | "escape";
 
 const ratingKeys: Record<string, Rating> = {
   "1": "again",
@@ -27,6 +27,8 @@ const commands: Record<string, Command> = {
   D: "deck",
   n: "add",
   N: "add",
+  b: "back",
+  B: "back",
   "?": "shortcuts",
   Escape: "escape",
 };

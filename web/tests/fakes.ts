@@ -50,6 +50,11 @@ export function stats(overrides: Partial<DeckStats> = {}): DeckStats {
   };
 }
 
+/** A card as `POST/PUT /cards/{id}/review` returns it: reviewed now. */
+export function reviewed(id: string): Card {
+  return { ...basicCard(id), state: "learning", last_review: "2026-11-30T12:00:00Z" };
+}
+
 type Answer<T> = T | ApiError | (() => T | ApiError);
 
 /** Each endpoint answers from its queue (the last answer repeats); every call is recorded. */
@@ -58,6 +63,7 @@ export function fakeApi(init: { cards?: Answer<Card[]>[]; stats?: Answer<DeckSta
     dueCards: init.cards ?? [[]],
     stats: init.stats ?? [stats()],
     review: [] as Answer<Card>[],
+    rerate: [] as Answer<Card>[],
     updateCard: [] as Answer<Card>[],
     reportCard: [] as Answer<object>[],
   };
@@ -69,7 +75,8 @@ export function fakeApi(init: { cards?: Answer<Card[]>[]; stats?: Answer<DeckSta
   const api = {
     dueCards: vi.fn(() => answer(queues.dueCards, () => [])),
     stats: vi.fn(() => answer(queues.stats, () => stats())),
-    review: vi.fn((id: string) => answer(queues.review, () => basicCard(id))),
+    review: vi.fn((id: string) => answer(queues.review, () => reviewed(id))),
+    rerate: vi.fn((id: string) => answer(queues.rerate, () => reviewed(id))),
     updateCard: vi.fn((id: string, front: string, back: string) =>
       answer(queues.updateCard, () => basicCard(id, front, back)),
     ),
