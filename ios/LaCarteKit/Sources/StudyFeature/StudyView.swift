@@ -11,6 +11,9 @@ public struct StudyView: View {
   @State private var reportMenuHeight: CGFloat = 360
   /// The back or forward swipe in progress, or its release settling (spec 038). Visual only: the reducer hears the commit.
   @State private var pop: PopStep?
+  /// The position laid out at rest. It trails the store by one update, so a pop the view starts itself keeps the
+  /// screen it leaves in place (and its state) until the pop takes over.
+  @State private var shown: Int?
   @State private var layersWidth: CGFloat = 0
   /// VoiceOver moves to the past card a back step shows.
   @AccessibilityFocusState private var focusedPastCard: Card.ID?
@@ -161,7 +164,7 @@ public struct StudyView: View {
       }
     }
     .onGeometryChange(for: CGFloat.self, of: \.size.width) { layersWidth = $0 }
-    // On the oldest past card the left-edge pan still begins, so it does nothing rather than rate the card.
+    // Enabled on any past card; the handlers no-op without an older one.
     .gesture(
       EdgePan(
         edge: .left, isEnabled: (store.canGoBack || store.revisiting != nil) && pop == nil,
@@ -175,7 +178,8 @@ public struct StudyView: View {
     )
     // A step the finger didn't drive (VoiceOver, keeping or changing a past rating) runs the same pop on its own; one
     // that changed the history itself (a re-rate refused for good) just cuts.
-    .onChange(of: PopStep.Place(position: store.position, count: store.history.count)) { old, new in
+    .onChange(of: PopStep.Place(position: store.position, count: store.history.count), initial: true) { old, new in
+      shown = new.position
       guard pop == nil, old.count == new.count, old.position != new.position else { return }
       let isBack = new.position < old.position
       pop = PopStep(
@@ -195,7 +199,7 @@ public struct StudyView: View {
 
   /// The positions laid out: the one shown, or the two a pop moves between.
   private var laidOut: [Int] {
-    pop.map { [$0.older, $0.newer] } ?? [store.position]
+    pop.map { [$0.older, $0.newer] } ?? [shown ?? store.position]
   }
 
   private func role(of position: Int) -> PopLayer.Role {

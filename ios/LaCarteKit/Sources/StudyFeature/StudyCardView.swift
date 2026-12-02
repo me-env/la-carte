@@ -624,7 +624,9 @@ struct StudyCardView: View {
     }
     .frame(minHeight: 44)
     .contentShape(.rect)
-    .animation(Theme.Motion.standard, value: echo)
+    // A card that isn't current is leaving (a re-rate pops back to live): its row switches at once, as a cross-fade
+    // would draw its new label where the slide ends.
+    .animation(isCurrent ? Theme.Motion.standard : nil, value: echo)
   }
 
   /// What the `again` or `good` button reads now: the echoed grade on the drag's side, else its own title.
