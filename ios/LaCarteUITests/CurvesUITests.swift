@@ -167,6 +167,117 @@ final class CurvesUITests: XCTestCase {
     }
   }
 
+  /// AC 13 from the recording (`--record`): three cold launches in light, each opening the chart and toggling
+  /// Show all (uncached, fetched on the tap) → Show today → Show all (cached), 1.5 s apart, with no screenshots taken
+  /// meanwhile (so the animation runs undisturbed). Each step is a `runActivity` note, so `<test>.activities.tsv`
+  /// gives its video time for `image-ops.py track/strip`. Per-frame consistency of lines vs axes is judged there.
+  @MainActor
+  func testCurves_toggleColdRuns() throws {
+    XCUIDevice.shared.appearance = .light
+    for run in 1...3 {
+      let (server, app) = try launchStub(StubCurves(today: 2, older: 60))
+      defer { server.stop() }
+      let logo = el(app, "study.logo")
+      XCTAssertTrue(logo.waitFor(timeout: 10), "study.logo missing (run \(run))")
+      assertLogoIsButton(logo, "cold run \(run)")
+      openChart(app, logo: logo)
+      let toggle = el(app, "curves.showAll")
+      XCTAssertEqual(toggle.label, "Show all")
+      for (step, next) in [("showAll-uncached", "Show today"), ("showToday", "Show all"), ("showAll-cached", "Show today")] {
+        XCTContext.runActivity(named: "QA035 run \(run) tap \(step)") { _ in }
+        toggle.tap()
+        settle(1.5)
+        XCTAssertEqual(toggle.label, next, "run \(run) \(step)")
+      }
+      if run == 1 { snapshot("study-curves-coldRun-all", appearance: .light) }
+      app.terminate()
+    }
+  }
+
+  /// AC 13, start label: today's cards are first seen today (now at ~0 % of the window: no start date), Show all adds
+  /// cards last reviewed up to 20 days ago (now ~40 % in: the start date shows). Across that 25 % threshold the start
+  /// date must fade with the toggle, not pop: sampled frames attached as `study-curves-threshold-<dir>-t<ms>`, and the
+  /// start-label region's ink per frame noted (`QA035 threshold …`). Recording: judged with `image-ops.py track`.
+  @MainActor
+  func testCurves_startLabelAcrossThreshold() throws {
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let (server, app) = try launchStub(StubCurves(today: 2, older: 30, firstSeenToday: true))
+      defer { server.stop() }
+      let logo = el(app, "study.logo")
+      XCTAssertTrue(logo.waitFor(timeout: 10), "study.logo missing")
+      assertLogoIsButton(logo, "threshold \(appearance)")
+      openChart(app, logo: logo)
+      snapshot("study-curves-threshold-today", appearance: appearance)
+      let toggle = el(app, "curves.showAll")
+      let suffix = appearance == .dark ? "dark" : "light"
+      // Warm the cache first, so the measured fades aren't delayed by the fetch.
+      toggle.tap()
+      waitForLabel(toggle, "Show today")
+      settle(1.2)
+      snapshot("study-curves-threshold-all", appearance: appearance)
+      toggle.tap()
+      waitForLabel(toggle, "Show all")
+      settle(1.2)
+      for (dir, next) in [("toAll", "Show today"), ("toToday", "Show all")] {
+        XCTContext.runActivity(named: "QA035 threshold \(suffix) tap \(dir)") { _ in }
+        toggle.tap()
+        for frame in sampleFrames(seconds: 0.7) {
+          attach(frame.image, "study-curves-threshold-\(dir)-t\(String(format: "%04d", frame.ms))-\(suffix)")
+        }
+        settle(0.6)
+        XCTAssertEqual(toggle.label, next, "threshold \(dir)")
+      }
+      app.terminate()
+    }
+  }
+
+  /// AC 13 (Reduce Motion): the Show all / Show today toggle is instant. Frames are sampled right after each tap
+  /// (cached, so no fetch delay); none may sit between the before and after screens. Reduce Motion is set in the
+  /// Settings app and set back off in teardown.
+  @MainActor
+  func testCurves_reduceMotionToggleInstant() throws {
+    setReduceMotion(true)
+    addTeardownBlock { @MainActor in self.setReduceMotion(false) }
+    XCUIDevice.shared.appearance = .light
+    let (server, app) = try launchStub(StubCurves(today: 2, older: 60))
+    defer { server.stop() }
+    let logo = el(app, "study.logo")
+    XCTAssertTrue(logo.waitFor(timeout: 10), "study.logo missing")
+    assertLogoIsButton(logo, "reduce motion")
+    openChart(app, logo: logo, frames: "study-curves-reduceMotion-open")
+    snapshot("study-curves-reduceMotion-today", appearance: .light)
+    let chart = el(app, "curves.chart")
+    let rect = chart.frame
+    let toggle = el(app, "curves.showAll")
+    toggle.tap()
+    waitForLabel(toggle, "Show today")
+    settle(1.0)
+    snapshot("study-curves-reduceMotion-all", appearance: .light)
+    toggle.tap()
+    waitForLabel(toggle, "Show all")
+    settle(1.0)
+    for (dir, next) in [("toAll", "Show today"), ("toToday", "Show all")] {
+      let before = XCUIScreen.main.screenshot().image.cgImage!
+      toggle.tap()
+      let frames = sampleFrames(seconds: 0.8)
+      settle(0.5)
+      XCTAssertEqual(toggle.label, next)
+      let after = XCUIScreen.main.screenshot().image.cgImage!
+      let total = changedPoints(before, after, in: rect)
+      let progress = frames.map { (ms: $0.ms, image: $0.image, toBefore: changedPoints(before, $0.image, in: rect),
+                                   toAfter: changedPoints($0.image, after, in: rect)) }
+      XCTContext.runActivity(named: "QA035 reduceMotion \(dir) total \(total): "
+                             + progress.map { "\($0.ms)ms b+\($0.toBefore)/a-\($0.toAfter)" }.joined(separator: " ")) { _ in }
+      // In between = differs from both ends by more than 10 % of the whole change.
+      let between = progress.filter { $0.toBefore > total / 10 && $0.toAfter > total / 10 }
+      for frame in between { attach(frame.image, "study-curves-reduceMotion-\(dir)-between-t\(String(format: "%04d", frame.ms))") }
+      XCTAssertGreaterThan(total, 50, "toggle changed nothing (\(dir))")
+      XCTAssertTrue(between.isEmpty, "Reduce Motion \(dir): \(between.count) in-between frames (animated, not instant)")
+    }
+    app.terminate()
+  }
+
   /// AC 9: nothing reviewed today but older reviews exist → the chart opens in Show all mode, no `curves.showAll`.
   @MainActor
   func testCurves_allOnly() throws {
@@ -204,10 +315,9 @@ final class CurvesUITests: XCTestCase {
         XCTAssertTrue(poll(timeout: 5) { curves.requests.count >= (name == "failure" ? 1 : 2) },
                       "curves not fetched (\(name)): \(curves.requests)")
         settle(1.5)
-        // The accessibility trait is reported, not asserted (VoiceOver checks deferred, docs/testing.md).
-        XCTContext.runActivity(named: "study.logo with no curves (\(name)): type \(logo.elementType.rawValue), "
+        XCTContext.runActivity(named: "QA035 study.logo with no curves (\(name)): type \(logo.elementType.rawValue), "
                                + "label '\(logo.label)'") { _ in }
-        print("QA035 study.logo no-curves (\(name), \(appearance)): type \(logo.elementType.rawValue) label '\(logo.label)'")
+        XCTAssertNotEqual(logo.elementType, .button, "study.logo is a button with no curves (\(name)) (AC 9)")
         XCTAssertNotEqual(logo.label, "Memory curves", "study.logo labelled Memory curves (\(name))")
         let before = XCUIScreen.main.screenshot().image.cgImage!
         logo.tap()
