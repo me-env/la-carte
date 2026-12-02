@@ -67,18 +67,15 @@ describe("a neighbours card", () => {
     expect(rows[0]!.querySelector("line")!.getAttribute("y1")).toBe("50%");
   });
 
-  it("the stroke runs through the `from` row and ends at the `to` label's centre line (design notes)", async () => {
+  it("the stroke runs through the `from` row and ends at the `to` label's centre line, each row's segment overlapping the row above by 1 px (no seam)", async () => {
     await shown(find("Châtelet"));
     const strokes = (testid: string) =>
       [...screen.getByTestId(testid).parentElement!.querySelectorAll("line")].map((el) => [
         el.getAttribute("y1"),
         el.getAttribute("y2"),
       ]);
-    expect(strokes("study.strip.from")).toEqual([
-      ["0", "50%"],
-      ["50%", "100%"],
-    ]);
-    expect(strokes("study.strip.to")).toEqual([["0", "50%"]]);
+    expect(strokes("study.strip.from")).toEqual([["-1", "100%"]]);
+    expect(strokes("study.strip.to")).toEqual([["-1", "50%"]]);
   });
 
   it("a three-character label is a capsule (study-strip-bis)", async () => {
