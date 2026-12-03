@@ -25,7 +25,7 @@
   const hint = $derived(answerHint(card.answer, card.fields));
 
   // The description (design-system.md "Line breaking"): as the question, 3+ lines lead with an even rag (pretty);
-  // as a caption, centred and balanced, as wide as the photo when there is one. Both break only at spaces: no
+  // as a caption, centred and balanced, at least as wide as the photo when there is one (caption-fit). Both break only at spaces: no
   // hyphenation (`card-wrap`); a word wider than the line still breaks rather than clips.
   const cardStyle = getCardStyle();
   const runs = $derived(descriptionRuns(card.fields.description ?? ""));
@@ -33,7 +33,7 @@
   let descriptionLines = $state(1);
   const descriptionClass = $derived(
     !card.prompt.includes("description")
-      ? ["text-center text-balance", rows.includes("photo") ? "photo-fit" : "max-w-card"]
+      ? ["text-center text-balance", rows.includes("photo") ? "caption-fit" : "max-w-card"]
       : leads(descriptionLines)
         ? "max-w-card text-left text-pretty"
         : "max-w-card text-center text-balance",

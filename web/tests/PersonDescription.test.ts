@@ -60,10 +60,10 @@ describe("descriptionRuns", () => {
 });
 
 describe("PersonCard description", () => {
-  it("as a caption: centred, balanced, as wide as the photo, no hyphenation, newlines kept", () => {
+  it("as a caption: centred, balanced, at least as wide as the photo (caption-fit), no hyphenation, newlines kept", () => {
     const el = description(["photo"], true);
     expect(el.className.split(" ")).toEqual(
-      expect.arrayContaining(["text-center", "text-balance", "photo-fit", "whitespace-pre-line"]),
+      expect.arrayContaining(["text-center", "text-balance", "caption-fit", "whitespace-pre-line"]),
     );
     expect(el.className).not.toContain("card-wrap");
     expect([...el.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent)).toContain(
@@ -74,7 +74,7 @@ describe("PersonCard description", () => {
   it("as a caption without a photo: the card column", () => {
     const el = description(["name"], true, { photo: "" });
     expect(el.className.split(" ")).toEqual(expect.arrayContaining(["text-center", "text-balance", "max-w-card"]));
-    expect(el.className).not.toContain("photo-fit");
+    expect(el.className).not.toContain("caption-fit");
   });
 
   it("as the question on 3+ lines: left-aligned with an even rag, in the card column", () => {
