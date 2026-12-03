@@ -50,15 +50,15 @@ describe("Study: card font options (spec 041)", () => {
   });
 
   it("accents each word's first letter one step heavier, on question and answer, one element each (AC 4, 13)", async () => {
-    await shown([[basicCard("a", "to be or not", "a question, 🗼")]], { cardFirstLetter: "true" });
+    await shown([[basicCard("a", "the cat's new hat", "a short question, 🗼")]], { cardFirstLetter: "true" });
     const front = screen.getByTestId("study.front");
     expect(accents(front)).toEqual([
       ["t", "font-semibold card-accent"],
-      ["b", "font-semibold card-accent"],
-      ["o", "font-semibold card-accent"],
+      ["c", "font-semibold card-accent"],
       ["n", "font-semibold card-accent"],
+      ["h", "font-semibold card-accent"],
     ]);
-    expect(front.textContent?.trim()).toBe("to be or not");
+    expect(front.textContent?.trim()).toBe("the cat's new hat");
     await reveal();
     expect(screen.getAllByTestId("study.front")).toHaveLength(1);
     // The receded question keeps its accent: the spans take the element's colour.
@@ -66,10 +66,10 @@ describe("Study: card font options (spec 041)", () => {
     expect(accents(front)).toHaveLength(4);
     const back = screen.getByTestId("study.back");
     expect(accents(back)).toEqual([
-      ["a", "font-medium card-accent"],
+      ["s", "font-medium card-accent"],
       ["q", "font-medium card-accent"],
     ]);
-    expect(back.textContent?.trim()).toBe("a question, 🗼");
+    expect(back.textContent?.trim()).toBe("a short question, 🗼");
   });
 
   it("the inline field takes the card font but no accent; the accent is back after (AC 10)", async () => {

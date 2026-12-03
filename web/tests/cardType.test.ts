@@ -28,19 +28,33 @@ describe("card font options", () => {
 });
 
 describe("accentSegments", () => {
-  it("accents the first character of every word, one- and two-letter words included", () => {
-    expect(accentSegments("a to Paris")).toEqual([
-      { text: "a", accent: true },
-      { text: " ", accent: false },
+  it("accents the first character of every word of 3 characters or more", () => {
+    expect(accentSegments("the cat in Paris")).toEqual([
       { text: "t", accent: true },
-      { text: "o ", accent: false },
+      { text: "he ", accent: false },
+      { text: "c", accent: true },
+      { text: "at in ", accent: false },
       { text: "P", accent: true },
       { text: "aris", accent: false },
     ]);
   });
 
-  it("splits words on anything but letters and digits; punctuation is never accented", () => {
-    expect(accented("l'été, c'est 2024-25!")).toEqual(["l", "é", "c", "e", "2", "2"]);
+  it("never accents words under 3 characters", () => {
+    expect(accented("a")).toEqual([]);
+    expect(accented("of")).toEqual([]);
+    expect(accented("in")).toEqual([]);
+    expect(accented("the")).toEqual(["t"]);
+  });
+
+  it("keeps an apostrophe between two word characters inside the word", () => {
+    expect(accented("cell's")).toEqual(["c"]);
+    expect(accented("l’homme")).toEqual(["l"]);
+    expect(accented("cats' toys")).toEqual(["c", "t"]);
+    expect(accented("'quoted'")).toEqual(["q"]);
+  });
+
+  it("splits words on anything but letters, digits and inner apostrophes; punctuation is never accented", () => {
+    expect(accented("l'été, c'est 2024-25!")).toEqual(["l", "c", "2"]);
     expect(accented("— … ?!")).toEqual([]);
   });
 
@@ -50,16 +64,16 @@ describe("accentSegments", () => {
   });
 
   it("CJK without spaces is one word; emoji, flags and keycaps are never accented or cut (AC 8)", () => {
-    expect(accented("東京 — Tokyo 🗼")).toEqual(["東", "T"]);
+    expect(accented("東京都 — Tokyo 🗼")).toEqual(["東", "T"]);
     expect(accented("日本の首都 🇯🇵")).toEqual(["日"]);
     expect(accentSegments("🇯🇵").map((piece) => piece.text)).toEqual(["🇯🇵"]);
-    expect(accented("👩‍👩‍👧 1️⃣ ok")).toEqual(["o"]);
-    expect(accented("1️⃣x")).toEqual(["x"]);
+    expect(accented("👩‍👩‍👧 1️⃣ okay")).toEqual(["o"]);
+    expect(accented("1️⃣xyz")).toEqual(["x"]);
     expect(accented("ℹ️ info")).toEqual(["i"]);
   });
 
   it("an emoji between letters starts a new word", () => {
-    expect(accented("go🚀now")).toEqual(["g", "n"]);
+    expect(accented("fly🚀now")).toEqual(["f", "n"]);
   });
 
   it("joins back into the text unchanged, so copying is too (AC 13)", () => {

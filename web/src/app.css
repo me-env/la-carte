@@ -89,9 +89,9 @@
   --color-hairline: var(--hairline);
   --color-accent: var(--accent);
   --color-destructive: var(--destructive);
-  /* A switch's knob when off: white in every theme, as iOS. `thumb` won't do (20% white in dark: lost on the track);
-     on, the knob is `background`, so it stands out on the ink track in light and dark. */
+  /* A switch's knob: white in every theme and state, as iOS. `thumb` won't do (20% white in dark: lost on the track). */
   --color-knob: #FFFFFF;
+  --color-switch-on: var(--switch-on);
   --color-scrim: rgb(0 0 0 / 0.25);
   --color-transparent: transparent;
 }
@@ -110,6 +110,7 @@
     --hairline:      light-dark(rgb(0 0 0 / 0.08), rgb(255 255 255 / 0.08));
     --accent:        light-dark(#B8325A, #ED6E8C);
     --destructive:   light-dark(#D70015, #FF6961);  /* Apple's Increase Contrast reds: 5.4 / 5.4 / 5.7:1 */
+    --switch-on:     light-dark(#1C1C1C, #8E8E93);  /* a switch's on track: ink in light, systemGray in dark (spec 041) */
     --card-scale: 1;
     --person-text: calc(7rem * var(--card-scale));  /* room a person card keeps under its photo: name + description */
   }
@@ -193,9 +194,10 @@
   :root[data-card-font="typewriter"] & { font-family: var(--font-typewriter); line-height: 1.45; }
   :root[data-card-font="typewriter"] &.text-card-body { font-size: calc(var(--text-card-body) * 19 / 17); }
 }
-/* A heavier first letter (spec 041): American Typewriter has no medium, so its accent is always its semibold. */
+/* A heavier first letter (spec 041 decision 6): American Typewriter has no medium and its semibold reads as random
+   bold letters, so its accent is the regular face with a thin stroke in the text colour. */
 @utility card-accent {
-  :root[data-card-font="typewriter"] & { font-weight: 600; }
+  :root[data-card-font="typewriter"] & { font-weight: 400; -webkit-text-stroke: 0.45px currentColor; }
 }
 
 /* ---------- Third-party buttons: the only literal colours (Apple's and Google's sign-in guidelines) ---------- */
