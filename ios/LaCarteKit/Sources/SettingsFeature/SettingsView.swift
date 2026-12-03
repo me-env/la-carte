@@ -179,6 +179,7 @@ public struct SettingsView: View {
         "Heavier first letter",
         isOn: Binding(get: { store.cardFirstLetter }, set: { store.send(.firstLetterToggled($0)) })
       )
+      .tint(Theme.switchTrack)
       .accessibilityIdentifier("settings.firstLetter")
     }
     .listRowBackground(Rectangle().fill(Theme.surface))

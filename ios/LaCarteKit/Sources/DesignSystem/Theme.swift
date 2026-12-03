@@ -8,6 +8,8 @@ public enum Theme {
   public static let surface = ThemeColor(light: 0xFFFFFF, dark: 0x252525, forest: 0x16241B)
   public static let ink = ThemeColor(light: 0x1C1C1C, dark: 0xF2F2F0, forest: 0xEEF2EC)
   public static let secondaryInk = ThemeColor(light: 0x9D9D9B, dark: 0x8A8A88, forest: 0x83938A)
+  /// A switch's on track: ink in light, systemGray in dark and forest, where an ink track hides the white knob (spec 041).
+  public static let switchTrack = ThemeColor(light: 0x1C1C1C, dark: 0x8E8E93, forest: 0x8E8E93)
   /// Text that steps back once something else takes the ink, but must stay readable: every question after its
   /// answer is revealed (spec 017 #16, #17, #18). Large-text AA on `background`: 3.3:1 light, 5.0:1 dark, 5.6:1 forest.
   public static let recededInk = ThemeColor(light: 0x8A8A88, dark: 0x8A8A88, forest: 0x83938A)

@@ -32,9 +32,11 @@ extension EnvironmentValues {
 }
 
 extension CardFont {
-  /// American Typewriter has one face for every card weight; its accent is the semibold face (decision 5, 6).
+  /// American Typewriter has one face for every card weight (decision 5); its accent is that face stroked (decision 6).
   static let typewriter = "AmericanTypewriter"
-  static let typewriterAccent = "AmericanTypewriter-Semibold"
+  /// Semibold read as random bold letters, so the accent thickens the regular face instead (design-critic 2026-12-03):
+  /// a stroke 1.75 % of the size wide, like UIKit's `strokeWidth` -1.75.
+  static let typewriterAccentStroke: CGFloat = 0.0175
 
   public func font(_ cardStyle: CardStyle) -> Font {
     font(cardStyle, accented: false)
@@ -52,23 +54,34 @@ extension CardFont {
 
   /// The string in this font, each word's first character a weight step heavier when the style asks for it. Still one
   /// `Text`, so it stays one accessibility element and copies as the plain string.
-  public func text(_ string: String, style cardStyle: CardStyle) -> Text {
-    guard cardStyle.firstLetter else { return Text(verbatim: string).font(font(cardStyle)) }
-    var attributed = AttributedString()
-    for segment in CardText.accentSegments(string) {
-      var run = AttributedString(segment.text)
-      run.font = font(cardStyle, accented: segment.accent)
-      attributed += run
+  @ViewBuilder
+  public func text(_ string: String, style cardStyle: CardStyle) -> some View {
+    if !cardStyle.firstLetter {
+      Text(verbatim: string).font(font(cardStyle))
+    } else if cardStyle.typeface == .americanTypewriter {
+      CardText.accentSegments(string)
+        .map { segment in
+          let run = Text(verbatim: segment.text).font(font(cardStyle))
+          return segment.accent ? run.customAttribute(StrokedAccent()) : run
+        }
+        .reduce(Text(verbatim: "")) { Text("\($0)\($1)") }
+        .textRenderer(StrokedAccent.Renderer(width: Self.typewriterAccentStroke * pointSize(cardStyle)))
+    } else {
+      Text(CardText.accentSegments(string).reduce(into: AttributedString()) { attributed, segment in
+        var run = AttributedString(segment.text)
+        run.font = font(cardStyle, accented: segment.accent)
+        attributed += run
+      })
     }
-    return Text(attributed)
   }
 
+  /// The typewriter accent is a stroke drawn by `StrokedAccent.Renderer`, not a face, so `accented` only changes SF.
   func font(_ cardStyle: CardStyle, accented: Bool) -> Font {
     switch cardStyle.typeface {
     case .system:
       .system(style, weight: accented ? heavierWeight : weight)
     case .americanTypewriter:
-      .custom(accented ? Self.typewriterAccent : Self.typewriter, size: pointSize(cardStyle), relativeTo: style)
+      .custom(Self.typewriter, size: pointSize(cardStyle), relativeTo: style)
     }
   }
 
@@ -78,7 +91,7 @@ extension CardFont {
     case .system:
       return .systemFont(ofSize: pointSize, weight: Self.uiWeight(accented ? heavierWeight : weight))
     case .americanTypewriter:
-      return UIFont(name: accented ? Self.typewriterAccent : Self.typewriter, size: pointSize)
+      return UIFont(name: Self.typewriter, size: pointSize)
         ?? .systemFont(ofSize: pointSize)
     }
   }
@@ -114,27 +127,66 @@ extension CardText {
     var accent: Bool
   }
 
-  /// Splits text into runs whose first characters of words are accented. A word is a run of letters or digits; a
-  /// character is a grapheme cluster, so "é", flags and emoji sequences stay whole. Emoji and punctuation are never
-  /// accented; text without spaces (CJK) is one word. The runs join back into the string unchanged.
+  /// Splits text into runs whose first characters of words are accented. A word is a run of letters or digits, with an
+  /// apostrophe (' or ’) between two of them kept inside ("cell's"); a character is a grapheme cluster, so "é", flags and
+  /// emoji sequences stay whole. Words under 3 characters ("a", "of") are not accented; neither are emoji and
+  /// punctuation. Text without spaces (CJK) is one word. The runs join back into the string unchanged.
   static func accentSegments(_ string: String) -> [Segment] {
     var segments: [Segment] = []
     var plain = ""
-    var inWord = false
-    for character in string {
-      // A first scalar that is a letter or digit can still start an emoji ("1️⃣", "ℹ️"): its VS16 or keycap gives it away.
-      let isWordCharacter = (character.isLetter || character.isNumber)
-        && !character.unicodeScalars.contains { $0 == "\u{FE0F}" || $0 == "\u{20E3}" }
-      if isWordCharacter, !inWord {
+    var word = ""
+    func endWord() {
+      if word.count >= 3, let first = word.first {
         if !plain.isEmpty { segments.append(Segment(text: plain, accent: false)) }
-        segments.append(Segment(text: String(character), accent: true))
-        plain = ""
+        segments.append(Segment(text: String(first), accent: true))
+        plain = String(word.dropFirst())
       } else {
+        plain += word
+      }
+      word = ""
+    }
+    let characters = Array(string)
+    for (index, character) in characters.enumerated() {
+      let joinsWord = !word.isEmpty && (character == "'" || character == "\u{2019}")
+        && index + 1 < characters.count && isWordCharacter(characters[index + 1])
+      if isWordCharacter(character) || joinsWord {
+        word.append(character)
+      } else {
+        endWord()
         plain.append(character)
       }
-      inWord = isWordCharacter
     }
+    endWord()
     if !plain.isEmpty { segments.append(Segment(text: plain, accent: false)) }
     return segments
+  }
+
+  /// A first scalar that is a letter or digit can still start an emoji ("1️⃣", "ℹ️"): its VS16 or keycap gives it away.
+  private static func isWordCharacter(_ character: Character) -> Bool {
+    (character.isLetter || character.isNumber)
+      && !character.unicodeScalars.contains { $0 == "\u{FE0F}" || $0 == "\u{20E3}" }
+  }
+}
+
+/// Marks the typewriter accent's runs (spec 041). SwiftUI `Text` ignores UIKit's `strokeWidth`, so `Renderer` draws
+/// these runs again shifted by half the stroke width each way, thickening them in the text colour like a stroke.
+struct StrokedAccent: TextAttribute {
+  struct Renderer: TextRenderer {
+    var width: CGFloat
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+      let half = width / 2
+      for run in layout.flatMap({ $0 }) {
+        guard run[StrokedAccent.self] != nil else {
+          context.draw(run)
+          continue
+        }
+        for (x, y) in [(-half, 0), (half, 0), (0, -half), (0, half)] {
+          var shifted = context
+          shifted.translateBy(x: x, y: y)
+          shifted.draw(run)
+        }
+      }
+    }
   }
 }
