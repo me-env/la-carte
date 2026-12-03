@@ -71,7 +71,7 @@ function card(id: string, front: string, back: string): Card {
 const longDescription =
   "Solutions Engineer, Field Engineering EMEA, Lyon. — SE staffed full-time on the Harbor Freight Assistant project " +
   "(Jul 2026–Feb 2027); joined Acme in Jun 2026.";
-/** A joined run wider than a phone's line: it wraps inside instead of overflowing. */
+/** A dash chain too long to join: it wraps normally, no overflow and no lone word. */
 const chainDescription = "Board member 2019 – 2020 – 2021 – 2022 – 2023 – 2024 – 2025 – 2026 – 2027, +33 6 12 34 56 78";
 
 function person(prompt: string[], description = "Wrote the first program"): Card {

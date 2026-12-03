@@ -67,23 +67,31 @@ export function answerHint(answer: string[], fields: Record<string, string>): st
   return `${list.charAt(0).toUpperCase()}${list.slice(1)}?`;
 }
 
+/** The longest joined run: a small local pair, never a chain long enough to drop to the next line whole. */
+export const joinedRunLimit = { words: 3, characters: 24 };
+
 /** A person description in runs (design-system.md "Line breaking"): lines break only at spaces, never before a dash or
  *  a number ("Lyon. —", "Feb 2027") and never inside a word with a dash ("full-time", "2026–Feb"). A `joined` run is
- *  laid out as one unit: it moves to the next line whole, and wraps inside only when wider than the line (a long chain
- *  like "2019 – 2020 – … – 2024"). Only plain spaces join: a no-break space ("10 km") or a newline stays its own run,
- *  the browser already keeps or breaks it. The text is unchanged: runs join back to it. */
+ *  short (`joinedRunLimit`) and laid out `whitespace-nowrap`; a longer chain ("2016 – 2017 – … – 2026", a phone
+ *  number) is not joined and wraps normally. Only plain spaces join: a no-break space ("10 km") or a newline stays its
+ *  own run, the browser already keeps or breaks it. The text is unchanged: runs join back to it. */
 export function descriptionRuns(text: string): { text: string; joined: boolean }[] {
   const runs: { text: string; joined: boolean }[] = [];
-  let run = "";
+  let group: string[] = []; // words and the plain spaces that join them
+  const push = (part: string) => runs.push({ text: part, joined: / |\S\p{Pd}|\p{Pd}\S/u.test(part) });
   const end = () => {
-    if (run) runs.push({ text: run, joined: /[\s\p{Pd}]/u.test(run) });
-    run = "";
+    const joined = group.join("");
+    const words = group.filter((part) => part.trim()).length;
+    if (words <= joinedRunLimit.words && length(joined) <= joinedRunLimit.characters) {
+      if (joined) push(joined);
+    } else group.forEach((part) => runs.push({ text: part, joined: false }));
+    group = [];
   };
   const parts = text.split(/(\s+)/);
   parts.forEach((part, index) => {
     const isSpace = index % 2 === 1;
-    if (!isSpace) run += part;
-    else if (/^ +$/.test(part) && run && /^[\p{Pd}\d]/u.test(parts[index + 1] ?? "")) run += part;
+    if (!isSpace) group.push(part);
+    else if (/^ +$/.test(part) && group.length && /^[\p{Pd}\d]/u.test(parts[index + 1] ?? "")) group.push(part);
     else {
       end();
       runs.push({ text: part, joined: false });

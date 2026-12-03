@@ -27,8 +27,8 @@
   // The description (design-system.md "Line breaking"): as the question, 3+ lines lead with an even rag (pretty);
   // as a caption, centred and balanced, `max-w-caption` under a photo (wider than any photo), the column on a phone
   // (`w-full`; `w-caption max-w-full` would widen the shrink-to-fit column past the screen). Both break only at
-  // spaces, no hyphenation (`card-wrap`). A joined run is an inline block: it moves to the next line whole and wraps
-  // inside only when wider than the line; a word wider than the line still breaks, never clips.
+  // spaces, no hyphenation (`card-wrap`). A joined run is a short inline `whitespace-nowrap` span (`descriptionRuns`);
+  // a word wider than the line still breaks, never clips.
   const cardStyle = getCardStyle();
   const runs = $derived(descriptionRuns(card.fields.description ?? ""));
   const descriptionPrompt = $derived(card.prompt.includes("description"));
@@ -106,7 +106,7 @@
       ]}
       data-testid={testid}
     >
-      {#each runs as run, index (index)}{#if run.joined}<span class="inline-block max-w-full">
+      {#each runs as run, index (index)}{#if run.joined}<span class="whitespace-nowrap">
             <CardText text={run.text} weight="font-normal" />
           </span>{:else}<CardText text={run.text} weight="font-normal" />{/if}{/each}
     </p>

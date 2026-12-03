@@ -58,9 +58,22 @@ describe("descriptionRuns", () => {
     expect(descriptionRuns("Mistral CEO").every((run) => !run.joined)).toBe(true);
   });
 
-  it("joins a long dash chain into one run, unchanged (laid out as an inline block that can still wrap)", () => {
+  it("never joins a chain longer than the cap: it wraps normally", () => {
     const chain = "Board 2019 – 2020 – 2021 – 2022 – 2023 – 2024";
-    expect(descriptionRuns(chain)).toEqual([{ text: chain, joined: true }]);
+    const runs = descriptionRuns(chain);
+    expect(runs.every((run) => !run.joined)).toBe(true);
+    expect(runs.map((run) => run.text).join("")).toBe(chain);
+  });
+
+  it("caps a joined run at 3 words and 24 characters", () => {
+    expect(descriptionRuns("Lyon 2019 – 2020").filter((run) => run.joined)).toEqual([]);
+    expect(descriptionRuns("in 2019 – now").filter((run) => run.joined)).toEqual([{ text: "in 2019 –", joined: true }]);
+    const long = "Harbor-Freight-Assistant-Project";
+    expect(descriptionRuns(long)).toEqual([{ text: long, joined: false }]);
+  });
+
+  it("leaves a phone number to wrap normally", () => {
+    expect(descriptionRuns("line +33 1 23 45 67 89").every((run) => !run.joined)).toBe(true);
   });
 
   it('leaves a no-break space to the browser: "10\u00a0km" joins back unchanged', () => {
@@ -78,17 +91,15 @@ describe("PersonCard description", () => {
       expect.arrayContaining(["text-center", "text-balance", "w-full", "max-w-caption", "whitespace-pre-line"]),
     );
     expect(el.className).not.toContain("card-wrap");
-    expect([...el.querySelectorAll("span.inline-block")].map((span) => span.textContent)).toContain(
+    expect([...el.querySelectorAll("span.whitespace-nowrap")].map((span) => span.textContent)).toContain(
       "(Jul 2026–Feb 2027);",
     );
   });
 
-  it("a joined run wider than the column wraps inside instead of overflowing: an inline block capped at the line", () => {
+  it("a long chain has no nowrap span, so it wraps inside the column", () => {
     const chain = "2019 – 2020 – 2021 – 2022 – 2023 – 2024 – 2025 – 2026 – 2027 – 2028 – 2029 – 2030";
     const el = description(["photo"], true, { description: chain });
-    const span = el.querySelector("span.inline-block")!;
-    expect(span.textContent).toBe(chain);
-    expect(span.className.split(" ")).toEqual(expect.arrayContaining(["inline-block", "max-w-full"]));
+    expect(el.textContent).toBe(chain);
     expect(el.querySelector(".whitespace-nowrap")).toBeNull();
   });
 
