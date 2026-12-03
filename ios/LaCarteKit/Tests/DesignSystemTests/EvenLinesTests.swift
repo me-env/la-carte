@@ -38,6 +38,12 @@ struct EvenLinesTests {
     for (above, line) in zip(widths, widths.dropFirst()) { #expect(line <= above + 5, "\(lines)") }
     #expect(try #require(widths.last) < (try #require(widths.max())), "\(lines)")
     #expect(!lines.contains { $0.first?.isNumber == true }, "\(lines)")  // no "Feb / 2027"
+    #expect(!lines.contains { $0.hasPrefix("\u{2014}") }, "\(lines)")  // no "— SE"
+  }
+
+  @Test func leavesTheWritersLineBreaksToText() {
+    #expect(EvenLines.lines("Solutions Engineer, Field Engineering EMEA\nLyon office", width: 20, goal: .pretty,
+                            measure: measure) == nil)
   }
 
   @Test func leavesOneLineAndOverlongWordsToText() {

@@ -317,31 +317,9 @@ struct StudyRenders {
     }
   }
 
-  /// A person card's long description with dashes and parentheses, as prompt and as answer, with System and with
-  /// spec 041's options, light (`screen-study-person-dashes-<desc|name>-<q|rev>-<default|both>-light-light.png`).
-  @Test func personDashes() throws {
-    let dir = try #require(ProcessInfo.processInfo.environment["LA_CARTE_RENDER_DIR"])
-    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-    let fields = ["photo": "https://invalid.example/p.jpg", "name": "Ada Example", "description": Fixture.dashedDescription]
-    let directions = [("desc", ["description"], ["photo", "name"]), ("name", ["name"], ["photo", "description"])]
-    let styles = [("default", CardStyle.standard), ("both", CardStyle(typeface: .americanTypewriter, firstLetter: true))]
-    for (direction, prompt, answer) in directions {
-      let card = Card(id: UUID(), type: .person, prompt: prompt, answer: answer, fields: fields,
-                      front: "", back: "", due: Fixture.date, createdAt: Fixture.date, updatedAt: Fixture.date)
-      for revealed in [false, true] {
-        for (styleName, style) in styles {
-          _ = try Screen(
-            StudyView(store: Store(initialState: Self.studying(card, revealed: revealed)) { EmptyReducer() })
-              .environment(\.cardStyle, style),
-            Self.looks[0], name: "study-person-dashes-\(direction)-\(revealed ? "rev" : "q")-\(styleName)"
-          )
-        }
-      }
-    }
-  }
-
-  /// A person card's description, short / medium / long, as the prompt and as the caption, light
-  /// (`screen-study-wrap-<short|medium|long>-<desc-q|name-rev>-light-light.png`).
+  /// A person card's description, short / medium / long, as the prompt and as the caption, with System and with
+  /// spec 041's typewriter and heavier first letter, light
+  /// (`screen-study-wrap-<short|medium|long>-<desc-q|name-rev>-<default|both>-light-light.png`).
   @Test func personWrap() throws {
     let dir = try #require(ProcessInfo.processInfo.environment["LA_CARTE_RENDER_DIR"])
     try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
@@ -354,15 +332,19 @@ struct StudyRenders {
     ]
     let directions = [("desc-q", ["description"], ["photo", "name"], false),
                       ("name-rev", ["name"], ["photo", "description"], true)]
+    let styles = [("default", CardStyle.standard), ("both", CardStyle(typeface: .americanTypewriter, firstLetter: true))]
     for (length, description) in descriptions {
       let fields = ["photo": "https://invalid.example/p.jpg", "name": "Ada Example", "description": description]
       for (direction, prompt, answer, revealed) in directions {
         let card = Card(id: UUID(), type: .person, prompt: prompt, answer: answer, fields: fields,
                         front: "", back: "", due: Fixture.date, createdAt: Fixture.date, updatedAt: Fixture.date)
-        _ = try Screen(
-          StudyView(store: Store(initialState: Self.studying(card, revealed: revealed)) { EmptyReducer() }),
-          Self.looks[0], name: "study-wrap-\(length)-\(direction)"
-        )
+        for (styleName, style) in styles {
+          _ = try Screen(
+            StudyView(store: Store(initialState: Self.studying(card, revealed: revealed)) { EmptyReducer() })
+              .environment(\.cardStyle, style),
+            Self.looks[0], name: "study-wrap-\(length)-\(direction)-\(styleName)"
+          )
+        }
       }
     }
   }

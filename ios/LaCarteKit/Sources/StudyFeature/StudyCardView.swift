@@ -622,9 +622,11 @@ struct StudyCardView: View {
       } else if isQuestion && alignment == .leading {
         // A 3+-line description: left-aligned like a basic card's, with an even rag and no stub last line, its block
         // centred on the hint and buttons (design-critic, 2026-12-03).
-        EvenText(text, font: font, goal: .pretty, alignment: .leading, centredBlock: true)
+        EvenText(text, font: font, alignment: .leading)
+          .contentTransition(.identity)
       } else {
-        EvenText(text, font: font, goal: .balanced, alignment: .center, centredBlock: true)
+        EvenText(text, font: font, alignment: .center)
+          .contentTransition(.identity)
       }
     }
     .foregroundStyle(revealed && isPrompt ? Theme.recededInk : Theme.ink)
@@ -633,7 +635,7 @@ struct StudyCardView: View {
   }
 
   private var photoWidth: CGFloat {
-    dynamicTypeSize.isAccessibilitySize ? Theme.Photo.cardCompact : Theme.Photo.card
+    Self.photoWidth(isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
   }
 
   /// What a person card asks to recall, centred under the prompt.
@@ -659,7 +661,11 @@ struct StudyCardView: View {
 
   /// The photo's width plus `l` on each side; the frame keeps it within the column.
   static func captionWidth(isAccessibilitySize: Bool) -> CGFloat {
-    (isAccessibilitySize ? Theme.Photo.cardCompact : Theme.Photo.card) + 2 * Theme.Spacing.l
+    photoWidth(isAccessibilitySize: isAccessibilitySize) + 2 * Theme.Spacing.l
+  }
+
+  static func photoWidth(isAccessibilitySize: Bool) -> CGFloat {
+    isAccessibilitySize ? Theme.Photo.cardCompact : Theme.Photo.card
   }
 
   /// The photo at its public URL, centred; a failed load is reported for its side (spec 014d).

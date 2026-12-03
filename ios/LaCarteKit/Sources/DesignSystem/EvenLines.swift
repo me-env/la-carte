@@ -8,8 +8,8 @@ import UIKit
 // minimum raggedness), measuring with TextKit's font, and draws the lines with explicit breaks.
 
 /// Chooses a paragraph's line breaks together, for even lines.
-public enum EvenLines {
-  public enum Goal: Sendable {
+enum EvenLines {
+  enum Goal: Sendable {
     /// Every line about as long as the others, the last included (CSS `text-wrap: balance`).
     case balanced
     /// Lines but the last near the measure with an even rag, the last at least half of it (CSS `text-wrap: pretty`).
@@ -19,10 +19,11 @@ public enum EvenLines {
   /// The lines `string` breaks into within `width`, with as few lines as greedy wrapping takes. Breaks only at
   /// spaces (never inside "full-time" or "Jul 2026–Feb 2027"), and avoids putting a number at a line's start away
   /// from the word before it ("Feb / 2027"). Nil when it fits one line, or when a word is wider than `width` (left to
-  /// `Text`, which hyphenates it).
-  public static func lines(
+  /// `Text`, which hyphenates it), or when it holds a line break of its own (left to `Text`, which keeps it).
+  static func lines(
     _ string: String, width: CGFloat, goal: Goal, measure: (String) -> CGFloat
   ) -> [String]? {
+    guard !string.contains(where: \.isNewline) else { return nil }
     let pieces = Self.pieces(of: string)
     let n = pieces.count
     guard n > 1, width > 0 else { return nil }
@@ -58,19 +59,17 @@ public enum EvenLines {
     for j in 1...n {
       if let w = widths[0][j] { best[1][j][0] = cost(w, above: nil, width: width, isLast: j == n, goal: goal) }
     }
-    if count > 1 {
-      for k in 2...count {
-        for i in 1..<n {
-          let penalty = breakPenalty(before: i, in: pieces, width: width)
-          for h in 0..<i where best[k - 1][i][h] < infinity {
-            let above = widths[h][i]
-            for j in (i + 1)...n {
-              guard let w = widths[i][j] else { break }
-              let total = best[k - 1][i][h] + penalty + cost(w, above: above, width: width, isLast: j == n, goal: goal)
-              if total < best[k][j][i] {
-                best[k][j][i] = total
-                from[k][j][i] = h
-              }
+    for k in 2...count {
+      for i in 1..<n {
+        let penalty = breakPenalty(before: i, in: pieces, width: width)
+        for h in 0..<i where best[k - 1][i][h] < infinity {
+          let above = widths[h][i]
+          for j in (i + 1)...n {
+            guard let w = widths[i][j] else { break }
+            let total = best[k - 1][i][h] + penalty + cost(w, above: above, width: width, isLast: j == n, goal: goal)
+            if total < best[k][j][i] {
+              best[k][j][i] = total
+              from[k][j][i] = h
             }
           }
         }
@@ -152,26 +151,20 @@ extension CardFont {
 }
 
 /// Card text whose lines are chosen together (`EvenLines`): fills the width it is offered and lays its lines out in
-/// it. `alignment` aligns the lines with each other; `centredBlock` centres the block of lines (its widest line) in
-/// the width, otherwise the block sits on the alignment's edge.
+/// it. Centred lines are balanced, leading ones pretty (an even rag, no stub); either way the block of lines (its
+/// widest line) is centred in the width.
 public struct EvenText: View {
   let string: String
   let font: CardFont
-  let goal: EvenLines.Goal
   let alignment: TextAlignment
-  let centredBlock: Bool
   @Environment(\.cardStyle) private var cardStyle
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @State private var width: CGFloat?
 
-  public init(
-    _ string: String, font: CardFont, goal: EvenLines.Goal, alignment: TextAlignment, centredBlock: Bool
-  ) {
+  public init(_ string: String, font: CardFont, alignment: TextAlignment) {
     self.string = string
     self.font = font
-    self.goal = goal
     self.alignment = alignment
-    self.centredBlock = centredBlock
   }
 
   /// A point spare per line: SwiftUI and TextKit round differently, and a line a hair too wide would wrap again.
@@ -179,12 +172,12 @@ public struct EvenText: View {
 
   public var body: some View {
     let size = min(dynamicTypeSize, .accessibility2)
+    let goal: EvenLines.Goal = alignment == .center ? .balanced : .pretty
     let lines = width.flatMap { width in
       EvenLines.lines(string, width: width - Self.slack, goal: goal) {
         font.width(of: $0, size: size, style: cardStyle)
       }
     }
-    let blockEdge: HorizontalAlignment = centredBlock ? .center : alignment.horizontalEdge
     return Group {
       if let lines {
         font.text(lines.joined(separator: "\n"), style: cardStyle)
@@ -196,17 +189,8 @@ public struct EvenText: View {
     }
     .lineSpacing(font.lineSpacing(cardStyle))
     .multilineTextAlignment(alignment)
-    .frame(maxWidth: .infinity, alignment: Alignment(horizontal: blockEdge, vertical: .center))
+    .frame(maxWidth: .infinity, alignment: .center)
     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
   }
 }
 
-extension TextAlignment {
-  fileprivate var horizontalEdge: HorizontalAlignment {
-    switch self {
-    case .leading: .leading
-    case .center: .center
-    case .trailing: .trailing
-    }
-  }
-}
