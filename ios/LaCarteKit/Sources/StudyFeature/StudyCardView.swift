@@ -611,13 +611,26 @@ struct StudyCardView: View {
     let alignment: TextAlignment = isQuestion ? promptAlignment : .center
     let fills = !isQuestion || promptAlignment == .center || Self.textLayout == .column
     let font: CardFont = isQuestion ? card.promptFont : isName ? .cardFaceSmall : .body
-    return font.text(card.fields[name] ?? "", style: cardStyle)
-      .lineSpacing(font.lineSpacing(cardStyle))
-      .foregroundStyle(revealed && isPrompt ? Theme.recededInk : Theme.ink)
-      .contentTransition(isName ? .interpolate : .identity)
-      .multilineTextAlignment(alignment)
-      .frame(maxWidth: fills ? .infinity : nil, alignment: Alignment(horizontal: alignment.horizontal, vertical: .center))
-      .frame(maxWidth: isQuestion ? nil : captionWidth)
+    let text = card.fields[name] ?? ""
+    return Group {
+      if isName {
+        font.text(text, style: cardStyle)
+          .lineSpacing(font.lineSpacing(cardStyle))
+          .contentTransition(.interpolate)
+          .multilineTextAlignment(alignment)
+          .frame(maxWidth: fills ? .infinity : nil, alignment: Alignment(horizontal: alignment.horizontal, vertical: .center))
+      } else if isQuestion && alignment == .leading {
+        // A 3+-line description: left-aligned like a basic card's, with an even rag and no stub last line, its block
+        // centred on the hint and buttons (design-critic, 2026-12-03).
+        EvenText(text, font: font, alignment: .leading)
+          .contentTransition(.identity)
+      } else {
+        EvenText(text, font: font, alignment: .center)
+          .contentTransition(.identity)
+      }
+    }
+    .foregroundStyle(revealed && isPrompt ? Theme.recededInk : Theme.ink)
+    .frame(maxWidth: isQuestion ? nil : captionWidth)
   }
 
   /// What a person card asks to recall, centred under the prompt.

@@ -317,6 +317,38 @@ struct StudyRenders {
     }
   }
 
+  /// A person card's description, short / medium / long, as the prompt and as the caption, with System and with
+  /// spec 041's typewriter and heavier first letter, light
+  /// (`screen-study-wrap-<short|medium|long>-<desc-q|name-rev>-<default|both>-light-light.png`).
+  @Test func personWrap() throws {
+    let dir = try #require(ProcessInfo.processInfo.environment["LA_CARTE_RENDER_DIR"])
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    let descriptions = [
+      ("short", "Product designer at Northwind, Lisbon; leads the onboarding redesign since March 2025."),
+      ("medium", Fixture.dashedDescription),
+      ("long", "Head of Platform Partnerships, Northern Europe, based in Copenhagen. — Previously ran developer "
+        + "relations at Contoso (2019–2024) and co-founded a small analytics studio; speaks at the yearly "
+        + "Nordic Cloud Summit; joined Fabrikam in Sep 2025."),
+    ]
+    let directions = [("desc-q", ["description"], ["photo", "name"], false),
+                      ("name-rev", ["name"], ["photo", "description"], true)]
+    let styles = [("default", CardStyle.standard), ("both", CardStyle(typeface: .americanTypewriter, firstLetter: true))]
+    for (length, description) in descriptions {
+      let fields = ["photo": "https://invalid.example/p.jpg", "name": "Ada Example", "description": description]
+      for (direction, prompt, answer, revealed) in directions {
+        let card = Card(id: UUID(), type: .person, prompt: prompt, answer: answer, fields: fields,
+                        front: "", back: "", due: Fixture.date, createdAt: Fixture.date, updatedAt: Fixture.date)
+        for (styleName, style) in styles {
+          _ = try Screen(
+            StudyView(store: Store(initialState: Self.studying(card, revealed: revealed)) { EmptyReducer() })
+              .environment(\.cardStyle, style),
+            Self.looks[0], name: "study-wrap-\(length)-\(direction)-\(styleName)"
+          )
+        }
+      }
+    }
+  }
+
   /// Spec 041's card styles, light and dark: a question and the long answer, revealed
   /// (`screen-study-style-<default|typewriter|firstLetter|both>-<question|longAnswer>-<theme>-<scheme>.png`).
   @Test func cardStyles() throws {
@@ -411,6 +443,9 @@ enum CardLines {
 /// characters, medium 25–60, long > 60 (or a line break); overflowing is long enough (> 500) that the card scrolls.
 private enum Fixture {
   static let date = Date(timeIntervalSince1970: 1_767_225_600)  // 2026-01-01
+  /// A long person description with a spaced em dash, parentheses, an en-dash range and a semicolon.
+  static let dashedDescription = "Solutions Engineer, Field Engineering EMEA, Lyon. — SE staffed full-time on the "
+    + "Harbor Freight Assistant project (Jul 2026–Feb 2027); joined Acme in Jun 2026."
 
   static func card(_ n: Int, _ front: String, _ back: String) -> Card {
     Card(id: UUID(uuidString: "00000000-0000-0000-0000-0000000001\(n)0")!, front: front, back: back,
