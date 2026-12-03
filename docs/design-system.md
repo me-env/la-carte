@@ -75,6 +75,13 @@ attributes in `TransitCard.svelte`).
 | `.meta` | `.footnote` (13) | dates, counts, status lines |
 
 All styles are text styles, so they scale with Dynamic Type; the sizes are the defaults.
+
+Card type options (spec 041, Settings › Appearance, device-local, off by default): **Card font** `System` (the table
+above) or `American Typewriter` (regular face for every card weight, `.body` answers at 19/17, +0.3 × size line
+spacing; web stack `"American Typewriter", "Courier New", Courier, monospace`, line height 1.45), and **Heavier first
+letter** (each word's first character one weight step heavier, same colour: SF medium → semibold, regular → medium;
+American Typewriter → Semibold). Card text in Study only (basic sides, person text); chrome, transit cards and the
+widget stay SF.
 Layouts must reflow at accessibility sizes (`dynamicTypeSize.isAccessibilitySize`) rather than clip.
 Study caps the card text, the `study.remaining` counter and the rating row at `.accessibility2` so they fit one
 screen; longer card text scrolls (its scroll indicators flash on reveal).
