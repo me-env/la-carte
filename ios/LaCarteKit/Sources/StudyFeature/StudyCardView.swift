@@ -611,11 +611,15 @@ struct StudyCardView: View {
     let alignment: TextAlignment = isQuestion ? promptAlignment : .center
     let fills = !isQuestion || promptAlignment == .center || Self.textLayout == .column
     let font: CardFont = isQuestion ? card.promptFont : isName ? .cardFaceSmall : .body
-    return font.text(card.fields[name] ?? "", style: cardStyle)
+    let text = card.fields[name] ?? ""
+    return font.text(text, style: cardStyle)
       .lineSpacing(font.lineSpacing(cardStyle))
       .foregroundStyle(revealed && isPrompt ? Theme.recededInk : Theme.ink)
       .contentTransition(isName ? .interpolate : .identity)
       .multilineTextAlignment(alignment)
+      // Balanced even when leading (a 3+-line prompt): its block is centred on its own widest line, under no other
+      // paragraph's edge, so even lines cost nothing and a stub last line under full ones looked misaligned.
+      .balancedLines(Self.balances(text))
       .frame(maxWidth: fills ? .infinity : nil, alignment: Alignment(horizontal: alignment.horizontal, vertical: .center))
       .frame(maxWidth: isQuestion ? nil : captionWidth)
   }
