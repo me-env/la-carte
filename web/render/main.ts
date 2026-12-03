@@ -3,7 +3,7 @@
 //   http://127.0.0.1:<port>/app/render.html#<screen>[.forest][.typewriter][.firstletter]   (a trailing "/" is ignored)
 // .typewriter and .firstletter turn on the card font options (spec 041) for the study-* and settings screens.
 // Screens: signin-idle, signin-error, study-front, study-revealed, study-long, study-phrase, study-planet, study-compound,
-// study-person-front, study-person-revealed, study-milestones, study-report, study-report-other, study-edit,
+// study-person-front, study-person-revealed, study-person-caption, study-person-question, study-milestones, study-report, study-report-other, study-edit,
 // study-caughtup, study-empty, study-offline, study-shortcuts; deck-list, deck-search, deck-nomatch, deck-menu,
 // deck-empty, deck-offline, editor-new-basic, editor-new-person, editor-edit-person, editor-invalid, editor-discard,
 // editor-notfound; station cards (spec 039): study-strip-front, study-strip-revealed, study-strip-terminus,
@@ -67,8 +67,13 @@ function card(id: string, front: string, back: string): Card {
   };
 }
 
-function person(prompt: string[]): Card {
-  const fields = { photo: portrait, name: "Ada Lovelace", description: "Wrote the first program" };
+// A long synthetic description for the line-breaking rule (design-system.md "Line breaking"): dashes, a date range.
+const longDescription =
+  "Solutions Engineer, Field Engineering EMEA, Lyon. — SE staffed full-time on the Harbor Freight Assistant project " +
+  "(Jul 2026–Feb 2027); joined Acme in Jun 2026.";
+
+function person(prompt: string[], description = "Wrote the first program"): Card {
+  const fields = { photo: portrait, name: "Ada Lovelace", description };
   const answer = ["photo", "name", "description"].filter((name) => !prompt.includes(name));
   return { ...card("p", "", ""), type: "person", prompt, answer, fields };
 }
@@ -350,6 +355,8 @@ const screens: Record<string, () => unknown> = {
   "study-compound": () => study(store([compound]), (s) => s.reveal()),
   "study-person-front": () => study(store([person(["photo"])])),
   "study-person-revealed": () => study(store([person(["photo"])]), (s) => s.reveal()),
+  "study-person-caption": () => study(store([person(["photo"], longDescription)]), (s) => s.reveal()),
+  "study-person-question": () => study(store([person(["description"], longDescription)])),
   "study-strip-front": () => study(store([station("Châtelet")])),
   "study-strip-revealed": () => study(store([station("Châtelet")]), (s) => s.reveal()),
   "study-strip-terminus": () => study(store([station("La Défense")])),

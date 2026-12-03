@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { answerHint, promptTier, tierClass } from "../lib/cardText";
+  import { answerHint, descriptionRuns, leads, lineCount, promptTier, tierClass } from "../lib/cardText";
+  import { getCardStyle } from "../state/cardStyle.svelte";
   import { noteFields, type Card } from "../lib/types";
   import CardText from "./CardText.svelte";
 
@@ -22,6 +23,35 @@
   const photoPrompt = $derived(card.prompt.includes("photo") && rows.includes("photo"));
   const answers = $derived(rows.filter((name) => !card.prompt.includes(name)));
   const hint = $derived(answerHint(card.answer, card.fields));
+
+  // The description (design-system.md "Line breaking"): as the question, 3+ lines lead with an even rag (pretty);
+  // as a caption, centred and balanced, as wide as the photo when there is one. Both break only at spaces: no
+  // hyphenation (`card-wrap`); a word wider than the line still breaks rather than clips.
+  const cardStyle = getCardStyle();
+  const runs = $derived(descriptionRuns(card.fields.description ?? ""));
+  let descriptionEl = $state<HTMLElement>();
+  let descriptionLines = $state(1);
+  const descriptionClass = $derived(
+    !card.prompt.includes("description")
+      ? ["text-center text-balance", rows.includes("photo") ? "photo-fit" : "max-w-card"]
+      : leads(descriptionLines)
+        ? "max-w-card text-left text-pretty"
+        : "max-w-card text-center text-balance",
+  );
+
+  // Re-measured when the text, its font (spec 041) or the window changes, as CardFace does.
+  $effect(() => {
+    void [runs, descriptionEl, cardStyle?.typeface, cardStyle?.firstLetter];
+    const measure = () => {
+      if (!descriptionEl) return;
+      const height = descriptionEl.getBoundingClientRect().height;
+      descriptionLines = lineCount(height, parseFloat(getComputedStyle(descriptionEl).lineHeight));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    if (descriptionEl) observer.observe(descriptionEl.parentElement!);
+    return () => observer.disconnect();
+  });
 </script>
 
 {#snippet row(name: string)}
@@ -63,14 +93,18 @@
     </p>
   {:else}
     <p
+      bind:this={descriptionEl}
       class={[
-        "max-w-card card-type text-card-body transition-colors",
+        "card-type text-card-body wrap-break-word whitespace-pre-line transition-colors",
+        descriptionClass,
         isPrompt && revealed ? "text-ink-receded" : "text-ink",
         !isPrompt && revealed && "animate-fade-in",
       ]}
       data-testid={testid}
     >
-      <CardText text={card.fields.description ?? ""} weight="font-normal" />
+      {#each runs as run, index (index)}{#if run.nowrap}<span class="whitespace-nowrap">
+            <CardText text={run.text} weight="font-normal" />
+          </span>{:else}<CardText text={run.text} weight="font-normal" />{/if}{/each}
     </p>
   {/if}
 {/snippet}

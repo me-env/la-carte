@@ -66,3 +66,27 @@ export function answerHint(answer: string[], fields: Record<string, string>): st
   const list = new Intl.ListFormat("en", { type: "conjunction" }).format(shown);
   return `${list.charAt(0).toUpperCase()}${list.slice(1)}?`;
 }
+
+/** A person description in runs (design-system.md "Line breaking"): lines break only at spaces, never before a dash or
+ *  a number ("Lyon. —", "Feb 2027") and never inside a word with a dash ("full-time", "2026–Feb"). `nowrap` runs hold
+ *  a break the browser would take otherwise; newlines stay between runs. The text is unchanged: runs join back to it. */
+export function descriptionRuns(text: string): { text: string; nowrap: boolean }[] {
+  const runs: { text: string; nowrap: boolean }[] = [];
+  let run = "";
+  const end = () => {
+    if (run) runs.push({ text: run, nowrap: /[\s\p{Pd}]/u.test(run) });
+    run = "";
+  };
+  const parts = text.split(/(\s+)/);
+  parts.forEach((part, index) => {
+    const isSpace = index % 2 === 1;
+    if (!isSpace) run += part;
+    else if (/^ +$/.test(part) && run && /^[\p{Pd}\d]/u.test(parts[index + 1] ?? "")) run += part;
+    else {
+      end();
+      runs.push({ text: part, nowrap: false });
+    }
+  });
+  end();
+  return runs;
+}
