@@ -222,8 +222,9 @@ final class StudyLineBreakUITests: XCTestCase {
 /// description), plus one with the user's own newline. Light, dark and forest; the 041 typewriter font with the
 /// heavier first letter in light and forest. Checks: the text is found by its full label (VoiceOver string unchanged);
 /// as the question it's left-aligned (even left edge), its block centred on the card, the last line at least about
-/// half the widest; as the caption every line is centred on the photo, none wider than the line above, the block
-/// within the photo's width; frames inside the screen; one copy of the text after reveal and on the past card.
+/// half the widest; as the caption every line is centred on the photo, the block within the caption width (photo +
+/// Theme.Spacing.l each side, 288 pt), a notch (a line wider than the one above) at most 15 % of that width; frames
+/// inside the screen; one copy of the text after reveal and on the past card.
 extension StudyLineBreakUITests {
   static let longDescription = "Solutions Engineer, Field Engineering EMEA, Lyon. — SE staffed full-time on the "
     + "Northwind Assistant project (Jul 2026–Feb 2027); joined Acme in Jun 2026."
@@ -231,6 +232,8 @@ extension StudyLineBreakUITests {
     + "kids and the Sunday market stall by the river."
   static let systemFont = ["-cardFont", "system", "-cardFirstLetter", "<false/>"]
   static let typewriter = ["-cardFont", "americanTypewriter", "-cardFirstLetter", "<true/>"]
+  /// Theme.Spacing.l: the caption is the photo plus this on each side.
+  static let captionInset: CGFloat = 24
 
   @MainActor func testStudyLineBreak_personDescription_light() throws {
     try runPerson(.light, theme: "system", font: Self.systemFont, suffix: "")
@@ -349,26 +352,29 @@ extension StudyLineBreakUITests {
     app.terminate()
   }
 
-  /// Caption: inside the screen and within the photo's width (± 1 pt), every line centred on the photo, and (for a
-  /// text without the user's newline) no line wider than the one above.
+  /// Caption: inside the screen and within the caption width (photo + `captionInset` each side, ± 1 pt), every line
+  /// centred on the photo, and (for a text without the user's newline) no notch above 15 % of the caption width.
+  /// A notch is allowed only where unbreakable words force it (docs/design-system.md, "Line breaking").
   @MainActor @discardableResult
   private func assertCaption(_ app: XCUIApplication, _ f: CGRect, photo p: CGRect, card: CGRect, window: CGRect,
                              monotonic: Bool, _ ctx: String) -> [Line] {
     let lines = inkLines(app, f, card)
     note("PE \(ctx) caption frame \(f) photo \(p) lines \(lines) widths \(lines.map { Int($0.width) })")
     assertOnScreen(f, window, ctx)
-    XCTAssertGreaterThanOrEqual(f.minX, p.minX - 1, "\(ctx): caption wider than the photo \(f) vs \(p)")
-    XCTAssertLessThanOrEqual(f.maxX, p.maxX + 1, "\(ctx): caption wider than the photo \(f) vs \(p)")
+    let cap = p.insetBy(dx: -Self.captionInset, dy: 0)
+    XCTAssertGreaterThanOrEqual(f.minX, cap.minX - 1, "\(ctx): caption wider than the caption width \(f) vs \(cap)")
+    XCTAssertLessThanOrEqual(f.maxX, cap.maxX + 1, "\(ctx): caption wider than the caption width \(f) vs \(cap)")
     XCTAssertGreaterThan(f.minY, p.maxY, "\(ctx): caption not under the photo")
     XCTAssertGreaterThanOrEqual(lines.count, 3, "\(ctx): caption not 3+ lines \(lines)")
     for l in lines {
       XCTAssertEqual(l.midX, p.midX, accuracy: 3, "\(ctx): caption line not centred on the photo \(l)")
-      XCTAssertGreaterThanOrEqual(l.minX, p.minX - 1, "\(ctx): caption ink past the photo \(l)")
-      XCTAssertLessThanOrEqual(l.maxX, p.maxX + 1, "\(ctx): caption ink past the photo \(l)")
+      XCTAssertGreaterThanOrEqual(l.minX, cap.minX - 1, "\(ctx): caption ink past the caption width \(l)")
+      XCTAssertLessThanOrEqual(l.maxX, cap.maxX + 1, "\(ctx): caption ink past the caption width \(l)")
     }
     if monotonic {
       for (a, b) in zip(lines, lines.dropFirst()) {
-        XCTAssertLessThanOrEqual(b.width, a.width + 4, "\(ctx): caption line wider than the one above \(b) vs \(a)")
+        XCTAssertLessThanOrEqual(b.width - a.width, cap.width * 0.15,
+                                 "\(ctx): caption notch > 15 % of \(cap.width) pt \(b) vs \(a)")
       }
     }
     return lines
