@@ -54,6 +54,8 @@ describe("accentSegments", () => {
     expect(accented("日本の首都 🇯🇵")).toEqual(["日"]);
     expect(accentSegments("🇯🇵").map((piece) => piece.text)).toEqual(["🇯🇵"]);
     expect(accented("👩‍👩‍👧 1️⃣ ok")).toEqual(["o"]);
+    expect(accented("1️⃣x")).toEqual(["x"]);
+    expect(accented("ℹ️ info")).toEqual(["i"]);
   });
 
   it("an emoji between letters starts a new word", () => {
