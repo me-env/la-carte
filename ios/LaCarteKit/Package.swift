@@ -34,7 +34,8 @@ let package = Package(
     .testTarget(
       name: "AppFeatureTests",
       dependencies: [
-        "AppFeature", "APIClient", "DeckFeature", "NoteEditorFeature", "SettingsFeature", "SignInFeature", "StudyFeature",
+        "AppFeature", "APIClient", "DeckFeature", "DesignSystem", "NoteEditorFeature", "SettingsFeature", "SignInFeature",
+        "StudyFeature",
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
       ]
     ),

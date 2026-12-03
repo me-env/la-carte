@@ -214,6 +214,56 @@ struct SettingsFeatureTests {
     #expect(SettingsFeature.State().theme == .forest)
   }
 
+  /// Spec 041 AC 1: a fresh install draws cards as before.
+  @Test func cardFontDefaultsToSystemWithoutTheFirstLetterAccent() {
+    let state = SettingsFeature.State()
+    #expect(state.cardTypeface == .system)
+    #expect(state.cardFirstLetter == false)
+    #expect(CardTypeface.allCases.map(\.title) == ["System", "American Typewriter"])
+  }
+
+  /// Spec 041 AC 5: each choice is stored on the device and a new launch reads it back.
+  @Test func pickingACardFontAndTheFirstLetterStoresThemForTheNextLaunch() async {
+    let store = TestStore(initialState: SettingsFeature.State()) {
+      SettingsFeature()
+    }
+
+    await store.send(.cardTypefacePicked(.americanTypewriter)) {
+      $0.$cardTypeface.withLock { $0 = .americanTypewriter }
+    }
+    await store.send(.firstLetterToggled(true)) {
+      $0.$cardFirstLetter.withLock { $0 = true }
+    }
+    @Dependency(\.defaultAppStorage) var defaults
+    #expect(defaults.string(forKey: "cardFont") == "americanTypewriter")
+    #expect(defaults.bool(forKey: "cardFirstLetter"))
+    let relaunched = SettingsFeature.State()
+    #expect(relaunched.cardTypeface == .americanTypewriter)
+    #expect(relaunched.cardFirstLetter)
+
+    await store.send(.cardTypefacePicked(.system)) {
+      $0.$cardTypeface.withLock { $0 = .system }
+    }
+    await store.send(.firstLetterToggled(false)) {
+      $0.$cardFirstLetter.withLock { $0 = false }
+    }
+  }
+
+  /// `-cardFont americanTypewriter` lands in UserDefaults as the raw string, which the key reads. (`-cardFirstLetter YES`
+  /// goes through `UserDefaults.standard`, which a parallel test can't safely set: the UI tests cover it.)
+  @Test func aRawCardFontStringInUserDefaultsIsTheStartingFont() {
+    @Dependency(\.defaultAppStorage) var defaults
+    defaults.set("americanTypewriter", forKey: "cardFont")
+    #expect(SettingsFeature.State().cardTypeface == .americanTypewriter)
+  }
+
+  /// Spec 041 AC 12 (iOS side): an unknown stored font reads as the default.
+  @Test func anUnknownStoredCardFontIsSystem() {
+    @Dependency(\.defaultAppStorage) var defaults
+    defaults.set("comicSans", forKey: "cardFont")
+    #expect(SettingsFeature.State().cardTypeface == .system)
+  }
+
   @Test func aiAppDefaultsToVibeAndAPickIsStoredForTheNextLaunch() async {
     #expect(SettingsFeature.State().aiApp == .vibe)
     let store = TestStore(initialState: SettingsFeature.State()) {

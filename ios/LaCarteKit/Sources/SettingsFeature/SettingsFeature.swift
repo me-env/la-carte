@@ -6,13 +6,15 @@ import ComposableArchitecture
 import DesignSystem
 import Foundation
 
-/// The account (sign out, delete, privacy: spec 030c; access tokens: spec 030d), connecting an AI app (spec 033), the theme (spec 004) and the AI app "Ask about this card"
-/// opens (spec 016b).
+/// The account (sign out, delete, privacy: spec 030c; access tokens: spec 030d), connecting an AI app (spec 033), the theme
+/// (spec 004), the card font (spec 041) and the AI app "Ask about this card" opens (spec 016b).
 @Reducer
 public struct SettingsFeature {
   @ObservableState
   public struct State: Equatable {
     @Shared(.theme) var theme
+    @Shared(.cardTypeface) var cardTypeface
+    @Shared(.cardFirstLetter) var cardFirstLetter
     @Shared(.appStorage(AIApp.storageKey)) var aiApp: AIApp = .vibe
     /// Nil while `GET /me` loads or when it failed (offline).
     var account: Me?
@@ -48,6 +50,8 @@ public struct SettingsFeature {
   public enum Action {
     case onAppear
     case themeTapped(AppTheme)
+    case cardTypefacePicked(CardTypeface)
+    case firstLetterToggled(Bool)
     case aiAppPicked(AIApp)
     case closeButtonTapped
     case tokensTapped
@@ -88,6 +92,14 @@ public struct SettingsFeature {
 
       case let .themeTapped(theme):
         state.$theme.withLock { $0 = theme }
+        return .none
+
+      case let .cardTypefacePicked(typeface):
+        state.$cardTypeface.withLock { $0 = typeface }
+        return .none
+
+      case let .firstLetterToggled(isOn):
+        state.$cardFirstLetter.withLock { $0 = isOn }
         return .none
 
       case let .aiAppPicked(app):
@@ -169,5 +181,20 @@ extension SharedKey where Self == AppStorageKey<AppTheme>.Default {
   /// The theme picked in Settings. Also read from the `-theme <value>` launch argument (UserDefaults argument domain).
   public static var theme: Self {
     Self[.appStorage(AppTheme.storageKey), default: .system]
+  }
+}
+
+extension SharedKey where Self == AppStorageKey<CardTypeface>.Default {
+  /// The card font picked in Settings (spec 041). Also read from the `-cardFont <value>` launch argument.
+  public static var cardTypeface: Self {
+    Self[.appStorage("cardFont"), default: .system]
+  }
+}
+
+extension SharedKey where Self == AppStorageKey<Bool>.Default {
+  /// "Heavier first letter" in Settings (spec 041). A `-cardFirstLetter YES` launch argument arrives as a string, which
+  /// the key can't read as a `Bool`, so it becomes the default instead (`bool(forKey:)` parses it).
+  public static var cardFirstLetter: Self {
+    Self[.appStorage("cardFirstLetter"), default: UserDefaults.standard.bool(forKey: "cardFirstLetter")]
   }
 }

@@ -2,6 +2,7 @@
 import ComposableArchitecture
 import DependenciesTestSupport
 @testable import DeckFeature
+import DesignSystem
 import Foundation
 import Testing
 
@@ -327,6 +328,24 @@ struct AppFeatureTests {
     await store.send(\.destination.deck.destination.settings.themeTapped, .dark) {
       $0.$theme.withLock { $0 = .dark }
     }
+  }
+
+  /// Spec 041 AC 5: the card style Study draws with follows Settings without a relaunch.
+  @Test func cardStylePickedInSettingsReachesTheRoot() async {
+    var deck = DeckFeature.State()
+    deck.destination = .settings(SettingsFeature.State())
+    var state = AppFeature.State()
+    state.destination = .deck(deck)
+    let store = TestStore(initialState: state) { AppFeature() }
+    #expect(store.state.cardStyle == .standard)
+
+    await store.send(\.destination.deck.destination.settings.cardTypefacePicked, .americanTypewriter) {
+      $0.$cardTypeface.withLock { $0 = .americanTypewriter }
+    }
+    await store.send(\.destination.deck.destination.settings.firstLetterToggled, true) {
+      $0.$cardFirstLetter.withLock { $0 = true }
+    }
+    #expect(store.state.cardStyle == CardStyle(typeface: .americanTypewriter, firstLetter: true))
   }
 }
 
