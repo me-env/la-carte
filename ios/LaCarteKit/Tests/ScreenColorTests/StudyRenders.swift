@@ -6,6 +6,7 @@ import SwiftUI
 import Testing
 
 @testable import CurvesFeature
+@testable import SettingsFeature
 @testable import StudyFeature
 
 /// The real `StudyView` drawn to PNGs in known states, for design reviews: no simulator UI, no hand-built mocks.
@@ -313,6 +314,41 @@ struct StudyRenders {
           }
         }
       }
+    }
+  }
+
+  /// Spec 041's card styles, light and dark: a question and the long answer, revealed
+  /// (`screen-study-style-<default|typewriter|firstLetter|both>-<question|longAnswer>-<theme>-<scheme>.png`).
+  @Test func cardStyles() throws {
+    let dir = try #require(ProcessInfo.processInfo.environment["LA_CARTE_RENDER_DIR"])
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    let styles = [
+      ("default", CardStyle.standard),
+      ("typewriter", CardStyle(typeface: .americanTypewriter, firstLetter: false)),
+      ("firstLetter", CardStyle(typeface: .system, firstLetter: true)),
+      ("both", CardStyle(typeface: .americanTypewriter, firstLetter: true)),
+    ]
+    let cards = [("question", Self.studying(Fixture.medium)), ("longAnswer", Self.studying(Fixture.longAnswer, revealed: true))]
+    for (styleName, style) in styles {
+      for (cardName, state) in cards {
+        for look in Self.looks.prefix(2) {
+          _ = try Screen(StudyView(store: Store(initialState: state) { EmptyReducer() }).environment(\.cardStyle, style),
+                         look, name: "study-style-\(styleName)-\(cardName)")
+        }
+      }
+    }
+  }
+
+  /// Settings with "Heavier first letter" on, light and dark, to judge the switch (spec 041, "Switch colour"):
+  /// `screen-settings-firstLetterOn-<theme>-<scheme>.png`.
+  @Test func settingsFirstLetterOn() throws {
+    let dir = try #require(ProcessInfo.processInfo.environment["LA_CARTE_RENDER_DIR"])
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    let state = SettingsFeature.State()
+    state.$cardFirstLetter.withLock { $0 = true }
+    for look in Self.looks.prefix(2) {
+      _ = try Screen(SettingsView(store: Store(initialState: state) { EmptyReducer() }), look,
+                     name: "settings-firstLetterOn")
     }
   }
 }

@@ -19,6 +19,7 @@ Reference: **Vyst** (App Store id 6760647645). Screenshots in `docs/design/refer
 | `Theme.ink` | `#1C1C1C` | `#F2F2F0` | `#EEF2EC` | primary text, icons |
 | `Theme.secondaryInk` | `#9D9D9B` | `#8A8A88` | `#83938A` | metadata, hints |
 | `Theme.recededInk` | `#8A8A88` | `#8A8A88` | `#83938A` | text that steps back but must stay readable: every question once its answer shows (spec 017 #16, #17, #18). On `background`: 3.3 / 5.0 / 5.6:1, the large-text floor (3:1) in light; card questions are ≥ 19 pt medium at every text size. A person's receded body-size description is the one 4.5:1 exception (already read, user 2026-11-29) |
+| `Theme.switchTrack` | `#1C1C1C` | `#8E8E93` | `#8E8E93` | a `Toggle`'s on track (white knob stays visible in dark, spec 041) |
 | `Theme.hairline` | black 8% | white 8% | white 8% | dark/forest button border |
 | `Theme.accent` | `#B8325A` | `#ED6E8C` | `#ED6E8C` | pink: the logo's line, then very small amounts only (rule below) |
 
