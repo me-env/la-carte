@@ -30,9 +30,9 @@ accent on in Settings, on iOS and on the web, and Study draws the card text that
    lines measured **in the chosen font**.
 6. **Heavier first letter** (design-lead's final round): in each word, the first character is drawn **one weight
    step heavier, same colour** (no tone change on the rest of the word, never bold): SF medium → semibold, SF
-   regular → medium; American Typewriter regular → `AmericanTypewriter-Semibold`. A word is a run of letters or
-   digits (`Character.isLetter || isNumber`), split on anything else; characters are grapheme clusters, so "é",
-   flags and emoji sequences are never cut. Every word is accented, one-letter words included. Emoji and
+   regular → medium; American Typewriter has no medium, so its accent is the regular face drawn with a thin stroke in the text colour (iOS `.strokeWidth` ≈ -1.5…-2, web `-webkit-text-stroke: 0.45px currentColor`), not Semibold (design-critic 2026-12-03: Semibold read as random bold letters). A word is a run of letters or
+   digits (`Character.isLetter || isNumber`), split on anything else, except that an apostrophe (' or ’) between two word characters stays inside the word ("cell's", "l’homme"); characters are grapheme clusters, so "é",
+   flags and emoji sequences are never cut. Words shorter than 3 graphemes ("a", "of", "in") are never accented (design-critic blind A/B 2026-12-03). Emoji and
    punctuation are never accented. Text without spaces (CJK) is one word: only its first character is heavier.
 7. **Inline editing** (spec 010): the field uses the chosen font and spacing but no accent (a text field can't hold
    per-letter weights); the accent comes back on save or cancel.
@@ -95,7 +95,7 @@ light and dark, full screens. The verdict is "fine to offer as an option", not "
 - **SettingsFeature**: shared keys next to `.theme`:
   `SharedKey.cardTypeface` = `.appStorage("cardFont")`, default `.system`;
   `SharedKey.cardFirstLetter` = `.appStorage("cardFirstLetter")`, default `false`
-  (both readable from launch arguments `-cardFont americanTypewriter -cardFirstLetter YES`, like `-theme`, for UI
+  (both readable from launch arguments `-cardFont americanTypewriter -cardFirstLetter "<true/>"` (plist syntax, so the Bool key reads it), like `-theme`, for UI
   tests). State: `@Shared(.cardTypeface) var cardTypeface`, `@Shared(.cardFirstLetter) var cardFirstLetter`.
   Actions: `cardTypefacePicked(CardTypeface)`, `firstLetterToggled(Bool)`; each only writes its shared value.
 - **AppFeature**: State reads the same two `@Shared` values; `AppView` sets `.environment(\.cardStyle, …)` next to
@@ -109,8 +109,8 @@ light and dark, full screens. The verdict is "fine to offer as an option", not "
 ## Web
 - `web/src/lib/cardType.ts`: `CardTypeface`, `storedCardTypeface`, `storedFirstLetter`, setters (mirrors
   `theme.ts`), and `accentSegments(text): { text: string; accent: boolean }[]` using `Intl.Segmenter`
-  (grapheme) with the same word rule as iOS (`\p{L}|\p{N}`).
-- Applied as `data-card-font="typewriter"` / `data-first-letter` on `<html>` (set before CSS loads like the theme,
+  (grapheme) with the same word rule as iOS (`\p{L}|\p{N}`, excluding graphemes with U+FE0F or U+20E3, so emoji like 1️⃣ ℹ️ Ⓜ️ are never accented).
+- Applied as `data-card-font="typewriter"` on `<html>` (set before CSS loads like the theme,
   in `public/theme.js`), so CardFace/PersonCard style the card text through CSS; accent spans are rendered only when
   the toggle is on (default DOM unchanged, AC 2).
 - `SettingsStore`: `cardTypeface`, `firstLetter`, `setCardTypeface`, `setFirstLetter`; Settings.svelte uses the
@@ -128,8 +128,12 @@ None.
 ## Out of scope
 - Word-by-word (RSVP) display (separate, opt-in, own spec).
 - Other fonts (Courier Prime, IBM Plex Mono, Special Elite were explored; not shipped), recognition-point accent,
-  tone change on the rest of the word, a small-word skip.
+  tone change on the rest of the word.
 - Syncing the settings across devices; any API or MCP change.
 - Card font in the Deck list, note editor, widget, transit cards, web marketing pages.
 - A live preview in Settings.
 - VoiceOver and text-size criteria (deferred until release).
+
+
+## Switch colour (design-critic 2026-12-03)
+The Settings switch knob is white in every state, like a native iOS switch. The on track is ink in light and mid grey (~#8E8E93, systemGray) in dark, so the white knob stays visible; same on web and iOS.
