@@ -68,13 +68,15 @@ export function answerHint(answer: string[], fields: Record<string, string>): st
 }
 
 /** A person description in runs (design-system.md "Line breaking"): lines break only at spaces, never before a dash or
- *  a number ("Lyon. —", "Feb 2027") and never inside a word with a dash ("full-time", "2026–Feb"). `nowrap` runs hold
- *  a break the browser would take otherwise; newlines stay between runs. The text is unchanged: runs join back to it. */
-export function descriptionRuns(text: string): { text: string; nowrap: boolean }[] {
-  const runs: { text: string; nowrap: boolean }[] = [];
+ *  a number ("Lyon. —", "Feb 2027") and never inside a word with a dash ("full-time", "2026–Feb"). A `joined` run is
+ *  laid out as one unit: it moves to the next line whole, and wraps inside only when wider than the line (a long chain
+ *  like "2019 – 2020 – … – 2024"). Only plain spaces join: a no-break space ("10 km") or a newline stays its own run,
+ *  the browser already keeps or breaks it. The text is unchanged: runs join back to it. */
+export function descriptionRuns(text: string): { text: string; joined: boolean }[] {
+  const runs: { text: string; joined: boolean }[] = [];
   let run = "";
   const end = () => {
-    if (run) runs.push({ text: run, nowrap: /[\s\p{Pd}]/u.test(run) });
+    if (run) runs.push({ text: run, joined: /[\s\p{Pd}]/u.test(run) });
     run = "";
   };
   const parts = text.split(/(\s+)/);
@@ -84,7 +86,7 @@ export function descriptionRuns(text: string): { text: string; nowrap: boolean }
     else if (/^ +$/.test(part) && run && /^[\p{Pd}\d]/u.test(parts[index + 1] ?? "")) run += part;
     else {
       end();
-      runs.push({ text: part, nowrap: false });
+      runs.push({ text: part, joined: false });
     }
   });
   end();

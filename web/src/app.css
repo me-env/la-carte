@@ -56,7 +56,7 @@
   --container-card: 34rem;     /* the card text column (578 px) */
   --container-strip: 340px;    /* a station card's line strip (spec 039 design notes) */
   --container-signin: 22rem;
-  --container-caption: calc(25rem * var(--card-scale));  /* a person caption at its narrowest (caption-fit): 531 px on a laptop, 3 lines of a 160-character description */
+  --container-caption: calc(25rem * var(--card-scale));  /* a person caption under its photo (max-w-caption, wider than any photo: a narrow caption would make a long one tall enough to scroll): 531 px on a laptop, 3 lines of a 160-character description */
   --container-alert: 300px;
   --container-sidebar: 232px;  /* desktop (lg): the sidebar */
   --container-list: 360px;     /* desktop (lg): the Cards list pane */
@@ -182,12 +182,6 @@
 /* A person photo: 240 px wide at most, smaller when the stage can't also hold the name and description under it
    (never under 120 px: below that the stage scrolls). Height from aspect-4/5. */
 @utility photo-fit { width: clamp(120px, (100cqh - var(--person-text)) * 0.8, 240px); }
-/* A person caption under its photo: as wide as the photo, never narrower than --container-caption (a short photo would
-   make a long caption tall enough to scroll), never wider than the card column. */
-@utility caption-fit {
-  width: min(max(clamp(120px, (100cqh - var(--person-text)) * 0.8, 240px), var(--container-caption)), 100%);
-  max-width: var(--container-card);
-}
 /* Card text: a word of 10+ letters may hyphenate (4+ letters each side); a longer one still breaks, never clips.
    Safari before 27.3 ignores hyphenate-limit-chars: its own longhands keep the 4 + 4 (no "short-est"). */
 @utility card-wrap {
