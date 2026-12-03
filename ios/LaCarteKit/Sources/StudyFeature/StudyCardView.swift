@@ -612,16 +612,28 @@ struct StudyCardView: View {
     let fills = !isQuestion || promptAlignment == .center || Self.textLayout == .column
     let font: CardFont = isQuestion ? card.promptFont : isName ? .cardFaceSmall : .body
     let text = card.fields[name] ?? ""
-    return font.text(text, style: cardStyle)
-      .lineSpacing(font.lineSpacing(cardStyle))
-      .foregroundStyle(revealed && isPrompt ? Theme.recededInk : Theme.ink)
-      .contentTransition(isName ? .interpolate : .identity)
-      .multilineTextAlignment(alignment)
-      // Balanced even when leading (a 3+-line prompt): its block is centred on its own widest line, under no other
-      // paragraph's edge, so even lines cost nothing and a stub last line under full ones looked misaligned.
-      .balancedLines(Self.balances(text))
-      .frame(maxWidth: fills ? .infinity : nil, alignment: Alignment(horizontal: alignment.horizontal, vertical: .center))
-      .frame(maxWidth: isQuestion ? nil : captionWidth)
+    return Group {
+      if isName {
+        font.text(text, style: cardStyle)
+          .lineSpacing(font.lineSpacing(cardStyle))
+          .contentTransition(.interpolate)
+          .multilineTextAlignment(alignment)
+          .frame(maxWidth: fills ? .infinity : nil, alignment: Alignment(horizontal: alignment.horizontal, vertical: .center))
+      } else if isQuestion && alignment == .leading {
+        // A 3+-line description: left-aligned like a basic card's, with an even rag and no stub last line, its block
+        // centred on the hint and buttons (design-critic, 2026-12-03).
+        EvenText(text, font: font, goal: .pretty, alignment: .leading, centredBlock: true)
+      } else {
+        EvenText(text, font: font, goal: .balanced, alignment: .center, centredBlock: true)
+      }
+    }
+    .foregroundStyle(revealed && isPrompt ? Theme.recededInk : Theme.ink)
+    // A caption keeps within the photo's edges; the name may use the margins around it.
+    .frame(maxWidth: isQuestion ? nil : isName ? captionWidth : photoWidth)
+  }
+
+  private var photoWidth: CGFloat {
+    dynamicTypeSize.isAccessibilitySize ? Theme.Photo.cardCompact : Theme.Photo.card
   }
 
   /// What a person card asks to recall, centred under the prompt.

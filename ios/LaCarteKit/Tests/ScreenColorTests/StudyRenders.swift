@@ -340,6 +340,33 @@ struct StudyRenders {
     }
   }
 
+  /// A person card's description, short / medium / long, as the prompt and as the caption, light
+  /// (`screen-study-wrap-<short|medium|long>-<desc-q|name-rev>-light-light.png`).
+  @Test func personWrap() throws {
+    let dir = try #require(ProcessInfo.processInfo.environment["LA_CARTE_RENDER_DIR"])
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    let descriptions = [
+      ("short", "Product designer at Northwind, Lisbon; leads the onboarding redesign since March 2025."),
+      ("medium", Fixture.dashedDescription),
+      ("long", "Head of Platform Partnerships, Northern Europe, based in Copenhagen. — Previously ran developer "
+        + "relations at Contoso (2019–2024) and co-founded a small analytics studio; speaks at the yearly "
+        + "Nordic Cloud Summit; joined Fabrikam in Sep 2025."),
+    ]
+    let directions = [("desc-q", ["description"], ["photo", "name"], false),
+                      ("name-rev", ["name"], ["photo", "description"], true)]
+    for (length, description) in descriptions {
+      let fields = ["photo": "https://invalid.example/p.jpg", "name": "Ada Example", "description": description]
+      for (direction, prompt, answer, revealed) in directions {
+        let card = Card(id: UUID(), type: .person, prompt: prompt, answer: answer, fields: fields,
+                        front: "", back: "", due: Fixture.date, createdAt: Fixture.date, updatedAt: Fixture.date)
+        _ = try Screen(
+          StudyView(store: Store(initialState: Self.studying(card, revealed: revealed)) { EmptyReducer() }),
+          Self.looks[0], name: "study-wrap-\(length)-\(direction)"
+        )
+      }
+    }
+  }
+
   /// Spec 041's card styles, light and dark: a question and the long answer, revealed
   /// (`screen-study-style-<default|typewriter|firstLetter|both>-<question|longAnswer>-<theme>-<scheme>.png`).
   @Test func cardStyles() throws {

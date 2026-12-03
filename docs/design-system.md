@@ -98,7 +98,9 @@ width, about 45–75 characters per line.
 | Text | iOS (SwiftUI) | Web (`/app`, site) | Why |
 |---|---|---|---|
 | Card text, centred (≤ 2 lines) | `.balancedLines()` (`DesignSystem/LineBreaking.swift`); off for one-word text | `text-balance card-wrap` | Even lines read as one idea; breaks land after commas |
-| Card text, leading (3+ lines) | default `Text` (avoids a lone last word, see below); a person card's rows are always `.balancedLines()` (their block is centred, no shared edge) | `text-pretty card-wrap` | Good rag; no lone last word |
+| Card text, leading (3+ lines) | default `Text` (avoids a lone last word, see below) | `text-pretty card-wrap` | Good rag; no lone last word |
+| Person card description, prompt (3+ lines) | `EvenText(goal: .pretty, alignment: .leading, centredBlock: true)` (`DesignSystem/EvenLines.swift`): left-aligned, even rag, last line ≥ about half the measure, the block centred on its widest line (on the centred hint and buttons) | same rule; web not yet checked (follow-up) | Its neighbours are all centred: a block on the left edge looked misaligned, a stub looked unfinished (user, Dec 2026) |
+| Person card description, caption | `EvenText(goal: .balanced, alignment: .center, centredBlock: true)` in the photo's width | same rule; web not yet checked (follow-up) | Even centred lines, none wider than the line above (no staircase, no notch), within the photo's edges |
 | Titles, empty and caught-up messages | `.balancedLines()` | `h1–h3, button, [role="status"]`: `text-wrap: balance` (base rule) | A 2-line title must not end on a stub |
 | Footnotes, guide paragraphs, alert text | default `Text` / system `Form` footers | `p, li`: `text-wrap: pretty` (base rule) | No lone last word |
 | Buttons, rows, chips | one line; system controls | `text-wrap: balance` if they ever wrap | Labels should fit; when they wrap, keep the lines even |
@@ -111,6 +113,15 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
   `hyphenationFactor`, and `TextRenderer` only draws lines that are already broken. Hence `BalancedLines`, a
   `Layout` that proposes the narrowest width that keeps the line count (the CSS `balance` algorithm). Don't add
   `.typesettingLanguage` to fix German hyphenation: it also tightens line spacing by about 20%.
+- **`BalancedLines` is for 2-3 lines only.** It picks one width for SwiftUI's greedy wrapping. On a 5-line paragraph
+  the narrowest width that keeps 5 lines is barely under the column (word granularity), and greedy wrapping at that
+  width pushes a long word down early ("Solutions Engineer, Field / Engineering ..."): the lines grow toward the
+  bottom, the last one full (a staircase). CSS `balance` has the same limit, which is why browsers cap it at 4-6 lines.
+  Longer text uses `EvenText` / `EvenLines`, which picks every break at once (Knuth-Plass minimum raggedness, measured
+  with the card font in TextKit, 2 pt to spare) and draws the lines with explicit breaks. It breaks only at spaces
+  (never inside "full-time" or "Jul 2026–Feb 2027"), avoids starting a line with a number cut from its word
+  ("Feb / 2027") or with a dash (a spaced dash ends the line instead), keeps the greedy line count, and leaves one-line
+  text and words wider than the line to `Text`.
 - **Web**: `text-wrap: balance` works in Chrome 114+, Firefox 121+ and Safari 17.5+ (Chrome up to 6 lines, Firefox
   up to 10). `text-wrap: pretty` works in Chrome 117+ (last 4 lines only) and Safari 26+ (whole paragraph: evens the
   rag, avoids short last lines). Firefox falls back to normal wrapping. `hyphens: auto` needs `lang`

@@ -109,9 +109,10 @@ struct ScreenColorTests {
     }
   }
 
-  /// A person card's long description is balanced like other card text, as the prompt and as a caption: its last line
-  /// is no stub under full ones (user bug, v1.0.4: "Jun 2026." alone under four full lines).
-  @Test func personDescriptionIsBalanced() throws {
+  /// A person card's long description (docs/design-system.md, "Line breaking"; user bug, v1.0.4: "Jun 2026." alone
+  /// under four full lines). As the prompt: left-aligned lines with an even rag and no stub, the block centred on the
+  /// screen. As the caption: centred lines within the photo's edges, the last neither a stub nor the widest.
+  @Test func personDescriptionWrapsEvenly() throws {
     let date = Date(timeIntervalSince1970: 1_767_225_600)
     let description = "Solutions Engineer, Field Engineering EMEA, Lyon. — SE staffed full-time on the "
       + "Harbor Freight Assistant project (Jul 2026–Feb 2027); joined Acme in Jun 2026."
@@ -124,13 +125,20 @@ struct ScreenColorTests {
       state.phase = .studying
       state.isRevealed = revealed
       let screen = try Screen(StudyView(store: Store(initialState: state) { EmptyReducer() }), Self.looks[0])
-      // The description is the tallest run of lines: the prompt's hint and the caption's name are one line each.
       let lines = screen.inkLines(in: screen.band(0.14, 0.85)).filter { $0.width > 40 }
-      let paragraph = lines.suffix(revealed ? 5 : 6).prefix(5)
-      try #require(paragraph.count == 5, "\(prompt): expected 5 description lines, got \(lines)")
-      let widest = paragraph.map(\.width).max() ?? 0
-      let last = try #require(paragraph.last).width
-      #expect(last >= 0.6 * widest, "\(prompt): last line \(last) pt under a \(widest) pt line")
+      // The prompt's description sits over its one-line hint; the caption is the last run of lines.
+      let paragraph = Array(revealed ? lines.suffix(6) : lines.dropLast().suffix(5))
+      try #require(paragraph.count == (revealed ? 6 : 5), "\(prompt): got \(lines)")
+      let widest = try #require(paragraph.max { $0.width < $1.width })
+      let last = try #require(paragraph.last)
+      if revealed {
+        #expect(paragraph.allSatisfy { $0.width <= Theme.Photo.card + 1 }, "\(paragraph)")
+        #expect(last.width >= 0.6 * widest.width && last.width < widest.width, "\(paragraph)")
+      } else {
+        #expect(last.width >= 0.4 * widest.width, "\(paragraph)")
+        #expect(paragraph.allSatisfy { abs($0.minX - widest.minX) <= 2 }, "\(paragraph)")  // left-aligned
+        #expect(abs(widest.minX - (screen.size.width - widest.maxX)) <= 4, "\(widest)")  // block centred
+      }
     }
   }
 
