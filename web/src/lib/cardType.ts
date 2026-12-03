@@ -37,18 +37,31 @@ function isWordCharacter(character: string): boolean {
   return /^[\p{L}\p{N}]/u.test(character) && !/[\uFE0F\u20E3]/u.test(character);
 }
 
+/** An apostrophe between two word characters is part of the word: "cell's", "l’homme". */
+function isApostrophe(character: string): boolean {
+  return character === "'" || character === "’";
+}
+
 /** The text cut so that each word's first character is its own `accent` piece (spec 041 decision 6). A word is a run
- *  of letters or digits; characters are grapheme clusters, so "é", flags and emoji sequences are never cut. Text
- *  without spaces (CJK) is one word. The pieces joined give back the text unchanged. */
+ *  of letters or digits, apostrophes between two of them included; characters are grapheme clusters, so "é", flags
+ *  and emoji sequences are never cut. Words under 3 characters ("a", "of") get no accent. Text without spaces (CJK)
+ *  is one word. The pieces joined give back the text unchanged. */
 export function accentSegments(text: string): { text: string; accent: boolean }[] {
+  const characters = Array.from(graphemes.segment(text), ({ segment }) => segment);
+  const inWord = characters.map(
+    (character, index) =>
+      isWordCharacter(character) ||
+      (isApostrophe(character) &&
+        isWordCharacter(characters[index - 1] ?? "") &&
+        isWordCharacter(characters[index + 1] ?? "")),
+  );
   const pieces: { text: string; accent: boolean }[] = [];
-  let inWord = false;
-  for (const { segment } of graphemes.segment(text)) {
-    const accent = isWordCharacter(segment) && !inWord;
-    inWord = isWordCharacter(segment);
+  characters.forEach((character, index) => {
+    const startsWord = inWord[index] === true && inWord[index - 1] !== true;
+    const accent = startsWord && inWord[index + 1] === true && inWord[index + 2] === true;
     const last = pieces.at(-1);
-    if (!accent && last && !last.accent) last.text += segment;
-    else pieces.push({ text: segment, accent });
-  }
+    if (!accent && last && !last.accent) last.text += character;
+    else pieces.push({ text: character, accent });
+  });
   return pieces;
 }

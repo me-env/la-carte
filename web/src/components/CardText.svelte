@@ -3,8 +3,8 @@
   import { getCardStyle } from "../state/cardStyle.svelte";
 
   // A card text's content (spec 041 decision 6): with "Heavier first letter" on, each word's first character one
-  // weight step above `weight`, same colour (`card-accent`: always semibold in American Typewriter, whose medium is
-  // its regular). Off, the bare text, so the default DOM is unchanged. The spans stay inline: one string to copy.
+  // weight step above `weight`, same colour (`card-accent`: in American Typewriter, which has no medium, the regular
+  // face with a thin stroke). Off, the bare text, so the default DOM is unchanged. The spans stay inline: one string to copy.
   let { text, weight }: { text: string; weight: "font-normal" | "font-medium" } = $props();
 
   const cardStyle = getCardStyle();
