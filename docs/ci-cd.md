@@ -23,9 +23,9 @@ push to main ──┬─ API ────────────────�
                ├─ iOS unit tests                     ├─► Deploy API (Dokploy) → wait → scripts/api-live-check.sh
                └─ iOS UI build (once: build-for-testing → artifact `ui-products`)
                     ├─ iOS E2E (live API), same build ┘    ≈ 19 min after the run starts
-                    └─ iOS UI, 10 shards (light + dark), no build: download, boot, test
-                         notes │ deck │ edit-study │ widget-lengths │ ratings │ theme-report │ study-logo │
-                         connect-ai-agents │ connect-ai-settings │ rest
+                    └─ iOS UI, 12 shards (light + dark), no build: download, boot, test
+                         notes │ deck │ edit-study │ widget │ ratings │ theme-report │ study-logo │
+                         connect-ai-agents │ connect-ai-guides │ settings-signin │ curves-tokens │ rest
 
 nightly 03:00 UTC (schedule) and manual run (workflow_dispatch): same jobs as a push to main.
 The deploy job runs only on push and on a manual run of main.
@@ -40,7 +40,8 @@ order (the deploy job also has its own `deploy-api` group). A run per commit is 
 5 macOS jobs and a full run uses 6.
 The free plan runs at most 5 macOS jobs at once: unit tests + the UI build start together; when the build ends,
 E2E and 3 shards start (unit tests still run, ≈ 20 min since `ScreenColorTests` takes ≈ 14 min on CI); 2 more
-shards start when the unit job and E2E end (≈ 13 min later), the last 3 when the first 3 end.
+shards start when the unit job and E2E end (≈ 13 min later), the other 7 as earlier shards end (≈ 365 macOS
+job-minutes per full run, so the last shard ends ≈ 85 min after the UI build).
 A `pending` run on `main` is waiting for the running one (a full run is ≈ 45–55 min), not stuck. The 5 macOS slots
 are per account, not per group: a nightly (own group) and manual runs on `ci-*` branches (one group per ref) start
 next to `main`'s running run and take its slots, so it can sit with queued shards for hours (2026-11-30: main
@@ -199,27 +200,32 @@ that ran in both 46602676807 and 46632217665; 27 tests were faster, 37 over 1.5�
 xcode-27 run 46632217665 where the class finished, else 1.25 × the macos-26 mean of runs 46544230927, 46545248012,
 46602676807, 46604262858, 46619299226 (retries included).
 
-| Shard | Classes (min of tests on xcode-27, runs 46712499360 / 46737257204, retries included) | Tests |
+| Shard | Classes: median (worst) min of tests on xcode-27, retries included, runs 46876512984–47035038763 | Shard median (worst) |
 |---|---|---|
-| notes | Notes 17.8–22.7, StudyRevealLift 1.2–1.9 | 20–25 |
-| deck | Deck 24.8–26.5 | 25–27 |
-| edit-study | StudyEdit 11.6–12.0, Study 5.3–7.3, LaCarte 1.7–1.8, Launch 1.0–1.7 | 20–23 |
-| widget-lengths | Widget 14.1–17.0, StudyLengths 6.5–9.2 | 21–26 |
-| ratings | Ratings 17.4–21.1 | 17–21 |
-| theme-report | Theme 13.7, Report 10.1 (46712499360's was cancelled) | 24 |
-| study-logo | StudyAnswerAlign 6.4–8.7, StudyMilestones 7.4–11.3, Logo 3.8–6.0, Refresh 3.5–6.6 | 26–27 |
-| connect-ai-agents | ConnectAI `codingAgentGuidesAndToken_{claudeCodeCodex,openCodePiVibeCLI}_{light,dark}` ≈ 4–4.5 each (half of the 7.5–9 min two-appearance tests), Activity 8.4–9.5 | ≈ 26–27 |
-| connect-ai-settings | ConnectAI `listGuidesCopyAndClose_{light,dark}` ≈ 3.5 each, `editorGuides` 5.0–5.2, `openLeavesForPage` (never reached on CI, ≈ 2 est.); Settings 11.3–12.0 | ≈ 25–27 |
-| rest | SignIn 9.0–16.1, AccessTokens 6.5–8.0 (before the capMessage stub, f20e389) (+ any new class) | 16–24 |
+| notes | Notes 21.0 (23.2), StudyRevealLift 1.5 (1.9) | 22.5 (24.7) |
+| deck | Deck 23.5 (26.5) | 23.5 (26.5) |
+| edit-study | StudyEdit 11.0 (15.0), Study 2.0, LaCarte 1.9, Launch 1.3, StudyLengths 6.6 (7.2) | 22.8 (27) |
+| widget | Widget 16.6 (22.4), StudyLineBreak 1.6 (1.9) | 18.2 (24.3) |
+| ratings | Ratings 17.0 (19.6) | 17.0 (19.6) |
+| theme-report | Theme 13.8 (17.2), Report 10.0 (10.1) | 23.8 (27.3) |
+| study-logo | StudyAnswerAlign 6.4 (10.6), StudyMilestones 6.0 (10.4), Logo 5.2 (5.7), Refresh 4.2 (5.5) | 22.3 (26.5) |
+| connect-ai-agents | ConnectAI `codingAgentGuidesAndToken_*_{light,dark}` 16.8 (18.0), Activity 4.8 (7.5) | 22 (25.5) |
+| connect-ai-guides | ConnectAI, the other tests 18.1 (20.5) | 18.1 (20.5) |
+| settings-signin | Settings 9.7 (13.5), SignIn 8.2 (12.1) | 18 (25.6) |
+| curves-tokens | Curves 11.0 (14.2), AccessTokens 5.1 (9.0) | 16 (23.2) |
+| rest | Rerate 7.0 (7.5), InstantFrame ≈ 5–6 (6.3), Transit ≈ 7 (never reached on CI; 4 mock tests), StudyLatency (live only, skips) + any new class | ≈ 19 (≈ 22) |
 
-Each shard job ≈ tests + 2 min (xcodebuild, export) + 5 min (download, boot): ≈ 27–34 min. The worst shard leaves
-≈ 9 min under the 36 min deadline: one retried test (≈ 4–5 min on CI) fits; a test burning its 600 s allowance and
-its retry does not, by design (it is stopped, its screenshots uploaded).
+Each shard job ≈ tests + ≈ 2 min (xcodebuild start, export) + ≈ 6–8 min (setup, download, boot, upload): ≈ 25–33
+min. The step stops at 36 min, which leaves ≈ 33 min of test cases. A class's time varies up to 1.5× from run to run
+(shared runners: app launches 9–18 s, single queries 10–30 s on bad runs), so the rule is **median ≤ ≈ 22 min of tests
+per shard**: its slow run (≤ ≈ 30) plus one retried test still fits. A test burning its 600 s allowance and its retry
+does not, by design (it is stopped, its screenshots uploaded).
 
-Why 10: ConnectAI alone needed 35–40+ min (5 tests of 5–9 min on CI, two of them retried) and timed out in both runs;
-edit-settings ran 32–34 min of tests. 255 worst-case minutes over 9 shards would be ≈ 28 each, at the warning line.
-The 10th shard costs ≈ 7 macOS runner-minutes (download + boot) and at most one more short wave on the 5 macOS
-slots (≈ +10 min wall-clock on a full run), a fair price for a green `main`.
+Why 12 (2026-12-03): one simulator per runner stays (the xcode-27 runner has 3 vCPUs and 7 GB; the slow launches and
+queries are CPU starvation on that VM, and a second simulator would make the time-bounded tests worse). The extra 2
+shards cost ≈ 2 × 8 = 16 macOS job-minutes (setup + download + boot) per full run, ≈ +3 min wall-clock on the 5 slots;
+`rest` stops burning a 42 min job that ended red with 3 classes never run, so the net is ≈ +0–5 min, for a `main`
+whose every class runs.
 
 2026-11-25: `rest` had grown to Logo + Notes + StudyEdit + StudyLengths + StudyMilestones + Refresh + Widget
 (≈ 48 min of tests) and hit the 40 min step timeout on every run since 2026-11-23 (runs 45137446390, 45165043450,
@@ -235,6 +241,15 @@ where AccessTokens + 1 ConnectAI test alone took 19 min). ConnectAI got its own 
 2026-12-02: connect-ai still hit the 40 min step timeout (46712499360, 46737257204; 10 min allowance exceeded, then
 the retry). QA split its long tests into light/dark (6afb161); they run in `connect-ai-agents` with Activity, the
 rest of ConnectAI with Settings (`connect-ai-settings`), edit-settings → `edit-study`, ratings-activity → `ratings`.
+2026-12-03: `rest` (the catch-all) had collected every class added since 2026-12-01 (Curves 035, StudyLatency 037,
+Rerate 038, Transit 039, InstantFrame 040, StudyLineBreak) on top of SignIn + AccessTokens: ≈ 45 min of tests. It hit
+the 36 min deadline on 5 runs in a row (46997957730 a9a9d6c, 47003754273 and 47009366441 26bc2e2, 47035038763 687efac;
+Transit and StudyLatency never ran on CI, SignIn rarely finished). The "xcodebuild crash" in 46997957730 is the stack
+xcodebuild prints when `ci/ui-test.sh` interrupts it at the deadline (that run's `connect-ai-settings` also hit the
+deadline: 32 min of tests). Fix: 12 shards (table above); `widget-lengths` → `widget`, `connect-ai-settings` →
+`connect-ai-guides` + `settings-signin`, new `curves-tokens`; `rest` keeps Rerate, InstantFrame, Transit, StudyLatency.
+**A new class must move out of `rest` in the feature that adds it** (QA adds it to a shard with room, or asks
+cicd-lead): the 30 min warning alone was ignored for two days.
 
 **Quarantine** (`-skip-testing` in the shard, `ci.yml`). A quarantined test still runs locally and in
 `ui-only.yml`; the owner fixes it, then removes the skip.

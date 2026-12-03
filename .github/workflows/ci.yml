@@ -1,7 +1,7 @@
 name: CI
 # Pipeline map, gates and timings: docs/ci-cd.md.
 #   pull_request            API + web + API image + iOS unit + UI smoke (≈10 min)
-#   push to main            API + web + API image + E2E → Deploy API; iOS unit; UI build once → full UI suite (10 shards) + E2E
+#   push to main            API + web + API image + E2E → Deploy API; iOS unit; UI build once → full UI suite (12 shards) + E2E
 #   nightly, manual run     everything, same as a push to main (manual run on main also re-tries the deploy)
 # Path filters (job "changes", ci/changes.sh): PRs and pushes run only what their changes need. docs-only: nothing;
 # api-only: API, web and image jobs (+ on main: UI build, E2E, deploy), no iOS unit or UI shards; web-only: web + image
@@ -322,14 +322,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 10 shards of ≈ 20–26 min of tests each on xcode-27 (worst of runs 46712499360, 46737257204; the step stops the
-        # tests at 36 min, times out at 40; warning above 30), so one retried test (≤ 10 min allowance) still fits.
-        # docs/ci-cd.md → Shards. ConnectAI needed 35–40+ min on its own (5 tests of 5–9 min on CI, two retried; runs
-        # 46712499360, 46737257204): its light/dark coding-agent tests run in connect-ai-agents, the rest with
-        # Settings. The last shard runs every class the others don't name (-skip-testing), so a new UI test class
-        # always runs somewhere: move it to a named shard when the summary warns (> 30 min of tests). MarketingUITests
-        # is not a test suite (demo frames, owner: marketing) and never runs on CI. Quarantined tests (owner, fix:
-        # docs/ci-cd.md → Quarantine) are -skip-testing'd in their shard.
+        # 12 shards of ≈ 16–23 min of tests each (median) on xcode-27, ≤ 27 at the worst measured (runs 46876512984 to
+        # 47035038763; docs/ci-cd.md → Shards). The step stops the tests at 36 min (≈ 33 min of test cases) and times out
+        # at 40; warning above 30. Per-class time on CI varies up to 1.5× between runs (shared runners), so a shard's
+        # median stays ≤ ≈ 22 min: its slow run plus one retried test still fits. ConnectAI's light/dark coding-agent
+        # tests run in connect-ai-agents, the rest of ConnectAI in connect-ai-guides. The last shard runs every class the
+        # others don't name (-skip-testing), so a new UI test class always runs somewhere: move it to a named shard as
+        # soon as it lands (rest is sized for ≈ 20 min; a class left there hit the deadline on 5 runs, 2026-12-02/03).
+        # MarketingUITests is not a test suite (demo frames, owner: marketing) and never runs on CI. Quarantined tests
+        # (owner, fix: docs/ci-cd.md → Quarantine) are -skip-testing'd in their shard.
         shard:
           - name: notes
             tests: >-
@@ -343,10 +344,11 @@ jobs:
               -only-testing:LaCarteUITests/LaCarteUITests
               -only-testing:LaCarteUITests/StudyUITests
               -only-testing:LaCarteUITests/LaunchUITests
-          - name: widget-lengths
+              -only-testing:LaCarteUITests/StudyLengthsUITests
+          - name: widget
             tests: >-
               -only-testing:LaCarteUITests/WidgetUITests
-              -only-testing:LaCarteUITests/StudyLengthsUITests
+              -only-testing:LaCarteUITests/StudyLineBreakUITests
           - name: ratings
             tests: -only-testing:LaCarteUITests/RatingsUITests
           - name: theme-report
@@ -366,14 +368,21 @@ jobs:
               -only-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken_openCodePiVibeCLI_light
               -only-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken_openCodePiVibeCLI_dark
               -only-testing:LaCarteUITests/ActivityUITests
-          - name: connect-ai-settings
+          - name: connect-ai-guides
             tests: >-
               -only-testing:LaCarteUITests/ConnectAIUITests
               -skip-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken_claudeCodeCodex_light
               -skip-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken_claudeCodeCodex_dark
               -skip-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken_openCodePiVibeCLI_light
               -skip-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken_openCodePiVibeCLI_dark
+          - name: settings-signin
+            tests: >-
               -only-testing:LaCarteUITests/SettingsUITests
+              -only-testing:LaCarteUITests/SignInUITests
+          - name: curves-tokens
+            tests: >-
+              -only-testing:LaCarteUITests/CurvesUITests
+              -only-testing:LaCarteUITests/AccessTokensUITests
           - name: rest
             tests: >-
               -only-testing:LaCarteUITests
@@ -381,21 +390,25 @@ jobs:
               -skip-testing:LaCarteUITests/StudyRevealLiftUITests
               -skip-testing:LaCarteUITests/DeckUITests
               -skip-testing:LaCarteUITests/StudyEditUITests
-              -skip-testing:LaCarteUITests/SettingsUITests
               -skip-testing:LaCarteUITests/LaCarteUITests
               -skip-testing:LaCarteUITests/StudyUITests
               -skip-testing:LaCarteUITests/LaunchUITests
-              -skip-testing:LaCarteUITests/WidgetUITests
               -skip-testing:LaCarteUITests/StudyLengthsUITests
+              -skip-testing:LaCarteUITests/WidgetUITests
+              -skip-testing:LaCarteUITests/StudyLineBreakUITests
               -skip-testing:LaCarteUITests/RatingsUITests
-              -skip-testing:LaCarteUITests/ActivityUITests
               -skip-testing:LaCarteUITests/ThemeUITests
               -skip-testing:LaCarteUITests/ReportUITests
               -skip-testing:LaCarteUITests/StudyAnswerAlignUITests
               -skip-testing:LaCarteUITests/LogoUITests
               -skip-testing:LaCarteUITests/StudyMilestonesUITests
               -skip-testing:LaCarteUITests/RefreshUITests
+              -skip-testing:LaCarteUITests/ActivityUITests
               -skip-testing:LaCarteUITests/ConnectAIUITests
+              -skip-testing:LaCarteUITests/SettingsUITests
+              -skip-testing:LaCarteUITests/SignInUITests
+              -skip-testing:LaCarteUITests/CurvesUITests
+              -skip-testing:LaCarteUITests/AccessTokensUITests
               -skip-testing:LaCarteUITests/MarketingUITests
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
