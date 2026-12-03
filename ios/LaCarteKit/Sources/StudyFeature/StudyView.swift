@@ -294,7 +294,7 @@ public struct StudyView: View {
       }
 
     case let .caughtUp(nextDue):
-      caughtUp(subtitle: nextDue.flatMap { Self.nextDueText($0, now: .now) })
+      caughtUp(nextDue: nextDue)
 
     case .empty:
       centeredMessage {
@@ -401,7 +401,7 @@ public struct StudyView: View {
     (.other, "Other…"),
   ]
 
-  private func caughtUp(subtitle: String?) -> some View {
+  private func caughtUp(nextDue: Date?) -> some View {
     centeredMessage {
       CurvesView(store: store.scope(\.curves, action: \.curves)) {
         Text("All caught up")
@@ -409,11 +409,8 @@ public struct StudyView: View {
           .balancedLines()
           .foregroundStyle(Theme.ink)
           .accessibilityIdentifier("study.message")
-        if let subtitle {
-          Text(subtitle)
-            .font(.meta)
-            .foregroundStyle(Theme.secondaryInk)
-            .accessibilityIdentifier("study.nextDue")
+        if let nextDue {
+          nextDueLine(nextDue)
         }
       }
     }
@@ -423,6 +420,20 @@ public struct StudyView: View {
       }
     }
     .onAppear { store.send(.caughtUpAppeared) }
+  }
+
+  /// Counts down every second. Once the time has passed the line keeps its height, blank, so the title and logo
+  /// don't move while the next card loads (spec 040).
+  private func nextDueLine(_ nextDue: Date) -> some View {
+    TimelineView(.periodic(from: .now, by: 1)) { context in
+      let text = Self.nextDueText(nextDue, now: context.date)
+      Text(text ?? " ")
+        .font(.meta)
+        .foregroundStyle(Theme.secondaryInk)
+        .opacity(text == nil ? 0 : 1)
+        .accessibilityHidden(text == nil)
+        .accessibilityIdentifier("study.nextDue")
+    }
   }
 
   /// SwiftUI drops `accessibilityIdentifier` on an alert's text field, so it's set on the UIKit field once shown.

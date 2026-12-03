@@ -15,6 +15,12 @@
 	<key>LaCarteDefaultAPIURL</key>
 	<string>$(LA_CARTE_DEFAULT_API_URL)</string>
 	<!-- OS encryption only (HTTPS, Keychain): exempt, see docs/release-app-store.md. -->
+	<!-- Theme.background (light/dark), so a cold launch doesn't change tint when the first frame lands (spec 040). -->
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+	</dict>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 </dict>
