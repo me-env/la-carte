@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { answerHint, descriptionRuns, leads, lineCount, promptTier, tierClass } from "../lib/cardText";
+  import { answerHint, descriptionRuns, leads, lineCount, paragraphs, promptTier, tierClass } from "../lib/cardText";
   import { getCardStyle } from "../state/cardStyle.svelte";
   import { noteFields, type Card } from "../lib/types";
   import CardText from "./CardText.svelte";
@@ -28,9 +28,10 @@
   // as a caption, centred and balanced, `max-w-caption` under a photo (wider than any photo), the column on a phone
   // (`w-full`; `w-caption max-w-full` would widen the shrink-to-fit column past the screen). Both break only at
   // spaces, no hyphenation (`card-wrap`). A joined run is a short inline `whitespace-nowrap` span (`descriptionRuns`);
-  // a word wider than the line still breaks, never clips.
+  // a word wider than the line still breaks, never clips. Each paragraph is its own block (`paragraphs`): Chromium
+  // balances a block only up to its first newline.
   const cardStyle = getCardStyle();
-  const runs = $derived(descriptionRuns(card.fields.description ?? ""));
+  const description = $derived(paragraphs(card.fields.description ?? "").map(descriptionRuns));
   const descriptionPrompt = $derived(card.prompt.includes("description"));
   let descriptionEl = $state<HTMLElement>();
   let descriptionLines = $state(1);
@@ -44,7 +45,7 @@
 
   // As the question, re-measured when the text, its font (spec 041) or the window changes, as CardFace does.
   $effect(() => {
-    void [runs, descriptionEl, cardStyle?.typeface, cardStyle?.firstLetter];
+    void [description, descriptionEl, cardStyle?.typeface, cardStyle?.firstLetter];
     if (!descriptionPrompt) return;
     const measure = () => {
       if (!descriptionEl) return;
@@ -106,9 +107,11 @@
       ]}
       data-testid={testid}
     >
-      {#each runs as run, index (index)}{#if run.joined}<span class="whitespace-nowrap">
-            <CardText text={run.text} weight="font-normal" />
-          </span>{:else}<CardText text={run.text} weight="font-normal" />{/if}{/each}
+      {#each description as runs, p (p)}<span class="block">
+          {#each runs as run, index (index)}{#if run.joined}<span class="whitespace-nowrap">
+                <CardText text={run.text} weight="font-normal" />
+              </span>{:else}<CardText text={run.text} weight="font-normal" />{/if}{/each}
+        </span>{/each}
     </p>
   {/if}
 {/snippet}

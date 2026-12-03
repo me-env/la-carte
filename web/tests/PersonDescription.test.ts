@@ -3,7 +3,7 @@
 import { render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import PersonCard from "../src/components/PersonCard.svelte";
-import { descriptionRuns } from "../src/lib/cardText";
+import { descriptionRuns, paragraphs } from "../src/lib/cardText";
 import { personCard } from "./fakes";
 
 const text =
@@ -84,7 +84,24 @@ describe("descriptionRuns", () => {
   });
 });
 
+describe("paragraphs", () => {
+  it("splits after each newline and joins back to the same text", () => {
+    expect(paragraphs("CEO\n\n2024 — now")).toEqual(["CEO\n", "\n", "2024 — now"]);
+    expect(paragraphs("Mistral CEO")).toEqual(["Mistral CEO"]);
+    expect(paragraphs("")).toEqual([""]);
+  });
+});
+
 describe("PersonCard description", () => {
+  it("one block per paragraph, so each is balanced; the copied text keeps the newlines", () => {
+    const multi = "Head of Design at Northwind, Berlin.\nPreviously led the mobile team at Contoso (2019–2023).";
+    const el = description(["photo"], true, { description: multi });
+    expect([...el.children].map((child) => [child.className, child.textContent])).toEqual([
+      ["block", "Head of Design at Northwind, Berlin.\n"],
+      ["block", "Previously led the mobile team at Contoso (2019–2023)."],
+    ]);
+  });
+
   it("as a caption: centred, balanced, the caption width within its column, no hyphenation, newlines kept", () => {
     const el = description(["photo"], true);
     expect(el.className.split(" ")).toEqual(

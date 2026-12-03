@@ -67,6 +67,12 @@ export function answerHint(answer: string[], fields: Record<string, string>): st
   return `${list.charAt(0).toUpperCase()}${list.slice(1)}?`;
 }
 
+/** The paragraphs of a text, each keeping its trailing newline, so they join back to it ("a\n\nb" → "a\n", "\n", "b").
+ *  Each one is its own block: Chromium balances only up to a forced break, and leaves the lines after it greedy. */
+export function paragraphs(text: string): string[] {
+  return text.split(/(?<=\n)/);
+}
+
 /** The longest joined run: a small local pair, never a chain long enough to drop to the next line whole. */
 export const joinedRunLimit = { words: 3, characters: 24 };
 

@@ -35,7 +35,8 @@ const reveal = async () => {
   await fireEvent.keyUp(window, { key: " " });
 };
 /** The accented characters of an element and their classes. */
-const accents = (el: HTMLElement) => [...el.querySelectorAll("span")].map((span) => [span.textContent, span.className]);
+const accents = (el: HTMLElement) =>
+  [...el.querySelectorAll("span.card-accent")].map((span) => [span.textContent, span.className]);
 
 describe("Study: card font options (spec 041)", () => {
   it("with the defaults, the card text is bare text (AC 2) in the card font class (AC 3)", async () => {
