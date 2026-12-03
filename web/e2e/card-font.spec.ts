@@ -193,6 +193,14 @@ async function rateGood(page: Page) {
   await page.keyboard.press("3");
 }
 
+/** Rates the deck's last card and waits for "All caught up": that screen lands only once the queue reload the rating
+ *  starts (`/cards/due` + `/stats`) has answered. A reload while those are in flight cancels them, and WebKit logs
+ *  each cancelled fetch as "… due to access control checks" (CI 47111113944), failing the AC 4 console check. */
+async function rateLast(page: Page) {
+  await rateGood(page);
+  await expect(page.getByTestId("study.message")).toHaveText("All caught up");
+}
+
 /** A fresh deck for one pass: short, apostrophe, long, CJK + emoji, then a person (name → photo + description). */
 async function seed(user: User) {
   await addCards(user, [short, apostrophe, long, cjk]);
@@ -344,7 +352,7 @@ for (const size of sizes) {
         await expect(page.getByTestId("study.card")).toContainText(person.name);
         await page.getByTestId("study.reveal").click();
         await expect(page.getByTestId("study.card")).toContainText(person.description);
-        await rateGood(page);
+        await rateLast(page);
 
         // Each styled pass studies a fresh copy of the deck (the same texts).
         for (const [label, style] of [
@@ -462,7 +470,7 @@ for (const size of sizes) {
           await expectCardText(description, person.description, style, 400);
           await expectCardText(name_, person.name, style, 500);
           await shot(page, browserName, name(`study-${label}-person`));
-          await rateGood(page);
+          await rateLast(page);
         }
         await useStyle(page, styles.standard);
       });

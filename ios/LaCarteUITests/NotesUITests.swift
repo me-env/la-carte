@@ -793,7 +793,12 @@ final class NotesUITests: XCTestCase {
     let app = launch(api: .live(url))
     // Spec 015b #13/#14 (amended): the photo → name card can't be asked, so it's skipped and reported
     // (broken_photo, held); the description card shows the placeholder in its answer, and is reported too.
-    XCTAssertTrue(el(app, "study.reveal").waitFor(timeout: 10), "no card")
+    // The photo → name card comes first; the description card only shows once that photo has failed (CardPhoto's
+    // 10 s timeout at worst) and the card is skipped. `study.reveal` already exists under the hidden photo card, so
+    // wait for the description card's own text, with room for that timeout on a slow runner (CI 47111113944: blank
+    // screen until ~30 s after launch, 8 s accessibility stalls).
+    let prompt = app.staticTexts.matching(NSPredicate(format: "label == %@", "e2e test person")).firstMatch
+    XCTAssertTrue(prompt.waitFor(timeout: 40), "the description card never showed")
     assertTexts(app, in: "study.front", ["e2e test person"])
     el(app, "study.reveal").tap()
     waitForLabel(el(app, "study.photo"), "Photo, not loaded", timeout: 15)
