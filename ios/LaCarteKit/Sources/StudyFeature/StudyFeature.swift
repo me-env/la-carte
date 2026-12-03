@@ -807,7 +807,8 @@ extension Card {
     }
   }
 
+  /// "" for a side without fields (a station card's answer), never a crash.
   private func fieldName(_ side: StudyFeature.State.Field) -> String {
-    side == .front ? prompt[0] : answer[0]
+    (side == .front ? prompt.first : answer.first) ?? ""
   }
 }

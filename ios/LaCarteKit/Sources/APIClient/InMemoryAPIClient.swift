@@ -170,6 +170,7 @@ extension APIClient {
         return notes.filter { $0.matches(query) }.map { withNext($0, queued, at: now) }
       },
       addNote: { draft in
+        if draft.type == .station { throw stationRefused }
         let now = clock()
         let directions =
           draft.directions.isEmpty && draft.type == .basic
@@ -192,6 +193,7 @@ extension APIClient {
         let now = clock()
         return try deck.withValue { notes in
           guard let index = notes.firstIndex(where: { $0.id == id }) else { throw notFound }
+          if notes[index].type == .station { throw stationRefused }
           let kept = notes[index].cards
           notes[index].fields = notes[index].fields.merging(draft.fields) { $1 }.filter { !$0.value.isEmpty }
           notes[index].cards = draft.directions.map { direction in
@@ -317,6 +319,11 @@ let siblingBury: TimeInterval = 6 * 3600
 
 private let notFound = APIError(statusCode: 404, message: "Not found")
 
+/// Station notes come only from a network import (spec 039 decision 7), as on the API.
+private let stationRefused = APIError(
+  statusCode: 422, message: #"{"detail":"Station notes come from a network: use add_network."}"#
+)
+
 extension Note.Card {
   /// The mock's naive scheduling: Forgot comes back in 10 minutes, any other rating in a day.
   mutating func schedule(_ rating: Rating, now: Date) {
@@ -353,7 +360,8 @@ extension Note {
 extension Card {
   var isLearning: Bool { state == .learning || state == .relearning }
 
-  /// The card as `/cards` returns it: the note's data plus this direction's schedule.
+  /// The card as `/cards` returns it: the note's data plus this direction's schedule. A station card's strip and
+  /// texts come from `[Card].transitFixtures`: the mock holds no network to build them from.
   init(note: Note, card: Note.Card) {
     func side(_ names: [String]) -> String {
       names.compactMap { note.fields[$0] }.joined(separator: "\n")
@@ -373,6 +381,11 @@ extension Card {
       createdAt: note.createdAt,
       updatedAt: note.updatedAt
     )
+    if note.type == .station, let fixture = [Card].transitFixtures.first(where: { $0.id == card.id }) {
+      front = fixture.front
+      back = fixture.back
+      transit = fixture.transit
+    }
   }
 }
 

@@ -573,6 +573,15 @@ struct DeckFeatureTests {
     #expect(notes[2].stateText == "2 directions")
   }
 
+  /// Spec 039 AC 24: a station row is its name, then its network.
+  @Test func aStationRowShowsItsNameThenItsNetwork() {
+    let chatelet = [Note].transitFixtures[0]
+    #expect(chatelet.title == "Châtelet")
+    #expect(chatelet.subtitle == "Paris metro")
+    #expect(chatelet.stateText == "2 cards")
+    #expect([Note].transitFixtures[1].stateText == nil)
+  }
+
   private func loaded(_ notes: [Note]) -> DeckFeature.State {
     var state = DeckFeature.State()
     state.notes = IdentifiedArray(uniqueElements: notes)

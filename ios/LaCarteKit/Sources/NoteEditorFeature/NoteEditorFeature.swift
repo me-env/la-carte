@@ -39,8 +39,12 @@ public struct NoteEditorFeature {
       !directions.contains(direction) && !isComplete(direction)
     }
 
+    /// A station comes from its network (spec 039 decision 7): shown, never edited here.
+    var isReadOnly: Bool { note?.type == .station }
+
     var canSave: Bool {
-      !isSaving
+      !isReadOnly
+        && !isSaving
         && isFilled(type.requiredFields)
         && !directions.isEmpty
         && directions.allSatisfy(isComplete)
@@ -210,7 +214,7 @@ extension NoteType {
   var defaultDirections: [Direction] {
     switch self {
     case .basic: [Direction(prompt: ["front"], answer: ["back"]), Direction(prompt: ["back"], answer: ["front"])]
-    case .person: []
+    case .person, .station: []
     }
   }
 
@@ -218,6 +222,7 @@ extension NoteType {
     switch self {
     case .basic: ["front", "back"]
     case .person: ["name"]
+    case .station: []
     }
   }
 

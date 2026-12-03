@@ -165,8 +165,8 @@ let package = Package(
 
     // MARK: UI foundation (no TCA)
     // Resources: Google's "G" and a Google Sans subset for `ContinueWithGoogleButton` (spec 030c).
-    .target(name: "DesignSystem", resources: [.process("Resources")]),
-    .testTarget(name: "DesignSystemTests", dependencies: ["DesignSystem"]),
+    .target(name: "DesignSystem", dependencies: ["APIClient"], resources: [.process("Resources")]),
+    .testTarget(name: "DesignSystemTests", dependencies: ["DesignSystem", "APIClient"]),
   ],
   swiftLanguageModes: [.v6]
 )

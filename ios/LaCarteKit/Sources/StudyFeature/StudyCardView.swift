@@ -43,7 +43,7 @@ struct StudyCardView: View {
   /// person card's text prompt, spec 014d, and a basic question that would sit high: it starts centred, spec 017).
   /// The rating row shares the card text's `.accessibility2` cap so it never outgrows the card.
   var body: some View {
-    let lift = card.type == .person || reduceMotion
+    let lift = card.type != .basic || reduceMotion
       ? 0 : Self.revealLift(card: cardHeight, question: questionHeight, pair: pairHeight)
     return VStack(spacing: Theme.Spacing.m) {
       ScrollViewReader { proxy in
@@ -52,7 +52,13 @@ struct StudyCardView: View {
           // transition, so the next card popped in.
           ZStack {
             Group {
-              if card.type == .person {
+              if card.type == .station {
+                if let transit = card.transit {
+                  station(transit)
+                } else {
+                  stationWithoutStrip
+                }
+              } else if card.type == .person {
                 person(card)
               } else {
                 VStack(spacing: Theme.Spacing.m) {
@@ -420,6 +426,58 @@ struct StudyCardView: View {
 
     /// 3+ lines: the side is leading-aligned.
     var isMultiline: Bool { height > twoLines + 1 }
+  }
+
+  /// A station card (spec 039): its strip or its lines, revealed in place; no inline edit (AC 23). `study.front` wraps
+  /// the whole prompt; `study.back` is the revealed stop name (strip) or the roundel row (lines), as on the web.
+  private func station(_ transit: Transit) -> some View {
+    // Its own container around the strip's or the lines' one. A container whose only child is another container
+    // merges into it (one element, the outer id wins), so a hidden, empty sibling keeps the two apart.
+    VStack(spacing: 0) {
+      switch transit.angle {
+      case .neighbours:
+        TransitStrip(transit: transit, revealed: isRevealed)
+      case .lines:
+        VStack(spacing: Theme.Station.linesGap) {
+          // Recedes on reveal, as every card's question (spec 017 #17).
+          Text(card.fields["name"] ?? "")
+            .font(.cardFace)
+            .animation(Theme.Motion.standard) { $0.foregroundStyle(isRevealed ? Theme.recededInk : Theme.ink) }
+            .multilineTextAlignment(.center)
+            .balancedLines()
+            .accessibilityIdentifier("study.lines.station")
+          TransitLinesRow(lines: transit.lines, revealed: isRevealed, roundelIdentifier: "study.lines.roundel")
+            .frame(maxWidth: Theme.Station.maxWidth)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("study.back")
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("study.lines")
+      }
+      Color.clear.frame(width: 0, height: 0).accessibilityElement().accessibilityHidden(true)
+    }
+    .accessibilityElement(children: .contain)
+    .accessibilityActions { cardActions }
+    .accessibilityIdentifier("study.front")
+  }
+
+  /// A station card the server sent no strip for: its plain-text sides, read-only. A station card has no answer
+  /// fields, so the basic card's text path would have none to show.
+  private var stationWithoutStrip: some View {
+    VStack(spacing: Theme.Spacing.m) {
+      Text(card.front)
+        .font(CardText.promptFont(card.front).font)
+        .foregroundStyle(isRevealed ? Theme.recededInk : Theme.ink)
+        .accessibilityIdentifier("study.front")
+      Text(card.back)
+        .font(CardText.answerFont(card.back, questionLeads: false).font)
+        .foregroundStyle(Theme.ink)
+        .opacity(isRevealed ? 1 : 0)
+        .accessibilityHidden(!isRevealed)
+        .accessibilityIdentifier("study.back")
+    }
+    .multilineTextAlignment(.center)
+    .accessibilityActions { cardActions }
   }
 
   /// A person card (spec 014d): photo, name and description end centred as one composition under the photo.

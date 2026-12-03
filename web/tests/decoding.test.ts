@@ -1,17 +1,34 @@
 // The web's DecodingTests (spec 034 decision 9): real API responses (tests/fixtures, captured from a local API)
 // carry exactly the keys `lib/types.ts` declares. A contract change fails here until the types follow.
+// The station fixtures: Paris metro lines 1, 3bis and 13 imported through POST /networks on a scratch API.
 import { describe, expect, it } from "vitest";
-import type { AnalyticsConfig, Card, DeckStats, Me, Note, NoteCard, PersonalToken, Report } from "../src/lib/types";
+import type {
+  AnalyticsConfig,
+  Card,
+  DeckStats,
+  Me,
+  Network,
+  Note,
+  NoteCard,
+  PersonalToken,
+  Report,
+  Station,
+  Transit,
+} from "../src/lib/types";
+import { isKnown } from "../src/lib/types";
 import analyticsConfig from "./fixtures/analytics-config.json";
 import analyticsConfigOff from "./fixtures/analytics-config-off.json";
 import cardReviewed from "./fixtures/card-reviewed.json";
 import cardsDue from "./fixtures/cards-due.json";
+import cardsDueStation from "./fixtures/cards-due-station.json";
 import me from "./fixtures/me.json";
 import noteCreated from "./fixtures/note-created.json";
 import noteFetched from "./fixtures/note-fetched.json";
 import noteUpdated from "./fixtures/note-updated.json";
 import noteBasic from "./fixtures/note-basic.json";
 import notePerson from "./fixtures/note-person.json";
+import networks from "./fixtures/networks.json";
+import noteStation from "./fixtures/note-station.json";
 import notes from "./fixtures/notes.json";
 import report from "./fixtures/report.json";
 import stats from "./fixtures/stats.json";
@@ -38,8 +55,9 @@ const cardKeys = keys<Card>(
   "last_review",
   "created_at",
   "updated_at",
+  "transit",
 );
-const noteKeys = keys<Note>("id", "type", "fields", "cards", "next", "created_at", "updated_at");
+const noteKeys = keys<Note>("id", "type", "fields", "cards", "next", "created_at", "updated_at", "station");
 const noteCardKeys = keys<NoteCard>("id", "prompt", "answer", "state", "due", "last_review");
 
 describe("decoding real API responses", () => {
@@ -47,9 +65,74 @@ describe("decoding real API responses", () => {
     const cards = decode<Card[]>(cardsDue);
     for (const card of cards) expect(sorted(card)).toEqual(cardKeys);
     expect(cards.map((card) => card.type)).toContain("person");
+    expect(cards.every((card) => card.transit === null)).toBe(true);
     const person = cards.find((card) => card.prompt.includes("photo"))!;
     expect(person.answer).toEqual(["name", "description"]);
     expect(person.fields.photo).toMatch(/^https:/);
+  });
+
+  it("GET /cards/due: station cards of both angles, with their transit (spec 039 AC 26)", () => {
+    const cards = decode<Card[]>(cardsDueStation);
+    const transitKeys = keys<Transit>("angle", "network", "line", "stops", "hidden", "from", "to", "lines");
+    for (const card of cards) {
+      expect(sorted(card)).toEqual(cardKeys);
+      expect(card.type).toBe("station");
+      expect(sorted(card.transit!)).toEqual(transitKeys);
+      expect(card.answer).toEqual([]);
+    }
+    const strip = cards.find((card) => card.transit!.angle === "neighbours")!;
+    expect(strip.prompt).toEqual(["neighbours", "1"]);
+    expect(sorted(strip.transit!.line!)).toEqual(["color", "line", "text_color"]);
+    expect(strip.transit!.stops[strip.transit!.hidden!]).toBe(strip.back);
+    const lines = cards.find((card) => card.transit!.angle === "lines")!;
+    expect(lines.prompt).toEqual(["lines"]);
+    expect([lines.transit!.line, lines.transit!.hidden, lines.transit!.stops]).toEqual([null, null, []]);
+    expect(lines.transit!.lines.map((line) => line.line).join(" · ")).toBe(lines.back);
+  });
+
+  it("a station card of an unknown angle (a future `map`) is skipped like an unknown type (spec 039 AC 27)", () => {
+    const cards = decode<Card[]>(cardsDueStation);
+    expect(cards.every(isKnown)).toBe(true);
+    const map = { ...cards[0]!, transit: { ...cards[0]!.transit!, angle: "map" } };
+    expect(isKnown(map)).toBe(false);
+  });
+
+  it("GET /notes/{id} of a station: fields name and network, and its station (spec 039 AC 26)", () => {
+    const note = decode<Note>(noteStation);
+    expect(sorted(note)).toEqual(noteKeys);
+    for (const card of note.cards) expect(sorted(card)).toEqual(noteCardKeys);
+    expect(sorted(note.fields)).toEqual(["name", "network"]);
+    expect(sorted(note.station!)).toEqual(keys<Station>("network", "attribution", "lines", "position", "neighbours"));
+    expect(sorted(note.station!.neighbours[0]!)).toEqual(["line", "station", "toward"]);
+  });
+
+  it("GET /networks: [Network] (spec 039 AC 26)", () => {
+    const list = decode<Network[]>(networks);
+    for (const network of list) {
+      expect(sorted(network)).toEqual(
+        keys<Network>(
+          "id",
+          "name",
+          "city",
+          "bundled",
+          "in_deck",
+          "source",
+          "licence",
+          "attribution",
+          "stations",
+          "lines",
+          "angles",
+          "lines_chosen",
+          "cards",
+        ),
+      );
+      for (const line of network.lines) expect(sorted(line)).toEqual(["color", "line", "stations", "text_color"]);
+    }
+    // Paris imported, the other bundled networks not.
+    expect(list.map((network) => [network.name, network.in_deck]).filter(([, inDeck]) => inDeck)).toEqual([
+      ["Paris metro", true],
+    ]);
+    expect(list.length).toBeGreaterThan(1);
   });
 
   it("POST /cards/{id}/review: the rescheduled Card", () => {
@@ -86,6 +169,7 @@ describe("decoding real API responses", () => {
   it("notes: Note with nested cards and next", () => {
     for (const note of decode<Note[]>([noteBasic, notePerson, ...notes])) {
       expect(sorted(note)).toEqual(noteKeys);
+      expect(note.station).toBeNull();
       for (const card of note.cards) expect(sorted(card)).toEqual(noteCardKeys);
     }
     const person = decode<Note>(notePerson);

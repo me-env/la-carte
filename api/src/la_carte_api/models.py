@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import fsrs
 from pydantic import AwareDatetime, BaseModel, ConfigDict, field_validator, model_validator
 from pydantic import Field as PydanticField
-from sqlmodel import JSON, Column, Field, ForeignKey, Index, SQLModel, Uuid
+from sqlmodel import JSON, Column, Field, ForeignKey, Index, SQLModel, UniqueConstraint, Uuid
 
 from la_carte_api import config
 from la_carte_api.db import UTCDateTime
@@ -38,6 +38,7 @@ class CardState(StrEnum):
 class NoteType(StrEnum):
     basic = "basic"
     person = "person"
+    station = "station"  # one station of a transit network (spec 039), made by `add_network`
 
 
 class ReportReason(StrEnum):
@@ -330,9 +331,26 @@ class ActivityEvent(SQLModel, table=True):
     received_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)  # server clock
 
 
+class TransitNetwork(SQLModel, table=True):
+    """A transit network in the user's deck (spec 039): its structure (`data`, a `NetworkData`)
+    and what the user chose to learn. Its stations are `station` notes naming it."""
+
+    __table_args__ = (UniqueConstraint("user_id", "name"),)
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    user_id: UUID = owner_column()
+    name: str  # unique per user, casefolded (checked by `deck.add_network`)
+    bundled_name: str | None = None  # the bundled network it came from; null for agent data
+    data: dict[str, Any] = Field(sa_column=Column(JSON, nullable=False))
+    angles: list[str] = Field(sa_column=Column(JSON, nullable=False))
+    lines_chosen: list[str] | None = Field(default=None, sa_column=Column(JSON, nullable=True))
+    created_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
+    updated_at: datetime = Field(default_factory=utcnow, sa_type=UTCDateTime)
+
+
 # Spec 030a: every table whose rows belong to one user (`user_id`), parents first. Migration 030
 # gives them their owner; `DELETE /me` empties them for the user (children first).
-OWNED = (Note, Card, ReviewLog, Report, Feedback, ActivityEvent, Settings)
+OWNED = (Note, Card, ReviewLog, Report, Feedback, ActivityEvent, Settings, TransitNetwork)
 
 
 # --- Public schemas (REST + MCP) ---------------------------------------------------------------
@@ -365,6 +383,7 @@ class CardRead(BaseModel):
     last_review: datetime | None
     created_at: datetime
     updated_at: datetime
+    transit: "Transit | None" = None  # station cards only: what the card shows (spec 039)
 
     @classmethod
     def of(cls, card: Card, note: Note) -> "CardRead":
@@ -453,6 +472,7 @@ class NoteRead(BaseModel):
     next: NoteNext | None
     created_at: datetime
     updated_at: datetime
+    station: "Station | None" = None  # station notes only (spec 039)
 
     @classmethod
     def of(cls, note: Note, cards: list[Card], next: NoteNext | None) -> "NoteRead":
@@ -475,6 +495,127 @@ class NoteRead(BaseModel):
             created_at=note.created_at,
             updated_at=note.updated_at,
         )
+
+
+# --- Transit networks (spec 039) ----------------------------------------------------------------
+
+
+class NetworkLineData(BaseModel):
+    line: str = PydanticField(description='The line\'s public label, e.g. "1", "7bis", "A".')
+    color: str = PydanticField(description="Official line colour, #RRGGBB.")
+    text_color: str | None = PydanticField(
+        default=None, description="Label colour on `color`, #RRGGBB; omitted = black or white."
+    )
+    paths: list[list[str]] = PydanticField(
+        description="1-4 ordered lists of station names, all from the same first station (the "
+        "shared terminus) to another terminus: a fork or a one-way loop is one more path."
+    )
+
+
+class StationData(BaseModel):
+    name: str
+    lat: float
+    lon: float
+
+
+class NetworkData(BaseModel):
+    """A network's structure, built from official open data (also the bundle file format)."""
+
+    city: str = ""
+    source: str = PydanticField(default="", description="The official dataset's http(s) URL.")
+    licence: str = PydanticField(default="", description='The data licence, e.g. "ODbL 1.0".')
+    attribution: str = PydanticField(default="", description="Who to credit, shown in the app.")
+    lines: list[NetworkLineData] = []
+    stations: list[StationData] = PydanticField(
+        default=[], description="Every station on a path, once: name, lat, lon."
+    )
+
+
+class NetworkImport(BaseModel):
+    """`POST /networks` / MCP `add_network`: add a network or make the deck match it again."""
+
+    network: str = PydanticField(description='The network\'s name, e.g. "Paris metro".')
+    angles: list[str] = PydanticField(description="Any of neighbours, lines (ask the user).")
+    lines: list[str] | None = PydanticField(
+        default=None, description="Only these lines (ask the user); null = every line."
+    )
+    data: NetworkData | None = PydanticField(
+        default=None, description="Only for a network that isn't bundled: from official data."
+    )
+
+
+class TransitLine(BaseModel):
+    line: str
+    color: str
+    text_color: str
+
+
+class NetworkLine(TransitLine):
+    stations: int
+
+
+class Network(BaseModel):
+    id: UUID | None  # null while not in the deck
+    name: str
+    city: str
+    bundled: bool
+    in_deck: bool
+    source: str
+    licence: str
+    attribution: str
+    stations: int
+    lines: list[NetworkLine]
+    angles: list[str] | None
+    lines_chosen: list[str] | None
+    cards: int
+
+
+class NetworkImported(BaseModel):
+    network: Network
+    notes_added: int
+    notes_removed: int
+    cards_added: int
+    cards_removed: int
+    new: int  # never-reviewed cards in the deck after the import
+    warnings: list[str]  # show them to the user
+
+
+class Transit(BaseModel):
+    """What a station card shows (spec 039 decision 9), built by the server."""
+
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
+    angle: Literal["neighbours", "lines"]
+    network: str
+    line: TransitLine | None  # neighbours: its line
+    stops: list[str]  # neighbours: up to 2 stations each side, top = the path's first station
+    hidden: int | None  # neighbours: index in `stops` of the station asked
+    from_: str | None = PydanticField(alias="from")  # the path's first terminus, unless in stops
+    to: str | None  # the path's last terminus, unless in `stops`
+    lines: list[TransitLine]  # lines: the station's lines, network order
+
+
+class Position(BaseModel):
+    lat: float
+    lon: float
+
+
+class StationNeighbour(BaseModel):
+    line: str
+    toward: str  # the terminus in that direction
+    station: str
+
+
+class Station(BaseModel):
+    network: str
+    attribution: str  # the network data's attribution, shown with the station
+    lines: list[TransitLine]
+    position: Position
+    neighbours: list[StationNeighbour]
+
+
+CardRead.model_rebuild()  # `transit` / `station` name the classes above
+NoteRead.model_rebuild()
 
 
 class ReviewCreate(BaseModel):

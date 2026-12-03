@@ -90,7 +90,7 @@ corrects it afterwards. The screens hand over with one cross-fade, never through
     what the restored or last ladder gives (often the batch count "to review"); the reconciled stats may change it
     with the existing numeric transition.
 11. **Not in this spec**: person photo prefetching (a photo prompt still loads its image after the card shows; backlog
-    #108), an on-device metric of resume time (backlog #109), the system's app-switcher snapshot (iOS shows the last
+    #114), an on-device metric of resume time (backlog #115), the system's app-switcher snapshot (iOS shows the last
     drawn screen during the zoom-in animation, before the app draws; nothing the app can change without blanking it).
 
 ## API / MCP changes (040a)
@@ -180,8 +180,8 @@ None new. Used: `study.card`, `study.front`, `study.message`, `study.nextDue`, `
 - **qa-validator** after both merge: AC 15–18 (mock, only the Study UI test classes), AC 20 (live).
 
 ## Out of scope
-- Person photo prefetching / an image cache (backlog #108).
-- Measuring resume time on the owner's iPhone (`study_resumed` activity, backlog #109).
+- Person photo prefetching / an image cache (backlog #114).
+- Measuring resume time on the owner's iPhone (`study_resumed` activity, backlog #115).
 - Offline studying (rating without the server), any device-side scheduling, the web app, MCP.
 - A logo or skeleton on a first-ever launch (no snapshot yet): it stays blank until the first answer, then
   cross-fades (decision 10b).

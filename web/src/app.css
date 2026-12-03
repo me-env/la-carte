@@ -52,6 +52,7 @@
 
   --container-measure: 640px;  /* Study's column, sheets, lists and forms */
   --container-card: 34rem;     /* the card text column (578 px) */
+  --container-strip: 340px;    /* a station card's line strip (spec 039 design notes) */
   --container-signin: 22rem;
   --container-alert: 300px;
   --container-sidebar: 232px;  /* desktop (lg): the sidebar */
@@ -65,9 +66,11 @@
   --default-transition-duration: 250ms;               /* motion "standard" */
   --default-transition-timing-function: ease-in-out;
   --animate-fade-in: fade-in 250ms ease-in-out;
+  --animate-fade-out: fade-out 250ms ease-in-out;     /* from opaque; the element's own opacity-0 is the end */
   --animate-sheet-in: sheet-in 250ms ease-in-out;
   --animate-pulse-mark: pulse-mark 1.6s ease-in-out infinite;
   @keyframes fade-in { from { opacity: 0; } }
+  @keyframes fade-out { from { opacity: 1; } }
   @keyframes sheet-in { from { opacity: 0; transform: translateY(8px); } }
   @keyframes pulse-mark { 50% { opacity: 0.4; } }
 }

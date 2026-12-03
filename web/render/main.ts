@@ -5,7 +5,8 @@
 // study-person-front, study-person-revealed, study-milestones, study-report, study-report-other, study-edit,
 // study-caughtup, study-empty, study-offline, study-shortcuts; deck-list, deck-search, deck-nomatch, deck-menu,
 // deck-empty, deck-offline, editor-new-basic, editor-new-person, editor-edit-person, editor-invalid, editor-discard,
-// editor-notfound;
+// editor-notfound; station cards (spec 039): study-strip-front, study-strip-revealed, study-strip-terminus,
+// study-strip-longnames, study-strip-bis, study-lines-front, study-lines-revealed, deck-stations, editor-station;
 // settings, settings-forest, settings-delete, settings-error, tokens-list, tokens-empty, tokens-revoke, tokens-create,
 // tokens-created.
 // The whole app at a route (the desktop shell from 1024 px, web-app.md §14): app-study, app-revealed, app-cards,
@@ -28,6 +29,8 @@ import { EditorStore } from "../src/state/editor.svelte";
 import { SettingsStore } from "../src/state/settings.svelte";
 import { StudyStore } from "../src/state/study.svelte";
 import { TokensStore } from "../src/state/tokens.svelte";
+import stationCards from "../tests/fixtures/cards-due-station.json";
+import noteStation from "../tests/fixtures/note-station.json";
 import portrait from "./portrait.svg";
 
 const [screen = "", theme] = location.hash.slice(1).replace(/\/$/, "").split(".");
@@ -48,6 +51,7 @@ function card(id: string, front: string, back: string): Card {
     last_review: null,
     created_at: "2026-11-30T12:00:00Z",
     updated_at: "2026-11-30T12:00:00Z",
+    transit: null,
   };
 }
 
@@ -55,6 +59,11 @@ function person(prompt: string[]): Card {
   const fields = { photo: portrait, name: "Ada Lovelace", description: "Wrote the first program" };
   const answer = ["photo", "name", "description"].filter((name) => !prompt.includes(name));
   return { ...card("p", "", ""), type: "person", prompt, answer, fields };
+}
+
+/** A station card from the contract's fixtures (spec 039), by station name and angle. */
+function station(name: string, angle = "neighbours"): Card {
+  return (stationCards as Card[]).find((c) => c.fields.name === name && c.transit!.angle === angle)!;
 }
 
 const short = card("a", "serendipity", "finding something good without looking for it");
@@ -139,6 +148,7 @@ function note(id: string, fields: Record<string, string>, cards: number, readyIn
     next: { card_id: `${id}-0`, ready_at: ready },
     created_at: at,
     updated_at: at,
+    station: null,
   };
 }
 
@@ -327,6 +337,15 @@ const screens: Record<string, () => unknown> = {
   "study-compound": () => study(store([compound]), (s) => s.reveal()),
   "study-person-front": () => study(store([person(["photo"])])),
   "study-person-revealed": () => study(store([person(["photo"])]), (s) => s.reveal()),
+  "study-strip-front": () => study(store([station("Châtelet")])),
+  "study-strip-revealed": () => study(store([station("Châtelet")]), (s) => s.reveal()),
+  "study-strip-terminus": () => study(store([station("La Défense")])),
+  "study-strip-longnames": () => study(store([station("Les Agnettes")])),
+  "study-strip-bis": () => study(store([station("Pelleport")])),
+  "study-lines-front": () => study(store([station("Montparnasse-Bienvenüe", "lines")])),
+  "study-lines-revealed": () => study(store([station("Montparnasse-Bienvenüe", "lines")]), (s) => s.reveal()),
+  "deck-stations": () => deck(deckStore([noteStation as Note, ...notes])),
+  "editor-station": () => editor(() => new EditorStore(editorApi, editorEnv, "station", noteStation as Note)),
   "study-milestones": () => study(store([short]), () => document.getElementById("milestones")?.showPopover()),
   "study-report": () =>
     study(store([short]), (s) => {

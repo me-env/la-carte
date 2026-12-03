@@ -50,6 +50,20 @@ Never: backgrounds, fills bigger than the logo's line, card text, body text, but
 error or empty states. Swipe-delete stays the **system red** (hue 3°, vs the pink's 346°), so the pink never means
 "destructive". At most one accent element visible at a time on a screen.
 
+**Content colours: transit lines (spec 039).** A line's official colour and text colour come from the data
+(`TransitLine.color` / `textColor`) and are content, not UI: the one exception to "tokens only", and only inside
+`LineRoundel`, `TransitStrip` and `TransitLinesRow` (`Color(hex:)` lives there; web: inline-SVG `fill` / `stroke`
+attributes in `TransitCard.svelte`).
+- Drawn only as that line's stroke, its stop rings and its roundel fill (roundel label in `textColor`). Never text
+  outside a roundel, backgrounds, buttons, selection, or any role of the accent.
+- Unaltered in every theme: no dimming, tinting, opacity or dark-mode variant. Stop dots are filled `background`,
+  every label is a token (`ink` / `recededInk`).
+- Contrast floor 1.5:1 against `background` (light, dark, forest); the roundel's number carries the line's identity,
+  so colour is never the only cue. Every bundled colour clears it (lowest: Paris 1 `#FFBE00` 1.59:1 on light, Paris 14
+  `#62259D` 1.88:1 on dark). Below the floor the fix is a 1 pt `recededInk` edge, never a recolour (none needed in v1).
+- Our own drawing in the system font: never an operator's map artwork or typeface (e.g. RATP's Parisine).
+- Sizes: spec 039 "Design notes" (`TransitStrip`, `LineRoundel`, lines card).
+
 | Type | Font | Use |
 |---|---|---|
 | `.cardFace` | `.largeTitle` medium (34 at default size) | the card question, ≤ 24 chars (spec 017) |
@@ -116,6 +130,11 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
 - Swipe-to-delete: `Button("Delete", role: .destructive)`, the system destructive red. It is the one sanctioned
   non-token color; keep `.tint(Theme.ink)` off the `List` so it doesn't turn the action ink.
 - `CardPhoto(url:style:)` (spec 014) — a person's photo from a URL (`AsyncImage`) in a fixed frame: `.thumbnail`/`.preview` circles (deck row, editor), `.card` 4:5 rounded rect (Study). Loading = `hairline` fill, failure/none = `person.fill` in `secondaryInk`, 1 pt `hairline` stroke, label "Photo". Never logs the URL.
+- `LineRoundel(line:)` / `TransitStrip(transit:revealed:)` / `TransitLinesRow(lines:revealed:)` (spec 039): a
+  station card is a vertical line strip, not text: one stroke in the line's colour headed by its roundel, stops as
+  `background`-filled ringed dots with `.title3` `recededInk` names, the hidden stop a larger dot with "?" (`.cardFace`)
+  that cross-fades to the name (`.cardFaceSmall` `ink`), termini as "↑ / ↓ name" `.subheadline` at the stroke's ends.
+  Values: spec 039 "Design notes"; colours: "Content colours" above.
 - Multi-select rows (note directions, spec 014c): checkmark rows (ink `checkmark`, `.isSelected` trait), not `Toggle` switches, so no green or low-contrast track.
 - `ContinueWithGoogleButton(isLoading:action:)` (spec 030c) — Google's "Continue with Google" pill to their
   branding guidelines: Google Sans Medium (bundled subset), the unaltered standard-colour "G" (`Brand.xcassets`),

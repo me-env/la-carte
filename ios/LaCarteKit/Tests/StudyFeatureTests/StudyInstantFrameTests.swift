@@ -465,6 +465,16 @@ struct StudyInstantFrameTests {
     #expect(state.curves == nil)
   }
 
+  @Test func stationCardsKeepTheirStripThroughTheSnapshotFile() throws {
+    let stations = [Card].transitFixtures
+    let upcoming = StudyFeature.State.Upcoming(at: now + 60, cards: stations)
+    let snapshot = StudySnapshot(cards: stations, stats: .plain, upcoming: upcoming)
+    let decoded = try JSONDecoder().decode(StudySnapshot.self, from: JSONEncoder().encode(snapshot))
+    #expect(decoded.cards == stations)
+    #expect(decoded.upcoming == upcoming)
+    #expect(stations.allSatisfy { $0.transit != nil })
+  }
+
   @Test func anEmptyDeckRestoresEmpty() {
     let empty = DeckStats(total: 0, due: 0, new: 0, reviewedToday: 0, nextDue: nil)
     #expect(restored(StudySnapshot(cards: [], stats: empty)).phase == .empty)

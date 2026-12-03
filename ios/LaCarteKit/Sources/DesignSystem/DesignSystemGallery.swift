@@ -1,3 +1,4 @@
+import APIClient
 import SwiftUI
 
 /// Every token and component on one screen. UI tests screenshot it (light, dark, large text) so the
@@ -78,6 +79,11 @@ struct DesignSystemGalleryContent: View {
         .frame(maxWidth: .infinity)
       }
 
+      // Spec 039: line colours are the data's. No blue line here: the palette check allows no blue (`gallery`).
+      section("Transit") {
+        transitSection
+      }
+
       section("Buttons") {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
           HStack(spacing: Theme.Spacing.m) {
@@ -104,6 +110,21 @@ struct DesignSystemGalleryContent: View {
     }
     .padding(Theme.Spacing.l)
     .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  /// La Défense's strip (a terminus: the stroke starts at its dot), Châtelet's lines filled, a capsule roundel. Kept
+  /// short: a taller gallery no longer renders in one image (`ScreenColorTests.gallery`); every strip is in
+  /// `RenderTests.transitStrips`.
+  private var transitSection: some View {
+    let cards = [Card].transitFixtures
+    return VStack(alignment: .leading, spacing: Theme.Spacing.l) {
+      if let defense = cards[2].transit {
+        TransitStrip(transit: defense, revealed: false)
+      }
+      TransitLinesRow(lines: cards[1].transit?.lines ?? [], revealed: true, roundelIdentifier: "gallery.roundel")
+      LineRoundel(line: TransitLine(line: "7bis", color: "#82DC73", textColor: "#000000"))
+    }
+    .frame(maxWidth: .infinity)
   }
 
   /// The mark on each theme, at app-icon (29), button (44) and hero (64) sizes, then the draw-in phases and the

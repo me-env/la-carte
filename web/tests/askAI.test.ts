@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { aiLink, askNotice, askText, storedAIApp } from "../src/lib/askAI";
 import type { Card } from "../src/lib/types";
 import cards from "./fixtures/cards-due.json";
+import stationCards from "./fixtures/cards-due-station.json";
 
 const basic = (cards as unknown as Card[]).find((card) => card.type === "basic")!;
 const person = (cards as unknown as Card[]).find((card) => card.prompt.includes("photo"))!;
@@ -46,5 +47,13 @@ describe("askAI", () => {
     expect(storedAIApp({ getItem: () => null })).toBe("vibe");
     expect(storedAIApp({ getItem: () => "claude" })).toBe("claude");
     expect(storedAIApp({ getItem: () => "nonsense" })).toBe("vibe");
+  });
+
+  it("writes a station card's sides as the server's plain text (spec 039)", () => {
+    const station = (stationCards as unknown as Card[])[0]!;
+    expect(askText(station)).toBe(
+      `This is the card ${station.id} in the Alfred la Carte flashcard app.\n` +
+        `Question: ${station.front}\nAnswer: ${station.back}\n\n`,
+    );
   });
 });

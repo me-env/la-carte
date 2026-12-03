@@ -29,7 +29,9 @@ export function queueLabel(
   return days < 730 ? "In 1 year" : `In ${Math.floor(days / 365)} years`;
 }
 
-/** The meta line's right side: "3 directions", nothing for a one-card note (spec 028). */
-export function directionsText(note: Pick<Note, "cards">): string | null {
-  return note.cards.length > 1 ? `${note.cards.length} directions` : null;
+/** The meta line's right side: "3 directions", nothing for a one-card note (spec 028); a station's cards are angles,
+ *  not directions: "2 cards" (spec 039). */
+export function directionsText(note: Pick<Note, "cards" | "type">): string | null {
+  if (note.cards.length < 2) return null;
+  return `${note.cards.length} ${note.type === "station" ? "cards" : "directions"}`;
 }

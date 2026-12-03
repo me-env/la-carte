@@ -23,6 +23,25 @@ struct NoteEditorFeatureTests {
     return state
   }
 
+  /// Spec 039 AC 25: a station opens read-only; saving and changing its type do nothing.
+  @Test func aStationIsReadOnly() async {
+    let state = NoteEditorFeature.State(note: [Note].transitFixtures[0])
+    #expect(state.isReadOnly)
+    #expect(!state.canSave)
+    #expect(!state.hasChanges)
+    #expect(!NoteEditorFeature.State(note: laCarte).isReadOnly)
+    #expect(!NoteEditorFeature.State().isReadOnly)
+
+    let store = TestStore(initialState: state) { NoteEditorFeature() }
+    await store.send(.saveButtonTapped)
+    await store.send(.typeChanged(.basic))
+  }
+
+  @Test func aStationsCardsAreListedByAngle() {
+    let cards = [Note].transitFixtures[0].cards
+    #expect(cards.map(NoteEditorView.angleLabel) == ["Neighbours · 1", "Lines"])
+  }
+
   @Test func aNewNoteIsBasicWithBothDirectionsOn() {
     let state = NoteEditorFeature.State()
     #expect(state.type == .basic)

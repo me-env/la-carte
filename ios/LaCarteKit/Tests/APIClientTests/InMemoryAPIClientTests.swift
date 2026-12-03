@@ -17,6 +17,30 @@ struct InMemoryAPIClientTests {
     #expect(try await client.stats().nextDue == now.addingTimeInterval(600))
   }
 
+  /// Spec 039: the mock serves one station card per note, with its strip, and finds a station by name.
+  @Test func theTransitMockServesStationCardsWithTheirStrips() async throws {
+    let client = APIClient.inMemory(notes: .transitFixtures, now: now)
+    let due = try await client.dueCards(20)
+    #expect(due.map(\.id) == [71, 73, 74, 75, 76].map(Self.id))
+    #expect(due.map(\.transit) == [71, 73, 74, 75, 76].map { id in
+      [Card].transitFixtures.first { $0.id == Self.id(id) }?.transit
+    })
+    #expect(due[0].front == "Line 1: Louvre–Rivoli · ? · Hôtel de Ville")
+    #expect(try await client.notes("châtelet").map { $0.fields["name"] } == ["Châtelet"])
+  }
+
+  /// Spec 039 decision 7, as on the API: a station is never added or edited as a note.
+  @Test func theMockRefusesToAddOrEditAStation() async {
+    let client = APIClient.inMemory(notes: .transitFixtures, now: now)
+    let draft = NoteDraft(type: .station, fields: ["name": "Châtelet"], directions: [])
+    await #expect(throws: APIError.self) { try await client.addNote(draft) }
+    await #expect(throws: APIError.self) { try await client.updateNote([Note].transitFixtures[0].id, draft) }
+  }
+
+  private static func id(_ suffix: Int) -> UUID {
+    UUID(uuidString: "00000000-0000-0000-0000-0000000000\(suffix)")!
+  }
+
   /// Spec 024 #19: a one-day history that starts today, studied once a card was reviewed.
   @Test func historyIsTodayPendingUntilACardIsReviewed() async throws {
     let client = APIClient.inMemory(cards: .fixtures, now: .now)

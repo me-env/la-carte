@@ -19,6 +19,15 @@ struct LiveAPIClientTests {
     #expect(Set(components.queryItems ?? []) == [.init(name: "limit", value: "500"), .init(name: "query", value: "ada")])
   }
 
+  /// Spec 039 AC 27, through the live client: both lists skip an unknown type.
+  @Test func dueCardsAndNotesSkipAnUnknownType() async throws {
+    let future = #"{"id":"9d1f0c2e-1a2b-4c3d-8e4f-0000000000ff","type":"future"}"#
+    let (cards, _) = capturing(response: "[\(future),\(DecodingTests.stationCard)]")
+    #expect(try await cards.dueCards(20).map(\.back) == ["Châtelet"])
+    let (notes, _) = capturing(response: "[\(future),\(DecodingTests.stationNote)]")
+    #expect(try await notes.notes(nil).map(\.type) == [.station])
+  }
+
   @Test func curvesSendsSinceAndFromInUTC() async throws {
     let (client, requests) = capturing(response: #"{"decay":0.1542,"cards":[]}"#)
     let since = Date(timeIntervalSince1970: 1_796_000_400)  // 2026-11-30T01:00:00Z
