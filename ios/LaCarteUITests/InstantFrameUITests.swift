@@ -16,29 +16,34 @@ final class InstantFrameUITests: XCTestCase {
   // MARK: - AC 15: warm foreground, zero wait
 
   /// QA's reading of AC 15 (the spec's "rate every card, then wait" can't meet `DUE_IN`, which makes every card a
-  /// future review): launch caught up with every card due 20 s after launch, let the app fetch the upcoming queue
+  /// future review): launch caught up with every card due 30 s after launch, let the app fetch the upcoming queue
   /// (2 × 5 s of latency), press Home, wait past the due time, `activate()`. The card must be there ≤ 2 s after
   /// `activate()` returns, and "All caught up" gone once its cross-fade is over (see `assertResumedAtOnce`).
+  /// All waits count from when the test *sees* caught up, which is never earlier than the app reached it: the
+  /// upcoming fetch is then done by `caughtUp + 5 s` and the cards due by `caughtUp + 25 s`, however slow the
+  /// runner's queries (CI: 10 s per query seen). 30 s (not 15) leaves room for that lag before going Home.
   @MainActor
   func testInstantFrame_warmResume() {
     for appearance in [XCUIDevice.Appearance.light, .dark] {
       XCUIDevice.shared.appearance = appearance
-      let app = launch(api: .mock, environment: ["LA_CARTE_DUE_IN": "20", "LA_CARTE_LATENCY_MS": Self.slow])
+      let app = launch(api: .mock, environment: ["LA_CARTE_DUE_IN": "30", "LA_CARTE_LATENCY_MS": Self.slow])
       waitForLabel(el(app, "study.message"), "All caught up", timeout: 15)
       // The mock's clock starts when the app builds its client; the first load takes 5 s, so caught up shows ~5 s
-      // after it: the cards are due ~15 s after this moment (the subtitle says so too).
+      // after it: the cards are due ≤ 25 s after this moment (the subtitle says so too).
       let caughtUp = Date()
-      XCTAssertTrue(el(app, "study.nextDue").waitFor(timeout: 5), "study.nextDue missing while caught up")
-      XCTContext.runActivity(named: "caught up: \(el(app, "study.nextDue").label)") { _ in }
-      XCTAssertFalse(el(app, "study.nextDue").label.contains("ago"), "nextDue: \(el(app, "study.nextDue").label)")
+      let nextDue = el(app, "study.nextDue")
+      XCTAssertTrue(nextDue.waitFor(timeout: 5), "study.nextDue missing while caught up")
+      let nextDueLabel = nextDue.label  // read once: the line counts down every second
+      XCTContext.runActivity(named: "caught up: \(nextDueLabel)") { _ in }
+      XCTAssertFalse(nextDueLabel.contains("ago"), "nextDue: \(nextDueLabel)")
       Thread.sleep(forTimeInterval: 1)
       snapshot("study-caughtup-before-resume", appearance: appearance)
 
-      // The upcoming fetch answers 5 s after caught up; leave some margin, then go Home.
+      // The upcoming fetch answers ≤ 5 s after caught up; leave some margin, then go Home.
       sleep(until: caughtUp.addingTimeInterval(8))
       XCUIDevice.shared.press(.home)
       _ = poll(timeout: 3) { app.state != .runningForeground }  // as backgroundAndReactivate: state may lag (the recording shows Home)
-      sleep(until: caughtUp.addingTimeInterval(19))  // due ~15 s after caught up: 4 s past it
+      sleep(until: caughtUp.addingTimeInterval(29))  // due ≤ 25 s after caught up: ≥ 4 s past it
 
       app.activate()
       assertResumedAtOnce(app, "AC 15 \(appearance == .dark ? "dark" : "light")")
@@ -66,23 +71,24 @@ final class InstantFrameUITests: XCTestCase {
   /// The recording shows caught up → card in one cross-fade; once with the memory chart open (logo tapped), whose
   /// curves must fade with the screen, not vanish first. Screenshots are only for orientation; the recording is
   /// the evidence (`recordings/testInstantFrame_dueWhileOpen.mp4`, activities.tsv marks each step).
+  /// The due time counts from when the test sees caught up (the app's clock starts at client build, up to ~15 s
+  /// after `launch()` on a busy CI runner): caught up comes 5 s into the mock clock, so the cards are due ≤ 10 s later.
   @MainActor
   func testInstantFrame_dueWhileOpen() {
     for appearance in [XCUIDevice.Appearance.light, .dark] {
       for chart in [false, true] {
         XCUIDevice.shared.appearance = appearance
-        let launched = Date()
         let app = launch(api: .mock, environment: ["LA_CARTE_DUE_IN": "15", "LA_CARTE_LATENCY_MS": Self.slow])
         waitForLabel(el(app, "study.message"), "All caught up", timeout: 15)
+        let caughtUp = Date()
         let name = chart ? "study-caughtup-chart" : "study-caughtup-due"
         if chart {
           el(app, "study.logo").tap()
           XCTAssertTrue(el(app, "curves.chart").waitFor(timeout: 5), "curves.chart missing after tapping the logo")
         }
-        sleep(until: launched.addingTimeInterval(13))
         snapshot(name, appearance: appearance)
-        XCTContext.runActivity(named: "AC 17: card due (\(chart ? "chart open" : "chart closed"))") { _ in }
-        let cardShown = el(app, "study.card").waitFor(timeout: 8)
+        XCTContext.runActivity(named: "AC 17: waiting for the due card (\(chart ? "chart open" : "chart closed"))") { _ in }
+        let cardShown = el(app, "study.card").waitFor(timeout: max(8, caughtUp.addingTimeInterval(18).timeIntervalSinceNow))
         XCTContext.runActivity(named: "AC 17: study.card in the tree") { _ in }
         XCTAssertTrue(cardShown, "study.card never showed after the due time")
         XCTAssertEqual(el(app, "study.front").label, Self.fronts[0])
@@ -214,19 +220,24 @@ final class InstantFrameUITests: XCTestCase {
     var firstQueryCaughtUp: Bool?
     var cardAt: TimeInterval?
     var messageLastSeen: TimeInterval?
+    var cardQueryTook: TimeInterval = 0
+    // Each check is timed from when it starts: the app answered as of that query, and a slow runner's query latency
+    // (CI: 1–3 s per query seen) is not app time. The card is checked first, the activity logs the query's duration.
     while Date().timeIntervalSince(activated) < 2.5 {
-      let message = el(app, "study.message").exists
-      let card = el(app, "study.card").exists
       let t = Date().timeIntervalSince(activated)
+      let card = el(app, "study.card").exists
+      let took = Date().timeIntervalSince(activated) - t
+      let message = el(app, "study.message").exists
       if firstQueryCaughtUp == nil { firstQueryCaughtUp = message }
-      if card, cardAt == nil { cardAt = t }
+      if card, cardAt == nil { cardAt = t; cardQueryTook = took }
       if message { messageLastSeen = t }
-      if let cardAt, t > cardAt + 0.6 { break }
+      if let cardAt, Date().timeIntervalSince(activated) > cardAt + 0.6 { break }
       Thread.sleep(forTimeInterval: 0.05)
     }
     func fmt(_ t: TimeInterval?) -> String { t.map { String(format: "%.2f s", $0) } ?? "never" }
     XCTContext.runActivity(named: "\(label): study.message at first query = \(firstQueryCaughtUp ?? false), "
-                           + "study.card after \(fmt(cardAt)), study.message last seen \(fmt(messageLastSeen))") { _ in }
+                           + "study.card after \(fmt(cardAt)) (query took \(fmt(cardQueryTook))), "
+                           + "study.message last seen \(fmt(messageLastSeen))") { _ in }
     guard let cardAt else {
       XCTFail("\(label): study.card not shown ≤ 2 s after activate()", file: file, line: line)
       return
