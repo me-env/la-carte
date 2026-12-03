@@ -383,6 +383,7 @@ jobs:
             tests: >-
               -only-testing:LaCarteUITests/CurvesUITests
               -only-testing:LaCarteUITests/AccessTokensUITests
+              -only-testing:LaCarteUITests/CardFontUITests
           - name: rest
             tests: >-
               -only-testing:LaCarteUITests
@@ -409,6 +410,7 @@ jobs:
               -skip-testing:LaCarteUITests/SignInUITests
               -skip-testing:LaCarteUITests/CurvesUITests
               -skip-testing:LaCarteUITests/AccessTokensUITests
+              -skip-testing:LaCarteUITests/CardFontUITests
               -skip-testing:LaCarteUITests/MarketingUITests
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
