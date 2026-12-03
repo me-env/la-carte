@@ -1,6 +1,7 @@
 // Render harness (never in dist/): mounts one screen in one state with a fake api, for scripts/web-render.sh.
 //   vite build --mode render && vite preview --mode render --outDir dist-render
-//   http://127.0.0.1:<port>/app/render.html#<screen>[.forest]   (a trailing "/" is ignored)
+//   http://127.0.0.1:<port>/app/render.html#<screen>[.forest][.typewriter][.firstletter]   (a trailing "/" is ignored)
+// .typewriter and .firstletter turn on the card font options (spec 041) for the study-* and settings screens.
 // Screens: signin-idle, signin-error, study-front, study-revealed, study-long, study-phrase, study-planet, study-compound,
 // study-person-front, study-person-revealed, study-milestones, study-report, study-report-other, study-edit,
 // study-caughtup, study-empty, study-offline, study-shortcuts; deck-list, deck-search, deck-nomatch, deck-menu,
@@ -24,6 +25,7 @@ import { ApiError, type Api } from "../src/lib/api";
 import { navigate } from "../src/lib/router";
 import type { Session } from "../src/lib/session";
 import type { Card, DeckStats, Note, PersonalToken } from "../src/lib/types";
+import { CardStyle, cardStyleKey } from "../src/state/cardStyle.svelte";
 import { DeckStore } from "../src/state/deck.svelte";
 import { EditorStore } from "../src/state/editor.svelte";
 import { SettingsStore } from "../src/state/settings.svelte";
@@ -33,8 +35,18 @@ import stationCards from "../tests/fixtures/cards-due-station.json";
 import noteStation from "../tests/fixtures/note-station.json";
 import portrait from "./portrait.svg";
 
-const [screen = "", theme] = location.hash.slice(1).replace(/\/$/, "").split(".");
-if (theme === "forest") document.documentElement.dataset.theme = "forest";
+const [screen = "", ...options] = location.hash.slice(1).replace(/\/$/, "").split(".");
+if (options.includes("forest")) document.documentElement.dataset.theme = "forest";
+const cardOptions = new Map<string, string>([
+  ["cardFont", options.includes("typewriter") ? "americanTypewriter" : "system"],
+  ["cardFirstLetter", String(options.includes("firstletter"))],
+]);
+const cardStyle = new CardStyle(
+  { getItem: (key) => cardOptions.get(key) ?? null, setItem: (key, value) => void cardOptions.set(key, value) },
+  document.documentElement,
+);
+cardStyle.setTypeface(cardStyle.typeface); // sets data-card-font, as public/theme.js does in the app
+const context = new Map([[cardStyleKey, cardStyle]]);
 
 function card(id: string, front: string, back: string): Card {
   return {
@@ -118,7 +130,7 @@ function store(cards: Card[] | ApiError, stats: Partial<DeckStats> = {}) {
 }
 
 async function study(s: StudyStore, then?: (s: StudyStore) => void) {
-  mount(Study, { target: document.getElementById("app")!, props: { store: s, onDeck() {}, onAdd() {} } });
+  mount(Study, { target: document.getElementById("app")!, props: { store: s, onDeck() {}, onAdd() {} }, context });
   for (let i = 0; i < 5; i++) await tick();
   then?.(s);
   await tick();
@@ -222,6 +234,7 @@ async function settings(theme: string | null, then?: (s: SettingsStore) => void)
     {
       storage: { getItem: (key) => saved.get(key) ?? null, setItem: (key, value) => void saved.set(key, value) },
       root: document.documentElement,
+      cardStyle,
       signOut: async () => {},
       onSignedOut() {},
     },

@@ -46,7 +46,7 @@ export function answerTier(answer: string): Tier {
 }
 
 /** Answers are regular; only a short (`card-3`) answer under a leading question is medium (web-app.md §11 #4). */
-export function answerWeight(answer: string, questionLeads: boolean): string {
+export function answerWeight(answer: string, questionLeads: boolean): "font-medium" | "font-normal" {
   return questionLeads && answerTier(answer) === "card-3" ? "font-medium" : "font-normal";
 }
 

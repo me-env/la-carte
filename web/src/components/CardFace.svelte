@@ -10,7 +10,9 @@
     tierClass,
   } from "../lib/cardText";
   import type { Card } from "../lib/types";
+  import { getCardStyle } from "../state/cardStyle.svelte";
   import { text, type Side, type StudyStore } from "../state/study.svelte";
+  import CardText from "./CardText.svelte";
   import PersonCard from "./PersonCard.svelte";
   import TransitCard from "./TransitCard.svelte";
 
@@ -20,6 +22,7 @@
   // fades in, and takes no clicks: it can't be edited or reported.
   let { store, past }: { store: StudyStore; past?: Card } = $props();
 
+  const cardStyle = getCardStyle();
   const card = $derived(past ?? store.card!);
   const revealed = $derived(past !== undefined || store.isRevealed);
   const editing = $derived(past ? null : store.editing);
@@ -40,9 +43,9 @@
     return lineCount(el.getBoundingClientRect().height, parseFloat(getComputedStyle(el).lineHeight));
   }
 
-  // Re-measured when the card, its text or the window changes.
+  // Re-measured when the card, its text, its font (spec 041) or the window changes.
   $effect(() => {
-    void [question, answer, questionEl, answerEl];
+    void [question, answer, questionEl, answerEl, cardStyle?.typeface, cardStyle?.firstLetter];
     const measure = () => {
       questionLines = lines(questionEl);
       answerLines = lines(answerEl);
@@ -129,14 +132,16 @@
     <TransitCard {card} {revealed} />
   {:else}
     {@const questionClasses = [
-      "font-medium tracking-title transition-colors",
+      "card-type font-medium tracking-title transition-colors",
       questionTier,
       questionLeads ? leadingClass : centredClass,
       revealed ? "text-ink-receded" : "text-ink",
     ].join(" ")}
+    {@const answerWeightClass = answerWeight(answer, questionLeads)}
     {@const answerClasses = [
+      "card-type",
       answerTierClass,
-      answerWeight(answer, questionLeads),
+      answerWeightClass,
       answerLeads ? leadingClass : centredClass,
     ].join(" ")}
     <div class="mx-auto flex w-full max-w-card flex-col gap-6">
@@ -149,7 +154,7 @@
           data-testid="study.front"
           ondblclick={(event) => editText("front", event)}
         >
-          {question}
+          <CardText text={question} weight="font-medium" />
         </p>
       {/if}
       {#if editing?.side === "back"}
@@ -161,10 +166,12 @@
           data-testid="study.back"
           ondblclick={(event) => editText("back", event)}
         >
-          {answer}
+          <CardText text={answer} weight={answerWeightClass} />
         </p>
       {:else}
-        <p bind:this={answerEl} class="{answerClasses} invisible" aria-hidden="true">{answer}</p>
+        <p bind:this={answerEl} class="{answerClasses} invisible" aria-hidden="true">
+          <CardText text={answer} weight={answerWeightClass} />
+        </p>
       {/if}
     </div>
   {/if}

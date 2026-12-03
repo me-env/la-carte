@@ -1,6 +1,7 @@
 <script lang="ts">
   import { answerHint, promptTier, tierClass } from "../lib/cardText";
   import { noteFields, type Card } from "../lib/types";
+  import CardText from "./CardText.svelte";
 
   // A person card (spec 014d): before reveal its prompt (photo or text) and the hint "Name and description?";
   // revealed, photo → name → description, the empty fields left out. A photo that fails shows the placeholder.
@@ -51,25 +52,25 @@
   {:else if name === "name"}
     <p
       class={[
-        "font-medium tracking-title transition-colors",
+        "card-type font-medium tracking-title transition-colors",
         tierClass[promptTier(card.fields.name ?? "")],
         isPrompt && revealed ? "text-ink-receded" : "text-ink",
         !isPrompt && revealed && "animate-fade-in",
       ]}
       data-testid={testid}
     >
-      {card.fields.name}
+      <CardText text={card.fields.name ?? ""} weight="font-medium" />
     </p>
   {:else}
     <p
       class={[
-        "max-w-card text-card-body transition-colors",
+        "max-w-card card-type text-card-body transition-colors",
         isPrompt && revealed ? "text-ink-receded" : "text-ink",
         !isPrompt && revealed && "animate-fade-in",
       ]}
       data-testid={testid}
     >
-      {card.fields.description}
+      <CardText text={card.fields.description ?? ""} weight="font-normal" />
     </p>
   {/if}
 {/snippet}
