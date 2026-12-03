@@ -95,7 +95,7 @@ light and dark, full screens. The verdict is "fine to offer as an option", not "
 - **SettingsFeature**: shared keys next to `.theme`:
   `SharedKey.cardTypeface` = `.appStorage("cardFont")`, default `.system`;
   `SharedKey.cardFirstLetter` = `.appStorage("cardFirstLetter")`, default `false`
-  (both readable from launch arguments `-cardFont americanTypewriter -cardFirstLetter YES`, like `-theme`, for UI
+  (both readable from launch arguments `-cardFont americanTypewriter -cardFirstLetter "<true/>"` (plist syntax, so the Bool key reads it), like `-theme`, for UI
   tests). State: `@Shared(.cardTypeface) var cardTypeface`, `@Shared(.cardFirstLetter) var cardFirstLetter`.
   Actions: `cardTypefacePicked(CardTypeface)`, `firstLetterToggled(Bool)`; each only writes its shared value.
 - **AppFeature**: State reads the same two `@Shared` values; `AppView` sets `.environment(\.cardStyle, …)` next to
@@ -109,8 +109,8 @@ light and dark, full screens. The verdict is "fine to offer as an option", not "
 ## Web
 - `web/src/lib/cardType.ts`: `CardTypeface`, `storedCardTypeface`, `storedFirstLetter`, setters (mirrors
   `theme.ts`), and `accentSegments(text): { text: string; accent: boolean }[]` using `Intl.Segmenter`
-  (grapheme) with the same word rule as iOS (`\p{L}|\p{N}`).
-- Applied as `data-card-font="typewriter"` / `data-first-letter` on `<html>` (set before CSS loads like the theme,
+  (grapheme) with the same word rule as iOS (`\p{L}|\p{N}`, excluding graphemes with U+FE0F or U+20E3, so emoji like 1️⃣ ℹ️ Ⓜ️ are never accented).
+- Applied as `data-card-font="typewriter"` on `<html>` (set before CSS loads like the theme,
   in `public/theme.js`), so CardFace/PersonCard style the card text through CSS; accent spans are rendered only when
   the toggle is on (default DOM unchanged, AC 2).
 - `SettingsStore`: `cardTypeface`, `firstLetter`, `setCardTypeface`, `setFirstLetter`; Settings.svelte uses the
