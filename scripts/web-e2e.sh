@@ -11,8 +11,62 @@
 #   denied  LA_CARTE_SIGNUP=allowlist and a fake email that isn't listed: the `not_allowed` callback error (AC 3)
 #   analytics  spec 036 AC 16: LA_CARTE_POSTHOG_KEY=phc_test, host https://posthog.invalid (the browser's requests to
 #           it are intercepted by the tests; the server's own sends fail on the .invalid name, which is fine)
+#   scripts/web-e2e.sh --baseline <ref> <run> [playwright args…]
+#       Regressions vs tests that already failed: runs the same tests on a temp worktree of <ref> (→ <run>-base/),
+#       then on this tree (→ <run>/), and diffs both logs/results.jsonl. Exit 1 only on regressions, 2 when the
+#       baseline couldn't run (so "no regressions" never comes from a broken baseline), else 0. docs/testing.md.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+if [ "${1:-}" = --baseline ]; then
+  [ $# -ge 3 ] || { echo "usage: $0 --baseline <ref> <run> [playwright args…]" >&2; exit 2; }
+  REF="$2" RUN="$3"; shift 3
+  SHOTS="$ROOT/qa/screenshots"
+  sha="$(git -C "$ROOT" rev-parse --verify -q "$REF^{commit}")" || { echo "web-e2e: unknown ref '$REF'" >&2; exit 2; }
+  if [ "$sha" = "$(git -C "$ROOT" rev-parse HEAD)" ] && [ -z "$(git -C "$ROOT" status --porcelain)" ]; then
+    echo "web-e2e: WARNING: '$REF' is this clean tree's HEAD: no baseline run, plain run only" >&2
+    exec "$0" "$RUN" "$@"
+  fi
+  # Current node_modules fresh first: the baseline borrows it (a symlink) when the lock files match.
+  (source "$ROOT/scripts/_web-env.sh" >/dev/null) || exit 2
+  PARENT="${TMPDIR:-/tmp}"; [ -n "${LA_CARTE_SCRATCH:-}" ] && [ -d "$LA_CARTE_SCRATCH" ] && PARENT="$LA_CARTE_SCRATCH"
+  BASE="$(mktemp -d "${PARENT%/}/web-e2e-base.XXXXXX")"
+  trap 'git -C "$ROOT" worktree remove --force "$BASE" 2>/dev/null; rm -rf "$BASE"; git -C "$ROOT" worktree prune' EXIT
+  trap 'exit 130' INT TERM
+  git -C "$ROOT" worktree add -q --detach "$BASE" "$sha" || exit 2
+  if cmp -s "$ROOT/web/package-lock.json" "$BASE/web/package-lock.json"; then
+    ln -s "$ROOT/web/node_modules" "$BASE/web/node_modules"
+    touch -r "$ROOT/web/node_modules/.package-lock.json" "$BASE/web/package-lock.json"  # so _web-env.sh skips npm ci
+  fi  # else the baseline's own _web-env.sh runs `npm ci` in its worktree
+  t0=$SECONDS
+  echo "web-e2e: baseline $REF (${sha:0:9}) → $SHOTS/$RUN-base"
+  "$BASE/scripts/web-e2e.sh" "$RUN-base" "$@" 2>&1 | tail -4 || true
+  rm -rf "${SHOTS:?}/$RUN-base"; mkdir -p "$SHOTS"; mv "$BASE/qa/screenshots/$RUN-base" "$SHOTS/" 2>/dev/null || true
+  echo "web-e2e: baseline took $((SECONDS - t0))s"; t0=$SECONDS
+  "$0" "$RUN" "$@" && status=0 || status=$?
+  echo "web-e2e: current tree took $((SECONDS - t0))s"
+  python3 -I - "$SHOTS/$RUN-base/logs/results.jsonl" "$SHOTS/$RUN/logs/results.jsonl" "$status" <<'PY'
+import json, sys
+def load(path):  # {"<project> › <file> › <describe…> › <title>": failed?}, or None if that run didn't finish
+    try: lines = [json.loads(l) for l in open(path) if l.strip()]
+    except OSError: return None
+    if not any("end" in l for l in lines): return None
+    return {l["test"]: l["status"] not in (l["expected"], "skipped") for l in lines if "test" in l}
+base, cur = load(sys.argv[1]), load(sys.argv[2])
+if base is None: sys.exit(print(f"web-e2e: BASELINE DID NOT RUN ({sys.argv[1]} missing or unfinished): no verdict") or 2)
+if cur is None: sys.exit(print("web-e2e: the current run did not finish: no verdict") or int(sys.argv[3]) or 1)
+both = base.keys() & cur.keys()
+lists = [("REGRESSIONS (new failures)", [t for t in both if cur[t] and not base[t]]),
+         ("STILL FAILING (already failed on the baseline)", [t for t in both if cur[t] and base[t]]),
+         ("fixed", [t for t in both if base[t] and not cur[t]]),
+         ("only on the current tree (* = failed)", [t + " *" * cur[t] for t in cur.keys() - base.keys()]),
+         ("only on the baseline", list(base.keys() - cur.keys()))]
+for title, tests in lists:
+    print(f"\nweb-e2e: {title}: {len(tests)}", *(f"  {t}" for t in sorted(tests)), sep="\n")
+sys.exit(1 if lists[0][1] else 0)
+PY
+  exit $?
+fi
 RUN="${1:-web-e2e-$(date +%Y%m%d-%H%M%S)}"
 [ $# -gt 0 ] && shift
 OUT="$ROOT/qa/screenshots/$RUN"

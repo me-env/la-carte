@@ -229,7 +229,17 @@ The web app (`web/`, spec 034) is tested end to end by Playwright in `web/e2e/` 
 ```bash
 scripts/web-e2e.sh <run> [playwright args]   # e.g. scripts/web-e2e.sh 034-web --project=webkit -g study_
 scripts/web-e2e.sh ci                         # CI: installs the browsers with their system packages
+scripts/web-e2e.sh --baseline main <run> [playwright args]  # regressions vs failures that were already there
 ```
+
+- `--baseline <ref>`: runs the same tests on a temp detached worktree of `<ref>` (in `$LA_CARTE_SCRATCH` when set,
+  else `$TMPDIR`; it borrows this checkout's `web/node_modules` when `package-lock.json` matches, else `npm ci`
+  there) into `qa/screenshots/<run>-base/`, then on this tree into `qa/screenshots/<run>/`, and diffs both
+  `logs/results.jsonl` by project + file + full test title. It prints REGRESSIONS (fail here, passed on the
+  baseline), STILL FAILING (failed on both: report them as pre-existing, not as passes), fixed, and tests found on one
+  side only. Exit 1 only on regressions; exit 2 when the baseline didn't run to the end (bad ref, worktree, npm, API
+  start): never read "no regressions" from it. A `<ref>` equal to the clean tree's HEAD skips the baseline run with
+  a warning. The worktree is removed on exit and Ctrl-C.
 
 - It builds `web/` into a temp folder (never `web/dist`), starts three fresh APIs on free loopback ports with the fake
   identity provider (main: the owner's seeded deck; empty; denied: `LA_CARTE_SIGNUP=allowlist`), runs the tests, and
