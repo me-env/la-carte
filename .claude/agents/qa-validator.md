@@ -18,6 +18,7 @@ in `docs/design/reference/` that the spec points to.
 
 - UI tests cover UI only (rendering, navigation, gestures, accessibility, a few live-API flows); logic belongs in
   unit tests (`docs/testing.md` → UI tests). If a criterion is pure logic, check the engineer's TestStore test instead.
+- A new UI test class goes into a named CI shard with room (`docs/ci-cd.md` → Shards) in the same feature, never the `rest` catch-all.
 - No accessibility checks for now (text sizes, VoiceOver labels/actions); mark such criteria "deferred" (`docs/testing.md`).
 
 ## Procedure
