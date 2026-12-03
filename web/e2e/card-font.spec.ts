@@ -14,7 +14,8 @@ const sizes = [
 const schemes = ["light", "dark"] as const;
 
 const short: [string, string] = ["la mer", "the sea"];
-const apostrophe: [string, string] = ["l’homme", "the man's hat"];
+// Inner apostrophes stay in the word and count towards its 3 graphemes: "I'm" is accented, "in" is not.
+const apostrophe: [string, string] = ["l’homme", "I'm in the cell's hat"];
 const long: [string, string] = [
   "Which treaty, signed in 1648, ended the Thirty Years' War and is often cited as the origin of the modern state system?",
   "The Peace of Westphalia, a series of treaties signed in Osnabrück and Münster that ended the war and set out the principle of state sovereignty in Europe.",
@@ -25,7 +26,7 @@ const accents: Record<string, string[]> = {
   [short[0]]: ["m"],
   [short[1]]: ["t", "s"],
   [apostrophe[0]]: ["l"],
-  [apostrophe[1]]: ["t", "m", "h"],
+  [apostrophe[1]]: ["I", "t", "c", "h"],
   [cjk[0]]: ["T"],
   [cjk[1]]: ["日"],
   [person.name]: ["A", "L"],

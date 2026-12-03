@@ -14,6 +14,8 @@ final class CardFontUITests: XCTestCase {
                      "The Peace of Westphalia, a series of treaties signed in Osnabrück and Münster that ended "
                      + "the war and set out the principle of state sovereignty in Europe.")
   static let cjk = ("東京 — Tokyo 🗼", "日本の首都 🇯🇵")
+  /// Inner apostrophes stay in the word and count towards its 3 graphemes (spec 041 decision 6): "I'm" is accented.
+  static let apostrophe = ("l’homme", "I'm in the cell's hat")
   static let person = (name: "Ada Lovelace", description: "wrote the first published computer program")
 
   static let typewriter = ["-cardFont", "americanTypewriter"]
@@ -106,7 +108,8 @@ final class CardFontUITests: XCTestCase {
     defer { server.stop() }
     let app = launch(api: .live(server.url), arguments: Self.typewriter + Self.accent, theme: "forest")
     waitForLabel(el(app, "study.front"), Self.short.0)
-    rateGood(app, back: Self.short.1, next: Self.long.0)
+    rateGood(app, back: Self.short.1, next: Self.apostrophe.0)
+    rateGood(app, back: Self.apostrophe.1, next: Self.long.0)
     reveal(app, Self.long.1)
     assertLongLayout(app, "forest")
     assertTextColor(app, "study.back", Palette.forest.ink, background: Palette.forest.background)
@@ -157,7 +160,8 @@ final class CardFontUITests: XCTestCase {
     assertTextColor(app, "study.back", palette.ink, background: palette.background)
     assertTextColor(app, "study.front", receded, background: palette.background)
     snapshot("study-typewriter-short-a", appearance: appearance)
-    rateGood(app, back: nil, next: Self.long.0)
+    rateGood(app, back: nil, next: Self.apostrophe.0)
+    rateGood(app, back: Self.apostrophe.1, next: Self.long.0)
 
     // AC 7: long question leading at the column edge, long answer wrapping, nothing clipped.
     let card = el(app, "study.card")
@@ -224,6 +228,9 @@ final class CardFontUITests: XCTestCase {
     assertTextColor(app, "study.back", palette.ink, background: palette.background)
     assertTextColor(app, "study.front", receded, background: palette.background)
     snapshot("study-firstletter-short-a", appearance: appearance)
+    rateGood(app, back: nil, next: Self.apostrophe.0)
+    reveal(app, Self.apostrophe.1)
+    snapshot("study-firstletter-apostrophe", appearance: appearance)
     app.terminate()
     server.stop()
 
@@ -232,7 +239,10 @@ final class CardFontUITests: XCTestCase {
     app = launch(api: .live(server.url), arguments: Self.typewriter + Self.accent, theme: theme)
     waitForLabel(front, Self.short.0)
     snapshot("study-typewriter-firstletter-short-q", appearance: appearance)
-    rateGood(app, back: Self.short.1, next: Self.long.0)
+    rateGood(app, back: Self.short.1, next: Self.apostrophe.0)
+    reveal(app, Self.apostrophe.1)
+    snapshot("study-typewriter-firstletter-apostrophe", appearance: appearance)
+    rateGood(app, back: nil, next: Self.long.0)
     reveal(app, Self.long.1)
     assertLongLayout(app, "both")
     assertTextColor(app, "study.back", palette.ink, background: palette.background)
@@ -256,8 +266,8 @@ final class CardFontUITests: XCTestCase {
     XCTAssertEqual(front.frame.size.height, liveLong.front.size.height, accuracy: 1, "AC 11: past question height")
     XCTAssertEqual(back.frame.size.height, liveLong.back.size.height, accuracy: 1, "AC 11: past answer height")
     let past = XCUIScreen.main.screenshot().image.cgImage
-    let dy = front.frame.minY - liveLong.front.minY
-    if abs(dy) < 0.5 {
+    let pastDy = front.frame.minY - liveLong.front.minY
+    if abs(pastDy) < 0.5 {
       XCTAssertLessThan(changedPoints(liveLong.shot, past, in: liveLong.back), 20, "AC 11: past answer drawn differently")
     }
     snapshot("study-typewriter-firstletter-past", appearance: appearance)
@@ -307,7 +317,7 @@ final class CardFontUITests: XCTestCase {
   /// Four basic cards in order (short, long, CJK + emoji) then the person (name → photo + description), all due now.
   private func startStub() throws -> StubAPIServer {
     let base = Date(timeIntervalSince1970: 1_767_225_600)
-    let pairs = [Self.short, Self.long, Self.cjk]
+    let pairs = [Self.short, Self.apostrophe, Self.long, Self.cjk]
     let cards = pairs.enumerated().map { i, c in
       StubDeck.Card(id: "C0F0C0F\(i)-0000-0000-0000-00000000000\(i)", front: c.0, back: c.1,
                     due: base.addingTimeInterval(Double(i) * 60), createdAt: base.addingTimeInterval(Double(i) * 60))
