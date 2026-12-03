@@ -215,3 +215,189 @@ final class StudyLineBreakUITests: XCTestCase {
     XCTContext.runActivity(named: line) { _ in }
   }
 }
+
+// MARK: - Person card description rows (docs/design-system.md, "Line breaking", user feedback Dec 2026)
+
+/// A long person description, as the question (description → name + photo) and as the caption (name → photo +
+/// description), plus one with the user's own newline. Light, dark and forest; the 041 typewriter font with the
+/// heavier first letter in light and forest. Checks: the text is found by its full label (VoiceOver string unchanged);
+/// as the question it's left-aligned (even left edge), its block centred on the card, the last line at least about
+/// half the widest; as the caption every line is centred on the photo, none wider than the line above, the block
+/// within the photo's width; frames inside the screen; one copy of the text after reveal and on the past card.
+extension StudyLineBreakUITests {
+  static let longDescription = "Solutions Engineer, Field Engineering EMEA, Lyon. — SE staffed full-time on the "
+    + "Northwind Assistant project (Jul 2026–Feb 2027); joined Acme in Jun 2026."
+  static let newlineDescription = "Head baker at the corner bakery since 2019.\nRuns the Saturday bread class for "
+    + "kids and the Sunday market stall by the river."
+  static let systemFont = ["-cardFont", "system", "-cardFirstLetter", "<false/>"]
+  static let typewriter = ["-cardFont", "americanTypewriter", "-cardFirstLetter", "<true/>"]
+
+  @MainActor func testStudyLineBreak_personDescription_light() throws {
+    try runPerson(.light, theme: "system", font: Self.systemFont, suffix: "")
+  }
+  @MainActor func testStudyLineBreak_personDescription_dark() throws {
+    try runPerson(.dark, theme: "system", font: Self.systemFont, suffix: "")
+  }
+  @MainActor func testStudyLineBreak_personDescription_forest() throws {
+    try runPerson(.light, theme: "forest", font: Self.systemFont, suffix: "-forest")
+  }
+  @MainActor func testStudyLineBreak_personDescription_typewriter_light() throws {
+    try runPerson(.light, theme: "system", font: Self.typewriter, suffix: "-typewriter")
+  }
+  @MainActor func testStudyLineBreak_personDescription_typewriter_forest() throws {
+    try runPerson(.light, theme: "forest", font: Self.typewriter, suffix: "-typewriter-forest")
+  }
+
+  private enum Prompt { case name, description }
+
+  @MainActor
+  private func runPerson(_ appearance: XCUIDevice.Appearance, theme: String, font: [String], suffix: String) throws {
+    XCUIDevice.shared.appearance = appearance
+    let server = StubAPIServer()
+    try server.start()  // first: the photo URLs need its port
+    let base = Date(timeIntervalSince1970: 1_767_225_600)
+    let cases: [(name: String, description: String, prompt: Prompt, tag: String)] = [
+      ("Camille Durand", Self.longDescription, .description, "long-q"),
+      ("Bastien Roy", Self.longDescription, .name, "long-caption"),
+      ("Mila Hart", Self.newlineDescription, .description, "newline-q"),
+      ("Jonas Peel", Self.newlineDescription, .name, "newline-caption"),
+    ]
+    let notes = cases.enumerated().map { i, c -> StubDeck.Note in
+      let (prompt, answer): ([String], [String]) = c.prompt == .name
+        ? (["name"], ["photo", "description"]) : (["description"], ["name", "photo"])
+      return StubDeck.Note(type: "person", fields: ["photo": server.url + "/photos/e\(i).png", "name": c.name,
+                                                    "description": c.description],
+                           cards: [.init(prompt: prompt, answer: answer, state: "review",
+                                         due: base.addingTimeInterval(Double(i) * 60))])
+    }
+    // A last plain card, so the deck isn't caught up after the four.
+    let sea = StubDeck.Card(id: "B0B0B0C0-0000-0000-0000-000000000010", front: "la mer", back: "the sea",
+                            state: "review", due: base.addingTimeInterval(600), createdAt: base)
+    let deck = StubDeck([sea], notes: notes)
+    server.handler = deck.handle
+    defer { server.stop() }
+    let app = launch(api: .live(server.url), arguments: font, theme: theme)
+    let window = app.windows.firstMatch.frame
+    let card = el(app, "study.card")
+    var pastCaption: CGRect = .null
+
+    for (i, c) in cases.enumerated() {
+      let ctx = "\(c.tag)\(suffix) \(appearance)"
+      let desc = text(app, c.description)
+      if c.prompt == .description {
+        XCTAssertTrue(desc.waitFor(timeout: 10), "\(ctx): description question not found by its label")
+        XCTAssertTrue(el(app, "study.answerHint").waitFor(timeout: 5), "\(ctx): no hint")
+        Thread.sleep(forTimeInterval: 0.6)
+        let f = desc.frame, cardF = card.frame
+        let lines = inkLines(app, f, cardF)
+        note("PE \(ctx) question frame \(f) card \(cardF) lines \(lines) widths \(lines.map { Int($0.width) })")
+        assertOnScreen(f, window, ctx)
+        XCTAssertGreaterThanOrEqual(lines.count, 3, "\(ctx): question not 3+ lines \(lines)")
+        XCTAssertEqual(f.midX, cardF.midX, accuracy: 2, "\(ctx): question block not centred on the card \(f)")
+        if let first = lines.first {
+          for l in lines {
+            XCTAssertEqual(l.minX, first.minX, accuracy: 4, "\(ctx): question line not left-aligned \(l) vs \(first)")
+          }
+        }
+        if c.description == Self.longDescription, let last = lines.last, let widest = lines.map(\.width).max() {
+          XCTAssertGreaterThanOrEqual(last.width, widest * 0.45, "\(ctx): stub last line \(last) widest \(widest)")
+        }
+        snapshot("person-even-\(c.tag)\(suffix)", appearance: appearance)
+      } else {
+        XCTAssertTrue(text(app, c.name).waitFor(timeout: 10), "\(ctx): name question not shown")
+        Thread.sleep(forTimeInterval: 0.6)
+      }
+
+      el(app, "study.reveal").tap()
+      Thread.sleep(forTimeInterval: 0.12)
+      snapshot("person-even-\(c.tag)-revealing\(suffix)", appearance: appearance)
+      let photo = el(app, "study.photo")
+      XCTAssertTrue(photo.waitFor(timeout: 5), "\(ctx): no photo after reveal")
+      waitForLabel(photo, "Photo")
+      XCTAssertTrue(desc.waitFor(timeout: 5), "\(ctx): caption not found by its label")
+      Thread.sleep(forTimeInterval: 0.9)
+      XCTAssertEqual(copies(app, c.description), 1, "\(ctx): description shown more than once after reveal")
+      let f = desc.frame, p = photo.frame
+      assertCaption(app, f, photo: p, card: card.frame, window: window,
+                    monotonic: c.description == Self.longDescription, ctx)
+      if i == 1 { pastCaption = f }
+      snapshot("person-even-\(c.tag)-revealed\(suffix)", appearance: appearance)
+      el(app, "study.rate.good").tap()
+
+      // Past card: swipe back to the long caption, same frame, one copy, then forward again.
+      if i == 1 {
+        XCTAssertTrue(text(app, cases[2].description).waitFor(timeout: 10), "\(ctx): next card not shown")
+        Thread.sleep(forTimeInterval: 0.6)
+        edgeSwipe(app, from: 0, to: 0.7)
+        XCTAssertTrue(el(app, "study.pastCard").waitFor(timeout: 5), "\(ctx): no past card after the back swipe")
+        Thread.sleep(forTimeInterval: 0.9)
+        let past = text(app, c.description)
+        XCTAssertTrue(past.waitFor(timeout: 5), "\(ctx): past caption not found by its label")
+        XCTAssertEqual(copies(app, c.description), 1, "\(ctx): description shown more than once on the past card")
+        note("PE \(ctx) past caption \(past.frame) live \(pastCaption)")
+        XCTAssertEqual(past.frame.minX, pastCaption.minX, accuracy: 1, "\(ctx): past caption placed differently")
+        XCTAssertEqual(past.frame.width, pastCaption.width, accuracy: 1, "\(ctx): past caption broken differently")
+        XCTAssertEqual(past.frame.height, pastCaption.height, accuracy: 1, "\(ctx): past caption broken differently")
+        snapshot("person-even-\(c.tag)-past\(suffix)", appearance: appearance)
+        edgeSwipe(app, from: 1, to: 0.3)
+        XCTAssertTrue(poll(timeout: 5) { !self.el(app, "study.pastCard").exists }, "\(ctx): still on the past card")
+        Thread.sleep(forTimeInterval: 0.6)
+        snapshot("person-even-\(c.tag)-back-to-live\(suffix)", appearance: appearance)
+      }
+    }
+    waitForLabel(el(app, "study.front"), "la mer")
+    app.terminate()
+  }
+
+  /// Caption: inside the screen and within the photo's width (± 1 pt), every line centred on the photo, and (for a
+  /// text without the user's newline) no line wider than the one above.
+  @MainActor @discardableResult
+  private func assertCaption(_ app: XCUIApplication, _ f: CGRect, photo p: CGRect, card: CGRect, window: CGRect,
+                             monotonic: Bool, _ ctx: String) -> [Line] {
+    let lines = inkLines(app, f, card)
+    note("PE \(ctx) caption frame \(f) photo \(p) lines \(lines) widths \(lines.map { Int($0.width) })")
+    assertOnScreen(f, window, ctx)
+    XCTAssertGreaterThanOrEqual(f.minX, p.minX - 1, "\(ctx): caption wider than the photo \(f) vs \(p)")
+    XCTAssertLessThanOrEqual(f.maxX, p.maxX + 1, "\(ctx): caption wider than the photo \(f) vs \(p)")
+    XCTAssertGreaterThan(f.minY, p.maxY, "\(ctx): caption not under the photo")
+    XCTAssertGreaterThanOrEqual(lines.count, 3, "\(ctx): caption not 3+ lines \(lines)")
+    for l in lines {
+      XCTAssertEqual(l.midX, p.midX, accuracy: 3, "\(ctx): caption line not centred on the photo \(l)")
+      XCTAssertGreaterThanOrEqual(l.minX, p.minX - 1, "\(ctx): caption ink past the photo \(l)")
+      XCTAssertLessThanOrEqual(l.maxX, p.maxX + 1, "\(ctx): caption ink past the photo \(l)")
+    }
+    if monotonic {
+      for (a, b) in zip(lines, lines.dropFirst()) {
+        XCTAssertLessThanOrEqual(b.width, a.width + 4, "\(ctx): caption line wider than the one above \(b) vs \(a)")
+      }
+    }
+    return lines
+  }
+
+  private func assertOnScreen(_ f: CGRect, _ window: CGRect, _ ctx: String) {
+    XCTAssertTrue(f.width > 0 && window.contains(f), "\(ctx): text frame \(f) not inside the screen \(window)")
+  }
+
+  @MainActor
+  private func text(_ app: XCUIApplication, _ label: String) -> XCUIElement {
+    app.staticTexts.matching(NSPredicate(format: "label == %@", label)).firstMatch
+  }
+
+  /// On-screen static texts with this label (a ghost copy of a crossfade would make it 2).
+  @MainActor
+  private func copies(_ app: XCUIApplication, _ label: String) -> Int {
+    let window = app.windows.firstMatch.frame
+    return app.staticTexts.matching(NSPredicate(format: "label == %@", label)).allElementsBoundByIndex
+      .filter { $0.exists && !$0.frame.isEmpty && $0.frame.intersects(window) }.count
+  }
+
+  /// A horizontal pan at mid-height (CardFontUITests' edge swipe: 0 = x 0, 1 = the screen's last point).
+  @MainActor
+  private func edgeSwipe(_ app: XCUIApplication, from: Double, to: Double) {
+    let window = app.windows.firstMatch.frame
+    let origin = app.coordinate(withNormalizedOffset: .zero)
+    let start = origin.withOffset(CGVector(dx: from == 0 ? 0 : window.width * from - 1, dy: window.midY))
+    let end = origin.withOffset(CGVector(dx: window.width * to, dy: window.midY))
+    start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0)
+  }
+}
