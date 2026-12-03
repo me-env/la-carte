@@ -24,7 +24,7 @@
   const answers = $derived(rows.filter((name) => !card.prompt.includes(name)));
   const hint = $derived(answerHint(card.answer, card.fields));
 
-  // The description (design-system.md "Line breaking"): as the question, 3+ lines lead with an even rag (pretty);
+  // The description (design-system.md "Line breaking"): as the question, 3+ lines lead, balanced (pretty leaves a stub after a joined run);
   // as a caption, centred and balanced, `max-w-caption` under a photo (wider than any photo), the column on a phone
   // (`w-full`; `w-caption max-w-full` would widen the shrink-to-fit column past the screen). Both break only at
   // spaces, no hyphenation (`card-wrap`). A joined run is a short inline `whitespace-nowrap` span (`descriptionRuns`);
@@ -38,7 +38,7 @@
     !descriptionPrompt
       ? ["text-center text-balance", rows.includes("photo") ? "w-full max-w-caption" : "max-w-card"]
       : leads(descriptionLines)
-        ? "max-w-card text-left text-pretty"
+        ? "max-w-card text-left text-balance"
         : "max-w-card text-center text-balance",
   );
 

@@ -98,7 +98,7 @@ width, about 45–75 characters per line.
 | Text | iOS (SwiftUI) | Web (`/app`, site) | Why |
 |---|---|---|---|
 | Card text, centred (≤ 2 lines) | `.balancedLines()` (`DesignSystem/LineBreaking.swift`); off for one-word text | `text-balance card-wrap` | Even lines read as one idea; breaks land after commas |
-| Card text, leading (3+ lines) | default `Text` (avoids a lone last word, see below) | `text-pretty card-wrap` | Good rag; no lone last word |
+| Card text, leading (3+ lines) | default `Text` (avoids a lone last word, see below) | `text-pretty card-wrap`; a person description question: `text-left text-balance` (its joined runs, e.g. "(Jul 2026–Feb 2027);", leave a stub last line under Chromium's pretty) | Good rag; no lone last word |
 | Titles, empty and caught-up messages | `.balancedLines()` | `h1–h3, button, [role="status"]`: `text-wrap: balance` (base rule) | A 2-line title must not end on a stub |
 | Footnotes, guide paragraphs, alert text | default `Text` / system `Form` footers | `p, li`: `text-wrap: pretty` (base rule) | No lone last word |
 | Buttons, rows, chips | one line; system controls | `text-wrap: balance` if they ever wrap | Labels should fit; when they wrap, keep the lines even |

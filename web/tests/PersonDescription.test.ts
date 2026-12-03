@@ -1,4 +1,4 @@
-// A person card's description follows design-system.md "Line breaking": as the question, 3+ lines lead (left, pretty);
+// A person card's description follows design-system.md "Line breaking": as the question, 3+ lines lead (left, balanced);
 // as a caption, centred and balanced within the photo's width. Lines break only at spaces, the text stays the same.
 import { render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -115,10 +115,10 @@ describe("PersonCard description", () => {
     expect(el.className).not.toContain("max-w-caption");
   });
 
-  it("as the question on 3+ lines: left-aligned with an even rag, in the card column", () => {
+  it("as the question on 3+ lines: left-aligned and balanced, in the card column", () => {
     measure(3);
     const el = description(["description"], false);
-    expect(el.className.split(" ")).toEqual(expect.arrayContaining(["text-left", "text-pretty", "max-w-card"]));
+    expect(el.className.split(" ")).toEqual(expect.arrayContaining(["text-left", "text-balance", "max-w-card"]));
   });
 
   it("as the question on 2 lines: centred and balanced", () => {
