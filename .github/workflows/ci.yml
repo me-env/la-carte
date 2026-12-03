@@ -474,6 +474,8 @@ jobs:
         with:
           xcode-version: latest-stable
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78  # v7.6.0
+      - name: Sample the runner's load (background, every 5 s until the job ends; docs/ci-cd.md → E2E host load)
+        run: nohup ci/host-load.sh "$RUNNER_TEMP/host-load.log" >/dev/null 2>&1 &
       - name: Boot simulator (background)
         run: ci/boot-simulator.sh --start
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
@@ -489,6 +491,11 @@ jobs:
         env:
           UI_TEST_PRODUCTS: ${{ runner.temp }}/LaCarte.xctestproducts
         run: ci/ui-test.sh scripts/e2e.sh ci-e2e
+      - name: Host load (worst samples on the run's page; the full log goes into the artifact's logs/)
+        if: always()
+        run: |
+          mkdir -p qa/screenshots/ci-e2e/logs && cp "$RUNNER_TEMP/host-load.log" qa/screenshots/ci-e2e/logs/ || true
+          ci/host-load.sh --summary "$RUNNER_TEMP/host-load.log"
       - name: Make file names uploadable (an attachment named with " fails the whole upload)
         if: always()
         run: ci/artifact-safe-names.sh qa/screenshots

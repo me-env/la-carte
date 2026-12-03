@@ -116,6 +116,27 @@ the scripts call `python3`). Both web jobs gate the deploy when `web/` changed.
 Why: on the bare runner, `--with-deps` ran apt at the mirror's speed: 5 min 13 s in run 46604262858, ≈ 17 min in
 46664871674, where the 20 min step timed out mid-WebKit (tests themselves ≈ 6 min).
 
+## E2E host load
+
+`iOS E2E (live API)` runs four APIs (`scripts/e2e.sh`: seeded, empty, activity, latency, plus the PostHog capture
+server; ≈ 190 MB each, idle between requests, no `--reload`) and the simulator on one 3-vCPU, 7 GB runner.
+`ci/host-load.sh` samples the runner every 5 s for the whole job (load, CPU %, free / compressed memory, swap,
+pageins, swapouts, top 6 processes by CPU with their priority; simulator processes such as `LaCarte`, `SpringBoard`,
+`backboardd` show up as host processes). The step `Host load` puts the 10 worst samples on the run's page and copies
+the log to the artifact (`screenshots-e2e` → `ci-e2e/logs/host-load.log`). Line up a stall with a test log's
+`started` time + `t =` offset (UTC on the runner).
+
+Measured 2026-12-03 (before the sampler): E2E passed 16 runs in a row (11 on `xcode-27`) until spec 040 merged
+(26bc2e2), then failed 5 of 5 attempts. Each failure is a stall of 1–2 min that slows everything at once: the API
+answers in 60–120 s requests it serves in 5–300 ms (`api-empty.log`, server-side time), single XCUITest queries take
+30–57 s, a terminate 48 s. Ruled out: the API code and seeding (done 5 min before), uvicorn reload (not used), the
+number of APIs (unchanged since 037; idle), concurrent jobs of this repo (attempt 2 of run 47044680116 ran alone and
+stalled at the same point). In 2 of 3 runs the stall started right after `testInstantFrame_resume_liveAPI` brought
+the app back from ≈ 50 s on the Home screen; the mock shard's 21 s Home wait did not stall. Green runs had 20–25 s
+stalls too, which no earlier test was sensitive to. Locally (`scripts/e2e.sh`, 14 CPUs) the 16 tests take 3.9 min
+(CI 12–14 min) and the app itself uses 0.7–2 cores in bursts. Bigger runners: not available (the org is on the free
+plan; larger runners need GitHub Team and are billed per minute: $0.16/min for macOS XL at its 2023 launch, no free minutes).
+
 ## Runner and Xcode
 
 Every macOS job (`ci.yml`, `ui-only.yml`, `testflight.yml`, `adhoc.yml`) runs on `runs-on: xcode-27`, GitHub's
