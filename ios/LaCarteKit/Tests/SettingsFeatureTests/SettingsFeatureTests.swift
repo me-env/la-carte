@@ -249,12 +249,15 @@ struct SettingsFeatureTests {
     }
   }
 
-  /// `-cardFont americanTypewriter` lands in UserDefaults as the raw string, which the key reads. (`-cardFirstLetter YES`
-  /// goes through `UserDefaults.standard`, which a parallel test can't safely set: the UI tests cover it.)
-  @Test func aRawCardFontStringInUserDefaultsIsTheStartingFont() {
+  /// `-cardFont americanTypewriter -cardFirstLetter "<true/>"` land in UserDefaults as a raw string and a Bool, which
+  /// the keys read.
+  @Test func launchArgumentValuesAreTheStartingCardStyle() {
     @Dependency(\.defaultAppStorage) var defaults
     defaults.set("americanTypewriter", forKey: "cardFont")
-    #expect(SettingsFeature.State().cardTypeface == .americanTypewriter)
+    defaults.set(true, forKey: "cardFirstLetter")
+    let state = SettingsFeature.State()
+    #expect(state.cardTypeface == .americanTypewriter)
+    #expect(state.cardFirstLetter)
   }
 
   /// Spec 041 AC 12 (iOS side): an unknown stored font reads as the default.

@@ -192,9 +192,8 @@ extension SharedKey where Self == AppStorageKey<CardTypeface>.Default {
 }
 
 extension SharedKey where Self == AppStorageKey<Bool>.Default {
-  /// "Heavier first letter" in Settings (spec 041). A `-cardFirstLetter YES` launch argument arrives as a string, which
-  /// the key can't read as a `Bool`, so it becomes the default instead (`bool(forKey:)` parses it).
+  /// "Heavier first letter" in Settings (spec 041). Also read from the `-cardFirstLetter "<true/>"` launch argument.
   public static var cardFirstLetter: Self {
-    Self[.appStorage("cardFirstLetter"), default: UserDefaults.standard.bool(forKey: "cardFirstLetter")]
+    Self[.appStorage("cardFirstLetter"), default: false]
   }
 }

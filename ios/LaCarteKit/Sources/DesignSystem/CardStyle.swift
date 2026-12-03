@@ -54,10 +54,13 @@ extension CardFont {
   /// `Text`, so it stays one accessibility element and copies as the plain string.
   public func text(_ string: String, style cardStyle: CardStyle) -> Text {
     guard cardStyle.firstLetter else { return Text(verbatim: string).font(font(cardStyle)) }
-    return CardText.accentSegments(string).reduce(Text(verbatim: "")) { text, segment in
-      let part = Text(verbatim: segment.text).font(font(cardStyle, accented: segment.accent))
-      return Text("\(text)\(part)")
+    var attributed = AttributedString()
+    for segment in CardText.accentSegments(string) {
+      var run = AttributedString(segment.text)
+      run.font = font(cardStyle, accented: segment.accent)
+      attributed += run
     }
+    return Text(attributed)
   }
 
   func font(_ cardStyle: CardStyle, accented: Bool) -> Font {
@@ -106,20 +109,22 @@ extension CardFont {
 
 extension CardText {
   /// A run of a card's text: the first character of a word (drawn heavier, spec 041) or anything else.
-  public struct Segment: Equatable, Sendable {
-    public var text: String
-    public var accent: Bool
+  struct Segment: Equatable {
+    var text: String
+    var accent: Bool
   }
 
   /// Splits text into runs whose first characters of words are accented. A word is a run of letters or digits; a
   /// character is a grapheme cluster, so "é", flags and emoji sequences stay whole. Emoji and punctuation are never
   /// accented; text without spaces (CJK) is one word. The runs join back into the string unchanged.
-  public static func accentSegments(_ string: String) -> [Segment] {
+  static func accentSegments(_ string: String) -> [Segment] {
     var segments: [Segment] = []
     var plain = ""
     var inWord = false
     for character in string {
-      let isWordCharacter = character.isLetter || character.isNumber
+      // A first scalar that is a letter or digit can still start an emoji ("1️⃣", "ℹ️"): its VS16 or keycap gives it away.
+      let isWordCharacter = (character.isLetter || character.isNumber)
+        && !character.unicodeScalars.contains { $0 == "\u{FE0F}" || $0 == "\u{20E3}" }
       if isWordCharacter, !inWord {
         if !plain.isEmpty { segments.append(Segment(text: plain, accent: false)) }
         segments.append(Segment(text: String(character), accent: true))

@@ -34,6 +34,9 @@ struct CardStyleTests {
     #expect(accented("日本の首都 🇯🇵") == ["日"])
     #expect(CardText.accentSegments("🇯🇵").map(\.text) == ["🇯🇵"])
     #expect(accented("👩‍👩‍👧 family") == ["f"])
+    #expect(accented("1️⃣x") == ["x"])
+    #expect(accented("ℹ️ info") == ["i"])
+    #expect(accented("Ⓜ️ metro") == ["m"])
   }
 
   /// "é" precomposed (U+00E9) or decomposed (e + U+0301) is one character: never cut from its accent.

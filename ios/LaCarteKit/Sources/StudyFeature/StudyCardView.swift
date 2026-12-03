@@ -390,6 +390,8 @@ struct StudyCardView: View {
             // A balanced text is laid out in its own widest line, with a point to spare: TextKit and SwiftUI round
             // differently, and at the exact width TextKit could wrap a word early.
             let width = balance ? measured.width.rounded(.up) + 1 : measured.column
+            // TextKit measures the plain font, without the heavier first letters: a hair narrow with the accent on,
+            // and capped by SwiftUI's own width below.
             let drawn = Self.drawnWidth(of: text, font: cardFont.uiFont(textSize, style: cardStyle), in: width)
             measured.drawnWidth = min(drawn, measured.width)
             measure.wrappedValue = measured
