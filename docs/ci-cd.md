@@ -227,13 +227,13 @@ xcode-27 run 46632217665 where the class finished, else 1.25 × the macos-26 mea
 | deck | Deck 23.5 (26.5) | 23.5 (26.5) |
 | edit-study | StudyEdit 11.0 (15.0), Study 2.0, LaCarte 1.9, Launch 1.3, StudyLengths 6.6 (7.2) | 22.8 (27) |
 | widget | Widget 16.6 (22.4), StudyLineBreak 1.6 (1.9) | 18.2 (24.3) |
-| ratings | Ratings 17.0 (19.6) | 17.0 (19.6) |
+| ratings | Ratings 17.0 (19.6), CardFont `settingsControlsLiveAndRelaunch` ≈ 2–4 | ≈ 20 (≈ 23.5) |
 | theme-report | Theme 13.8 (17.2), Report 10.0 (10.1) | 23.8 (27.3) |
 | study-logo | StudyAnswerAlign 6.4 (10.6), StudyMilestones 6.0 (10.4), Logo 5.2 (5.7), Refresh 4.2 (5.5) | 22.3 (26.5) |
 | connect-ai-agents | ConnectAI `codingAgentGuidesAndToken_*_{light,dark}` 16.8 (18.0), Activity 4.8 (7.5) | 22 (25.5) |
-| connect-ai-guides | ConnectAI, the other tests 18.1 (20.5) | 18.1 (20.5) |
+| connect-ai-guides | ConnectAI, the other tests 18.1 (20.5), CardFont `study_dark` 3.7 | ≈ 21.8 (24.2) |
 | settings-signin | Settings 9.7 (13.5), SignIn 8.2 (12.1) | 18 (25.6) |
-| curves-tokens | Curves 11.0 (14.2), AccessTokens 5.1 (9.0) | 16 (23.2) |
+| curves-tokens | Curves 11.0 (14.2), AccessTokens 5.1 (9.0), CardFont `study_light` 2.7 + `study_forest` 0.7 | ≈ 19.4 (26.6) |
 | rest | Rerate 7.0 (7.5), InstantFrame ≈ 5–6 (6.3), Transit ≈ 7 (never reached on CI; 4 mock tests), StudyLatency (live only, skips) + any new class | ≈ 19 (≈ 22) |
 
 Each shard job ≈ tests + ≈ 2 min (xcodebuild start, export) + ≈ 6–8 min (setup, download, boot, upload): ≈ 25–33
@@ -271,6 +271,10 @@ deadline: 32 min of tests). Fix: 12 shards (table above); `widget-lengths` → `
 `connect-ai-guides` + `settings-signin`, new `curves-tokens`; `rest` keeps Rerate, InstantFrame, Transit, StudyLatency.
 **A new class must move out of `rest` in the feature that adds it** (QA adds it to a shard with room, or asks
 cicd-lead): the 30 min warning alone was ignored for two days.
+2026-12-03: 041 put all of `CardFontUITests` (≈ 11 min on CI, 12.8 with a retry) in `curves-tokens`, which hit the
+36 min deadline in 47089806541 (Curves + AccessTokens alone took 22 min there). Split by test over the three
+smallest shards: the Settings test → `ratings`, `study_dark` → `connect-ai-guides`, `study_light` + `study_forest` →
+`curves-tokens`.
 
 **Quarantine** (`-skip-testing` in the shard, `ci.yml`). A quarantined test still runs locally and in
 `ui-only.yml`; the owner fixes it, then removes the skip.

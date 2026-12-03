@@ -247,10 +247,16 @@ for (const size of sizes) {
         await expect(toggle).not.toBeChecked();
         await expect(toggle).toHaveAttribute("role", "switch");
         await expect(toggle).toHaveAccessibleName("Heavier first letter");
-        const [tb, fb] = [await theme.boundingBox(), await font.boundingBox()];
-        const rowBox = await toggle.locator("xpath=..").boundingBox();
-        expect(fb!.y, "Card font under the theme").toBeGreaterThanOrEqual(tb!.y + tb!.height - 1);
-        expect(rowBox!.y, "toggle under Card font").toBeGreaterThanOrEqual(fb!.y + fb!.height - 1);
+        // The theme control, then the visible rows (the <label>s), read in one frame: at 390 px the Settings page is
+        // still moving when it shows (CI 47089806541), so boxes read one after the other came from different frames.
+        const [tb, fb, rowBox] = await page.evaluate(() =>
+          ["settings.theme", "settings.cardFont", "settings.firstLetter"].map((id, i) => {
+            const e = document.querySelector(`[data-testid="${id}"]`)!;
+            return (i === 0 ? e : e.closest("label")!).getBoundingClientRect().toJSON() as DOMRect;
+          }),
+        );
+        expect(fb.y, "Card font under the theme").toBeGreaterThanOrEqual(tb.y + tb.height - 1);
+        expect(rowBox.y, "toggle under Card font").toBeGreaterThanOrEqual(fb.y + fb.height - 1);
         await shot(page, browserName, name("settings-cardtype-default"));
 
         // Switch knob: white in every state; on in dark, the track is mid grey (design-critic round).

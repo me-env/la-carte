@@ -421,16 +421,20 @@ final class CardFontUITests: XCTestCase {
     (toggle.value as? String) ?? "\(String(describing: toggle.value))"
   }
 
-  /// Taps the switch until it shows `on` (a tap on a List toggle row's centre doesn't always reach the switch).
+  /// Sets the switch to `on`: taps the switch itself (the row's inner UISwitch; a tap on the row's centre lands on
+  /// the label, which doesn't toggle), then waits for the value. On a slow runner the value can take seconds to
+  /// change: tap again only when it still shows the old value after that wait, so a late first tap can't be undone.
   @MainActor
   private func setSwitch(_ app: XCUIApplication, _ toggle: XCUIElement, on: Bool) {
     let want = on ? "1" : "0"
-    guard switchValue(toggle) != want else { return }
-    toggle.tap()
-    if !poll(timeout: 2, { self.switchValue(toggle) == want }) {
-      toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+    for _ in 0..<2 where switchValue(toggle) != want {
+      let inner = toggle.switches.firstMatch
+      if inner.exists && inner.isHittable { inner.tap() } else {
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+      }
+      _ = poll(timeout: 10) { self.switchValue(toggle) == want }
     }
-    XCTAssertTrue(poll(timeout: 3) { self.switchValue(toggle) == want }, "settings.firstLetter not \(want)")
+    XCTAssertEqual(switchValue(toggle), want, "settings.firstLetter not \(want)")
   }
 
   /// An option of an open menu Picker, matched by label or identifier (iOS 26 and 27 expose the titles differently).

@@ -350,7 +350,9 @@ jobs:
               -only-testing:LaCarteUITests/WidgetUITests
               -only-testing:LaCarteUITests/StudyLineBreakUITests
           - name: ratings
-            tests: -only-testing:LaCarteUITests/RatingsUITests
+            tests: >-
+              -only-testing:LaCarteUITests/RatingsUITests
+              -only-testing:LaCarteUITests/CardFontUITests/testCardFont_settingsControlsLiveAndRelaunch
           - name: theme-report
             tests: >-
               -only-testing:LaCarteUITests/ThemeUITests
@@ -375,6 +377,7 @@ jobs:
               -skip-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken_claudeCodeCodex_dark
               -skip-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken_openCodePiVibeCLI_light
               -skip-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken_openCodePiVibeCLI_dark
+              -only-testing:LaCarteUITests/CardFontUITests/testCardFont_study_dark
           - name: settings-signin
             tests: >-
               -only-testing:LaCarteUITests/SettingsUITests
@@ -383,7 +386,8 @@ jobs:
             tests: >-
               -only-testing:LaCarteUITests/CurvesUITests
               -only-testing:LaCarteUITests/AccessTokensUITests
-              -only-testing:LaCarteUITests/CardFontUITests
+              -only-testing:LaCarteUITests/CardFontUITests/testCardFont_study_light
+              -only-testing:LaCarteUITests/CardFontUITests/testCardFont_study_forest
           - name: rest
             tests: >-
               -only-testing:LaCarteUITests

@@ -313,12 +313,22 @@ final class SignInUITests: SettingsTestCase {
     continueAfterFailure = true
     for t in Self.themes {
       XCUIDevice.shared.appearance = t.appearance
-      let app = launch(api: .stored, theme: t.theme, environment: ["LA_CARTE_AUTH": "signed-out"])
-      assertSignInScreen(app)
-      let google = el(app, "signIn.google")
-      let idle = google.frame
-      google.tap()
-      let busy = captureBusy(app, tapped: "signIn.google", shot: "signin-google-signing-in", t.name)
+      // The mock sign-in is busy for 0.3 s; on a slow runner the tap's own idle wait can outlast it (CI 47089806541:
+      // the first tree, 1 s after the tap, already had the cover sliding off). Relaunch signed out and tap again.
+      var app: XCUIApplication!
+      var busy: BusyState?
+      var idle = CGRect.null
+      for attempt in 1...3 {
+        app = launch(api: .stored, theme: t.theme, environment: ["LA_CARTE_AUTH": "signed-out"])
+        assertSignInScreen(app)
+        let google = el(app, "signIn.google")
+        idle = google.frame
+        google.tap()
+        busy = captureBusy(app, tapped: "signIn.google", shot: "signin-google-signing-in", t.name)
+        if busy != nil || attempt == 3 { break }
+        note("[\(t.name)] busy state missed (attempt \(attempt)): relaunching")
+        app.terminate()
+      }
       assertBusy(busy, tapped: "signIn.google", other: "signIn.apple", idleFrame: idle, t.name)
       waitForLabel(el(app, "study.front"), Self.firstFront, timeout: 10)
       app.terminate()
