@@ -165,6 +165,21 @@ public struct SettingsView: View {
       }
       .pickerStyle(.segmented)
       .accessibilityIdentifier("settings.theme")
+      Picker(
+        "Card font",
+        selection: Binding(get: { store.cardTypeface }, set: { store.send(.cardTypefacePicked($0)) })
+      ) {
+        ForEach(CardTypeface.allCases, id: \.self) { typeface in
+          Text(typeface.title).tag(typeface)
+        }
+      }
+      .pickerStyle(.menu)
+      .accessibilityIdentifier("settings.cardFont")
+      Toggle(
+        "Heavier first letter",
+        isOn: Binding(get: { store.cardFirstLetter }, set: { store.send(.firstLetterToggled($0)) })
+      )
+      .accessibilityIdentifier("settings.firstLetter")
     }
     .listRowBackground(Rectangle().fill(Theme.surface))
   }

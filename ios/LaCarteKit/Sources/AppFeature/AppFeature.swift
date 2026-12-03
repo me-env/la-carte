@@ -23,7 +23,13 @@ struct AppFeature {
   struct State: Equatable {
     var study = StudyFeature.State()
     @Shared(.theme) var theme
+    @Shared(.cardTypeface) var cardTypeface
+    @Shared(.cardFirstLetter) var cardFirstLetter
     @Presents var destination: Destination.State?
+
+    var cardStyle: CardStyle {
+      CardStyle(typeface: cardTypeface, firstLetter: cardFirstLetter)
+    }
   }
 
   enum Action {

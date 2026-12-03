@@ -254,7 +254,8 @@ struct ScreenColorTests {
   func settings(_ look: Look) throws {
     let screen = try Screen(SettingsView(store: Store(initialState: SettingsFeature.State()) { EmptyReducer() }), look)
 
-    screen.expectBackground()
+    // Its rows fill nearly half the screen since the card font rows (spec 041); the edges still show the background.
+    screen.expectBackground(share: 0.4)
     #expect(screen.share(of: screen.palette.surface) > 0.05, "settings rows on \(Screen.hex(screen.palette.surface))")
     screen.expectNoBlue()
   }
@@ -454,8 +455,8 @@ struct Screen {
 
   /// Mostly the background, and the four edges (top-left, left middle, right at 35 %, bottom-left) too, like the UI
   /// tests sample.
-  func expectBackground(sourceLocation: SourceLocation = #_sourceLocation) {
-    #expect(share(of: palette.background) > 0.5, "screen mostly \(Self.hex(palette.background))",
+  func expectBackground(share minimum: Double = 0.5, sourceLocation: SourceLocation = #_sourceLocation) {
+    #expect(share(of: palette.background) > minimum, "screen mostly \(Self.hex(palette.background))",
             sourceLocation: sourceLocation)
     for (name, point) in [
       ("top-left", CGPoint(x: 3, y: 3)), ("left edge", CGPoint(x: 3, y: size.height / 2)),

@@ -13,6 +13,7 @@ struct StudyCardView: View {
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @Environment(\.cardStyle) private var cardStyle
   @FocusState private var focusedField: StudyFeature.State.Field?
   /// Where the rating drag came down, in the card's coordinates: the dial's center. Visual only.
   @State private var touchDown: CGPoint?
@@ -227,20 +228,24 @@ struct StudyCardView: View {
 
   /// One side of the card: its text, or in its place a field that looks the same while that side is edited.
   @ViewBuilder
-  private func side(_ field: StudyFeature.State.Field, text: String, font: Font, color: ThemeColor) -> some View {
+  private func side(_ field: StudyFeature.State.Field, text: String, font: CardFont, color: ThemeColor) -> some View {
+    let lineSpacing = font.lineSpacing(cardStyle)
     let name = field == .front ? "front" : "back"
     let canEdit = !isPast && isRevealed && editing == nil
     if editing == field {
       // The draft as text sizes the slot and the field draws over it from the same first baseline: a multi-line
       // field is ~2 pt taller than its text (TextKit pads below the last line), which moved the answer below.
+      // No accent while editing: a field can't hold per-letter weights (spec 041 decision 7).
       Text(store.draft.isEmpty ? " " : store.draft)
-        .font(font)
+        .font(font.font(cardStyle))
+        .lineSpacing(lineSpacing)
         // A leading block keeps the saved text's width, so it doesn't move as the user types.
         .frame(minWidth: editWidth(field), maxWidth: editWidth(field) ?? .infinity)
         .hidden()
         .overlay(alignment: .top) {
           TextField("", text: $store.draft.sending(\.draftChanged), axis: .vertical)
-            .font(font)
+            .font(font.font(cardStyle))
+            .lineSpacing(lineSpacing)
             .foregroundStyle(color)
             .textFieldStyle(.plain)
             .submitLabel(.done)
@@ -253,8 +258,8 @@ struct StudyCardView: View {
             .accessibilityIdentifier("study.\(name)Field")
         }
     } else {
-      Text(text)
-        .font(font)
+      font.text(text, style: cardStyle)
+        .lineSpacing(lineSpacing)
         .animation(Theme.Motion.standard) { $0.foregroundStyle(color) }
         .id(field)
         .allowsHitTesting(editing == nil)
@@ -287,11 +292,11 @@ struct StudyCardView: View {
   /// A basic card's sides: one text field each, editable in place (spec 010). On reveal the question recedes and the
   /// answer takes the ink, on every card (#17).
   private func prompt(_ card: Card) -> some View {
-    side(.front, text: card.text(.front), font: card.promptFont.font, color: isRevealed ? Theme.recededInk : Theme.ink)
+    side(.front, text: card.text(.front), font: card.promptFont, color: isRevealed ? Theme.recededInk : Theme.ink)
   }
 
   private func answer(_ card: Card) -> some View {
-    side(.back, text: card.text(.back), font: answerFont(card).font, color: Theme.ink)
+    side(.back, text: card.text(.back), font: answerFont(card), color: Theme.ink)
   }
 
   private func answerFont(_ card: Card) -> CardFont {
@@ -365,13 +370,13 @@ struct StudyCardView: View {
   private func probe(
     _ text: String, font cardFont: CardFont, into measure: Binding<TextMeasure>
   ) -> some View {
-    let font = cardFont.font
+    let shown = cardFont.text(text, style: cardStyle).lineSpacing(cardFont.lineSpacing(cardStyle))
     let balance = Self.balances(text)
     let textSize = min(dynamicTypeSize, .accessibility2)  // the card text's `dynamicTypeSize` cap
-    return Text(text).font(font).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+    return shown.lineLimit(2).fixedSize(horizontal: false, vertical: true)
       .frame(maxWidth: .infinity)
       .overlay(alignment: .top) {
-        Text(text).font(font).fixedSize(horizontal: false, vertical: true)
+        shown.fixedSize(horizontal: false, vertical: true)
           .balancedLines(balance)
           .onGeometryChange(for: TextMeasure.self) { proxy in
             let twoLines = proxy.bounds(of: .named(Self.twoLines))
@@ -385,7 +390,9 @@ struct StudyCardView: View {
             // A balanced text is laid out in its own widest line, with a point to spare: TextKit and SwiftUI round
             // differently, and at the exact width TextKit could wrap a word early.
             let width = balance ? measured.width.rounded(.up) + 1 : measured.column
-            let drawn = Self.drawnWidth(of: text, font: cardFont.uiFont(textSize), in: width)
+            // TextKit measures the plain font, without the heavier first letters: a hair narrow with the accent on,
+            // and capped by SwiftUI's own width below.
+            let drawn = Self.drawnWidth(of: text, font: cardFont.uiFont(textSize, style: cardStyle), in: width)
             measured.drawnWidth = min(drawn, measured.width)
             measure.wrappedValue = measured
           }
@@ -603,8 +610,9 @@ struct StudyCardView: View {
     let isName = name == Card.nameField
     let alignment: TextAlignment = isQuestion ? promptAlignment : .center
     let fills = !isQuestion || promptAlignment == .center || Self.textLayout == .column
-    return Text(card.fields[name] ?? "")
-      .font(isQuestion ? card.promptFont.font : isName ? .cardFaceSmall : .body)
+    let font: CardFont = isQuestion ? card.promptFont : isName ? .cardFaceSmall : .body
+    return font.text(card.fields[name] ?? "", style: cardStyle)
+      .lineSpacing(font.lineSpacing(cardStyle))
       .foregroundStyle(revealed && isPrompt ? Theme.recededInk : Theme.ink)
       .contentTransition(isName ? .interpolate : .identity)
       .multilineTextAlignment(alignment)
