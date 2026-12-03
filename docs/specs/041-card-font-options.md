@@ -30,9 +30,9 @@ accent on in Settings, on iOS and on the web, and Study draws the card text that
    lines measured **in the chosen font**.
 6. **Heavier first letter** (design-lead's final round): in each word, the first character is drawn **one weight
    step heavier, same colour** (no tone change on the rest of the word, never bold): SF medium → semibold, SF
-   regular → medium; American Typewriter has no medium, so its accent is the regular face drawn with a thin stroke in the text colour (iOS `.strokeWidth` ≈ -1.5…-2, web `-webkit-text-stroke: 0.45px currentColor`), not Semibold (design-critic 2026-12-03: Semibold read as random bold letters). A word is a run of letters or
+   regular → medium; American Typewriter has no medium, so its accent is the regular face drawn with a thin stroke in the text colour (iOS: a stroke ≈1.75 % of the point size drawn by a `TextRenderer`, since SwiftUI `Text` ignores `.strokeWidth`; web `-webkit-text-stroke: 0.45px currentColor`), not Semibold (design-critic 2026-12-03: Semibold read as random bold letters). A word is a run of letters or
    digits (`Character.isLetter || isNumber`), split on anything else, except that an apostrophe (' or ’) between two word characters stays inside the word ("cell's", "l’homme"); characters are grapheme clusters, so "é",
-   flags and emoji sequences are never cut. Words shorter than 3 graphemes ("a", "of", "in") are never accented (design-critic blind A/B 2026-12-03). Emoji and
+   flags and emoji sequences are never cut. Words shorter than 3 graphemes, counted over the whole word including an inner apostrophe ("I'm" is accented; "東京" is not), ("a", "of", "in") are never accented (design-critic blind A/B 2026-12-03). Emoji and
    punctuation are never accented. Text without spaces (CJK) is one word: only its first character is heavier.
 7. **Inline editing** (spec 010): the field uses the chosen font and spacing but no accent (a text field can't hold
    per-letter weights); the accent comes back on save or cancel.
