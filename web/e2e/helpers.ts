@@ -1,4 +1,4 @@
-import { test as base, expect, type BrowserContext, type Page } from "@playwright/test";
+import { test as base, expect, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -257,4 +257,79 @@ export async function noteStatus(user: User, id: string): Promise<number> {
     headers: { Authorization: `Bearer ${user.token}` },
   });
   return response.status;
+}
+
+// ---------- Text lines (line-breaking checks) ----------
+
+/** One rendered line: `text` is `textContent.slice(start, end + 1)` (first to last visible character), box in CSS px. */
+export interface TextLine {
+  text: string;
+  start: number;
+  end: number;
+  left: number;
+  right: number;
+  top: number;
+  width: number;
+}
+
+/**
+ * The element's rendered lines, from one-character Ranges grouped by row (tops within 4 px), whitespace dropped. Unlike
+ * a whole-node `getClientRects()`, right for inline markup, centred lines and trailing spaces.
+ */
+export async function textLines(locator: Locator): Promise<TextLine[]> {
+  return locator.evaluate((element) => {
+    const chars: { index: number; top: number; left: number; right: number }[] = [];
+    let index = 0;
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode as Text;
+      for (let i = 0; i < node.data.length; i++, index++) {
+        if (/\s/.test(node.data[i]!)) continue;
+        const range = document.createRange();
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const rects = [...range.getClientRects()].filter((r) => r.width > 0 || r.height > 0);
+        const r = rects[rects.length - 1];
+        if (r) chars.push({ index, top: r.top, left: r.left, right: r.right });
+      }
+    }
+    const lines: { start: number; end: number; left: number; right: number; top: number }[] = [];
+    for (const c of chars) {
+      const last = lines[lines.length - 1];
+      if (last && Math.abs(c.top - last.top) < 4) {
+        last.end = c.index;
+        last.left = Math.min(last.left, c.left);
+        last.right = Math.max(last.right, c.right);
+      } else lines.push({ start: c.index, end: c.index, left: c.left, right: c.right, top: c.top });
+    }
+    const text = element.textContent ?? "";
+    return lines.map((l) => ({ ...l, text: text.slice(l.start, l.end + 1), width: l.right - l.left }));
+  });
+}
+
+export interface LineStats {
+  /** Line widths, rounded to whole px (what the specs print and compare). */
+  widths: number[];
+  last: number;
+  widest: number;
+  /** Width change from each line to the next (n − 1 entries): px and % of the column width. */
+  steps: { px: number; percent: number }[];
+  /** Each line's centre minus the column's centre, px (0 = centred). */
+  centreOffsets: number[];
+}
+
+/** Plain numbers about `lines` in `column` (e.g. the element's box); thresholds stay in the specs. */
+export function lineStats(lines: TextLine[], column: { left: number; width: number }): LineStats {
+  const widths = lines.map((l) => Math.round(l.width));
+  const steps = widths
+    .slice(1)
+    .map((w, i) => ({ px: w - widths[i]!, percent: ((w - widths[i]!) / column.width) * 100 }));
+  const centre = column.left + column.width / 2;
+  return {
+    widths,
+    last: widths[widths.length - 1] ?? 0,
+    widest: Math.max(0, ...widths),
+    steps,
+    centreOffsets: lines.map((l) => (l.left + l.right) / 2 - centre),
+  };
 }
