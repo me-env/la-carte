@@ -119,7 +119,9 @@ async function expectCardText(
   expect.soft(t.text.trim(), `${where}: textContent`).toBe(expected);
   expect.soft((await selected(locator)).trim(), `AC 13 ${where}: copied text`).toBe(expected);
   if (style.typeface === "americanTypewriter") {
-    expect.soft(t.family, `AC 3 ${where}: font stack`).toMatch(/^"?American Typewriter"?, "?Courier New"?, Courier, monospace$/);
+    expect
+      .soft(t.family, `AC 3 ${where}: font stack`)
+      .toMatch(/^"?American Typewriter"?, "?Courier New"?, Courier, monospace$/);
     expect.soft(t.lineHeight / t.size, `${where}: line height 1.45`).toBeCloseTo(1.45, 2);
     if (system && t.size > 0 && weight === 400 && system.size !== t.size)
       expect.soft(t.size / system.size, `${where}: answer at 19/17`).toBeCloseTo(19 / 17, 2);
@@ -132,7 +134,13 @@ async function expectCardText(
     return t;
   }
   const want = accents[expected];
-  if (want) expect.soft(t.accents.map((a) => a.text.trim()), `AC 4/8 ${where}: accented characters`).toEqual(want);
+  if (want)
+    expect
+      .soft(
+        t.accents.map((a) => a.text.trim()),
+        `AC 4/8 ${where}: accented characters`,
+      )
+      .toEqual(want);
   else expect.soft(t.accents.length, `AC 4 ${where}: accent spans`).toBeGreaterThan(5);
   for (const a of t.accents) {
     expect.soft(a.color, `AC 4 ${where}: accent '${a.text}' in the same colour`).toBe(t.color);
@@ -141,7 +149,9 @@ async function expectCardText(
       expect.soft(a.weight, `AC 4 ${where}: accent '${a.text}' one weight step heavier`).toBe(weight + 100);
     } else {
       const heavier = a.weight > weight || (a.stroke !== "" && a.stroke !== "0px") || a.shadow !== "none";
-      expect.soft(heavier, `AC 4 ${where}: typewriter accent '${a.text}' drawn heavier (${JSON.stringify(a)})`).toBe(true);
+      expect
+        .soft(heavier, `AC 4 ${where}: typewriter accent '${a.text}' drawn heavier (${JSON.stringify(a)})`)
+        .toBe(true);
       expect.soft(a.family, `AC 4 ${where}: typewriter accent keeps the face`).toBe(t.family);
     }
   }
@@ -256,13 +266,14 @@ for (const size of sizes) {
         await toggle.locator("xpath=..").click();
         await expect(toggle).toBeChecked();
         await expect(page.locator("html")).toHaveAttribute("data-card-font", "typewriter");
-        expect(await page.evaluate(() => [localStorage.getItem("cardFont"), localStorage.getItem("cardFirstLetter")])).toEqual([
-          "americanTypewriter",
-          "true",
-        ]);
+        expect(
+          await page.evaluate(() => [localStorage.getItem("cardFont"), localStorage.getItem("cardFirstLetter")]),
+        ).toEqual(["americanTypewriter", "true"]);
         // Read after the track's colour transition.
         if (scheme === "dark")
-          await expect.poll(async () => (await switchColors()).track, { message: "dark on: mid grey track" }).toBe("rgb(142, 142, 147)");
+          await expect
+            .poll(async () => (await switchColors()).track, { message: "dark on: mid grey track" })
+            .toBe("rgb(142, 142, 147)");
         expect.soft((await switchColors()).knob, "knob white when on").toBe("rgb(255, 255, 255)");
         await page.mouse.move(0, 0);
         await shot(page, browserName, name("settings-cardtype"));
@@ -351,7 +362,10 @@ for (const size of sizes) {
           expect.soft(q.color, "question receded after reveal").not.toBe((await textStyle(back(page))).color);
           // AC 3: chrome stays on the system face.
           expect
-            .soft(await page.getByTestId("study.rate.good").evaluate((e) => getComputedStyle(e).fontFamily), "chrome face")
+            .soft(
+              await page.getByTestId("study.rate.good").evaluate((e) => getComputedStyle(e).fontFamily),
+              "chrome face",
+            )
             .toBe(chrome);
           await shot(page, browserName, name(`study-${label}-short-a`));
           await rateGood(page);
@@ -389,7 +403,9 @@ for (const size of sizes) {
             expect.soft(f.lineHeight, "AC 10: field line height").toBeCloseTo(text.lineHeight, 1);
             const box = await field.boundingBox();
             expect.soft(Math.abs(box!.y - liveBox.back!.y), "AC 10: field top vs text top").toBeLessThanOrEqual(1);
-            expect.soft(Math.abs(box!.height - liveBox.back!.height), "AC 10: field height vs text").toBeLessThanOrEqual(2);
+            expect
+              .soft(Math.abs(box!.height - liveBox.back!.height), "AC 10: field height vs text")
+              .toBeLessThanOrEqual(2);
             await shot(page, browserName, name("study-typewriter-editing-long-a"));
             await page.keyboard.press("Escape");
             await expect(back(page)).toHaveText(long[1]);
@@ -414,8 +430,12 @@ for (const size of sizes) {
           await expectCardText(front(page), long[0], style, 500);
           await expectCardText(back(page), long[1], style, null, sysLongA);
           const pastBack = await back(page).boundingBox();
-          expect.soft(Math.abs(pastBack!.height - liveBox.back!.height), "AC 11: past answer height").toBeLessThanOrEqual(1);
-          expect.soft(Math.abs(pastBack!.width - liveBox.back!.width), "AC 11: past answer width").toBeLessThanOrEqual(1);
+          expect
+            .soft(Math.abs(pastBack!.height - liveBox.back!.height), "AC 11: past answer height")
+            .toBeLessThanOrEqual(1);
+          expect
+            .soft(Math.abs(pastBack!.width - liveBox.back!.width), "AC 11: past answer width")
+            .toBeLessThanOrEqual(1);
           await shot(page, browserName, name(`study-${label}-past`));
           await page.keyboard.press("Escape");
           await expect(page.getByTestId("study.pastCard")).toHaveCount(0);
