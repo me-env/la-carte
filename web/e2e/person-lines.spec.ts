@@ -7,7 +7,9 @@ import { addNote, expect, expectedSignedOut401, newUser, shot, signIn, test } fr
 // even rag (last line ≥ ~45% of the widest); as the caption under photo + name, centred and balanced. Lines break only
 // at spaces ("full-time", "Jul 2026–Feb 2027" stay whole), no line starts with a dash, no number starts a line cut
 // from its word (unless inside a run wider than the column), the user's newlines are kept, nothing overflows, the
-// text is unchanged. Synthetic text only. 390 × 844, 1440 × 900, 1280 × 720; light and dark; Chromium and WebKit.
+// text is unchanged, no line is one word alone. Long chains (year chains, phone numbers: the `chain` case) are not
+// kept together and wrap normally: there a line may start with a dash or a number, and the evenness ratios don't
+// apply; only overflow, lone words and extra scroll versus main fail (manager decision, Dec 2026). Synthetic text only. 390 × 844, 1440 × 900, 1280 × 720; light and dark; Chromium and WebKit.
 // Screenshots: web-person-<case>-<role>-<width>-<scheme>.png. Scroll overflow of #study-stage per state goes to
 // <shots>/person-lines/<browser>-<width>-<scheme>.json (compared with the same spec run on main).
 
@@ -31,6 +33,7 @@ const cases = [
   },
   {
     id: "chain",
+    chain: true,
     name: "Sam Ortega",
     text: "Board seat 2016 – 2017 – 2018 – 2019 – 2020 – 2021 – 2022 – 2023 – 2024 – 2025 – 2026; office line +33 1 23 45 67 89 — ask for the front desk.",
   },
@@ -132,7 +135,7 @@ async function measure(locator: Locator): Promise<Measure> {
 }
 
 /** The shared checks; soft so every state leaves its screenshot and numbers. */
-function check(m: Measure, source: string, label: string) {
+function check(m: Measure, source: string, label: string, chain = false) {
   const s = (what: string) => `${label}: ${what}`;
   // Text unchanged (the DOM copy is the user's text, newlines included).
   expect.soft(m.textContent, s("text unchanged")).toBe(source);
@@ -152,6 +155,9 @@ function check(m: Measure, source: string, label: string) {
       .toBe(true);
   }
   for (const [n, line] of m.lines.entries()) {
+    // No lone word: every line of a multi-line text holds at least two words.
+    if (m.lines.length > 1) expect.soft(line.text, s(`line ${n} is one word alone`)).toMatch(/\S\s+\S/);
+    if (chain) continue; // a long chain wraps normally: a dash or number may start a line
     // No line starts with a dash (em, en, hyphen).
     expect.soft(line.text, s(`line ${n} starts with a dash`)).not.toMatch(/^\p{Pd}/u);
     if (n === 0) continue;
@@ -222,20 +228,21 @@ for (const size of sizes) {
           await shot(page, browserName, shotName(`${c.id}-question`));
           let m = await measure(front);
           record(`${c.id}-question`, m);
-          check(m, c.text, `${c.id} question`);
+          check(m, c.text, `${c.id} question`, c.chain);
           if (m.lines.length >= 3) {
             expect.soft(m.align, `${c.id} question: 3+ lines lead`).toBe("left");
             const w = widths(m);
-            expect
-              .soft(w[w.length - 1]!, `${c.id} question: last line ≥ 45% of the widest (${w.join(",")})`)
-              .toBeGreaterThanOrEqual(0.45 * Math.max(...w));
+            if (!c.chain)
+              expect
+                .soft(w[w.length - 1]!, `${c.id} question: last line ≥ 45% of the widest (${w.join(",")})`)
+                .toBeGreaterThanOrEqual(0.45 * Math.max(...w));
           }
           await page.keyboard.press("Space");
           await expect(page.getByTestId("study.back").first()).toBeVisible();
           await shot(page, browserName, shotName(`${c.id}-question-revealed`));
           m = await measure(front);
           record(`${c.id}-question-revealed`, m);
-          check(m, c.text, `${c.id} question revealed`);
+          check(m, c.text, `${c.id} question revealed`, c.chain);
           await page.keyboard.press("4");
 
           // 2. As the caption under photo + name.
@@ -248,9 +255,9 @@ for (const size of sizes) {
           await shot(page, browserName, shotName(`${c.id}-caption`));
           m = await measure(caption);
           record(`${c.id}-caption`, m);
-          check(m, c.text, `${c.id} caption`);
+          check(m, c.text, `${c.id} caption`, c.chain);
           expect.soft(m.align, `${c.id} caption centred`).toBe("center");
-          if (m.lines.length >= 2) {
+          if (m.lines.length >= 2 && !c.chain) {
             const w = widths(m);
             expect
               .soft(w[w.length - 1]!, `${c.id} caption: balanced, last line ≥ 45% of the widest (${w.join(",")})`)
