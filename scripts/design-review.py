@@ -27,6 +27,10 @@
                          [--region x0,y0,x1,y1] [--card x0,y0,x1,y1[,r]] [--json] [--out sheet.png|DIR/]   # master vs approved
     uv run scripts/design-review.py --mode web DIR/*.png [--json]   # web-render.sh renders (+ their .boxes.json)
     uv run scripts/design-review.py --mode web --make-synthetic DIR  # one web fixture per defect (regression)
+    uv run scripts/design-review.py --mode text <png>... [--box x,y,w,h[:name]]... [--boxes file.json] [--scale 3]
+                         [--center-x X] [--centered] [--align leading] [--min-last 0.5] [--max-notch 0.15] [--lines N]
+                         [--json] [--out DIR]   # even lines in text blocks (a web render: its own p/h1-h3/li boxes)
+    uv run scripts/design-review.py --mode text --make-synthetic DIR   # clean text blocks + one per defect (regression)
 
 Prints PASS/FAIL per metric (value vs limit, and WHERE: `at x 385, y 535 (band 5)` in the render's own 1024 px
 coordinates; band = 32 px band counted from where the ink starts rising) and writes an annotated sheet (render,
@@ -153,6 +157,27 @@ WEB_*), `--json` for every number, exit 1 on any FAIL; no sheet:
 `--make-synthetic DIR` with `--mode web` writes a clean page and one per defect (gaps 24 / 32, screenshots 300 vs 302
 px, a 2 px white band on a capture, 20 px overflow, 3:1 grey body text, a broken img), renders them at 1280 light and
 checks that the clean page passes every check and each defect fails only its own (exit 1 otherwise).
+
+`text` (2026-12-03) is for even lines in text blocks, on any PNG (iOS screenshot, web render, Pillow fixture). Blocks:
+`--box x,y,w,h[:name]` (repeatable, pt), `--boxes FILE.json` (web-render's boxes.json shape, `{"elements": [{"rect":
+{x,y,w,h}, "name"?}]}`, so UI tests can dump frames; with tags, only p / h1-h3 / li with their own text), else the
+PNG's `<stem>.boxes.json` (a web render). All lengths in pt = px / `--scale` (default 2 with a web-render boxes.json,
+else 3; printed). Lines as `inkLines` in ios/LaCarteUITests/StudyLineBreakUITests.swift: background = the box's most
+common colour, ink = L1 RGB distance > 60 (ColorProbe; light, dark and forest backgrounds), consecutive ink rows = one
+line, bands under 4 pt (accents, i-dots) joined to the nearest line within 3 pt or dropped. Line width = ink extent.
+Per block: line count (and the DOM's when the boxes.json has it), widths, last / widest, notches (a line wider than
+the one above by > 0.5 pt: +pt and % of the widest), centre offset (widest line's centre - column centre: the screen
+centre or `--center-x`), line pitch (top to top, INFO), left edges. PASS / FAIL (constants TEXT_*), exit 1 on any FAIL:
+- last line: last / widest >= `--min-last` (0.5); notch: each notch <= `--max-notch` (15 %) of the widest;
+- stub: the last line is under 15 % of the widest, or one word (no empty column run >= 0.25 x the median line height,
+  about a space, inside its ink); 2+ lines only;
+- centred (`--centered`): the widest line's and every line's centre within +-2 pt of the column centre;
+- leading edge (`--align leading`): max - min left edge <= 1 pt; line count (`--lines N`): == N.
+`--json`: every number. `--out DIR`: DIR/<stem>-text-review.png, the whole render with each box (blue) and each
+line's ink box (green, red when the block fails), labelled under the box. `--make-synthetic DIR` draws (Pillow, SF or
+Pillow's default font, 17 pt at 3x) clean blocks (centred, leading, dark, accents) and one per defect (stub, short last
+line, notch light and dark, off-centre by 6 pt, a ragged leading edge of 4 pt, wrong count), each with its
+`<name>.text-boxes.json`; the clean ones must pass every check and each defect fail only its own (exit 1 otherwise).
 
 `--against APPROVED` compares each render (a production master: the app icon PNG, png/logo-*.png, a SwiftUI
 snapshot) with the approved render, both rasterised to 1024 (an SVG through rsvg-convert, alpha kept: a transparent
@@ -4032,6 +4057,305 @@ def synthetic_web(out_dir):
     return 1 if bad else 0
 
 
+# ---- Text mode (`--mode text`, 2026-12-03): even lines in a text block (replaces the throwaway pixel scripts of the
+# even-lines QA). Lines by row projection inside each box, the method of `inkLines` in
+# ios/LaCarteUITests/StudyLineBreakUITests.swift. Checks: the module docstring ("Text mode"); the limits:
+TEXT_INK_RGB = 60          # L1 RGB distance (0-255 per channel) from the box's dominant colour = ink (ColorProbe)
+TEXT_SPECK_PT = 4.0        # a band of ink rows under this height is a speck (an accent or dot): joined or dropped
+TEXT_JOIN_PT = 3.0         # ... joined to the nearest line within this vertical gap, else dropped
+TEXT_NOTCH_EPS_PT = 0.5    # a line wider than the one above by more than this is a notch (counted; judged by %)
+TEXT_CENTRE_PT = 2.0       # --centered: widest line's centre and every line's centre vs the column centre
+TEXT_LEADING_PT = 1.0      # --align leading: max - min of the left edges
+TEXT_STUB_SHARE = 0.15     # last line under this share of the widest = a stub
+TEXT_SPACE_EM = 0.25       # a word gap: an empty column run >= this x the median line height (~ a space width)
+TEXT_CHECKS = ("last line", "notch", "stub", "centred", "leading edge", "line count")
+
+
+def text_parse_box(spec):
+    """'x,y,w,h[:name]' in pt -> (name, (x, y, w, h))."""
+    rect, _, name = spec.partition(":")
+    v = [float(t) for t in rect.split(",")]
+    if len(v) != 4 or v[2] <= 0 or v[3] <= 0:
+        raise ValueError(f"--box {spec}: expected x,y,w,h[:name] with w, h > 0")
+    return name or f"box@{rect}", tuple(v)
+
+
+def text_boxes_json(path):
+    """A web-render boxes.json (or the same shape: {"elements": [{"rect": {x,y,w,h}, ...}]}, or a bare list of such
+    elements): its p / h1-h3 / li boxes with their own text (every element given when none has a tag). Returns
+    (boxes, is_web_render) with boxes = [(name, (x, y, w, h), dom_lines or None)]."""
+    d = json.loads(Path(path).read_text())
+    els = d.get("elements", []) if isinstance(d, dict) else d
+    web = isinstance(d, dict) and "css_width" in d
+    out = []
+    for k, e in enumerate(els):
+        if "tag" in e and (e["tag"] not in ("p", "h1", "h2", "h3", "li") or e.get("own_text") is False):
+            continue
+        r = e["rect"]
+        if r["w"] <= 0 or r["h"] <= 0:
+            continue
+        name = e.get("name") or e.get("path") or e.get("id") or f"{e.get('tag', 'box')}#{k}"
+        out.append((name, (r["x"], r["y"], r["w"], r["h"]), e.get("lines")))
+    return out, web
+
+
+def text_lines(img, box, scale):
+    """Ink lines inside box (pt) of img (H x W x 3 uint8): background = the box's most common colour, ink = L1 RGB
+    distance > TEXT_INK_RGB; consecutive ink rows = one line (in px). Returns (lines, bg, ink mask, (x0, y0) px):
+    lines = [[y0, y1, x0, x1]] in px of the crop, end-exclusive."""
+    H, W = img.shape[:2]
+    x0, y0 = max(0, int(round(box[0] * scale))), max(0, int(round(box[1] * scale)))
+    x1, y1 = min(W, int(round((box[0] + box[2]) * scale))), min(H, int(round((box[1] + box[3]) * scale)))
+    crop = img[y0:y1, x0:x1].astype(int)
+    if crop.size == 0:
+        return [], None, np.zeros((0, 0), bool), (x0, y0)
+    vals, counts = np.unique(crop.reshape(-1, 3), axis=0, return_counts=True)
+    bg = vals[np.argmax(counts)]
+    ink = np.abs(crop - bg).sum(axis=2) > TEXT_INK_RGB
+    rows = ink.any(axis=1)
+    bands, start = [], None
+    for y, r in enumerate(list(rows) + [False]):
+        if r and start is None:
+            start = y
+        elif not r and start is not None:
+            xs = np.flatnonzero(ink[start:y].any(axis=0))
+            bands.append([start, y, int(xs[0]), int(xs[-1]) + 1])
+            start = None
+    speck = TEXT_SPECK_PT * scale
+    lines = [b for b in bands if b[1] - b[0] >= speck]
+    for b in bands:                                    # an accent / i-dot band: join the nearest line or drop it
+        if b[1] - b[0] >= speck or not lines:
+            continue
+        ln = min(lines, key=lambda ln: max(ln[0] - b[1], b[0] - ln[1]))
+        if max(ln[0] - b[1], b[0] - ln[1]) <= TEXT_JOIN_PT * scale:
+            ln[0], ln[1], ln[2], ln[3] = min(ln[0], b[0]), max(ln[1], b[1]), min(ln[2], b[2]), max(ln[3], b[3])
+    return lines, bg, ink, (x0, y0)
+
+
+def text_block(img, name, box, scale, centre_x, opts, dom_lines=None):
+    """One block: lines (pt), widths, ratios, notches, centre offset, pitch, left edges and the checks."""
+    lines_px, bg, ink, (ox, oy) = text_lines(img, box, scale)
+    L = [{"x": (ox + ln[2]) / scale, "y": (oy + ln[0]) / scale, "w": (ln[3] - ln[2]) / scale,
+          "h": (ln[1] - ln[0]) / scale} for ln in lines_px]
+    rec = {"name": name, "box": list(box), "bg": None if bg is None else [int(v) for v in bg], "lines": L,
+           "dom_lines": dom_lines, "checks": []}
+
+    def add(check, ok, value, limit, detail):
+        rec["checks"].append({"check": check, "ok": ok, "value": value, "limit": limit, "detail": detail})
+
+    if not L:
+        add("line count", False if opts.get("lines") else None, 0, opts.get("lines"), "no ink in the box")
+        rec["verdict"] = "FAIL" if opts.get("lines") else "N/A"
+        return rec
+    w = [ln["w"] for ln in L]
+    widest = max(w)
+    iw = int(np.argmax(w))
+    rec["widths"] = [round(v, 1) for v in w]
+    rec["last_ratio"] = round(w[-1] / widest, 3)
+    rec["notches"] = [{"line": i + 1, "plus_pt": round(w[i] - w[i - 1], 1), "pct": round((w[i] - w[i - 1]) / widest, 3)}
+                      for i in range(1, len(w)) if w[i] - w[i - 1] > TEXT_NOTCH_EPS_PT]
+    centres = [ln["x"] + ln["w"] / 2 for ln in L]
+    rec["column_centre"] = round(centre_x, 1)
+    rec["centre_offset"] = round(centres[iw] - centre_x, 1)
+    rec["line_centre_offsets"] = [round(c - centre_x, 1) for c in centres]
+    rec["pitch"] = [round(L[i]["y"] - L[i - 1]["y"], 1) for i in range(1, len(L))]
+    rec["left_edges"] = [round(ln["x"], 1) for ln in L]
+
+    if len(L) > 1:
+        add("last line", rec["last_ratio"] >= opts["min_last"], rec["last_ratio"], opts["min_last"],
+            f"last {w[-1]:.0f} / widest {widest:.0f} pt (line {iw + 1})")
+        worst = max(rec["notches"], key=lambda n: n["pct"], default=None)
+        add("notch", worst is None or worst["pct"] <= opts["max_notch"], worst["pct"] if worst else 0.0,
+            opts["max_notch"], "; ".join(f"line {n['line']} +{n['plus_pt']:g} pt ({n['pct']:.1%})"
+                                         for n in rec["notches"]) or "none")
+        # stub: the last line is one short word: under TEXT_STUB_SHARE of the widest, or one word (no empty column
+        # run of a space width inside its ink)
+        ln = lines_px[-1]
+        cols = ink[ln[0]:ln[1], ln[2]:ln[3]].any(axis=0)
+        space = TEXT_SPACE_EM * float(np.median([b[1] - b[0] for b in lines_px]))
+        run, gaps = 0, 0
+        for c in cols:
+            run = 0 if c else run + 1
+            gaps += run == math.ceil(space)
+        short = w[-1] / widest < TEXT_STUB_SHARE
+        add("stub", not (short or gaps == 0), gaps + 1, None,
+            f"last line {w[-1]:.0f} pt ({w[-1] / widest:.0%} of widest), {gaps + 1} word(s) "
+            f"(word gap >= {space / scale:.1f} pt)")
+    if opts.get("centered"):
+        off = max(abs(v) for v in rec["line_centre_offsets"])
+        add("centred", abs(rec["centre_offset"]) <= TEXT_CENTRE_PT and off <= TEXT_CENTRE_PT,
+            max(abs(rec["centre_offset"]), off), TEXT_CENTRE_PT,
+            f"widest line {rec['centre_offset']:+g} pt, lines "
+            f"{', '.join(f'{v:+g}' for v in rec['line_centre_offsets'])} vs column centre {centre_x:.1f}")
+    if opts.get("align") == "leading":
+        spread = max(rec["left_edges"]) - min(rec["left_edges"])
+        add("leading edge", spread <= TEXT_LEADING_PT, round(spread, 1), TEXT_LEADING_PT,
+            f"left edges {', '.join(f'{v:g}' for v in rec['left_edges'])}")
+    if opts.get("lines"):
+        add("line count", len(L) == opts["lines"], len(L), opts["lines"], f"{len(L)} line(s)")
+    rec["verdict"] = "FAIL" if any(c["ok"] is False for c in rec["checks"]) else "PASS"
+    return rec
+
+
+def text_review(png, boxes, scale, opts, out_dir=None):
+    """boxes = [(name, (x, y, w, h) pt, dom_lines)]. Returns the render's record (and writes the sheet)."""
+    img = np.asarray(Image.open(png).convert("RGB"))
+    centre_x = opts["center_x"] if opts.get("center_x") is not None else img.shape[1] / scale / 2
+    blocks = [text_block(img, n, b, scale, centre_x, opts, dl) for n, b, dl in boxes]
+    rec = {"png": str(png), "scale": scale, "size_pt": [img.shape[1] / scale, img.shape[0] / scale],
+           "blocks": blocks, "verdict": "FAIL" if any(b["verdict"] == "FAIL" for b in blocks) else "PASS"}
+    if out_dir:
+        rec["sheet"] = str(text_sheet(png, img, rec, out_dir))
+    return rec
+
+
+def text_sheet(png, img, rec, out_dir):
+    """The whole render with each box (blue), each line's ink box (green; red when its block fails) and a label
+    per block (name, widths, verdict)."""
+    s = rec["scale"]
+    im = Image.fromarray(img).convert("RGB")
+    dr = ImageDraw.Draw(im)
+    fp = "/System/Library/Fonts/SFNS.ttf"
+    font = ImageFont.truetype(fp, int(8 * s)) if os.path.exists(fp) else ImageFont.load_default(int(8 * s))
+    for b in rec["blocks"]:
+        x, y, w, h = (v * s for v in b["box"])
+        dr.rectangle([x, y, x + w, y + h], outline=(40, 110, 255), width=max(1, int(s / 2)))
+        col = (230, 30, 30) if b["verdict"] == "FAIL" else (20, 170, 60)
+        for ln in b["lines"]:
+            dr.rectangle([ln["x"] * s, ln["y"] * s, (ln["x"] + ln["w"]) * s, (ln["y"] + ln["h"]) * s], outline=col,
+                         width=max(1, int(s / 3)))
+        fails = [c["check"] for c in b["checks"] if c["ok"] is False]
+        label = f"{b['verdict']} {b['name'][-40:]}  {b.get('widths', [])}" + (f"  {', '.join(fails)}" if fails else "")
+        at = (x, y + h + 2 * s)                                   # under the box
+        dr.rectangle(dr.textbbox(at, label, font=font), fill=(255, 255, 255))
+        dr.text(at, label, fill=col, font=font)
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{Path(png).stem}-text-review.png"
+    im.save(path)
+    return path
+
+
+def text_print(rec):
+    print(f"design-review --mode text: {Path(rec['png']).name}  (scale {rec['scale']:g}: "
+          f"{rec['size_pt'][0]:g}x{rec['size_pt'][1]:g} pt)")
+    for b in rec["blocks"]:
+        x, y, w, h = b["box"]
+        print(f"  block {b['name']}  box {x:g},{y:g},{w:g},{h:g} pt  bg {tuple(b['bg']) if b['bg'] else '-'}")
+        if b["lines"]:
+            dom = "" if b["dom_lines"] is None else (f"  (DOM {b['dom_lines']})" if b["dom_lines"] != len(b["lines"])
+                                                     else "")
+            print(f"    {len(b['lines'])} line(s){dom}: widths {[round(v) for v in b['widths']]} pt; last/widest "
+                  f"{b['last_ratio']:.2f}; notches {len(b['notches'])}; centre offset {b['centre_offset']:+g} pt "
+                  f"(column {b['column_centre']:g}); pitch {b['pitch']}; left {b['left_edges']}")
+        for c in b["checks"]:
+            tag = "INFO" if c["ok"] is None else ("PASS" if c["ok"] else "FAIL")
+            val = f"{c['value']:.1%}" if c["check"] == "notch" else f"{c['value']:g}"
+            lim = "-" if c["limit"] is None else (f"{c['limit']:.0%}" if c["check"] == "notch" else f"{c['limit']:g}")
+            print(f"    {tag:<4} {c['check']:<13}{val:>8}  (limit {lim})  {c['detail']}")
+        print(f"    {b['verdict']}")
+    if rec.get("sheet"):
+        print(f"  sheet: {rec['sheet']}")
+    print(f"RESULT: {rec['verdict']}")
+
+
+def text_boxes_for(png, box_specs, boxes_file, scale):
+    """The boxes and scale for one PNG: --box / --boxes, else <stem>.boxes.json next to it (a web render)."""
+    boxes, web = [(n, b, None) for n, b in box_specs], False
+    if boxes_file:
+        more, web = text_boxes_json(boxes_file)
+        boxes += more
+    if not box_specs and not boxes_file:
+        j = Path(png).with_name(Path(png).stem + ".boxes.json")
+        if not j.exists():
+            sys.exit(f"design-review --mode text: no --box / --boxes and no {j.name} next to {Path(png).name}")
+        boxes, web = text_boxes_json(j)
+    return boxes, scale or (2.0 if web else 3.0)
+
+
+def review_text(pngs, box_specs, boxes_file, scale, opts, out_dir=None, as_json=False):
+    recs = []
+    for k, p in enumerate(pngs):
+        boxes, s = text_boxes_for(p, box_specs, boxes_file, scale)
+        rec = text_review(p, boxes, s, opts, out_dir)
+        recs.append(rec)
+        if not as_json:
+            if k:
+                print()
+            text_print(rec)
+    fails = sum(r["verdict"] == "FAIL" for r in recs)
+    if as_json:
+        print(json.dumps({"verdict": "FAIL" if fails else "PASS", "renders": recs}, indent=1))
+    elif len(recs) > 1:
+        print(f"\n--mode text: {len(recs) - fails} of {len(recs)} renders PASS")
+    return fails
+
+
+TEXT_SYNTH_CLEAN = ["Marie Curie, physicist and", "chemist, first woman to win", "the Nobel Prize, twice",
+                    "honoured in Paris"]
+TEXT_SYNTH = {   # fixture -> (the one check it must fail, lines, layout, options, dark)
+    "clean-centred": (None, TEXT_SYNTH_CLEAN, "centre", {"centered": True, "lines": 4}, False),
+    "clean-leading": (None, TEXT_SYNTH_CLEAN, "leading", {"align": "leading", "lines": 4}, False),
+    "clean-dark": (None, TEXT_SYNTH_CLEAN, "centre", {"centered": True, "lines": 4}, True),
+    "clean-accents": (None, ["Émile Zola, French novelist", "and critic, défenseur of", "ÉCOLE NORMALE ÉLÈVE"],
+                      "centre", {"centered": True, "lines": 3}, False),
+    "stub": ("stub", ["Marie Curie, physicist and", "chemist, first woman to win", "the Nobel Prize, twice",
+                      "extraordinarily"], "centre", {"centered": True, "lines": 4}, False),
+    "short-last": ("last line", ["Marie Curie, physicist and", "chemist, first woman to win", "the Nobel Prize, twice",
+                                 "in Paris"], "centre", {"centered": True, "lines": 4}, False),
+    "notch": ("notch", ["Marie Curie, physicist and", "chemist, first", "woman to win the Nobel Prize",
+                        "twice, honoured in Paris"], "centre", {"centered": True, "lines": 4}, False),
+    "off-centre": ("centred", TEXT_SYNTH_CLEAN, "centre+6", {"centered": True, "lines": 4}, False),
+    "ragged-leading": ("leading edge", TEXT_SYNTH_CLEAN, "leading-ragged", {"align": "leading", "lines": 4}, False),
+    "wrong-count": ("line count", TEXT_SYNTH_CLEAN, "centre", {"centered": True, "lines": 5}, False),
+    "dark-notch": ("notch", ["Marie Curie, physicist and", "chemist, first", "woman to win the Nobel Prize",
+                             "twice, honoured in Paris"], "centre", {"centered": True, "lines": 4}, True),
+}
+
+
+def synthetic_text(out_dir):
+    """--mode text --make-synthetic DIR: clean text blocks (centred, leading, dark, accents) and one per defect, drawn
+    with Pillow at 3x on a 402 pt wide screen, each with <name>.text-boxes.json; the clean ones must pass every check
+    and each defect fail only its own."""
+    out = Path(out_dir).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    S, W, H, size, pitch, top = 3, 402, 260, 17, 22, 60
+    fp = "/System/Library/Fonts/SFNS.ttf"
+    font = ImageFont.truetype(fp, size * S) if os.path.exists(fp) else ImageFont.load_default(size * S)
+    print(f"design-review --mode text --make-synthetic {out}: the clean blocks must pass every check, each defect "
+          f"fail only its own (font {Path(fp).name if os.path.exists(fp) else 'Pillow default'})")
+    bad = 0
+    for name, (expect, lines, layout, opts, dark) in TEXT_SYNTH.items():
+        bg, fg = ((28, 28, 30), (242, 242, 247)) if dark else ((255, 255, 255), (28, 28, 30))
+        im = Image.new("RGB", (W * S, H * S), bg)
+        dr = ImageDraw.Draw(im)
+        for i, t in enumerate(lines):
+            x0, _, x1, _ = dr.textbbox((0, 0), t, font=font)          # ink extent at x = 0
+            y = (top + i * pitch) * S
+            if layout.startswith("centre"):
+                cx = W / 2 + (6 if layout == "centre+6" else 0)
+                x = cx * S - (x0 + x1) / 2
+            else:
+                x = 40 * S - x0 + (4 * S if layout == "leading-ragged" and i == 1 else 0)
+            dr.text((x, y), t, fill=fg, font=font)
+        png = out / f"{name}.png"
+        im.save(png)
+        box = (24, top - 8, W - 48, len(lines) * pitch + 16)
+        (out / f"{name}.text-boxes.json").write_text(json.dumps(
+            {"elements": [{"name": "caption", "rect": dict(zip("xywh", box))}]}))
+        o = dict(min_last=0.5, max_notch=0.15, **opts)
+        rec = text_review(png, [("caption", box, None)], S, o)
+        b = rec["blocks"][0]
+        failed = [c["check"] for c in b["checks"] if c["ok"] is False]
+        ok = failed == ([expect] if expect else [])
+        bad += not ok
+        print(f"  {'PASS' if ok else 'FAIL'} {name:<15} expected {expect or 'no FAIL':<13} got "
+              f"{', '.join(failed) or 'no FAIL':<13} widths {[round(v) for v in b.get('widths', [])]} last "
+              f"{b.get('last_ratio', 0):.2f} offset {b.get('centre_offset', 0):+g} left {b.get('left_edges')}")
+    print(f"RESULT: {'PASS' if not bad else 'FAIL'}  (fixtures: {out})")
+    return 1 if bad else 0
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog="Order checks (|psi6|, 1-CV(NN) band step and drawdown) report |difference| minus "
@@ -4054,7 +4378,7 @@ if __name__ == "__main__":
                     help="lattice (default): order must rise to a hex lattice; stochastic: blue noise, order must "
                          "stay even (NN floor, no clumps or voids), touching allowed from coverage "
                          f"{TOUCH_OK_COVERAGE_STOCHASTIC}")
-    ap.add_argument("--mode", choices=("halftone", "outline", "flat", "line", "web"), default=None,
+    ap.add_argument("--mode", choices=("halftone", "outline", "flat", "line", "web", "text"), default=None,
                     help="halftone (default): the dots-into-a-card ramp checks above (a still with < "
                          f"{HALFTONE_MIN_SHAPES} shapes is refused unless --mode halftone is explicit); outline: a card "
                          "outline traced by separate dots (count, spacing, edge gaps, size rhythm, symmetry, 58/29 px "
@@ -4062,7 +4386,8 @@ if __name__ == "__main__":
                          "line: the forgetting-curve line, alone or XOR a card (width, kinks, decay shape, cycles, resets, "
                          "plateaus, fillets, gaps, crossings, 58/29 px contrast, occupancy); web: renders of web pages "
                          "by scripts/web-render.sh (media size, distortion, gaps, capture edges, contrast, overflow, "
-                         "broken images, dark/light swap)")
+                         "broken images, dark/light swap); text: even lines in text blocks (line widths, last/widest, "
+                         "notches, stub, centring, leading edge, line count)")
     ap.add_argument("--dots", type=int, metavar="N", help="outline mode: the expected dot count (default: report only)")
     ap.add_argument("--card", metavar="x0,y0,x1,y1[,r]", help="line mode and --against: the card in 1024 px (default: "
                                                               "found from the longest straight edges of the ink)")
@@ -4071,7 +4396,7 @@ if __name__ == "__main__":
                          "(CIEDE2000), shape (IoU), accent outside the card; diff sheet; exit 1 on FAIL")
     ap.add_argument("--variants", metavar="light,dark,tinted",
                     help="--against: check each pair with that variant name swapped into both file names")
-    ap.add_argument("--json", action="store_true", help="--against and --mode web: print every number as JSON instead of "
+    ap.add_argument("--json", action="store_true", help="--against, --mode web and --mode text: print every number as JSON instead of "
                                                         "the table")
     ap.add_argument("--make-synthetic", metavar="OUT.png|DIR",
                     help="write the smooth reference ramp (of --screen) and review it; with --mode line: a DIR of a clean "
@@ -4080,7 +4405,35 @@ if __name__ == "__main__":
     ap.add_argument("--frames", action="append", metavar="DIR|GLOB",
                     help="an animation's frames (a directory or a quoted glob): every metric on every frame, worst "
                          "frame per metric; repeatable")
+    tx = ap.add_argument_group("--mode text (lengths in pt = px / --scale)")
+    tx.add_argument("--box", action="append", default=[], metavar="x,y,w,h[:name]", help="a text block (repeatable)")
+    tx.add_argument("--boxes", metavar="FILE.json", help="blocks from a web-render boxes.json (or the same shape: "
+                    "{\"elements\": [{\"rect\": {x,y,w,h}, \"name\"?, \"tag\"?}]}); default without --box: "
+                    "<stem>.boxes.json next to the PNG (its p / h1-h3 / li)")
+    tx.add_argument("--scale", type=float, help="px per pt (default 2 with a web-render boxes.json, else 3)")
+    tx.add_argument("--center-x", type=float, metavar="X", help="column centre in pt (default: the screen centre)")
+    tx.add_argument("--centered", action="store_true", help=f"widest line's and each line's centre within "
+                                                            f"+-{TEXT_CENTRE_PT:g} pt of the column centre")
+    tx.add_argument("--align", choices=("leading",), help=f"leading: left edges within {TEXT_LEADING_PT:g} pt")
+    tx.add_argument("--min-last", type=float, default=0.5, help="last / widest line >= this (default 0.5)")
+    tx.add_argument("--max-notch", type=float, default=0.15, help="a line wider than the one above by at most this "
+                                                                  "share of the widest (default 0.15)")
+    tx.add_argument("--lines", type=int, metavar="N", help="the expected line count per block")
     a = ap.parse_args()
+    if a.mode == "text":
+        if a.make_synthetic:
+            sys.exit(synthetic_text(a.make_synthetic))
+        if not a.render or any(not p.endswith(".png") for p in a.render):
+            ap.error("--mode text takes PNGs")
+        try:
+            specs = [text_parse_box(b) for b in a.box]
+        except ValueError as e:
+            ap.error(str(e))
+        opts = dict(min_last=a.min_last, max_notch=a.max_notch, centered=a.centered, align=a.align, lines=a.lines,
+                    center_x=a.center_x)
+        sys.exit(1 if review_text(a.render, specs, a.boxes, a.scale, opts, a.out, a.json) else 0)
+    if a.box or a.boxes or a.scale or a.center_x is not None or a.centered or a.align or a.lines:
+        ap.error("--box, --boxes, --scale, --center-x, --centered, --align and --lines are for --mode text")
     if a.mode == "web":
         if a.make_synthetic:
             sys.exit(synthetic_web(a.make_synthetic))

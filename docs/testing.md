@@ -182,7 +182,14 @@ scripts/web-render.sh --out DIR --env LA_CARTE_WEB_DIR=<wt>/web/dist-render \
   --path '/app/render.html#study-front:study-front' --crop-id <id>   # web app harness, real API + CSP
 uv run scripts/design-review.py --mode web DIR/*.png [--json]      # PASS/FAIL per check; exit 1 on any FAIL
 uv run scripts/design-review.py --mode web --make-synthetic DIR    # regression: one fixture per defect
+uv run scripts/design-review.py --mode text DIR/*.png [--centered] [--json] [--out DIR]   # even lines of every p/h1-h3/li
+uv run scripts/design-review.py --mode text shot.png --box 52,562,298,114:caption --centered [--lines 5]   # iOS, pt at 3x
+uv run scripts/design-review.py --mode text --make-synthetic DIR   # regression: clean blocks + one per defect
 ```
+
+Even lines (line count, widths, last/widest, notches, stub, centring, leading edge) are measured by `design-review.py
+--mode text` on any PNG (a web render's own boxes, or `--box` / `--boxes` frames in pt), not by throwaway pixel
+scripts; checks and limits: the `Text mode` section of `scripts/design-review.py`.
 
 - `--root` is the checkout whose `api/` is served (a feature worktree); its short HEAD (`-dirty` when `api/` has
   uncommitted changes) is printed and stored in every `<name>.boxes.json`: check it before judging a render.
