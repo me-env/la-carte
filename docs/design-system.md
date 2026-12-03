@@ -100,7 +100,7 @@ width, about 45–75 characters per line.
 | Card text, centred (≤ 2 lines) | `.balancedLines()` (`DesignSystem/LineBreaking.swift`); off for one-word text | `text-balance card-wrap` | Even lines read as one idea; breaks land after commas |
 | Card text, leading (3+ lines) | default `Text` (avoids a lone last word, see below) | `text-pretty card-wrap` | Good rag; no lone last word |
 | Person card description, prompt (3+ lines) | `EvenText(alignment: .leading)` (pretty) (`DesignSystem/EvenLines.swift`): left-aligned, even rag, last line ≥ about half the measure, the block centred on its widest line (on the centred hint and buttons) | same rule; web not yet checked (follow-up) | Its neighbours are all centred: a block on the left edge looked misaligned, a stub looked unfinished (user, Dec 2026) |
-| Person card description, caption | `EvenText(alignment: .center)` (balanced) in the photo's width | same rule; web not yet checked (follow-up) | Even centred lines, none wider than the line above (no staircase, no notch), within the photo's edges |
+| Person card description, caption | `EvenText(alignment: .center)` (balanced) in the caption width (photo + `l` each side) | same rule; web not yet checked (follow-up) | Centred and even: no stub, no dash at a line start, no number cut from its word; a notch (a line wider than the one above) only where unbreakable words force it, as small as possible. The photo's width cost up to 9 typewriter lines |
 | Titles, empty and caught-up messages | `.balancedLines()` | `h1–h3, button, [role="status"]`: `text-wrap: balance` (base rule) | A 2-line title must not end on a stub |
 | Footnotes, guide paragraphs, alert text | default `Text` / system `Form` footers | `p, li`: `text-wrap: pretty` (base rule) | No lone last word |
 | Buttons, rows, chips | one line; system controls | `text-wrap: balance` if they ever wrap | Labels should fit; when they wrap, keep the lines even |
@@ -121,9 +121,11 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
   with the card font in TextKit, 2 pt to spare) and draws the lines with explicit breaks. It breaks only at spaces
   (never inside "full-time" or "Jul 2026–Feb 2027"), never starts a line with a number cut from its word
   ("Feb / 2027") or with a dash (a spaced dash ends the line instead), breaks each paragraph (a writer's line break)
-  on its own, and leaves one-line text and words wider than the line to `Text`. Balanced, no line is wider than the
-  one above (2 pt of rounding) when the words allow it; otherwise the smallest notches win. It takes the greedy line
-  count, or up to two more lines when that is what keeps these rules.
+  on its own, never ends on a stub (last line under half the widest), and leaves one-line text and words wider than
+  the line to `Text`. Balanced, a notch (a line wider than the one above) costs far more than an uneven line, so one
+  only comes where unbreakable words force it, and as small as they allow; it is not a hard rule, since together with
+  the dash and number rules it can't always hold. It takes the greedy line count, or up to two more lines only when
+  that is what keeps the dash and number rules and, balanced, the stub rule.
 - **Web**: `text-wrap: balance` works in Chrome 114+, Firefox 121+ and Safari 17.5+ (Chrome up to 6 lines, Firefox
   up to 10). `text-wrap: pretty` works in Chrome 117+ (last 4 lines only) and Safari 26+ (whole paragraph: evens the
   rag, avoids short last lines). Firefox falls back to normal wrapping. `hyphens: auto` needs `lang`

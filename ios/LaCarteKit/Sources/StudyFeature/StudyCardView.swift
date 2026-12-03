@@ -630,12 +630,7 @@ struct StudyCardView: View {
       }
     }
     .foregroundStyle(revealed && isPrompt ? Theme.recededInk : Theme.ink)
-    // A caption keeps within the photo's edges; the name may use the margins around it.
-    .frame(maxWidth: isQuestion ? nil : isName ? captionWidth : photoWidth)
-  }
-
-  private var photoWidth: CGFloat {
-    Self.photoWidth(isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
+    .frame(maxWidth: isQuestion ? nil : captionWidth)
   }
 
   /// What a person card asks to recall, centred under the prompt.
@@ -661,11 +656,7 @@ struct StudyCardView: View {
 
   /// The photo's width plus `l` on each side; the frame keeps it within the column.
   static func captionWidth(isAccessibilitySize: Bool) -> CGFloat {
-    photoWidth(isAccessibilitySize: isAccessibilitySize) + 2 * Theme.Spacing.l
-  }
-
-  static func photoWidth(isAccessibilitySize: Bool) -> CGFloat {
-    isAccessibilitySize ? Theme.Photo.cardCompact : Theme.Photo.card
+    (isAccessibilitySize ? Theme.Photo.cardCompact : Theme.Photo.card) + 2 * Theme.Spacing.l
   }
 
   /// The photo at its public URL, centred; a failed load is reported for its side (spec 014d).

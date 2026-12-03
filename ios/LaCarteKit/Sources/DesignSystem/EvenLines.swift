@@ -18,9 +18,10 @@ enum EvenLines {
 
   /// The lines `string` breaks into within `width`, each paragraph (a writer's line break) on its own. Breaks only at
   /// spaces (never inside "full-time" or "Jul 2026–Feb 2027"), never starts a line with a dash ("— SE") or with a
-  /// number cut from the word before it ("Feb / 2027"), and, balanced, makes no line wider than the one above it
-  /// unless the words leave no other way. Takes as few lines as greedy wrapping, or up to two more when that keeps
-  /// those rules. Nil when it all fits one line, or when a word is wider than `width` (left to `Text`, which
+  /// number cut from the word before it ("Feb / 2027"), and never ends on a stub (a last line under half the widest).
+  /// Balanced, a line wider than the one above (a notch) only comes where unbreakable words force it, as small as
+  /// possible. Takes as few lines as greedy wrapping, or up to two more when that keeps the dash, number and stub
+  /// rules. Nil when it all fits one line, or when a word is wider than `width` (left to `Text`, which
   /// hyphenates it).
   static func lines(
     _ string: String, width: CGFloat, goal: Goal, measure: (String) -> CGFloat
@@ -67,16 +68,13 @@ enum EvenLines {
     let tries = (count...min(count + 2, n)).compactMap {
       starts(pieces, widths: widths, lines: $0, width: width, goal: goal)
     }
-    // The fewest lines that keep every rule; when none do (a long word or date range high in the text, say), the
-    // cheapest, an extra line costing as much as an empty one.
+    // The fewest lines that keep the hard rules (notches are only costed: avoiding one with an extra line made
+    // captions too tall); when none do, the cheapest, an extra line costing as much as an empty one.
     let chosen = tries.first { keepsRules($0, pieces: pieces, widths: widths, goal: goal) }
       ?? tries.min { $0.cost + extraLineCost($0, count, width) < $1.cost + extraLineCost($1, count, width) }
     guard let starts = chosen?.starts else { return nil }
     return zip(starts, starts.dropFirst() + [n]).map { pieces[$0..<$1].joined().trimmingCharacters(in: .whitespaces) }
   }
-
-  /// A measured line may outgrow the one above by this much (TextKit and SwiftUI round apart) and still not notch.
-  static let tolerance: CGFloat = 2
 
   /// The cheapest way to set the pieces on exactly `count` lines (Knuth–Plass's minimum raggedness): the piece each
   /// line starts at. best[k][j][i]: pieces 0..<j on k lines whose last line starts at piece i; the line's start is part
@@ -130,20 +128,21 @@ enum EvenLines {
     CGFloat(layout.starts.count - count) * width * width
   }
 
-  /// No line starts with a dash or a cut number and, balanced, none is wider than the one above.
+  /// No line starts with a dash or a cut number and, balanced, the last line is at least half the widest (pretty only
+  /// costs a stub: an extra line would push the hint down).
   private static func keepsRules(
     _ layout: (starts: [Int], cost: CGFloat), pieces: [String], widths: [[CGFloat?]], goal: Goal
   ) -> Bool {
     let starts = layout.starts
     if starts.dropFirst().contains(where: { breaksStartRule(before: $0, in: pieces) }) { return false }
-    guard goal == .balanced else { return true }
     let lineWidths = zip(starts, starts.dropFirst() + [pieces.count]).compactMap { widths[$0][$1] }
-    return !zip(lineWidths, lineWidths.dropFirst()).contains { $1 > $0 + tolerance }
+    guard goal == .balanced, let last = lineWidths.last, let widest = lineWidths.max() else { return true }
+    return last >= 0.5 * widest
   }
 
   /// A line's cost. Balanced: every line near the measure (with a fixed count, that evens them), a line wider than the
-  /// one above it (a notch, a staircase) costing far more, and a last line under half the measure too. Pretty: lines
-  /// but the last near the measure, the last at least half of it.
+  /// one above it (a notch) costing far more, so a notch stays as small as the words allow, and a last line under half
+  /// the measure too. Pretty: lines but the last near the measure, the last at least half of it.
   private static func cost(_ w: CGFloat, above: CGFloat?, width: CGFloat, isLast: Bool, goal: Goal) -> CGFloat {
     let stub = isLast ? pow(max(0, 0.5 * width - w), 2) * 4 : 0
     switch goal {

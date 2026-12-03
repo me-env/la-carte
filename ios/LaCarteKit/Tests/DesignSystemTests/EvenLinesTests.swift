@@ -53,19 +53,25 @@ struct EvenLinesTests {
     #expect(EvenLines.lines("Ada\nLovelace", width: 20, goal: .pretty, measure: measure) == ["Ada", "Lovelace"])
   }
 
-  /// The real caption: TextKit widths in the body font, system and typewriter (with its heavier first letter).
+  /// The real captions at the caption width (288 pt), system and typewriter (with its heavier first letter): no stub,
+  /// no dash or cut number at a line's start, and any notch (a line wider than the one above) small.
   @Test(arguments: [CardStyle.standard, CardStyle(typeface: .americanTypewriter, firstLetter: true)])
-  func captionNeverNotchesWhenTheWordsAllowIt(style: CardStyle) throws {
-    let text = "Runs the Saturday bread class for kids and the Sunday market stall by the river."
+  func captionIsEven(style: CardStyle) throws {
     let measure = { CardFont.body.width(of: $0, size: .large, style: style) }
-    let widths = try #require(EvenLines.lines(text, width: 240, goal: .balanced, measure: measure)).map(measure)
-    for (above, line) in zip(widths, widths.dropFirst()) { #expect(line <= above + EvenLines.tolerance, "\(widths)") }
+    for caption in ["Runs the Saturday bread class for kids and the Sunday market stall by the river.", text] {
+      let lines = try #require(EvenLines.lines(caption, width: 288, goal: .balanced, measure: measure))
+      let widths = lines.map(measure)
+      let widest = try #require(widths.max())
+      #expect(try #require(widths.last) >= 0.5 * widest, "\(widths)")
+      #expect(!lines.contains { $0.first?.isNumber == true || $0.hasPrefix("\u{2014}") }, "\(lines)")
+      for (above, line) in zip(widths, widths.dropFirst()) { #expect(line <= above + 0.15 * 288, "\(widths)") }
+    }
   }
 
   /// A dash or a cut number is never at a line's start, even when that costs a line or a notch, in either face.
   @Test(arguments: [CardStyle.standard, CardStyle(typeface: .americanTypewriter, firstLetter: true)])
   func noDashOrCutNumberAtALineStart(style: CardStyle) throws {
-    for (font, width, goal) in [(CardFont.body, CGFloat(240), EvenLines.Goal.balanced),
+    for (font, width, goal) in [(CardFont.body, CGFloat(288), EvenLines.Goal.balanced),
                                 (CardFont.cardFaceSmall, 358, .pretty)] {
       let lines = try #require(EvenLines.lines(text, width: width, goal: goal) {
         font.width(of: $0, size: .large, style: style)
