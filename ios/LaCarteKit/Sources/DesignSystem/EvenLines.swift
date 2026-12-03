@@ -16,17 +16,32 @@ enum EvenLines {
     case pretty
   }
 
-  /// The lines `string` breaks into within `width`, with as few lines as greedy wrapping takes. Breaks only at
-  /// spaces (never inside "full-time" or "Jul 2026–Feb 2027"), and avoids putting a number at a line's start away
-  /// from the word before it ("Feb / 2027"). Nil when it fits one line, or when a word is wider than `width` (left to
-  /// `Text`, which hyphenates it), or when it holds a line break of its own (left to `Text`, which keeps it).
+  /// The lines `string` breaks into within `width`, each paragraph (a writer's line break) on its own. Breaks only at
+  /// spaces (never inside "full-time" or "Jul 2026–Feb 2027"), never starts a line with a dash ("— SE") or with a
+  /// number cut from the word before it ("Feb / 2027"), and, balanced, makes no line wider than the one above it
+  /// unless the words leave no other way. Takes as few lines as greedy wrapping, or up to two more when that keeps
+  /// those rules. Nil when it all fits one line, or when a word is wider than `width` (left to `Text`, which
+  /// hyphenates it).
   static func lines(
     _ string: String, width: CGFloat, goal: Goal, measure: (String) -> CGFloat
   ) -> [String]? {
-    guard !string.contains(where: \.isNewline) else { return nil }
-    let pieces = Self.pieces(of: string)
+    guard width > 0 else { return nil }
+    var lines: [String] = []
+    for paragraph in string.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+      guard let paragraphLines = Self.paragraphLines(String(paragraph), width: width, goal: goal, measure: measure)
+      else { return nil }
+      lines += paragraphLines
+    }
+    return lines.count > 1 ? lines : nil
+  }
+
+  /// One paragraph's lines; nil when a word is wider than `width`.
+  private static func paragraphLines(
+    _ paragraph: String, width: CGFloat, goal: Goal, measure: (String) -> CGFloat
+  ) -> [String]? {
+    let pieces = Self.pieces(of: paragraph)
     let n = pieces.count
-    guard n > 1, width > 0 else { return nil }
+    guard n > 0 else { return [""] }
     // widths[i][j]: the line of pieces i..<j, without its trailing space; nil once it overflows.
     var widths: [[CGFloat?]] = Array(repeating: Array(repeating: nil, count: n + 1), count: n)
     for i in 0..<n {
@@ -48,10 +63,28 @@ enum EvenLines {
       start = end
       count += 1
     }
-    guard count > 1 else { return nil }
+    guard count > 1 else { return [paragraph.trimmingCharacters(in: .whitespaces)] }
+    let tries = (count...min(count + 2, n)).compactMap {
+      starts(pieces, widths: widths, lines: $0, width: width, goal: goal)
+    }
+    // The fewest lines that keep every rule; when none do (a long word or date range high in the text, say), the
+    // cheapest, an extra line costing as much as an empty one.
+    let chosen = tries.first { keepsRules($0, pieces: pieces, widths: widths, goal: goal) }
+      ?? tries.min { $0.cost + extraLineCost($0, count, width) < $1.cost + extraLineCost($1, count, width) }
+    guard let starts = chosen?.starts else { return nil }
+    return zip(starts, starts.dropFirst() + [n]).map { pieces[$0..<$1].joined().trimmingCharacters(in: .whitespaces) }
+  }
 
-    // best[k][j][i]: the cheapest way to set pieces 0..<j on k lines whose last line starts at piece i. The last
-    // line's start is part of the state so a line's cost can depend on the line above it (the shape).
+  /// A measured line may outgrow the one above by this much (TextKit and SwiftUI round apart) and still not notch.
+  static let tolerance: CGFloat = 2
+
+  /// The cheapest way to set the pieces on exactly `count` lines (Knuth–Plass's minimum raggedness): the piece each
+  /// line starts at. best[k][j][i]: pieces 0..<j on k lines whose last line starts at piece i; the line's start is part
+  /// of the state so a line's cost can depend on the line above it (the shape).
+  private static func starts(
+    _ pieces: [String], widths: [[CGFloat?]], lines count: Int, width: CGFloat, goal: Goal
+  ) -> (starts: [Int], cost: CGFloat)? {
+    let n = pieces.count
     let infinity = CGFloat.greatestFiniteMagnitude
     var best = Array(repeating: Array(repeating: Array(repeating: infinity, count: n + 1), count: n + 1),
                      count: count + 1)
@@ -59,14 +92,14 @@ enum EvenLines {
     for j in 1...n {
       if let w = widths[0][j] { best[1][j][0] = cost(w, above: nil, width: width, isLast: j == n, goal: goal) }
     }
-    for k in 2...count {
+    for k in stride(from: 2, through: count, by: 1) {
       for i in 1..<n {
-        let penalty = breakPenalty(before: i, in: pieces, width: width)
+        let start = breaksStartRule(before: i, in: pieces) ? broken(width) : 0
         for h in 0..<i where best[k - 1][i][h] < infinity {
           let above = widths[h][i]
           for j in (i + 1)...n {
             guard let w = widths[i][j] else { break }
-            let total = best[k - 1][i][h] + penalty + cost(w, above: above, width: width, isLast: j == n, goal: goal)
+            let total = best[k - 1][i][h] + start + cost(w, above: above, width: width, isLast: j == n, goal: goal)
             if total < best[k][j][i] {
               best[k][j][i] = total
               from[k][j][i] = h
@@ -78,38 +111,56 @@ enum EvenLines {
     guard var i = best[count][n].indices.min(by: { best[count][n][$0] < best[count][n][$1] }),
           best[count][n][i] < infinity
     else { return nil }
-    var lines: [String] = []
+    let total = best[count][n][i]
+    var starts: [Int] = []
     var end = n
     for k in stride(from: count, to: 0, by: -1) {
-      lines.insert(pieces[i..<end].joined().trimmingCharacters(in: .whitespaces), at: 0)
+      starts.insert(i, at: 0)
       let above = from[k][end][i]
       end = i
       i = above
     }
-    return lines
+    return (starts, total)
   }
 
-  /// A line's cost. Balanced: every line near the measure (with a fixed count, that evens them), and no line wider
-  /// than the one above it (no staircase, no notch, the last never the widest). Pretty: lines but the last near the
-  /// measure, the last at least half of it.
+  /// A dash or a cut number at a line's start costs more than any layout without one.
+  private static func broken(_ width: CGFloat) -> CGFloat { 1000 * width * width }
+
+  private static func extraLineCost(_ layout: (starts: [Int], cost: CGFloat), _ count: Int, _ width: CGFloat) -> CGFloat {
+    CGFloat(layout.starts.count - count) * width * width
+  }
+
+  /// No line starts with a dash or a cut number and, balanced, none is wider than the one above.
+  private static func keepsRules(
+    _ layout: (starts: [Int], cost: CGFloat), pieces: [String], widths: [[CGFloat?]], goal: Goal
+  ) -> Bool {
+    let starts = layout.starts
+    if starts.dropFirst().contains(where: { breaksStartRule(before: $0, in: pieces) }) { return false }
+    guard goal == .balanced else { return true }
+    let lineWidths = zip(starts, starts.dropFirst() + [pieces.count]).compactMap { widths[$0][$1] }
+    return !zip(lineWidths, lineWidths.dropFirst()).contains { $1 > $0 + tolerance }
+  }
+
+  /// A line's cost. Balanced: every line near the measure (with a fixed count, that evens them), a line wider than the
+  /// one above it (a notch, a staircase) costing far more, and a last line under half the measure too. Pretty: lines
+  /// but the last near the measure, the last at least half of it.
   private static func cost(_ w: CGFloat, above: CGFloat?, width: CGFloat, isLast: Bool, goal: Goal) -> CGFloat {
+    let stub = isLast ? pow(max(0, 0.5 * width - w), 2) * 4 : 0
     switch goal {
     case .balanced:
       let growth = above.map { max(0, w - $0) } ?? 0
-      return pow(width - w, 2) + 2 * pow(growth, 2)
+      return pow(width - w, 2) + 100 * pow(growth, 2) + stub
     case .pretty:
-      return isLast ? pow(max(0, 0.5 * width - w), 2) * 4 : pow(width - w, 2)
+      return isLast ? stub : pow(width - w, 2)
     }
   }
 
-  /// Starting a line with a number cut from the word before it ("Feb / 2027", "Jun / 2026") or with a dash ("— SE")
-  /// costs as much as a line far off the measure.
-  private static func breakPenalty(before i: Int, in pieces: [String], width: CGFloat) -> CGFloat {
+  /// A line starting with a number cut from the word before it ("Feb / 2027", "Jun / 2026") or with a dash ("— SE").
+  private static func breaksStartRule(before i: Int, in pieces: [String]) -> Bool {
     let first = pieces[i].first
     let startsWithNumber = first?.isNumber ?? false
     let afterWord = pieces[i - 1].trimmingCharacters(in: .whitespaces).last?.isLetter ?? false
-    let startsWithDash = first == "\u{2014}" || first == "\u{2013}"
-    return (startsWithNumber && afterWord) || startsWithDash ? pow(0.25 * width, 2) : 0
+    return (startsWithNumber && afterWord) || first == "\u{2014}" || first == "\u{2013}"
   }
 
   /// The text cut after each run of breaking spaces (a no-break space U+00A0 or U+202F holds its words together).

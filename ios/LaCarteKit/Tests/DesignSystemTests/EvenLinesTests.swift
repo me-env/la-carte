@@ -1,4 +1,5 @@
 import CoreGraphics
+import SwiftUI
 import Testing
 
 @testable import DesignSystem
@@ -41,9 +42,36 @@ struct EvenLinesTests {
     #expect(!lines.contains { $0.hasPrefix("\u{2014}") }, "\(lines)")  // no "— SE"
   }
 
-  @Test func leavesTheWritersLineBreaksToText() {
-    #expect(EvenLines.lines("Solutions Engineer, Field Engineering EMEA\nLyon office", width: 20, goal: .pretty,
-                            measure: measure) == nil)
+  @Test func breaksEachParagraphOnItsOwn() throws {
+    let text = "Head baker at the corner bakery since 2019.\nRuns the Saturday bread class for kids and the Sunday market "
+      + "stall by the river."
+    let lines = try #require(EvenLines.lines(text, width: 30, goal: .pretty, measure: measure))
+    #expect(lines.contains { $0.hasSuffix("since 2019.") }, "\(lines)")
+    #expect(lines.joined(separator: " ").filter { !$0.isWhitespace } == text.filter { !$0.isWhitespace })
+    // Greedy wrapping left "river." (6) alone; the paragraph's last line is at least half the measure.
+    #expect(try #require(lines.last).count >= 15, "\(lines)")
+    #expect(EvenLines.lines("Ada\nLovelace", width: 20, goal: .pretty, measure: measure) == ["Ada", "Lovelace"])
+  }
+
+  /// The real caption: TextKit widths in the body font, system and typewriter (with its heavier first letter).
+  @Test(arguments: [CardStyle.standard, CardStyle(typeface: .americanTypewriter, firstLetter: true)])
+  func captionNeverNotchesWhenTheWordsAllowIt(style: CardStyle) throws {
+    let text = "Runs the Saturday bread class for kids and the Sunday market stall by the river."
+    let measure = { CardFont.body.width(of: $0, size: .large, style: style) }
+    let widths = try #require(EvenLines.lines(text, width: 240, goal: .balanced, measure: measure)).map(measure)
+    for (above, line) in zip(widths, widths.dropFirst()) { #expect(line <= above + EvenLines.tolerance, "\(widths)") }
+  }
+
+  /// A dash or a cut number is never at a line's start, even when that costs a line or a notch, in either face.
+  @Test(arguments: [CardStyle.standard, CardStyle(typeface: .americanTypewriter, firstLetter: true)])
+  func noDashOrCutNumberAtALineStart(style: CardStyle) throws {
+    for (font, width, goal) in [(CardFont.body, CGFloat(240), EvenLines.Goal.balanced),
+                                (CardFont.cardFaceSmall, 358, .pretty)] {
+      let lines = try #require(EvenLines.lines(text, width: width, goal: goal) {
+        font.width(of: $0, size: .large, style: style)
+      })
+      #expect(!lines.contains { $0.first?.isNumber == true || $0.hasPrefix("\u{2014}") }, "\(lines)")
+    }
   }
 
   @Test func leavesOneLineAndOverlongWordsToText() {

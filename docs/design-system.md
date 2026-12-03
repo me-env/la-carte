@@ -119,9 +119,11 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
   bottom, the last one full (a staircase). CSS `balance` has the same limit, which is why browsers cap it at 4-6 lines.
   Longer text uses `EvenText` / `EvenLines`, which picks every break at once (Knuth-Plass minimum raggedness, measured
   with the card font in TextKit, 2 pt to spare) and draws the lines with explicit breaks. It breaks only at spaces
-  (never inside "full-time" or "Jul 2026–Feb 2027"), avoids starting a line with a number cut from its word
-  ("Feb / 2027") or with a dash (a spaced dash ends the line instead), keeps the greedy line count, and leaves one-line
-  text and words wider than the line to `Text`.
+  (never inside "full-time" or "Jul 2026–Feb 2027"), never starts a line with a number cut from its word
+  ("Feb / 2027") or with a dash (a spaced dash ends the line instead), breaks each paragraph (a writer's line break)
+  on its own, and leaves one-line text and words wider than the line to `Text`. Balanced, no line is wider than the
+  one above (2 pt of rounding) when the words allow it; otherwise the smallest notches win. It takes the greedy line
+  count, or up to two more lines when that is what keeps these rules.
 - **Web**: `text-wrap: balance` works in Chrome 114+, Firefox 121+ and Safari 17.5+ (Chrome up to 6 lines, Firefox
   up to 10). `text-wrap: pretty` works in Chrome 117+ (last 4 lines only) and Safari 26+ (whole paragraph: evens the
   rag, avoids short last lines). Firefox falls back to normal wrapping. `hyphens: auto` needs `lang`
