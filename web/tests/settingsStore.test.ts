@@ -5,6 +5,7 @@ import { ApiError } from "../src/lib/api";
 import { storedAIApp } from "../src/lib/askAI";
 import { storedTheme } from "../src/lib/theme";
 import type { Me } from "../src/lib/types";
+import { CardStyle } from "../src/state/cardStyle.svelte";
 import { SettingsStore } from "../src/state/settings.svelte";
 import { settle } from "./fakes";
 
@@ -23,9 +24,12 @@ function setup(answers: { me?: () => Promise<Me>; deleteMe?: () => Promise<void>
     me: vi.fn(answers.me ?? (async () => me("google"))),
     deleteMe: vi.fn(answers.deleteMe ?? (async () => {})),
   };
+  const storage = memoryStorage(stored);
+  const root = document.createElement("html");
   const env = {
-    storage: memoryStorage(stored),
-    root: document.createElement("html"),
+    storage,
+    root,
+    cardStyle: new CardStyle(storage, root),
     signOut: vi.fn(async () => {}),
     onSignedOut: vi.fn(),
   };
@@ -76,6 +80,30 @@ describe("SettingsStore", () => {
     expect(env.root.hasAttribute("data-theme")).toBe(false);
     expect(env.storage.getItem("theme")).toBe("system");
     expect(store.theme).toBe("system");
+  });
+
+  it("starts from the stored card font options; System and off without any or an unknown value (041 ACs 1, 12)", () => {
+    expect([setup().store.cardTypeface, setup().store.firstLetter]).toEqual(["system", false]);
+    const unknown = setup({}, { cardFont: "comicSans", cardFirstLetter: "YES" }).store;
+    expect([unknown.cardTypeface, unknown.firstLetter]).toEqual(["system", false]);
+    const { store } = setup({}, { cardFont: "americanTypewriter", cardFirstLetter: "true" });
+    expect([store.cardTypeface, store.firstLetter]).toEqual(["americanTypewriter", true]);
+  });
+
+  it("stores the card font options under the iOS keys and applies the font at once (041 ACs 5, 12)", () => {
+    const { store, env } = setup();
+    store.setCardTypeface("americanTypewriter");
+    store.setFirstLetter(true);
+    expect([env.root.dataset.cardFont, env.storage.getItem("cardFont")]).toEqual(["typewriter", "americanTypewriter"]);
+    expect([store.firstLetter, env.cardStyle.firstLetter, env.storage.getItem("cardFirstLetter")]).toEqual([
+      true,
+      true,
+      "true",
+    ]);
+    store.setCardTypeface("system");
+    store.setFirstLetter(false);
+    expect([env.root.hasAttribute("data-card-font"), env.storage.getItem("cardFont")]).toEqual([false, "system"]);
+    expect(env.storage.getItem("cardFirstLetter")).toBe("false");
   });
 
   it("stores the AI app where Ask about this card reads it (AC 39)", () => {

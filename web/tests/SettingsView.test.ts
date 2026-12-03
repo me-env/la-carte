@@ -3,6 +3,7 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Settings from "../src/components/Settings.svelte";
+import { CardStyle } from "../src/state/cardStyle.svelte";
 import { SettingsStore } from "../src/state/settings.svelte";
 import { settle } from "./fakes";
 
@@ -13,9 +14,11 @@ async function shown(deleteMe = vi.fn(async () => {})) {
     me: vi.fn(async () => ({ id: "u", email: "ada@example.com", provider: "google" as const, created_at: "" })),
     deleteMe,
   };
+  const root = document.createElement("html");
   const env = {
     storage: localStorage,
-    root: document.createElement("html"),
+    root,
+    cardStyle: new CardStyle(localStorage, root),
     signOut: vi.fn(async () => {}),
     onSignedOut: vi.fn(),
   };
@@ -50,6 +53,8 @@ describe("Settings", () => {
       "settings.theme.light",
       "settings.theme.dark",
       "settings.theme.forest",
+      "settings.cardFont",
+      "settings.firstLetter",
       "settings.aiApp",
       "settings.privacy",
       "settings.deleteAccount",
@@ -83,6 +88,21 @@ describe("Settings", () => {
     expect(localStorage.getItem("theme")).toBe("forest");
     expect(screen.getByTestId("settings.theme.forest").getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByTestId("settings.theme.system").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("the card font picker and the first-letter switch sit under the theme, System and off by default (041 AC 1)", async () => {
+    const { env } = await shown();
+    const select = screen.getByTestId("settings.cardFont") as HTMLSelectElement;
+    const toggle = screen.getByTestId("settings.firstLetter") as HTMLInputElement;
+    expect([...select.options].map((o) => o.text)).toEqual(["System", "American Typewriter"]);
+    expect([select.value, toggle.checked, toggle.getAttribute("role")]).toEqual(["system", false, "switch"]);
+    expect(document.body.textContent).toContain("Card font");
+    expect(document.body.textContent).toContain("Heavier first letter");
+
+    await fireEvent.change(select, { target: { value: "americanTypewriter" } });
+    await fireEvent.click(toggle);
+    expect([env.root.dataset.cardFont, localStorage.getItem("cardFont")]).toEqual(["typewriter", "americanTypewriter"]);
+    expect([toggle.checked, localStorage.getItem("cardFirstLetter")]).toEqual([true, "true"]);
   });
 
   it("the AI app picker lists the six apps, Vibe first, and stores the choice (AC 39)", async () => {

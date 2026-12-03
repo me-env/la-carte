@@ -5,6 +5,7 @@
   import { close, editorPath, listen, navigate, parentPath, parse, replace, restore, type Route } from "./lib/router";
   import type { Note } from "./lib/types";
   import { readCallback, signInMessages, signInURL, type Provider, type Session } from "./lib/session";
+  import { CardStyle, setCardStyle } from "./state/cardStyle.svelte";
   import { DeckStore } from "./state/deck.svelte";
   import { EditorStore } from "./state/editor.svelte";
   import { SettingsStore } from "./state/settings.svelte";
@@ -31,6 +32,9 @@
   let editor = $state<EditorStore | null>(null);
   let settings = $state<SettingsStore | null>(null);
   let tokens = $state<TokensStore | null>(null);
+  /** The card font options (spec 041): Settings writes them, Study's card reads them. */
+  const cardStyle = new CardStyle(localStorage, document.documentElement);
+  setCardStyle(cardStyle);
   let route = $state<Route>({ name: "study" });
   /** The editor is closing on purpose (saved, deleted, discarded, clean): the Back this makes isn't questioned. */
   let leaving = false;
@@ -115,6 +119,7 @@
       settings = new SettingsStore(api, {
         storage: localStorage,
         root: document.documentElement,
+        cardStyle,
         signOut: endSession,
         onSignedOut: signedOut,
       });

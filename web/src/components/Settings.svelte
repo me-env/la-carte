@@ -1,5 +1,6 @@
 <script lang="ts">
   import { aiApps } from "../lib/askAI";
+  import { cardTypefaces } from "../lib/cardType";
   import { themes } from "../lib/theme";
   import type { SettingsStore } from "../state/settings.svelte";
   import Alert from "./Alert.svelte";
@@ -7,8 +8,9 @@
   import PickerRow from "./PickerRow.svelte";
   import Segmented from "./Segmented.svelte";
   import Sheet from "./Sheet.svelte";
+  import ToggleRow from "./ToggleRow.svelte";
 
-  // Settings (web-app.md §5, specs 003, 004, 016b, 030c, 030d): the sheet at /app/settings, pushed from Cards (back
+  // Settings (web-app.md §5, specs 003, 004, 016b, 030c, 030d, 041): the sheet at /app/settings, pushed from Cards (back
   // chevron). Groups in iOS order: Account, Connect an AI App (the server's /connect page, same tab), Appearance,
   // Ask AI, then Privacy Policy and Delete Account behind its alert.
   // `wide` (from 1024 px, §14.9): a pane in the content area with a toolbar title and no back chevron (the sidebar).
@@ -98,14 +100,29 @@
       <p class={footnote}>Let Claude, ChatGPT or Vibe read and add cards in your deck.</p>
 
       <h3 class={groupTitle}>Appearance</h3>
-      <div class="{group} py-2">
-        <Segmented
-          options={themes}
-          value={store.theme}
-          label="Appearance"
-          testid="settings.theme"
-          class="mx-4 grid-cols-4"
-          onChange={(theme) => store.setTheme(theme)}
+      <div class={group}>
+        <div class="py-2">
+          <Segmented
+            options={themes}
+            value={store.theme}
+            label="Appearance"
+            testid="settings.theme"
+            class="mx-4 grid-cols-4"
+            onChange={(theme) => store.setTheme(theme)}
+          />
+        </div>
+        <PickerRow
+          label="Card font"
+          options={cardTypefaces}
+          value={store.cardTypeface}
+          testid="settings.cardFont"
+          onChange={(typeface) => store.setCardTypeface(typeface)}
+        />
+        <ToggleRow
+          label="Heavier first letter"
+          checked={store.firstLetter}
+          testid="settings.firstLetter"
+          onChange={(on) => store.setFirstLetter(on)}
         />
       </div>
 
