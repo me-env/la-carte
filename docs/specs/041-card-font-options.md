@@ -30,9 +30,9 @@ accent on in Settings, on iOS and on the web, and Study draws the card text that
    lines measured **in the chosen font**.
 6. **Heavier first letter** (design-lead's final round): in each word, the first character is drawn **one weight
    step heavier, same colour** (no tone change on the rest of the word, never bold): SF medium → semibold, SF
-   regular → medium; American Typewriter regular → `AmericanTypewriter-Semibold`. A word is a run of letters or
-   digits (`Character.isLetter || isNumber`), split on anything else; characters are grapheme clusters, so "é",
-   flags and emoji sequences are never cut. Every word is accented, one-letter words included. Emoji and
+   regular → medium; American Typewriter has no medium, so its accent is the regular face drawn with a thin stroke in the text colour (iOS `.strokeWidth` ≈ -1.5…-2, web `-webkit-text-stroke: 0.45px currentColor`), not Semibold (design-critic 2026-12-03: Semibold read as random bold letters). A word is a run of letters or
+   digits (`Character.isLetter || isNumber`), split on anything else, except that an apostrophe (' or ’) between two word characters stays inside the word ("cell's", "l’homme"); characters are grapheme clusters, so "é",
+   flags and emoji sequences are never cut. Words shorter than 3 graphemes ("a", "of", "in") are never accented (design-critic blind A/B 2026-12-03). Emoji and
    punctuation are never accented. Text without spaces (CJK) is one word: only its first character is heavier.
 7. **Inline editing** (spec 010): the field uses the chosen font and spacing but no accent (a text field can't hold
    per-letter weights); the accent comes back on save or cancel.
@@ -128,8 +128,12 @@ None.
 ## Out of scope
 - Word-by-word (RSVP) display (separate, opt-in, own spec).
 - Other fonts (Courier Prime, IBM Plex Mono, Special Elite were explored; not shipped), recognition-point accent,
-  tone change on the rest of the word, a small-word skip.
+  tone change on the rest of the word.
 - Syncing the settings across devices; any API or MCP change.
 - Card font in the Deck list, note editor, widget, transit cards, web marketing pages.
 - A live preview in Settings.
 - VoiceOver and text-size criteria (deferred until release).
+
+
+## Switch colour (design-critic 2026-12-03)
+The Settings switch knob is white in every state, like a native iOS switch. The on track is ink in light and mid grey (~#8E8E93, systemGray) in dark, so the white knob stays visible; same on web and iOS.
