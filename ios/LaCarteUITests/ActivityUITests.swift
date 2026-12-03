@@ -267,7 +267,10 @@ final class ActivityUITests: XCTestCase {
 
     var found: [[String: Any]] = []
     let arrived = poll(timeout: 15) {
-      found = (try? self.events(url)) ?? []
+      // A GET the runner's overloaded API answers late is retried (poll moves its deadline by a stalled check),
+      // never a failure: XCTUnwrap records its issue even under `try?` (CI run 47035038763: GET /activity took
+      // 9.9 s in the API's own log, past the old 10 s client timeout, and the issue ended the test).
+      if let events = self.fetchEvents(url) { found = events }
       let launch1 = studied.allSatisfy { id in
         ["card_shown", "answer_revealed", "rated"].allSatisfy { kind in
           found.contains { $0["kind"] as? String == kind && $0["card_id"] as? String == id }
@@ -443,11 +446,23 @@ final class ActivityUITests: XCTestCase {
   }
 
   private func events(_ url: String) throws -> [[String: Any]] {
-    try XCTUnwrap(liveJSON("\(url)/activity?limit=1000") as? [[String: Any]], "GET /activity")
+    try XCTUnwrap(fetchEvents(url), "GET /activity: no JSON list from \(url)")
+  }
+
+  /// `GET /activity`, or nil (nothing recorded) when the API doesn't answer a JSON list in time.
+  private func fetchEvents(_ url: String) -> [[String: Any]]? {
+    fetch("\(url)/activity?limit=1000").flatMap { try? JSONSerialization.jsonObject(with: $0) as? [[String: Any]] }
   }
 
   private func liveJSON(_ url: String) throws -> Any {
+    let data = try XCTUnwrap(fetch(url), "no response from \(url)")
+    return try JSONSerialization.jsonObject(with: data)
+  }
+
+  /// The body of `GET url`, or nil after 30 s: CI's overloaded runners stall the local API ~10 s at times.
+  private func fetch(_ url: String) -> Data? {
     var request = URLRequest(url: URL(string: url)!)
+    request.timeoutInterval = 30
     if let token = ProcessInfo.processInfo.environment["LA_CARTE_API_TOKEN"] {
       request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
     }
@@ -457,8 +472,7 @@ final class ActivityUITests: XCTestCase {
       result = data
       done.signal()
     }.resume()
-    _ = done.wait(timeout: .now() + 10)
-    let data = try XCTUnwrap(result, "no response from \(url)")
-    return try JSONSerialization.jsonObject(with: data)
+    _ = done.wait(timeout: .now() + 30)
+    return result
   }
 }

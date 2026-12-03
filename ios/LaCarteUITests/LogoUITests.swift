@@ -175,23 +175,35 @@ final class LogoUITests: XCTestCase {
     for appearance in [XCUIDevice.Appearance.light, .dark] {
       XCUIDevice.shared.appearance = appearance
       let app = launch(api: .mock)
-      let start = Date()
+      // launch() returns once the app is idle, its first screen up: the earliest moment the test can look at it.
+      let launched = Date()
       var sawLogo = false
+      var shownAt: TimeInterval?
+      var frontQueryTook: TimeInterval = 0
       let front = el(app, "study.front")
-      // `study.front` first: once it's there, the logo is checked below; each query costs ≈ 0.5–1 s on CI.
+      // `study.front` first: once it's there, the logo is checked below. Each check is timed from when its query
+      // starts: the app answered as of that query, and the runner's query latency is not app time (CI run
+      // 47035038763: the very first query found the card and took 2.6 s light, 5.3 s dark).
       let shown = poll(timeout: 5) {
-        if front.exists { return true }
+        let t = Date().timeIntervalSince(launched)
+        if front.exists {
+          shownAt = t
+          frontQueryTook = Date().timeIntervalSince(launched) - t
+          return true
+        }
         if el(app, "study.logo").exists { sawLogo = true }
         return false
       }
-      let elapsed = Date().timeIntervalSince(start)
       snapshot("study-launch-first-card", appearance: appearance)
-      XCTContext.runActivity(named: "study.front after \(String(format: "%.2f", elapsed)) s (\(appearance))") { _ in }
+      func fmt(_ t: TimeInterval?) -> String { t.map { String(format: "%.2f s", $0) } ?? "never" }
+      XCTContext.runActivity(named: "study.front after \(fmt(shownAt)) (query took \(fmt(frontQueryTook))), "
+                             + "\(appearance == .dark ? "dark" : "light")") { _ in }
       XCTAssertTrue(shown, "study.front missing after launch")
-      // `elapsed` is mostly accessibility-query time: CI runners (no GPU, `CI` set by scripts/ios-ui-test.sh) took
-      // 1.52–1.92 s for what takes < 0.5 s locally. A real delay (a launch logo, a blocking load) costs seconds more.
+      // A real delay (a launch logo, a blocking load) makes the queries miss the card for seconds. On a CI runner
+      // (no GPU, `CI` set by scripts/ios-ui-test.sh) a first query that just missed the card costs one `study.front`
+      // and one `study.logo` query before the next one starts.
       let limit = ProcessInfo.processInfo.environment["CI"]?.isEmpty == false ? 2.5 : 1.5
-      XCTAssertLessThan(elapsed, limit, "first card took \(elapsed) s after launch")
+      XCTAssertLessThan(shownAt ?? .infinity, limit, "first card took \(fmt(shownAt)) after launch")
       XCTAssertFalse(sawLogo, "study.logo shown at launch")
       XCTAssertFalse(el(app, "study.logo").exists, "study.logo shown with the first card")
       app.terminate()
