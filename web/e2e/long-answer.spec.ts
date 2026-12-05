@@ -19,7 +19,7 @@ import {
 // widest line / 2) within 4 px of the column centre. Cases:
 // - B: basic, centred question "Platform repo?", long back (AC 1, 2, 9);
 // - leading: basic, 3+ line question, same back: the answer's left edge = the question's (±1, AC 4);
-// - short: basic, 1–2 line answer: lines centred, no line wider than the one above (AC 5);
+// - short: basic, 1–2 line answer: lines centred, widths unchanged from main (AC 5 as amended; a notch is logged);
 // - P: person, no photo, name → description, long (AC 6, 9: also the full column, not max-w-caption);
 // - Pshort: person, no photo, name → "Audio lead, North Radio." (AC 7);
 // - Pq: person, no photo, description → name: the prompt description, before and after reveal, an even block in the
@@ -44,6 +44,12 @@ const shortP = "Audio lead, North Radio.";
 const leadingFront =
   "Which shared repository holds the service routes, the release settings, the cluster configuration and the build system for every team in the company, and who owns it?";
 const shortBack = "The shared configuration repository and its build system";
+/** AC 5 (amended): 1–2 line answers' line widths (px) on main 7915749, by browser and width. A wider second line
+ *  is an older defect (backlog follow-up): it is logged, and must stay as on main. */
+const onMain: Record<string, Record<number, { short: number[]; B: number[] }>> = {
+  chromium: { 390: { short: [191, 232], B: [] }, 1440: { short: [516], B: [489, 507] } },
+  webkit: { 390: { short: [191, 233], B: [] }, 1440: { short: [517], B: [490, 507] } },
+};
 
 interface Measure {
   lines: TextLine[];
@@ -140,7 +146,7 @@ function checkEvenBlock(m: Measure, label: string) {
     .toBeLessThanOrEqual(4);
 }
 
-/** AC 5, 7: 1–2 lines, each centred within 4 px of the column centre, no line wider than the one above. */
+/** AC 7: 1–2 lines, each centred within 4 px of the column centre, no line wider than the one above. */
 function checkCentredBalanced(m: Measure, label: string) {
   const s = (what: string) => `${label}: ${what}`;
   const st = lineStats(m.lines);
@@ -155,6 +161,25 @@ function checkCentredBalanced(m: Measure, label: string) {
     expect
       .soft(m.lines[i]!.width, s(`line ${i} not wider than the one above`))
       .toBeLessThanOrEqual(m.lines[i - 1]!.width + 1);
+}
+
+/** AC 5 (amended): lines centred within 4 px, same count and widths (±2 px) as on main; a notch is only logged. */
+function checkCentredAsMain(m: Measure, main: number[], label: string) {
+  const s = (what: string) => `${label}: ${what}`;
+  const st = lineStats(m.lines);
+  for (const line of m.lines) {
+    const mid = line.left + line.width / 2;
+    expect
+      .soft(Math.abs(mid - m.columnCentre), s(`line centred: ${line.text} ${mid} vs ${m.columnCentre}`))
+      .toBeLessThanOrEqual(4);
+  }
+  expect
+    .soft(st.widths.length, s(`line count as on main (${st.widths.join(",")} vs ${main.join(",")})`))
+    .toBe(main.length);
+  for (const [i, w] of st.widths.entries())
+    expect.soft(Math.abs(w - (main[i] ?? 0)), s(`line ${i} width ${w} as on main ${main[i]}`)).toBeLessThanOrEqual(2);
+  const notch = Math.max(0, ...st.widths.slice(1).map((w, i) => w - st.widths[i]!));
+  test.info().annotations.push({ type: "notch", description: `${label}: ${notch}px (main ${main.join(",")})` });
 }
 
 /** Manager decision 2 (and AC 2's means): the box is fitted to its widest line and starts on the left edge. */
@@ -232,11 +257,11 @@ for (const size of sizes) {
         record("B", m);
         const q = await textLines(front);
         expect.soft(q.length, "B: question one line").toBe(1);
-        // AC 1 is at 390; wider, B may fit in 2 lines: then it is the 1–2 line case (centred, balanced).
+        // AC 1 is at 390; wider, B may fit in 2 lines: then it is the 1–2 line case (AC 5: centred, as on main).
         if (size.width === 390 || m.lines.length >= 3) {
           checkEvenBlock(m, "B");
           checkFitted(m, "B");
-        } else checkCentredBalanced(m, "B (2 lines)");
+        } else checkCentredAsMain(m, onMain[browserName]![size.width]!.B, "B (2 lines)");
         checkBreaks(m, B, "B");
         await page.keyboard.press("3");
 
@@ -260,7 +285,7 @@ for (const size of sizes) {
         await shot(page, browserName, shotName("basic-short-answer"));
         m = await measure(back);
         record("short", m);
-        checkCentredBalanced(m, "short");
+        checkCentredAsMain(m, onMain[browserName]![size.width]!.short, "short");
         await page.keyboard.press("3");
 
         // P: person, no photo, long description revealed.

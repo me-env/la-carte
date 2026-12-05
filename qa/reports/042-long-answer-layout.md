@@ -1,7 +1,8 @@
 # QA: 042 Long answer layout
 
-Verdict: **FAIL**. One criterion fails: AC 5, plus the same defect in B's 2-line layout at 1440. The defect already
-exists on main with identical line breaks, so 042 did not cause it. Every behaviour that 042 adds or changes passes.
+Verdict: **PASS**. All criteria pass, including AC 5 as amended by the manager on 2026-12-05 ("centred, line widths
+unchanged from main"). The wider second line of a 2-line centred answer is an older defect that main shares; it is
+now a backlog follow-up and is logged by the tests, not failed (first run: FAIL on the original AC 5, see "Bugs").
 Date: 2026-12-05 · Simulator: iPhone 17 Pro / iOS 27 · Web: Chromium + WebKit, 390 × 844 (touch) and 1440 × 900, 2×
 Branch: `long-answer-qa` = main 181b9e9 + `long-answer-ios` (3509b29) + `long-answer-web` (59f803e) + these tests
 Runs:
@@ -11,11 +12,11 @@ Runs:
   Main baseline: `qa/screenshots/042-web-base/`.
 
 Commands:
-- `scripts/ios-ui-test.sh --split 042-mock -only-testing:LaCarteUITests/StudyLineBreakUITests`: 7 passed, 2 failed.
-  Both failures are AC 5, light and dark.
+- `scripts/ios-ui-test.sh --split 042-mock -only-testing:LaCarteUITests/StudyLineBreakUITests`: 9 passed, 0 failed
+  (after the AC 5 amendment; the first run was 7 passed, 2 failed on the original AC 5).
 - `scripts/web-e2e.sh --baseline <main + long-answer.spec.ts> 042-web long-answer.spec.ts person-lines.spec.ts
-  line-breaking.spec.ts`: 28 passed, 8 failed, **0 regressions**. All 8 failures are the AC 5 notch, and they fail
-  on main too.
+  line-breaking.spec.ts`: 0 regressions vs main (the 8 failures then were the original AC 5 notch, failing on main
+  too). After the amendment, `scripts/web-e2e.sh 042-web long-answer.spec.ts`: 8 passed, 0 failed.
 - `scripts/e2e.sh`: not run. 042 is view-only with no API change, and the stub and fresh-API decks above carry the
   spec's synthetic cards. The full UI suite is left to CI (local QA runs only the affected classes).
 
@@ -36,7 +37,7 @@ Web numbers are Chromium. WebKit is within 1 px, except where noted.
 | 2 | PASS | iOS: block centre 200.7 vs 201 (main: 192.8). Web 390: 195.0 vs 195 (main: Chromium 176.4, WebKit 166.0). The box is fitted to the widest line (284 px). |
 | 3 | PASS | iOS layout D: the question's widest line is 350.3 pt (≥ 85 % of 370). The answer spans x 49.3–352.0, inside the question line (25.7–376.0), and its centre is 200.7 vs the line centre 200.8. `study-basic-long-answer-layoutD-*.png`, plus the existing `study-wrap-wide-back-*`, now on AC 3. Unit test: `StudyCardTextTests` covers `referenceWidth` and `answerUsesEvenText`. |
 | 4 | PASS | iOS: answer frame minX 16.0 = question frame minX 16.0, ink edge 16.7 = 16.7. Web: answer edge 24 = question edge 24 at 390, 547 = 547 at 1440. `study-basic-leading-question-*`, `web-study-basic-leading-question-*`. |
-| 5 | **FAIL** (pre-existing) | "The shared configuration repository and its build system", a 2-line answer under "Config repo?". The lines are centred, but the second is wider than the first. iOS: 189.3 → 229.7 pt. Web 390: 191 → 232 px (WebKit 233). Main shows identical widths on iOS (`042-main-ios` log) and on web (`042-web-base`). `study-basic-short-answer-*`, `web-study-basic-short-answer-390-*`. |
+| 5 | PASS (amended) | "The shared configuration repository and its build system", a 2-line answer under "Config repo?". Lines centred (±4), line count and widths equal to main's (±2): iOS 189.3 / 229.7 pt, web 390 191 / 232 px (WebKit 233), web 1440 one line. The notch (second line wider: iOS 40.3 pt, web 41 px) is logged, not failed. `study-basic-short-answer-*`, `web-study-basic-short-answer-*`. |
 | 6 | PASS | iOS: 6 lines, max 303.0 (> caption width 288), one left edge 49.0–50.3, last line 77 %, centre 200.5. On main: 7 centred lines inside 288, last 48 % (bug reproduced). Web 390: 6 lines, one left edge 42, last ≥ 50 %, centre 194.6/195, `max-width` = card column (578px), not the caption width. Web 1440: 4 lines, centre 835.7/836. `study-person-nophoto-description-long-*`, `web-study-person-nophoto-description-long-*`. |
 | 7 | PASS | iOS: 1 line of 182.3 pt, centre 200.5. Web: 1 line, centre 195.0 at 390 and 836.0 at 1440, full column. `study-person-nophoto-description-short-*`, `web-study-person-nophoto-description-short-*`. |
 | 8 | PASS | iOS: 7 lines centred on the photo, inside photo + 24 pt, notch ≤ 15 %. Widths 282.3 / 250 / 271.3 / 264.7 / 244 / 234.3 / 135, **identical to main**. Web: `text-align: center`, `max-width` = caption width, every line centred ±4. Line texts identical to main at both widths in both browsers. `study-person-photo-description-*`, `web-study-person-photo-description-*`. The existing `personDescription` tests (5 variants: light, dark, forest, typewriter) pass. |
@@ -51,9 +52,9 @@ Web numbers are Chromium. WebKit is within 1 px, except where noted.
 | (2) Web: the prompt description's box is fitted to its widest line | PASS | Pq at 390: box 306 vs widest 305, box left = text edge 42, centre 194.6/195. At 1440: box 537 vs widest 536, centre 835.7/836 (main: 815.2). Same lines before and after reveal. `web-study-person-nophoto-description-prompt{,-revealed}-*`. |
 
 ### Web at 1440: B is 2 lines
-At 1440, B fits in 2 lines (489 / 507 px), so it falls under the "1–2 lines: centred, balanced" row. The lines are
-centred (835.7 vs 836), but the second is wider than the first. That is the same notch as AC 5, and main breaks it
-identically (`web-study-basic-long-answer-1440-*`). AC 1 is specified at 390, where B passes.
+At 1440, B fits in 2 lines (489 / 507 px), so it falls under AC 5 (1–2 lines). The lines are centred (835.7 vs
+836) and their widths equal main's; the 18 px notch is logged like AC 5's (`web-study-basic-long-answer-1440-*`).
+AC 1 is specified at 390, where B passes.
 
 ## Visual review (docs/design-system.md checklist)
 - [x] Background runs edge to edge, light and dark (all `study-*` and `web-study-*` screens).
@@ -67,7 +68,9 @@ Observation (not a failure): the iOS prompt description "Pq" (description → na
 173 / 360.7 = 48 %. That meets the design system's ≥ 45 % prompt rule; AC 6's 50 % applies to the revealed text.
 
 ## Bugs
-1. **AC 5: a 2-line centred answer has a notch (the second line is wider than the first), on iOS and web.**
+None open. Resolved by the AC 5 amendment (option a); the defect below is a backlog follow-up:
+
+1. **AC 5 (original wording): a 2-line centred answer has a notch (the second line is wider than the first), on iOS and web.**
    This is pre-existing: main draws the identical lines.
    - Repro:
      1. Make a basic card, front "Config repo?", back "The shared configuration repository and its build system".
