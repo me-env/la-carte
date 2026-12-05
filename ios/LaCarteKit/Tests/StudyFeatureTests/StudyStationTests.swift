@@ -16,8 +16,8 @@ struct StudyStationTests {
     for card in [strip, lines] {
       #expect(!revealed(card).canEditInline)
       let store = TestStore(initialState: revealed(card)) { StudyFeature() }
-      await store.send(.textDoubleTapped(.front))
-      await store.send(.textDoubleTapped(.back))
+      await store.send(.textTapped(.front))
+      await store.send(.textTapped(.back))
     }
   }
 
@@ -32,10 +32,15 @@ struct StudyStationTests {
   @Test func tappingAStationCardRevealsIt() async {
     var state = revealed(strip)
     state.isRevealed = false
-    let store = TestStore(initialState: state) { StudyFeature() }
+    let store = TestStore(initialState: state) {
+      StudyFeature()
+    } withDependencies: {
+      $0.date = .constant(Date(timeIntervalSince1970: 1_000))
+    }
 
     await store.send(.cardTapped) {
       $0.isRevealed = true
+      $0.revealedAt = Date(timeIntervalSince1970: 1_000)
     }
   }
 

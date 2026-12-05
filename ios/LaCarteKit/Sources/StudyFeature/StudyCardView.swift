@@ -147,7 +147,7 @@ struct StudyCardView: View {
       }
       .contentShape(.rect)
       // Before the single tap, so it waits for a second tap; only on when revealed, so revealing isn't delayed.
-      // The text's own double tap (010, edit) is on a child view, so it wins there.
+      // The text's own tap (044, edit) is on a child view, so it wins there.
       .gesture(TapGesture(count: 2).onEnded { store.send(.cardDoubleTapped) }, isEnabled: canReport)
       .gesture(
         TapGesture().onEnded { sendAnimated(.cardTapped) },
@@ -236,7 +236,8 @@ struct StudyCardView: View {
   private func side(_ field: StudyFeature.State.Field, text: String, font: CardFont, color: ThemeColor) -> some View {
     let lineSpacing = font.lineSpacing(cardStyle)
     let name = field == .front ? "front" : "back"
-    let canEdit = !isPast && isRevealed && editing == nil
+    // Without a tap of their own, person and station texts keep the card's double tap (report menu).
+    let canEdit = !isPast && isRevealed && editing == nil && store.canEditInline
     if editing == field {
       // The draft as text sizes the slot and the field draws over it from the same first baseline: a multi-line
       // field is ~2 pt taller than its text (TextKit pads below the last line), which moved the answer below.
@@ -274,10 +275,11 @@ struct StudyCardView: View {
       .animation(Theme.Motion.standard) { $0.foregroundStyle(color) }
       .id(field)
       .allowsHitTesting(editing == nil)
-      .gesture(TapGesture(count: 2).onEnded { store.send(.textDoubleTapped(field)) }, isEnabled: canEdit)
+      // A pan (rating, edge swipe) that begins makes the tap fail: UIKit recognizers are exclusive by default.
+      .gesture(TapGesture().onEnded { store.send(.textTapped(field)) }, isEnabled: canEdit)
       .accessibilityActions {
         if canEdit {
-          Button("Edit") { store.send(.textDoubleTapped(field)) }
+          Button("Edit") { store.send(.textTapped(field)) }
         }
         cardActions
       }

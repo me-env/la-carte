@@ -23,6 +23,7 @@ struct StudyRerateTests {
     } withDependencies: { [reviewedAt] in
       $0.apiClient.stats = { .plain }
       $0.apiClient.review = { id, _ in Reviewed(card: Self.rated(id, at: reviewedAt)) }
+      $0.date = .constant(reviewedAt)
     }
 
     await store.send(.ratingTapped(.good)) {
@@ -39,6 +40,7 @@ struct StudyRerateTests {
     }
     await store.send(.revealTapped) {
       $0.isRevealed = true
+      $0.revealedAt = reviewedAt
     }
     await store.send(.ratingTapped(.again)) {
       $0.isReviewing = true

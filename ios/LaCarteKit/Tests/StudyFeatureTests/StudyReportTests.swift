@@ -430,7 +430,7 @@ struct StudyReportTests {
       $0.apiClient.reportCard = { _, _, _ in throw Offline() }
     }
 
-    await store.send(.textDoubleTapped(.back)) {
+    await store.send(.textTapped(.back)) {
       $0.editing = .back
       $0.draft = self.cards[0].back
       $0.notice = nil
