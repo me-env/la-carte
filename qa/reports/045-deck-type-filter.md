@@ -2,11 +2,12 @@
 
 ## Web (045b)
 
-Verdict: **FAIL** (1 bug, AC 15)
+Verdict: **PASS** (AC 15 amended by the manager, see below)
 Date: 2026-12-05 · Branch `filter-web` at `2883e23` (app code under test; the QA commit adds only tests, report, spec id)
 Run: `qa/screenshots/045-web/` (screens in `web/chromium/` and `web/webkit/`, logs in `logs/`)
-Commands: `scripts/web-e2e.sh 045-web` (full Playwright suite, Chromium + WebKit): ❌ 2 failed (both
-`deckFilter_menu_1280`, bug 1), every other test passed, no regression in earlier features.
+Commands: full suite `scripts/web-e2e.sh 045-web` (Chromium + WebKit, 454 tests): every test passed except
+`deckFilter_menu_1280` (the original AC 15 focus check), so no regression in earlier features. After the AC 15
+amendment, `scripts/web-e2e.sh 045-web deck-filter.spec.ts`: ✅ 22 passed, 2 skipped (WebKit dark, by design).
 Tests: `web/e2e/deck-filter.spec.ts` (`deckFilter_screens_<390|1280>_<light|dark>`, `deckFilter_types_*`,
 `deckFilter_noFlash_*`, `deckFilter_menu_*`, `deckFilter_reset_*`), against the real API. 390 × 844 with touch
 (action sheet) and 1280 × 800 (popover), 2×. Screens light + dark in Chromium, light in WebKit.
@@ -28,7 +29,7 @@ Tests: `web/e2e/deck-filter.spec.ts` (`deckFilter_screens_<390|1280>_<light|dark
 | 12 | PASS (unit) | Unit-owned |
 | 13 | PASS | Wide: with People on, the sidebar `nav.cards.count` still reads 5. `web-deck-filter-active-1280-*` |
 | 14 | PASS | `deck.count` reads "2 notes · 2 cards" with People on (narrow footnote, wide header "1 note · 1 card" with "bak"). `web-deck-filter-active-390-dark.png`, `web-deck-filter-search-1280-light.png` |
-| 15 | **FAIL** | Esc, Cancel, a choice and (narrow) a backdrop tap close the menu and put focus back on `deck.filter`; options are `menuitemradio` with `aria-checked`. Wide click outside: the popover closes but focus does not return to `deck.filter` (bug 1) |
+| 15 | PASS | Esc, a choice and (narrow) Cancel or a backdrop tap close the menu with focus back on `deck.filter`; wide click outside closes the popover and focus follows the click (the focusable container under the pointer), as amended AC 15 states; options are `menuitemradio` with `aria-checked`. `deckFilter_menu_*` |
 | 16 | PASS | Computed colour of `deck.filter` equals `deck.add` in both states and schemes. Measured (screen-sample `at`): filled disc #1C1C1C in light, #F2F2F0 in dark, the same as the Add stroke; no accent |
 
 Accessibility-only checks (text sizes, VoiceOver) deferred per docs/testing.md.
@@ -44,11 +45,9 @@ Accessibility-only checks (text sizes, VoiceOver) deferred per docs/testing.md.
   button (AC 15) and WebKit's `:focus-visible` rules for programmatic focus.
 
 ### Bugs
-1. **Wide: a click outside the filter popover does not return focus to `deck.filter` (AC 15).**
-   Steps: 1280 × 800, open Cards, click `deck.filter`, click an empty spot of the detail pane (or of the list pane).
-   Expected: the popover closes and `deck.filter` is focused (AC 15: "closes on Esc, a click outside, or a choice;
-   focus returns to `deck.filter`").
-   Actual: the popover closes, but focus is on the Shell's content container (`div[tabindex="-1"]`): the
-   pointerdown handler focuses the button, then the click's default focus moves it to the container. Both
-   Chromium and WebKit. Test: `deckFilter_menu_1280` (`web/e2e/deck-filter.spec.ts`, "click outside: focus back on
-   deck.filter"); logs in `qa/screenshots/045-web/logs/`. Narrow (backdrop tap) is fine.
+None open.
+
+Resolved by a spec change (manager, 2026-12-05): the first run failed `deckFilter_menu_1280` because a wide click outside
+left focus on the Shell's content container, not on `deck.filter`. Following the WAI-ARIA menu-button pattern, AC 15
+now reads "click outside closes the popover; focus follows the click (Esc and a choice return focus to
+`deck.filter`)"; the app was not changed and the test asserts the amended behaviour.

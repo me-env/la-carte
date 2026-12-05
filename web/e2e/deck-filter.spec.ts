@@ -351,10 +351,10 @@ for (const layout of layouts) {
         expect(await page.locator('[role="menuitemradio"]:visible').count()).toBe(4);
         await expect(page.locator('[role="menu"]:visible')).toHaveCount(1);
       };
-      const closed = async (how: string) => {
+      const closed = async (how: string, focusBack = true) => {
         await expect(all, how).toBeHidden();
         await expect(filter, how).toHaveAttribute("aria-expanded", "false");
-        await expect(filter, `${how}: focus back on deck.filter`).toBeFocused();
+        if (focusBack) await expect(filter, `${how}: focus back on deck.filter`).toBeFocused();
       };
       for (const option of ["all", "basic", "person", "station"])
         await expect(id(page, `deck.filter.${option}`)).toHaveCount(1);
@@ -363,14 +363,25 @@ for (const layout of layouts) {
       await page.keyboard.press("Escape");
       await closed("Esc");
 
+      // Click outside. Wide: focus follows the click (WAI-ARIA menu button; AC 15 as amended), here the focusable
+      // ancestor of the clicked point. Narrow: the backdrop isn't focusable, the sheet hands focus back to the button.
       await open();
-      if (layout.wide)
+      if (layout.wide) {
         await page.mouse.click(900, 600); // the detail pane
-      else await page.mouse.click(195, 30); // the backdrop above the sheet
-      console.log(
-        `after click outside ${layout.name}: focus on ${await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset?.testid ?? document.activeElement?.tagName)}`,
-      );
-      await closed("click outside");
+        await closed("click outside", false);
+        expect(
+          await page.evaluate(() => {
+            const active = document.activeElement;
+            const clicked = document.elementFromPoint(900, 600);
+            return !!active && active !== document.body && !!clicked && active.contains(clicked);
+          }),
+          "click outside: focus follows the click",
+        ).toBe(true);
+        await expect(filter).not.toBeFocused();
+      } else {
+        await page.mouse.click(195, 30); // the backdrop above the sheet
+        await closed("click outside");
+      }
       await expect(page).toHaveURL(/\/app\/cards$/);
 
       if (!layout.wide) {
