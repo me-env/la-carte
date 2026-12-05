@@ -78,6 +78,8 @@ final class MarketingUITests: XCTestCase {
     reveal(app, "Largest planet?", "Saturn")
     openMenu(app)
     snapshot("v10-report-menu", appearance: .light)
+    el(app, "study.report.reasons").tap()  // 046: the reasons sit behind "Report a problem…"
+    XCTAssertTrue(menuButton(app, "wrong", "This is wrong").waitFor(timeout: 3), "no reasons menu")
     menuButton(app, "wrong", "This is wrong").tap()
     waitForLabel(el(app, "study.reportNotice"), "Reported", timeout: 5)
     settle()

@@ -29,6 +29,7 @@ from la_carte_api.models import (
     CardUpdate,
     Curves,
     DeckStats,
+    FeedbackCreate,
     MeRead,
     Network,
     NetworkImport,
@@ -251,6 +252,16 @@ def stats(session: SessionDep, user: StatsUser, tz: str = "UTC"):
     except deck.UnknownTimeZone as error:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
     return deck.stats(session, user, tz=zone)
+
+
+@router.post("/feedback", status_code=status.HTTP_204_NO_CONTENT)
+def send_feedback(session: SessionDep, user: CurrentUser, body: FeedbackCreate):
+    """Feedback from the user to the developer, the same as MCP `send_feedback` (spec 046).
+    No REST listing: triage stays on MCP (`list_feedback`)."""
+    try:
+        deck.send_feedback(session, user, body.message, body.kind)
+    except deck.InvalidFeedback as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
 
 
 # --- Account (spec 030a) ----------------------------------------------------------------------

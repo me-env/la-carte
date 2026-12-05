@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { modifierKey } from "../lib/keys";
+  import { modifierKey, platform } from "../lib/keys";
   import IconButton from "./IconButton.svelte";
   import Kbd from "./Kbd.svelte";
   import { closeOnBackdrop, modal } from "./modal";
@@ -42,12 +42,6 @@
           { keys: ["?"], action: "Keyboard shortcuts" },
         ],
   );
-
-  /** `navigator.userAgentData` is Chromium's only (not in TypeScript's DOM types yet). */
-  function platform(): string {
-    const data = (navigator as Navigator & { userAgentData?: { platform: string } }).userAgentData;
-    return data?.platform ?? navigator.platform;
-  }
 </script>
 
 <dialog

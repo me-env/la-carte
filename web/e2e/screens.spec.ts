@@ -94,6 +94,9 @@ for (const size of sizes) {
         if (!full) return;
 
         await page.keyboard.press("r");
+        await expect(page.getByTestId("study.report.reasons")).toBeVisible();
+        await capture(page, "study-menu");
+        await page.getByTestId("study.report.reasons").click();
         await expect(page.getByTestId("study.report.other")).toBeVisible();
         await capture(page, "study-report");
         await page.getByTestId("study.report.other").click();

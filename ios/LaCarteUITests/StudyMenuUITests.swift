@@ -1,0 +1,542 @@
+import XCTest
+
+/// Spec 046b: a long press on Study opens the Study menu (the 015 sheet), which gains an app section: Settings,
+/// Connect an AI App, Send Feedback. Mock = `LA_CARTE_API=mock` (serendipity first), `mock-notes` (person first).
+/// Stub = `StubAPIServer` + `StubDeck` (records `POST /feedback`). "Long press" = `press(forDuration: 1.0)`;
+/// "empty card area" = inside `study.card`, below the text, above the rating buttons, near the left edge.
+final class StudyMenuUITests: XCTestCase {
+  static let front = "serendipity"
+  static let back = "finding something good without looking for it"
+  static let reportRows = ["study.report.ask", "study.report.reasons"]
+  /// Behind `study.report.reasons` (046 design note), in the 015 order.
+  static let reasonRows = ["study.report.wrong", "study.report.drop", "study.report.doubt", "study.report.rephrase",
+                           "study.report.other"]
+  static let appRows = ["study.menu.settings", "study.menu.connect", "study.menu.feedback"]
+  static let appTitles = ["Settings", "Connect an AI App", "Send Feedback"]
+
+  override func setUp() {
+    continueAfterFailure = false
+  }
+
+  // MARK: - #6, #13: revealed card, full menu
+
+  /// #6 (light, dark): a long press on the revealed card's empty area opens Ask, "Report a problem…", then Settings,
+  /// Connect an AI App, Send Feedback, top to bottom, all below the answer; "Report a problem…" shows the five
+  /// reasons in order; the card stays revealed after the menu is dismissed.
+  /// #13: a double-tap on the same area opens the same five rows; a double-tap on a hidden card only reveals.
+  @MainActor
+  func testStudyMenu_revealedLongPress() {
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = launch(api: .mock)
+      reveal(app)
+      emptyCardPoint(app).press(forDuration: 1.0)
+      assertMenu(app, rows: Self.reportRows + Self.appRows, "long press, revealed (\(appearance))")
+      for (id, title) in zip(Self.appRows, Self.appTitles) {
+        XCTAssertEqual(el(app, id).label, title, "\(id) title")
+      }
+      let rows = (Self.reportRows + Self.appRows).map { el(app, $0).frame }
+      let heights = rows.map(\.height)
+      XCTAssertEqual(heights.max()! - heights.min()!, 0, accuracy: 1, "menu rows differ in height: \(heights)")
+      let window = app.windows.firstMatch.frame
+      XCTAssertLessThanOrEqual(rows.last!.maxY, window.maxY, "Send Feedback off screen: \(rows.last!)")
+      let answerMaxY = el(app, "study.back").frame.maxY
+      print("046 menu: first row minY \(rows[0].minY), last row maxY \(rows.last!.maxY), window \(window.height), "
+            + "study.back maxY \(answerMaxY)")
+      XCTAssertGreaterThan(rows[0].minY, answerMaxY, "the menu covers the answer")
+      snapshot("study-menu-revealed", appearance: appearance)
+
+      el(app, "study.report.reasons").tap()
+      XCTAssertTrue(el(app, Self.reasonRows.last!).waitFor(timeout: 3), "Report a problem… shows no reasons")
+      Thread.sleep(forTimeInterval: 0.6)  // menu animation settled
+      let reasonYs = Self.reasonRows.map { el(app, $0).frame.midY }
+      XCTAssertEqual(reasonYs, reasonYs.sorted(), "reasons order: \(zip(Self.reasonRows, reasonYs).map { "\($0)=\($1)" })")
+      snapshot("study-menu-reasons", appearance: appearance)
+      app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+      waitForAbsence(el(app, Self.reasonRows[0]), "reasons menu still shown after a tap outside")
+      dismissMenu(app)
+      waitForLabel(el(app, "study.back"), Self.back)
+
+      // #13: the double-tap opens the same menu.
+      Thread.sleep(forTimeInterval: 0.6)
+      emptyCardPoint(app).doubleTap()
+      assertMenu(app, rows: Self.reportRows + Self.appRows, "double-tap, revealed (\(appearance))")
+      dismissMenu(app)
+      waitForLabel(el(app, "study.back"), Self.back)
+      app.terminate()
+    }
+    // #13: a double-tap on the hidden card only reveals.
+    XCUIDevice.shared.appearance = .light
+    let app = launch(api: .mock)
+    waitForLabel(el(app, "study.front"), Self.front)
+    emptyCardPoint(app).doubleTap()
+    waitForLabel(el(app, "study.back"), Self.back)
+    Thread.sleep(forTimeInterval: 1)
+    XCTAssertFalse(el(app, "study.menu.settings").exists, "double-tap on a hidden card opened the menu")
+    XCTAssertFalse(el(app, "study.report.ask").exists, "double-tap on a hidden card opened the menu")
+  }
+
+  // MARK: - #7: hidden card
+
+  /// #7 (light, dark): a long press on the hidden card opens only the three app rows; swiping the menu down leaves
+  /// the card hidden (`study.back` never appears, `study.reveal` still there).
+  @MainActor
+  func testStudyMenu_hiddenLongPress() {
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = launch(api: .mock)
+      waitForLabel(el(app, "study.front"), Self.front)
+      Thread.sleep(forTimeInterval: 0.5)
+      emptyCardPoint(app).press(forDuration: 1.0)
+      assertMenu(app, rows: Self.appRows, "long press, hidden (\(appearance))")
+      for id in Self.reportRows {
+        XCTAssertFalse(el(app, id).exists, "\(id) on the hidden card's menu")
+      }
+      XCTAssertFalse(el(app, "study.back").exists, "the long press revealed the card (behind the menu)")
+      snapshot("study-menu-hidden", appearance: appearance)
+      swipeMenuDown(app)
+      waitForAbsence(el(app, "study.menu.settings"), "menu still shown after the swipe down")
+      Thread.sleep(forTimeInterval: 1)
+      XCTAssertFalse(el(app, "study.back").exists, "card revealed after the long press + swipe down")
+      XCTAssertTrue(el(app, "study.reveal").exists, "study.reveal gone after the long press")
+      waitForLabel(el(app, "study.front"), Self.front)
+      app.terminate()
+    }
+  }
+
+  // MARK: - #8: caught up, offline, empty deck
+
+  /// #8 (light): "All caught up" → long press on the empty space below the message opens only the three app rows.
+  /// #9 (logo): a long press on `study.logo` opens no menu.
+  @MainActor
+  func testStudyMenu_caughtUp() {
+    XCUIDevice.shared.appearance = .light
+    let app = launch(api: .mock)
+    for fixture in StudyUITests.fixtures {
+      waitForLabel(el(app, "study.front"), fixture.front)
+      el(app, "study.reveal").tap()
+      XCTAssertTrue(el(app, "study.rate.good").waitFor(timeout: 5), "study.rate.good missing")
+      el(app, "study.rate.good").tap()
+    }
+    let message = el(app, "study.message")
+    waitForLabel(message, "All caught up")
+    Thread.sleep(forTimeInterval: 1.5)  // launch mark draw-in
+    belowMessage(app).press(forDuration: 1.0)
+    assertMenu(app, rows: Self.appRows, "long press, caught up")
+    for id in Self.reportRows { XCTAssertFalse(el(app, id).exists, "\(id) on the caught-up menu") }
+    snapshot("study-menu-caughtup", appearance: .light)
+    dismissMenu(app)
+    // On the message text itself too (it isn't editable).
+    message.press(forDuration: 1.0)
+    assertMenu(app, rows: Self.appRows, "long press on study.message")
+    dismissMenu(app)
+
+    // #9: the logo has its own gesture (035).
+    let logo = el(app, "study.logo")
+    XCTAssertTrue(logo.waitFor(timeout: 5), "study.logo missing on All caught up")
+    logo.press(forDuration: 1.0)
+    assertNoMenu(app, "long press on study.logo")
+    snapshot("study-menu-logo-none", appearance: .light)
+  }
+
+  /// #8 (offline, empty deck; UI on top of the spec's unit check) and #9 (`study.retry`).
+  @MainActor
+  func testStudyMenu_offlineAndEmpty() throws {
+    XCUIDevice.shared.appearance = .light
+    let offline = StubAPIServer { _ in .init(status: 500, body: #"{"detail":"boom"}"#) }
+    try offline.start()
+    var app = launch(api: .live(offline.url))
+    waitForLabel(el(app, "study.message"), "Can't reach your deck", timeout: 20)
+    let retry = el(app, "study.retry")
+    XCTAssertTrue(retry.waitFor(timeout: 5), "study.retry missing offline")
+    retry.press(forDuration: 1.0)
+    assertNoMenu(app, "long press on study.retry")
+    waitForLabel(el(app, "study.message"), "Can't reach your deck", timeout: 20)
+    el(app, "study.message").press(forDuration: 1.0)
+    assertMenu(app, rows: Self.appRows, "long press, offline")
+    snapshot("study-menu-offline", appearance: .light)
+    app.terminate()
+    offline.stop()
+
+    let (empty, _) = try stub([])
+    app = launch(api: .live(empty.url))
+    let message = el(app, "study.message")
+    XCTAssertTrue(message.waitFor(timeout: 15), "no study.message on the empty deck")
+    Thread.sleep(forTimeInterval: 1.5)
+    print("046 empty deck message: \(message.label)")
+    message.press(forDuration: 1.0)
+    assertMenu(app, rows: Self.appRows, "long press, empty deck")
+    snapshot("study-menu-empty", appearance: .light)
+    app.terminate()
+    empty.stop()
+  }
+
+  // MARK: - #9, #10, #11: excluded targets, photo
+
+  /// #9: a long press on `study.deck`, `study.add`, `study.rate.good` (revealed) opens no menu. #10: on `study.back`
+  /// (editable) neither. Each target gets a fresh launch: the button's own action may run on lift.
+  @MainActor
+  func testStudyMenu_excludedTargets() {
+    XCUIDevice.shared.appearance = .light
+    for target in ["study.deck", "study.add", "study.rate.good", "study.back", "study.front"] {
+      let app = launch(api: .mock)
+      reveal(app)
+      Thread.sleep(forTimeInterval: 0.6)
+      el(app, target).press(forDuration: 1.0)
+      assertNoMenu(app, "long press on \(target)")
+      if target == "study.back" { snapshot("study-menu-longpress-back", appearance: .light) }
+      app.terminate()
+    }
+  }
+
+  /// #11: a revealed person card's photo is not editable, so a long press on it opens the full menu.
+  @MainActor
+  func testStudyMenu_personPhoto() {
+    XCUIDevice.shared.appearance = .light
+    let app = launch(api: .mockNotes)
+    let photo = el(app, "study.photo")
+    XCTAssertTrue(photo.waitFor(timeout: 10), "first card has no study.photo")
+    el(app, "study.reveal").tap()
+    XCTAssertTrue(el(app, "study.back").waitFor(timeout: 5), "person card not revealed")
+    Thread.sleep(forTimeInterval: 0.8)
+    photo.press(forDuration: 1.0)
+    assertMenu(app, rows: Self.reportRows + Self.appRows, "long press on study.photo")
+    snapshot("study-menu-photo", appearance: .light)
+  }
+
+  // MARK: - #12: rating drag
+
+  /// #12: a drag that starts on the empty card area and moves at once, released in Got it, rates the card; no menu.
+  @MainActor
+  func testStudyMenu_ratingDragUnchanged() {
+    XCUIDevice.shared.appearance = .light
+    let app = launch(api: .mock)
+    reveal(app)
+    Thread.sleep(forTimeInterval: 0.6)
+    let start = emptyCardPoint(app)
+    start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: el(app, "study.card").frame.width * 0.3, dy: 0)))
+    waitForLabel(el(app, "study.front"), StudyUITests.fixtures[1].front)
+    XCTAssertFalse(el(app, "study.menu.settings").exists, "the rating drag opened the menu")
+    XCTAssertFalse(el(app, "study.back").exists, "next card shown revealed after the drag")
+    waitForCounter(app, "2 new")
+  }
+
+  // MARK: - #15, #16, #20: Settings and Connect from the menu
+
+  /// #15 (four times, light + dark): Settings closes the menu and shows Settings at once; Close returns to Study on
+  /// the same revealed card. #16 (four times): Connect shows `settings.connect.url`; Back shows the Settings list.
+  @MainActor
+  func testStudyMenu_settingsAndConnect() {
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = launch(api: .mock)
+      reveal(app)
+      for round in 1...4 {
+        openMenuByLongPress(app, rows: Self.reportRows + Self.appRows)
+        el(app, "study.menu.settings").tap()
+        XCTAssertTrue(el(app, "settings.close").waitFor(timeout: 3), "round \(round): Settings not shown after study.menu.settings")
+        XCTAssertFalse(el(app, "study.menu.settings").exists, "round \(round): menu still shown over Settings")
+        if round == 1 { snapshot("settings-from-menu", appearance: appearance) }
+        closeSettings(app, "round \(round)")
+        waitForLabel(el(app, "study.front"), Self.front)
+        waitForLabel(el(app, "study.back"), Self.back)
+        waitForCounter(app, "3 new")
+      }
+      for round in 1...4 {
+        openMenuByLongPress(app, rows: Self.reportRows + Self.appRows)
+        el(app, "study.menu.connect").tap()
+        XCTAssertTrue(el(app, "settings.connect.url").waitFor(timeout: 3),
+                      "round \(round): settings.connect.url not shown after study.menu.connect")
+        XCTAssertFalse(el(app, "study.menu.connect").exists, "round \(round): menu still shown over Connect")
+        if round == 1 {
+          Thread.sleep(forTimeInterval: 0.6)
+          snapshot("settings-from-menu-connect", appearance: appearance)
+        }
+        let back = app.navigationBars.buttons.element(boundBy: 0)
+        XCTAssertTrue(back.waitFor(timeout: 3), "no back button on Connect")
+        back.tap()
+        XCTAssertTrue(el(app, "settings.connect").waitFor(timeout: 3), "round \(round): Back didn't show the Settings list")
+        XCTAssertTrue(el(app, "settings.close").exists, "round \(round): no settings.close after Back")
+        if round == 1 { snapshot("settings-from-menu-connect-back", appearance: appearance) }
+        closeSettings(app, "round \(round)")
+        waitForLabel(el(app, "study.back"), Self.back)
+      }
+      app.terminate()
+    }
+  }
+
+  /// #20: a theme picked in Settings opened from the menu applies to Study at once.
+  @MainActor
+  func testStudyMenu_themeFromMenuApplies() {
+    XCUIDevice.shared.appearance = .light
+    let app = launch(api: .mock, theme: nil)  // the picker writes the stored theme
+    waitForLabel(el(app, "study.front"), Self.front)
+    let probe = CGPoint(x: 3, y: app.windows.firstMatch.frame.height * 0.2)
+    defer { setTheme(app, "System") }
+    setTheme(app, "System")
+    XCTAssertTrue(ColorProbe(screenOf: app).color(at: probe).isClose(to: Palette.light.background, tolerance: 6),
+                  "Study not light under System + light appearance")
+    setTheme(app, "Dark")
+    Thread.sleep(forTimeInterval: 0.8)
+    let color = ColorProbe(screenOf: app).color(at: probe)
+    XCTAssertTrue(color.isClose(to: Palette.dark.background, tolerance: 6), "Study not dark after Dark from the menu: \(color)")
+    snapshot("study-theme-from-menu", appearance: .light)
+  }
+
+  // MARK: - #17, #18, #19: Send Feedback
+
+  /// #17 (light, dark): Send Feedback shows the alert with its field and Send, disabled while blank. #18: " Widget is
+  /// late " → Send closes alert and menu, `POST /feedback` once with the trimmed text, "Feedback sent" in the counter
+  /// slot for 2 s. #19 (UI on top of the unit test): a failed post shows "Couldn't send the feedback" and the text is
+  /// kept for the next try.
+  @MainActor
+  func testStudyMenu_sendFeedback() throws {
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let (server, deck) = try stub([StubDeck.Card(id: "aaaaaaaa-0000-0000-0000-000000000046", front: "alpha", back: "alpha back")])
+      let app = launch(api: .live(server.url))
+      waitForLabel(el(app, "study.front"), "alpha")
+      Thread.sleep(forTimeInterval: 0.5)
+      openMenuByLongPress(app, rows: Self.appRows)
+      el(app, "study.menu.feedback").tap()
+      XCTAssertTrue(app.alerts.firstMatch.waitFor(timeout: 5), "no alert after Send Feedback")
+      XCTAssertTrue(app.alerts["Send Feedback"].exists, "alert title isn't \"Send Feedback\"")
+      XCTAssertTrue(app.alerts.staticTexts["What's wrong or missing? It goes to the developer."].exists, "alert message")
+      let field = el(app, "study.feedback.message"), send = el(app, "study.feedback.send")
+      XCTAssertTrue(field.waitFor(timeout: 3), "no study.feedback.message in the alert")
+      XCTAssertTrue(send.exists, "no study.feedback.send in the alert")
+      XCTAssertFalse(send.isEnabled, "Send enabled while empty")
+      field.tap()
+      field.typeText("   ")
+      XCTAssertFalse(send.isEnabled, "Send enabled while blank")
+      field.typeText("Widget is late ")
+      XCTAssertTrue(send.isEnabled, "Send disabled with a message")
+      snapshot("study-feedback-alert", appearance: appearance)
+      send.tap()
+      let notice = el(app, "study.reportNotice")
+      XCTAssertTrue(notice.waitFor(timeout: 5), "no study.reportNotice after Send")
+      let shownAt = Date()
+      XCTAssertEqual(notice.label, "Feedback sent")
+      // The sheet's dismiss animation is still running when the notice appears.
+      waitForAbsence(app.alerts.firstMatch, timeout: 1.5, "alert still shown after Send")
+      waitForAbsence(el(app, "study.menu.feedback"), timeout: 1.5, "menu still shown 1.5 s after Send")
+      snapshot("study-feedback-sent", appearance: appearance)
+      XCTAssertEqual(deck.feedback, ["Widget is late"], "POST /feedback bodies")
+      waitForAbsence(notice, timeout: 6, "Feedback sent never left the counter slot")
+      let shown = Date().timeIntervalSince(shownAt)
+      XCTAssertLessThan(shown, 3.5, "Feedback sent shown \(shown) s (spec: 2 s)")
+      waitForCounter(app, "1 to review")
+      XCTAssertFalse(el(app, "study.back").exists, "feedback flow revealed the card")
+
+      // #19: failure keeps the text.
+      deck.writeStatus = 500
+      openMenuByLongPress(app, rows: Self.appRows)
+      el(app, "study.menu.feedback").tap()
+      XCTAssertTrue(field.waitFor(timeout: 3), "no study.feedback.message (second time)")
+      field.tap()
+      field.typeText("second try")
+      send.tap()
+      waitForLabel(notice, "Couldn't send the feedback", timeout: 5)
+      waitForAbsence(el(app, "study.menu.feedback"), timeout: 1.5, "menu still shown 1.5 s after a failed Send")
+      Thread.sleep(forTimeInterval: 0.3)  // counter cross-fade settled
+      if appearance == .light { snapshot("study-feedback-failed", appearance: appearance) }
+      XCTAssertEqual(deck.feedback.last, "second try")
+      waitForAbsence(notice, timeout: 6, "failure notice never left")
+      openMenuByLongPress(app, rows: Self.appRows)
+      el(app, "study.menu.feedback").tap()
+      XCTAssertTrue(field.waitFor(timeout: 3), "no study.feedback.message (after the failure)")
+      XCTAssertEqual(field.value as? String, "second try", "typed text not kept after the failure")
+      app.alerts.buttons["Cancel"].tap()
+      waitForAbsence(field, "alert still shown after Cancel")
+      XCTAssertEqual(deck.feedback.count, 2, "Cancel sent feedback: \(deck.feedback)")
+      app.terminate()
+      server.stop()
+    }
+  }
+
+  // MARK: - #21 live
+
+  /// #21 (scripts/e2e.sh, the unseeded API): long press on the empty deck → Send Feedback "e2e feedback 046" → Send →
+  /// "Feedback sent"; MCP `list_feedback` then holds it (kind `other`), and it is closed again.
+  @MainActor
+  func testStudyMenu_sendFeedback_liveAPI() throws {
+    guard let url = ProcessInfo.processInfo.environment["LA_CARTE_EMPTY_API_URL"], !url.isEmpty else {
+      throw XCTSkip("LA_CARTE_EMPTY_API_URL not set — run scripts/e2e.sh")
+    }
+    XCUIDevice.shared.appearance = .light
+    let app = launch(api: .live(url))
+    let message = el(app, "study.message")
+    XCTAssertTrue(message.waitFor(timeout: 15), "no study.message on the empty live deck")
+    Thread.sleep(forTimeInterval: 1.5)
+    message.press(forDuration: 1.0)
+    assertMenu(app, rows: Self.appRows, "long press, live empty deck")
+    el(app, "study.menu.feedback").tap()
+    let field = el(app, "study.feedback.message")
+    XCTAssertTrue(field.waitFor(timeout: 5), "no study.feedback.message")
+    field.tap()
+    field.typeText("e2e feedback 046")
+    el(app, "study.feedback.send").tap()
+    waitForLabel(el(app, "study.reportNotice"), "Feedback sent", timeout: 10)
+    snapshot("study-feedback-sent-live", appearance: .light)
+
+    let items = try XCTUnwrap(mcpTool(url, "list_feedback", [:]) as? [[String: Any]], "list_feedback")
+    let item = try XCTUnwrap(items.first { $0["message"] as? String == "e2e feedback 046" },
+                             "feedback not in list_feedback: \(items)")
+    XCTAssertEqual(item["kind"] as? String, "other")
+    if let id = item["id"] as? String { _ = try? mcpTool(url, "close_feedback", ["feedback_id": id]) }
+  }
+
+  // MARK: - Helpers
+
+  @MainActor
+  private func reveal(_ app: XCUIApplication) {
+    waitForLabel(el(app, "study.front"), Self.front)
+    el(app, "study.reveal").tap()
+    waitForLabel(el(app, "study.back"), Self.back)
+    XCTAssertTrue(el(app, "study.rate.good").waitFor(timeout: 3), "study.rate.good missing")
+  }
+
+  /// Inside `study.card`, 15 % from its left edge, halfway between the text's bottom and the rating buttons' top.
+  @MainActor
+  private func emptyCardPoint(_ app: XCUIApplication) -> XCUICoordinate {
+    let card = el(app, "study.card").frame
+    let back = el(app, "study.back")
+    let text = back.exists ? back.frame : el(app, "study.front").frame
+    var bottom = card.maxY - 16
+    for id in ["study.rate.again", "study.rate.good"] where el(app, id).exists {
+      bottom = min(bottom, el(app, id).frame.minY - 16)
+    }
+    let point = CGPoint(x: card.minX + card.width * 0.15, y: (text.maxY + bottom) / 2)
+    XCTAssertGreaterThan(point.y, text.maxY + 20, "no empty card area below the text: text \(text), card \(card)")
+    return app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y))
+  }
+
+  /// 80 pt below `study.message`, at the window's centre line.
+  @MainActor
+  private func belowMessage(_ app: XCUIApplication) -> XCUICoordinate {
+    let message = el(app, "study.message").frame
+    return app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+      .withOffset(CGVector(dx: message.midX, dy: message.maxY + 80))
+  }
+
+  @MainActor
+  private func openMenuByLongPress(_ app: XCUIApplication, rows: [String], file: StaticString = #filePath, line: UInt = #line) {
+    Thread.sleep(forTimeInterval: 0.6)
+    emptyCardPoint(app).press(forDuration: 1.0)
+    assertMenu(app, rows: rows, "long press", file: file, line: line)
+  }
+
+  /// Exactly `rows` of the Study menu exist, top to bottom.
+  @MainActor
+  private func assertMenu(_ app: XCUIApplication, rows: [String], _ context: String,
+                          file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertTrue(el(app, rows.last!).waitFor(timeout: 5), "no menu (\(rows.last!)) after \(context)", file: file, line: line)
+    Thread.sleep(forTimeInterval: 0.6)  // presentation settled
+    for id in rows { XCTAssertTrue(el(app, id).exists, "\(id) missing (\(context))", file: file, line: line) }
+    for id in Self.reportRows + Self.reasonRows + Self.appRows where !rows.contains(id) {
+      XCTAssertFalse(el(app, id).exists, "\(id) shown (\(context))", file: file, line: line)
+    }
+    let ys = rows.map { el(app, $0).frame.midY }
+    XCTAssertEqual(ys, ys.sorted(), "menu order (\(context)): \(zip(rows, ys).map { "\($0)=\($1)" })", file: file, line: line)
+  }
+
+  @MainActor
+  private func assertNoMenu(_ app: XCUIApplication, _ context: String, file: StaticString = #filePath, line: UInt = #line) {
+    Thread.sleep(forTimeInterval: 1.2)
+    for id in Self.appRows + ["study.report.ask"] {
+      XCTAssertFalse(el(app, id).exists, "\(context) opened the menu (\(id))", file: file, line: line)
+    }
+  }
+
+  /// Taps the dimmed screen above the sheet.
+  @MainActor
+  private func dismissMenu(_ app: XCUIApplication) {
+    app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+    waitForAbsence(el(app, "study.menu.settings"), "menu still shown after a tap above it")
+  }
+
+  /// Swipes the sheet down from just above its first row.
+  @MainActor
+  private func swipeMenuDown(_ app: XCUIApplication) {
+    let first = el(app, "study.menu.settings").frame
+    let window = app.windows.firstMatch
+    let start = window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: first.midX, dy: first.minY - 8))
+    start.press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)),
+                withVelocity: .fast, thenHoldForDuration: 0)
+  }
+
+  /// Taps `settings.close` once the Settings sheet has settled, then waits for it to go. A tap while the sheet is
+  /// still sliding in is swallowed by UIKit (no touches during a presentation), which is what a fast test does and
+  /// a person doesn't. If it still stays, a second tap tells a lost tap from a stuck sheet.
+  @MainActor
+  private func closeSettings(_ app: XCUIApplication, _ context: String, file: StaticString = #filePath, line: UInt = #line) {
+    let close = el(app, "settings.close")
+    var last = CGRect.null
+    let settled = poll(timeout: 5) {
+      let frame = close.frame
+      defer { last = frame }
+      return close.isHittable && frame == last
+    }
+    XCTAssertTrue(settled, "\(context): Settings sheet never settled", file: file, line: line)
+    Thread.sleep(forTimeInterval: 0.2)
+    close.tap()
+    if poll(timeout: 5, { !close.exists }) { return }
+    let lost = close.exists && close.isHittable
+    if lost { close.tap() }
+    let closedOnRetry = lost && poll(timeout: 5) { !close.exists }
+    XCTFail("\(context): Settings still shown 5 s after Close on a settled sheet; "
+            + (closedOnRetry ? "a second tap closed it (first tap lost)" : "a second tap did not close it either (stuck)"),
+            file: file, line: line)
+  }
+
+  /// Opens Settings from the menu, picks `theme`, closes Settings.
+  @MainActor
+  private func setTheme(_ app: XCUIApplication, _ theme: String) {
+    let hidden = el(app, "study.reveal").exists
+    openMenuByLongPress(app, rows: hidden ? Self.appRows : Self.reportRows + Self.appRows)
+    el(app, "study.menu.settings").tap()
+    XCTAssertTrue(el(app, "settings.close").waitFor(timeout: 3), "Settings not shown")
+    let segment = themeSegment(app, theme)
+    XCTAssertTrue(segment.waitFor(timeout: 3), "no \(theme) theme segment")
+    segment.tap()
+    closeSettings(app, "setTheme(\(theme))")
+  }
+
+  private func stub(_ cards: [StubDeck.Card]) throws -> (StubAPIServer, StubDeck) {
+    let deck = StubDeck(cards)
+    let server = StubAPIServer(handler: deck.handle)
+    try server.start()
+    return (server, deck)
+  }
+
+  /// One stateless MCP `tools/call`; returns the tool's structured result (as RerateUITests).
+  private func mcpTool(_ url: String, _ name: String, _ arguments: [String: Any]) throws -> Any {
+    let body: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                               "params": ["name": name, "arguments": arguments]]
+    var request = URLRequest(url: URL(string: url + "/mcp")!)
+    request.httpMethod = "POST"
+    request.httpBody = try JSONSerialization.data(withJSONObject: body)
+    if let token = ProcessInfo.processInfo.environment["LA_CARTE_API_TOKEN"] {
+      request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    }
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+    request.setValue("2025-06-18", forHTTPHeaderField: "MCP-Protocol-Version")
+    var data: Data?
+    let done = DispatchSemaphore(value: 0)
+    URLSession.shared.dataTask(with: request) { d, _, _ in
+      data = d
+      done.signal()
+    }.resume()
+    _ = done.wait(timeout: .now() + 10)
+    let response = try XCTUnwrap(data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any],
+                                 "MCP \(name): no JSON response")
+    let result = try XCTUnwrap(response["result"] as? [String: Any], "MCP \(name): \(response)")
+    XCTAssertNotEqual(result["isError"] as? Bool, true, "MCP \(name) error: \(result)")
+    if let structured = result["structuredContent"] as? [String: Any], let value = structured["result"] {
+      return value
+    }
+    let text = try XCTUnwrap(((result["content"] as? [[String: Any]])?.first)?["text"] as? String, "MCP \(name): \(result)")
+    return try JSONSerialization.jsonObject(with: Data(text.utf8))
+  }
+}

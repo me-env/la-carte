@@ -245,6 +245,20 @@ describe("report and ask (ACs 16, 17)", () => {
     expect(store.isReportMenuShown).toBe(true);
   });
 
+  it("the menu opens on its first step, not on the reasons shown last time (046 design note)", async () => {
+    const { store } = await loaded({ cards: [[basicCard("a")]] });
+    store.reveal();
+    store.openReportMenu();
+    store.isReportReasonsShown = true;
+    store.closeReportMenu();
+    store.openReportMenu();
+    expect(store.isReportReasonsShown).toBe(false);
+    store.isReportReasonsShown = true;
+    store.closeReportMenu();
+    store.openMenu();
+    expect(store.isReportReasonsShown).toBe(false);
+  });
+
   it("a reason posts the report, the card leaves, notice Reported", async () => {
     const { store, api } = await loaded({ cards: [[basicCard("a"), basicCard("b")]] });
     store.reveal();
@@ -308,6 +322,90 @@ describe("report and ask (ACs 16, 17)", () => {
     await settle();
     expect(env.open).toHaveBeenLastCalledWith("https://chat.mistral.ai/chat/");
     expect(noticeText(store.notice!)).toBe("Couldn't copy");
+  });
+});
+
+describe("the Study menu's right-click and app section (spec 046)", () => {
+  it("opens on a hidden card, caught up, empty or offline; not while editing; never reveals (046 #22, #23)", async () => {
+    const studying = await loaded({ cards: [[basicCard("a")]] });
+    studying.store.openMenu();
+    expect(studying.store.isReportMenuShown).toBe(true);
+    expect(studying.store.canReport).toBe(false); // the app section alone
+    expect(studying.store.isRevealed).toBe(false);
+    for (const init of [
+      { cards: [[]] },
+      { cards: [[]], stats: [stats({ total: 0 })] },
+      { cards: [new ApiError("offline")] },
+    ]) {
+      const { store } = await loaded(init);
+      store.openMenu();
+      expect(store.isReportMenuShown).toBe(true);
+    }
+    const editing = await loaded({ cards: [[basicCard("a")]] });
+    editing.store.reveal();
+    editing.store.startEdit("back");
+    editing.store.openMenu();
+    expect(editing.store.isReportMenuShown).toBe(false);
+  });
+
+  it("on the revealed card it carries the card's rows (canReport) (046 #22)", async () => {
+    const { store } = await loaded({ cards: [[basicCard("a")]] });
+    store.reveal();
+    store.openMenu();
+    expect(store.isReportMenuShown).toBe(true);
+    expect(store.canReport).toBe(true);
+  });
+
+  it("Send Feedback replaces the menu with its dialog; a blank message sends nothing (046 #27)", async () => {
+    const { store, api } = await loaded({ cards: [[]] });
+    store.openMenu();
+    store.openFeedback();
+    expect(store.isReportMenuShown).toBe(false);
+    expect(store.isFeedbackShown).toBe(true);
+    store.feedbackMessage = "   ";
+    store.submitFeedback();
+    expect(api.sendFeedback).not.toHaveBeenCalled();
+    expect(store.isFeedbackShown).toBe(true);
+  });
+
+  it("sends the trimmed message once, says Feedback sent for 2 s and clears the text (046 #27)", async () => {
+    const { store, api } = await loaded({ cards: [[basicCard("a")]] });
+    store.openFeedback();
+    store.feedbackMessage = "  Widget is late ";
+    store.submitFeedback();
+    expect(store.isFeedbackShown).toBe(false);
+    expect(store.feedbackMessage).toBe("");
+    await settle();
+    expect(api.sendFeedback).toHaveBeenCalledExactlyOnceWith("Widget is late");
+    expect(noticeText(store.notice!)).toBe("Feedback sent");
+    expect(store.feedbackMessage).toBe("");
+    vi.advanceTimersByTime(noticeDuration);
+    expect(store.notice).toBeNull();
+  });
+
+  it("a failed send says so and keeps the text for the next try (046 #27)", async () => {
+    const { store, queues } = await loaded({ cards: [[basicCard("a")]] });
+    queues.sendFeedback = [new ApiError("offline")];
+    store.openFeedback();
+    store.feedbackMessage = "Widget is late";
+    store.submitFeedback();
+    await settle();
+    expect(noticeText(store.notice!)).toBe("Couldn't send the feedback");
+    expect(store.feedbackMessage).toBe("Widget is late");
+    store.openFeedback();
+    expect(store.feedbackMessage).toBe("Widget is late");
+  });
+
+  it("text typed while a send is in flight is kept, whatever the send's outcome (046 #27)", async () => {
+    const { store, queues } = await loaded({ cards: [[basicCard("a")]] });
+    queues.sendFeedback = [new ApiError("offline")];
+    store.openFeedback();
+    store.feedbackMessage = "Widget is late";
+    store.submitFeedback();
+    store.feedbackMessage = "Also the logo";
+    await settle();
+    expect(noticeText(store.notice!)).toBe("Couldn't send the feedback");
+    expect(store.feedbackMessage).toBe("Also the logo");
   });
 });
 

@@ -375,6 +375,7 @@ jobs:
             tests: >-
               -only-testing:LaCarteUITests/WidgetUITests
               -only-testing:LaCarteUITests/StudyLineBreakUITests
+              -only-testing:LaCarteUITests/StudyMenuUITests
               -only-testing:LaCarteUITests/DeckFilterUITests
           - name: ratings
             tests: >-
@@ -429,6 +430,7 @@ jobs:
               -skip-testing:LaCarteUITests/StudyLengthsUITests
               -skip-testing:LaCarteUITests/WidgetUITests
               -skip-testing:LaCarteUITests/StudyLineBreakUITests
+              -skip-testing:LaCarteUITests/StudyMenuUITests
               -skip-testing:LaCarteUITests/DeckFilterUITests
               -skip-testing:LaCarteUITests/RatingsUITests
               -skip-testing:LaCarteUITests/ThemeUITests

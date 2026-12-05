@@ -7,7 +7,7 @@ import SettingsFeature
 import SignInFeature
 import StudyFeature
 
-/// Root feature: study is the home; the deck, "add from study" and Settings (spec 008) are sheets over it, and the
+/// Root feature: study is the home; the deck, "add from study" and Settings (specs 008, 046) are sheets over it, and the
 /// sign-in screen covers it all while nobody is signed in (spec 030c).
 @Reducer
 struct AppFeature {
@@ -52,6 +52,15 @@ struct AppFeature {
 
       case .study(.delegate(.deckRequested)):
         state.destination = .deck(DeckFeature.State())
+        return .none
+
+      case .study(.delegate(.settingsRequested)):
+        state.destination = .settings(SettingsFeature.State())
+        return .none
+
+      case .study(.delegate(.connectRequested)):
+        let settings = apiClient.baseURL().map(SettingsFeature.State.init(connectingTo:)) ?? SettingsFeature.State()
+        state.destination = .settings(settings)
         return .none
 
       case .study(.delegate(.addCardRequested)):

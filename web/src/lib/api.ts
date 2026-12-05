@@ -71,8 +71,8 @@ export function createApi(fetchFn: typeof fetch, session: Pick<Session, "accessT
     throw new ApiError("failed");
   }
 
-  async function empty(method: string, path: string): Promise<void> {
-    await send(method, path);
+  async function empty(method: string, path: string, body?: unknown): Promise<void> {
+    await send(method, path, body);
   }
 
   async function json<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -107,6 +107,8 @@ export function createApi(fetchFn: typeof fetch, session: Pick<Session, "accessT
     updateNote: (id: string, draft: Partial<Pick<NoteDraft, "fields" | "directions">>) =>
       json<Note>("PATCH", `/notes/${id}`, draft),
     deleteNote: (id: string) => empty("DELETE", `/notes/${id}`),
+    /** To the developer (spec 046): `kind` stays the server's default, `other`. */
+    sendFeedback: (message: string) => empty("POST", "/feedback", { message }),
     me: () => json<Me>("GET", "/me"),
     deleteMe: () => empty("DELETE", "/me"),
     listTokens: () => json<PersonalToken[]>("GET", "/me/tokens"),

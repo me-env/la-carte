@@ -277,7 +277,7 @@ final class TapEditUITests: XCTestCase {
       Thread.sleep(forTimeInterval: 0.6)
       snapshot("study-tap-doubletap-area-menu", appearance: appearance)
       cancelMenu(app)
-      waitForAbsence(menuButton(app, "wrong", "This is wrong"), "menu still shown after cancel")
+      waitForAbsence(menuButton(app, "ask", "Ask about this card"), "menu still shown after cancel")
       waitForLabel(el(app, "study.back"), Self.back)
       Thread.sleep(forTimeInterval: 0.6)
 
@@ -287,7 +287,6 @@ final class TapEditUITests: XCTestCase {
       Thread.sleep(forTimeInterval: 1.2)
       XCTAssertTrue(field.exists, "backField gone after the double-tap settled")
       XCTAssertFalse(menuButton(app, "ask", "Ask about this card").exists, "double-tap on the text opened the menu")
-      XCTAssertFalse(menuButton(app, "wrong", "This is wrong").exists, "double-tap on the text opened the menu")
       snapshot("study-tap-doubletap-text-edits", appearance: appearance)
       app.terminate()
     }
@@ -319,7 +318,7 @@ final class TapEditUITests: XCTestCase {
       Thread.sleep(forTimeInterval: 0.6)
       snapshot("study-tap-person-photo-menu", appearance: appearance)
       cancelMenu(app)
-      waitForAbsence(menuButton(app, "wrong", "This is wrong"), "menu still shown after cancel")
+      waitForAbsence(menuButton(app, "ask", "Ask about this card"), "menu still shown after cancel")
       Thread.sleep(forTimeInterval: 0.6)
 
       // Name (top of the answer block) and description (bottom).
@@ -365,7 +364,7 @@ final class TapEditUITests: XCTestCase {
     XCTAssertFalse(el(app, "study.frontField").exists, "\(what) opened study.frontField", file: file, line: line)
     XCTAssertFalse(el(app, "study.backField").exists, "\(what) opened study.backField", file: file, line: line)
     XCTAssertFalse(app.keyboards.firstMatch.exists, "\(what) showed the keyboard", file: file, line: line)
-    XCTAssertFalse(menuButton(app, "wrong", "This is wrong").exists, "\(what) opened the report menu", file: file, line: line)
+    XCTAssertFalse(menuButton(app, "ask", "Ask about this card").exists, "\(what) opened the report menu", file: file, line: line)
   }
 
   /// The card's scroll view (`study.card`), not the ring that may carry the same identifier.

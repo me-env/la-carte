@@ -155,7 +155,11 @@ function store(cards: Card[] | ApiError, stats: Partial<DeckStats> = {}) {
 }
 
 async function study(s: StudyStore, then?: (s: StudyStore) => void) {
-  mount(Study, { target: document.getElementById("app")!, props: { store: s, onDeck() {}, onAdd() {} }, context });
+  mount(Study, {
+    target: document.getElementById("app")!,
+    props: { store: s, onDeck() {}, onAdd() {}, onSettings() {} },
+    context,
+  });
   for (let i = 0; i < 5; i++) await tick();
   then?.(s);
   await tick();

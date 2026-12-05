@@ -166,10 +166,10 @@ test("study_doubleClickBeforeReveal: reveals, never opens the report menu (regre
   await card.dblclick({ position: { x: 8, y: box.height - 8 } });
   await expect(back(page)).toHaveText("hello");
   await page.waitForTimeout(400);
-  await expect(page.getByTestId("study.report.wrong")).toBeHidden();
+  await expect(page.getByTestId("study.report.reasons")).toBeHidden();
   // Once revealed, the same double-click opens it (AC 16).
   await card.dblclick({ position: { x: 8, y: box.height - 8 } });
-  await expect(page.getByTestId("study.report.wrong")).toBeVisible();
+  await expect(page.getByTestId("study.report.reasons")).toBeVisible();
 });
 
 for (const width of [390, 1440]) {
@@ -349,16 +349,19 @@ test("study_report: R opens the menu; Drop posts it, the card leaves, 'Reported'
     ["gratitude", "thank you"],
   ]);
   await page.keyboard.press("r");
-  await expect(page.getByTestId("study.report.wrong")).toBeHidden(); // before reveal: nothing
+  await expect(page.getByTestId("study.report.reasons")).toBeHidden(); // before reveal: nothing
   await page.keyboard.press("Space");
   await page.keyboard.press("r");
+  await expect(page.getByTestId("study.report.ask")).toHaveText("Ask about this card");
+  await expect(page.getByTestId("study.report.reasons")).toHaveText("Report a problem…");
+  await page.getByTestId("study.report.reasons").click();
   for (const [id, title] of [
-    ["ask", "Ask about this card"],
     ["wrong", "This is wrong"],
     ["drop", "I don't want this card"],
     ["doubt", "I doubt this is correct"],
     ["rephrase", "I want it phrased differently"],
     ["other", "Other…"],
+    ["back", "Back"],
     ["cancel", "Cancel"],
   ])
     await expect(page.getByTestId(`study.report.${id}`)).toHaveText(title!);
@@ -370,6 +373,7 @@ test("study_report: R opens the menu; Drop posts it, the card leaves, 'Reported'
 
   await page.keyboard.press("Space");
   await page.keyboard.press("r");
+  await page.getByTestId("study.report.reasons").click();
   await page.getByTestId("study.report.other").click();
   const comment = page.getByTestId("study.report.comment");
   await expect(comment).toBeFocused();
@@ -515,7 +519,7 @@ for (const reduce of [true, false]) {
       expect(await animation("study.back")).toBe("fade-in");
       expect(await front(page).evaluate((node) => getComputedStyle(node).transitionProperty)).toContain("color");
       await page.keyboard.press("r");
-      const menu = page.locator("dialog[aria-label='Report']");
+      const menu = page.locator("dialog[aria-label='Menu']");
       expect(await menu.evaluate((node) => getComputedStyle(node).animationName)).toBe(reduce ? "fade-in" : "sheet-in");
       await page.getByTestId("study.report.cancel").click();
       await page.keyboard.press("4");

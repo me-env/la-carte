@@ -149,6 +149,8 @@ struct StudyCardView: View {
       // Before the single tap, so it waits for a second tap; only on when revealed, so revealing isn't delayed.
       // Editable text claims its own double tap (044), so this one never fires there.
       .gesture(TapGesture(count: 2).onEnded { store.send(.cardDoubleTapped) }, isEnabled: canReport)
+      // Before the single tap, which then lands only if the press ends before 0.5 s. Editable text claims its own.
+      .modifier(MenuLongPress(isEnabled: store.canOpenMenu) { store.send(.longPressed) })
       .gesture(
         TapGesture().onEnded { sendAnimated(.cardTapped) },
         isEnabled: !isPast && editing == nil
@@ -280,6 +282,8 @@ struct StudyCardView: View {
       // A double-tap on the text is the text's too, so the card's double-tap (report menu) never claims it. Alongside
       // the single tap, not before it, so that one doesn't wait (spec 044 decisions 2, 3).
       .simultaneousGesture(TapGesture(count: 2).onEnded { store.send(.textTapped(field)) }, isEnabled: canEdit)
+      // Its long press too, so the card's (the menu) never claims editable text (spec 046 decision 3).
+      .simultaneousGesture(LongPressGesture(), isEnabled: canEdit)
       .accessibilityActions {
         if canEdit {
           Button("Edit") { store.send(.textTapped(field)) }

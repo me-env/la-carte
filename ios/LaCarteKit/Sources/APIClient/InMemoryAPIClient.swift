@@ -28,6 +28,8 @@ extension APIClient {
     let tokens = LockIsolated([PersonalToken].fixtures(now: now))
     /// Each reviewed card as it was before its latest review, so `rerate` can replace that review (spec 038).
     let beforeLastReview = LockIsolated<[Card.ID: Note.Card]>([:])
+    /// The feedback messages sent, oldest first (spec 046): accepted, never read back, as on the API.
+    let feedback = LockIsolated<[String]>([])
 
     /// When a card can be served: once due, and, unless (re)learning, until 6 h after a sibling's last review or that
     /// sibling's due, whichever comes first (spec 014). Only reviews from the last 6 h bury; held siblings don't.
@@ -121,6 +123,9 @@ extension APIClient {
       reportCard: { id, _, _ in
         try editCard(id) { _, _ in }
         held.withValue { _ = $0.insert(id) }
+      },
+      sendFeedback: { message in
+        feedback.withValue { $0.append(message) }
       },
       stats: {
         let now = clock()

@@ -760,6 +760,13 @@ class ReportRead(BaseModel):
         return cls(**report.model_dump(), card=card)
 
 
+class FeedbackCreate(BaseModel):
+    """`POST /feedback` (spec 046): the app's feedback to the developer."""
+
+    message: str = PydanticField(description="Trimmed, 1-2000 chars.")
+    kind: FeedbackKind = FeedbackKind.other
+
+
 class FeedbackRead(BaseModel):
     id: UUID
     user_email: str  # who sent it (spec 030a: only the owner sees other users' feedback)

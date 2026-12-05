@@ -130,6 +130,8 @@ struct CurvesMorph<Message: View>: View, Animatable {
     .frame(width: MorphFrame.mark, height: MorphFrame.mark)
     .contentShape(.rect)
     .onTapGesture(perform: logoTapped)
+    // A long press on the logo is the logo's too, so Study's menu (spec 046) never opens from it.
+    .simultaneousGesture(LongPressGesture())
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(canOpen ? "Memory curves" : "Alfred la Carte")
     .accessibilityAction { if canOpen { logoTapped() } }
