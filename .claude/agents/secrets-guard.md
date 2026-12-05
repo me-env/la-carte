@@ -30,6 +30,8 @@ and the first 4 characters at most), never send repo content to an outside servi
 - **Private data (BLOCK unless the user approved publishing it):** personal emails, device UDIDs,
   private hostnames/domains of the user's own deployment, home-directory paths (`/Users/<name>/…`),
   screenshots or recordings showing a real token, URL or personal cards.
+  Not private (the owner approved it, 2026-12-05): `ricque.cyprien@gmail.com`, the commit author email (also in
+  `api/pyproject.toml`). Don't flag it, in commit metadata or in files. Every other personal email stays private.
 - **Identifiers (WARN, list them):** Apple Team ID, App Store Connect key ID and issuer ID, bundle IDs.
   Not secret, but the user decides whether they stay; suggest moving them to env/config with
   placeholders so forks can self-deploy.
