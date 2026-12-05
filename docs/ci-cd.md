@@ -257,7 +257,7 @@ xcode-27 run 46632217665 where the class finished, else 1.25 × the macos-26 mea
 | notes | Notes 21.0 (23.2), StudyRevealLift 1.5 (1.9) | 22.5 (24.7) |
 | deck | Deck 23.5 (26.5) | 23.5 (26.5) |
 | edit-study | StudyEdit 11.0 (15.0), Study 2.0, LaCarte 1.9, Launch 1.3, StudyLengths 6.6 (7.2) | 22.8 (27) |
-| widget | Widget 16.6 (22.4), StudyLineBreak 1.6 (1.9) | 18.2 (24.3) |
+| widget | Widget 16.6 (22.4), StudyLineBreak 1.6 (1.9), DeckFilter ≈ 2–3 (new, 045; 3 tests light + dark, 92 s locally) | ≈ 20.7 (≈ 27) |
 | ratings | Ratings 17.0 (19.6), CardFont `settingsControlsLiveAndRelaunch` ≈ 2–4 | ≈ 20 (≈ 23.5) |
 | theme-report | Theme 13.8 (17.2), Report 10.0 (10.1) | 23.8 (27.3) |
 | study-logo | StudyAnswerAlign 6.4 (10.6), StudyMilestones 6.0 (10.4), Logo 5.2 (5.7), Refresh 4.2 (5.5) | 22.3 (26.5) |
