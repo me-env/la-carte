@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import Deck from "../src/components/Deck.svelte";
 import { ApiError } from "../src/lib/api";
-import type { Note } from "../src/lib/types";
+import type { Note, NoteType } from "../src/lib/types";
 import { DeckStore } from "../src/state/deck.svelte";
 import { note, settle } from "./fakes";
 
@@ -17,7 +17,7 @@ const ada = note(
   [[["photo"], ["name", "description"]]],
 );
 
-async function shown(notes: () => Promise<Note[]> = async () => [note("n1"), ada]) {
+async function shown(notes: (query?: string, type?: NoteType) => Promise<Note[]> = async () => [note("n1"), ada]) {
   const api = { notes: vi.fn(notes), deleteNote: vi.fn(async (id: string) => void id) };
   const store = new DeckStore(api, { onSignedOut: vi.fn(), onChanged: vi.fn() });
   const props = { store, open: true, onClose: vi.fn(), onOpenNote: vi.fn(), onAdd: vi.fn(), onSettings: vi.fn() };
@@ -81,7 +81,7 @@ describe("Deck", () => {
     await fireEvent.input(search, { target: { value: "ada" } });
     await vi.advanceTimersByTimeAsync(300);
     vi.useRealTimers();
-    expect(api.notes).toHaveBeenLastCalledWith("ada");
+    expect(api.notes).toHaveBeenLastCalledWith("ada", undefined);
   });
 
   it("the / key cap shows only while the query is empty", async () => {
@@ -103,7 +103,7 @@ describe("Deck", () => {
     await fireEvent.click(screen.getByTestId("deck.search.clear"));
     expect([search.value, document.activeElement]).toEqual(["", search]);
     expect(screen.queryByTestId("deck.search.clear")).toBeNull();
-    expect(api.notes).toHaveBeenLastCalledWith(undefined); // at once: no pause for an empty search
+    expect(api.notes).toHaveBeenLastCalledWith(undefined, undefined); // at once: no pause for an empty search
 
     await fireEvent.input(search, { target: { value: "ada" } });
     const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
@@ -207,5 +207,127 @@ describe("Deck", () => {
     vi.useRealTimers();
     await settle();
     expect(text("deck.message")).toBe("No matches");
+  });
+});
+
+// Spec 045: the filter button beside the search, its menu, the glyph and label, the empty states' buttons.
+describe("Deck filter", () => {
+  const filterButton = () => screen.getByTestId("deck.filter");
+  const options = ["deck.filter.all", "deck.filter.basic", "deck.filter.person", "deck.filter.station"];
+  /** The API's type filter over the two notes. */
+  const typed = async (_query?: string, type?: NoteType) => [note("n1"), ada].filter((n) => !type || n.type === type);
+  const checked = () => options.filter((id) => screen.getByTestId(id).getAttribute("aria-checked") === "true");
+
+  it("sits right after the search field; idle it is the outline glyph labelled Filter (AC 1, 4)", async () => {
+    await shown();
+    const search = screen.getByTestId("deck.search");
+    expect(search.closest("label")?.nextElementSibling).toBe(filterButton());
+    expect(filterButton().getAttribute("aria-label")).toBe("Filter");
+    expect(filterButton().querySelector("circle")?.getAttribute("fill")).toBeNull(); // outline
+  });
+
+  it("lists All, Questions, People, Stations as menuitemradios, All checked; People filters, fills, renames (AC 2–4)", async () => {
+    const { api } = await shown(typed);
+    await fireEvent.click(filterButton());
+    const sheet = screen.getByTestId("deck.filter.all").closest("dialog") as HTMLDialogElement;
+    expect(sheet.open).toBe(true);
+    expect(options.map((id) => text(id))).toEqual(["All", "Questions", "People", "Stations"]);
+    expect(options.map((id) => screen.getByTestId(id).getAttribute("role"))).toEqual(Array(4).fill("menuitemradio"));
+    expect(checked()).toEqual(["deck.filter.all"]);
+
+    await fireEvent.click(screen.getByTestId("deck.filter.person"));
+    await settle();
+    expect(sheet.open).toBe(false);
+    expect(api.notes).toHaveBeenLastCalledWith(undefined, "person");
+    expect(screen.queryByTestId("deck.row.n1")).toBeNull();
+    expect(screen.getByTestId("deck.row.ada")).toBeTruthy();
+    expect(filterButton().getAttribute("aria-label")).toBe("Filter: People");
+    expect(filterButton().querySelector("circle")?.getAttribute("fill")).toBe("currentColor");
+    expect(checked()).toEqual(["deck.filter.person"]);
+    expect(text("deck.count")).toBe("1 note · 1 card");
+
+    await fireEvent.click(screen.getByTestId("deck.filter.all"));
+    expect(filterButton().getAttribute("aria-label")).toBe("Filter");
+    expect(filterButton().querySelector("circle")?.getAttribute("fill")).toBeNull();
+  });
+
+  it("Show All in the no-notes-of-type state goes back to All (AC 7)", async () => {
+    const { api } = await shown(typed);
+    await fireEvent.click(screen.getByTestId("deck.filter.station"));
+    await settle();
+    expect(text("deck.message")).toBe("No Stations");
+    expect(screen.getByText("Show all cards to see the rest of your deck.")).toBeTruthy();
+    expect(text("deck.filter.showAll")).toBe("Show All");
+    await fireEvent.click(screen.getByTestId("deck.filter.showAll"));
+    await settle();
+    expect(api.notes).toHaveBeenLastCalledWith(undefined, undefined);
+    expect(screen.getByTestId("deck.row.n1")).toBeTruthy();
+  });
+
+  it("Search All Cards in the filtered no-results state keeps the text (AC 8)", async () => {
+    const { api } = await shown(typed);
+    await fireEvent.click(screen.getByTestId("deck.filter.person"));
+    await settle();
+    api.notes.mockImplementation(async () => []);
+    vi.useFakeTimers();
+    await fireEvent.input(screen.getByTestId("deck.search"), { target: { value: "zzz" } });
+    await vi.advanceTimersByTimeAsync(300);
+    vi.useRealTimers();
+    await settle();
+    expect(text("deck.message")).toBe('No Results for "zzz"');
+    expect(screen.getByText("in People")).toBeTruthy();
+    await fireEvent.click(screen.getByTestId("deck.filter.searchAll"));
+    expect(api.notes).toHaveBeenLastCalledWith("zzz", undefined);
+    expect((screen.getByTestId("deck.search") as HTMLInputElement).value).toBe("zzz");
+  });
+
+  it("wide: a manual popover under the button; Esc, an outside pointerdown or a choice close it, focus back on the button (AC 15)", async () => {
+    const shownPopover = vi.fn();
+    const proto = HTMLElement.prototype as Partial<HTMLElement>;
+    proto.showPopover = shownPopover;
+    proto.hidePopover = vi.fn();
+    try {
+      const api = { notes: vi.fn(typed), deleteNote: vi.fn(async () => {}) };
+      const store = new DeckStore(api, { onSignedOut: vi.fn(), onChanged: vi.fn() });
+      render(Deck, { store, open: true, wide: true, onOpenNote: vi.fn(), onAdd: vi.fn() });
+      store.load();
+      await settle();
+      const menu = document.querySelector("[role='menu'][aria-label='Filter']")!;
+      expect(menu.getAttribute("popover")).toBe("manual");
+      expect(screen.getByTestId("deck.search").closest("label")?.nextElementSibling).toBe(filterButton());
+
+      const focus = vi.spyOn(HTMLElement.prototype, "focus");
+      await fireEvent.click(filterButton());
+      await settle();
+      expect(shownPopover).toHaveBeenCalledOnce();
+      expect(filterButton().getAttribute("aria-expanded")).toBe("true");
+      expect(focus.mock.contexts).toContain(screen.getByTestId("deck.filter.all")); // the checked option
+      focus.mockClear();
+
+      await fireEvent.pointerDown(screen.getByTestId("deck.filter.basic")); // inside: stays open
+      expect(filterButton().getAttribute("aria-expanded")).toBe("true");
+      await fireEvent.keyDown(window, { key: "Escape" });
+      expect(filterButton().getAttribute("aria-expanded")).toBe("false");
+      expect(focus.mock.contexts).toContain(filterButton());
+
+      await fireEvent.click(filterButton());
+      await settle();
+      await fireEvent.pointerDown(document.body);
+      expect(filterButton().getAttribute("aria-expanded")).toBe("false");
+
+      await fireEvent.click(filterButton());
+      await settle();
+      focus.mockClear();
+      await fireEvent.click(screen.getByTestId("deck.filter.person"));
+      await settle();
+      expect(filterButton().getAttribute("aria-expanded")).toBe("false");
+      expect(focus.mock.contexts).toContain(filterButton());
+      expect(store.filter).toBe("person");
+      expect(text("deck.count")).toBe("1 note · 1 card");
+    } finally {
+      delete proto.showPopover;
+      delete proto.hidePopover;
+      vi.restoreAllMocks();
+    }
   });
 });

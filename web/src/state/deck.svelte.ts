@@ -1,8 +1,9 @@
-// Cards (specs 002, 009a, 014c, 028), the web port of iOS `DeckFeature`: the notes, newest first, the search field
-// (0.3 s debounce, the latest request's answer wins) and delete (at once, as iOS's swipe).
+// Cards (specs 002, 009a, 014c, 028, 045), the web port of iOS `DeckFeature`: the notes, newest first, the search field
+// (0.3 s debounce, the latest request's answer wins), the type filter (sent with the search, at once) and delete (at
+// once, as iOS's swipe).
 
 import { ApiError, type Api } from "../lib/api";
-import type { Note } from "../lib/types";
+import type { Note, NoteType } from "../lib/types";
 
 export type DeckPhase = "loading" | "loaded" | "offline";
 
@@ -16,21 +17,32 @@ export interface DeckEnvironment {
 /** How long the search waits after the last keystroke (iOS: 0.3 s). */
 export const searchDelay = 300;
 
+/** The filter's options after All, in menu order (spec 045). */
+export const filterNames: Record<NoteType, string> = { basic: "Questions", person: "People", station: "Stations" };
+
+/** An empty state's button: both set the filter back to All (spec 045 decision 5). */
+export interface DeckAction {
+  label: string;
+  testid: string;
+}
+
 export class DeckStore {
   notes = $state<Note[]>([]);
   query = $state("");
+  /** The note type shown; null is All. Not persisted (spec 045 decision 7). */
+  filter = $state<NoteType | null>(null);
   phase = $state<DeckPhase>("loading");
   /** "Couldn't delete the card. Try again." after a failed delete, until the next one or a new search. */
   deleteFailed = $state(false);
-  /** Every note in the deck, whatever the search (the sidebar's count, §14.5): set by a load without a query, then
-   *  kept by new notes and deletes; null until then. */
+  /** Every note in the deck, whatever the search and filter (the sidebar's count, §14.5): set by a load without a
+   *  query or filter, then kept by new notes and deletes; null until then. */
   total = $state<number | null>(null);
 
   /** Each load gets a number; an answer whose number isn't the latest is dropped. */
   private loadId = 0;
   /** A load's answer hasn't come back yet. */
   private loadPending = false;
-  /** The last load without a query, kept by saves and deletes: emptying the search shows it at once instead of an
+  /** The last load without a query or filter, kept by saves and deletes: emptying the search shows it at once instead of an
    *  empty list ("No cards yet" flashing until the reload answers). Null until then, and after a failed load. */
   private deck: Note[] | null = null;
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -41,12 +53,30 @@ export class DeckStore {
   ) {}
 
   /** What to say instead of rows, if anything. */
-  get message(): { title: string; detail?: string } | null {
+  get message(): { title: string; detail?: string; action?: DeckAction } | null {
     if (this.phase === "offline") return { title: "Can't reach your deck" };
     if (this.phase !== "loaded" || this.notes.length > 0) return null;
-    return this.query.trim()
-      ? { title: "No matches" }
-      : { title: "No cards yet", detail: "Ask your agent to add some" };
+    const query = this.query.trim();
+    if (this.filter) {
+      const name = filterNames[this.filter];
+      return query
+        ? {
+            title: `No Results for "${query}"`,
+            detail: `in ${name}`,
+            action: { label: "Search All Cards", testid: "deck.filter.searchAll" },
+          }
+        : {
+            title: `No ${name}`,
+            detail: "Show all cards to see the rest of your deck.",
+            action: { label: "Show All", testid: "deck.filter.showAll" },
+          };
+    }
+    return query ? { title: "No matches" } : { title: "No cards yet", detail: "Ask your agent to add some" };
+  }
+
+  /** The filter button's accessible name: "Filter", or "Filter: People" while one is on. */
+  get filterLabel(): string {
+    return this.filter ? `Filter: ${filterNames[this.filter]}` : "Filter";
   }
 
   /** The footnote under the list: "9 notes · 14 cards". */
@@ -61,13 +91,14 @@ export class DeckStore {
     clearTimeout(this.searchTimer);
     const id = ++this.loadId;
     const query = this.query.trim();
+    const filter = this.filter;
     this.loadPending = true;
-    this.api.notes(query || undefined).then(
+    this.api.notes(query || undefined, filter ?? undefined).then(
       (notes) => {
         if (id !== this.loadId) return;
         this.loadPending = false;
         this.notes = notes;
-        if (!query) {
+        if (!query && !filter) {
           this.total = notes.length;
           this.deck = notes;
         }
@@ -98,9 +129,28 @@ export class DeckStore {
     this.search("");
   }
 
-  /** The search is empty: the last unfiltered list now (or loading, never "No cards yet"), refreshed behind it. */
+  /** A filter was picked: the rows of other types go at once and the list loads now, with the search (spec 045
+   *  decisions 6 and 8). Back to All with an empty search shows the last unfiltered list at once. */
+  setFilter(type: NoteType | null) {
+    this.filter = type;
+    this.deleteFailed = false;
+    if (!this.query.trim()) return this.showDeck();
+    if (type) this.notes = this.notes.filter((note) => note.type === type);
+    this.load();
+  }
+
+  /** The Cards screen opens again: the filter starts at All (spec 045 decision 7). The caller loads. */
+  resetFilter() {
+    if (!this.filter) return;
+    this.filter = null;
+    if (this.deck && !this.query.trim()) this.notes = this.deck;
+  }
+
+  /** The search is empty: the last unfiltered list (of the filter's type) now (or loading, never "No cards yet"),
+   *  refreshed behind it. */
   private showDeck() {
-    if (this.deck) this.notes = this.deck;
+    const filter = this.filter;
+    if (this.deck) this.notes = filter ? this.deck.filter((note) => note.type === filter) : this.deck;
     else this.phase = "loading";
     this.load();
   }
@@ -146,10 +196,10 @@ export class DeckStore {
   }
 
   /** The editor saved `note` (`isNew`: it was just added): an edited row changes in place, a new one comes first
-   *  (iOS `updateOrInsert(at: 0)`). */
+   *  (iOS `updateOrInsert(at: 0)`); with a filter on, only if it is of that type. */
   saved(note: Note, isNew: boolean) {
     if (isNew) this.count(+1);
-    this.notes = updatedOrInserted(this.notes, note);
+    if (!this.filter || note.type === this.filter) this.notes = updatedOrInserted(this.notes, note);
     if (this.deck) this.deck = updatedOrInserted(this.deck, note);
   }
 

@@ -135,8 +135,15 @@
       tokens?.closeForm();
       tokens = null;
     }
+    if (showsCards(next) && !showsCards(route)) deck?.resetFilter();
     if (next.name === "cards" && route.name !== "cards") deck?.load();
     route = next;
+  }
+
+  /** The Cards screen is on screen at `r`: wide with the list pane; narrow, its sheet, also under the editor and
+   *  Settings. Opening it again starts the filter at All (spec 045 decision 7). */
+  function showsCards(r: Route): boolean {
+    return wide ? r.name === "cards" || r.name === "editor" : r.name !== "study" && r.name !== "callback";
   }
 
   function newEditor(noteId: string | null, known?: Note): EditorStore {

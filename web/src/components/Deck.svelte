@@ -1,8 +1,8 @@
 <script lang="ts">
   import { tick, type Snippet } from "svelte";
   import { isShortcut } from "../lib/keys";
-  import type { Note } from "../lib/types";
-  import type { DeckStore } from "../state/deck.svelte";
+  import type { Note, NoteType } from "../lib/types";
+  import { filterNames, type DeckStore } from "../state/deck.svelte";
   import ActionSheet, { actionItem } from "./ActionSheet.svelte";
   import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
@@ -10,7 +10,7 @@
   import Sheet from "./Sheet.svelte";
 
   // Cards (web-app.md §5, specs 002, 009a, 014c, 028): the sheet at /app/cards. Close, Settings, Add, the title, the search
-  // field (always visible; `/` focuses it), one row per note, newest first, and the "9 notes · 14 cards" footnote.
+  // field (always visible; `/` focuses it) and the type filter beside it (spec 045), one row per note, newest first, and the "9 notes · 14 cards" footnote.
   // `wide` (from 1024 px, §14.7): the list pane (toolbar, search, rows) and the detail pane beside it; the selected
   // row is the route's note; ↑ ↓ move the selection, Enter edits, Esc clears it; right-click opens a menu at the pointer.
   let {
@@ -53,6 +53,12 @@
   let menuPopover = $state<HTMLElement>();
   /** The note whose menu (Edit, Delete) is open. */
   let menu = $state<Note | null>(null);
+  let filterButton = $state<HTMLButtonElement>();
+  let filterPopover = $state<HTMLElement>();
+  /** The filter's menu is open: an action sheet; when wide, a popover under the button. */
+  let filterOpen = $state(false);
+  /** The filter's options, null is All (spec 045 decision 3). */
+  const filterOptions: (NoteType | null)[] = [null, "basic", "person", "station"];
 
   export function focusSearch() {
     search?.focus();
@@ -82,6 +88,33 @@
     if (menuPopover?.matches(":popover-open")) menuPopover.hidePopover();
   }
 
+  /** The filter's popover (wide) is manual, as the row menu: it closes on Esc, a pointerdown outside it, or a choice;
+   *  focus then goes back to the button. */
+  async function openFilter() {
+    filterOpen = true;
+    if (!wide) return;
+    await tick();
+    const popover = filterPopover;
+    const button = filterButton;
+    if (!popover?.showPopover || !button) return;
+    if (!popover.matches(":popover-open")) popover.showPopover();
+    const anchor = button.getBoundingClientRect();
+    popover.style.left = `${Math.max(8, anchor.right - popover.offsetWidth)}px`;
+    popover.style.top = `${anchor.bottom + 4}px`;
+    popover.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+  }
+
+  function closeFilter() {
+    filterOpen = false;
+    if (filterPopover?.matches(":popover-open")) filterPopover.hidePopover();
+    filterButton?.focus();
+  }
+
+  function pickFilter(type: NoteType | null) {
+    closeFilter();
+    store.setFilter(type);
+  }
+
   /** A menu item: the menu closes first (it reads `menu`, so the note is passed in). */
   function fromMenu(note: Note, action: (id: string) => void) {
     closeMenu();
@@ -89,10 +122,17 @@
   }
 
   function onpointerdown(event: PointerEvent) {
-    if (wide && menu && !menuPopover?.contains(event.target as Node)) closeMenu();
+    const target = event.target as Node;
+    if (wide && menu && !menuPopover?.contains(target)) closeMenu();
+    if (wide && filterOpen && !filterPopover?.contains(target) && !filterButton?.contains(target)) closeFilter();
   }
 
   function onkeydown(event: KeyboardEvent) {
+    if (wide && filterOpen && event.key === "Escape") {
+      event.preventDefault();
+      closeFilter();
+      return;
+    }
     if (wide && menu && event.key === "Escape") {
       // Esc closes the menu and focus goes back to its row.
       event.preventDefault();
@@ -101,7 +141,7 @@
       focusRow(id);
       return;
     }
-    if (!open || wide || menu || !isShortcut(event)) return;
+    if (!open || wide || menu || filterOpen || !isShortcut(event)) return;
     if (event.key === "/") {
       event.preventDefault();
       search?.focus();
@@ -152,10 +192,36 @@
 <svelte:window {onkeydown} {onpointerdown} />
 
 {#snippet searchField()}
+  <div class={["flex items-center", wide ? "mx-3 mt-3 mb-2 shrink-0 gap-1" : "my-4 gap-2"]}>
+    {@render searchInput()}
+    <button
+      bind:this={filterButton}
+      type="button"
+      class={[
+        "grid size-11 shrink-0 cursor-pointer place-items-center text-ink focus-ring",
+        wide ? "rounded-thumb hover:bg-ink/6 keys:size-8" : "rounded-full hover:bg-hairline",
+      ]}
+      aria-label={store.filterLabel}
+      title={store.filterLabel}
+      aria-haspopup="menu"
+      aria-expanded={filterOpen}
+      data-testid="deck.filter"
+      onclick={() => (filterOpen ? closeFilter() : openFilter())}
+    >
+      <Icon
+        name={store.filter ? "filterFill" : "filter"}
+        size={wide ? "size-4.5" : undefined}
+        stroke={wide ? 1.7 : undefined}
+      />
+    </button>
+  </div>
+{/snippet}
+
+{#snippet searchInput()}
   <label
     class={wide
-      ? "mx-3 mt-3 mb-2 flex h-11 shrink-0 items-center gap-2 rounded-thumb bg-ink/5 px-2.5 text-ink-secondary focus-within:outline-2 focus-within:outline-ink keys:h-8"
-      : "my-4 flex min-h-11 items-center gap-2 rounded-row bg-surface px-4 text-ink-secondary ring-1 ring-hairline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink"}
+      ? "flex h-11 min-w-0 flex-1 items-center gap-2 rounded-thumb bg-ink/5 px-2.5 text-ink-secondary focus-within:outline-2 focus-within:outline-ink keys:h-8"
+      : "flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-row bg-surface px-4 text-ink-secondary ring-1 ring-hairline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink"}
   >
     <Icon name="search" size={wide ? "size-4" : "size-4.25"} stroke={1.8} />
     <input
@@ -213,6 +279,16 @@
       {#if store.phase === "offline"}
         <IconButton icon="retry" label="Retry" testid="deck.retry" onclick={() => store.retry()} />
       {/if}
+      {#if store.message.action}
+        <button
+          type="button"
+          class="min-h-11 cursor-pointer rounded-row px-4 text-body font-semibold text-ink focus-ring hover:bg-hairline"
+          data-testid={store.message.action.testid}
+          onclick={() => store.setFilter(null)}
+        >
+          {store.message.action.label}
+        </button>
+      {/if}
     </div>
   {:else if store.phase === "loaded"}
     <!-- The list's keys (wide) belong to the focused row's button; they bubble up here. -->
@@ -252,6 +328,24 @@
       Delete
     </button>
   {/if}
+{/snippet}
+
+{#snippet filterItems(item: string, check: string)}
+  {#each filterOptions as type (type ?? "all")}
+    <button
+      type="button"
+      role="menuitemradio"
+      aria-checked={store.filter === type}
+      class={item}
+      data-testid="deck.filter.{type ?? 'all'}"
+      onclick={() => pickFilter(type)}
+    >
+      <span class={[check, store.filter !== type && "invisible"]}>
+        <Icon name="checkmark" size="size-4" stroke={2} />
+      </span>
+      {type ? filterNames[type] : "All"}
+    </button>
+  {/each}
 {/snippet}
 
 {#if wide}
@@ -302,6 +396,22 @@
       "flex h-11 w-full cursor-pointer items-center rounded-thumb px-2.5 text-subheadline hover:bg-ink/6 focus-ring keys:h-7",
     )}
   </div>
+
+  <div
+    bind:this={filterPopover}
+    popover="manual"
+    role="menu"
+    class="inset-auto m-0 min-w-40 rounded-row bg-surface-raised p-1 text-ink shadow-popover"
+    aria-label="Filter"
+    ontoggle={(event) => {
+      if (event.newState === "closed") filterOpen = false;
+    }}
+  >
+    {@render filterItems(
+      "flex h-11 w-full cursor-pointer items-center gap-2 rounded-thumb px-2.5 text-subheadline hover:bg-ink/6 focus-ring keys:h-7",
+      "shrink-0",
+    )}
+  </div>
 {:else}
   <Sheet {open} labelledby="deck-title" {onClose}>
     <header class="flex items-center justify-between gap-2 p-4">
@@ -322,5 +432,9 @@
 
   <ActionSheet open={menu !== null} label="Card" cancelTestid="deck.menu.cancel" onClose={() => (menu = null)}>
     {@render menuItems(actionItem)}
+  </ActionSheet>
+
+  <ActionSheet open={filterOpen} label="Filter" role="menu" cancelTestid="deck.filter.cancel" onClose={closeFilter}>
+    {@render filterItems(`${actionItem} relative`, "absolute right-4")}
   </ActionSheet>
 {/if}

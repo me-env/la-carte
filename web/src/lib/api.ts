@@ -9,6 +9,7 @@ import type {
   Me,
   Note,
   NoteDraft,
+  NoteType,
   PersonalToken,
   Rating,
   Report,
@@ -94,7 +95,11 @@ export function createApi(fetchFn: typeof fetch, session: Pick<Session, "accessT
     reportCard: (id: string, reason: ReportReason, comment?: string) =>
       json<Report>("POST", `/cards/${id}/report`, comment === undefined ? { reason } : { reason, comment }),
     // 500 is the API's maximum: the list must not be cut at the default 100 (as iOS).
-    notes: (query?: string) => known<Note>(`/notes?limit=500${query ? `&query=${encodeURIComponent(query)}` : ""}`),
+    // `query` and `type` combine (AND) on the server (spec 045).
+    notes: (query?: string, type?: NoteType) =>
+      known<Note>(
+        `/notes?limit=500${query ? `&query=${encodeURIComponent(query)}` : ""}${type ? `&type=${type}` : ""}`,
+      ),
     /** The id may come from the address bar (a deep link): encoded. */
     note: (id: string) => json<Note>("GET", `/notes/${encodeURIComponent(id)}`),
     addNote: (draft: NoteDraft) => json<Note>("POST", "/notes", draft),

@@ -57,9 +57,9 @@ describe("api", () => {
   });
 
   it("calls each endpoint as APIClient does", async () => {
-    // Lists for the list endpoints (0 /cards/due, 6–7 /notes), an object for the rest, then DELETE.
+    // Lists for the list endpoints (0 /cards/due, 6–9 /notes), an object for the rest, then DELETE.
     const { api, fetch } = setup([
-      ...Array.from({ length: 11 }, (_, index) => ok([0, 6, 7].includes(index) ? [] : {})),
+      ...Array.from({ length: 13 }, (_, index) => ok([0, 6, 7, 8, 9].includes(index) ? [] : {})),
       new Response(null, { status: 204 }),
     ]);
     await api.dueCards(100);
@@ -70,6 +70,8 @@ describe("api", () => {
     await api.reportCard("c1", "wrong");
     await api.notes("ada lovelace");
     await api.notes();
+    await api.notes(undefined, "person");
+    await api.notes("bak", "station");
     await api.note("n 1");
     await api.addNote({ type: "basic", fields: { front: "f", back: "b" }, directions: [{ prompt: ["front"] }] });
     await api.updateNote("n1", { fields: { back: "" }, directions: [] });
@@ -84,6 +86,8 @@ describe("api", () => {
       ["POST", "/cards/c1/report", '{"reason":"wrong"}'],
       ["GET", "/notes?limit=500&query=ada%20lovelace", undefined],
       ["GET", "/notes?limit=500", undefined],
+      ["GET", "/notes?limit=500&type=person", undefined],
+      ["GET", "/notes?limit=500&query=bak&type=station", undefined],
       ["GET", "/notes/n%201", undefined],
       ["POST", "/notes", '{"type":"basic","fields":{"front":"f","back":"b"},"directions":[{"prompt":["front"]}]}'],
       ["PATCH", "/notes/n1", '{"fields":{"back":""},"directions":[]}'],

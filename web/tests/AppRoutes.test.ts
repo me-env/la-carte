@@ -122,6 +122,23 @@ describe("App routes", () => {
     expect(location.pathname).toBe("/app/");
   });
 
+  it("the filter starts at All each time Cards opens; Settings over Cards keeps it (spec 045 AC 10)", async () => {
+    const api = await start("/app/cards");
+    const filter = () => screen.getByTestId("deck.filter").getAttribute("aria-label");
+    await fireEvent.click(screen.getByTestId("deck.filter.person"));
+    await settle();
+    expect([filter(), api.notes.mock.calls.at(-1)]).toEqual(["Filter: People", [undefined, "person"]]);
+    await fireEvent.click(screen.getByTestId("deck.settings"));
+    await settle();
+    await back();
+    expect(filter()).toBe("Filter: People");
+
+    await fireEvent.click(screen.getByTestId("deck.close"));
+    await fireEvent.click(screen.getByTestId("study.deck"));
+    await settle();
+    expect([filter(), api.notes.mock.calls.at(-1)]).toEqual(["Filter", [undefined, undefined]]);
+  });
+
   it("the gear opens Settings over Cards; Back returns to Cards (AC 36)", async () => {
     await start("/app/cards");
     await fireEvent.click(screen.getByTestId("deck.settings"));

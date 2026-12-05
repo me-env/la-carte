@@ -14,10 +14,19 @@
   let {
     open,
     label,
+    role,
     cancelTestid,
     onClose,
     children,
-  }: { open: boolean; label: string; cancelTestid: string; onClose: () => void; children: Snippet } = $props();
+  }: {
+    open: boolean;
+    label: string;
+    /** The items' group's role: "menu" when they are `menuitemradio`s (the Cards filter, spec 045). */
+    role?: "menu";
+    cancelTestid: string;
+    onClose: () => void;
+    children: Snippet;
+  } = $props();
 
   const group = "overflow-hidden rounded-alert bg-surface-raised separators-inset md:shadow-alert";
 </script>
@@ -29,7 +38,7 @@
   onclose={onClose}
   onclick={(event) => closeOnBackdrop(event, onClose)}
 >
-  <div class={group}>
+  <div class={group} {role}>
     {@render children()}
   </div>
   <div class="{group} mt-2">
