@@ -2,13 +2,44 @@
 
 ## Web (046c)
 
-Verdict: **PASS** (re-validation)
-Date: 2026-12-05 · Branch `longpress-web` at 30daa76 (fixes for bugs 1-3) · Chromium + WebKit
-Runs: `qa/screenshots/046-web-r2/web/{chromium,webkit}/`, full suite `qa/screenshots/046-web-r2-full/`
-Commands:
-- `scripts/web-e2e.sh 046-web-r2 long-press-menu.spec.ts`: 54 passed, 0 failed (both browsers).
-- `scripts/web-e2e.sh 046-web-r2-full` (whole web suite, since ActionSheet is shared): 484 passed, 42 skipped,
-  0 failed.
+Verdict: **PASS** (re-validation 2: design note layout)
+Date: 2026-12-05 · Branch `longpress-web` at 15a82c8 + main merged (229ef71) · Chromium + WebKit
+Run: `qa/screenshots/046-web-reasons/web/{chromium,webkit}/` (whole web suite), logs in `qa/screenshots/046-web-reasons/logs/`
+Command: `scripts/web-e2e.sh 046-web-reasons`: 494 passed, 42 skipped (the same skips as before), 0 failed.
+
+### Re-validation 2: "Report a problem…" step (design note 2026-12-05, commit 15a82c8)
+The tests were updated to the new layout. `cardRows` is now `study.report.ask`, `study.report.reasons`. The rows that
+used to be at the top level are now reached through `study.report.reasons`: `study_doubleClickBeforeReveal`,
+`study_report`, `desktop_study`, the `study-report` capture in screens.spec.ts (now taken after the click; the first
+step is captured as `study-menu`), and tap-edit's `menu` helper (keyed on `study.report.reasons`).
+
+| Check | Result | Evidence |
+|---|---|---|
+| First step (AC 22/25 as amended) | PASS | `menu_contextmenuRevealed_{390,1280}_{light,dark}`, `menu_doubleClick`, `menu_personPhoto`, `menu_browserMenuKept`, both browsers. Rows in order: Ask about this card, Report a problem…, then Settings, Connect an AI App, Send Feedback, then Cancel. `web-study-menu-contextmenu-{390,1280}-{light,dark}.png`. |
+| Reasons step | PASS | Same tests. Clicking `study.report.reasons` shows the five 015 titles in 015 order with ids `study.report.<reason>`, then `study.report.back` ("Back"), then Cancel. Groups: [five reasons], [Back], [Cancel]. Back returns to the first step with the sheet still open. `web-study-menu-reasons-{390,1280}-{light,dark}.png`. |
+| A reason still reports | PASS | `menu_reasonsReport` checks that Drop from the second step sends `POST …/report` 201, shows "Reported", closes the sheet and moves to the next card. `study_report` checks the "Other…" comment path. |
+| Esc on the reasons goes back | PASS | `menu_reasonsEscGoesBack`, Chromium and WebKit, with the sheet opened by right-click and by R. Esc on the reasons step shows the first step and the sheet stays open. A second Esc closes it, and the card stays revealed. |
+| Reopens on the first step | PASS | `menu_reasonsReopenFirstStep`: after closing on the reasons step with Cancel, or with a backdrop click, the menu reopens (right-click, R) on the first step. |
+| Focus, keyboard | PASS | `menu_reasonsFocusKeyboard`, both browsers. R puts the ring on Ask. Tab (Option+Tab in WebKit) moves to Report a problem…. Enter moves the focus, with a ring, to "This is wrong" (`web-study-menu-reasons-key-focus-390-light.png`, ring visible). Esc puts the focus, with a ring, back on Report a problem…. Back pressed by key (Space) does the same. |
+| Focus, pointer | PASS | `menu_reasonsFocusPointer`, both browsers. Clicking Report a problem… and clicking Back leave the focus on the dialog with no row `:focus-visible` (`web-study-menu-reasons-pointer-focus-390-light.png`, no ring). WebKit marks the focused dialog itself `:focus-visible`, but the dialog is `outline-none`, so the test asserts that its computed outline is `none`. Tab from there reaches a row. |
+
+Layout, measured in the test logs (`[layout]`, CSS px): at 390×844 the answer's maxY is 448, the first step's first
+row starts at y 519 and the reasons step at y 472, so the answer stays visible on both steps. At 1280 the sheet is a
+centred alert (since 034, "the report menu stays centred"): it starts at y 250 (first step) or 226 (reasons) and covers
+the question, as it did before this change. The design note's "card stays visible" rule is measured for iOS; on the web
+the centred desktop sheet is unchanged behaviour, so I note it here and don't count it as a failure.
+
+Back in its own group: it looks right. It reads like iOS action-sheet grouping: the choices, then a separate
+navigation row, then the separate bold Cancel. It looks the same in light and dark, at 390 and 1280, in both browsers.
+"Back" uses regular weight and Cancel bold, so the two stacked single-row groups stay distinct. A possible
+refinement for design-lead, not a bug: two single-row pills in a row look slightly heavy at 1280. Merging Back into the
+reasons group as its last row, or using a leading "‹ Back" row at the top (Mac submenu style), would shorten the sheet
+by one gap. At 390 the 8 px gaps between groups show the rating labels behind the scrim ("Forgot" / "Got it" between
+Back and Cancel). The first step looked like this before this change too.
+
+### Earlier re-validation (30daa76, PASS)
+Runs: `qa/screenshots/046-web-r2/web/{chromium,webkit}/`, full suite `qa/screenshots/046-web-r2-full/`: 484 passed,
+42 skipped, 0 failed.
 
 ### Re-validation of the first run's bugs
 1. **Fixed: WebKit right-click on Study text.** `menu_contextmenuHiddenQuestion`, `menu_contextmenuCaughtUpText` and

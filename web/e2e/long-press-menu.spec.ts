@@ -14,7 +14,8 @@ import {
 
 // Spec 046 (web, 046c): a right-click on the study area opens the Study menu, now with an app section (Settings,
 // Connect an AI App, Send Feedback). ACs 22–27, plus: the browser menu stays on selections, links, buttons, fields
-// and during an edit; 044's click-to-edit is unchanged.
+// and during an edit; 044's click-to-edit is unchanged. Design note (2026-12-05): the card's group is "Ask about this
+// card" + "Report a problem…", which swaps the sheet for the five reasons + Back; Esc there goes back.
 
 const front = (page: Page) => page.getByTestId("study.front");
 const back = (page: Page) => page.getByTestId("study.back");
@@ -23,14 +24,16 @@ const sheet = (page: Page) => page.locator("dialog[aria-label='Menu']");
 const feedbackField = (page: Page) => page.getByTestId("study.feedback.message");
 const feedbackSend = (page: Page) => page.getByTestId("study.feedback.send");
 
-const cardRows = [
-  "study.report.ask",
+const cardRows = ["study.report.ask", "study.report.reasons"];
+// The second step ("Report a problem…", spec 046 design note): the five 015 reasons, then Back, then Cancel.
+const reasonRows = [
   "study.report.wrong",
   "study.report.drop",
   "study.report.doubt",
   "study.report.rephrase",
   "study.report.other",
 ];
+const reasonsMenu = [...reasonRows, "study.report.back", "study.report.cancel"];
 const appRows = ["study.menu.settings", "study.menu.connect", "study.menu.feedback"];
 const fullMenu = [...cardRows, ...appRows, "study.report.cancel"];
 const appMenu = [...appRows, "study.report.cancel"];
@@ -73,6 +76,23 @@ async function rightClickTextOpensSheet(page: Page, target: Locator, what: strin
   ).toBeVisible({ timeout: 1000 });
   expect(await rows(page)).toEqual(expected);
   await closeSheet(page);
+}
+
+/** The ids of the rows in each of the sheet's groups (its direct child divs), top to bottom. */
+const groups = (page: Page) =>
+  sheet(page)
+    .locator(":scope > div")
+    .evaluateAll((divs) =>
+      divs.map((d) => [...d.querySelectorAll("[data-testid]")].map((n) => n.getAttribute("data-testid"))),
+    );
+
+/** Logs where the sheet's first row starts versus the answer's bottom (the design note's "card stays visible"). */
+async function recordLayout(page: Page, what: string) {
+  const answer = await back(page).boundingBox();
+  const first = await sheet(page).locator("[data-testid]").first().boundingBox();
+  const line = `${what}: answer maxY ${answer ? Math.round(answer.y + answer.height) : "-"}, first row minY ${first ? Math.round(first.y) : "-"}`;
+  test.info().annotations.push({ type: "layout", description: line });
+  console.log(`[layout] ${line}`);
 }
 
 /** The ids of the sheet's rows, top to bottom. */
@@ -172,9 +192,40 @@ for (const [width, height] of [
         ])
           await expect(page.getByTestId(id)).toHaveText(title);
         // The answer stays, nothing went into edit.
+        await expect(page.getByTestId("study.report.ask")).toHaveText("Ask about this card");
+        await expect(page.getByTestId("study.report.reasons")).toHaveText("Report a problem…");
         await expect(back(page)).toHaveText("hello");
         await expect(page.locator("textarea, input[type=text]:visible")).toHaveCount(0);
         await shot(page, browserName, `web-study-menu-contextmenu-${width}-${scheme}`);
+        await recordLayout(page, `contextmenu ${width} ${scheme}`);
+
+        // Second step: the five reasons (015 titles and order), Back in its own group, then Cancel.
+        await page.getByTestId("study.report.reasons").click();
+        expect(await rows(page)).toEqual(reasonsMenu);
+        for (const [id, title] of [
+          ["study.report.wrong", "This is wrong"],
+          ["study.report.drop", "I don't want this card"],
+          ["study.report.doubt", "I doubt this is correct"],
+          ["study.report.rephrase", "I want it phrased differently"],
+          ["study.report.other", "Other…"],
+          ["study.report.back", "Back"],
+          ["study.report.cancel", "Cancel"],
+        ])
+          await expect(page.getByTestId(id)).toHaveText(title);
+        expect(await groups(page), "groups: reasons | Back | Cancel").toEqual([
+          reasonRows,
+          ["study.report.back"],
+          ["study.report.cancel"],
+        ]);
+        await shot(page, browserName, `web-study-menu-reasons-${width}-${scheme}`);
+        await recordLayout(page, `reasons ${width} ${scheme}`);
+
+        // Back returns to the first step, sheet still open; Cancel closes it.
+        await page.getByTestId("study.report.back").click();
+        await expect(sheet(page)).toBeVisible();
+        expect(await rows(page)).toEqual(fullMenu);
+        await page.getByTestId("study.report.cancel").click();
+        await expect(sheet(page)).toBeHidden();
       });
 
       test(`menu_feedbackSent_${width}_${scheme}: dialog, maxlength 2000, Send disabled while blank, POST /feedback 204, "Feedback sent" (AC 27)`, async ({
@@ -627,4 +678,159 @@ test("note_deckPopoverFocusRing_1280: the wide row-menu popover after a right-cl
   test.info().annotations.push({ type: "deckPopoverFocus", description: state });
   console.log(`[deckPopoverFocus ${browserName}] ${state}`);
   await shot(page, browserName, "web-cards-row-popover-pointer-focus-1280-light");
+});
+
+// Design note (2026-12-05) re-validation: the reasons step's Esc, reopening, and focus by key versus pointer.
+const activeId = (page: Page) =>
+  page.evaluate(() => {
+    const el = document.activeElement;
+    return { id: el?.getAttribute("data-testid") ?? el?.tagName ?? "", ring: !!el?.matches(":focus-visible") };
+  });
+/** The sheet holds the focus and draws no outline (WebKit marks a focused dialog :focus-visible; it is outline-none). */
+const sheetFocusedNoOutline = (page: Page) =>
+  page.evaluate(() => {
+    const el = document.activeElement;
+    return el?.tagName === "DIALOG" && getComputedStyle(el).outlineStyle === "none";
+  });
+const anyRowRinged = (page: Page) =>
+  sheet(page)
+    .locator("[data-testid]")
+    .evaluateAll((nodes) => nodes.some((n) => n.matches(":focus-visible")));
+
+test.describe(() => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("menu_reasonsEscGoesBack: Esc on the reasons step shows the first step, sheet open; a second Esc closes it", async ({
+    page,
+  }) => {
+    await studyDeck(page, [["greeting", "hello"]]);
+    await reveal(page, "hello");
+    // Pointer-opened.
+    await rightClickCard(page);
+    await page.getByTestId("study.report.reasons").click();
+    expect(await rows(page)).toEqual(reasonsMenu);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+    await expect(sheet(page), "Esc on the reasons: the sheet stays open").toBeVisible();
+    expect(await rows(page)).toEqual(fullMenu);
+    await expect(back(page)).toHaveText("hello");
+    await closeSheet(page);
+    await expect(back(page)).toHaveText("hello"); // closing the menu doesn't change the card
+
+    // Key-opened (R), same.
+    await page.keyboard.press("r");
+    await expect(sheet(page)).toBeVisible();
+    await page.getByTestId("study.report.reasons").click();
+    expect(await rows(page)).toEqual(reasonsMenu);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+    await expect(sheet(page)).toBeVisible();
+    expect(await rows(page)).toEqual(fullMenu);
+    await closeSheet(page);
+  });
+
+  test("menu_reasonsReopenFirstStep: closed on the reasons (Cancel, backdrop), the menu reopens on its first step", async ({
+    page,
+  }) => {
+    await studyDeck(page, [["greeting", "hello"]]);
+    await reveal(page, "hello");
+    await rightClickCard(page);
+    await page.getByTestId("study.report.reasons").click();
+    await page.getByTestId("study.report.cancel").click();
+    await expect(sheet(page)).toBeHidden();
+    await page.waitForTimeout(150);
+    await rightClickCard(page);
+    await expect(sheet(page)).toBeVisible();
+    expect(await rows(page), "after Cancel on the reasons").toEqual(fullMenu);
+
+    await page.getByTestId("study.report.reasons").click();
+    expect(await rows(page)).toEqual(reasonsMenu);
+    await page.mouse.click(195, 30); // backdrop, above the sheet
+    await expect(sheet(page)).toBeHidden();
+    await page.waitForTimeout(150);
+    await page.keyboard.press("r");
+    await expect(sheet(page)).toBeVisible();
+    expect(await rows(page), "after a backdrop click on the reasons").toEqual(fullMenu);
+    await closeSheet(page);
+  });
+
+  test("menu_reasonsReport: a reason picked from the second step still files the report (Drop: 'Reported', the card leaves)", async ({
+    page,
+  }) => {
+    await studyDeck(page, [
+      ["greeting", "hello"],
+      ["gratitude", "thank you"],
+    ]);
+    await reveal(page, "hello");
+    await rightClickCard(page);
+    await page.getByTestId("study.report.reasons").click();
+    const posted = page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/report"));
+    await page.getByTestId("study.report.drop").click();
+    expect((await posted).status()).toBe(201);
+    await expect(page.getByTestId("study.reportNotice")).toHaveText("Reported");
+    await expect(sheet(page)).toBeHidden();
+    await expect(front(page)).toHaveText("gratitude");
+  });
+
+  test("menu_reasonsFocusKeyboard: by key, focus (with ring) lands on the first reason, and back on Report a problem…", async ({
+    page,
+    browserName,
+  }) => {
+    const tab = browserName === "webkit" ? "Alt+Tab" : "Tab"; // Safari: Tab skips buttons by default
+    await studyDeck(page, [["greeting", "hello"]]);
+    await reveal(page, "hello");
+    await page.keyboard.press("r");
+    await expect(sheet(page)).toBeVisible();
+    await page.waitForTimeout(300);
+    expect(await activeId(page)).toEqual({ id: "study.report.ask", ring: true });
+    await page.keyboard.press(tab);
+    expect(await activeId(page)).toEqual({ id: "study.report.reasons", ring: true });
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(200);
+    expect(await rows(page)).toEqual(reasonsMenu);
+    expect(await activeId(page), "Enter: the first reason").toEqual({ id: "study.report.wrong", ring: true });
+    await shot(page, browserName, "web-study-menu-reasons-key-focus-390-light");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(200);
+    expect(await rows(page)).toEqual(fullMenu);
+    expect(await activeId(page), "Esc: back on Report a problem…").toEqual({ id: "study.report.reasons", ring: true });
+
+    // Back by key (Space on the focused Back): same landing.
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(200);
+    await page.getByTestId("study.report.back").focus();
+    await page.keyboard.press("Space");
+    await page.waitForTimeout(200);
+    expect(await rows(page)).toEqual(fullMenu);
+    expect(await activeId(page), "Back by key: on Report a problem…").toEqual({
+      id: "study.report.reasons",
+      ring: true,
+    });
+    await closeSheet(page);
+  });
+
+  test("menu_reasonsFocusPointer: by the pointer, the sheet takes the focus on both steps, no ring on any row", async ({
+    page,
+    browserName,
+  }) => {
+    await studyDeck(page, [["greeting", "hello"]]);
+    await reveal(page, "hello");
+    await rightClickCard(page);
+    await expect(sheet(page)).toBeVisible();
+    await page.getByTestId("study.report.reasons").click();
+    await page.waitForTimeout(300);
+    expect(await rows(page)).toEqual(reasonsMenu);
+    expect(await sheetFocusedNoOutline(page), "click Report a problem…: the sheet has the focus").toBe(true);
+    expect(await anyRowRinged(page)).toBe(false);
+    await shot(page, browserName, "web-study-menu-reasons-pointer-focus-390-light");
+    await page.getByTestId("study.report.back").click();
+    await page.waitForTimeout(300);
+    expect(await rows(page)).toEqual(fullMenu);
+    expect(await sheetFocusedNoOutline(page), "click Back: the sheet has the focus").toBe(true);
+    expect(await anyRowRinged(page)).toBe(false);
+    // The keyboard still works from there: Tab reaches a row.
+    await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+    expect((await activeId(page)).id).toMatch(/^study\.(report|menu)\./);
+    await closeSheet(page);
+  });
 });
