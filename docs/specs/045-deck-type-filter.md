@@ -75,7 +75,7 @@ typing, and combines with the search text.
 | 12 | Deleting a row (swipe / menu) while filtered works as today and leaves the filter on | unit (both) |
 | 13 | The cached unfiltered deck and web `total` are only updated by a load with no query and no filter: after loading People, clearing back to All shows the whole deck, and the wide header / sidebar total is not the filtered count | unit (both) |
 | 14 | Web: `countText` (narrow footnote `deck.count`, wide header) counts the visible filtered rows | unit (web) + UI |
-| 15 | Web: the menu closes on Esc, a click outside, or a choice; focus returns to `deck.filter`; options are `menuitemradio` with `aria-checked` | UI (web) |
+| 15 | Web: the menu closes on Esc, a click outside, or a choice; click outside closes the popover; focus follows the click (Esc and a choice return focus to `deck.filter`); options are `menuitemradio` with `aria-checked` | UI (web) |
 | 16 | Light and dark: the glyph is ink in both states (no accent), legible on the glass toolbar / web background | UI (screenshots) |
 
 ## Screens & states
@@ -124,6 +124,7 @@ not required.
 - `deck.filter.all`, `deck.filter.basic`, `deck.filter.person`, `deck.filter.station`: the options.
 - `deck.filter.showAll`: "Show All" in the no-notes-of-type state.
 - `deck.filter.searchAll`: "Search All Cards" in the filtered no-results state.
+- `deck.filter.cancel`: web only, the narrow action sheet's Cancel (accepted in review).
 - Existing ids unchanged (`deck.search`, `deck.message`, `deck.count`, `deck.row.<id>`…). The empty-state title keeps
   `deck.message`.
 
