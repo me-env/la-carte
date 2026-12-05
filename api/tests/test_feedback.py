@@ -1,4 +1,5 @@
-"""Spec 025: agents send feedback to the developer who runs the server (MCP only)."""
+"""Spec 025: agents send feedback to the developer who runs the server (MCP; the app's
+`POST /feedback` is spec 046, in test_feedback_rest)."""
 
 import sqlite3
 from datetime import timedelta
@@ -207,8 +208,3 @@ async def test_instructions_and_description_point_card_content_to_reports(engine
     async with mcp_client(engine) as client:
         tools = {tool.name: tool for tool in (await client.list_tools()).tools}
     assert "card reports" in tools["send_feedback"].description
-
-
-def test_no_rest_route_for_feedback(client):  # 15
-    assert client.get("/feedback").status_code == 404
-    assert client.post("/feedback", json={"message": "x"}).status_code == 404
