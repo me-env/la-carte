@@ -301,6 +301,7 @@ extension NoteType {
 
 /// What a deck row shows for a note (spec 014c #2).
 extension Note {
+  /// Whether the filter (nil = All) shows this note (spec 045).
   func isShown(by filter: NoteType?) -> Bool {
     filter == nil || filter == type
   }

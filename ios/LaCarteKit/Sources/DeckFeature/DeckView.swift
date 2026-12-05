@@ -183,7 +183,6 @@ public struct DeckView: View {
 
   private func showAllButton(_ title: String, id: String) -> some View {
     Button(title) { store.send(.showAllButtonTapped) }
-      .buttonStyle(.bordered)
       .tint(Theme.ink)
       .accessibilityIdentifier(id)
   }
