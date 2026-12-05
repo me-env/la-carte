@@ -1,3 +1,4 @@
+import ActivityClient
 @testable import APIClient
 import ComposableArchitecture
 import Foundation
@@ -780,6 +781,7 @@ struct DeckFeatureTests {
   /// dropped and the deck asked again: the list ends on every note, not on People.
   @Test func aLateAnswerForTheClosedFilterIsDroppedAndTheDeckReloaded() async {
     let requests = LockIsolated<[Request]>([])
+    let (activity, logged) = ActivityClient.recording()
     var state = loaded(notes)
     state.notes = [notes[0]]
     let store = TestStore(initialState: state) {
@@ -790,13 +792,15 @@ struct DeckFeatureTests {
         requests.withValue { $0.append(Request(query: query, type: type)) }
         return notes
       }
+      $0.activity = activity
     }
 
-    await store.send(.notesResponse(.success(.init(query: "", filter: .person, notes: [notes[0]]))))
+    await store.send(.notesResponse(.success(.init(query: "", filter: .person, notes: [notes[1]]))))
     await store.receive(\.notesResponse.success) {
       $0.notes = IdentifiedArray(uniqueElements: self.notes)
     }
     #expect(requests.value == [.init()])
+    #expect(logged.value == [.deckLoaded(count: notes.count, query: false)])
   }
 
   /// Spec 045 decision 11: starting a search, or ending one with All, changes nothing and loads nothing.

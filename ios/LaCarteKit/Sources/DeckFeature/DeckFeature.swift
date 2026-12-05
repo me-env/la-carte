@@ -255,6 +255,7 @@ public struct DeckFeature {
   /// Spec 029: what a deck action tells the activity log; never the search text.
   private func activityEvent(_ action: Action, _ state: State) -> Activity? {
     switch action {
+    case let .notesResponse(.success(loaded)) where loaded.query != state.query || loaded.filter != state.filter: nil
     case let .notesResponse(.success(loaded)): .deckLoaded(count: loaded.notes.count, query: !loaded.query.isEmpty)
     case let .notesResponse(.failure(error)): .failed(.notes, error)
     case let .deleteResponse(.success(id)): .noteDeleted(noteID: id)
