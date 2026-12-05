@@ -3,6 +3,7 @@ name: CI
 #   pull_request            API + web + API image + iOS unit + UI smoke (≈10 min)
 #   push to main            API + web + API image + E2E → Deploy API; iOS unit; UI build once → full UI suite (12 shards) + E2E
 #   nightly, manual run     everything, same as a push to main (manual run on main also re-tries the deploy)
+#   manual run + web_e2e_args  Web E2E only (Linux, those Playwright args), branches only: docs/ci-cd.md → Web E2E
 # Path filters (job "changes", ci/changes.sh): PRs and pushes run only what their changes need. docs-only: nothing;
 # api-only: API, web and image jobs (+ on main: UI build, E2E, deploy), no iOS unit or UI shards; web-only: web + image
 # (+ on main: deploy). A push compares with the last green run of main, so commits whose runs were cancelled are
@@ -15,17 +16,27 @@ on:
   schedule:
     - cron: "0 3 * * *"  # nightly full UI suite, on main
   workflow_dispatch:
+    inputs:
+      web_e2e_args:
+        description: >-
+          Web E2E only: Playwright args (e.g. --project=chromium -g "study flow"). Runs just that job on Linux, no
+          other tests, no deploy. Not on main (docs/ci-cd.md → Web E2E).
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  # Nightly runs get their own group, so they never replace a pending push run (and its deploy).
-  group: ci-${{ github.event_name == 'schedule' && 'nightly' || github.ref }}
+  # Nightly runs get their own group, so they never replace a pending push run (and its deploy). Web-E2E-only runs
+  # (input web_e2e_args) too: they never cancel or replace a full run of that ref; a newer one replaces the older.
+  group: >-
+    ci-${{ github.event_name == 'schedule' && 'nightly'
+    || inputs.web_e2e_args && format('web-e2e-only-{0}', github.ref) || github.ref }}
   # PRs: a new push cancels the old run. main: a running run is never cut off (nor its deploy); GitHub keeps one
   # pending run per group, so a newer push replaces the waiting one. The waiting run is always the newest commit,
   # and ci/changes.sh diffs it against the last green run, so it tests every skipped commit's changes too.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (inputs.web_e2e_args || '') != '' }}
 
 env:
   SIMULATOR: ${{ vars.CI_SIMULATOR || 'iPhone 17' }}
@@ -53,12 +64,21 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
         with:
           fetch-depth: 0  # diff against an older commit
+      # A web-E2E-only run must never be a green run of main: ci/changes.sh takes the last one as its base and
+      # testflight.yml gates a tag on one. So it runs on branches only.
+      - name: Web E2E only (input web_e2e_args) is for branches
+        if: inputs.web_e2e_args && github.ref == 'refs/heads/main'
+        run: |
+          echo "::error::web_e2e_args runs only on a branch: gh workflow run ci.yml --ref <branch> -f web_e2e_args=... (docs/ci-cd.md → Web E2E)"
+          exit 1
       - id: diff
         env:
           EVENT: ${{ github.event_name }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           GH_TOKEN: ${{ github.token }}
-        run: ci/changes.sh >> "$GITHUB_OUTPUT"
+          WEB_E2E_ARGS: ${{ inputs.web_e2e_args }}  # set: web-e2e only (web=true alone; the web job skips itself)
+        run: |
+          if [[ -n "$WEB_E2E_ARGS" ]]; then echo "web=true"; else ci/changes.sh; fi >> "$GITHUB_OUTPUT"
       - name: Playwright version (web/package-lock.json)
         id: pw
         run: echo "version=$(jq -r '.packages["node_modules/@playwright/test"].version' web/package-lock.json)" >> "$GITHUB_OUTPUT"
@@ -91,7 +111,7 @@ jobs:
   web:
     name: Web app (checks)
     needs: changes
-    if: needs.changes.outputs.web == 'true'
+    if: needs.changes.outputs.web == 'true' && !inputs.web_e2e_args
     runs-on: ubuntu-latest
     timeout-minutes: 10  # ≈ 1 min
     steps:
@@ -131,7 +151,13 @@ jobs:
       - name: Python 3.13 on PATH
         run: uv python install 3.13 && dirname "$(uv python find 3.13)" >> "$GITHUB_PATH"
       - name: Web E2E (fresh API)
-        run: scripts/web-e2e.sh ci 2>&1 | tee "$RUNNER_TEMP/web-e2e.log"
+        env:
+          WEB_E2E_ARGS: ${{ inputs.web_e2e_args }}  # manual run only; split shell-style (quotes ok), never eval'd
+        run: |
+          args=()
+          [[ -z "$WEB_E2E_ARGS" ]] || mapfile -t args < <(python3 -c \
+            'import shlex, sys; print("\n".join(shlex.split(sys.argv[1])))' "$WEB_E2E_ARGS")
+          scripts/web-e2e.sh ci "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/web-e2e.log"
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
@@ -423,7 +449,18 @@ jobs:
           xcode-version: latest-stable
       - name: Boot simulator (background; appearance switching for dark UI tests)
         run: ci/boot-simulator.sh --start
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
+      # download-artifact has no retry: a second try after 30 s (ETIMEDOUT failed settings-signin, 2026-12-04)
+      - id: products
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
+        with:
+          name: ui-products
+          path: ${{ runner.temp }}
+      - name: Wait before retrying the download
+        if: steps.products.outcome == 'failure'
+        run: echo "::warning::ui-products download failed, retrying in 30 s" && sleep 30
+      - if: steps.products.outcome == 'failure'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
         with:
           name: ui-products
           path: ${{ runner.temp }}
@@ -484,7 +521,18 @@ jobs:
         run: nohup ci/host-load.sh "$RUNNER_TEMP/host-load.log" >/dev/null 2>&1 &
       - name: Boot simulator (background)
         run: ci/boot-simulator.sh --start
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
+      # download-artifact has no retry: a second try after 30 s (ETIMEDOUT failed settings-signin, 2026-12-04)
+      - id: products
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
+        with:
+          name: ui-products
+          path: ${{ runner.temp }}
+      - name: Wait before retrying the download
+        if: steps.products.outcome == 'failure'
+        run: echo "::warning::ui-products download failed, retrying in 30 s" && sleep 30
+      - if: steps.products.outcome == 'failure'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
         with:
           name: ui-products
           path: ${{ runner.temp }}

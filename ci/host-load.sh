@@ -3,7 +3,10 @@
 # queries of 30–60 s) can be traced to a process instead of guessed (docs/ci-cd.md → E2E host load).
 # Every INTERVAL s (5) one block: time, load average, CPU use, memory (free / compressed / swap used, pageins + swapouts
 # since the last sample) and the top 6 processes by CPU (%CPU, scheduling priority, RSS MB, command; simulator
-# processes such as LaCarte, SpringBoard, backboardd are host processes too). Runs until killed.
+# processes such as LaCarte, SpringBoard, backboardd are host processes too), then one `mem` line: resident memory
+# (RSS) per group, to tell the app's own growth apart from pressure on the whole machine: the app (LaCarte, its
+# widget and other extensions), the UI test runner, the APIs (python), the rest of the simulator (CoreSimulator
+# processes), xcodebuild, and the 3 largest processes. Runs until killed.
 #
 #   ci/host-load.sh <log> &     # start (the workflow kills it, or it stops when its parent step ends)
 #   ci/host-load.sh --summary <log>   # the 10 worst samples by load (on the run's page, `if: always()`)
@@ -46,5 +49,19 @@ while :; do
   ps -Ao pcpu=,pri=,rss=,comm= -r | head -6 \
     | awk '{ c = $4; for (i = 5; i <= NF; i++) c = c " " $i; n = split(c, p, "/")
              printf "   %5.1f%% pri %2d %5d MB  %s\n", $1, $2, $3 / 1024, p[n] }' >>"$log"
+  # comm is the full path on macOS: simulator processes live under …/CoreSimulator/… or a .simruntime bundle.
+  ps -Ao rss=,comm= | awk '
+    { mb = $1 / 1024; c = $2; for (i = 3; i <= NF; i++) c = c " " $i; n = split(c, p, "/"); name = p[n]
+      if (c ~ /LaCarteUITests-Runner/) runner += mb
+      else if (c ~ /\/LaCarte[^\/]*\.app\//) app += mb
+      else if (name ~ /^(python|uvicorn)/) api += mb
+      else if (c ~ /CoreSimulator|\.simruntime/) sim += mb
+      else if (name == "xcodebuild") xcb += mb
+      # the 3 largest processes (insertion into top[1..3])
+      for (k = 1; k <= 3; k++) if (mb > top[k]) { for (j = 3; j > k; j--) { top[j] = top[j-1]; tn[j] = tn[j-1] }
+                                                  top[k] = mb; tn[k] = name; break } }
+    END { printf "   mem MB: app %d | test runner %d | APIs %d | simulator (rest) %d | xcodebuild %d | largest:",
+                 app, runner, api, sim, xcb
+          for (k = 1; k <= 3; k++) printf " %s %d", tn[k], top[k]; print "" }' >>"$log"
   sleep "$INTERVAL"
 done

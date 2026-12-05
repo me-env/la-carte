@@ -29,6 +29,7 @@ push to main ──┬─ API ────────────────�
 
 nightly 03:00 UTC (schedule) and manual run (workflow_dispatch): same jobs as a push to main.
 The deploy job runs only on push and on a manual run of main.
+manual run with web_e2e_args, on a branch: What changed → Web E2E (Playwright) only (see Web E2E).
 ```
 
 Concurrency: on a PR, a new push cancels the old run. On `main`, a running run is never cancelled (nor its
@@ -71,7 +72,9 @@ Speed settings (measured 2026-11-22, run 45032373007):
   `scripts/ios-ui-test.sh` (`scripts/_ui-retry.sh`, `CI infra` warning); refused twice prints
   `TESTS: infra failure (…)` and fails. `ci/ui-test.sh` wraps every UI run and only covers prebuilt products
   that ran no test at all (`TESTS: none run`): it waits 30 s and retries once. A failing test is retried once only in
-  the full-suite shards (see *Flaky tests*); smoke, E2E and local runs never retry.
+  the full-suite shards (see *Flaky tests*); smoke, E2E and local runs never retry (E2E: see *E2E host load*).
+- The `ui-products` download (shards and E2E) is tried twice, 30 s apart (`continue-on-error` on the first
+  `download-artifact`, which has no retry of its own): `ETIMEDOUT` failed the settings-signin shard on 2026-12-04.
 
 Screenshots: each UI job uploads its own artifact (`screenshots-smoke`, `screenshots-<shard>`, `screenshots-e2e`). Just
 before the upload, `ci/artifact-safe-names.sh qa/screenshots` replaces the characters `upload-artifact` rejects
@@ -116,13 +119,30 @@ the scripts call `python3`). Both web jobs gate the deploy when `web/` changed.
 Why: on the bare runner, `--with-deps` ran apt at the mirror's speed: 5 min 13 s in run 46604262858, ≈ 17 min in
 46664871674, where the 20 min step timed out mid-WebKit (tests themselves ≈ 6 min).
 
+**Web E2E only (Linux repro).** A web test that fails only on CI (Linux Chromium/WebKit) can be rerun alone, on
+Linux, with any Playwright args, without the macOS jobs:
+```bash
+gh workflow run ci.yml -R me-env/la-carte --ref <branch> -f web_e2e_args='--project=chromium -g "study flow"'
+gh run watch -R me-env/la-carte "$(gh run list -R me-env/la-carte -w ci.yml -b <branch> -e workflow_dispatch -L 1 --json databaseId -q '.[0].databaseId')"
+gh run download -R me-env/la-carte <run id> -n screenshots-web -D /tmp/ci-web
+```
+The args go to `scripts/web-e2e.sh ci …` after a shell-style split (quotes work, nothing is evaluated). The run is
+`What changed` (which only reports `web=true`, no diff) and `Web E2E (Playwright)`: no web checks, API, image,
+iOS or deploy job. Branches only: on `main` the run fails at once, because a green run of `main` is the base of
+`ci/changes.sh` and the CI gate of `testflight.yml`, and a web-E2E-only run must never be either (branch runs are
+neither). Concurrency group `ci-web-e2e-only-<ref>`: it never cancels or replaces a full run of that branch, and a
+newer web-E2E-only run on the same branch cancels the older one. To test `main`'s code, push it to a branch
+(`git push origin main:ci-web-repro`).
+
 ## E2E host load
 
 `iOS E2E (live API)` runs four APIs (`scripts/e2e.sh`: seeded, empty, activity, latency, plus the PostHog capture
 server; ≈ 190 MB each, idle between requests, no `--reload`) and the simulator on one 3-vCPU, 7 GB runner.
 `ci/host-load.sh` samples the runner every 5 s for the whole job (load, CPU %, free / compressed memory, swap,
 pageins, swapouts, top 6 processes by CPU with their priority; simulator processes such as `LaCarte`, `SpringBoard`,
-`backboardd` show up as host processes). The step `Host load` puts the 10 worst samples on the run's page and copies
+`backboardd` show up as host processes). Each sample ends with a `mem MB:` line (RSS per group: the app with its
+extensions, the UI test runner, the APIs (python), the rest of the simulator, xcodebuild, and the 3 largest
+processes), so app memory growth can be told apart from pressure on the whole runner. The step `Host load` puts the 10 worst samples on the run's page and copies
 the log to the artifact (`screenshots-e2e` → `ci-e2e/logs/host-load.log`). Line up a stall with a test log's
 `started` time + `t =` offset (UTC on the runner).
 
@@ -136,6 +156,17 @@ the app back from ≈ 50 s on the Home screen; the mock shard's 21 s Home wait d
 stalls too, which no earlier test was sensitive to. Locally (`scripts/e2e.sh`, 14 CPUs) the 16 tests take 3.9 min
 (CI 12–14 min) and the app itself uses 0.7–2 cores in bursts. Bigger runners: not available (the org is on the free
 plan; larger runners need GitHub Team and are billed per minute: $0.16/min for macOS XL at its 2023 launch, no free minutes).
+
+2026-12-04 (QA, runs with the sampler): `testInstantFrame_resume_liveAPI` failed 2 of 3 runs because the whole
+runner froze: a ≈ 2 min gap in the samples, load 450–680, ≈ 100–250 MB free with heavy pageins, local API requests
+of 77–102 s. At the worst sample the top CPU process was `BackgroundShortcutRunner` (90 %, 277 MB). **Choice: retry
+a failed E2E test once** (`-retry-tests-on-failure -test-iterations 2`, as the shards; `ci/ui-test.sh` flags a test
+that passed only on retry). Not a bigger runner (above: not on the free plan); not a quarantine (the test covers the
+resume path, spec 040, and the freeze is the runner's). Pending, owner `qa-validator`: `scripts/e2e.sh` does not pass
+extra xcodebuild args through yet, and each live test must be safe to rerun after a partial first try (e.g.
+InstantFrame posts a card to the EMPTY API and deletes it at the end; a leftover card would break
+`testStudy_emptyDeck_liveAPI`). Until both land, E2E does not retry. The new `mem MB:` lines tell whether the app
+or the runner causes the pressure.
 
 ## Runner and Xcode
 
