@@ -58,3 +58,26 @@ is fixed at 04aa237: verified in light and dark by assertion (`isSelected`) and 
 
 Not 045: `NotesUITests/testNotesStudy_personCaption` fails on this branch only because its test predates f9f800f on
 `main`; merging `main` brings the updated test.
+
+## Re-validation: Close-reset race fix
+
+**Verdict: PASS** (branch `filter-cancel-race`, fix at c58bba3 + 00d71af, 2026-12-05, iPhone 17 Pro sim, mock API)
+
+Bug: People + "bak", then Close on the search ~0.4 s later, sometimes left the list filtered to People
+(1 in 3 local runs of `testDeckFilter_cancelResets`) instead of resetting to every note (decision 11 / AC 10).
+
+| Run | Command | Result |
+|---|---|---|
+| `045-race-iter` | `scripts/ios-ui-test.sh 045-race-iter -only-testing:LaCarteUITests/DeckFilterUITests/testDeckFilter_cancelResets -test-iterations 10 -run-tests-until-failure` | **10/10 passed** (each iteration light + dark, ~39.7 s each), TEST EXECUTE SUCCEEDED |
+| `045-race-class` | `scripts/ios-ui-test.sh 045-race-class -only-testing:LaCarteUITests/DeckFilterUITests` | **4/4 passed** (cancelResets, emptyTypeShowAll, resetWhenLeft, scopesActiveSearch; light + dark), 2.7 min |
+
+- End state after the racy Close (People + "bak"): asserted each iteration, scope bar gone, all 4 notes
+  listed, no blank flash, field empty. Screenshots `deck-filter-cancelled-{light,dark}.png` (taken after the
+  first Close in the test) show the whole deck: Ada Example, serendipity, la carte, ephemeral, no scope bar, empty
+  "Search" field, in both appearances.
+- The other class screenshots (`active`, `empty`, `idle`, `menu`, `reopened`, `search*`, `show-all*`) match the
+  states verified above; `deck-filter-reopened-dark.png` shows All selected with all 4 notes.
+- Logic: the stale-reply drop + reload is covered by the unit test
+  `DeckFeatureTests/aLateAnswerForTheClosedFilterIsDroppedAndTheDeckReloaded` (late People answer → all notes, one reload).
+
+Screenshots: `qa/screenshots/045-race-iter/`, `qa/screenshots/045-race-class/` (not committed).
