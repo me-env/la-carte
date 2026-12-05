@@ -13,7 +13,6 @@ can't be tied to the account. No person profiles.
 import hashlib
 import hmac
 import logging
-import re
 import secrets
 import threading
 import time
@@ -23,7 +22,6 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
-from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from mcp.server.auth.middleware.auth_context import get_access_token
@@ -54,7 +52,6 @@ SERVICE = "la-carte-api"
 # Not `uvicorn.access`: its raw paths hold card ids; `la_carte_api.http` (spec 037) carries the same
 # requests as route templates. The access log stays on stdout (Dokploy).
 LOGGERS = ("la_carte_api", "uvicorn.error")
-BOTS = re.compile(r"bot|crawl|spider|preview|monitor", re.IGNORECASE)
 MAX_LABEL = 60  # client names and user agents
 PERSONAL_TOKEN = "personal token"
 
@@ -135,36 +132,6 @@ def signed_in(provider: str, client_id: str, new_account: bool) -> Event:
 
 def account_deleted(provider: str | None) -> Event:
     return Event("account_deleted", {"provider": provider or "none"})
-
-
-def origin(url: str) -> str | None:
-    """`scheme://host[:port]` of an http(s) URL, else None."""
-    try:
-        parts = urlsplit(url)
-    except ValueError:
-        return None
-    if parts.scheme not in ("http", "https") or not parts.netloc or "@" in parts.netloc:
-        return None
-    return f"{parts.scheme}://{parts.netloc}".lower()
-
-
-def pageview(base_url: str, path: str, referer: str | None) -> Event:
-    """A site page view (decision 7): the page's address, and the referring site's origin when it
-    is another site (never its path or query)."""
-    properties: dict[str, Any] = {
-        "$current_url": base_url + path,
-        "$pathname": path,
-        "$host": urlsplit(base_url).netloc,
-    }
-    referrer = origin(referer or "")
-    if referrer and referrer != origin(base_url):
-        properties["$referrer"] = referrer
-    return Event("$pageview", properties)
-
-
-def counted_view(method: str, user_agent: str | None) -> bool:
-    """A site page view worth counting: a `GET` from something that isn't a bot."""
-    return method == "GET" and not BOTS.search(user_agent or "")
 
 
 def label(text: str | None) -> str | None:

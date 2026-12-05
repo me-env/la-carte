@@ -9,20 +9,27 @@ from fastapi import FastAPI
 from mcp.server.transport_security import TransportSecuritySettings
 from sqlalchemy.engine import Engine
 from sqlmodel import Session
-from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse
 from starlette.routing import BaseRoute, Match, Mount
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from la_carte_api import analytics, auth, deck, oauth, webapp
-from la_carte_api.analytics import Analytics
 from la_carte_api.build import source_hash
 from la_carte_api.config import Settings
 from la_carte_api.db import open_database
 from la_carte_api.identity import apple_from, provider_from
 from la_carte_api.mcp_server import build_mcp
 from la_carte_api.rest import router
-from la_carte_api.site import PAGE_HEADERS, PAGES, SITE, MediaFiles, render_pages
+from la_carte_api.site import (
+    PAGES,
+    POSTHOG_JS,
+    SITE,
+    VENDOR,
+    MediaFiles,
+    analytics_host,
+    page_headers,
+    render_pages,
+)
 
 log = logging.getLogger(__name__)
 # One line per request (spec 037), always at INFO: stdout via the root handler the MCP server sets
@@ -51,7 +58,12 @@ ICONS = {
 # routes of `oauth.routes`, the web app's cookie-authenticated `/oauth/session*` and its files at
 # `/app*`, spec 034.) test_accounts.py checks every other REST route (token, scope and cross-user
 # cases) by excluding these, and lists the public Starlette routes.
-PUBLIC_PATHS = {"/health", *ICONS, *PAGES, "/site/site.css", "/site/copy.js", "/analytics/config"}
+SCRIPTS = {  # the site's scripts (specs 033c, 043)
+    "/site/copy.js": SITE / "copy.js",
+    "/site/analytics.js": SITE / "analytics.js",
+    f"/site/vendor/posthog-{POSTHOG_JS}.js": VENDOR / f"posthog-{POSTHOG_JS}.js",
+}
+PUBLIC_PATHS = {"/health", *ICONS, *PAGES, "/site/site.css", *SCRIPTS, "/analytics/config"}
 PRUNE_EVERY = 24 * 60 * 60  # seconds: activity older than 90 days goes at start, then daily
 
 
@@ -63,17 +75,11 @@ def file_route(file: Path, media_type: str) -> Callable[[], FileResponse]:
     return serve
 
 
-def page_route(
-    body: str, extra_headers: dict[str, str], path: str, base_url: str, usage: Analytics
-) -> Callable[[Request], HTMLResponse]:
-    """A site page; a `GET` that isn't a bot's is counted as a page view (spec 036 decision 7)."""
+def page_route(body: str, extra_headers: dict[str, str]) -> Callable[[], HTMLResponse]:
+    """A site page. Not counted here: its own script sends the page view (spec 043 decision 8)."""
     headers = {"Cache-Control": "public, max-age=300", **extra_headers}
 
-    def page(request: Request) -> HTMLResponse:
-        if usage.client and analytics.counted_view(
-            request.method, request.headers.get("user-agent")
-        ):
-            usage.capture(analytics.pageview(base_url, path, request.headers.get("referer")))
+    def page() -> HTMLResponse:
         return HTMLResponse(body, headers=headers)
 
     return page
@@ -247,14 +253,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     for path, (name, media_type) in ICONS.items():
         app.add_api_route(path, file_route(STATIC / name, media_type), include_in_schema=False)
 
-    # Web pages (specs 030h, 033c): filled from config once, here.
+    # Web pages (specs 030h, 033c, 043): filled from config once, here.
+    headers = page_headers(analytics_host(settings))
     for path, body in render_pages(settings).items():
-        route = page_route(body, PAGE_HEADERS.get(path, {}), path, settings.base_url, usage)
+        route = page_route(body, headers[path])
         app.add_api_route(path, route, methods=["GET", "HEAD"], include_in_schema=False)
     css = file_route(SITE / "site.css", "text/css; charset=utf-8")
     app.add_api_route("/site/site.css", css, include_in_schema=False)
-    script = file_route(SITE / "copy.js", "text/javascript; charset=utf-8")
-    app.add_api_route("/site/copy.js", script, include_in_schema=False)
+    for path, file in SCRIPTS.items():
+        script = file_route(file, "text/javascript; charset=utf-8")
+        app.add_api_route(path, script, include_in_schema=False)
     app.mount("/site/media", MediaFiles(directory=SITE / "media"))
 
     app.include_router(router)
