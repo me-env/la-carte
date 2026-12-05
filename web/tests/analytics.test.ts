@@ -1,5 +1,6 @@
 // Spec 036 decision 8, AC 13-15: posthog-js stays unloaded without a config; with one it gets the privacy options and
 // a `before_send` that keeps page views / web vitals only, with URLs cut to route templates.
+// Spec 043 AC 8-9: `track` waits for the start and is a no-op without analytics; `web_signed_in` is kept.
 import type { CaptureResult } from "posthog-js";
 import { describe, expect, it, vi } from "vitest";
 import { beforeSend, posthogOptions, startAnalytics } from "../src/lib/analytics";
@@ -10,9 +11,16 @@ function setup(answer: Response | Error) {
     return answer;
   });
   const init = vi.fn();
-  const load = vi.fn(async () => ({ init }));
+  const capture = vi.fn();
+  const load = vi.fn(async () => ({ init, capture }));
   const start = () => startAnalytics(fetch as unknown as typeof globalThis.fetch, load);
-  return { fetch, init, load, start };
+  return { fetch, init, capture, load, start };
+}
+
+/** A fresh module: `track` waits on the module's one start. */
+async function freshAnalytics() {
+  vi.resetModules();
+  return import("../src/lib/analytics");
 }
 
 const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
@@ -64,6 +72,42 @@ describe("startAnalytics", () => {
 
   it("posthogOptions passes the host through", () => {
     expect(posthogOptions("https://eu.i.posthog.com").api_host).toBe("https://eu.i.posthog.com");
+  });
+});
+
+describe("track", () => {
+  it("043 AC 8: an event tracked before the start finishes is captured once it has started", async () => {
+    const analytics = await freshAnalytics();
+    const { fetch, capture, load } = setup(ok({ posthog: { key: "phc_test", host: "https://posthog.invalid" } }));
+    const tracked = analytics.track("web_signed_in");
+    await Promise.resolve();
+    expect(capture).not.toHaveBeenCalled();
+    await analytics.startAnalytics(fetch as unknown as typeof globalThis.fetch, load);
+    await tracked;
+    expect(capture).toHaveBeenCalledExactlyOnceWith("web_signed_in");
+  });
+
+  it("043 AC 8: with config null or a failed fetch, track does nothing and nothing is imported", async () => {
+    for (const answer of [ok({ posthog: null }), new TypeError("offline"), new Response("", { status: 500 })]) {
+      const analytics = await freshAnalytics();
+      const { fetch, capture, load } = setup(answer);
+      const tracked = analytics.track("web_signed_in");
+      await analytics.startAnalytics(fetch as unknown as typeof globalThis.fetch, load);
+      await expect(tracked).resolves.toBeUndefined();
+      expect(load).not.toHaveBeenCalled();
+      expect(capture).not.toHaveBeenCalled();
+    }
+  });
+
+  it("043 AC 8: a failed posthog-js import is a no-op too", async () => {
+    const analytics = await freshAnalytics();
+    const { fetch } = setup(ok({ posthog: { key: "phc_test", host: "https://posthog.invalid" } }));
+    const load = vi.fn(async () => {
+      throw new TypeError("chunk failed");
+    });
+    const tracked = analytics.track("web_signed_in");
+    await analytics.startAnalytics(fetch as unknown as typeof globalThis.fetch, load);
+    await expect(tracked).resolves.toBeUndefined();
   });
 });
 
@@ -128,6 +172,16 @@ describe("beforeSend", () => {
 
   it("AC 15: adds app: la-carte", () => {
     expect(beforeSend(event("$pageview", {}))!.properties["app"]).toBe("la-carte");
+  });
+
+  it("043 AC 9: keeps web_signed_in, tagged app: la-carte", () => {
+    const sent = beforeSend(event("web_signed_in", { $current_url: "https://x/app/callback?code=c" }))!;
+    expect(sent.event).toBe("web_signed_in");
+    expect(sent.properties).toMatchObject({ app: "la-carte", $current_url: "https://x/app/callback" });
+  });
+
+  it("043 AC 9: autocapture stays off in /app", () => {
+    expect(posthogOptions("https://eu.i.posthog.com").autocapture).toBe(false);
   });
 
   it("AC 15: drops every other event", () => {
