@@ -83,7 +83,7 @@ public struct DeckFeature {
       case .offline: .offline
       case .notSetUp, .unauthorized: .signedOut
       case .loaded where notes.isEmpty:
-        switch (filter.type, query.isEmpty) {
+        switch (filter, query.isEmpty) {
         case (nil, true): .noCards
         case (nil, false): .noMatches
         case let (type?, true): .noneOfType(type)
