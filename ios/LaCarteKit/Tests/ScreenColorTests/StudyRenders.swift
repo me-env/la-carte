@@ -283,8 +283,8 @@ struct StudyRenders {
   }
 
   /// Spec 042's long answers, revealed, light and dark: back B under a centred question (column and layout D), and
-  /// description P (long) or a short one revealed on a name card, without and with a photo
-  /// (`screen-study-042-<case>-<theme>-<scheme>.png`). Synthetic texts only.
+  /// description P (long) or a short one revealed on a name card, without and with a photo, and P as the revealed
+  /// prompt of a card with no photo (`screen-study-042-<case>-<theme>-<scheme>.png`). Synthetic texts only.
   @Test func longAnswers() throws {
     let dir = try #require(ProcessInfo.processInfo.environment["LA_CARTE_RENDER_DIR"])
     try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
@@ -293,9 +293,10 @@ struct StudyRenders {
     let long = "PRX (radio side). Head of audio/video distribution projects, North Radio group. Main scoping contact: "
       + "ingest workflow, SFTP drop to the partner portal; entry point for the named radio tech contact (compliance "
       + "referent still TBD)."
-    func person(_ description: String, photo: Bool) -> Card {
+    func person(_ description: String, photo: Bool, asking prompt: String = "name") -> Card {
       let fields = ["photo": photo ? "https://invalid.example/p.jpg" : "", "name": "Lise Moreau", "description": description]
-      return Card(id: UUID(), type: .person, prompt: ["name"], answer: ["photo", "description"], fields: fields,
+      let answer = ["photo", "name", "description"].filter { $0 != prompt }
+      return Card(id: UUID(), type: .person, prompt: [prompt], answer: answer, fields: fields,
                   front: "", back: "", due: Fixture.date, createdAt: Fixture.date, updatedAt: Fixture.date)
     }
     let cards = [
@@ -304,6 +305,7 @@ struct StudyRenders {
       ("person-nophoto-description-long", person(long, photo: false)),
       ("person-nophoto-description-short", person("Audio lead, North Radio.", photo: false)),
       ("person-photo-description", person(long, photo: true)),
+      ("person-nophoto-description-prompt", person(long, photo: false, asking: "description")),
     ]
     for (name, card) in cards {
       for look in Self.looks.prefix(2) {

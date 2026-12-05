@@ -85,8 +85,12 @@ struct StudyCardView: View {
             .background(alignment: .top) {
               VStack {
                 probe(card.promptText, font: card.promptFont, into: $frontMeasure)
-                // A person card's answer text is its description (with the name on other directions), drawn in body.
-                probe(card.answerText, font: card.type == .person ? .body : answerFont(card), into: $backMeasure)
+                // A person card measures its description as revealed, in body, whichever row is the prompt.
+                if card.type == .person {
+                  probe(card.fields[Card.descriptionField] ?? "", font: .body, into: $backMeasure)
+                } else {
+                  probe(card.answerText, font: answerFont(card), into: $backMeasure)
+                }
               }
             }
             // A person card centres itself, not through the scroll view's alignment (kept for basic cards): that one
@@ -624,7 +628,7 @@ struct StudyCardView: View {
     // A photo prompt draws its photo row even without a URL (the placeholder).
     let hasPhoto = card.prompt.contains(Card.photoField) || card.personRows.contains(Card.photoField)
     let fillsColumn = !isName && Self.descriptionFillsColumn(isPrompt: isPrompt, revealed: revealed, hasPhoto: hasPhoto)
-    // A revealed description on a card with no photo is measured as the answer (the name is the prompt, spec 042).
+    // A revealed description on a card with no photo takes the alignment of its own body-font measure (spec 042).
     let alignment: TextAlignment = isQuestion ? promptAlignment : fillsColumn ? Self.alignment(of: backMeasure) : .center
     let fills = !isQuestion || promptAlignment == .center || Self.textLayout == .column
     let font: CardFont = isQuestion ? card.promptFont : isName ? .cardFaceSmall : .body
@@ -638,8 +642,8 @@ struct StudyCardView: View {
           .frame(maxWidth: fills ? .infinity : nil, alignment: Alignment(horizontal: alignment.horizontal, vertical: .center))
       } else {
         // A 3+-line description is left-aligned like a basic card's, with an even rag and no stub last line, its block
-        // centred on the hint and buttons (design-critic, 2026-12-03); revealed without a photo too (spec 042). One
-        // view for both alignments: the measure that picks it arrives after the first layout.
+        // centred on the hint and buttons (design-critic, 2026-12-03); revealed without a photo too, prompt or not
+        // (spec 042). One view for both alignments: the measure that picks it arrives after the first layout.
         EvenText(text, font: font, alignment: alignment)
           .contentTransition(.identity)
       }
@@ -648,10 +652,10 @@ struct StudyCardView: View {
     .frame(maxWidth: isQuestion || fillsColumn ? nil : captionWidth)
   }
 
-  /// A description is a caption under a photo; as the prompt, or revealed on a card with no photo row, it takes the
-  /// column like a prompt (spec 042). A revealed prompt description keeps the caption, as its cross-fade expects.
+  /// A description is a caption under a photo; as the asked prompt, or on a card with no photo row, it takes the
+  /// column (spec 042, as the web's PersonCard).
   static func descriptionFillsColumn(isPrompt: Bool, revealed: Bool, hasPhoto: Bool) -> Bool {
-    isPrompt ? !revealed : !hasPhoto
+    (isPrompt && !revealed) || !hasPhoto
   }
 
   /// What a person card asks to recall, centred under the prompt.

@@ -123,12 +123,13 @@ struct StudyTextLayoutTests {
     #expect(StudyCardView.referenceWidth(question: wide, answer: .leading) == 334)
   }
 
-  /// Spec 042 AC 6-8: a description takes the column as the prompt or revealed on a card with no photo row; under a
-  /// photo it stays a caption, and a revealed prompt description keeps today's caption.
+  /// Spec 042 AC 6-8: a description takes the column as the prompt or on a card with no photo row, revealed prompt
+  /// included (manager, 2026-12-05, as the web); revealed under a photo it is a caption.
   @Test func aDescriptionIsACaptionOnlyUnderAPhoto() {
     #expect(StudyCardView.descriptionFillsColumn(isPrompt: true, revealed: false, hasPhoto: true))
     #expect(StudyCardView.descriptionFillsColumn(isPrompt: true, revealed: false, hasPhoto: false))
-    #expect(!StudyCardView.descriptionFillsColumn(isPrompt: true, revealed: true, hasPhoto: false))
+    #expect(StudyCardView.descriptionFillsColumn(isPrompt: true, revealed: true, hasPhoto: false))
+    #expect(!StudyCardView.descriptionFillsColumn(isPrompt: true, revealed: true, hasPhoto: true))
     #expect(StudyCardView.descriptionFillsColumn(isPrompt: false, revealed: true, hasPhoto: false))
     #expect(!StudyCardView.descriptionFillsColumn(isPrompt: false, revealed: true, hasPhoto: true))
   }
