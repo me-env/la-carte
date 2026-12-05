@@ -547,8 +547,9 @@ def build_mcp(
 
     @mcp.tool()
     def list_feedback(status: deck.FeedbackFilter = "open") -> list[FeedbackRead]:
-        """Feedback agents sent to the developer, oldest first. `open` (default), `done` or
-        `all`. Read-only. For the developer triaging: handle each, then `close_feedback`.
+        """Feedback agents or the user (from the app) sent to the developer, oldest first.
+        `open` (default), `done` or `all`. Read-only. For the developer triaging: handle each,
+        then `close_feedback`.
         To see what the user was doing, call `activity_log` around each item's `created_at`.
         You see the feedback this user sent; the server's owner sees every user's, each with
         its sender's `user_email` (pass it as `activity_log`'s `user`)."""
