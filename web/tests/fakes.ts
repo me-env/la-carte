@@ -67,6 +67,7 @@ export function fakeApi(init: { cards?: Answer<Card[]>[]; stats?: Answer<DeckSta
     rerate: [] as Answer<Card>[],
     updateCard: [] as Answer<Card>[],
     reportCard: [] as Answer<object>[],
+    sendFeedback: [] as Answer<void>[],
   };
   function answer<T>(queue: Answer<T>[], fallback: () => T): Promise<T> {
     const next = queue.length > 1 ? queue.shift()! : (queue[0] ?? fallback());
@@ -82,6 +83,7 @@ export function fakeApi(init: { cards?: Answer<Card[]>[]; stats?: Answer<DeckSta
       answer(queues.updateCard, () => basicCard(id, front, back)),
     ),
     reportCard: vi.fn(() => answer(queues.reportCard, () => ({}))),
+    sendFeedback: vi.fn((message: string) => answer(queues.sendFeedback, () => void message)),
   };
   return { api, queues };
 }

@@ -311,6 +311,77 @@ describe("report and ask (ACs 16, 17)", () => {
   });
 });
 
+describe("the Study menu's right-click and app section (spec 046)", () => {
+  it("opens on a hidden card, caught up, empty or offline; not while editing; never reveals (046 #22, #23)", async () => {
+    const studying = await loaded({ cards: [[basicCard("a")]] });
+    studying.store.openMenu();
+    expect(studying.store.isReportMenuShown).toBe(true);
+    expect(studying.store.canReport).toBe(false); // the app section alone
+    expect(studying.store.isRevealed).toBe(false);
+    for (const init of [
+      { cards: [[]] },
+      { cards: [[]], stats: [stats({ total: 0 })] },
+      { cards: [new ApiError("offline")] },
+    ]) {
+      const { store } = await loaded(init);
+      store.openMenu();
+      expect(store.isReportMenuShown).toBe(true);
+    }
+    const editing = await loaded({ cards: [[basicCard("a")]] });
+    editing.store.reveal();
+    editing.store.startEdit("back");
+    editing.store.openMenu();
+    expect(editing.store.isReportMenuShown).toBe(false);
+  });
+
+  it("on the revealed card it carries the card's rows (canReport) (046 #22)", async () => {
+    const { store } = await loaded({ cards: [[basicCard("a")]] });
+    store.reveal();
+    store.openMenu();
+    expect(store.isReportMenuShown).toBe(true);
+    expect(store.canReport).toBe(true);
+  });
+
+  it("Send Feedback replaces the menu with its dialog; a blank message sends nothing (046 #27)", async () => {
+    const { store, api } = await loaded({ cards: [[]] });
+    store.openMenu();
+    store.openFeedback();
+    expect(store.isReportMenuShown).toBe(false);
+    expect(store.isFeedbackShown).toBe(true);
+    store.feedbackMessage = "   ";
+    store.submitFeedback();
+    expect(api.sendFeedback).not.toHaveBeenCalled();
+    expect(store.isFeedbackShown).toBe(true);
+  });
+
+  it("sends the trimmed message once, says Feedback sent for 2 s and clears the text (046 #27)", async () => {
+    const { store, api } = await loaded({ cards: [[basicCard("a")]] });
+    store.openFeedback();
+    store.feedbackMessage = "  Widget is late ";
+    store.submitFeedback();
+    expect(store.isFeedbackShown).toBe(false);
+    await settle();
+    expect(api.sendFeedback).toHaveBeenCalledExactlyOnceWith("Widget is late");
+    expect(noticeText(store.notice!)).toBe("Feedback sent");
+    expect(store.feedbackMessage).toBe("");
+    vi.advanceTimersByTime(noticeDuration);
+    expect(store.notice).toBeNull();
+  });
+
+  it("a failed send says so and keeps the text for the next try (046 #27)", async () => {
+    const { store, queues } = await loaded({ cards: [[basicCard("a")]] });
+    queues.sendFeedback = [new ApiError("offline")];
+    store.openFeedback();
+    store.feedbackMessage = "Widget is late";
+    store.submitFeedback();
+    await settle();
+    expect(noticeText(store.notice!)).toBe("Couldn't send the feedback");
+    expect(store.feedbackMessage).toBe("Widget is late");
+    store.openFeedback();
+    expect(store.feedbackMessage).toBe("Widget is late");
+  });
+});
+
 describe("person photos (AC 15)", () => {
   it("a broken prompt photo skips the card and files broken_photo once, silently", async () => {
     const { store, api } = await loaded({ cards: [[personCard("p"), basicCard("b")]] });

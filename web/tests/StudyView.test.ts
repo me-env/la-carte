@@ -1,5 +1,5 @@
 // Study's markup and keys (spec 034 ACs 8–14, 16, 18, 19, 21, 23), driven through the real store and a fake api.
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Study from "../src/components/Study.svelte";
 import { ApiError } from "../src/lib/api";
@@ -26,6 +26,9 @@ const labels = (rating: string) => {
   const [shown, reserved] = first!.classList.contains("invisible") ? [second!, first!] : [first!, second!];
   return { shown: shown.textContent, reserved: reserved.textContent };
 };
+/** The open menu's buttons, by test id. */
+const menuItems = () =>
+  [...document.querySelectorAll("dialog[open] button")].map((button) => button.getAttribute("data-testid"));
 const testids = () => [...document.querySelectorAll("[data-testid]")].map((el) => el.getAttribute("data-testid"));
 
 describe("Study", () => {
@@ -159,12 +162,90 @@ describe("Study", () => {
       "I doubt this is correct",
       "I want it phrased differently",
       "Other…",
+      "Settings",
+      "Connect an AI App",
+      "Send Feedback",
       "Cancel",
     ]);
     await fireEvent.click(screen.getByTestId("study.report.drop"));
     await settle();
     expect(api.reportCard).toHaveBeenCalledWith("a", "drop", undefined);
     expect(screen.getByTestId("study.reportNotice").textContent?.trim()).toBe("Reported");
+  });
+
+  it("a right-click on the revealed card opens the menu, the browser's prevented (spec 046 #22)", async () => {
+    await shown({ cards: [[basicCard("a")]] });
+    await press(" ");
+    expect(await fireEvent.contextMenu(screen.getByTestId("study.card"))).toBe(false);
+    await settle();
+    expect(menuItems()).toEqual([
+      "study.report.ask",
+      "study.report.wrong",
+      "study.report.drop",
+      "study.report.doubt",
+      "study.report.rephrase",
+      "study.report.other",
+      "study.menu.settings",
+      "study.menu.connect",
+      "study.menu.feedback",
+      "study.report.cancel",
+    ]);
+  });
+
+  it("a right-click on the hidden card or a message opens only the app section; the card stays hidden (046 #23)", async () => {
+    const appOnly = ["study.menu.settings", "study.menu.connect", "study.menu.feedback", "study.report.cancel"];
+    await shown({ cards: [[basicCard("a")]] });
+    await fireEvent.contextMenu(screen.getByTestId("study.front"));
+    expect(menuItems()).toEqual(appOnly);
+    expect(screen.queryByTestId("study.back")).toBeNull();
+    cleanup();
+    for (const init of [{ cards: [[]] }, { cards: [[]], stats: [stats({ total: 0 })] }]) {
+      await shown(init);
+      await fireEvent.contextMenu(screen.getByTestId("study.message"));
+      expect(menuItems()).toEqual(appOnly);
+      cleanup();
+    }
+  });
+
+  it("keeps the browser's menu on a selection, a button or the open edit field (046 #24)", async () => {
+    await shown({ cards: [[basicCard("a", "serendipity", "luck")]] });
+    await press(" ");
+    expect(await fireEvent.contextMenu(screen.getByTestId("study.rate.good"))).toBe(true);
+    window.getSelection()!.selectAllChildren(screen.getByTestId("study.back"));
+    expect(await fireEvent.contextMenu(screen.getByTestId("study.card"))).toBe(true);
+    window.getSelection()!.removeAllRanges();
+    await fireEvent.click(screen.getByTestId("study.back"), { detail: 1 });
+    expect(await fireEvent.contextMenu(screen.getByTestId("study.backField"))).toBe(true);
+    expect(await fireEvent.contextMenu(screen.getByTestId("study.card"))).toBe(true);
+    await settle();
+    expect(document.querySelector("dialog[open]")).toBeNull();
+  });
+
+  it("Settings closes the menu and goes to Settings (046 #26)", async () => {
+    const setup = studyStore({ cards: [[]] });
+    const onSettings = vi.fn();
+    render(Study, { store: setup.store, onSettings });
+    await settle();
+    await fireEvent.contextMenu(screen.getByTestId("study.message"));
+    await fireEvent.click(screen.getByTestId("study.menu.settings"));
+    expect(onSettings).toHaveBeenCalledOnce();
+    expect(document.querySelector("dialog[open]")).toBeNull();
+  });
+
+  it("Send Feedback: 2000 characters at most, Send off while blank, posts and says Feedback sent (046 #27)", async () => {
+    const { api } = await shown({ cards: [[basicCard("a")]] });
+    await fireEvent.contextMenu(screen.getByTestId("study.card"));
+    await fireEvent.click(screen.getByTestId("study.menu.feedback"));
+    const field = screen.getByTestId("study.feedback.message") as HTMLInputElement;
+    const send = screen.getByTestId("study.feedback.send") as HTMLButtonElement;
+    expect(field.maxLength).toBe(2000);
+    expect(send.disabled).toBe(true);
+    await fireEvent.input(field, { target: { value: "Widget is late" } });
+    expect(send.disabled).toBe(false);
+    await fireEvent.click(send);
+    await settle();
+    expect(api.sendFeedback).toHaveBeenCalledExactlyOnceWith("Widget is late");
+    expect(screen.getByTestId("study.reportNotice").textContent?.trim()).toBe("Feedback sent");
   });
 
   it("a double-click on a hidden answer only reveals; on a revealed card it opens the report menu (AC 16)", async () => {

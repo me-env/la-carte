@@ -310,11 +310,16 @@
     {:else if route.name === "tokens" && tokens}
       <AccessTokens store={tokens} wide onBack={() => close("/app/settings")} />
     {:else}
-      <Study store={study} wide />
+      <Study store={study} wide onSettings={() => go("/app/settings")} />
     {/if}
   </Shell>
 {:else if auth.kind === "signedIn" && study && deck}
-  <Study store={study} onDeck={() => navigate("/app/cards")} onAdd={() => navigate(editorPath(null))} />
+  <Study
+    store={study}
+    onDeck={() => navigate("/app/cards")}
+    onAdd={() => navigate(editorPath(null))}
+    onSettings={() => navigate("/app/settings")}
+  />
   {#if route.name !== "study" && route.name !== "callback"}
     <Deck
       store={deck}

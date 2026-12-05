@@ -16,13 +16,21 @@
   // composition, moved into a centred 640 × 600 column from 720 px. Deck and Add (and D, N) open the sheets' routes.
   // From 1024 px the sidebar has Cards and New card: App passes neither, and the bar keeps only its middle slot.
   // Back (and B) shows the cards rated this session, newest first; Esc returns to the live card (spec 038). Its id is
-  // `study.previous`: `study.back` is the answer's.
+  // `study.previous`: `study.back` is the answer's. A right-click on the card or the centred message opens the Study
+  // menu (spec 046).
   let {
     store,
     wide = false,
     onDeck,
     onAdd,
-  }: { store: StudyStore; wide?: boolean; onDeck?: () => void; onAdd?: () => void } = $props();
+    onSettings,
+  }: {
+    store: StudyStore;
+    wide?: boolean;
+    onDeck?: () => void;
+    onAdd?: () => void;
+    onSettings?: () => void;
+  } = $props();
 
   const ratingKeys = new RatingKeys();
   let heldArrow = $state<Rating | null>(null);
@@ -53,6 +61,7 @@
       shortcutsOpen ||
       store.isReportMenuShown ||
       store.isReportCommentShown ||
+      store.isFeedbackShown ||
       !!document.querySelector("dialog[open], :popover-open")
     );
   }
@@ -107,6 +116,15 @@
     const rating = ratingKeys.release(event.key);
     heldArrow = ratingKeys.heldArrow;
     if (rating) store.rate(rating);
+  }
+
+  /** The browser's own menu stays where it is useful: a selection (Copy), a link, a button, a field, an edit. */
+  function oncontextmenu(event: MouseEvent) {
+    if (window.getSelection()?.toString()) return;
+    if ((event.target as Element).closest("a, button, input, textarea")) return;
+    if (store.editing !== null) return;
+    event.preventDefault();
+    store.openMenu();
   }
 
   function onvisibilitychange() {
@@ -174,34 +192,38 @@
       {/if}
     </header>
 
-    {#if store.revisited}
-      {#key store.revisiting}
-        <CardFace {store} past={store.revisited.card} />
-      {/key}
-    {:else if store.phase.kind === "studying" && store.card}
-      <CardFace {store} />
-    {:else}
-      <main id="study-stage" class="grid min-h-0 flex-1 place-items-center overflow-y-auto px-6">
-        <div class="mb-12 grid justify-items-center gap-6 text-center">
-          {#if store.phase.kind === "caughtUp"}
-            <div data-testid="study.logo"><Logo variant="launch" class="size-16" /></div>
-            <h1 class="text-card-1 font-medium tracking-title" data-testid="study.message">All caught up</h1>
-            {#if store.phase.nextDue}
-              <p class="text-subheadline text-ink-secondary" data-testid="study.nextDue">
-                {nextDueText(store.phase.nextDue, new Date())}
-              </p>
+    <!-- The study area: the card or the centred message, whichever shows. `contents`: no box of its own. -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="contents" {oncontextmenu}>
+      {#if store.revisited}
+        {#key store.revisiting}
+          <CardFace {store} past={store.revisited.card} />
+        {/key}
+      {:else if store.phase.kind === "studying" && store.card}
+        <CardFace {store} />
+      {:else}
+        <main id="study-stage" class="grid min-h-0 flex-1 place-items-center overflow-y-auto px-6">
+          <div class="mb-12 grid justify-items-center gap-6 text-center">
+            {#if store.phase.kind === "caughtUp"}
+              <div data-testid="study.logo"><Logo variant="launch" class="size-16" /></div>
+              <h1 class="text-card-1 font-medium tracking-title" data-testid="study.message">All caught up</h1>
+              {#if store.phase.nextDue}
+                <p class="text-subheadline text-ink-secondary" data-testid="study.nextDue">
+                  {nextDueText(store.phase.nextDue, new Date())}
+                </p>
+              {/if}
+            {:else if store.phase.kind === "empty"}
+              {@render message("No cards yet", "Ask your agent to add some")}
+            {:else if store.phase.kind === "offline"}
+              {@render message("Can't reach your deck")}
+              <IconButton icon="retry" label="Retry" testid="study.retry" onclick={() => store.retry()} />
+            {:else if store.phase.kind === "loading" && showLoadingMark}
+              <Logo variant="loading" class="size-16" />
             {/if}
-          {:else if store.phase.kind === "empty"}
-            {@render message("No cards yet", "Ask your agent to add some")}
-          {:else if store.phase.kind === "offline"}
-            {@render message("Can't reach your deck")}
-            <IconButton icon="retry" label="Retry" testid="study.retry" onclick={() => store.retry()} />
-          {:else if store.phase.kind === "loading" && showLoadingMark}
-            <Logo variant="loading" class="size-16" />
-          {/if}
-        </div>
-      </main>
-    {/if}
+          </div>
+        </main>
+      {/if}
+    </div>
 
     {#if store.revisited}
       <RatingRow
@@ -224,5 +246,5 @@
   </div>
 </div>
 
-<ReportMenu {store} />
+<ReportMenu {store} {onSettings} />
 <Shortcuts open={shortcutsOpen} {wide} onClose={() => (shortcutsOpen = false)} />

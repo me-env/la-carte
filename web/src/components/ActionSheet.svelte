@@ -18,6 +18,7 @@
     cancelTestid,
     onClose,
     children,
+    more,
   }: {
     open: boolean;
     label: string;
@@ -26,6 +27,8 @@
     cancelTestid: string;
     onClose: () => void;
     children: Snippet;
+    /** A second group of items, between the first and Cancel (the Study menu's app section, spec 046). */
+    more?: Snippet;
   } = $props();
 
   const group = "overflow-hidden rounded-alert bg-surface-raised separators-inset md:shadow-alert";
@@ -41,6 +44,11 @@
   <div class={group} {role}>
     {@render children()}
   </div>
+  {#if more}
+    <div class="{group} mt-2">
+      {@render more()}
+    </div>
+  {/if}
   <div class="{group} mt-2">
     <button type="button" class="{actionItem} font-semibold" data-testid={cancelTestid} onclick={onClose}>
       Cancel
