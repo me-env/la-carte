@@ -1,7 +1,7 @@
 name: CI
 # Pipeline map, gates and timings: docs/ci-cd.md.
 #   pull_request            API + web + API image + iOS unit + UI smoke (≈10 min)
-#   push to main            API + web + API image + E2E → Deploy API; iOS unit; UI build once → full UI suite (12 shards) + E2E
+#   push to main            API + web + API image + E2E → Deploy API; iOS unit; UI build once → full UI suite (14 shards) + E2E
 #   nightly, manual run     everything, same as a push to main (manual run on main also re-tries the deploy)
 #   manual run + web_e2e_args  Web E2E only (Linux, those Playwright args), branches only: docs/ci-cd.md → Web E2E
 # Path filters (job "changes", ci/changes.sh): PRs and pushes run only what their changes need. docs-only: nothing;
@@ -348,49 +348,63 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 12 shards of ≈ 16–23 min of tests each (median) on xcode-27, ≤ 27 at the worst measured (runs 46876512984 to
-        # 47035038763; docs/ci-cd.md → Shards). The step stops the tests at 36 min (≈ 33 min of test cases) and times out
-        # at 40; warning above 30. Per-class time on CI varies up to 1.5× between runs (shared runners), so a shard's
-        # median stays ≤ ≈ 22 min: its slow run plus one retried test still fits. ConnectAI's light/dark coding-agent
-        # tests run in connect-ai-agents, the rest of ConnectAI in connect-ai-guides. The last shard runs every class the
-        # others don't name (-skip-testing), so a new UI test class always runs somewhere: move it to a named shard as
-        # soon as it lands (rest is sized for ≈ 20 min; a class left there hit the deadline on 5 runs, 2026-12-02/03).
+        # 14 shards of ≈ 20–21 min of tests each (median) on xcode-27, `rest` ≈ 18 (room for a new class), measured per
+        # class on runs 47513586720 to 47570263474 (docs/ci-cd.md → Shards). The step stops the tests at 36 min (≈ 33 min
+        # of test cases) and times out at 40; warning above 30. Per-class time on CI varies up to 1.3–1.5× between runs
+        # (shared runners), so a shard's median stays ≤ ≈ 21 min: its slow run plus one retried test still fits. Classes
+        # too long for one shard are split by test (-only-testing a few tests in one shard, -skip-testing them where the
+        # rest of the class runs, so a new test in the class still runs): ConnectAI, Deck, Notes, CardFont. The last shard
+        # runs every class the others don't name (-skip-testing), so a new UI test class always runs somewhere: move it to
+        # a named shard as soon as it lands (a class left there hit the deadline on 5 runs, 2026-12-02/03).
         # MarketingUITests is not a test suite (demo frames, owner: marketing) and never runs on CI. Quarantined tests
         # (owner, fix: docs/ci-cd.md → Quarantine) are -skip-testing'd in their shard.
         shard:
           - name: notes
             tests: >-
               -only-testing:LaCarteUITests/NotesUITests
-              -only-testing:LaCarteUITests/StudyRevealLiftUITests
+              -skip-testing:LaCarteUITests/NotesUITests/testNoteEditor_personCreateEditDelete
+              -only-testing:LaCarteUITests/RefreshUITests
           - name: deck
-            tests: -only-testing:LaCarteUITests/DeckUITests
+            tests: >-
+              -only-testing:LaCarteUITests/DeckUITests
+              -skip-testing:LaCarteUITests/DeckUITests/testDeckLabels_everyLabel
+              -skip-testing:LaCarteUITests/DeckUITests/testDeckLabels_afterRatingGood
+              -skip-testing:LaCarteUITests/DeckUITests/testDeckLabels_buriedSibling
+              -skip-testing:LaCarteUITests/DeckUITests/testDeckLabels_reported
+              -skip-testing:LaCarteUITests/DeckUITests/testDeckLabels_matchStudy_liveAPI
+              -only-testing:LaCarteUITests/CardFontUITests/testCardFont_study_forest
           - name: edit-study
             tests: >-
               -only-testing:LaCarteUITests/StudyEditUITests
+              -only-testing:LaCarteUITests/TapEditUITests
               -only-testing:LaCarteUITests/LaCarteUITests
-              -only-testing:LaCarteUITests/StudyUITests
-              -only-testing:LaCarteUITests/LaunchUITests
-              -only-testing:LaCarteUITests/StudyLengthsUITests
           - name: widget
             tests: >-
               -only-testing:LaCarteUITests/WidgetUITests
-              -only-testing:LaCarteUITests/StudyLineBreakUITests
-              -only-testing:LaCarteUITests/StudyMenuUITests
               -only-testing:LaCarteUITests/DeckFilterUITests
+          - name: study-menu
+            tests: >-
+              -only-testing:LaCarteUITests/StudyMenuUITests
+              -only-testing:LaCarteUITests/StudyLengthsUITests
           - name: ratings
             tests: >-
               -only-testing:LaCarteUITests/RatingsUITests
-              -only-testing:LaCarteUITests/CardFontUITests/testCardFont_settingsControlsLiveAndRelaunch
+              -only-testing:LaCarteUITests/DeckUITests/testDeckLabels_everyLabel
+              -only-testing:LaCarteUITests/DeckUITests/testDeckLabels_afterRatingGood
+              -only-testing:LaCarteUITests/DeckUITests/testDeckLabels_buriedSibling
+              -only-testing:LaCarteUITests/DeckUITests/testDeckLabels_reported
+              -only-testing:LaCarteUITests/DeckUITests/testDeckLabels_matchStudy_liveAPI
           - name: theme-report
             tests: >-
               -only-testing:LaCarteUITests/ThemeUITests
               -only-testing:LaCarteUITests/ReportUITests
+              -only-testing:LaCarteUITests/StudyUITests
           - name: study-logo
             tests: >-
+              -only-testing:LaCarteUITests/StudyMilestonesUITests
               -only-testing:LaCarteUITests/StudyAnswerAlignUITests
               -only-testing:LaCarteUITests/LogoUITests
-              -only-testing:LaCarteUITests/StudyMilestonesUITests
-              -only-testing:LaCarteUITests/RefreshUITests
+              -only-testing:LaCarteUITests/CardFontUITests/testCardFont_study_light
           - name: connect-ai-agents
             tests: >-
               -only-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken_claudeCodeCodex_light
@@ -398,6 +412,7 @@ jobs:
               -only-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken_openCodePiVibeCLI_light
               -only-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken_openCodePiVibeCLI_dark
               -only-testing:LaCarteUITests/ActivityUITests
+              -only-testing:LaCarteUITests/LaunchUITests
           - name: connect-ai-guides
             tests: >-
               -only-testing:LaCarteUITests/ConnectAIUITests
@@ -405,18 +420,21 @@ jobs:
               -skip-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken_claudeCodeCodex_dark
               -skip-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken_openCodePiVibeCLI_light
               -skip-testing:LaCarteUITests/ConnectAIUITests/testConnectAI_codingAgentGuidesAndToken_openCodePiVibeCLI_dark
-              -only-testing:LaCarteUITests/CardFontUITests/testCardFont_study_dark
-          - name: settings-signin
+              -only-testing:LaCarteUITests/CardFontUITests/testCardFont_settingsControlsLiveAndRelaunch
+          - name: settings-tokens
             tests: >-
               -only-testing:LaCarteUITests/SettingsUITests
+              -only-testing:LaCarteUITests/AccessTokensUITests
+          - name: signin-notes
+            tests: >-
               -only-testing:LaCarteUITests/SignInUITests
-              -only-testing:LaCarteUITests/TapEditUITests
-          - name: curves-tokens
+              -only-testing:LaCarteUITests/NotesUITests/testNoteEditor_personCreateEditDelete
+              -only-testing:LaCarteUITests/CardFontUITests/testCardFont_study_dark
+          - name: curves-lines
             tests: >-
               -only-testing:LaCarteUITests/CurvesUITests
-              -only-testing:LaCarteUITests/AccessTokensUITests
-              -only-testing:LaCarteUITests/CardFontUITests/testCardFont_study_light
-              -only-testing:LaCarteUITests/CardFontUITests/testCardFont_study_forest
+              -only-testing:LaCarteUITests/StudyLineBreakUITests
+              -only-testing:LaCarteUITests/StudyRevealLiftUITests
           - name: rest
             tests: >-
               -only-testing:LaCarteUITests
@@ -455,7 +473,7 @@ jobs:
           xcode-version: latest-stable
       - name: Boot simulator (background; appearance switching for dark UI tests)
         run: ci/boot-simulator.sh --start
-      # download-artifact has no retry: a second try after 30 s (ETIMEDOUT failed settings-signin, 2026-12-04)
+      # download-artifact has no retry: a second try after 30 s (ETIMEDOUT failed a shard, 2026-12-04)
       - id: products
         continue-on-error: true
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
@@ -527,7 +545,7 @@ jobs:
         run: nohup ci/host-load.sh "$RUNNER_TEMP/host-load.log" >/dev/null 2>&1 &
       - name: Boot simulator (background)
         run: ci/boot-simulator.sh --start
-      # download-artifact has no retry: a second try after 30 s (ETIMEDOUT failed settings-signin, 2026-12-04)
+      # download-artifact has no retry: a second try after 30 s (ETIMEDOUT failed a shard, 2026-12-04)
       - id: products
         continue-on-error: true
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0

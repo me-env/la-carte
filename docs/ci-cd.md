@@ -23,9 +23,9 @@ push to main ──┬─ API ────────────────�
                ├─ iOS unit tests                     ├─► Deploy API (Dokploy) → wait → scripts/api-live-check.sh
                └─ iOS UI build (once: build-for-testing → artifact `ui-products`)
                     ├─ iOS E2E (live API), same build ┘    ≈ 19 min after the run starts
-                    └─ iOS UI, 12 shards (light + dark), no build: download, boot, test
-                         notes │ deck │ edit-study │ widget │ ratings │ theme-report │ study-logo │
-                         connect-ai-agents │ connect-ai-guides │ settings-signin │ curves-tokens │ rest
+                    └─ iOS UI, 14 shards (light + dark), no build: download, boot, test
+                         notes │ deck │ edit-study │ widget │ study-menu │ ratings │ theme-report │ study-logo │
+                         connect-ai-agents │ connect-ai-guides │ settings-tokens │ signin-notes │ curves-lines │ rest
 
 nightly 03:00 UTC (schedule) and manual run (workflow_dispatch): same jobs as a push to main.
 The deploy job runs only on push and on a manual run of main.
@@ -41,8 +41,8 @@ order (the deploy job also has its own `deploy-api` group). A run per commit is 
 5 macOS jobs and a full run uses 6.
 The free plan runs at most 5 macOS jobs at once: unit tests + the UI build start together; when the build ends,
 E2E and 3 shards start (unit tests still run, ≈ 20 min since `ScreenColorTests` takes ≈ 14 min on CI); 2 more
-shards start when the unit job and E2E end (≈ 13 min later), the other 7 as earlier shards end (≈ 365 macOS
-job-minutes per full run, so the last shard ends ≈ 85 min after the UI build).
+shards start when the unit job and E2E end (≈ 13 min later), the other 9 as earlier shards end (≈ 400 macOS
+job-minutes per full run, so the last shard ends ≈ 85–90 min after the UI build).
 A `pending` run on `main` is waiting for the running one (a full run is ≈ 45–55 min), not stuck. The 5 macOS slots
 are per account, not per group: a nightly (own group) and manual runs on `ci-*` branches (one group per ref) start
 next to `main`'s running run and take its slots, so it can sit with queued shards for hours (2026-11-30: main
@@ -74,7 +74,7 @@ Speed settings (measured 2026-11-22, run 45032373007):
   that ran no test at all (`TESTS: none run`): it waits 30 s and retries once. A failing test is retried once only in
   the full-suite shards (see *Flaky tests*); smoke, E2E and local runs never retry (E2E: see *E2E host load*).
 - The `ui-products` download (shards and E2E) is tried twice, 30 s apart (`continue-on-error` on the first
-  `download-artifact`, which has no retry of its own): `ETIMEDOUT` failed the settings-signin shard on 2026-12-04.
+  `download-artifact`, which has no retry of its own): `ETIMEDOUT` failed the `settings-signin` shard on 2026-12-04.
 
 Screenshots: each UI job uploads its own artifact (`screenshots-smoke`, `screenshots-<shard>`, `screenshots-e2e`). Just
 before the upload, `ci/artifact-safe-names.sh qa/screenshots` replaces the characters `upload-artifact` rejects
@@ -247,30 +247,32 @@ download/boot; 138 min of tests): 5 shards end ≈ +48 min after the build, 6 �
 took 39 of its 40 min). Cost: ≈ +20 macOS runner-minutes per run (more `download + boot`), so a queued run behind it
 waits ≈ 4 min longer.
 
-Xcode 27.2 / iOS 27.2 (`xcode-27`, 2026-12-01) is ≈ 1.25× slower per test than macos-26 (median over the 122 tests
-that ran in both 46602676807 and 46632217665; 27 tests were faster, 37 over 1.5× slower). Estimates below: the
-xcode-27 run 46632217665 where the class finished, else 1.25 × the macos-26 mean of runs 46544230927, 46545248012,
-46602676807, 46604262858, 46619299226 (retries included).
+Per-class times below: minutes of test cases on xcode-27 (retries included), median (worst) over the shard jobs of
+runs 47513586720, 47534478622, 47541248008, 47547091973, 47555815078, 47557848118, 47570263474 that ran the whole
+class (cancelled jobs count when the class finished). A class or test split out of its class is named by its tests.
 
-| Shard | Classes: median (worst) min of tests on xcode-27, retries included, runs 46876512984–47035038763 | Shard median (worst) |
+| Shard | Classes: median (worst) min of tests | Shard median |
 |---|---|---|
-| notes | Notes 21.0 (23.2), StudyRevealLift 1.5 (1.9) | 22.5 (24.7) |
-| deck | Deck 23.5 (26.5) | 23.5 (26.5) |
-| edit-study | StudyEdit 11.0 (15.0), Study 2.0, LaCarte 1.9, Launch 1.3, StudyLengths 6.6 (7.2) | 22.8 (27) |
-| widget | Widget 16.6 (22.4), StudyLineBreak 1.6 (1.9), DeckFilter ≈ 2–3 (new, 045), StudyMenu (spec 046, new: ≈ 6.1 locally, ≈ 8 estimated) | ≈ 28 (≈ 35): over the rule, rebalance after their first CI times |
-| ratings | Ratings 17.0 (19.6), CardFont `settingsControlsLiveAndRelaunch` ≈ 2–4 | ≈ 20 (≈ 23.5) |
-| theme-report | Theme 13.8 (17.2), Report 10.0 (10.1) | 23.8 (27.3) |
-| study-logo | StudyAnswerAlign 6.4 (10.6), StudyMilestones 6.0 (10.4), Logo 5.2 (5.7), Refresh 4.2 (5.5) | 22.3 (26.5) |
-| connect-ai-agents | ConnectAI `codingAgentGuidesAndToken_*_{light,dark}` 16.8 (18.0), Activity 4.8 (7.5) | 22 (25.5) |
-| connect-ai-guides | ConnectAI, the other tests 18.1 (20.5), CardFont `study_dark` 3.7 | ≈ 21.8 (24.2) |
-| settings-signin | Settings 9.7 (13.5), SignIn 8.2 (12.1), TapEdit (spec 044, new: ≈ 3 locally) | ≈ 21 (≈ 28.6) |
-| curves-tokens | Curves 11.0 (14.2), AccessTokens 5.1 (9.0), CardFont `study_light` 2.7 + `study_forest` 0.7 | ≈ 19.4 (26.6) |
-| rest | Rerate 7.0 (7.5), InstantFrame ≈ 5–6 (6.3), Transit ≈ 7 (never reached on CI; 4 mock tests), StudyLatency (live only, skips) + any new class | ≈ 19 (≈ 22) |
+| notes | Notes without `personCreateEditDelete` 16.7, Refresh 4.1 (5.3) | 20.8 |
+| deck | Deck without `testDeckLabels_*` ≈ 20 (≈ 25.7), CardFont `study_forest` 0.5 | 20.5 |
+| edit-study | StudyEdit 12.7 (16.2), TapEdit ≈ 6 (≈ 9.5; 1 full run: 5.2), LaCarte 1.9 | 20.6 |
+| widget | Widget 14.6 (18.7), DeckFilter 5.5 (8.6) | 20.1 |
+| study-menu | StudyMenu 15.5 (16.7), StudyLengths 5.4 (5.8) | 20.9 |
+| ratings | Ratings 14.1 (17.0), Deck `testDeckLabels_*` 6.2 (7.7) | 20.3 |
+| theme-report | Theme 10.0 (11.7), Report 8.9 (12.3), Study 1.7 | 20.6 |
+| study-logo | StudyMilestones 8.1 (11.6), StudyAnswerAlign 5.3 (6.2), Logo 5.1, CardFont `study_light` 2.3 | 20.8 |
+| connect-ai-agents | ConnectAI `codingAgentGuidesAndToken_*_{light,dark}` 14.0, Activity 5.8 (6.7), Launch 1.1 | 20.9 |
+| connect-ai-guides | ConnectAI, the other tests 16.1, CardFont `settingsControlsLiveAndRelaunch` 4.5 | 20.6 |
+| settings-tokens | Settings 13.0 (13.2), AccessTokens 6.7 (7.7) | 19.7 |
+| signin-notes | SignIn 11.5 (16.4), Notes `personCreateEditDelete` 7.1 (9.6), CardFont `study_dark` 2.5 | 21.1 |
+| curves-lines | Curves 12.1 (13.2), StudyLineBreak 6.9 (10.3), StudyRevealLift 1.8 (3.8) | 20.8 |
+| rest | InstantFrame 7.5 (8.2), Transit 5.1 (13.4), Rerate 5.0 (6.0), StudyLatency (live only, skips) + any new class | 17.6 |
 
 Each shard job ≈ tests + ≈ 2 min (xcodebuild start, export) + ≈ 6–8 min (setup, download, boot, upload): ≈ 25–33
 min. The step stops at 36 min, which leaves ≈ 33 min of test cases. A class's time varies up to 1.5× from run to run
-(shared runners: app launches 9–18 s, single queries 10–30 s on bad runs), so the rule is **median ≤ ≈ 22 min of tests
-per shard**: its slow run (≤ ≈ 30) plus one retried test still fits. A test burning its 600 s allowance and its retry
+(shared runners: app launches 9–18 s, single queries 10–30 s on bad runs), so the rule is **median ≤ ≈ 21 min of tests
+per shard**: its slow run (≤ ≈ 28) plus one retried test still fits. A class over ≈ 15 min is split by test
+(`-only-testing` the moved tests in one shard, `-skip-testing` them where the rest of the class runs). A test burning its 600 s allowance and its retry
 does not, by design (it is stopped, its screenshots uploaded).
 
 Why 12 (2026-12-03): one simulator per runner stays (the xcode-27 runner has 3 vCPUs and 7 GB; the slow launches and
@@ -306,6 +308,15 @@ cicd-lead): the 30 min warning alone was ignored for two days.
 36 min deadline in 47089806541 (Curves + AccessTokens alone took 22 min there). Split by test over the three
 smallest shards: the Settings test → `ratings`, `study_dark` → `connect-ai-guides`, `study_light` + `study_forest` →
 `curves-tokens`.
+2026-12-05: 045/046 added DeckFilter (5.5 min on CI) and StudyMenu (15.5, estimated 8) to `widget`: ≈ 42 min of tests,
+it hit the 36 min deadline in 47557848118 and 47570263474 (Widget never ran) and ran 32 min in 47555815078.
+`settings-signin` (Settings 13 + SignIn 11.5 + TapEdit 5–9.5) hit it in 47555815078 and 47570263474; `deck` (26.2,
+31.9 at worst) and `notes` (23.8, 28.5) ran 29.5–34 min steps. The 12 shards held ≈ 285 min of tests (median), ≈ 23.8
+per shard: no balance fits the ≤ 22 rule. Fix: 14 shards (table above), Deck and Notes split by test; new
+`study-menu`, `settings-signin` → `settings-tokens` + `signin-notes`, `curves-tokens` → `curves-lines`. Cost:
+≈ +16 macOS job-minutes per full run (2 × ≈ 8 min setup, download, boot, xcodebuild start), ≈ +4 %, against
+shards that burned 36 min and failed the run. Why 14, not 13: 13 averages 21.9 min, no slack at all; 15 (≈ 19)
+would cost another 8 job-minutes for no shard over the rule.
 
 **Quarantine** (`-skip-testing` in the shard, `ci.yml`). A quarantined test still runs locally and in
 `ui-only.yml`; the owner fixes it, then removes the skip.
