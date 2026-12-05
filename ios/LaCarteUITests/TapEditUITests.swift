@@ -50,27 +50,37 @@ final class TapEditUITests: XCTestCase {
 
   // MARK: - #3
 
-  /// #3: before reveal, one tap on `study.front` reveals (no field), and the reveal is not slower than a tap on the
-  /// empty card area (no double-tap wait on the text). Time = tap call → `study.back` exists, 3 samples each,
-  /// alternating, over the three mock cards and a relaunch; the fastest of each are compared.
+  /// #3: before reveal, one tap on `study.front` reveals (no field) at once: no double-tap wait on the text. 3 front and
+  /// 3 card-area taps, alternating, over the three mock cards and a relaunch.
+  ///
+  /// "At once" is checked by order, not by wall clock (CI 47570263474: front [1.20, 1.08, 3.27] s vs area [0.78, 1.47,
+  /// 0.69] s, runner noise of seconds). `tap()` returns once its event has played and the app is idle; a reveal made
+  /// by the touch itself is on screen ~0.17 s before that (recordings: 0.16-0.18 s before the end of "Synthesize
+  /// event"), so the first query after `tap()`, made without polling, finds `study.back`. A single tap held back by a
+  /// double-tap recognizer fires from a timer ~0.3 s after the touch ends; a pending timer doesn't keep the app busy,
+  /// so `tap()` returns (~0.2 s after the touch locally) with the card still hidden and the query misses the back.
+  /// A slow runner only widens that gap, so it can hide a wait but never invent one; a stray late sample (the touch
+  /// still in flight to the app) is outvoted: it fails when most front taps are late and more than the area taps.
   @MainActor
   func testTapEdit_frontTapBeforeRevealOnlyRevealsAtOnce() {
     XCUIDevice.shared.appearance = .light
-    var times: [String: [TimeInterval]] = ["front": [], "area": []]
+    var late: [String: [Int]] = ["front": [], "area": []]
     for order in [["front", "area", "front"], ["area", "front", "area"]] {
       let app = launch(api: .mock)
       for (i, target) in order.enumerated() {
         XCTAssertTrue(el(app, "study.reveal").waitFor(timeout: 10), "card \(i) not unrevealed")
         Thread.sleep(forTimeInterval: 0.8)  // settled: nothing animating
         let back = el(app, "study.back")
+        XCTAssertFalse(back.exists, "back shown before the \(target) tap (card \(i))")
         let tapped = target == "front" ? el(app, "study.front").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
           : cardArea(app).coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08))
-        let t0 = Date()
         tapped.tap()
+        let t1 = Date()
+        let atOnce = back.exists  // one query, no polling: the app was idle when tap() returned
         XCTAssertTrue(poll(timeout: 5) { back.exists }, "\(target) tap did not reveal card \(i)")
-        let dt = Date().timeIntervalSince(t0)
-        times[target]!.append(dt)
-        note(String(format: "QA044 #3: %@ tap → back shown in %.3f s (card %d)", target, dt, i))
+        note(String(format: "QA044 #3: %@ tap (card %d): back %@ when tap() returned; shown %.3f s after it", target, i,
+                    atOnce ? "present" : "ABSENT", Date().timeIntervalSince(t1)))
+        if !atOnce { late[target]!.append(i) }
         Thread.sleep(forTimeInterval: 1)
         XCTAssertFalse(el(app, "study.frontField").exists, "\(target) tap before reveal opened the front field")
         XCTAssertFalse(el(app, "study.backField").exists, "\(target) tap before reveal opened the back field")
@@ -80,14 +90,9 @@ final class TapEditUITests: XCTestCase {
       }
       app.terminate()
     }
-    // Compare the fastest sample of each: runner load only ever adds latency (CI 47555815078: medians 0.74 vs 0.52 s
-    // from one slow front tap), while a double-tap wait on the text would delay every front tap, its fastest too.
-    let median = { (k: String) -> TimeInterval in times[k]!.sorted()[times[k]!.count / 2] }
-    let fastest = { (k: String) -> TimeInterval in times[k]!.min()! }
-    note(String(format: "QA044 #3: median front %.3f s, area %.3f s; fastest front %.3f s, area %.3f s",
-                median("front"), median("area"), fastest("front"), fastest("area")))
-    XCTAssertLessThan(fastest("front") - fastest("area"), 0.2,
-                      "a tap on the front reveals slower than a tap on the card area: \(times)")
+    let front = late["front"]!.count, area = late["area"]!.count
+    XCTAssertFalse(front >= 2 && front > area,
+                   "front taps that left the card hidden once the app was idle (a deferred, double-tap reveal): \(late)")
   }
 
   // MARK: - #4

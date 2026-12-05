@@ -511,7 +511,9 @@ final class CurvesUITests: XCTestCase {
     return frames
   }
 
-  /// Stub API: one card due in an hour (so Study is caught up at launch) and `curves` on `/cards/curves`.
+  /// Stub API: one card due in three days (so Study is caught up at launch) and `curves` on `/cards/curves`. Not one
+  /// hour: "Next card in 1 hour" turns into "59 minutes" ~30 s after the stub is built, which on a slow runner lands
+  /// between the before/after screenshots of a "nothing changed" check (CI 47570263474).
   @MainActor
   private func launchStub(_ curves: StubCurves) throws -> (StubAPIServer, XCUIApplication) {
     let (server, app, _) = try launchStubDeck(curves)
@@ -521,7 +523,7 @@ final class CurvesUITests: XCTestCase {
   @MainActor
   private func launchStubDeck(_ curves: StubCurves) throws -> (StubAPIServer, XCUIApplication, StubDeck) {
     let deck = StubDeck([.init(id: "aaaaaaaa-0000-0000-0000-000000000001", front: "canine", back: "dog",
-                               due: Date().addingTimeInterval(3600), createdAt: Date())])
+                               due: Date().addingTimeInterval(3 * 86_400 + 3_600), createdAt: Date())])
     let server = StubAPIServer { request in
       StubDeck.route(request.path) == "/cards/curves" ? curves.handle(request) : deck.handle(request)
     }
