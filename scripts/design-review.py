@@ -4061,7 +4061,8 @@ def synthetic_web(out_dir):
 
 
 # ---- Text mode (`--mode text`, 2026-12-03): even lines in a text block (replaces the throwaway pixel scripts of the
-# even-lines QA). Lines by row projection inside each box, the method of `inkLines` (ios/LaCarteUITests). Checks: the module docstring ("Text mode"); the limits:
+# even-lines QA). Lines by row projection inside each box, the method of `inkLines` (ios/LaCarteUITests).
+# Checks: the module docstring ("Text mode"); the limits:
 TEXT_INK_RGB = 60          # L1 RGB distance (0-255 per channel) from the box's dominant colour = ink (ColorProbe)
 TEXT_SPECK_PT = 4.0        # a band of ink rows under this height is a speck (an accent or dot): joined or dropped
 TEXT_JOIN_PT = 3.0         # ... joined to the nearest line within this vertical gap, else dropped
@@ -4301,7 +4302,7 @@ TEXT_SYNTH = {   # fixture -> (the check(s) it must fail, lines, layout, options
     "clean-accents": (None, ["Émile Zola, French novelist", "and critic, défenseur of", "ÉCOLE NORMALE ÉLÈVE"],
                       "centre", {"centered": True, "lines": 3}, False),
     "clean-long-word": (None, ["Marie Curie, physicist and", "chemist, first woman to win", "the Nobel Prize, twice",
-                               "extraordinarily"], "centre", {"centered": True, "lines": 4}, False),   # 53 % of widest
+                               "internationalisation"], "centre", {"centered": True, "lines": 4}, False),   # ~70 % of widest
     "stub": (("last line", "stub"), ["Marie Curie, physicist and", "chemist, first woman to win",
                                      "the Nobel Prize, twice", "Warsaw"], "centre", {"centered": True, "lines": 4},
              False),   # one word, 30 % of widest
