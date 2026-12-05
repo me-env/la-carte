@@ -4,6 +4,7 @@
 # so it never waits behind an app build or a UI suite, and only waits when $UNIT_POOL_SIZE unit runs are going.
 # --render (or LA_CARTE_RENDER_DIR=dir) also writes logo + gallery PNGs (DesignSystemTests/RenderTests).
 # Other args go to xcodebuild, e.g. scripts/ios-test.sh --render -only-testing:DesignSystemTests/RenderTests
+# One Swift Testing test needs its '()': --render -only-testing:ScreenColorTests/StudyRenders/curvesToggle()
 # Real StudyView screens: scripts/ios-test.sh --render -only-testing:ScreenColorTests/StudyRenders (screen-study-*.png)
 # Each finished test prints as it finishes (also into a file), then a `TESTS: …` summary line.
 # Exit code = xcodebuild's (65 test failure, 70 no such simulator, 75 lock timeout, 124 stalled and killed); 0 only if
@@ -71,6 +72,14 @@ for f in s.get("testFailures", []):
     if more > 0 or len(text) > 4000:
         print(f"      … (truncated, {more} more lines)" if more > 0 else f"      … (truncated, {len(text) - 4000} more chars)")
 PY
+  if [ "$S" -eq 3 ] && [ "$STATUS" -eq 0 ]; then  # built fine, 0 tests: a Swift Testing id without its trailing () matches nothing
+    for arg in ${ARGS[@]+"${ARGS[@]}"}; do
+      id="${arg#-only-testing:}"; IFS=/ read -ra parts <<<"$id"
+      if [ "$id" != "$arg" ] && [ "${#parts[@]}" -eq 3 ] && [[ "${parts[2]}" != *"("* ]]; then
+        echo "hint: 0 tests matched; a Swift Testing test needs '()': -only-testing:$id()"
+      fi
+    done
+  fi
   if [ "$S" -ne 0 ] && [ "$S" -ne 3 ]; then echo "⚠️  summary failed: can't tell whether any test ran" >&2; fi
   if [ "$S" -ne 0 ] && [ "$STATUS" -eq 0 ]; then STATUS=66; fi
 fi
