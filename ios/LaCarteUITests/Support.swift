@@ -688,3 +688,39 @@ extension XCTestCase {
     }
   }
 }
+
+// MARK: - Live API (scripts/e2e.sh)
+
+/// How long a test waits for one REST call to the live API. CI runners are slow when the simulator is busy: run
+/// 47547091973 saw `POST /notes` take 16 s on the empty API, so a 10 s wait gave up on a note the API still created
+/// (it leaked into every later empty-deck test). 60 s is URLSession's own request timeout.
+let liveRequestTimeout: TimeInterval = 60
+
+/// One authenticated REST call to the live API (`LA_CARTE_API_TOKEN`): (status, body), status 0 when no response.
+nonisolated func liveCall(_ url: String, method: String = "GET", body: String? = nil) -> (Int, Data?) {
+  var request = URLRequest(url: URL(string: url)!, timeoutInterval: liveRequestTimeout)
+  request.httpMethod = method
+  if let token = ProcessInfo.processInfo.environment["LA_CARTE_API_TOKEN"] {
+    request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+  }
+  if let body {
+    request.httpBody = Data(body.utf8)
+    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+  }
+  nonisolated(unsafe) var result: (Int, Data?) = (0, nil)
+  let done = DispatchSemaphore(value: 0)
+  URLSession.shared.dataTask(with: request) { data, response, _ in
+    result = ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
+    done.signal()
+  }.resume()
+  _ = done.wait(timeout: .now() + liveRequestTimeout + 5)
+  return result
+}
+
+/// Deletes every note of the live deck at `url` (scripts/e2e.sh's empty API). Tests that need the empty deck call it
+/// first and in teardown: a note whose `POST` answered too late for the test to learn its id is gone too.
+nonisolated func clearLiveDeck(_ url: String) {
+  let (_, data) = liveCall(url + "/notes?limit=500")
+  let notes = (data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [[String: Any]]) ?? []
+  for case let id as String in notes.map({ $0["id"] }) { _ = liveCall(url + "/notes/\(id)", method: "DELETE") }
+}

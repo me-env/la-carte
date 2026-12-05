@@ -179,6 +179,7 @@ final class StudyUITests: XCTestCase {
   @MainActor
   func testStudy_emptyDeck_liveAPI() throws {
     let url = try liveURL("LA_CARTE_EMPTY_API_URL")
+    clearLiveDeck(url)  // "No cards yet" needs no note at all: an earlier test's leftovers would read "All caught up"
     XCUIDevice.shared.appearance = .light
     let app = launch(api: .live(url))
     assertEmptyDeck(app)
@@ -375,7 +376,7 @@ final class StudyUITests: XCTestCase {
       result = data
       done.fulfill()
     }.resume()
-    wait(for: [done], timeout: 10)
+    wait(for: [done], timeout: liveRequestTimeout)
     let data = try XCTUnwrap(result, "no response from \(url)")
     return try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
   }

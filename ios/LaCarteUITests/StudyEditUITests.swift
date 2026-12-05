@@ -657,7 +657,7 @@ final class StudyEditUITests: XCTestCase {
       result = data
       done.signal()
     }.resume()
-    _ = done.wait(timeout: .now() + 10)
+    _ = done.wait(timeout: .now() + liveRequestTimeout)
     return result
   }
 

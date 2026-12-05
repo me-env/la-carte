@@ -449,7 +449,7 @@ final class TransitUITests: XCTestCase {
       result = data
       done.signal()
     }.resume()
-    _ = done.wait(timeout: .now() + 20)
+    _ = done.wait(timeout: .now() + liveRequestTimeout)
     return result.flatMap { try? JSONSerialization.jsonObject(with: $0) }
   }
 }

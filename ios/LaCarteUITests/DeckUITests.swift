@@ -930,7 +930,7 @@ final class DeckUITests: XCTestCase {
       result = data
       done.signal()
     }.resume()
-    _ = done.wait(timeout: .now() + 10)
+    _ = done.wait(timeout: .now() + liveRequestTimeout)
     return result
   }
 
@@ -1185,6 +1185,8 @@ extension DeckUITests {
     guard let url = ProcessInfo.processInfo.environment["LA_CARTE_EMPTY_API_URL"], !url.isEmpty else {
       throw XCTSkip("LA_CARTE_EMPTY_API_URL not set — run scripts/e2e.sh")
     }
+    clearLiveDeck(url)  // exactly these 3 notes: an earlier test's leftovers would add rows and Study cards
+    addTeardownBlock { clearLiveDeck(url) }  // also a note whose POST answered after the wait gave up
     func post(_ body: String) throws -> [String: Any] {
       try XCTUnwrap(liveJSON(url + "/notes", method: "POST", body: body) as? [String: Any], "POST /notes \(body)")
     }
@@ -1193,7 +1195,6 @@ extension DeckUITests {
     let flagged = try post(#"{"type":"basic","fields":{"front":"flagged","back":"reported card"},"directions":[{"prompt":["front"]}]}"#)
     let notes = [sibling, fresh, flagged]
     let ids = notes.map { ($0["id"] as? String ?? "").uppercased() }
-    addTeardownBlock { for id in ids { _ = self.liveJSON(url + "/notes/\(id.lowercased())", method: "DELETE") } }
     XCTAssertEqual((sibling["cards"] as? [Any])?.count, 2, "sibling note doesn't have 2 directions: \(sibling)")
     let flaggedCard = try XCTUnwrap((flagged["cards"] as? [[String: Any]])?.first?["id"] as? String)
     XCTAssertNotNil(liveJSON(url + "/cards/\(flaggedCard)/report", method: "POST", body: #"{"reason":"drop"}"#),
@@ -1279,7 +1280,7 @@ extension DeckUITests {
       result = data
       done.signal()
     }.resume()
-    _ = done.wait(timeout: .now() + 10)
+    _ = done.wait(timeout: .now() + liveRequestTimeout)
     return result.flatMap { try? JSONSerialization.jsonObject(with: $0) }
   }
 }

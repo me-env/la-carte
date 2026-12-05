@@ -472,7 +472,7 @@ final class ActivityUITests: XCTestCase {
       result = data
       done.signal()
     }.resume()
-    _ = done.wait(timeout: .now() + 30)
+    _ = done.wait(timeout: .now() + liveRequestTimeout)
     return result
   }
 }
