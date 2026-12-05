@@ -105,7 +105,7 @@ public struct DeckFeature {
     /// "Show All" / "Search All Cards" in a filtered empty state: back to every type, search kept.
     case showAllButtonTapped
     case scenePhaseChanged(ScenePhase)
-    case notesResponse(Result<[Note], any Error>)
+    case notesResponse(Result<Loaded, any Error>)
     case deleteResponse(Result<Note.ID, any Error>)
     case destination(PresentationAction<Destination.Action>)
     case delegate(Delegate)
@@ -116,6 +116,13 @@ public struct DeckFeature {
       /// No credential, the server rejected it after a refresh, or Settings signed out (spec 030c).
       case signInRequired(sessionExpired: Bool)
     }
+  }
+
+  /// The notes of one load with the search and filter it asked for: a reply to an older request can arrive last.
+  public struct Loaded: Equatable, Sendable {
+    var query: String
+    var filter: NoteType?
+    var notes: [Note]
   }
 
   @Dependency(\.activity) var activity
@@ -191,8 +198,13 @@ public struct DeckFeature {
           }
         )
 
-      case let .notesResponse(.success(notes)):
-        state.notes = IdentifiedArray(uniqueElements: notes)
+      case let .notesResponse(.success(loaded)):
+        guard loaded.query == state.query, loaded.filter == state.filter else {
+          // Loads sent in the same instant (Close sets the field, then the filter) start in any order, so the
+          // cancel-in-flight can keep an older one and cancel the current one: ask again for what the screen shows.
+          return loadNotes(&state)
+        }
+        state.notes = IdentifiedArray(uniqueElements: loaded.notes)
         state.phase = .loaded
         if state.query.isEmpty, state.filter == nil {
           state.deck = state.notes
@@ -243,7 +255,7 @@ public struct DeckFeature {
   /// Spec 029: what a deck action tells the activity log; never the search text.
   private func activityEvent(_ action: Action, _ state: State) -> Activity? {
     switch action {
-    case let .notesResponse(.success(notes)): .deckLoaded(count: notes.count, query: !state.query.isEmpty)
+    case let .notesResponse(.success(loaded)): .deckLoaded(count: loaded.notes.count, query: !loaded.query.isEmpty)
     case let .notesResponse(.failure(error)): .failed(.notes, error)
     case let .deleteResponse(.success(id)): .noteDeleted(noteID: id)
     case let .deleteResponse(.failure(error)): .failed(.deleteNote, error)
@@ -275,7 +287,8 @@ public struct DeckFeature {
 
   /// Loads the notes matching the search field and the filter; without a server URL and a credential, asks to sign in
   /// (spec 030c).
-  /// Every load shares one cancel id, so a slow response never overwrites a newer one.
+  /// Every load shares one cancel id, so a slow response never overwrites a newer one; loads sent in the same instant
+  /// can still cancel the wrong one, which `notesResponse` catches.
   private func loadNotes(_ state: inout State, after delay: Duration = .zero) -> Effect<Action> {
     guard apiClient.isConfigured() else {
       state.notes = []
@@ -289,7 +302,13 @@ public struct DeckFeature {
       if delay > .zero {
         try await clock.sleep(for: delay)
       }
-      await send(.notesResponse(Result { try await apiClient.notes(query.isEmpty ? nil : query, filter) }))
+      await send(
+        .notesResponse(
+          Result {
+            Loaded(query: query, filter: filter, notes: try await apiClient.notes(query.isEmpty ? nil : query, filter))
+          }
+        )
+      )
     }
     .cancellable(id: CancelID.load, cancelInFlight: true)
   }

@@ -775,6 +775,30 @@ struct DeckFeatureTests {
     #expect(requests.value == [.init()])
   }
 
+  /// Spec 045 AC 10: Close sends the empty field (a load of People) and the reset (a load of All) in the same instant;
+  /// their effects start in any order, so the People load can cancel the All one and answer last. Its notes are
+  /// dropped and the deck asked again: the list ends on every note, not on People.
+  @Test func aLateAnswerForTheClosedFilterIsDroppedAndTheDeckReloaded() async {
+    let requests = LockIsolated<[Request]>([])
+    var state = loaded(notes)
+    state.notes = [notes[0]]
+    let store = TestStore(initialState: state) {
+      DeckFeature()
+    } withDependencies: { [notes] in
+      $0.apiClient.isConfigured = { true }
+      $0.apiClient.notes = { query, type in
+        requests.withValue { $0.append(Request(query: query, type: type)) }
+        return notes
+      }
+    }
+
+    await store.send(.notesResponse(.success(.init(query: "", filter: .person, notes: [notes[0]]))))
+    await store.receive(\.notesResponse.success) {
+      $0.notes = IdentifiedArray(uniqueElements: self.notes)
+    }
+    #expect(requests.value == [.init()])
+  }
+
   /// Spec 045 decision 11: starting a search, or ending one with All, changes nothing and loads nothing.
   @Test func searchingWithoutAFilterLoadsNothing() async {
     let store = TestStore(initialState: loaded(notes)) {
