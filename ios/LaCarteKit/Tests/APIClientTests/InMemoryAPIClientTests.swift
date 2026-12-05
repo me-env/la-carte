@@ -26,7 +26,7 @@ struct InMemoryAPIClientTests {
       [Card].transitFixtures.first { $0.id == Self.id(id) }?.transit
     })
     #expect(due[0].front == "Line 1: Louvre–Rivoli · ? · Hôtel de Ville")
-    #expect(try await client.notes("châtelet").map { $0.fields["name"] } == ["Châtelet"])
+    #expect(try await client.notes("châtelet", nil).map { $0.fields["name"] } == ["Châtelet"])
   }
 
   /// Spec 039 decision 7, as on the API: a station is never added or edited as a note.
@@ -117,7 +117,7 @@ struct InMemoryAPIClientTests {
     let client = APIClient.inMemory(notes: .fixtures, now: now)
     let laCarte = [Note].fixtures[2]
     func next(_ note: Note) async throws -> Note.Next? {
-      try await client.notes(nil).first { $0.id == note.id }?.next
+      try await client.notes(nil, nil).first { $0.id == note.id }?.next
     }
 
     #expect(try await next(laCarte) == Note.Next(cardId: laCarte.cards[0].id, readyAt: laCarte.cards[0].due))
@@ -140,7 +140,7 @@ struct InMemoryAPIClientTests {
 
   @Test func mockDeckServesTheSameCardsAsBeforeNotes() async throws {
     let client = APIClient.inMemory(cards: .fixtures, now: now)
-    #expect(try await client.notes(nil).map(\.id) == [Card].fixtures.map(\.id))
+    #expect(try await client.notes(nil, nil).map(\.id) == [Card].fixtures.map(\.id))
     #expect(try await client.dueCards(100) == .fixtures)
   }
 
@@ -162,7 +162,7 @@ struct InMemoryAPIClientTests {
 
   @Test func mockNotesDeckHasFourNotesAndSevenCards() async throws {
     let client = APIClient.inMemory(notes: .fixtures, now: now)
-    let notes = try await client.notes(nil)
+    let notes = try await client.notes(nil, nil)
     let ids = (11...15).map { UUID(uuidString: "00000000-0000-0000-0000-0000000000\($0)")! }
 
     #expect(notes.count == 4)
@@ -209,14 +209,24 @@ struct InMemoryAPIClientTests {
 
   @Test func searchMatchesEveryTextFieldButThePhoto() async throws {
     let client = APIClient.inMemory(notes: .fixtures, now: now)
-    #expect(try await client.notes("bakery").map(\.id) == [[Note].fixtures[0].id])
-    #expect(try await client.notes("base64").isEmpty)
+    #expect(try await client.notes("bakery", nil).map(\.id) == [[Note].fixtures[0].id])
+    #expect(try await client.notes("base64", nil).isEmpty)
+  }
+
+  /// Spec 045: the type filter ANDs with the search, as on the API.
+  @Test func notesFilterByTypeAndSearch() async throws {
+    let client = APIClient.inMemory(notes: .fixtures, now: now)
+    let people = [Note].fixtures.filter { $0.type == .person }.map(\.id)
+    #expect(try await client.notes(nil, .person).map(\.id) == people)
+    #expect(try await client.notes("bakery", .person).map(\.id) == [[Note].fixtures[0].id])
+    #expect(try await client.notes("bakery", .basic).isEmpty)
+    #expect(try await client.notes(nil, .station).isEmpty)
   }
 
   @Test func deletingANoteDeletesItsCards() async throws {
     let client = APIClient.inMemory(notes: .fixtures, now: now)
     try await client.deleteNote([Note].fixtures[2].id)
-    #expect(try await client.notes(nil).count == 3)
+    #expect(try await client.notes(nil, nil).count == 3)
     #expect(try await client.dueCards(100).count == 3)
   }
 }

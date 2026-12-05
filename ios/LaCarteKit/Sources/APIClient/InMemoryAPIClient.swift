@@ -163,11 +163,13 @@ extension APIClient {
       curves: { since, from in
         cannedCurves(cards(deck.value), since: since, from: from)
       },
-      notes: { query in
+      notes: { query, type in
         let now = clock()
         let notes = deck.value
         let queued = candidates(notes, at: now)
-        return notes.filter { $0.matches(query) }.map { withNext($0, queued, at: now) }
+        return notes
+          .filter { $0.matches(query) && (type == nil || $0.type == type) }
+          .map { withNext($0, queued, at: now) }
       },
       addNote: { draft in
         if draft.type == .station { throw stationRefused }

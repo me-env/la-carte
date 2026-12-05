@@ -21,7 +21,7 @@ struct DeckFeatureTests {
       DeckFeature()
     } withDependencies: { [notes] in
       $0.apiClient.isConfigured = { true }
-      $0.apiClient.notes = { query in
+      $0.apiClient.notes = { query, _ in
         #expect(query == nil)
         return notes
       }
@@ -99,7 +99,7 @@ struct DeckFeatureTests {
     let client = APIClient.inMemory(
       notes: .labelFixtures(now: now, calendar: paris), now: now, held: [[Note].labelFixturesReported]
     )
-    let labels = try await client.notes(nil).map { $0.queueLabel(now: now, calendar: paris) }
+    let labels = try await client.notes(nil, nil).map { $0.queueLabel(now: now, calendar: paris) }
     #expect(
       labels == [
         "In queue", "New", "Later today", "Tomorrow", "In 3 days", "In 2 weeks", "In 4 months", "Reported",
@@ -115,7 +115,7 @@ struct DeckFeatureTests {
     } withDependencies: { [notes] in
       $0.apiClient.isConfigured = { true }
       $0.continuousClock = clock
-      $0.apiClient.notes = { query in
+      $0.apiClient.notes = { query, _ in
         queries.withValue { $0.append(query) }
         return query == "ser" ? [notes[0]] : notes
       }
@@ -152,7 +152,7 @@ struct DeckFeatureTests {
     } withDependencies: { [notes] in
       $0.apiClient.isConfigured = { true }
       $0.continuousClock = clock
-      $0.apiClient.notes = { query in
+      $0.apiClient.notes = { query, _ in
         guard query == nil else { return [] }
         for await _ in reload.stream {}
         return notes
@@ -190,7 +190,7 @@ struct DeckFeatureTests {
     } withDependencies: { [notes] in
       $0.apiClient.isConfigured = { true }
       $0.continuousClock = clock
-      $0.apiClient.notes = { query in
+      $0.apiClient.notes = { query, _ in
         queries.withValue { $0.append(query) }
         return query == "s" ? [notes[0], notes[2]] : notes
       }
@@ -228,7 +228,7 @@ struct DeckFeatureTests {
       DeckFeature()
     } withDependencies: {
       $0.apiClient.isConfigured = { true }
-      $0.apiClient.notes = { _ in throw Offline() }
+      $0.apiClient.notes = { _, _ in throw Offline() }
     }
 
     await store.send(.onAppear)
@@ -247,7 +247,7 @@ struct DeckFeatureTests {
       DeckFeature()
     } withDependencies: {
       $0.apiClient.isConfigured = { true }
-      $0.apiClient.notes = { [notes] _ in notes }
+      $0.apiClient.notes = { [notes] _, _ in notes }
     }
 
     await store.send(.retryButtonTapped) {
@@ -267,7 +267,7 @@ struct DeckFeatureTests {
     } withDependencies: {
       $0.apiClient.isConfigured = { true }
       $0.apiClient.deleteNote = { id in deck.withValue { $0.removeAll { $0.id == id } } }
-      $0.apiClient.notes = { _ in deck.value }
+      $0.apiClient.notes = { _, _ in deck.value }
     }
 
     await store.send(.rowSwipedToDelete(notes[1].id)) {
@@ -302,7 +302,7 @@ struct DeckFeatureTests {
     } withDependencies: {
       $0.apiClient.isConfigured = { true }
       $0.apiClient.deleteNote = { id in deck.withValue { $0.removeAll { $0.id == id } } }
-      $0.apiClient.notes = { _ in deck.value }
+      $0.apiClient.notes = { _, _ in deck.value }
     }
 
     for (index, note) in notes.prefix(2).enumerated() {
@@ -323,7 +323,7 @@ struct DeckFeatureTests {
     } withDependencies: { [notes] in
       $0.apiClient.isConfigured = { true }
       $0.apiClient.deleteNote = { _ in throw Offline() }
-      $0.apiClient.notes = { _ in notes }
+      $0.apiClient.notes = { _, _ in notes }
     }
 
     await store.send(.rowSwipedToDelete(notes[1].id)) {
@@ -346,7 +346,7 @@ struct DeckFeatureTests {
     } withDependencies: {
       $0.apiClient.isConfigured = { true }
       // Only cancellation ends the first load: if the swipe didn't cancel it, the store would finish with it in flight.
-      $0.apiClient.notes = { _ in
+      $0.apiClient.notes = { _, _ in
         let load = loads.withValue { $0 += 1; return $0 }
         if load == 1 { try await Task.never() }
         return deck.value
@@ -375,7 +375,7 @@ struct DeckFeatureTests {
     } withDependencies: { [notes] in
       $0.apiClient.isConfigured = { true }
       $0.continuousClock = clock
-      $0.apiClient.notes = { query in
+      $0.apiClient.notes = { query, _ in
         queries.withValue { $0.append(query) }
         return query == "ser" ? [notes[0]] : notes
       }
@@ -437,7 +437,7 @@ struct DeckFeatureTests {
       DeckFeature()
     } withDependencies: {
       $0.apiClient.isConfigured = { true }
-      $0.apiClient.notes = { _ in throw APIError(statusCode: 403, message: "Forbidden") }
+      $0.apiClient.notes = { _, _ in throw APIError(statusCode: 403, message: "Forbidden") }
     }
 
     await store.send(.scenePhaseChanged(.active))
@@ -543,7 +543,7 @@ struct DeckFeatureTests {
       DeckFeature()
     } withDependencies: { [notes] in
       $0.apiClient.isConfigured = { true }
-      $0.apiClient.notes = { query in
+      $0.apiClient.notes = { query, _ in
         queries.withValue { $0.append(query) }
         return notes
       }
@@ -580,6 +580,291 @@ struct DeckFeatureTests {
     #expect(chatelet.subtitle == "Paris metro")
     #expect(chatelet.stateText == "2 cards")
     #expect([Note].transitFixtures[1].stateText == nil)
+  }
+
+  /// Spec 045 AC 3, 6, 13: the rows of the type stay at once, one request asks for that type, and the cached deck
+  /// keeps every note.
+  @Test func pickingATypeShowsOnlyThoseNotesAndKeepsTheFullDeck() async {
+    let requests = LockIsolated<[Request]>([])
+    let store = TestStore(initialState: loaded(notes)) {
+      DeckFeature()
+    } withDependencies: { [notes] in
+      $0.apiClient.isConfigured = { true }
+      $0.apiClient.notes = { query, type in
+        requests.withValue { $0.append(Request(query: query, type: type)) }
+        return notes.filter { type == nil || $0.type == type }
+      }
+    }
+
+    await store.send(\.binding.filter, .person) {
+      $0.filter = .person
+      $0.notes = [self.notes[0]]
+    }
+    await store.receive(\.notesResponse.success)
+    await store.send(\.binding.filter, .basic) {
+      $0.filter = .basic
+      $0.notes = IdentifiedArray(uniqueElements: self.notes.dropFirst())
+    }
+    await store.receive(\.notesResponse.success)
+    await store.send(\.binding.filter, nil) {
+      $0.filter = nil
+      $0.notes = IdentifiedArray(uniqueElements: self.notes)
+    }
+    await store.receive(\.notesResponse.success)
+    #expect(requests.value == [.init(type: .person), .init(type: .basic), .init()])
+  }
+
+  /// Spec 045 AC 6: picking All with an empty search shows the cached deck before the reload lands.
+  @Test func pickingAllShowsTheCachedDeckAtOnce() async {
+    let reload = AsyncStream.makeStream(of: Void.self)
+    var state = loaded(notes)
+    state.filter = .station
+    state.notes = []
+    let store = TestStore(initialState: state) {
+      DeckFeature()
+    } withDependencies: { [notes] in
+      $0.apiClient.isConfigured = { true }
+      $0.apiClient.notes = { _, _ in
+        for await _ in reload.stream {}
+        return notes
+      }
+    }
+    #expect(store.state.message == .noneOfType(.station))
+
+    await store.send(\.binding.filter, nil) {
+      $0.filter = nil
+      $0.notes = IdentifiedArray(uniqueElements: self.notes)
+    }
+    #expect(store.state.message == nil)
+    reload.continuation.finish()
+    await store.receive(\.notesResponse.success)
+  }
+
+  /// Spec 045 AC 5: a search and a filter make one request; a filter change skips the debounce, cancels the pending
+  /// search, and a slower earlier answer never lands.
+  @Test func filterAndSearchCombineAndAFilterChangeLoadsAtOnce() async {
+    let clock = TestClock()
+    let requests = LockIsolated<[Request]>([])
+    let store = TestStore(initialState: loaded(notes)) {
+      DeckFeature()
+    } withDependencies: { [notes] in
+      $0.apiClient.isConfigured = { true }
+      $0.continuousClock = clock
+      $0.apiClient.notes = { query, type in
+        requests.withValue { $0.append(Request(query: query, type: type)) }
+        if type == .basic { try await Task.never() }
+        return type == .person ? [notes[0]] : []
+      }
+    }
+
+    await store.send(\.binding.query, "bak") {
+      $0.query = "bak"
+    }
+    await clock.advance(by: .seconds(0.1))
+    await store.send(\.binding.filter, .basic) {
+      $0.filter = .basic
+      $0.notes = IdentifiedArray(uniqueElements: self.notes.dropFirst())
+    }
+    await store.send(\.binding.filter, .person) {
+      $0.filter = .person
+      $0.notes = []
+    }
+    await store.receive(\.notesResponse.success) {
+      $0.notes = [self.notes[0]]
+    }
+    await clock.advance(by: .seconds(1))
+    #expect(requests.value == [.init(query: "bak", type: .basic), .init(query: "bak", type: .person)])
+
+    await store.send(\.binding.query, "baker") {
+      $0.query = "baker"
+    }
+    await clock.advance(by: .seconds(0.3))
+    await store.receive(\.notesResponse.success)
+    #expect(requests.value.last == .init(query: "baker", type: .person))
+  }
+
+  /// Spec 045 AC 7: "No Stations", and Show All goes back to the whole deck.
+  @Test func showAllLeavesAnEmptyType() async {
+    let store = TestStore(initialState: loaded(notes)) {
+      DeckFeature()
+    } withDependencies: { [notes] in
+      $0.apiClient.isConfigured = { true }
+      $0.apiClient.notes = { _, type in notes.filter { type == nil || $0.type == type } }
+    }
+
+    await store.send(\.binding.filter, .station) {
+      $0.filter = .station
+      $0.notes = []
+    }
+    await store.receive(\.notesResponse.success)
+    let message = store.state.message
+    #expect(message == .noneOfType(.station))
+    #expect(message?.title == "No Stations")
+    #expect(message?.detail == "Show all cards to see the rest of your deck.")
+
+    await store.send(.showAllButtonTapped) {
+      $0.filter = nil
+      $0.notes = IdentifiedArray(uniqueElements: self.notes)
+    }
+    await store.receive(\.notesResponse.success)
+  }
+
+  /// Spec 045 AC 8: no hits of the type; Search All Cards keeps the text and searches every type.
+  @Test func searchAllCardsKeepsTheSearch() async {
+    let requests = LockIsolated<[Request]>([])
+    var state = loaded(notes)
+    state.query = "serendipity"
+    state.notes = [notes[1]]
+    let store = TestStore(initialState: state) {
+      DeckFeature()
+    } withDependencies: { [notes] in
+      $0.apiClient.isConfigured = { true }
+      $0.apiClient.notes = { query, type in
+        requests.withValue { $0.append(Request(query: query, type: type)) }
+        return type == nil ? [notes[1]] : []
+      }
+    }
+
+    await store.send(\.binding.filter, .person) {
+      $0.filter = .person
+      $0.notes = []
+    }
+    await store.receive(\.notesResponse.success)
+    let message = store.state.message
+    #expect(message == .noFilteredMatches(.person, query: "serendipity"))
+    #expect(message?.title == #"No Results for "serendipity""#)
+    #expect(message?.detail == "in People")
+
+    await store.send(.showAllButtonTapped) {
+      $0.filter = nil
+    }
+    await store.receive(\.notesResponse.success) {
+      $0.notes = [self.notes[1]]
+    }
+    #expect(requests.value == [.init(query: "serendipity", type: .person), .init(query: "serendipity")])
+  }
+
+  /// Spec 045 AC 10, decision 11: cancelling the search resets the hidden filter and shows the cached deck at once.
+  @Test func cancellingTheSearchResetsTheFilter() async {
+    let reload = AsyncStream.makeStream(of: Void.self)
+    let requests = LockIsolated<[Request]>([])
+    var state = loaded(notes)
+    state.isSearching = true
+    state.filter = .person
+    state.query = "bak"
+    state.notes = [notes[0]]
+    let store = TestStore(initialState: state) {
+      DeckFeature()
+    } withDependencies: { [notes] in
+      $0.apiClient.isConfigured = { true }
+      $0.apiClient.notes = { query, type in
+        requests.withValue { $0.append(Request(query: query, type: type)) }
+        for await _ in reload.stream {}
+        return notes
+      }
+    }
+
+    await store.send(\.binding.isSearching, false) {
+      $0.isSearching = false
+      $0.filter = nil
+      $0.query = ""
+      $0.notes = IdentifiedArray(uniqueElements: self.notes)
+    }
+    reload.continuation.finish()
+    await store.receive(\.notesResponse.success)
+    #expect(requests.value == [.init()])
+  }
+
+  /// Spec 045 decision 11: starting a search, or ending one with All, changes nothing and loads nothing.
+  @Test func searchingWithoutAFilterLoadsNothing() async {
+    let store = TestStore(initialState: loaded(notes)) {
+      DeckFeature()
+    }
+
+    await store.send(\.binding.isSearching, true) {
+      $0.isSearching = true
+    }
+    await store.send(\.binding.isSearching, false) {
+      $0.isSearching = false
+    }
+  }
+
+  /// Spec 045 AC 9: with All, every empty state is as before.
+  @Test func filteredEmptyStatesOnlyWithAFilterOn() {
+    var state = DeckFeature.State()
+    state.phase = .loaded
+    #expect(state.message == .noCards)
+    state.filter = .basic
+    #expect(state.message == .noneOfType(.basic))
+    #expect(state.message?.title == "No Questions")
+    state.query = "zzz"
+    #expect(state.message == .noFilteredMatches(.basic, query: "zzz"))
+    state.filter = nil
+    #expect(state.message == .noMatches)
+    state.phase = .offline
+    state.filter = .person
+    #expect(state.message == .offline)
+    state.phase = .unauthorized
+    #expect(state.message == .signedOut)
+  }
+
+  /// Spec 045 AC 11: a saved note joins the list only if it is of the filter's type; the cached deck gets it anyway.
+  @Test func aSavedNoteShowsOnlyIfOfTheFilteredType() async {
+    var state = loaded(notes)
+    state.filter = .person
+    state.notes = [notes[0]]
+    state.destination = .editor(NoteEditorFeature.State())
+    let store = TestStore(initialState: state) { DeckFeature() }
+    let date = Date(timeIntervalSince1970: 1_795_000_000)
+    func note(_ id: Int, _ type: NoteType, _ fields: [String: String]) -> Note {
+      Note(id: UUID(id), type: type, fields: fields, cards: [], createdAt: date, updatedAt: date)
+    }
+    let basic = note(0xB1, .basic, ["front": "chat"])
+    let person = note(0xB2, .person, ["name": "Bo"])
+
+    await store.send(\.destination.editor.delegate.saved, basic) {
+      $0.deck?.insert(basic, at: 0)
+    }
+    await store.receive(\.delegate.deckChanged)
+    await store.send(\.destination.editor.delegate.saved, person) {
+      $0.notes.insert(person, at: 0)
+      $0.deck?.insert(person, at: 0)
+    }
+    await store.receive(\.delegate.deckChanged)
+  }
+
+  /// Spec 045 AC 12: a delete while filtered keeps the filter and reloads that type.
+  @Test func deletingWhileFilteredKeepsTheFilter() async {
+    let types = LockIsolated<[NoteType?]>([])
+    var state = loaded(notes)
+    state.filter = .basic
+    state.notes = IdentifiedArray(uniqueElements: notes.dropFirst())
+    let store = TestStore(initialState: state) {
+      DeckFeature()
+    } withDependencies: { [notes] in
+      $0.apiClient.isConfigured = { true }
+      $0.apiClient.deleteNote = { _ in }
+      $0.apiClient.notes = { _, type in
+        types.withValue { $0.append(type) }
+        return [notes[2], notes[3]]
+      }
+    }
+
+    await store.send(.rowSwipedToDelete(notes[1].id)) {
+      $0.notes.remove(id: self.notes[1].id)
+      $0.deck?.remove(id: self.notes[1].id)
+      $0.deletions = 1
+    }
+    await store.receive(\.deleteResponse.success)
+    await store.receive(\.delegate.deckChanged)
+    await store.receive(\.notesResponse.success)
+    #expect(store.state.filter == .basic)
+    #expect(types.value == [.basic])
+  }
+
+  private struct Request: Equatable {
+    var query: String?
+    var type: NoteType?
   }
 
   private func loaded(_ notes: [Note]) -> DeckFeature.State {

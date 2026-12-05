@@ -6,7 +6,8 @@ import NoteEditorFeature
 import SettingsFeature
 import SwiftUI
 
-/// Every note in the deck: search, swipe to delete, tap to edit, add (specs 002, 014c); hosts Settings (spec 003).
+/// Every note in the deck: search, filter by type, swipe to delete, tap to edit, add (specs 002, 014c, 045); hosts
+/// Settings (spec 003).
 @Reducer
 public struct DeckFeature {
   @Reducer
@@ -19,7 +20,11 @@ public struct DeckFeature {
   public struct State: Equatable {
     var notes: IdentifiedArrayOf<Note> = []
     var query = ""
-    /// The last unfiltered load: clearing the search shows it at once instead of an empty list.
+    /// The type of note shown, nil for All (spec 045). Not persisted: each Cards screen starts on All.
+    var filter: NoteType?
+    /// Bound to the search field: the filter's scope bar only shows while searching, so ending the search resets it.
+    var isSearching = false
+    /// The last load with no search and no filter: clearing the search shows it at once instead of an empty list.
     var deck: IdentifiedArrayOf<Note>?
     var phase: Phase = .loading
     /// Haptic trigger: bumps on every row deleted (spec 009a).
@@ -34,11 +39,17 @@ public struct DeckFeature {
 
     enum Message: Equatable {
       case noCards, noMatches, offline, signedOut
+      /// Filter on, empty search, no note of that type.
+      case noneOfType(NoteType)
+      /// Filter on, a search with no hits of that type.
+      case noFilteredMatches(NoteType, query: String)
 
       var title: String {
         switch self {
         case .noCards: "No cards yet"
         case .noMatches: "No matches"
+        case let .noneOfType(type): "No \(type.filterName)"
+        case let .noFilteredMatches(_, query): "No Results for \"\(query)\""
         case .offline: "Can't reach your deck"
         case .signedOut: "Sign in to get your deck."
         }
@@ -48,6 +59,8 @@ public struct DeckFeature {
       var detail: String? {
         switch self {
         case .noCards: "Ask your agent to add some"
+        case .noneOfType: "Show all cards to see the rest of your deck."
+        case let .noFilteredMatches(type, _): "in \(type.filterName)"
         case .noMatches, .offline, .signedOut: nil
         }
       }
@@ -55,7 +68,8 @@ public struct DeckFeature {
       var systemImage: String {
         switch self {
         case .noCards: "rectangle.stack"
-        case .noMatches: "magnifyingglass"
+        case .noMatches, .noFilteredMatches: "magnifyingglass"
+        case .noneOfType: "line.3.horizontal.decrease.circle"
         case .offline: "wifi.slash"
         case .signedOut: "person.crop.circle"
         }
@@ -68,7 +82,13 @@ public struct DeckFeature {
       case .loading: nil
       case .offline: .offline
       case .notSetUp, .unauthorized: .signedOut
-      case .loaded where notes.isEmpty: query.isEmpty ? .noCards : .noMatches
+      case .loaded where notes.isEmpty:
+        switch (filter, query.isEmpty) {
+        case (nil, true): .noCards
+        case (nil, false): .noMatches
+        case let (type?, true): .noneOfType(type)
+        case let (type?, false): .noFilteredMatches(type, query: query)
+        }
       case .loaded: nil
       }
     }
@@ -82,6 +102,8 @@ public struct DeckFeature {
     case rowTapped(Note.ID)
     case rowSwipedToDelete(Note.ID)
     case retryButtonTapped
+    /// "Show All" / "Search All Cards" in a filtered empty state: back to every type, search kept.
+    case showAllButtonTapped
     case scenePhaseChanged(ScenePhase)
     case notesResponse(Result<[Note], any Error>)
     case deleteResponse(Result<Note.ID, any Error>)
@@ -110,12 +132,22 @@ public struct DeckFeature {
       switch action {
       case .binding(\.query):
         guard state.query.isEmpty else { return loadNotes(&state, after: .seconds(0.3)) }
-        if let deck = state.deck {
-          state.notes = deck
-        } else {
-          state.phase = .loading
-        }
+        showCachedDeck(&state)
         return loadNotes(&state)
+
+      case .binding(\.filter):
+        return filterChanged(&state)
+
+      case .binding(\.isSearching):
+        guard !state.isSearching, state.filter != nil else { return .none }
+        state.filter = nil
+        state.query = ""
+        showCachedDeck(&state)
+        return loadNotes(&state)
+
+      case .showAllButtonTapped:
+        state.filter = nil
+        return filterChanged(&state)
 
       case .onAppear, .scenePhaseChanged(.active):
         return loadNotes(&state)
@@ -162,7 +194,7 @@ public struct DeckFeature {
       case let .notesResponse(.success(notes)):
         state.notes = IdentifiedArray(uniqueElements: notes)
         state.phase = .loaded
-        if state.query.isEmpty {
+        if state.query.isEmpty, state.filter == nil {
           state.deck = state.notes
         }
         return .none
@@ -188,7 +220,9 @@ public struct DeckFeature {
         return loadNotes(&state)
 
       case let .destination(.presented(.editor(.delegate(.saved(note))))):
-        state.notes.updateOrInsert(note, at: 0)
+        if note.isShown(by: state.filter) {
+          state.notes.updateOrInsert(note, at: 0)
+        }
         state.deck?.updateOrInsert(note, at: 0)
         return .send(.delegate(.deckChanged))
 
@@ -217,7 +251,30 @@ public struct DeckFeature {
     }
   }
 
-  /// Loads the notes matching the search field; without a server URL and a credential, asks to sign in (spec 030c).
+  /// Spec 045 decision 8: the rows of the new type show at once (the cached deck when the search is empty), then the
+  /// server's answer replaces them, with no wait for the typing debounce.
+  private func filterChanged(_ state: inout State) -> Effect<Action> {
+    if state.query.isEmpty {
+      showCachedDeck(&state)
+    } else {
+      let filter = state.filter
+      state.notes = state.notes.filter { $0.isShown(by: filter) }
+    }
+    return loadNotes(&state)
+  }
+
+  /// With an empty search, shows the cached deck of the filter's type at once instead of an empty list.
+  private func showCachedDeck(_ state: inout State) {
+    guard let deck = state.deck else {
+      state.phase = .loading
+      return
+    }
+    let filter = state.filter
+    state.notes = deck.filter { $0.isShown(by: filter) }
+  }
+
+  /// Loads the notes matching the search field and the filter; without a server URL and a credential, asks to sign in
+  /// (spec 030c).
   /// Every load shares one cancel id, so a slow response never overwrites a newer one.
   private func loadNotes(_ state: inout State, after delay: Duration = .zero) -> Effect<Action> {
     guard apiClient.isConfigured() else {
@@ -227,11 +284,12 @@ public struct DeckFeature {
       return .merge(.cancel(id: CancelID.load), .send(.delegate(.signInRequired(sessionExpired: false))))
     }
     let query = state.query
+    let filter = state.filter
     return .run { [apiClient, clock] send in
       if delay > .zero {
         try await clock.sleep(for: delay)
       }
-      await send(.notesResponse(Result { try await apiClient.notes(query.isEmpty ? nil : query) }))
+      await send(.notesResponse(Result { try await apiClient.notes(query.isEmpty ? nil : query, filter) }))
     }
     .cancellable(id: CancelID.load, cancelInFlight: true)
   }
@@ -239,8 +297,24 @@ public struct DeckFeature {
 
 extension DeckFeature.Destination.State: Equatable {}
 
+extension NoteType {
+  /// The scope bar's name for the type (spec 045).
+  var filterName: String {
+    switch self {
+    case .basic: "Questions"
+    case .person: "People"
+    case .station: "Stations"
+    }
+  }
+}
+
 /// What a deck row shows for a note (spec 014c #2).
 extension Note {
+  /// Whether the filter (nil = All) shows this note (spec 045).
+  func isShown(by filter: NoteType?) -> Bool {
+    filter == nil || filter == type
+  }
+
   /// The key field: `front`, or a person's or station's `name`.
   var title: String {
     fields[type == .basic ? "front" : "name"] ?? ""
