@@ -45,32 +45,23 @@ public struct DeckView: View {
       .scrollBounceBehavior(.basedOnSize)
       .navigationTitle("Cards")
       .toolbar { toolbar }
-      .searchable(text: $store.query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
+      .searchable(
+        text: $store.query,
+        isPresented: $store.isSearching,
+        placement: .navigationBarDrawer(displayMode: .always),
+        prompt: "Search"
+      )
+      .searchScopes($store.filter, activation: .onSearchPresentation) {
+        Text("All").tag(NoteType?.none)
+        ForEach(NoteType.allCases, id: \.self) { (type: NoteType) in
+          Text(type.filterName).tag(Optional(type))
+        }
+      }
       .textInputAutocapitalization(.never)
       .autocorrectionDisabled()
   }
 
   @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-    ToolbarItem(placement: .primaryAction) {
-      Menu {
-        Picker("Filter", selection: $store.filter) {
-          Text("All")
-            .tag(NoteType?.none)
-            .accessibilityIdentifier("deck.filter.all")
-          ForEach(NoteType.allCases, id: \.self) { (type: NoteType) in
-            Text(type.filterName)
-              .tag(Optional(type))
-              .accessibilityIdentifier("deck.filter.\(type.rawValue)")
-          }
-        }
-      } label: {
-        Label("Filter", systemImage: filterSymbol)
-          .contentTransition(.symbolEffect(.replace))
-      }
-      .tint(Theme.ink)
-      .accessibilityValue(store.filter?.filterName ?? "All")
-      .accessibilityIdentifier("deck.filter")
-    }
     ToolbarItem(placement: .primaryAction) {
       Button("Settings", systemImage: "gearshape") { store.send(.settingsButtonTapped) }
         .tint(Theme.ink)
@@ -81,10 +72,6 @@ public struct DeckView: View {
         .tint(Theme.ink)
         .accessibilityIdentifier("deck.add")
     }
-  }
-
-  private var filterSymbol: String {
-    store.filter == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill"
   }
 
   private static func isErrorPhase(_ old: DeckFeature.State.Phase, _ new: DeckFeature.State.Phase) -> Bool {

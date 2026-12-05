@@ -22,6 +22,8 @@ public struct DeckFeature {
     var query = ""
     /// The type of note shown; nil shows every type (spec 045). Not persisted: each Cards screen starts on All.
     var filter: NoteType?
+    /// Bound to the search field: the filter's scope bar only shows while searching, so ending the search resets it.
+    var isSearching = false
     /// The last load with no search and no filter: clearing the search shows it at once instead of an empty list.
     var deck: IdentifiedArrayOf<Note>?
     var phase: Phase = .loading
@@ -135,6 +137,13 @@ public struct DeckFeature {
 
       case .binding(\.filter):
         return filterChanged(&state)
+
+      case .binding(\.isSearching):
+        guard !state.isSearching, state.filter != nil else { return .none }
+        state.filter = nil
+        state.query = ""
+        showCachedDeck(&state)
+        return loadNotes(&state)
 
       case .showAllButtonTapped:
         state.filter = nil
@@ -289,7 +298,7 @@ public struct DeckFeature {
 extension DeckFeature.Destination.State: Equatable {}
 
 extension NoteType {
-  /// The filter menu's name for the type (spec 045).
+  /// The scope bar's name for the type (spec 045).
   var filterName: String {
     switch self {
     case .basic: "Questions"

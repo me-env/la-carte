@@ -744,6 +744,51 @@ struct DeckFeatureTests {
     #expect(requests.value == [.init(query: "serendipity", type: .person), .init(query: "serendipity")])
   }
 
+  /// Spec 045 AC 10, decision 11: cancelling the search resets the hidden filter and shows the cached deck at once.
+  @Test func cancellingTheSearchResetsTheFilter() async {
+    let reload = AsyncStream.makeStream(of: Void.self)
+    let requests = LockIsolated<[Request]>([])
+    var state = loaded(notes)
+    state.isSearching = true
+    state.filter = .person
+    state.query = "bak"
+    state.notes = [notes[0]]
+    let store = TestStore(initialState: state) {
+      DeckFeature()
+    } withDependencies: { [notes] in
+      $0.apiClient.isConfigured = { true }
+      $0.apiClient.notes = { query, type in
+        requests.withValue { $0.append(Request(query: query, type: type)) }
+        for await _ in reload.stream {}
+        return notes
+      }
+    }
+
+    await store.send(\.binding.isSearching, false) {
+      $0.isSearching = false
+      $0.filter = nil
+      $0.query = ""
+      $0.notes = IdentifiedArray(uniqueElements: self.notes)
+    }
+    reload.continuation.finish()
+    await store.receive(\.notesResponse.success)
+    #expect(requests.value == [.init()])
+  }
+
+  /// Spec 045 decision 11: starting a search, or ending one with All, changes nothing and loads nothing.
+  @Test func searchingWithoutAFilterLoadsNothing() async {
+    let store = TestStore(initialState: loaded(notes)) {
+      DeckFeature()
+    }
+
+    await store.send(\.binding.isSearching, true) {
+      $0.isSearching = true
+    }
+    await store.send(\.binding.isSearching, false) {
+      $0.isSearching = false
+    }
+  }
+
   /// Spec 045 AC 9: with All, every empty state is as before.
   @Test func filteredEmptyStatesOnlyWithAFilterOn() {
     var state = DeckFeature.State()
