@@ -94,8 +94,8 @@ extension XCTestCase {
 
   /// Infrastructure retry, not a test retry: the first launch on a cold CI simulator can fail with "Timed out while
   /// launching application via Xcode" or "Failed to get background assertion for target app with pid 0" (CI run
-  /// 45075410831). Only those launch errors are caught (as expected failures); logged, the app is terminated and
-  /// launched once more.
+  /// 45075410831), or "Application … does not have a process ID" (CI run 47570263474). Only those launch errors
+  /// are caught (as expected failures); logged, the app is terminated and launched once more.
   @MainActor
   private func launchRetryingTimeout(_ app: XCUIApplication) {
     final class Flag: @unchecked Sendable { var raised = false }
@@ -103,7 +103,7 @@ extension XCTestCase {
     let options = XCTExpectedFailure.Options()
     options.isStrict = false
     options.issueMatcher = { issue in
-      let match = ["Timed out while launching", "Failed to get background assertion"]
+      let match = ["Timed out while launching", "Failed to get background assertion", "does not have a process ID"]
         .contains { issue.compactDescription.contains($0) }
       if match { timedOut.raised = true }
       return match
