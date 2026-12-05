@@ -1,13 +1,13 @@
-"""The public web pages (specs 030h, 033c, 033d, 033e, 033f): landing, privacy policy, support,
-and the connect home with one page per app, each with a phone and a computer setup, filled once at
-startup."""
+"""The public web pages (specs 030h, 033c, 033d, 033e, 033f, 043): landing, privacy policy,
+support, and the connect home with one page per app, each with a phone and a computer setup, filled
+once at startup; with a PostHog key, every page also runs PostHog's script and ours (spec 043)."""
 
 import base64
 import html
 import json
 import re
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
@@ -31,20 +31,20 @@ PAGES = {
     "/connect": "connect.html",
     **{f"/connect/{page.slug}": APP_TEMPLATE for page in CONNECT_PAGES},
 }
-# Only the /connect pages run a script: the same-origin /site/copy.js (spec 033c). The others have
-# none.
-CONNECT_CSP = (
-    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; "
-    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+# posthog-js's `dist/array.no-external.js`, copied byte for byte from `web/node_modules` at the
+# version `web/package.json` pins (spec 043 decision 1; a test keeps the two equal).
+POSTHOG_JS = "1.456.2"
+VENDOR = SITE / "vendor"
+# Every page may run same-origin scripts only: /site/copy.js on /connect* (spec 033c) and, with a
+# PostHog key, posthog-js and /site/analytics.js (spec 043), which may only talk to PostHog's host.
+SITE_CSP = (
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; "
+    "connect-src {connect}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 CONNECT_HEADERS = {
-    "Content-Security-Policy": CONNECT_CSP,
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=(), clipboard-read=()",
-}
-PAGE_HEADERS = {
-    path: CONNECT_HEADERS for path in PAGES if path == "/connect" or path.startswith("/connect/")
 }
 LOGOS = "/site/media/logos/"
 # The /connect pages' footer line: they show other companies' names and marks (owner's decision,
@@ -91,6 +91,35 @@ def claude_add_link(mcp_url: str) -> str:
     return base + "&connectorName=La%20Carte&connectorUrl=" + pct(mcp_url)
 
 
+def analytics_host(settings: Settings) -> str | None:
+    """PostHog's host when analytics are on (a key is set), else None."""
+    return (settings.posthog_key and settings.posthog_host) or None
+
+
+def page_headers(host: str | None) -> dict[str, dict[str, str]]:
+    """Route path -> the page's headers (spec 043 decision 9): every page sends `SITE_CSP`, its
+    `connect-src` PostHog's origin when analytics are on; /connect* also `CONNECT_HEADERS`."""
+    parts = urlsplit(host or "")
+    csp = SITE_CSP.format(connect=f"{parts.scheme}://{parts.netloc}" if host else "'none'")
+    headers = {"Content-Security-Policy": csp}
+    return {
+        path: headers | CONNECT_HEADERS if path.startswith("/connect") else headers
+        for path in PAGES
+    }
+
+
+def analytics_tags(settings: Settings) -> str:
+    """The `<head>` scripts that run PostHog on the site (spec 043 decision 2), '' without a key:
+    posthog-js, then ours, which reads the key and host from its `data-` attributes."""
+    host = analytics_host(settings)
+    if not host:
+        return ""
+    vendor = f'<script src="/site/vendor/posthog-{POSTHOG_JS}.js" defer></script>'
+    key, host = html.escape(settings.posthog_key or ""), html.escape(host)
+    ours = f'<script src="/site/analytics.js" data-key="{key}" data-host="{host}" defer></script>'
+    return vendor + ours
+
+
 def page_values(settings: Settings) -> dict[str, str]:
     """Placeholder values from config. An unset (or empty) value is '', except the operator,
     which falls back to DEFAULT_OPERATOR. `mcp_url` is the MCP resource clients type (030b)."""
@@ -115,6 +144,7 @@ def page_values(settings: Settings) -> dict[str, str]:
         "coding_names": and_list([page.name for page in CONNECT_PAGES if page.group == "coding"]),
         "other_config": OTHER_CONFIG.replace("<url>", mcp_url),
         "other_token_config": OTHER_TOKEN_CONFIG.replace("<url>", mcp_url),
+        "analytics": analytics_tags(settings),
     }
 
 
@@ -147,7 +177,8 @@ def mark(logo: Logo) -> str:
 
 def tiles(group: str, setup: str) -> str:
     """The home grid's tiles of one group in one setup (spec 033e "Home texts"): each links to its
-    page in the same setup (spec 033f decision 4); the phone setup's ids end in `-phone`."""
+    page in the same setup (spec 033f decision 4); the phone setup's ids end in `-phone`. A click
+    is the `connect_client_chosen` step (spec 043 decision 5)."""
     suffix = "-phone" if setup == "phone" else ""
     rows = []
     for page in CONNECT_PAGES:
@@ -158,7 +189,8 @@ def tiles(group: str, setup: str) -> str:
             f'<span class="caption">{html.escape(page.caption)}</span>' if page.caption else ""
         )
         rows.append(
-            f'<a class="tile" id="tile-{slug}{suffix}" href="/connect/{slug}#{setup}">'
+            f'<a class="tile" id="tile-{slug}{suffix}" data-attr="connect_client_chosen"'
+            f' data-client="{slug}" data-setup="{setup}" href="/connect/{slug}#{setup}">'
             f"{mark(page.logo)}"
             f'<span class="name">{html.escape(page.name)}</span>{caption}</a>'
         )
@@ -176,7 +208,7 @@ def address(url: str) -> str:
     return "/<wbr>".join(html.escape(part) for part in url.split("/"))
 
 
-PRIVACY = "No forms, no cookies. We count page views anonymously. "
+PRIVACY = "No forms, no cookies. We count visits and clicks anonymously. "
 
 
 def phone_privacy_note(page: ConnectPage) -> str:

@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/site/site.css">
 <script src="/site/copy.js" defer></script>
-</head>
+{{{analytics}}}</head>
 <body>
 <div class="page">
 <span class="setup-target" id="phone"></span><span class="setup-target" id="computer"></span>
@@ -40,18 +40,18 @@
 
   <div class="act">
 <!-- if phone_direct -->
-    <a class="primary" id="{{primary_id}}-phone" href="{{link}}" target="_blank" rel="noopener noreferrer">{{primary_label}}</a>
+    <a class="primary" id="{{primary_id}}-phone" data-attr="connector_opened" data-client="{{slug}}" data-setup="phone" href="{{link}}" target="_blank" rel="noopener noreferrer">{{primary_label}}</a>
 <!-- end --><!-- if phone_paste -->
-    <a class="primary" id="{{slug}}-link-phone" data-copy="{{slug}}-url-phone" href="{{phone_link}}" target="_blank" rel="noopener noreferrer"><span class="if-copy">Copy URL and open</span><span class="no-copy">Open</span> {{name}}</a>
+    <a class="primary" id="{{slug}}-link-phone" data-attr="connector_copied" data-client="{{slug}}" data-what="url" data-setup="phone" data-copy="{{slug}}-url-phone" href="{{phone_link}}" target="_blank" rel="noopener noreferrer"><span class="if-copy">Copy URL and open</span><span class="no-copy">Open</span> {{name}}</a>
 <!-- end --><!-- if phone_next -->
     <p class="next" id="{{slug}}-next-phone">{{phone_next}}</p>
 <!-- end --><!-- if phone_direct -->
-    <p class="meta" id="{{slug}}-line-phone">Opens the {{name}} app if you have it. Fields empty? <a id="{{slug}}-browser-link-phone" href="{{phone_browser_link}}" target="_blank" rel="noopener noreferrer">Add it in the browser</a></p>
+    <p class="meta" id="{{slug}}-line-phone">Opens the {{name}} app if you have it. Fields empty? <a id="{{slug}}-browser-link-phone" data-attr="connector_opened" data-client="{{slug}}" data-setup="phone" href="{{phone_browser_link}}" target="_blank" rel="noopener noreferrer">Add it in the browser</a></p>
 <!-- end --><!-- if phone_line -->
     <p class="meta" id="{{slug}}-line-phone">{{phone_line}}</p>
 <!-- end --><!-- if phone_remote -->
     <p class="next" id="{{slug}}-remote-phone">Runs on your computer. Set it up there.</p>
-    <button type="button" class="primary" id="{{slug}}-send-phone" data-share="{{slug}}-address-phone" hidden>Send this page to your computer</button>
+    <button type="button" class="primary" id="{{slug}}-send-phone" data-attr="connect_page_shared" data-client="{{slug}}" data-setup="phone" data-share="{{slug}}-address-phone" hidden>Send this page to your computer</button>
     <p class="meta address-line" id="{{slug}}-address-line-phone">Or open <span class="address" id="{{slug}}-address-phone">{{{page_link_wbr}}}</span> on your computer.</p>
 <!-- end -->
   </div>
@@ -60,7 +60,7 @@
   <p class="label">{{url_label}}</p>
   <div class="snippet">
     <pre><code id="{{slug}}-url-phone">{{mcp_url}}</code></pre>
-    <button type="button" class="copy" data-copy="{{slug}}-url-phone" hidden>Copy</button>
+    <button type="button" class="copy" data-attr="connector_copied" data-client="{{slug}}" data-what="url" data-setup="phone" data-copy="{{slug}}-url-phone" hidden>Copy</button>
   </div>
 <!-- end --><!-- if phone_note -->
   <p class="note" id="{{slug}}-note-phone">{{{phone_note}}}</p>
@@ -82,21 +82,21 @@
 
   <div class="act">
 <!-- if open_web -->
-    <a class="primary" id="{{primary_id}}" href="{{link}}" target="_blank" rel="noopener noreferrer">{{primary_label}}</a>
+    <a class="primary" id="{{primary_id}}" data-attr="connector_opened" data-client="{{slug}}" data-setup="computer" href="{{link}}" target="_blank" rel="noopener noreferrer">{{primary_label}}</a>
 <!-- end --><!-- if open_app -->
-    <a class="primary" id="{{primary_id}}" href="{{link}}" rel="noreferrer">{{primary_label}}</a>
+    <a class="primary" id="{{primary_id}}" data-attr="connector_opened" data-client="{{slug}}" data-setup="computer" href="{{link}}" rel="noreferrer">{{primary_label}}</a>
 <!-- end --><!-- if paste_app -->
-    <a class="primary" id="{{slug}}-app-link" data-copy="{{slug}}-url" href="{{link}}" rel="noreferrer"><span class="if-copy">Copy URL and open</span><span class="no-copy">Open</span> {{name}}</a>
+    <a class="primary" id="{{slug}}-app-link" data-attr="connector_copied" data-client="{{slug}}" data-what="url" data-setup="computer" data-copy="{{slug}}-url" href="{{link}}" rel="noreferrer"><span class="if-copy">Copy URL and open</span><span class="no-copy">Open</span> {{name}}</a>
 <!-- end --><!-- if paste_web -->
-    <a class="primary" id="{{slug}}-link" data-copy="{{slug}}-url" href="{{web_link}}" target="_blank" rel="noopener noreferrer"><span class="if-copy">Copy URL and open</span><span class="no-copy">Open</span> {{name}}</a>
+    <a class="primary" id="{{slug}}-link" data-attr="connector_copied" data-client="{{slug}}" data-what="url" data-setup="computer" data-copy="{{slug}}-url" href="{{web_link}}" target="_blank" rel="noopener noreferrer"><span class="if-copy">Copy URL and open</span><span class="no-copy">Open</span> {{name}}</a>
 <!-- end --><!-- if cli -->
-    <button type="button" class="primary" id="{{slug}}-copy" data-copy="{{slug}}-command" hidden>Copy command</button>
+    <button type="button" class="primary" id="{{slug}}-copy" data-attr="connector_copied" data-client="{{slug}}" data-what="command" data-setup="computer" data-copy="{{slug}}-command" hidden>Copy command</button>
 <!-- end --><!-- if pointer -->
     <a class="primary" id="{{primary_id}}" href="{{link}}">{{primary_label}}</a>
 <!-- end -->
     <p class="next" id="{{slug}}-next">{{next}}</p>
 <!-- if browser_line -->
-    <p class="meta" id="{{slug}}-browser-line">No {{name}} app? <a id="{{slug}}-browser-link" href="{{web_link}}" target="_blank" rel="noopener noreferrer">Open it in the browser</a></p>
+    <p class="meta" id="{{slug}}-browser-line">No {{name}} app? <a id="{{slug}}-browser-link" data-attr="connector_opened" data-client="{{slug}}" data-setup="computer" href="{{web_link}}" target="_blank" rel="noopener noreferrer">Open it in the browser</a></p>
 <!-- end --><!-- if pointer -->
     <p class="meta" id="{{slug}}-other">Using Codex or OpenCode in {{name}}? Set up <a href="/connect/codex#computer">Codex</a> or <a href="/connect/opencode#computer">OpenCode</a>.</p>
 <!-- end -->
@@ -106,7 +106,7 @@
   <p class="label">{{url_label}}</p>
   <div class="snippet">
     <pre><code id="{{slug}}-url">{{mcp_url}}</code></pre>
-    <button type="button" class="copy" data-copy="{{slug}}-url" hidden>Copy</button>
+    <button type="button" class="copy" data-attr="connector_copied" data-client="{{slug}}" data-what="url" data-setup="computer" data-copy="{{slug}}-url" hidden>Copy</button>
   </div>
 <!-- end --><!-- if cli -->
   <div class="snippet">
@@ -116,7 +116,7 @@
   <p class="label">Or run this in Terminal</p>
   <div class="snippet">
     <pre><code id="{{slug}}-command">{{command}}</code></pre>
-    <button type="button" class="copy" data-copy="{{slug}}-command" hidden>Copy</button>
+    <button type="button" class="copy" data-attr="connector_copied" data-client="{{slug}}" data-what="command" data-setup="computer" data-copy="{{slug}}-command" hidden>Copy</button>
   </div>
 <!-- end --><!-- if diff -->
   <details id="{{slug}}-changes">
@@ -132,7 +132,7 @@
     <ol>{{{token_steps}}}</ol>
     <div class="snippet">
       <pre><code id="{{slug}}-token-command">{{token_command}}</code></pre>
-      <button type="button" class="copy" data-copy="{{slug}}-token-command" hidden>Copy</button>
+      <button type="button" class="copy" data-attr="connector_copied" data-client="{{slug}}" data-what="command" data-setup="computer" data-copy="{{slug}}-token-command" hidden>Copy</button>
     </div>
     <p class="changes">What it changes</p>
     <pre class="diff"><code id="{{slug}}-token-diff">{{token_diff}}</code></pre>
@@ -148,7 +148,7 @@
 
 <footer class="site-footer">
   <nav aria-label="Site">
-    <a href="/connect">Connect</a>
+    <a id="footer-connect" data-attr="connect_clicked" data-placement="footer" href="/connect">Connect</a>
     <a href="/privacy">Privacy</a>
     <a href="/support">Support</a>
   </nav>

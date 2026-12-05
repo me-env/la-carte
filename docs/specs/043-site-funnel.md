@@ -41,11 +41,12 @@ web. Still no cookie, no device storage, no banner, no card text, no token.
 ## Decisions
 1. **posthog-js vendored, same origin.** `api/src/la_carte_api/site/vendor/posthog-<version>.js` is
    `posthog-js/dist/array.no-external.js` copied byte for byte from `web/node_modules` at the version pinned in
-   `web/package.json`, plus `site/vendor/LICENSE-posthog-js` (MIT notice). Served at `/site/vendor/posthog-<version>.js`
-   (`text/javascript`, `Cache-Control: public, max-age=86400`; the version in the name busts caches). A pytest pins
-   the two versions together, so bumping posthog-js in `web/` fails the API tests until the file is re-copied. No CDN,
-   no build step for the site. (Rejected: a Vite entry in `web/` for the site: couples the site to the web build and
-   to hashed names; a reverse proxy: still backlog #90.)
+   `web/package.json`, plus `site/vendor/LICENSE-posthog-js` (posthog-js's LICENSE as shipped: Apache-2.0 AND MIT;
+   upstream has no NOTICE). Served at `/site/vendor/posthog-<version>.js` (`text/javascript`, `Cache-Control: public,
+   max-age=86400`; the version in the name busts caches). A pytest pins the two versions together, so bumping
+   posthog-js in `web/` fails the API tests until the file is re-copied. No CDN, no build step for the site.
+   (Rejected: a Vite entry in `web/` for the site: couples the site to the web build and to hashed names; a reverse
+   proxy: still backlog #90.)
 2. **Rendered only when the key is set.** `render_pages` gets a `{{{analytics}}}` placeholder in every page's
    `<head>` (all five templates). Key unset: empty, so the HTML is exactly today's (plus decision 7's ids/attributes).
    Key set:
@@ -154,7 +155,7 @@ web. Still no cookie, no device storage, no banner, no card text, no token.
 | 13 | E2E, **no leaks**: across ACs 10–12 plus every Copy/Share/primary control on `/connect/claude`, `/connect/chatgpt`, `/connect/claude-code` and `/connect` (both setups), no PostHog request body contains the page's MCP URL, `/mcp`, `LA_CARTE_TOKEN`, `claude.ai/`, `chatgpt.com`, `vscode:`, `apps.apple.com`, a `?` query of a site URL, a `#phone`/`#computer` fragment, or any `$copy_autocapture`/`$pageleave`/`$rageclick` event; only `/e`-style ingestion endpoints are called (036 E2E's `ingestion` rule) | UI (Playwright) |
 | 14 | E2E, **no storage**: after ACs 10–12, no cookie except `lc_web`, and no `localStorage`/`sessionStorage` key starting with `ph_` or containing `posthog`; no CSP violation or console error on any site page (helpers' guard) | UI (Playwright) |
 | 15 | E2E, key unset (main API): no request to any PostHog host and no `/site/vendor/` or `/site/analytics.js` request while visiting the five site pages and clicking the App Store badge, a tile and a Copy button | UI (Playwright) |
-| 16 | 036's `/app` E2E (ACs 16, 17) still pass unchanged | UI (Playwright) |
+| 16 | 036's `/app` E2E (ACs 16, 17) still pass unchanged (amended 2026-12-05: web_signed_in allowed) | UI (Playwright) |
 | 17 | After deploy (manager): cookieless tracking is on; the funnel insight shows step 1 counts from real visits and at least the owner's own pass through steps 1–4 on the web | manual |
 
 ## Screens & states

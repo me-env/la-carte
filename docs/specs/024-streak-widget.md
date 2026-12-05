@@ -148,12 +148,14 @@ and 76 pt tall.
 | `frozenRun` (day only) | the circle hollow, 1.5 pt inside stroke, `ink` |
 | `frozenOlder` (day only) | the same, `secondaryInk` at 60% |
 | `todayPending` | a 2 pt `accent` ring over a `secondaryInk` 35% fill |
-| `todayStudied` | `accent`, solid |
+| `todayStudied` | the `run` circle (`ink`, solid) with a 3 pt `accent` dot in its centre; in StandBy (`.vibrant`) the dot is punched out as a hole instead |
 
 Tinted and clear Home Screens (`widgetRenderingMode != .fullColor`):
-- today's mark is `.widgetAccentable()`;
+- only today's accent is `.widgetAccentable()`: the `todayPending` ring, the `todayStudied` centre dot;
 - `ink` becomes `.primary`, and `secondaryInk` (35% and 60% included) becomes `.secondary`;
-- frozen and today stay distinct by stroke (a 1.5 pt hollow circle vs a 2 pt ring over a fill).
+- frozen and today stay distinct by stroke (a 1.5 pt hollow circle vs a 2 pt ring over a fill);
+- in `.vibrant` (StandBy, and the iPad Lock Screen) every shape is one ink, so `todayStudied`'s centre dot is cut
+  out of the circle (`.blendMode(.destinationOut)` in a `.compositingGroup()`) and reads as a 3 pt hole.
 
 ## Screens & states
 **systemSmall** (system content margins, leading-aligned, `Theme.background` via `containerBackground`):

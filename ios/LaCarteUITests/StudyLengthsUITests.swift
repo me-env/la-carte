@@ -348,9 +348,9 @@ final class StudyLengthsUITests: XCTestCase {
 
   /// AC 6, 7, 9, 10 under layout D (amended 2026-11-22). Each card: the question's frame is the same before and after
   /// reveal; under a wide question (its widest drawn line fills ≥ 85 % of the column, wrapped or not) a leading answer
-  /// (3+ lines) stays inside the question's width, starting at its left edge; under any other question (one line or
-  /// wrapped, e.g. the 2-line "Who composed The Magic Flute?" ≈ 67 %) a leading answer starts at the column's edge
-  /// (layout A); a centred answer (1–2 lines) is always centred in the full column and shares the question's centre,
+  /// (3+ lines) stays inside the question's widest line, as an even block centred on it (spec 042 AC 3); under any
+  /// other question (one line or wrapped, e.g. the 2-line "Who composed The Magic Flute?" ≈ 67 %) it is an even block
+  /// centred in the column (layout A, spec 042 AC 1-2); a centred answer (1–2 lines) is always centred in the full column and shares the question's centre,
   /// even when wider than the question ("Wolfgang Amadeus Mozart" under "Who composed The Magic Flute?").
   /// Widths (the `ratio` note): "Speed of light (km/s)?" one line ≈ 89 %, "Photosynthesis" ≈ 63 %,
   /// "Who discovered penicillin?" one line ≈ 89.5 %, "Which river flows through Paris?" 2 lines ≈ 57 %; the Westphalia
@@ -378,12 +378,11 @@ final class StudyLengthsUITests: XCTestCase {
     let app = launch(api: .live(server.url))
     let card = el(app, "study.card"), front = el(app, "study.front"), back = el(app, "study.back")
     let names = ["2line-short", "wide1line-long", "2line-long", "wide1line-short", "shortq-long", "2line-widerAnswer", "penicillin-long", "wrappedWide-long"]
-    var oneLineHeight: CGFloat = 0, oneLineQuestionHeight: CGFloat = 0
+    var oneLineHeight: CGFloat = 0
     for (i, c) in cards.enumerated() {
       waitForLabel(front, c.front)
       Thread.sleep(forTimeInterval: 0.5)
       var q = front.frame
-      if i == 1 { oneLineQuestionHeight = q.height }  // "Speed of light (km/s)?" is one line
       note("QA017D \(names[i]) card \(card.frame) front \(q) ratio \(q.width / card.frame.width)")
       // AC 16: a question of 3+ lines is leading at the column's edge; 1-2-line questions stay centred.
       if names[i] == "wrappedWide-long" {
@@ -424,27 +423,21 @@ final class StudyLengthsUITests: XCTestCase {
         XCTAssertEqual(a.minX, q.minX, accuracy: 1, "\(names[i]): answer not on the question's edge \(a) vs \(q)")
         XCTAssertLessThanOrEqual(a.maxX, card.frame.maxX + 1, "\(names[i]): answer wider than the column \(a)")
       } else if c.leadingBack {
-        if c.wide {
-          // Only a leading answer takes the wide question's column.
-          XCTAssertGreaterThanOrEqual(a.minX, q.minX - 1, "\(names[i]): answer starts left of the question \(a) vs \(q)")
-          XCTAssertLessThanOrEqual(a.maxX, q.maxX + 6, "\(names[i]): answer wider than the question \(a) vs \(q)")
-          // A centred question's widest line is drawn centred in its frame: the leading answer starts at that line's
-          // drawn left edge, q.minX + (q.width - drawnWidth) / 2 (= q.minX when the line fills the frame).
-          let shot = ColorProbe(at3x: XCUIScreen.main.screenshot().image.cgImage!)
-          let qInk = inkMinX(shot, q), qInkMax = inkMaxX(shot, q), aInk = inkMinX(shot, a)
-          // A wrapped question is a leading block: its widest line starts at the frame's left edge.
-          let wrapped = q.height > oneLineQuestionHeight + 1
-          let drawnLeft = wrapped ? q.minX : q.minX + (q.width - (qInkMax - qInk)) / 2
-          note("QA017D \(names[i]) ink: question \(qInk)–\(qInkMax) drawnLeft \(drawnLeft) answer frame \(a.minX) ink \(aInk)")
-          XCTAssertEqual(a.minX, drawnLeft, accuracy: 1.5,
-                         "\(names[i]): leading answer \(a) not at the question's drawn left edge \(drawnLeft)")
-          // Ink, not frames: the answer's first glyph column vs the question's, within ~1 pt either way (bug A: 3.3 pt).
-          XCTAssertEqual(aInk, qInk, accuracy: 1.1, "\(names[i]): answer ink starts at \(aInk), question ink at \(qInk)")
-          XCTAssertLessThanOrEqual(inkMaxX(shot, a), qInkMax + 1, "\(names[i]): answer ink overhangs the question's right edge")
+        // Spec 042: a 3+ line answer under a centred question is an even, left-aligned block (AC 1), centred on the
+        // column (AC 2) or, under a wide question (layout D), no wider than the question's widest line and centred
+        // on it (AC 3). Before 042 it started on the column's edge / the question's drawn left edge.
+        let qLines = inkLines(app, q, card.frame), aLines = inkLines(app, a, card.frame)
+        let qWidest = qLines.max(by: { $0.width < $1.width })
+        note("QA042 \(names[i]) question lines \(qLines) answer lines \(aLines)")
+        if c.wide, let qWidest {
+          assertEvenAnswerBlock(aLines, centreX: qWidest.midX, within: qWidest.minX...qWidest.maxX, "\(names[i]) (layout D)")
         } else {
-          // Not wide (widest line under 85 %, one line or wrapped): the leading answer uses the column (layout A).
-          XCTAssertEqual(a.minX, card.frame.minX, accuracy: 1, "\(names[i]): answer under a narrow question not at the column edge")
-          XCTAssertGreaterThan(a.width, q.width + 50, "\(names[i]): answer squeezed under a narrow question \(a) vs \(q)")
+          // Not wide (widest line under 85 %, one line or wrapped): the block is offered the column (layout A), so it
+          // is wider than the question's widest line.
+          assertEvenAnswerBlock(aLines, centreX: card.frame.midX, "\(names[i]) (layout A)")
+          let aWidest = aLines.map(\.width).max() ?? 0
+          XCTAssertGreaterThan(aWidest, (qWidest?.width ?? 0) + 20,
+                               "\(names[i]): answer squeezed under a narrow question \(aLines) vs \(qLines)")
         }
       } else {
         // A centred answer is measured in the full column, centred there: same centre as the question.
@@ -460,12 +453,17 @@ final class StudyLengthsUITests: XCTestCase {
       }
       snapshot("study-layoutD-\(names[i])-back", appearance: .light)
       if names[i] == "wide1line-long" {  // inline edit of the answer keeps the answer's column (the question's width)
+        // Spec 042 leaves the edit field's layout as it was: it starts at the one-line question's drawn left edge,
+        // q.minX + (q.width - drawnWidth) / 2, while the revealed answer above is a block centred on that line.
+        let shot = ColorProbe(at3x: XCUIScreen.main.screenshot().image.cgImage!)
+        let drawnLeft = q.minX + (q.width - (inkMaxX(shot, q) - inkMinX(shot, q))) / 2
         back.tap()
         let field = el(app, "study.backField")
         XCTAssertTrue(field.waitFor(timeout: 5), "backField missing")
         Thread.sleep(forTimeInterval: 0.6)
-        note("QA017D edit back \(field.frame) vs \(a)")
-        XCTAssertEqual(field.frame.minX, a.minX, accuracy: 1, "backField left edge \(field.frame) vs answer \(a)")
+        note("QA017D edit back \(field.frame) vs \(a) drawnLeft \(drawnLeft)")
+        XCTAssertEqual(field.frame.minX, drawnLeft, accuracy: 1.5,
+                       "backField left edge \(field.frame) vs the question's drawn left edge \(drawnLeft)")
         // The field takes the answer's column (the question's widest line as drawn), so it may be a few points wider
         // than the Text's own frame (ragged right), never wider than the question.
         XCTAssertGreaterThanOrEqual(field.frame.width, a.width - 1, "backField narrower than the answer \(field.frame) vs \(a)")

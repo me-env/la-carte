@@ -7,8 +7,8 @@ import XCTest
 ///     leading; answer on the same edge, `.cardFaceSmall` (the question's line height).
 /// (b) Leading question + 2-line answer: answer on the edge, both lines start there, `.body`.
 /// (c) Leading question + 3+-line answer: as (b), never wider than the column.
-/// (d) Centred questions: "la mer" / "the sea" centred; "mitochondria" + long answer: answer leading at the column
-///     edge; a 2-line question with a 1-line answer: centred; a long (> 60 chars) 2-line centred question keeps
+/// (d) Centred questions: "la mer" / "the sea" centred; "mitochondria" + long answer: an even left-aligned block
+///     centred in the column (spec 042); a 2-line question with a 1-line answer: centred; a long (> 60 chars) 2-line centred question keeps
 ///     `.cardAnswer` for its short answer. #17: same colours as (a)-(c).
 /// (e) #17 (d) Motion, every card: a frame sequence of the reveal (la mer, Westphalia) shows the question's colour
 ///     between `ink` and `recededInk`; #17 (e) Reduce Motion (`testStudyAnswerAlign_reduceMotion`): the crossfade
@@ -102,10 +102,13 @@ final class StudyAnswerAlignUITests: XCTestCase {
     Thread.sleep(forTimeInterval: 0.5)
     rateGood(app, next: "mitochondria")
 
-    // (d) mitochondria: question centred, answer leading at the column edge; #17: recededInk / ink.
+    // (d) mitochondria: question centred; spec 042: the long answer is an even, left-aligned block centred in the
+    // column (it was on the column's edge before 042); #17: recededInk / ink.
     r = revealChecked(app, nil, "d-shortq-longa", look, leading: false)
     XCTAssertEqual(r.q.midX, card.frame.midX, accuracy: 1, "(d) mitochondria not centred \(r.q)")
-    XCTAssertEqual(r.a.minX, card.frame.minX, accuracy: 1, "(d) long answer not at the column edge \(r.a)")
+    let longA = inkLines(app, r.a, card.frame)
+    note("QA042 \(mode) d-shortq-longa answer lines \(longA)")
+    assertEvenAnswerBlock(longA, centreX: card.frame.midX, "(d) mitochondria long answer")
     assertColour(r.qAfter, receded, "(d) mitochondria after reveal")
     assertColour(r.aColour, palette.ink, "(d) mitochondria answer")
     // (g) #17: the revealed answer's field is ink.

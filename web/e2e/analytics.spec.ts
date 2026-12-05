@@ -173,7 +173,7 @@ test("analytics_on: page views with route templates only, no card text, no query
   // Only $pageview / $web_vitals, tagged app.
   expect(all.length).toBeGreaterThan(0);
   for (const event of all) {
-    expect(["$pageview", "$web_vitals"]).toContain(event.event);
+    expect(["$pageview", "$web_vitals", "web_signed_in"]).toContain(event.event); // 043 AC 16 (amended)
     expect(event.properties.app).toBe("la-carte");
   }
 

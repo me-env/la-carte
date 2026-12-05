@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
+  import { track } from "./lib/analytics";
   import type { Api } from "./lib/api";
   import { storedAIApp } from "./lib/askAI";
   import { close, editorPath, listen, navigate, parentPath, parse, replace, restore, type Route } from "./lib/router";
@@ -134,8 +135,16 @@
       tokens?.closeForm();
       tokens = null;
     }
-    if (next.name === "cards" && route.name !== "cards") deck?.load();
+    // Opening Cards again starts the filter at All; setFilter reloads the list, whichever route opens it.
+    if (showsCards(next) && !showsCards(route) && deck?.filter) deck.setFilter(null);
+    else if (next.name === "cards" && route.name !== "cards") deck?.load();
     route = next;
+  }
+
+  /** The Cards screen is on screen at `r`: wide with the list pane; narrow, its sheet, also under the editor and
+   *  Settings. Opening it again starts the filter at All (spec 045 decision 7). */
+  function showsCards(r: Route): boolean {
+    return wide ? r.name === "cards" || r.name === "editor" : r.name !== "study" && r.name !== "callback";
   }
 
   function newEditor(noteId: string | null, known?: Note): EditorStore {
@@ -240,6 +249,7 @@
     if (parse(location.pathname)?.name === "callback") {
       const callback = readCallback(location.search, sessionStorage, location.origin);
       if ("code" in callback && (await session.exchange(callback.code, callback.verifier))) {
+        void track("web_signed_in");
         const target = parse(callback.path);
         replace(target && target.name !== "callback" ? callback.path : "/app/");
         return signedIn();

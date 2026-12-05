@@ -1,30 +1,45 @@
 // Web page views and web vitals for PostHog (spec 036 decision 8). Off unless `GET /analytics/config` names a
 // project: then posthog-js is imported lazily (a disabled install loads none of it), cookieless, memory only, and a
 // `before_send` keeps `$pageview` / `$web_vitals` with every URL cut to its route template. No `identify`.
+// Spec 043 decision 6: `track("web_signed_in")` joins the site funnel; autocapture stays off.
 
 import type { CaptureResult, PostHog, PostHogConfig } from "posthog-js";
 import { analyticsConfig } from "./api";
 import { parse, type Route } from "./router";
 
 /** The only events that leave the browser. */
-const kept = new Set(["$pageview", "$web_vitals"]);
+const kept = new Set(["$pageview", "$web_vitals", "web_signed_in"]);
+
+type Tracker = Pick<PostHog, "init" | "capture">;
+
+/** Settles once `startAnalytics` has finished: posthog-js when it started, `null` when analytics is off or failed. */
+let settle: (tracker: Tracker | null) => void;
+const started = new Promise<Tracker | null>((resolve) => (settle = resolve));
 
 /** posthog-js plus its web-vitals extension, bundled (no script from PostHog's CDN). */
-async function loadPostHog(): Promise<Pick<PostHog, "init">> {
+async function loadPostHog(): Promise<Tracker> {
   const [{ default: posthog }] = await Promise.all([import("posthog-js"), import("posthog-js/dist/web-vitals")]);
   return posthog;
 }
 
 /** Reads the config and starts posthog-js when it names a project; a failed fetch or `null` does nothing. */
 export async function startAnalytics(fetchFn: typeof fetch, load = loadPostHog): Promise<void> {
-  let config;
+  let tracker: Tracker | null = null;
   try {
-    config = (await analyticsConfig(fetchFn)).posthog;
+    const config = (await analyticsConfig(fetchFn)).posthog;
+    if (config !== null) {
+      tracker = await load();
+      tracker.init(config.key, posthogOptions(config.host));
+    }
   } catch {
-    return;
+    tracker = null;
   }
-  if (config === null) return;
-  (await load()).init(config.key, posthogOptions(config.host));
+  settle(tracker);
+}
+
+/** Sends one named event once analytics has started (it may still be loading); a no-op when it is off or failed. */
+export async function track(name: string): Promise<void> {
+  (await started)?.capture(name);
 }
 
 export function posthogOptions(host: string): Partial<PostHogConfig> {
@@ -54,7 +69,7 @@ export function posthogOptions(host: string): Partial<PostHogConfig> {
   };
 }
 
-/** Keeps page views and web vitals only, tagged `app`, with every URL reduced to origin + route template. */
+/** Keeps page views, web vitals and `web_signed_in` only, tagged `app`, with every URL reduced to origin + route template. */
 export function beforeSend(event: CaptureResult): CaptureResult | null {
   if (!kept.has(event.event)) return null;
   return {

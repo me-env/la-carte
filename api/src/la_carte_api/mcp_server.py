@@ -200,10 +200,15 @@ LEARN_TRANSIT = """Help me learn the {network} in my la carte deck.
    - neighbours: one card per line serving each station: the line strip with that station hidden
      ("?") between its neighbours (as many cards as the lines' station counts added up);
    - lines: one card per station served by 2 or more lines: which lines stop there.
-   Then ask which lines I ride (default: all). Then call `add_network` with my choice.
+   Then ask which lines I ride. Don't add the whole network at once: hundreds of new cards
+   overwhelm me. Suggest starting small, with the 1 or 2 lines I ride most (or only the
+   "lines" angle, which keeps the big interchange stations), and growing later. Then call
+   `add_network` with my choice. To grow it later, call `add_network` again with the lines
+   already in the deck plus the new ones (a line left out is deleted).
 3. If it is not bundled: find the city's official open data (the transit authority's GTFS or
    open-data portal, e.g. transport.data.gouv.fr); never write station order from memory. Build
-   `data`: metro/subway lines only unless I ask for more; per line its official colour and its
+   `data`: metro/subway lines only unless I ask for more (`lines` still picks which few to
+   start with); per line its official colour and its
    paths (a fork or a one-way loop = one more path from the shared terminus); every station once
    with its coordinates. Show me the source URL and its licence, ask which angles and lines as
    above, then call `add_network` with `data`. On a validation error, fix the data from the source
@@ -381,7 +386,8 @@ def build_mcp(
         `angles` (ask the user; no default): "neighbours" = one card per (station, line): the
         line strip around the station, its name hidden; "lines" = one card per station served by
         2+ lines: which lines. `lines` (ask the user; null = all): only those lines' stations;
-        the strip still shows the real neighbours.
+        the strip still shows the real neighbours. Start small (the 1 or 2 lines the user rides
+        most) rather than a whole network of hundreds of cards; grow it later.
 
         Bundled networks (`list_networks`): pass only `network`, `angles`, `lines`. Any other
         network: pass `data` built from the city's official open data (the transit authority's

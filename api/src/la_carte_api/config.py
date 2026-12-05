@@ -74,7 +74,8 @@ class Settings(BaseSettings):
     # Docker image sets /app/web. No folder there: /app answers 404 "The web app isn't built."
     web_dir: str = ""
     # PostHog (spec 036): the project key (`phc_…`, not secret but env only) switches on usage
-    # events, server log export and the web app's page views. Unset or empty: none of it runs.
+    # events, server log export and the site's and web app's browser events (specs 036, 043).
+    # Unset or empty: none of it runs.
     posthog_key: str | None = None
     posthog_host: str = "https://eu.i.posthog.com"
 
