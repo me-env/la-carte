@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
+  import { track } from "./lib/analytics";
   import type { Api } from "./lib/api";
   import { storedAIApp } from "./lib/askAI";
   import { close, editorPath, listen, navigate, parentPath, parse, replace, restore, type Route } from "./lib/router";
@@ -240,6 +241,7 @@
     if (parse(location.pathname)?.name === "callback") {
       const callback = readCallback(location.search, sessionStorage, location.origin);
       if ("code" in callback && (await session.exchange(callback.code, callback.verifier))) {
+        void track("web_signed_in");
         const target = parse(callback.path);
         replace(target && target.name !== "callback" ? callback.path : "/app/");
         return signedIn();

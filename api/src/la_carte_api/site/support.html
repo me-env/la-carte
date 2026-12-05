@@ -11,7 +11,7 @@
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/site/site.css">
-</head>
+{{{analytics}}}</head>
 <body>
 <div class="page">
 
@@ -23,7 +23,7 @@
   <h1>Support</h1>
 
   <!-- if support_email -->
-  <p class="lead">Questions or problems? Email <a href="mailto:{{support_email}}">{{support_email}}</a>.
+  <p class="lead">Questions or problems? Email <a class="ph-no-capture" href="mailto:{{support_email}}">{{support_email}}</a>.
     We usually answer within a few days.</p>
   <!-- end -->
 
@@ -42,7 +42,7 @@
 
 <footer class="site-footer">
   <nav aria-label="Site">
-    <a href="/connect">Connect</a>
+    <a id="footer-connect" data-attr="connect_clicked" data-placement="footer" href="/connect">Connect</a>
     <a href="/privacy">Privacy</a>
     <a href="/support" aria-current="page">Support</a>
   </nav>

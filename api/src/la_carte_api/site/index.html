@@ -12,7 +12,7 @@
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/site/site.css">
-</head>
+{{{analytics}}}</head>
 <body class="landing">
 <div class="page">
 
@@ -21,7 +21,7 @@
   <h1>la carte</h1>
   <p class="tagline">Minimalist flashcards for iPhone</p>
   <!-- if app_store_url -->
-  <a class="store" href="{{app_store_url}}">
+  <a class="store" id="app-store-link" data-attr="app_store_clicked" href="{{app_store_url}}">
     <picture>
       <source srcset="/site/media/app-store-badge-white.svg" media="(prefers-color-scheme: dark)">
       <img src="/site/media/app-store-badge-black.svg" width="120" height="40" alt="Download on the App Store">
@@ -30,6 +30,7 @@
   <!-- else -->
   <p class="store-soon">Coming soon to the App Store</p>
   <!-- end -->
+  <p class="store-soon"><a id="web-app-link" data-attr="web_app_opened" href="/app/">Or use it in your browser</a></p>
 </header>
 
 <main>
@@ -64,7 +65,7 @@
   <ul class="points">
     <li><strong>One deck.</strong> Words, facts and people, one card at a time.</li>
     <li><strong>Spaced repetition.</strong> Each card comes back just before you’d forget it.</li>
-    <li><strong>Your AI agent can add cards.</strong> Ask Claude or any MCP agent: “add these to my deck.” <a href="/connect">How to connect</a></li>
+    <li><strong>Your AI agent can add cards.</strong> Ask Claude or any MCP agent: “add these to my deck.” <a id="connect-link" data-attr="connect_clicked" data-placement="features" href="/connect">How to connect</a></li>
   </ul>
 
   <figure class="how" aria-labelledby="how-title">
@@ -114,7 +115,7 @@
 
 <footer class="site-footer">
   <nav aria-label="Site">
-    <a href="/connect">Connect</a>
+    <a id="footer-connect" data-attr="connect_clicked" data-placement="footer" href="/connect">Connect</a>
     <a href="/privacy">Privacy</a>
     <a href="/support">Support</a>
   </nav>

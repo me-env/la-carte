@@ -197,9 +197,13 @@ profiles), matching the App Store label (anonymized, app improvement, no trackin
 `MCPServer` subclass (`$mcp_tool_call`), never through tool arguments. Server logs (`la_carte_api`, `uvicorn.error`; not
 `uvicorn.access`, whose raw paths hold ids: stdout only) go to PostHog Logs over OTLP; exceptions export type and
 frames only. **Rule: log calls stay types-only**: a log message or argument holds ids,
-types, names and counts, never user text (card or note text, field values, queries, emails, tokens). Site pages
-are counted server-side (no JS); `/app` uses posthog-js cookieless with memory persistence (page views and web
-vitals only, URLs reduced to route templates).
+types, names and counts, never user text (card or note text, field values, queries, emails, tokens). In the
+browser, posthog-js runs cookieless with memory persistence (`cookieless_mode: 'always'`: PostHog computes a daily
+id, nothing is stored), so site and `/app` events of one visitor join in one day's funnel (spec 043). Site pages
+(`site/analytics.js`, vendored posthog-js) send page views, link/button autocapture and one named event per
+`data-attr` control (`app_store_clicked`, `connect_clicked`, `connector_copied`, …), with URLs cut to origin + path
+and other sites' referrers to their origin; `/app` sends page views, web vitals and `web_signed_in`, URLs reduced to
+route templates, no autocapture. The server counts no page views.
 Every response carries `Server-Timing: app;dur=<ms>` and every request (but `/health`) logs one `la_carte_api.http`
 line with method, route template, status and `duration_ms` (spec 037). The app's `study_latency` activity events are
 forwarded to PostHog as `study_latency` (anonymized, spec 037).
@@ -211,12 +215,17 @@ landing page `/`, `/privacy`, `/support`, the public setup pages `/connect` (a g
 Every `/connect*` page holds a phone and a computer setup (spec 033f): CSS picks one, the `#phone` / `#computer`
 fragment overrides it (no User-Agent, no query).
 Placeholders (`{{support_email}}`, `{{app_store_url}}`, `{{operator}}`, `{{mcp_url}}`) are filled from env at
-startup, so no hostname or personal data is committed. No JavaScript, except `/site/copy.js` on `/connect` (Copy
-buttons and "Send this page to your computer" via `navigator.share`; no network, no storage), which `/connect`'s CSP limits to `script-src 'self'`. `/connect` repeats the
+startup, so no hostname or personal data is committed. Scripts are same-origin only: `/site/copy.js` on `/connect`
+(Copy buttons and "Send this page to your computer" via `navigator.share`; no network, no storage) and, only when
+`LA_CARTE_POSTHOG_KEY` is set, `{{{analytics}}}` in every page's `<head>` renders `/site/vendor/posthog-<version>.js`
+(posthog-js's `dist/array.no-external.js` copied byte for byte at the version `web/package.json` pins, a test keeps
+them equal: re-copy it when bumping posthog-js) and `/site/analytics.js` (spec 043). Every page sends one CSP
+(`site.page_headers`): `script-src 'self'`, `connect-src` PostHog's origin with a key, else `'none'`. `/connect` repeats the
 commands, links and change previews of the app's Connect an AI App screen (`ConnectApp`); both match the
 "Source of truth" table in spec 033d (extended by 033e), each with its own test: **change the table, the page, the app and both
-tests in the same change**. It never shows a token, has no input of any kind, and sends `connect-src 'none'`,
-`Referrer-Policy: no-referrer` and a `Permissions-Policy` (033d decision 7). Anything per-user in a `/connect`
+tests in the same change**. It never shows a token, has no input of any kind, and also sends
+`Referrer-Policy: no-referrer` and a `Permissions-Policy` (033d decision 7). Its funnel attributes (`data-attr`,
+`data-client`, `data-what`, `data-setup`) are rendered from the slug and setup, never from a URL or user input. Anything per-user in a `/connect`
 URL goes in the `#fragment` only.
 **`/privacy` must match what is actually collected**: any change to `ios/LaCarte/PrivacyInfo.xcprivacy`, to what the
 server stores, or to retention updates the privacy page in the same change.
