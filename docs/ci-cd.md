@@ -263,7 +263,7 @@ xcode-27 run 46632217665 where the class finished, else 1.25 × the macos-26 mea
 | study-logo | StudyAnswerAlign 6.4 (10.6), StudyMilestones 6.0 (10.4), Logo 5.2 (5.7), Refresh 4.2 (5.5) | 22.3 (26.5) |
 | connect-ai-agents | ConnectAI `codingAgentGuidesAndToken_*_{light,dark}` 16.8 (18.0), Activity 4.8 (7.5) | 22 (25.5) |
 | connect-ai-guides | ConnectAI, the other tests 18.1 (20.5), CardFont `study_dark` 3.7 | ≈ 21.8 (24.2) |
-| settings-signin | Settings 9.7 (13.5), SignIn 8.2 (12.1) | 18 (25.6) |
+| settings-signin | Settings 9.7 (13.5), SignIn 8.2 (12.1), TapEdit (spec 044, new: ≈ 3 locally) | ≈ 21 (≈ 28.6) |
 | curves-tokens | Curves 11.0 (14.2), AccessTokens 5.1 (9.0), CardFont `study_light` 2.7 + `study_forest` 0.7 | ≈ 19.4 (26.6) |
 | rest | Rerate 7.0 (7.5), InstantFrame ≈ 5–6 (6.3), Transit ≈ 7 (never reached on CI; 4 mock tests), StudyLatency (live only, skips) + any new class | ≈ 19 (≈ 22) |
 

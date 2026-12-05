@@ -401,9 +401,9 @@ test("study_inlineEdit: E edits the question in place, Enter saves, Esc cancels 
   expect((await saved).ok()).toBe(true);
   const due = await rest(user, "GET", "/cards/due");
   expect(due[0].front).toBe("greetings");
-  // After reveal, E edits the answer; a double-click on the answer too.
+  // After reveal, E edits the answer; a click on the answer too (spec 044).
   await page.keyboard.press("Space");
-  await back(page).dblclick();
+  await back(page).click();
   await expect(page.getByTestId("study.backField")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(back(page)).toHaveText("hello");

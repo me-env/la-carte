@@ -11,6 +11,7 @@
     promptTier,
     tierClass,
   } from "../lib/cardText";
+  import { clickEditsText } from "../lib/textTap";
   import type { Card } from "../lib/types";
   import { getCardStyle } from "../state/cardStyle.svelte";
   import { text, type Side, type StudyStore } from "../state/study.svelte";
@@ -19,15 +20,17 @@
   import TransitCard from "./TransitCard.svelte";
 
   // The card (spec 017; web-app.md §5): the question, and the answer in a slot reserved before reveal so the question
-  // never moves. Tier from characters, axis from rendered lines. Click reveals; a double-click on a text edits it
-  // (spec 010), elsewhere on the card it opens the report menu (spec 015). A `past` card (spec 038) shows revealed,
-  // fades in, and takes no clicks: it can't be edited or reported.
+  // never moves. Tier from characters, axis from rendered lines. Click reveals; on the revealed card a click on a text
+  // edits it (specs 010, 044) and a double-click elsewhere opens the report menu (spec 015). A `past` card (spec 038)
+  // shows revealed, fades in, and takes no clicks: it can't be edited or reported.
   let { store, past }: { store: StudyStore; past?: Card } = $props();
 
   const cardStyle = getCardStyle();
   const card = $derived(past ?? store.card!);
   const revealed = $derived(past !== undefined || store.isRevealed);
   const editing = $derived(past ? null : store.editing);
+  /** Revealed text a click edits (spec 044): it shows `cursor-text`. */
+  const textEditable = $derived(!past && store.isRevealed && store.canEditInline);
   const question = $derived(text(card, "front"));
   const answer = $derived(text(card, "back"));
   const questionTier = $derived(tierClass[promptTier(question)]);
@@ -76,6 +79,12 @@
   /** Whether the card was already revealed when this click sequence began: a double-click on a hidden answer is two
    *  clicks, the first of which reveals, so it must not also open the report menu. */
   let revealedBefore = false;
+  /** Where the last pointerdown was: a click further than a tap's slop from it is a selection drag, not an edit. */
+  let down = { x: 0, y: 0 };
+
+  function onpointerdown(event: PointerEvent) {
+    down = { x: event.clientX, y: event.clientY };
+  }
 
   function onclick(event: MouseEvent) {
     if (past) return;
@@ -83,12 +92,17 @@
     store.reveal();
   }
 
-  function ondblclick() {
-    if (!past && revealedBefore) store.openReportMenu();
+  function ondblclick(event: MouseEvent) {
+    if (past || !revealedBefore || store.editing) return;
+    const target = event.target as Node;
+    const onEditableText = textEditable && [questionEl, answerEl].some((el) => el?.contains(target));
+    if (!onEditableText) store.openReportMenu();
   }
 
+  /** Otherwise the click goes on to the card (reveal). */
   function editText(side: Side, event: MouseEvent) {
-    if (past || !store.canEditInline) return;
+    const moved = Math.hypot(event.clientX - down.x, event.clientY - down.y);
+    if (!clickEditsText({ editable: textEditable, moved, clickCount: event.detail, revealedBefore })) return;
     event.stopPropagation();
     store.startEdit(side);
   }
@@ -131,6 +145,7 @@
     past && "motion-safe:animate-fade-in",
   ]}
   data-testid={past ? "study.pastCard" : "study.card"}
+  {onpointerdown}
   {onclick}
   {ondblclick}
 >
@@ -164,9 +179,9 @@
       {:else}
         <p
           bind:this={questionEl}
-          class={questionClasses}
+          class={[questionClasses, textEditable && "cursor-text"]}
           data-testid="study.front"
-          ondblclick={(event) => editText("front", event)}
+          onclick={(event) => editText("front", event)}
         >
           <CardText text={question} weight="font-medium" />
         </p>
@@ -176,9 +191,9 @@
       {:else if revealed}
         <p
           bind:this={answerEl}
-          class="{answerTextClasses} animate-fade-in text-ink"
+          class={[answerTextClasses, "animate-fade-in text-ink", textEditable && "cursor-text"]}
           data-testid="study.back"
-          ondblclick={(event) => editText("back", event)}
+          onclick={(event) => editText("back", event)}
         >
           <CardText text={answer} weight={answerWeightClass} />
         </p>

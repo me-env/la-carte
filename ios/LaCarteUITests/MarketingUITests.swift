@@ -34,11 +34,11 @@ final class MarketingUITests: XCTestCase {
     snapshot("v02-reveal", appearance: .light)
     next(app)
 
-    // Double-tap the answer to finish it in place.
+    // Tap the answer to finish it in place.
     reveal(app, "halcyon", "calm")
-    el(app, "study.back").doubleTap()
+    el(app, "study.back").tap()
     let field = el(app, "study.backField")
-    XCTAssertTrue(field.waitFor(timeout: 5), "no study.backField after double-tap")
+    XCTAssertTrue(field.waitFor(timeout: 5), "no study.backField after the tap")
     XCTAssertTrue(app.keyboards.firstMatch.waitFor(timeout: 5), "no keyboard")
     dismissKeyboardTip(app)
     settle(0.8)

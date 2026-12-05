@@ -1,6 +1,6 @@
 import XCTest
 
-/// Spec 010: inline edit of the revealed card (double-tap front/back → field in place → commit on Done / focus loss).
+/// Spec 010 (044: single tap): inline edit of the revealed card (tap front/back → field in place → commit on Done / focus loss).
 /// Mock deck = `LA_CARTE_API=mock` (serendipity first). "Stub" = `StubAPIServer` + `StubDeck`, to see the PATCH and
 /// make it fail.
 final class StudyEditUITests: XCTestCase {
@@ -39,7 +39,7 @@ final class StudyEditUITests: XCTestCase {
 
   // MARK: - #2, #14
 
-  /// #2 (light, dark, forest): double-tap the revealed front → `study.frontField` "serendipity", focused, keyboard up,
+  /// #2 (light, dark, forest): tap the revealed front → `study.frontField` "serendipity", focused, keyboard up,
   /// back still visible, no ratings / reveal / counter. #14: the field sits where the text was (no layout shift).
   /// Done with the text unchanged ends the edit (ratings back).
   @MainActor
@@ -78,7 +78,7 @@ final class StudyEditUITests: XCTestCase {
 
   // MARK: - #3, #4 (Done key), risk (a) caret tap
 
-  /// #3: double-tap the back → `study.backField` with the back, focused, front visible, no ratings.
+  /// #3: tap the back → `study.backField` with the back, focused, front visible, no ratings.
   /// Risk (a): tapping inside the field (to move the caret) does not end the edit.
   /// #4: change to "a happy accident", tap the keyboard's Done key → text shown at once, PATCH with front + back,
   /// ratings back, same card, still revealed.
@@ -303,7 +303,7 @@ final class StudyEditUITests: XCTestCase {
 
   // MARK: - #16 live API
 
-  /// #16: live API (scripts/e2e.sh seeds `greeting`/`hello`): reveal, double-tap the back, append "!", Done →
+  /// #16: live API (scripts/e2e.sh seeds `greeting`/`hello`): reveal, tap the back (044 #20), append "!", Done →
   /// `GET /cards` shows "hello!"; then restore "hello" via PATCH (deck-neutral).
   @MainActor
   func testStudyEdit_appendToBack_liveAPI() throws {
@@ -449,7 +449,7 @@ final class StudyEditUITests: XCTestCase {
     XCTAssertEqual(deck.cards.first?.back, "edited after drags")
   }
 
-  /// A tap on the field right after the double-tap opened it (keyboard and card still animating), at several delays.
+  /// A tap on the field right after the tap that opened it (keyboard and card still animating), at several delays.
   /// Expected: the edit stays open every time. Timings are noted.
   @MainActor
   func testStudyEdit_tapFieldRightAfterOpen() throws {
@@ -460,7 +460,7 @@ final class StudyEditUITests: XCTestCase {
     var failures: [String] = []
     for (side, delay) in [(Side.back, 0.0), (.back, 0.15), (.back, 0.3), (.front, 0.0), (.front, 0.15), (.back, 0.6)] {
       let start = Date()
-      el(app, "study.\(side.rawValue)").doubleTap()
+      el(app, "study.\(side.rawValue)").tap()
       let field = el(app, "study.\(side.rawValue)Field")
       XCTAssertTrue(field.waitFor(timeout: 5), "\(side)Field missing")
       if delay > 0 { Thread.sleep(forTimeInterval: delay) }
@@ -468,7 +468,7 @@ final class StudyEditUITests: XCTestCase {
       field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
       Thread.sleep(forTimeInterval: 1)
       let open = field.exists && hasFocus(field)
-      note(String(format: "QA tap-away: %@ delay %.2f s, tap %.2f s after the double-tap → edit %@",
+      note(String(format: "QA tap-away: %@ delay %.2f s, tap %.2f s after the opening tap → edit %@",
                   side.rawValue, delay, tapAt, open ? "still open" : "ENDED"))
       if !open {
         failures.append(String(format: "%@ +%.2fs", side.rawValue, tapAt))
@@ -482,22 +482,22 @@ final class StudyEditUITests: XCTestCase {
     }
     XCTAssertTrue(failures.isEmpty, "a tap on the field right after it opened ended the edit: \(failures)")
 
-    // Fastest XCUITest can do: no query between the double-tap and the tap, at the text's pre-edit position (where
+    // Fastest XCUITest can do: no query between the opening tap and the tap, at the text's pre-edit position (where
     // the field is first drawn, before the keyboard lifts the card). XCUITest waits for the app to idle after the
-    // double-tap, so the tap lands ~0.65 s later, after the keyboard has lifted the card (QA recording, 2026-11-22):
+    // opening tap, so the tap lands ~0.65 s later, after the keyboard has lifted the card (QA recording, 2026-11-22):
     // the point is then empty card area and ending the edit is correct; a tap during the move would be ignored.
     // Either outcome is acceptable, so this part only notes what happened.
     let origin = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
     for side in [Side.back, .front, .back] {
       let text = el(app, "study.\(side.rawValue)").frame
       let start = Date()
-      el(app, "study.\(side.rawValue)").doubleTap()
+      el(app, "study.\(side.rawValue)").tap()
       let tapAt = Date().timeIntervalSince(start)
       origin.withOffset(CGVector(dx: text.midX, dy: text.midY)).tap()
       let field = el(app, "study.\(side.rawValue)Field")
       Thread.sleep(forTimeInterval: 1)
       let open = field.exists && hasFocus(field)
-      note(String(format: "QA tap-away: %@ immediate tap at the pre-edit text position %.2f s after the double-tap "
+      note(String(format: "QA tap-away: %@ immediate tap at the pre-edit text position %.2f s after the opening tap "
                   + "returned → edit %@ (field now %@)", side.rawValue, tapAt, open ? "still open" : "ENDED",
                   String(describing: field.exists ? field.frame : .zero)))
       if open {
@@ -549,15 +549,16 @@ final class StudyEditUITests: XCTestCase {
     assertRatingsShown(app, file: file, line: line)
   }
 
-  /// Double-taps the text and returns its field, checked focused with the keyboard up.
+  /// Taps the text (spec 044) and returns its field, checked focused with the keyboard up.
   @MainActor
   private func startEditing(_ app: XCUIApplication, _ side: Side,
                             file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
-    el(app, "study.\(side.rawValue)").doubleTap()
+    Thread.sleep(forTimeInterval: 0.6)  // spec 044 #4: a text tap within 0.5 s of the reveal is ignored
+    el(app, "study.\(side.rawValue)").tap()
     let field = el(app, "study.\(side.rawValue)Field")
-    XCTAssertTrue(field.waitFor(timeout: 5), "study.\(side.rawValue)Field missing after double-tap",
+    XCTAssertTrue(field.waitFor(timeout: 5), "study.\(side.rawValue)Field missing after the tap",
                   file: file, line: line)
-    XCTAssertTrue(app.keyboards.firstMatch.waitFor(timeout: 5), "no keyboard after double-tap",
+    XCTAssertTrue(app.keyboards.firstMatch.waitFor(timeout: 5), "no keyboard after the tap",
                   file: file, line: line)
     XCTAssertTrue(hasFocus(field), "study.\(side.rawValue)Field not focused", file: file, line: line)
     XCTAssertFalse(el(app, "study.\(side.rawValue)").exists, "study.\(side.rawValue) still shown next to its field",

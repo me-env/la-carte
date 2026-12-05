@@ -14,6 +14,8 @@ public struct StudyFeature {
   public struct State: Equatable {
     var cards: IdentifiedArrayOf<Card> = []
     var isRevealed = false
+    /// When the answer was shown: a text tap within 0.5 s is the reveal's second tap, not an edit (spec 044).
+    var revealedAt: Date?
     var isReviewing = false
     var phase: Phase = .loading
     var editing: Field?
@@ -155,7 +157,7 @@ public struct StudyFeature {
     case onAppear
     case revealTapped
     case cardTapped
-    case textDoubleTapped(State.Field)
+    case textTapped(State.Field)
     case editEnded
     case ratingTapped(Rating)
     case swipeChanged(fraction: Double)
@@ -323,18 +325,17 @@ public struct StudyFeature {
         state.phase = .loading
         return .merge(.cancel(id: CancelID.autoRefresh), fetchQueue(&state))
 
-      case .revealTapped:
+      case .revealTapped, .cardTapped:
+        guard !state.isRevealed else { return .none }
         state.isRevealed = true
+        state.revealedAt = date.now
         return .none
 
-      case .cardTapped:
-        state.isRevealed = true
-        return .none
-
-      case let .textDoubleTapped(field):
+      case let .textTapped(field):
         guard state.isRevealed, state.editing == nil, !state.isSavingEdit, state.phase == .studying,
           state.canEditInline, let card = state.cards.first
         else { return .none }
+        if let revealedAt = state.revealedAt, date.now < revealedAt.addingTimeInterval(0.5) { return .none }
         state.editing = field
         state.draft = card.text(field)
         state.editFailed = false

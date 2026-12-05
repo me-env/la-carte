@@ -358,10 +358,12 @@ struct StudyInstantFrameTests {
   @Test func theSnapshotFollowsLoadsRatingsReportsSkipsEditsAndStats() async {
     @Shared(.studySnapshot) var snapshot
     let after = DeckStats(total: 3, due: 2, new: 2, reviewedToday: 1, nextDue: nil)
+    let clock = LockIsolated(now)
     let store = TestStore(initialState: StudyFeature.State()) {
       StudyFeature()
     } withDependencies: { [cards, server] in
       $0.continuousClock = TestClock()
+      $0.date = DateGenerator { clock.value }
       $0.apiClient.isConfigured = { true }
       $0.apiClient.baseURL = { server }
       $0.apiClient.dueCards = { _ in cards }
@@ -398,7 +400,8 @@ struct StudyInstantFrameTests {
     await store.receive(\.ladderResponse)
 
     await store.send(.revealTapped)
-    await store.send(.textDoubleTapped(.back))
+    clock.withValue { $0 += 1 }
+    await store.send(.textTapped(.back))
     await store.send(.draftChanged("lasting a moment"))
     await store.send(.editEnded)
     #expect(snapshot?.cards.first?.back == "lasting a moment")
