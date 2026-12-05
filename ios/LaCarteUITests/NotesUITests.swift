@@ -390,7 +390,7 @@ final class NotesUITests: XCTestCase {
       result = (data, response, error)
       done.fulfill()
     }.resume()
-    wait(for: [done], timeout: 10)
+    wait(for: [done], timeout: liveRequestTimeout)
     if let error = result.2 { throw error }
     return (result.0 ?? Data(), result.1)
   }
@@ -915,7 +915,7 @@ final class NotesUITests: XCTestCase {
       result = ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
       done.signal()
     }.resume()
-    _ = done.wait(timeout: .now() + 10)
+    _ = done.wait(timeout: .now() + liveRequestTimeout)
     return result
   }
 

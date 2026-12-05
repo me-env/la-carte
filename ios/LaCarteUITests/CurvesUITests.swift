@@ -386,14 +386,13 @@ final class CurvesUITests: XCTestCase {
     guard let url = ProcessInfo.processInfo.environment["LA_CARTE_EMPTY_API_URL"], !url.isEmpty else {
       throw XCTSkip("LA_CARTE_EMPTY_API_URL not set — run scripts/e2e.sh")
     }
-    var ids: [String] = []
-    addTeardownBlock { for id in ids { _ = self.liveRequest(url + "/notes/\(id)", method: "DELETE") } }
+    clearLiveDeck(url)  // an earlier test's leftovers would change "All caught up" and the count
+    addTeardownBlock { clearLiveDeck(url) }  // also a note whose POST answered after the wait gave up
     for (front, back) in [("curve one", "first"), ("curve two", "second")] {
       let (status, data) = liveRequest(url + "/notes", method: "POST",
                                        body: #"{"type":"basic","fields":{"front":"\#(front)","back":"\#(back)"},"directions":[{"prompt":["front"]}]}"#)
       XCTAssertEqual(status, 201, "POST /notes")
       let note = try XCTUnwrap(try JSONSerialization.jsonObject(with: data ?? Data()) as? [String: Any])
-      ids.append(try XCTUnwrap(note["id"] as? String))
       let card = try XCTUnwrap((note["cards"] as? [[String: Any]])?.first?["id"] as? String)
       XCTAssertEqual(liveRequest(url + "/cards/\(card)/review", method: "POST", body: #"{"rating":"easy"}"#).0, 200,
                      "POST review")
@@ -544,24 +543,9 @@ final class CurvesUITests: XCTestCase {
   }
 
   private func liveRequest(_ url: String, method: String = "GET", body: String? = nil) -> (Int, Data?) {
-    var request = URLRequest(url: URL(string: url)!)
-    request.httpMethod = method
-    if let token = ProcessInfo.processInfo.environment["LA_CARTE_API_TOKEN"] {
-      request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-    }
-    if let body {
-      request.httpBody = Data(body.utf8)
-      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    }
-    nonisolated(unsafe) var result: (Int, Data?) = (0, nil)
-    let done = DispatchSemaphore(value: 0)
-    URLSession.shared.dataTask(with: request) { data, response, _ in
-      result = ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
-      done.signal()
-    }.resume()
-    _ = done.wait(timeout: .now() + 10)
-    return result
+    liveCall(url, method: method, body: body)
   }
+
 }
 
 /// `GET /cards/curves` for the stub API (shape of `api/`'s response, spec 035): `today` cards reviewed in the last

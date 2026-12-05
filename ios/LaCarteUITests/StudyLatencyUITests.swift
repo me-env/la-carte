@@ -171,7 +171,7 @@ final class StudyLatencyUITests: XCTestCase {
       response = r as? HTTPURLResponse
       done.signal()
     }.resume()
-    _ = done.wait(timeout: .now() + 10)
+    _ = done.wait(timeout: .now() + liveRequestTimeout)
     return (response?.statusCode ?? -1, response?.value(forHTTPHeaderField: "Server-Timing"))
   }
 
@@ -186,7 +186,7 @@ final class StudyLatencyUITests: XCTestCase {
       result = data
       done.signal()
     }.resume()
-    _ = done.wait(timeout: .now() + 10)
+    _ = done.wait(timeout: .now() + liveRequestTimeout)
     let data = try XCTUnwrap(result, "no response from \(url)")
     return try JSONSerialization.jsonObject(with: data)
   }

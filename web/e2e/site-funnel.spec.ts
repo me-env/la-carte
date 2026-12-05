@@ -131,9 +131,11 @@ function pick(event: PostHogEvent): Record<string, unknown> {
 }
 
 /** AC 14: no cookie but `lc_web`, no ph_/posthog key in local/session storage, no IndexedDB database. Read on the
- *  site's origin in the same tab (the test may have ended on an off-site stub), from a static file: no new event. */
+ *  site's origin in the same tab (session storage is per tab). A page already on the origin is read in place: leaving
+ *  it while posthog-js gzips a batch makes WebKit throw "Cannot load blob:… due to access control checks" (an uncaught
+ *  posthog-js rejection, CI 47547091973). Only a test that ended off-site (a stub, no posthog) moves to a static file. */
 async function checkStorage(page: Page, context: BrowserContext, origin: string) {
-  await page.goto(`${origin}/site/site.css`);
+  if (new URL(page.url()).origin !== origin) await page.goto(`${origin}/site/site.css`);
   const cookies = (await context.cookies()).map((cookie) => cookie.name);
   for (const name of cookies) expect(name, "cookie").toBe("lc_web");
   const stored = await page.evaluate(async () => ({

@@ -221,7 +221,7 @@ final class StudyMilestonesUITests: XCTestCase {
       result = data
       done.fulfill()
     }.resume()
-    wait(for: [done], timeout: 10)
+    wait(for: [done], timeout: liveRequestTimeout)
     let data = try XCTUnwrap(result, "no response from \(url)")
     return try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
   }
