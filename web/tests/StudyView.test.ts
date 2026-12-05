@@ -221,6 +221,62 @@ describe("Study", () => {
     expect(document.querySelector("dialog[open]")).toBeNull();
   });
 
+  it("a right-click on text opens the menu though the press selected a word, as WebKit does (046 #23, bug 1)", async () => {
+    await shown({ cards: [[basicCard("a", "serendipity", "luck")]] });
+    const front = screen.getByTestId("study.front");
+    await fireEvent.pointerDown(front, { button: 2 });
+    window.getSelection()!.selectAllChildren(front); // the browser selects the word under the pointer
+    expect(await fireEvent.contextMenu(front)).toBe(false);
+    expect(menuItems()).toEqual([
+      "study.menu.settings",
+      "study.menu.connect",
+      "study.menu.feedback",
+      "study.report.cancel",
+    ]);
+    expect(window.getSelection()!.toString()).toBe("");
+  });
+
+  it("a selection made before the right button went down keeps the browser's menu (046 #24)", async () => {
+    await shown({ cards: [[basicCard("a", "serendipity", "luck")]] });
+    window.getSelection()!.selectAllChildren(screen.getByTestId("study.front"));
+    const card = screen.getByTestId("study.card");
+    await fireEvent.pointerDown(card, { button: 2 });
+    expect(await fireEvent.contextMenu(card)).toBe(true);
+    expect(document.querySelector("dialog[open]")).toBeNull();
+    window.getSelection()!.removeAllRanges();
+  });
+
+  it("a right-click beside the open edit field keeps the edit and opens no menu (046 #24, bug 2)", async () => {
+    const { api } = await shown({ cards: [[basicCard("a", "serendipity", "luck")]] });
+    await press(" ");
+    await fireEvent.click(screen.getByTestId("study.back"), { detail: 1 });
+    const field = screen.getByTestId("study.backField");
+    const card = screen.getByTestId("study.card");
+    await fireEvent.pointerDown(card, { button: 2 });
+    expect(await fireEvent.mouseDown(card, { button: 2 })).toBe(false); // focus stays in the field
+    expect(await fireEvent.contextMenu(card)).toBe(true);
+    await settle();
+    expect(document.querySelector("dialog[open]")).toBeNull();
+    expect(document.activeElement).toBe(field);
+    expect(api.updateCard).not.toHaveBeenCalled();
+    // A right press inside the field keeps its own behaviour; a primary press is still the tap-away.
+    expect(await fireEvent.mouseDown(field, { button: 2 })).toBe(true);
+    expect(await fireEvent.mouseDown(card, { button: 0 })).toBe(true);
+  });
+
+  it("opened by the pointer the menu focuses the sheet; by R, not: the browser rings its first row (046 bug 3)", async () => {
+    await shown({ cards: [[basicCard("a")]] });
+    await press(" ");
+    const card = screen.getByTestId("study.card");
+    await fireEvent.pointerDown(card, { button: 2 });
+    await fireEvent.contextMenu(card);
+    expect(document.activeElement).toBe(document.querySelector("dialog[open]"));
+    await fireEvent.click(screen.getByTestId("study.report.cancel"));
+    await press("r");
+    expect(document.querySelector("dialog[open]")).not.toBeNull();
+    expect(document.activeElement).not.toBe(document.querySelector("dialog[open]")); // jsdom's showModal() focuses nothing
+  });
+
   it("Settings closes the menu and goes to Settings (046 #26)", async () => {
     const setup = studyStore({ cards: [[]] });
     const onSettings = vi.fn();

@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { nextDueText } from "../lib/format";
   import { commandFor, isShortcut, RatingKeys } from "../lib/keys";
+  import { hasSelection, isContextPress } from "../lib/pointer";
   import type { Rating } from "../lib/types";
   import { noticeText, ratingTitle, type StudyStore } from "../state/study.svelte";
   import CardFace from "./CardFace.svelte";
@@ -118,12 +119,30 @@
     if (rating) store.rate(rating);
   }
 
+  /** What the context press found when its button went down; null when the menu comes from the keyboard. By
+   *  `contextmenu`, WebKit (and Safari, Chrome on the Mac) has selected the word under the pointer, and the press
+   *  may have moved focus: the state at button-down decides. */
+  let contextPress: { selected: boolean; editing: boolean } | null = null;
+
+  function onpointerdown(event: PointerEvent) {
+    contextPress = isContextPress(event) ? { selected: hasSelection(), editing: store.editing !== null } : null;
+  }
+
+  /** A context press never ends an edit (the field's blur saves it): its mousedown keeps the focus where it is. */
+  function onmousedown(event: MouseEvent) {
+    if (store.editing === null || !isContextPress(event)) return;
+    if (!(event.target as Element).closest("input, textarea")) event.preventDefault();
+  }
+
   /** The browser's own menu stays where it is useful: a selection (Copy), a link, a button, a field, an edit. */
   function oncontextmenu(event: MouseEvent) {
-    if (window.getSelection()?.toString()) return;
+    const press = contextPress;
+    contextPress = null;
+    if (press?.selected ?? hasSelection()) return;
     if ((event.target as Element).closest("a, button, input, textarea")) return;
-    if (store.editing !== null) return;
+    if (press?.editing || store.editing !== null) return;
     event.preventDefault();
+    window.getSelection()?.removeAllRanges(); // the word the press itself selected
     store.openMenu();
   }
 
@@ -133,7 +152,7 @@
   }
 </script>
 
-<svelte:window {onkeydown} {onkeyup} />
+<svelte:window {onkeydown} {onkeyup} {onpointerdown} {onmousedown} />
 <svelte:document {onvisibilitychange} />
 
 {#snippet message(title: string, detail?: string)}

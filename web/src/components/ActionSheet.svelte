@@ -6,6 +6,7 @@
 
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { lastInputWasPointer } from "../lib/pointer";
   import { closeOnBackdrop, modal } from "./modal";
 
   // A confirmation dialog's action sheet (web-app.md §5 "Report", §6 `ReportMenu`): from the bottom on a phone,
@@ -31,13 +32,22 @@
     more?: Snippet;
   } = $props();
 
+  /** showModal() focuses the first item, and some browsers ring it even after a click (spec 046 bug 3): opened by
+   *  the pointer, the sheet itself takes the focus, so nothing is ringed and Tab goes to the first item. Opened by a
+   *  key (R), the first item keeps its ring. Runs after `modal`'s showModal(). */
+  function focusSheet(dialog: HTMLDialogElement) {
+    if (open && lastInputWasPointer()) dialog.focus();
+  }
+
   const group = "overflow-hidden rounded-alert bg-surface-raised separators-inset md:shadow-alert";
 </script>
 
 <dialog
-  class="mx-auto mb-0 w-full max-w-measure animate-sheet-in overflow-visible p-2 pb-6 backdrop:bg-scrim motion-reduce:animate-fade-in md:mb-auto md:max-w-alert md:p-0"
+  class="mx-auto mb-0 w-full max-w-measure animate-sheet-in overflow-visible p-2 pb-6 outline-none backdrop:bg-scrim motion-reduce:animate-fade-in md:mb-auto md:max-w-alert md:p-0"
   aria-label={label}
+  tabindex="-1"
   {@attach modal(open)}
+  {@attach focusSheet}
   onclose={onClose}
   onclick={(event) => closeOnBackdrop(event, onClose)}
 >
