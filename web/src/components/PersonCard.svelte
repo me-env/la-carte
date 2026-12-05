@@ -1,5 +1,14 @@
 <script lang="ts">
-  import { answerHint, descriptionRuns, leads, lineCount, paragraphs, promptTier, tierClass } from "../lib/cardText";
+  import {
+    answerHint,
+    descriptionRuns,
+    fitToWidestLine,
+    leads,
+    lineCount,
+    paragraphs,
+    promptTier,
+    tierClass,
+  } from "../lib/cardText";
   import { getCardStyle } from "../state/cardStyle.svelte";
   import { noteFields, type Card } from "../lib/types";
   import CardText from "./CardText.svelte";
@@ -24,29 +33,31 @@
   const answers = $derived(rows.filter((name) => !card.prompt.includes(name)));
   const hint = $derived(answerHint(card.answer, card.fields));
 
-  // The description (design-system.md "Line breaking"): as the question, 3+ lines lead, balanced (pretty leaves a stub after a joined run);
-  // as a caption, centred and balanced, `max-w-caption` under a photo (wider than any photo), the column on a phone
-  // (`w-full`; `w-caption max-w-full` would widen the shrink-to-fit column past the screen). Both break only at
-  // spaces, no hyphenation (`card-wrap`). A joined run is a short inline `whitespace-nowrap` span (`descriptionRuns`);
-  // a word wider than the line still breaks, never clips. Each paragraph is its own block (`paragraphs`): Chromium
-  // balances a block only up to its first newline.
+  // The description (design-system.md "Line breaking"): as the question, or revealed on a card without a photo
+  // (spec 042), 3+ lines lead, balanced (pretty leaves a stub after a joined run), the block centred on its widest
+  // line (`fitToWidestLine`); as a caption under a photo, centred and balanced, `max-w-caption` (wider than any
+  // photo), the column on a phone (`w-full`; `w-caption max-w-full` would widen the shrink-to-fit column past the
+  // screen). Both break only at spaces, no hyphenation (`card-wrap`). A joined run is a short inline
+  // `whitespace-nowrap` span (`descriptionRuns`); a word wider than the line still breaks, never clips. Each paragraph
+  // is its own block (`paragraphs`): Chromium balances a block only up to its first newline.
   const cardStyle = getCardStyle();
   const description = $derived(paragraphs(card.fields.description ?? "").map(descriptionRuns));
-  const descriptionPrompt = $derived(card.prompt.includes("description"));
+  const descriptionCaption = $derived(!card.prompt.includes("description") && rows.includes("photo"));
   let descriptionEl = $state<HTMLElement>();
   let descriptionLines = $state(1);
+  const descriptionLeads = $derived(!descriptionCaption && leads(descriptionLines));
   const descriptionClass = $derived(
-    !descriptionPrompt
-      ? ["text-center text-balance", rows.includes("photo") ? "w-full max-w-caption" : "max-w-card"]
-      : leads(descriptionLines)
+    descriptionCaption
+      ? "w-full max-w-caption text-center text-balance"
+      : descriptionLeads
         ? "max-w-card text-left text-balance"
         : "max-w-card text-center text-balance",
   );
 
-  // As the question, re-measured when the text, its font (spec 041) or the window changes, as CardFace does.
+  // Not a caption: re-measured when the text, its font (spec 041) or the window changes, as CardFace does.
   $effect(() => {
     void [description, descriptionEl, cardStyle?.typeface, cardStyle?.firstLetter];
-    if (!descriptionPrompt) return;
+    if (descriptionCaption) return;
     const measure = () => {
       if (!descriptionEl) return;
       const height = descriptionEl.getBoundingClientRect().height;
@@ -55,6 +66,18 @@
     measure();
     const observer = new ResizeObserver(measure);
     if (descriptionEl) observer.observe(descriptionEl.parentElement!);
+    return () => observer.disconnect();
+  });
+
+  // After the classes above apply: a leading description's box is its widest line, so the column centres the block.
+  $effect(() => {
+    void [description, cardStyle?.typeface, cardStyle?.firstLetter];
+    const el = descriptionEl;
+    if (!el) return;
+    const fit = () => fitToWidestLine(el, descriptionLeads);
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(el.parentElement!);
     return () => observer.disconnect();
   });
 </script>
