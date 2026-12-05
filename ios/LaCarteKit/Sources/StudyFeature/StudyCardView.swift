@@ -147,7 +147,7 @@ struct StudyCardView: View {
       }
       .contentShape(.rect)
       // Before the single tap, so it waits for a second tap; only on when revealed, so revealing isn't delayed.
-      // The text's own tap (044, edit) is on a child view, so it wins there.
+      // Editable text claims its own double tap (044), so this one never fires there.
       .gesture(TapGesture(count: 2).onEnded { store.send(.cardDoubleTapped) }, isEnabled: canReport)
       .gesture(
         TapGesture().onEnded { sendAnimated(.cardTapped) },
@@ -277,6 +277,9 @@ struct StudyCardView: View {
       .allowsHitTesting(editing == nil)
       // A pan (rating, edge swipe) that begins makes the tap fail: UIKit recognizers are exclusive by default.
       .gesture(TapGesture().onEnded { store.send(.textTapped(field)) }, isEnabled: canEdit)
+      // A double-tap on the text is the text's too, so the card's double-tap (report menu) never claims it. Alongside
+      // the single tap, not before it, so that one doesn't wait (spec 044 decisions 2, 3).
+      .simultaneousGesture(TapGesture(count: 2).onEnded { store.send(.textTapped(field)) }, isEnabled: canEdit)
       .accessibilityActions {
         if canEdit {
           Button("Edit") { store.send(.textTapped(field)) }
