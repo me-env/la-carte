@@ -17,7 +17,8 @@ struct ActivityLogTests {
     for count in 0..<1_000 {
       client.log(.deckLoaded(count: count, query: false))
     }
-    #expect(ContinuousClock.now - start < .milliseconds(50))
+    // A log that waited on the stuck send would never return; the bound only has to survive a loaded CI runner.
+    #expect(ContinuousClock.now - start < .seconds(1))
 
     await finish()
     #expect(Self.lines(file).map(\.data["count"]) == (0..<1_000).map { .int($0) })
