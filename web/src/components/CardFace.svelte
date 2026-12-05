@@ -155,12 +155,9 @@
       revealed ? "text-ink-receded" : "text-ink",
     ].join(" ")}
     {@const answerWeightClass = answerWeight(answer, questionLeads)}
-    {@const answerClasses = [
-      "card-type",
-      answerTierClass,
-      answerWeightClass,
-      answerCentredBlock ? centredBlockClass : answerLeads ? leadingClass : centredClass,
-    ].join(" ")}
+    {@const answerClasses = ["card-type", answerTierClass, answerWeightClass].join(" ")}
+    <!-- Only the drawn answer is a centred block: its edit field keeps the column's width and alignment. -->
+    {@const answerTextClasses = `${answerClasses} ${answerCentredBlock ? centredBlockClass : answerLeads ? leadingClass : centredClass}`}
     <div class="mx-auto flex w-full max-w-card flex-col gap-6">
       {#if editing?.side === "front"}
         {@render field("front", questionClasses)}
@@ -175,18 +172,18 @@
         </p>
       {/if}
       {#if editing?.side === "back"}
-        {@render field("back", `${answerClasses} text-ink`)}
+        {@render field("back", `${answerClasses} ${answerLeads ? leadingClass : centredClass} text-ink`)}
       {:else if revealed}
         <p
           bind:this={answerEl}
-          class="{answerClasses} animate-fade-in text-ink"
+          class="{answerTextClasses} animate-fade-in text-ink"
           data-testid="study.back"
           ondblclick={(event) => editText("back", event)}
         >
           <CardText text={answer} weight={answerWeightClass} />
         </p>
       {:else}
-        <p bind:this={answerEl} class="{answerClasses} invisible" aria-hidden="true">
+        <p bind:this={answerEl} class="{answerTextClasses} invisible" aria-hidden="true">
           <CardText text={answer} weight={answerWeightClass} />
         </p>
       {/if}

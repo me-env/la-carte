@@ -96,6 +96,14 @@ describe("long answer (spec 042)", () => {
     expect(el.style.width).toBe("281px");
   });
 
+  it("a description revealed without a photo, 1–2 lines: centred and balanced, its box untouched (AC 7)", () => {
+    layout(3);
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockReturnValue({ height: 50 } as DOMRect);
+    const el = revealedDescription(["name"], "");
+    expect(el.className.split(" ")).toEqual(expect.arrayContaining(["max-w-card", "text-center", "text-balance"]));
+    expect(el.style.width).toBe("");
+  });
+
   it("a description revealed with a photo: the caption, never measured (AC 8)", () => {
     layout(3);
     const el = revealedDescription(["name"], "https://example.com/p.jpg");
