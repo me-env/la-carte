@@ -145,7 +145,7 @@ final class StudyLengthsUITests: XCTestCase {
 
   // MARK: - AC 10
 
-  /// AC 10: double-tap the revealed long front → `study.frontField` keeps its leading edge, and typing a short
+  /// AC 10: tap the revealed long front → `study.frontField` keeps its leading edge, and typing a short
   /// then a medium-length draft keeps the saved text's 22 pt line height (smaller than the 34 pt "la mer" field).
   @MainActor
   func testStudyLengths_inlineEditLongFront() {
@@ -154,7 +154,8 @@ final class StudyLengthsUITests: XCTestCase {
 
     waitForLabel(front, Self.short.0)
     reveal(app, Self.short.1)
-    front.doubleTap()
+    Thread.sleep(forTimeInterval: 0.6)  // spec 044 #4: a text tap within 0.5 s of the reveal is ignored
+    front.tap()
     XCTAssertTrue(field.waitFor(timeout: 5), "frontField missing on la mer")
     Thread.sleep(forTimeInterval: 0.6)
     let shortLine = field.frame.height
@@ -167,8 +168,8 @@ final class StudyLengthsUITests: XCTestCase {
     Thread.sleep(forTimeInterval: 0.4)
     let text = front.frame, answer = back.frame
     snapshot("study-lengths-long-revealed", appearance: .light)
-    front.doubleTap()
-    XCTAssertTrue(field.waitFor(timeout: 5), "frontField missing after double-tap on the long front")
+    front.tap()
+    XCTAssertTrue(field.waitFor(timeout: 5), "frontField missing after the tap on the long front")
     XCTAssertTrue(app.keyboards.firstMatch.waitFor(timeout: 5), "no keyboard")
     Thread.sleep(forTimeInterval: 0.6)
     XCTAssertEqual(field.frame.minX, text.minX, accuracy: 1, "frontField leading edge \(field.frame) vs text \(text)")
@@ -245,8 +246,8 @@ final class StudyLengthsUITests: XCTestCase {
     let text = front.frame, answer = back.frame
     snapshot("study-lengths-newline-revealed", appearance: .light)
 
-    front.doubleTap()
-    XCTAssertTrue(field.waitFor(timeout: 5), "frontField missing after double-tap")
+    front.tap()
+    XCTAssertTrue(field.waitFor(timeout: 5), "frontField missing after the tap")
     XCTAssertTrue(app.keyboards.firstMatch.waitFor(timeout: 5), "no keyboard")
     Thread.sleep(forTimeInterval: 0.6)
     XCTAssertEqual(back.frame.minY - field.frame.minY, answer.minY - text.minY, accuracy: 0.5,
@@ -459,7 +460,7 @@ final class StudyLengthsUITests: XCTestCase {
       }
       snapshot("study-layoutD-\(names[i])-back", appearance: .light)
       if names[i] == "wide1line-long" {  // inline edit of the answer keeps the answer's column (the question's width)
-        back.doubleTap()
+        back.tap()
         let field = el(app, "study.backField")
         XCTAssertTrue(field.waitFor(timeout: 5), "backField missing")
         Thread.sleep(forTimeInterval: 0.6)
@@ -476,7 +477,7 @@ final class StudyLengthsUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.4)
       }
       if names[i] == "2line-widerAnswer" {  // AC 10: a centred answer's field spans the column
-        back.doubleTap()
+        back.tap()
         let field = el(app, "study.backField")
         XCTAssertTrue(field.waitFor(timeout: 5), "backField missing")
         Thread.sleep(forTimeInterval: 0.6)

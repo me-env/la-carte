@@ -210,8 +210,9 @@ final class RatingsUITests: XCTestCase {
     let app = launch(api: .live(server.url))
     waitForLabel(el(app, "study.front"), "dog")
     revealCard(app, back: "chien")
-    el(app, "study.back").doubleTap()
-    XCTAssertTrue(el(app, "study.backField").waitFor(timeout: 3), "double-tap did not open study.backField")
+    Thread.sleep(forTimeInterval: 0.6)  // spec 044 #4: a text tap within 0.5 s of the reveal is ignored
+    el(app, "study.back").tap()
+    XCTAssertTrue(el(app, "study.backField").waitFor(timeout: 3), "the tap did not open study.backField")
     for f in [0.22, -0.22] {
       drag(app, f)
       XCTAssertFalse(ring(app).exists, "ring shown while editing (\(f))")

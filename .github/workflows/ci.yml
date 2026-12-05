@@ -408,6 +408,7 @@ jobs:
             tests: >-
               -only-testing:LaCarteUITests/SettingsUITests
               -only-testing:LaCarteUITests/SignInUITests
+              -only-testing:LaCarteUITests/TapEditUITests
           - name: curves-tokens
             tests: >-
               -only-testing:LaCarteUITests/CurvesUITests
@@ -438,6 +439,7 @@ jobs:
               -skip-testing:LaCarteUITests/ConnectAIUITests
               -skip-testing:LaCarteUITests/SettingsUITests
               -skip-testing:LaCarteUITests/SignInUITests
+              -skip-testing:LaCarteUITests/TapEditUITests
               -skip-testing:LaCarteUITests/CurvesUITests
               -skip-testing:LaCarteUITests/AccessTokensUITests
               -skip-testing:LaCarteUITests/CardFontUITests
