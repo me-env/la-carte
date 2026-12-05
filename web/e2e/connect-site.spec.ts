@@ -47,13 +47,23 @@ test.describe("chromium clipboard", () => {
   });
 
   test("testConnectVibe_copyURLAndOpenApp", async ({ page }) => {
+    // lechat:// could open the Le Chat app on the Mac: cancel the link's navigation (copy.js's click still runs).
+    await page.addInitScript(() =>
+      window.addEventListener(
+        "click",
+        (event) => {
+          if (event.target instanceof Element && event.target.closest('a[href^="lechat:"]')) event.preventDefault();
+        },
+        true,
+      ),
+    );
     await page.goto(`${BASE}/connect/vibe`);
     const app = page.locator("#vibe-app-link");
     await expect(app).toBeVisible(); // pointer device: the app link, not the web link
     await expect(page.locator("#vibe-web-link")).toHaveCount(0); // 033f: one primary
     expect(await app.innerText()).toBe("Copy URL and open Vibe");
     const url = (await page.locator("#vibe-url").textContent()) ?? "";
-    // lechat:// has no handler in the test browser: the click must still copy and not throw.
+    // The click must still copy and not throw (its navigation is cancelled above).
     await app.click();
     expect(await clipboard(page)).toBe(url);
   });

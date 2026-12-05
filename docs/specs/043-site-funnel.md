@@ -155,7 +155,7 @@ web. Still no cookie, no device storage, no banner, no card text, no token.
 | 13 | E2E, **no leaks**: across ACs 10–12 plus every Copy/Share/primary control on `/connect/claude`, `/connect/chatgpt`, `/connect/claude-code` and `/connect` (both setups), no PostHog request body contains the page's MCP URL, `/mcp`, `LA_CARTE_TOKEN`, `claude.ai/`, `chatgpt.com`, `vscode:`, `apps.apple.com`, a `?` query of a site URL, a `#phone`/`#computer` fragment, or any `$copy_autocapture`/`$pageleave`/`$rageclick` event; only `/e`-style ingestion endpoints are called (036 E2E's `ingestion` rule) | UI (Playwright) |
 | 14 | E2E, **no storage**: after ACs 10–12, no cookie except `lc_web`, and no `localStorage`/`sessionStorage` key starting with `ph_` or containing `posthog`; no CSP violation or console error on any site page (helpers' guard) | UI (Playwright) |
 | 15 | E2E, key unset (main API): no request to any PostHog host and no `/site/vendor/` or `/site/analytics.js` request while visiting the five site pages and clicking the App Store badge, a tile and a Copy button | UI (Playwright) |
-| 16 | 036's `/app` E2E (ACs 16, 17) still pass unchanged | UI (Playwright) |
+| 16 | 036's `/app` E2E (ACs 16, 17) still pass unchanged (amended 2026-12-05: web_signed_in allowed) | UI (Playwright) |
 | 17 | After deploy (manager): cookieless tracking is on; the funnel insight shows step 1 counts from real visits and at least the owner's own pass through steps 1–4 on the web | manual |
 
 ## Screens & states

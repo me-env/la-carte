@@ -1,9 +1,9 @@
 # QA: 043 Site funnel (cookieless posthog-js on the site, named steps, web sign-in)
 
-Verdict: **FAIL** (AC 16 only: spec conflict, see Bug 1; ACs 10–15 PASS in Chromium and WebKit)
+Verdict: **PASS** (AC 16 amended 2026-12-05 by the manager: Bug 1 resolved; ACs 10–16 PASS in Chromium and WebKit)
 Date: 2026-12-05 · Browsers: Playwright Chromium (new headless) + WebKit, desktop 1280 px
 Tree: `site-funnel-qa` = main `0993ad1` + `site-funnel-api` (`6de5863`) + `site-funnel-web` (`193a9d5`)
-Runs: `qa/screenshots/043-web/` (current tree), `qa/screenshots/043-web-base/` (main baseline),
+Runs: `qa/screenshots/043-web-amend/` (affected specs after the AC 16 amendment), `qa/screenshots/043-web/` (current tree), `qa/screenshots/043-web-base/` (main baseline),
 `qa/screenshots/043-site/web-render/` + `web-render-viewport/` (page renders)
 Commands:
 - `scripts/web-e2e.sh --baseline main 043-web` (full web suite, both browsers): 2 regressions (Bug 1), 0 still failing,
@@ -12,8 +12,8 @@ Commands:
   0 overflow / broken image / CSP / console error; `design-review.py --mode web`: 16/16 PASS (contrast 5.03–5.09).
 
 ## Test setup (spec 043 ACs 10–15)
-- New `web/e2e/site-funnel.spec.ts` and `web/e2e/posthog.ts` (PostHog interception). `analytics.spec.ts` was not
-  changed (AC 16 asks for it to pass unchanged).
+- New `web/e2e/site-funnel.spec.ts` and `web/e2e/posthog.ts` (PostHog interception). `analytics.spec.ts` changed only
+  in its allowed-events line, for AC 16 as amended.
 - `scripts/web-e2e.sh`: the `main` and `analytics` APIs get `LA_CARTE_APP_STORE_URL=https://example.invalid/app-store`.
   This is a fake URL that is not Apple's: macOS hands `apps.apple.com` links to the App Store app. `analytics` also
   gets the placeholder `LA_CARTE_SUPPORT_EMAIL=help@example.com`, so `/privacy` and `/support` render their mailto
@@ -37,7 +37,7 @@ Commands:
 | 13 | PASS | in every test, across every request body: no `/mcp`, MCP URL, `LA_CARTE_TOKEN`, `claude.ai/`, `chatgpt.com`, `vscode:`, `apps.apple.com`, `example.invalid`, `?` on a site URL, `#phone`/`#computer` or email address. No `$copy_autocapture`, `$pageleave` or `$rageclick`. Only `/e/` ingestion. `$external_click_url` is never present. `siteFunnel_controls` clicks every visible `[data-attr]` control, with all `<details>` open, on `/connect`, `/connect/claude`, `/connect/chatgpt` and `/connect/claude-code` in both `#phone` and `#computer` (16 runs). Each click sent its named event with exactly the element's `data-client/what/setup` properties. The mailto links (`ph-no-capture`) sent no `$autocapture` |
 | 14 | PASS | after each flow: the only cookie is `lc_web`; no `ph_`/`__ph`/`posthog` key in localStorage or sessionStorage; `indexedDB.databases()` is empty. The helpers' guard saw no CSP violation and no console error on `/`, `/privacy`, `/support`, `/connect*` or `/app` |
 | 15 | PASS | `siteFunnel_keyUnset` (main API, no key, both browsers): visits the five site pages, clicks the App Store badge, the Claude tile and Copy. There are 0 requests to any PostHog host, 0 requests to `/site/vendor/` or `/site/analytics.js`, and no `analytics.js` `<script>` |
-| 16 | **FAIL** | `analytics.spec.ts › analytics_on (036 AC 16)` fails in both browsers and passes on main: `expect(["$pageview", "$web_vitals"]).toContain(event.event)` received `"web_signed_in"`. 036's AC 17 (`analytics_off`) and `analytics_callbackStart` pass. Bug 1 |
+| 16 | PASS (as amended) | Under the original wording, `analytics_on` failed in both browsers because it received `web_signed_in` (Bug 1). The AC is now amended to allow `web_signed_in`. With line 176 allowing `web_signed_in`, `analytics_on`, `analytics_off` and `analytics_callbackStart` pass in both browsers (`043-web-amend`) |
 | 17 | n/a (manual, after deploy) | manager |
 
 Spec's custom properties per named event, as checked: `pick(event)` = the event's non-`$` keys minus `token`,
@@ -53,7 +53,7 @@ Spec's custom properties per named event, as checked: `pick(event)` = the event'
 - design-review web mode, 16 renders: all PASS. No visual checklist item fails.
 
 ## Bugs
-1. **AC 16 can't pass "unchanged": 036's `analytics_on` E2E forbids the new `web_signed_in`.** Decision 6 makes
+1. **RESOLVED (AC 16 amended 2026-12-05, `analytics.spec.ts:176` now allows `web_signed_in`).** **AC 16 can't pass "unchanged": 036's `analytics_on` E2E forbids the new `web_signed_in`.** Decision 6 makes
    `/app` send `web_signed_in` right after sign-in (correct; AC 12 proves it). `web/e2e/analytics.spec.ts:176` only
    allows `$pageview` and `$web_vitals`, so the test fails in both browsers. Repro: `scripts/web-e2e.sh 043-x
    analytics.spec.ts` on `site-funnel-qa`. Actual events: `[$pageview /app/, $pageview /app/, web_signed_in /app/,
@@ -65,8 +65,9 @@ Spec's custom properties per named event, as checked: `pick(event)` = the event'
 - An earlier, aborted run of this QA used an `apps.apple.com` URL, and WebKit opened the real App Store app on the
   Mac. The App Store app was not running when this report was written. Every run since uses the fake
   `example.invalid` URL and cancels the click's navigation.
-- Pre-existing, not 043: `connect-site.spec.ts › testConnectVibe_copyURLAndOpenApp` (Chromium) clicks a `lechat://`
-  link. If Le Chat is installed, macOS may hand that link to the app. Suggest cancelling that navigation the same way.
+- `connect-site.spec.ts › testConnectVibe_copyURLAndOpenApp` clicked a `lechat://` link, which macOS could hand to
+  the Le Chat app. Its navigation is now cancelled the same way as the badge's, and the copy is still checked. No
+  test in these specs can now open a Mac app.
 
 Tooling request: Playwright's WebKit exposes no body for `sendBeacon` (or for a `fetch` with a Blob body), so the
 WebKit run has to rewrite beacons in `posthog.ts`. A shared helper, or a note in docs/testing.md, would stop the next
