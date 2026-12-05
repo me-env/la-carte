@@ -72,7 +72,7 @@ for f in s.get("testFailures", []):
     if more > 0 or len(text) > 4000:
         print(f"      … (truncated, {more} more lines)" if more > 0 else f"      … (truncated, {len(text) - 4000} more chars)")
 PY
-  if [ "$S" -eq 3 ]; then  # 0 tests: a Swift Testing id without its trailing () matches nothing
+  if [ "$S" -eq 3 ] && [ "$STATUS" -eq 0 ]; then  # built fine, 0 tests: a Swift Testing id without its trailing () matches nothing
     for arg in ${ARGS[@]+"${ARGS[@]}"}; do
       id="${arg#-only-testing:}"; IFS=/ read -ra parts <<<"$id"
       if [ "$id" != "$arg" ] && [ "${#parts[@]}" -eq 3 ] && [[ "${parts[2]}" != *"("* ]]; then
