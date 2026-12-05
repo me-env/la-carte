@@ -1,5 +1,16 @@
 import type { BrowserContext, Locator, Page } from "@playwright/test";
-import { addCards, addPerson, expect, expectedSignedOut401, newUser, shot, signIn, test, type User } from "./helpers";
+import {
+  addCards,
+  addNote,
+  addPerson,
+  expect,
+  expectedSignedOut401,
+  newUser,
+  shot,
+  signIn,
+  test,
+  type User,
+} from "./helpers";
 
 // Spec 046 (web, 046c): a right-click on the study area opens the Study menu, now with an app section (Settings,
 // Connect an AI App, Send Feedback). ACs 22–27, plus: the browser menu stays on selections, links, buttons, fields
@@ -381,6 +392,7 @@ test.describe(() => {
       sheet(page),
       `right-click beside the open edit (edit field still open: ${fieldOpen}, answer now '${answer}')`,
     ).toBeHidden({ timeout: 1000 });
+    expect(fieldOpen, "the edit stays open after a right-click beside it").toBe(true);
     await page.keyboard.press("Escape");
     await expect(back(page)).toBeVisible();
 
@@ -518,4 +530,101 @@ test.describe(() => {
     expect((await posted).status()).toBe(204);
     await expect(page.getByTestId("study.reportNotice")).toHaveText("Feedback sent");
   });
+});
+
+// Bug 3 re-validation: the focus ring on the sheet's first row shows for a key opening (R), not a pointer one.
+const ringOn = (page: Page, id: string) =>
+  page.getByTestId(id).evaluate((el) => el.matches(":focus-visible") && document.activeElement === el);
+const sheetFocused = (page: Page) => page.evaluate(() => document.activeElement?.tagName === "DIALOG");
+
+for (const [width, height] of [
+  [390, 844],
+  [1280, 800],
+] as const) {
+  for (const scheme of ["light", "dark"] as const) {
+    test(`menu_focusRing_${width}_${scheme}: right-click and double-click open with no ring, R keeps it on the first row (bug 3)`, async ({
+      page,
+      browserName,
+    }) => {
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ colorScheme: scheme });
+      await studyDeck(page, [
+        ["greeting", "hello"],
+        ["gratitude", "thank you"],
+      ]);
+      await reveal(page, "hello");
+      await rightClickCard(page);
+      await expect(sheet(page)).toBeVisible();
+      await page.waitForTimeout(300);
+      expect(await ringOn(page, "study.report.ask"), "pointer open: no ring on the first row").toBe(false);
+      expect(await sheetFocused(page), "pointer open: the sheet holds the focus").toBe(true);
+      await shot(page, browserName, `web-study-menu-pointer-focus-${width}-${scheme}`);
+      await closeSheet(page);
+
+      const box = (await card(page).boundingBox())!;
+      await card(page).dblclick({ position: { x: 8, y: box.height - 8 } });
+      await expect(sheet(page)).toBeVisible();
+      await page.waitForTimeout(300);
+      expect(await ringOn(page, "study.report.ask"), "double-click open: no ring").toBe(false);
+      await closeSheet(page);
+
+      await page.keyboard.press("r");
+      await expect(sheet(page)).toBeVisible();
+      await page.waitForTimeout(300);
+      expect(await ringOn(page, "study.report.ask"), "R: the ring is on the first row").toBe(true);
+      await shot(page, browserName, `web-study-menu-key-focus-${width}-${scheme}`);
+      // Keyboard still works from the pointer-opened sheet: Esc closes it (checked above), Tab reaches a row.
+      await closeSheet(page);
+      await rightClickCard(page);
+      await expect(sheet(page)).toBeVisible();
+      await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab"); // Safari: Tab skips buttons by default
+      const active = await page.evaluate(() => document.activeElement?.getAttribute("data-testid") ?? "");
+      expect(active, "Tab from a pointer-opened sheet lands on a row").toMatch(/^study\.(report|menu)\./);
+      await closeSheet(page);
+    });
+  }
+}
+
+test("menu_focusRing_cardsSheet_390: the narrow Cards row sheet opens with no ring from a right-click (bug 3, shared sheet)", async ({
+  page,
+  browserName,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const user = await newUser();
+  const note = await addNote(user, "basic", { front: "greeting", back: "hello" });
+  await signIn(page, user);
+  await page.goto(`${user.base}/app/cards`);
+  await page.getByTestId(`deck.row.${note.id}`).click({ button: "right" });
+  await expect(page.getByTestId("deck.menu.cancel")).toBeVisible();
+  await page.waitForTimeout(300);
+  const ring = await page.evaluate(() => {
+    const el = document.activeElement;
+    return {
+      id: el?.getAttribute("data-testid") ?? el?.tagName,
+      ring: !!el?.matches(":focus-visible") && el?.tagName !== "DIALOG",
+    };
+  });
+  expect(ring.ring, `focused ${ring.id}`).toBe(false);
+  await shot(page, browserName, "web-cards-row-sheet-pointer-focus-390-light");
+});
+
+test("note_deckPopoverFocusRing_1280: the wide row-menu popover after a right-click (recorded, not asserted)", async ({
+  page,
+  browserName,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const user = await newUser();
+  const note = await addNote(user, "basic", { front: "greeting", back: "hello" });
+  await signIn(page, user);
+  await page.goto(`${user.base}/app/cards`);
+  await page.getByTestId(`deck.row.${note.id}`).click({ button: "right" });
+  await expect(page.getByTestId(`deck.row.${note.id}.delete`)).toBeVisible();
+  await page.waitForTimeout(300);
+  const state = await page.evaluate(() => {
+    const el = document.activeElement;
+    return `${el?.getAttribute("data-testid") ?? el?.tagName} focus-visible=${!!el?.matches(":focus-visible")}`;
+  });
+  test.info().annotations.push({ type: "deckPopoverFocus", description: state });
+  console.log(`[deckPopoverFocus ${browserName}] ${state}`);
+  await shot(page, browserName, "web-cards-row-popover-pointer-focus-1280-light");
 });

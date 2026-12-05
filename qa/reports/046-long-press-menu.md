@@ -2,7 +2,39 @@
 
 ## Web (046c)
 
-Verdict: **FAIL** (bugs 1 and 2; bug 3 is a minor visual item)
+Verdict: **PASS** (re-validation)
+Date: 2026-12-05 · Branch `longpress-web` at 30daa76 (fixes for bugs 1-3) · Chromium + WebKit
+Runs: `qa/screenshots/046-web-r2/web/{chromium,webkit}/`, full suite `qa/screenshots/046-web-r2-full/`
+Commands:
+- `scripts/web-e2e.sh 046-web-r2 long-press-menu.spec.ts`: 54 passed, 0 failed (both browsers).
+- `scripts/web-e2e.sh 046-web-r2-full` (whole web suite, since ActionSheet is shared): 484 passed, 42 skipped,
+  0 failed.
+
+### Re-validation of the first run's bugs
+1. **Fixed: WebKit right-click on Study text.** `menu_contextmenuHiddenQuestion`, `menu_contextmenuCaughtUpText` and
+   `menu_contextmenuEmpty` now pass in WebKit: a right-click on "All caught up", "No cards yet" or the hidden question
+   opens the three `study.menu.*` rows. AC 23 PASS.
+2. **Fixed: right-click beside an open edit.** In `menu_browserMenuKept` (both browsers), a right-click on the card
+   beside the open `study.backField` opens no sheet, and the field stays open with the typed text. The test now
+   also asserts that the field stays open. Screenshot: `web-study-rightclick-beside-edit-390-light.png`; the field is
+   still open, and its text is selected from the earlier right-click inside it. Selected text, buttons, links and the
+   field itself still keep the browser menu, and the engineer's Chromium whitespace-selection case passes in the same
+   test. AC 24 PASS.
+3. **Fixed: focus ring after a pointer open.** New `menu_focusRing_{390,1280}_{light,dark}`, both browsers. After a
+   right-click, and after a double-click, "Ask about this card" is not `:focus-visible`, and the dialog holds the focus
+   (`web-study-menu-pointer-focus-*.png`: no ring at either width or in either scheme). Pressing R still puts the ring
+   on the first row (`web-study-menu-key-focus-*.png`, a real-browser screenshot with a clear ring in light and dark,
+   at 390 and 1280). Tab (Option+Tab in WebKit) from a pointer-opened sheet reaches a row. The narrow Cards row sheet
+   uses the same ActionSheet, and `menu_focusRing_cardsSheet_390` shows no ring after a right-click
+   (`web-cards-row-sheet-pointer-focus-390-light.png`).
+
+Note (not counted against 046): Deck's wide row-menu popover (`Deck.svelte:83`, `note_deckPopoverFocusRing_1280`)
+focuses "Edit" after a right-click. That element is not `:focus-visible` in either browser, and no ring shows
+(`web-cards-row-popover-pointer-focus-1280-light.png`). No issue to report.
+
+### First run (5a68e21, FAIL; kept for history)
+
+Verdict then: **FAIL** (bugs 1 and 2; bug 3 is a minor visual item)
 Date: 2026-12-05 · Branch `longpress-web` at 5a68e21 (main + 046a `POST /feedback` + 046c) · Chromium + WebKit
 Runs: `qa/screenshots/046-web/web/{chromium,webkit}/`, full suite `qa/screenshots/046-web-full/`
 Commands:
@@ -39,7 +71,7 @@ Also checked:
 - [x] The feedback dialog is a copy of the "What's wrong?" alert: same width, radius, field ring and Cancel/Send
   split. Send is semibold. It looks right in light and dark at both widths.
 - [x] "Feedback sent" sits in the counter slot and the card doesn't move (`web-study-feedback-sent-390-light.png`).
-- [ ] Focus ring on "Ask about this card" when the sheet is opened with the mouse: bug 3 (minor).
+- [ ] Focus ring on "Ask about this card" when the sheet is opened with the mouse: bug 3 (minor). Fixed in 30daa76, see above.
 - Note for design-critic (spec, "Screens & states"): at 390 px the 9-row sheet covers the revealed answer entirely,
   and the rating labels ("Forgot", "Got it") show through the 8 px gap between the groups
   (`web-study-menu-contextmenu-390-light.png`). The labels showing through the gap already happens in 015's sheet.
