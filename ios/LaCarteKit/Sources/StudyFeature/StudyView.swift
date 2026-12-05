@@ -44,7 +44,9 @@ public struct StudyView: View {
     }
     .sensoryFeedback(.selection, trigger: store.editing) { _, new in new != nil }
     .sensoryFeedback(.error, trigger: store.editFailed) { _, new in new }
-    .sensoryFeedback(.success, trigger: store.notice) { _, new in new == .reported || new?.isStepDone == true }
+    .sensoryFeedback(.success, trigger: store.notice) { _, new in
+      new == .reported || new == .feedbackSent || new?.isStepDone == true
+    }
     .sensoryFeedback(trigger: store.swipeRating) { _, new in
       switch new {
       case .hard, .good: .selection
@@ -103,6 +105,8 @@ public struct StudyView: View {
     case let .copiedNotInstalled(app): "Copied · \(app) isn't installed"
     case let .stepDone(step): "\(step) done"
     case .rerateFailed: "Couldn't change the rating"
+    case .feedbackSent: "Feedback sent"
+    case .feedbackFailed: "Couldn't send the feedback"
     }
   }
 
@@ -346,20 +350,31 @@ public struct StudyView: View {
       message()
         .frame(maxWidth: .infinity)
         .containerRelativeFrame(.vertical)
+        // The whole area, not just the text, opens the menu on a long press (spec 046); buttons keep theirs.
+        .contentShape(.rect)
+        .modifier(MenuLongPress(isEnabled: store.canOpenMenu) { store.send(.longPressed) })
     }
   }
 
   /// A sheet sized to its rows: it dims the screen and leaves the centered card visible above it, where a dialog
   /// anchored to the card would pop over the answer. No destructive role: every report is reversible (spec 015).
+  /// The app section is last, so the card's actions stay nearest the card (spec 046).
   private var reportMenu: some View {
     List {
-      Section {
-        menuItem("Ask about this card", id: "ask") { store.send(.askTapped) }
+      if store.canReport {
+        Section {
+          menuItem("Ask about this card", id: "study.report.ask") { store.send(.askTapped) }
+        }
+        Section {
+          ForEach(Self.reportReasons, id: \.reason) { reason, title in
+            menuItem(title, id: "study.report.\(reason.rawValue)") { store.send(.reportReasonTapped(reason)) }
+          }
+        }
       }
       Section {
-        ForEach(Self.reportReasons, id: \.reason) { reason, title in
-          menuItem(title, id: reason.rawValue) { store.send(.reportReasonTapped(reason)) }
-        }
+        menuItem("Settings", id: "study.menu.settings") { store.send(.settingsTapped) }
+        menuItem("Connect an AI App", id: "study.menu.connect") { store.send(.connectTapped) }
+        menuItem("Send Feedback", id: "study.menu.feedback") { store.send(.feedbackTapped) }
       }
     }
     .listSectionSpacing(.compact)
@@ -381,6 +396,18 @@ public struct StudyView: View {
     .task(id: store.isReportCommentShown) {
       if store.isReportCommentShown { await Self.identifyAlertTextField("study.report.comment") }
     }
+    .alert("Send Feedback", isPresented: $store.isFeedbackShown) {
+      TextField("", text: $store.feedbackMessage)
+      Button("Send") { store.send(.feedbackSubmitted) }
+        .disabled(store.feedbackMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .accessibilityIdentifier("study.feedback.send")
+      Button("Cancel", role: .cancel) {}
+    } message: {
+      Text("What's wrong or missing? It goes to the developer.")
+    }
+    .task(id: store.isFeedbackShown) {
+      if store.isFeedbackShown { await Self.identifyAlertTextField("study.feedback.message") }
+    }
   }
 
   private func menuItem(_ title: String, id: String, action: @escaping () -> Void) -> some View {
@@ -389,7 +416,7 @@ public struct StudyView: View {
       .foregroundStyle(Theme.ink)
       .listRowInsets(EdgeInsets(top: 0, leading: Theme.Spacing.m, bottom: 0, trailing: Theme.Spacing.m))
       .listRowBackground(Rectangle().fill(Theme.surface))
-      .accessibilityIdentifier("study.report.\(id)")
+      .accessibilityIdentifier(id)
   }
 
   /// The menu's reasons in order; `brokenPhoto` is filed by the app alone, never offered.

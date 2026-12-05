@@ -16,6 +16,8 @@ public struct APIClient: Sendable {
   public var rerate: @Sendable (_ id: Card.ID, _ rating: Rating, _ reviewedAt: Date) async throws -> Reviewed
   /// Holds the card out of study until an agent closes the report (spec 015). A nil `comment` sends no key.
   public var reportCard: @Sendable (_ id: Card.ID, _ reason: ReportReason, _ comment: String?) async throws -> Void
+  /// `POST /feedback` (spec 046): a message about the app for the developer, not about one card (that's a report).
+  public var sendFeedback: @Sendable (_ message: String) async throws -> Void
   public var stats: @Sendable () async throws -> DeckStats
   /// `GET /cards/curves` (spec 035): cards with a review at or after `since` (all reviewed cards when nil), each with
   /// its reviews at or after `from`.

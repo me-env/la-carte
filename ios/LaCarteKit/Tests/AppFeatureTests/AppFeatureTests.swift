@@ -45,6 +45,51 @@ struct AppFeatureTests {
     }
   }
 
+  /// Spec 046 AC 15: Settings from the Study menu is the `.settings` sheet; the card under it stays.
+  @Test func settingsFromTheStudyMenuPresentsSettings() async {
+    var state = AppFeature.State()
+    state.study.isReportMenuShown = true
+    let store = TestStore(initialState: state) { AppFeature() }
+
+    await store.send(\.study.settingsTapped) {
+      $0.study.isReportMenuShown = false
+    }
+    await store.receive(\.study.delegate.settingsRequested) {
+      $0.destination = .settings(SettingsFeature.State())
+    }
+  }
+
+  /// Spec 046 AC 16: Connect from the Study menu opens Settings with Connect already pushed.
+  @Test func connectFromTheStudyMenuOpensSettingsOnConnect() async throws {
+    let baseURL = try #require(URL(string: "https://deck.example.com"))
+    var state = AppFeature.State()
+    state.study.isReportMenuShown = true
+    let store = TestStore(initialState: state) {
+      AppFeature()
+    } withDependencies: {
+      $0.apiClient.baseURL = { baseURL }
+    }
+
+    await store.send(\.study.connectTapped) {
+      $0.study.isReportMenuShown = false
+    }
+    await store.receive(\.study.delegate.connectRequested) {
+      $0.destination = .settings(SettingsFeature.State(connectingTo: baseURL))
+    }
+    #expect(store.state.destination?.settings?.showsConnect == true)
+    #expect(store.state.destination?.settings?.connect?.mcpURL == baseURL.appending(path: "mcp"))
+  }
+
+  /// Without a server URL there is nothing to connect to: plain Settings.
+  @Test func connectWithoutAServerOpensPlainSettings() async {
+    let store = TestStore(initialState: AppFeature.State()) { AppFeature() }
+
+    await store.send(\.study.connectTapped)
+    await store.receive(\.study.delegate.connectRequested) {
+      $0.destination = .settings(SettingsFeature.State())
+    }
+  }
+
   @Test func addingFromStudyShowsTheNewCardWhenCaughtUp() async {
     let date = Date(timeIntervalSince1970: 1_795_000_000)
     let new = Card(id: UUID(1), front: "chat", back: "cat", due: date, createdAt: date, updatedAt: date)

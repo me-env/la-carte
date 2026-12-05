@@ -158,6 +158,9 @@ extension APIClient: DependencyKey {
       reportCard: { id, reason, comment in
         _ = try await http.data("POST", "cards/\(id)/report", body: ReportBody(reason: reason, comment: comment))
       },
+      sendFeedback: { message in
+        _ = try await http.data("POST", "feedback", body: ["message": message])
+      },
       stats: {
         try await http.send("GET", "stats", query: ["tz": TimeZone.current.identifier])
       },

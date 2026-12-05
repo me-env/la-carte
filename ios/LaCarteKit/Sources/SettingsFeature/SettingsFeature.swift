@@ -28,6 +28,12 @@ public struct SettingsFeature {
 
     public init() {}
 
+    /// Settings with "Connect an AI App" already pushed: Back shows the list (spec 046).
+    public init(connectingTo baseURL: URL) {
+      showsConnect = true
+      connect = ConnectAIFeature.State(baseURL: baseURL)
+    }
+
     enum Alert: Equatable {
       case confirmDelete, deleteFailed
     }

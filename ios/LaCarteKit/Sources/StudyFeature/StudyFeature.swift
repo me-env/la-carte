@@ -32,7 +32,10 @@ public struct StudyFeature {
     var isMilestonesShown = false
     var isReportCommentShown = false
     var reportComment = ""
-    /// Shown in the counter slot: a report's or a copy's outcome (specs 015, 016).
+    var isFeedbackShown = false
+    /// Kept after a failed send, so the next try starts from it (spec 046).
+    var feedbackMessage = ""
+    /// Shown in the counter slot: a report's, a copy's or a feedback's outcome (specs 015, 016, 046).
     var notice: Notice?
     /// Cards whose broken photo was reported this session: sent once, and never served again (spec 015 #13-15).
     var reportedBrokenPhotos: Set<Card.ID> = []
@@ -94,8 +97,13 @@ public struct StudyFeature {
       phase == .studying && isRevealed && editing == nil && !isReviewing && revisiting == nil
     }
 
-    /// The double-tap menu (report, ask) is offered exactly when the card can be rated.
+    /// The menu's card section (report, ask) is offered exactly when the card can be rated.
     var canReport: Bool { canRate }
+
+    /// A long press opens the menu wherever Study shows and nothing else holds the screen (spec 046 decision 2).
+    var canOpenMenu: Bool {
+      editing == nil && swipeEase == nil && !isReportMenuShown && phase != .notSetUp && phase != .unauthorized
+    }
 
     /// Inline edit (010) needs one text field on each side; photo and multi-field cards use the deck editor (014d).
     var canEditInline: Bool {
@@ -131,7 +139,7 @@ public struct StudyFeature {
     }
 
     enum Notice: Equatable {
-      case reported, failed, copied, copiedNotInstalled(String), rerateFailed
+      case reported, failed, copied, copiedNotInstalled(String), rerateFailed, feedbackSent, feedbackFailed
       /// A ladder step a rating just completed: its label ("At risk", "15 new").
       case stepDone(String)
 
@@ -190,6 +198,13 @@ public struct StudyFeature {
     case caughtUpAppeared
     case editSaveResponse(Result<Card, any Error>, previous: Card)
     case cardDoubleTapped
+    /// A long press anywhere on Study without a gesture of its own (spec 046).
+    case longPressed
+    case settingsTapped
+    case connectTapped
+    case feedbackTapped
+    case feedbackSubmitted
+    case feedbackResponse(Result<Void, any Error>)
     case askTapped
     case askOpened(Bool)
     case reportReasonTapped(ReportReason)
@@ -204,7 +219,7 @@ public struct StudyFeature {
 
     @CasePathable
     public enum Delegate {
-      case deckRequested, addCardRequested
+      case deckRequested, addCardRequested, settingsRequested, connectRequested
       /// No credential, or the server rejected it after a refresh (spec 030c): only signing in helps.
       case signInRequired(sessionExpired: Bool)
     }
@@ -278,6 +293,10 @@ public struct StudyFeature {
         if !state.isReportCommentShown { state.isReportMenuShown = false }
         return .none
 
+      case .binding(\.isFeedbackShown):
+        if !state.isFeedbackShown { state.isReportMenuShown = false }
+        return .none
+
       case .binding:
         return .none
 
@@ -326,7 +345,8 @@ public struct StudyFeature {
         return .merge(.cancel(id: CancelID.autoRefresh), fetchQueue(&state))
 
       case .revealTapped, .cardTapped:
-        guard !state.isRevealed else { return .none }
+        // The lift that ends a long press may land as the card's tap: the menu it opened keeps the card hidden (046).
+        guard !state.isRevealed, !state.isReportMenuShown else { return .none }
         state.isRevealed = true
         state.revealedAt = date.now
         return .none
@@ -501,6 +521,41 @@ public struct StudyFeature {
         guard state.canReport else { return .none }
         state.isReportMenuShown = true
         return .none
+
+      case .longPressed:
+        guard state.canOpenMenu else { return .none }
+        state.isReportMenuShown = true
+        return .none
+
+      case .settingsTapped:
+        state.isReportMenuShown = false
+        return .send(.delegate(.settingsRequested))
+
+      case .connectTapped:
+        state.isReportMenuShown = false
+        return .send(.delegate(.connectRequested))
+
+      case .feedbackTapped:
+        state.isFeedbackShown = true
+        return .none
+
+      case .feedbackSubmitted:
+        let message = state.feedbackMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !message.isEmpty else { return .none }
+        state.isFeedbackShown = false
+        state.isReportMenuShown = false
+        return .run { [apiClient] send in
+          await send(.feedbackResponse(Result { try await apiClient.sendFeedback(message) }))
+        }
+
+      case .feedbackResponse(.success):
+        state.feedbackMessage = ""
+        state.notice = .feedbackSent
+        return expireNotice()
+
+      case .feedbackResponse(.failure):
+        state.notice = .feedbackFailed
+        return expireNotice()
 
       case .askTapped:
         guard state.canReport, let card = state.cards.first else { return .none }

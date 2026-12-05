@@ -142,6 +142,17 @@ struct LiveAPIClientTests {
     #expect(try body(requests.value[1]) == ["reason": "broken_photo", "comment": "https://example.org/p/42.jpg"])
   }
 
+  /// Spec 046: `POST /feedback` answers 204 with no body.
+  @Test func sendFeedbackPostsOnlyTheMessage() async throws {
+    let (client, requests) = capturing(response: "", statusCode: 204)
+    try await client.sendFeedback("Widget is late")
+
+    let request = try #require(requests.value.first)
+    #expect(request.httpMethod == "POST")
+    #expect(request.url?.path() == "/feedback")
+    #expect(try body(request) == ["message": "Widget is late"])
+  }
+
   @Test func sendActivityPostsTheEventsAndThrowsOnANon2xxAnswer() async throws {
     let event = ActivityEvent(
       id: noteID, kind: "app_foreground", at: Date(timeIntervalSince1970: 0), timeZone: .gmt, session: noteID,
