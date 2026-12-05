@@ -6,7 +6,7 @@
   // The Study menu (specs 015, 016, 046): an action sheet. On a card that can be reported, Ask and the report reasons
   // ("Other…" asks "What's wrong?" in an alert), then the app section; elsewhere the app section alone. "Send
   // Feedback" asks for the message in an alert too.
-  let { store, onSettings }: { store: StudyStore; onSettings?: () => void } = $props();
+  let { store, onSettings }: { store: StudyStore; onSettings: () => void } = $props();
 
   const reasons = [
     { id: "wrong", title: "This is wrong" },
@@ -32,7 +32,7 @@
     data-testid="study.menu.settings"
     onclick={() => {
       store.closeReportMenu();
-      onSettings?.();
+      onSettings();
     }}
   >
     Settings
@@ -56,7 +56,7 @@
 
 <ActionSheet
   open={store.isReportMenuShown}
-  label="Report"
+  label="Menu"
   cancelTestid="study.report.cancel"
   onClose={() => (store.isReportMenuShown = false)}
   more={store.canReport ? appItems : undefined}

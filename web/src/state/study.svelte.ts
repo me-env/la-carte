@@ -474,12 +474,14 @@ export class StudyStore {
     if (!message) return;
     this.isFeedbackShown = false;
     this.notice = null;
+    // Cleared now, so text typed while this one is in flight isn't lost; a failure puts it back for the next try.
+    this.feedbackMessage = "";
     this.api.sendFeedback(message).then(
+      () => this.show({ kind: "feedbackSent" }),
       () => {
-        this.feedbackMessage = "";
-        this.show({ kind: "feedbackSent" });
+        if (!this.feedbackMessage) this.feedbackMessage = message;
+        this.notice = { kind: "feedbackFailed" };
       },
-      () => (this.notice = { kind: "feedbackFailed" }),
     );
   }
 

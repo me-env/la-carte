@@ -9,7 +9,7 @@ afterEach(() => vi.useRealTimers());
 
 async function shown(init: Parameters<typeof studyStore>[0]) {
   const setup = studyStore(init);
-  render(Study, { store: setup.store, onDeck: setup.onDeck, onAdd: setup.onAdd });
+  render(Study, { store: setup.store, onDeck: setup.onDeck, onAdd: setup.onAdd, onSettings() {} });
   await settle();
   return setup;
 }
@@ -413,7 +413,7 @@ describe("Study", () => {
   it("shows nothing for 0.5 s while loading, then the loading mark (AC 19)", async () => {
     vi.useFakeTimers();
     const { store } = studyStore({ cards: [() => new Promise(() => {}) as never] });
-    const { container } = render(Study, { store, onDeck() {}, onAdd() {} });
+    const { container } = render(Study, { store, onDeck() {}, onAdd() {}, onSettings() {} });
     expect(container.querySelector("main svg")).toBeNull();
     await vi.advanceTimersByTimeAsync(500);
     expect(container.querySelector("main svg")?.getAttribute("class")).toContain("animate-pulse-mark");

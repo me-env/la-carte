@@ -360,6 +360,7 @@ describe("the Study menu's right-click and app section (spec 046)", () => {
     store.feedbackMessage = "  Widget is late ";
     store.submitFeedback();
     expect(store.isFeedbackShown).toBe(false);
+    expect(store.feedbackMessage).toBe("");
     await settle();
     expect(api.sendFeedback).toHaveBeenCalledExactlyOnceWith("Widget is late");
     expect(noticeText(store.notice!)).toBe("Feedback sent");
@@ -379,6 +380,18 @@ describe("the Study menu's right-click and app section (spec 046)", () => {
     expect(store.feedbackMessage).toBe("Widget is late");
     store.openFeedback();
     expect(store.feedbackMessage).toBe("Widget is late");
+  });
+
+  it("text typed while a send is in flight is kept, whatever the send's outcome (046 #27)", async () => {
+    const { store, queues } = await loaded({ cards: [[basicCard("a")]] });
+    queues.sendFeedback = [new ApiError("offline")];
+    store.openFeedback();
+    store.feedbackMessage = "Widget is late";
+    store.submitFeedback();
+    store.feedbackMessage = "Also the logo";
+    await settle();
+    expect(noticeText(store.notice!)).toBe("Couldn't send the feedback");
+    expect(store.feedbackMessage).toBe("Also the logo");
   });
 });
 

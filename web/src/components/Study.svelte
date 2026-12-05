@@ -29,7 +29,7 @@
     wide?: boolean;
     onDeck?: () => void;
     onAdd?: () => void;
-    onSettings?: () => void;
+    onSettings: () => void;
   } = $props();
 
   const ratingKeys = new RatingKeys();

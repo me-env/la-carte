@@ -13,7 +13,7 @@ const find = (name: string, angle = "neighbours") =>
 
 async function shown(card: Card) {
   const setup = studyStore({ cards: [[card]] });
-  render(Study, { store: setup.store, onDeck: setup.onDeck, onAdd: setup.onAdd });
+  render(Study, { store: setup.store, onDeck: setup.onDeck, onAdd: setup.onAdd, onSettings() {} });
   await settle();
   return setup;
 }

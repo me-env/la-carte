@@ -34,7 +34,7 @@ afterEach(() => vi.restoreAllMocks());
 
 async function revealedBasic(front: string) {
   const setup = studyStore({ cards: [[basicCard("b", front, backB)]] });
-  render(Study, { props: { store: setup.store, onDeck() {}, onAdd() {} } });
+  render(Study, { props: { store: setup.store, onDeck() {}, onAdd() {}, onSettings() {} } });
   await settle();
   await fireEvent.keyDown(window, { key: " " });
   await fireEvent.keyUp(window, { key: " " });
