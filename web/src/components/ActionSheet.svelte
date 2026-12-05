@@ -34,7 +34,8 @@
 
   /** showModal() focuses the first item, and some browsers ring it even after a click (spec 046 bug 3): opened by
    *  the pointer, the sheet itself takes the focus, so nothing is ringed and Tab goes to the first item. Opened by a
-   *  key (R), the first item keeps its ring. Runs after `modal`'s showModal(). */
+   *  key (R), the first item keeps its ring. Runs after `modal`'s showModal(), so the two `{@attach}` lines
+   *  below must stay in this order. */
   function focusSheet(dialog: HTMLDialogElement) {
     if (open && lastInputWasPointer()) dialog.focus();
   }

@@ -4,11 +4,16 @@ import { describe, expect, it } from "vitest";
 import { hasSelection, isContextPress, lastInputWasPointer } from "../src/lib/pointer";
 
 describe("pointer", () => {
-  it("a context press is the right button or Control-click", () => {
-    expect(isContextPress({ button: 2, ctrlKey: false })).toBe(true);
-    expect(isContextPress({ button: 0, ctrlKey: true })).toBe(true);
-    expect(isContextPress({ button: 0, ctrlKey: false })).toBe(false);
-    expect(isContextPress({ button: 1, ctrlKey: false })).toBe(false);
+  it("a context press is the right button or, on the Mac, Control-click", () => {
+    expect(isContextPress({ button: 2, ctrlKey: false }, true)).toBe(true);
+    expect(isContextPress({ button: 0, ctrlKey: true }, true)).toBe(true);
+    expect(isContextPress({ button: 0, ctrlKey: false }, true)).toBe(false);
+    expect(isContextPress({ button: 1, ctrlKey: false }, true)).toBe(false);
+  });
+
+  it("Control-click is no context press on Windows or Linux", () => {
+    expect(isContextPress({ button: 0, ctrlKey: true }, false)).toBe(false);
+    expect(isContextPress({ button: 2, ctrlKey: false }, false)).toBe(true);
   });
 
   it("a selection of only whitespace is no selection (Chromium leaves one when an edit field closes)", () => {

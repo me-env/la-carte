@@ -120,7 +120,7 @@
   }
 
   /** What the context press found when its button went down; null when the menu comes from the keyboard. By
-   *  `contextmenu`, WebKit (and Safari, Chrome on the Mac) has selected the word under the pointer, and the press
+   *  `contextmenu`, Safari and Chrome on the Mac have selected the word under the pointer, and the press
    *  may have moved focus: the state at button-down decides. */
   let contextPress: { selected: boolean; editing: boolean } | null = null;
 

@@ -91,6 +91,12 @@ export function isSaveKey(event: Pick<KeyLike, "key" | "ctrlKey" | "metaKey">, w
   return event.key === "Enter" || (wide && (event.key === "s" || event.key === "S"));
 }
 
+/** The browser's platform name. `navigator.userAgentData` is Chromium's only (not in TypeScript's DOM types yet). */
+export function platform(): string {
+  const data = (navigator as Navigator & { userAgentData?: { platform: string } }).userAgentData;
+  return data?.platform ?? navigator.platform;
+}
+
 /** The modifier the shortcuts sheet names from 1024 px: ⌘ on Apple platforms, Ctrl elsewhere. */
 export function modifierKey(platform: string): "⌘" | "Ctrl" {
   return /mac|iphone|ipad|ios/i.test(platform) ? "⌘" : "Ctrl";
