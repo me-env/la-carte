@@ -124,6 +124,7 @@ not required.
 - `deck.filter.all`, `deck.filter.basic`, `deck.filter.person`, `deck.filter.station`: the options.
 - `deck.filter.showAll`: "Show All" in the no-notes-of-type state.
 - `deck.filter.searchAll`: "Search All Cards" in the filtered no-results state.
+- `deck.filter.cancel`: web only, the narrow action sheet's Cancel (accepted in review).
 - Existing ids unchanged (`deck.search`, `deck.message`, `deck.count`, `deck.row.<id>`…). The empty-state title keeps
   `deck.message`.
 
