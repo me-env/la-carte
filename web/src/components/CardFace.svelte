@@ -2,7 +2,9 @@
   import {
     answerTier,
     answerWeight,
+    centredBlockClass,
     centredClass,
+    fitToWidestLine,
     leadingClass,
     leads,
     lineCount,
@@ -37,6 +39,9 @@
   let answerLines = $state(1);
   const questionLeads = $derived(leads(questionLines));
   const answerLeads = $derived(questionLeads || leads(answerLines));
+  /** A leading answer under a centred question is a block centred on its widest line (spec 042); under a leading
+   *  question it keeps the column's left edge (#16). */
+  const answerCentredBlock = $derived(answerLeads && !questionLeads);
 
   function lines(el: HTMLElement | undefined): number {
     if (!el) return 1;
@@ -53,6 +58,18 @@
     measure();
     const observer = new ResizeObserver(measure);
     if (questionEl) observer.observe(questionEl.parentElement!);
+    return () => observer.disconnect();
+  });
+
+  // After the classes above apply: the centred block's box is its widest line, re-fitted as the lines change.
+  $effect(() => {
+    void [answer, cardStyle?.typeface, cardStyle?.firstLetter];
+    const el = answerEl;
+    if (!el) return;
+    const fit = () => fitToWidestLine(el, answerCentredBlock);
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(el.parentElement!);
     return () => observer.disconnect();
   });
 
@@ -142,7 +159,7 @@
       "card-type",
       answerTierClass,
       answerWeightClass,
-      answerLeads ? leadingClass : centredClass,
+      answerCentredBlock ? centredBlockClass : answerLeads ? leadingClass : centredClass,
     ].join(" ")}
     <div class="mx-auto flex w-full max-w-card flex-col gap-6">
       {#if editing?.side === "front"}

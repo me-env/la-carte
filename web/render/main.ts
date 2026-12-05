@@ -3,7 +3,9 @@
 //   http://127.0.0.1:<port>/app/render.html#<screen>[.forest][.typewriter][.firstletter]   (a trailing "/" is ignored)
 // .typewriter and .firstletter turn on the card font options (spec 041) for the study-* and settings screens.
 // Screens: signin-idle, signin-error, study-front, study-revealed, study-long, study-phrase, study-planet, study-compound,
-// study-person-front, study-person-revealed, study-person-caption, study-person-question, study-person-chain, study-milestones, study-report, study-report-other, study-edit,
+// study-person-front, study-person-revealed, study-person-caption, study-person-question, study-person-chain,
+// long answers (spec 042): study-basic-long-answer, study-basic-long-answer-layoutD, study-person-nophoto-description-long,
+// study-person-nophoto-description-short, study-person-photo-description; study-milestones, study-report, study-report-other, study-edit,
 // study-caughtup, study-empty, study-offline, study-shortcuts; deck-list, deck-search, deck-nomatch, deck-menu,
 // deck-empty, deck-offline, editor-new-basic, editor-new-person, editor-edit-person, editor-invalid, editor-discard,
 // editor-notfound; station cards (spec 039): study-strip-front, study-strip-revealed, study-strip-terminus,
@@ -79,6 +81,22 @@ function person(prompt: string[], description = "Wrote the first program"): Card
   const answer = ["photo", "name", "description"].filter((name) => !prompt.includes(name));
   return { ...card("p", "", ""), type: "person", prompt, answer, fields };
 }
+
+/** A person card without a photo (spec 042): name → description. */
+function personNoPhoto(description: string): Card {
+  const fields = { name: "Lise Moreau", description };
+  return { ...card("np", "", ""), type: "person", prompt: ["name"], answer: ["description"], fields };
+}
+
+// Long answers (spec 042), synthetic texts B and P and the layout D question.
+const backB =
+  "The shared configuration repository and build system that owns service routes, releases, and cluster settings.";
+const descriptionP =
+  "PRX (radio side). Head of audio/video distribution projects, North Radio group. Main scoping contact: ingest " +
+  "workflow, SFTP drop to the partner portal; entry point for the named radio tech contact (compliance referent " +
+  "still TBD).";
+const longAnswer = card("b", "Platform repo?", backB);
+const longAnswerLayoutD = card("bd", "Which internal tool owns the service routes and the release settings?", backB);
 
 /** A station card from the contract's fixtures (spec 039), by station name and angle. */
 function station(name: string, angle = "neighbours"): Card {
@@ -360,6 +378,12 @@ const screens: Record<string, () => unknown> = {
   "study-person-caption": () => study(store([person(["photo"], longDescription)]), (s) => s.reveal()),
   "study-person-question": () => study(store([person(["description"], longDescription)])),
   "study-person-chain": () => study(store([person(["photo"], chainDescription)]), (s) => s.reveal()),
+  "study-basic-long-answer": () => study(store([longAnswer]), (s) => s.reveal()),
+  "study-basic-long-answer-layoutD": () => study(store([longAnswerLayoutD]), (s) => s.reveal()),
+  "study-person-nophoto-description-long": () => study(store([personNoPhoto(descriptionP)]), (s) => s.reveal()),
+  "study-person-nophoto-description-short": () =>
+    study(store([personNoPhoto("Audio lead, North Radio.")]), (s) => s.reveal()),
+  "study-person-photo-description": () => study(store([person(["name"], descriptionP)]), (s) => s.reveal()),
   "study-strip-front": () => study(store([station("Châtelet")])),
   "study-strip-revealed": () => study(store([station("Châtelet")]), (s) => s.reveal()),
   "study-strip-terminus": () => study(store([station("La Défense")])),
