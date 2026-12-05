@@ -33,8 +33,18 @@ struct StreakGridView: View {
       Circle().fill(style(.missed))
         .overlay { Circle().strokeBorder(today, lineWidth: 2).widgetAccentable() }
         .frame(width: 9, height: 9)
+    case (_, .todayStudied) where renderingMode == .vibrant:
+      // StandBy (and the iPad Lock Screen) draw every shape in one ink, so the centre dot is punched out to stay visible.
+      ZStack {
+        Circle().fill(style(.run))
+        Circle().frame(width: 3, height: 3).blendMode(.destinationOut)
+      }
+      .compositingGroup()
+      .frame(width: 9, height: 9)
     case (_, .todayStudied):
-      Circle().fill(today).widgetAccentable().frame(width: 9, height: 9)
+      Circle().fill(style(.run))
+        .overlay { Circle().fill(today).widgetAccentable().frame(width: 3, height: 3) }
+        .frame(width: 9, height: 9)
     case (.day, _):
       Circle().fill(style(mark.status)).frame(width: 9, height: 9)
     case (.week, _):

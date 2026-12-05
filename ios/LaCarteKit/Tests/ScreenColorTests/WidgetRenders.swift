@@ -9,9 +9,9 @@ import WidgetKit
 
 /// The real `DeckWidgetView` drawn to PNGs for every spec 024 scenario, for design reviews and the QA report (#16).
 /// Off by default; `scripts/ios-test.sh --render -only-testing:ScreenColorTests/WidgetRenders` writes
-/// `widget-<small|medium>-<id>-<light|dark|forest|accented>.png` (170 × 170 / 364 × 170 pt at 3×, as on the Home
-/// Screen). Plain SwiftUI, so `ImageRenderer` draws it; `accented` stands in for a tinted Home Screen (`.primary`
-/// inks, the system's tint isn't applied outside WidgetKit).
+/// `widget-<small|medium>-<id>-<light|dark|forest|accented|vibrant>.png` (170 × 170 / 364 × 170 pt at 3×, as on the
+/// Home Screen). Plain SwiftUI, so `ImageRenderer` draws it; `accented` stands in for a tinted Home Screen and `vibrant`
+/// for StandBy (`.primary` inks, the system's tint isn't applied outside WidgetKit).
 @MainActor
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["LA_CARTE_RENDER_DIR"] != nil), .serialized)
 struct WidgetRenders {
@@ -31,11 +31,15 @@ struct WidgetRenders {
           count += 1
         }
       }
-      let nine = try #require(scenarios.first { $0.id == "nine" }?.entry)
-      try write(DeckWidgetTile(entry: nine, family: family).widgetTheme(.dark)
-                  .environment(\.widgetRenderingMode, .accented),
-                to: "\(dir)/widget-\(name)-nine-accented.png")
-      count += 1
+      for id in ["nine", "three"] {
+        let entry = try #require(scenarios.first { $0.id == id }?.entry)
+        for (modeName, mode) in [("accented", WidgetRenderingMode.accented), ("vibrant", .vibrant)] {
+          try write(DeckWidgetTile(entry: entry, family: family).widgetTheme(.dark)
+                      .environment(\.widgetRenderingMode, mode),
+                    to: "\(dir)/widget-\(name)-\(id)-\(modeName).png")
+          count += 1
+        }
+      }
     }
     print("WidgetRenders: \(count) PNGs in \(dir)")
   }
