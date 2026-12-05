@@ -108,6 +108,32 @@ struct StudyTextLayoutTests {
     #expect(StudyCardView.answerAlignment(question: .center, answer: threeLines) == .leading)
   }
 
+  /// Spec 042 AC 1-5: only a leading answer under a centred question gets an even rag and a centred block.
+  @Test func aLeadingAnswerUnderACentredQuestionIsEvenText() {
+    #expect(StudyCardView.answerUsesEvenText(question: .center, answer: .leading))
+    #expect(!StudyCardView.answerUsesEvenText(question: .center, answer: .center))  // 1-2 lines: centred, balanced
+    #expect(!StudyCardView.answerUsesEvenText(question: .leading, answer: .leading))  // the column's left edge (#16)
+  }
+
+  /// Spec 042 AC 3: under a question whose widest drawn line fills 85 %+ of the column, the even answer is offered that
+  /// line's width (layout D), so its block is no wider than it.
+  @Test func anEvenAnswerKeepsLayoutDsWidth() {
+    let wide = StudyCardView.TextMeasure(width: 340, drawnWidth: 334, height: 68, twoLines: 68, column: 370)
+    #expect(StudyCardView.answerUsesEvenText(question: StudyCardView.alignment(of: wide), answer: .leading))
+    #expect(StudyCardView.referenceWidth(question: wide, answer: .leading) == 334)
+  }
+
+  /// Spec 042 AC 6-8: a description takes the column as the prompt or on a card with no photo row, revealed prompt
+  /// included (manager, 2026-12-05, as the web); revealed under a photo it is a caption.
+  @Test func aDescriptionIsACaptionOnlyUnderAPhoto() {
+    #expect(StudyCardView.descriptionFillsColumn(isPrompt: true, revealed: false, hasPhoto: true))
+    #expect(StudyCardView.descriptionFillsColumn(isPrompt: true, revealed: false, hasPhoto: false))
+    #expect(StudyCardView.descriptionFillsColumn(isPrompt: true, revealed: true, hasPhoto: false))
+    #expect(!StudyCardView.descriptionFillsColumn(isPrompt: true, revealed: true, hasPhoto: true))
+    #expect(StudyCardView.descriptionFillsColumn(isPrompt: false, revealed: true, hasPhoto: false))
+    #expect(!StudyCardView.descriptionFillsColumn(isPrompt: false, revealed: true, hasPhoto: true))
+  }
+
   @Test func layoutCSnapsNearlyEqualBlocksThatStillFit() {
     #expect(StudyCardView.snap(answer: 300, toQuestion: 280, column: 370) == 10)
     #expect(StudyCardView.snap(answer: 280, toQuestion: 300, column: 370) == -10)
