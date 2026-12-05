@@ -67,6 +67,12 @@ function trackLoads(page: Page) {
 async function openCards(page: Page, wide: boolean) {
   await id(page, wide ? "nav.cards" : "study.deck").click();
   await expect(id(page, "deck.filter")).toBeVisible();
+  // Compact: the deck is a sheet that rises 8 px (animate-sheet-in, 250 ms). Boxes read mid-rise come from different
+  // frames, so let every animation on the filter's ancestors finish before measuring.
+  await id(page, "deck.filter").evaluate(async (el) => {
+    for (let n: Element | null = el; n; n = n.parentElement)
+      await Promise.all(n.getAnimations().map((a) => a.finished.catch(() => {})));
+  });
 }
 
 /** The filter glyph: "filled" when its disc is drawn filled (line.3.horizontal.decrease.circle.fill). */
