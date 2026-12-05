@@ -52,11 +52,11 @@ public struct DeckView: View {
         prompt: "Search"
       )
       .searchScopes($store.filter, activation: .onSearchPresentation) {
-        Text("All").tag(NoteType?.none)
-        ForEach(NoteType.allCases, id: \.self) { (type: NoteType) in
-          Text(type.filterName).tag(Optional(type))
+        ForEach(DeckFilter.allCases, id: \.self) { filter in
+          Text(filter.name).tag(filter)
         }
       }
+      .background(ScopeBarSelection(index: DeckFilter.allCases.firstIndex(of: store.filter) ?? 0))
       .textInputAutocapitalization(.never)
       .autocorrectionDisabled()
   }
@@ -219,6 +219,25 @@ public struct DeckView: View {
     // `.contain` keeps the due/state texts queryable by UI tests inside the tappable row.
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("deck.row.\(note.id)")
+  }
+}
+
+/// Works around FB10558881: SwiftUI never shows a scope picked in code (Show All, Search All Cards) in the system scope
+/// bar, which keeps the old segment selected and ignores a tap on it. Setting the index in code fires no delegate call.
+private struct ScopeBarSelection: UIViewControllerRepresentable {
+  let index: Int
+
+  func makeUIViewController(context: Context) -> UIViewController { UIViewController() }
+
+  func updateUIViewController(_ controller: UIViewController, context: Context) {
+    var ancestor = controller.parent
+    while let viewController = ancestor, viewController.navigationItem.searchController == nil {
+      ancestor = viewController.parent
+    }
+    guard let searchBar = ancestor?.navigationItem.searchController?.searchBar,
+      searchBar.selectedScopeButtonIndex != index
+    else { return }
+    searchBar.selectedScopeButtonIndex = index
   }
 }
 
