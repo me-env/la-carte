@@ -152,7 +152,12 @@ test("tapEdit_selectDragNoEdit: a mouse drag over the revealed answer (> 6 px) s
   expect(selected.length, `selection after the drag: '${selected}'`).toBeGreaterThan(5);
   await shot(page, browserName, "web-study-select-drag-no-edit");
 
+  // Each next gesture starts off a selection: a press on selected text and a move past WebKit's 3 px text-drag
+  // hysteresis starts a native drag of that text (Linux WebKit in CI), which fires no click at all.
+  const clearSelection = () => page.evaluate(() => window.getSelection()?.removeAllRanges());
+
   // A short (8 px) drag is not a click either.
+  await clearSelection();
   await page.mouse.move(box.x + box.width / 2, y);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2 + 8, y, { steps: 4 });
@@ -161,6 +166,7 @@ test("tapEdit_selectDragNoEdit: a mouse drag over the revealed answer (> 6 px) s
   await expect(backField(page)).toHaveCount(0);
 
   // A 3 px drift is still a click: it edits.
+  await clearSelection();
   await page.mouse.move(box.x + box.width / 2, y);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2 + 3, y, { steps: 3 });
