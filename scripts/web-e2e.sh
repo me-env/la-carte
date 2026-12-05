@@ -11,6 +11,8 @@
 #   denied  LA_CARTE_SIGNUP=allowlist and a fake email that isn't listed: the `not_allowed` callback error (AC 3)
 #   analytics  spec 036 AC 16: LA_CARTE_POSTHOG_KEY=phc_test, host https://posthog.invalid (the browser's requests to
 #           it are intercepted by the tests; the server's own sends fail on the .invalid name, which is fine)
+# main and analytics get a fake LA_CARTE_APP_STORE_URL (spec 043): their landing shows the App Store badge; analytics
+# also a placeholder LA_CARTE_SUPPORT_EMAIL, so /privacy and /support render their mailto links (043's no-email check).
 #   scripts/web-e2e.sh --baseline <ref> <run> [playwright args…]
 #       Regressions vs tests that already failed: runs the same tests on a temp worktree of <ref> (→ <run>-base/),
 #       then on this tree (→ <run>/), and diffs both logs/results.jsonl. Exit 1 only on regressions, 2 when the
@@ -128,10 +130,12 @@ PORT="$(free_port)" EMPTY_PORT="$(free_port)" DENIED_PORT="$(free_port)" ANALYTI
 export E2E_BASE_URL="http://127.0.0.1:$PORT" E2E_EMPTY_URL="http://127.0.0.1:$EMPTY_PORT"
 export E2E_DENIED_URL="http://127.0.0.1:$DENIED_PORT" E2E_ANALYTICS_URL="http://127.0.0.1:$ANALYTICS_PORT"
 echo "web-e2e: APIs on $E2E_BASE_URL (main), $E2E_EMPTY_URL (empty), $E2E_DENIED_URL (denied), $E2E_ANALYTICS_URL (analytics)"
-start_api main "$PORT"; API_PID=$!
+APP_STORE=LA_CARTE_APP_STORE_URL=https://example.invalid/app-store  # fake, never apps.apple.com: macOS would open the App Store app
+start_api main "$PORT" "$APP_STORE"; API_PID=$!
 start_api empty "$EMPTY_PORT"; EMPTY_PID=$!
 start_api denied "$DENIED_PORT" LA_CARTE_SIGNUP=allowlist LA_CARTE_FAKE_EMAIL=stranger@example.com; DENIED_PID=$!
-start_api analytics "$ANALYTICS_PORT" LA_CARTE_POSTHOG_KEY=phc_test LA_CARTE_POSTHOG_HOST=https://posthog.invalid
+start_api analytics "$ANALYTICS_PORT" LA_CARTE_POSTHOG_KEY=phc_test LA_CARTE_POSTHOG_HOST=https://posthog.invalid \
+  "$APP_STORE" LA_CARTE_SUPPORT_EMAIL=help@example.com
 ANALYTICS_PID=$!
 wait_healthy "$E2E_BASE_URL" || { tail -20 "$LOG/api-main.log" >&2; exit 1; }
 wait_healthy "$E2E_EMPTY_URL" || { tail -20 "$LOG/api-empty.log" >&2; exit 1; }
