@@ -18,8 +18,17 @@ struct StreakGridViewTests {
     return StreakGrid(stats: stats, calendar: DeckStats.calendar)
   }()
 
-  /// Today is the last mark (row 3, column 6); returns the alpha at its centre and 3 pt right of it (inside the ring).
-  func todayAlphas(_ mode: WidgetRenderingMode) throws -> (centre: UInt8, ring: UInt8) {
+  /// One sampled pixel, premultiplied RGBA.
+  struct Pixel {
+    let red, green, blue, alpha: UInt8
+
+    func colorDistance(to other: Pixel) -> Int {
+      abs(Int(red) - Int(other.red)) + abs(Int(green) - Int(other.green)) + abs(Int(blue) - Int(other.blue))
+    }
+  }
+
+  /// Today is the last mark (row 3, column 6); returns the pixel at its centre and 3 pt right of it (inside the ring).
+  func todayPixels(_ mode: WidgetRenderingMode) throws -> (centre: Pixel, ring: Pixel) {
     #expect(grid.marks.last?.status == .todayStudied)
     let renderer = ImageRenderer(content: StreakGridView(grid: grid).environment(\.widgetRenderingMode, mode))
     renderer.scale = 1
@@ -32,19 +41,23 @@ struct StreakGridViewTests {
     ))
     context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
     let (x, y) = (Int(6.5 * StreakGridView.pitch), Int(3.5 * StreakGridView.pitch))
-    func alpha(_ x: Int, _ y: Int) -> UInt8 { pixels[(y * width + x) * 4 + 3] }
-    return (alpha(x, y), alpha(x + 3, y))
+    func pixel(_ x: Int, _ y: Int) -> Pixel {
+      let i = (y * width + x) * 4
+      return Pixel(red: pixels[i], green: pixels[i + 1], blue: pixels[i + 2], alpha: pixels[i + 3])
+    }
+    return (pixel(x, y), pixel(x + 3, y))
   }
 
   @Test func vibrantPunchesTheDotOut() throws {
-    let alphas = try todayAlphas(.vibrant)
-    #expect(alphas.centre < 40)
-    #expect(alphas.ring > 200)
+    let pixels = try todayPixels(.vibrant)
+    #expect(pixels.centre.alpha < 40)
+    #expect(pixels.ring.alpha > 200)
   }
 
-  @Test func fullColorFillsTheDot() throws {
-    let alphas = try todayAlphas(.fullColor)
-    #expect(alphas.centre > 200)
-    #expect(alphas.ring > 200)
+  @Test func fullColorFillsTheDotWithTheAccent() throws {
+    let pixels = try todayPixels(.fullColor)
+    #expect(pixels.centre.alpha > 200)
+    #expect(pixels.ring.alpha > 200)
+    #expect(pixels.centre.colorDistance(to: pixels.ring) > 120)
   }
 }

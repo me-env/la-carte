@@ -265,8 +265,9 @@ small                        medium: left = 007's block, right = small's grid + 
 Unavailable: only "Can't reach your deck" (`.meta`, `secondaryInk`). The theme comes from the App Group: System
 follows the Home Screen, Light/Dark force it, Forest = forest palette + dark. Tinted/clear Home Screens
 (`widgetRenderingMode != .fullColor`): `ink` → `.primary`, `secondaryInk` → `.secondary` (the 35 % and 60 % opacities
-kept), and only today's mark is `.widgetAccentable()`; frozen and today stay distinct by stroke. In StandBy
-(`.vibrant`, every shape one ink) the studied-today dot is punched out of the circle as a 3 pt hole. Gallery
+kept), and only today's accent is `.widgetAccentable()` (the `todayPending` ring, the `todayStudied` centre dot);
+frozen and today stay distinct by stroke. In StandBy (`.vibrant`, every shape one ink) the studied-today dot is
+punched out of the circle as a 3 pt hole. Gallery
 (`LA_CARTE_SCREEN=widget`) and renders (`ScreenColorTests/WidgetRenders`): 170 × 170 / 364 × 170 pt tiles,
 `Theme.background`, radius 22.
 
