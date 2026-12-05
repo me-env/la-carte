@@ -139,7 +139,7 @@ def test_configured_values_are_shown(configured):
     privacy = configured.get("/privacy").text
     assert "run by Example." in privacy
     assert 'href="mailto:help@example.com"' in privacy
-    assert 'deletion at\n    <a href="mailto:help@example.com">' in privacy
+    assert 'deletion at\n    <a class="ph-no-capture" href="mailto:help@example.com">' in privacy
     support = configured.get("/support").text
     assert 'href="mailto:help@example.com"' in support
     assert "within 30 days" in support
@@ -235,6 +235,19 @@ def test_committed_site_text_has_no_urls_or_emails():
         text = path.read_text().replace('xmlns="http://www.w3.org/2000/svg"', "")
         assert not re.search(r"https?://", text), path
         assert not re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", text), path
+
+
+def test_mailto_links_are_not_captured():
+    """PostHog autocapture would send the support email as `$el_text` (spec 043)."""
+    links = [
+        (path.name, tag)
+        for path in SITE.glob("*.html")
+        for tag in re.findall(r"<a\b[^>]*>", path.read_text())
+        if 'href="mailto:' in tag
+    ]
+    assert links
+    for page, tag in links:
+        assert re.search(r'class="[^"]*\bph-no-capture\b', tag), (page, tag)
 
 
 def test_site_size_and_media_rules():

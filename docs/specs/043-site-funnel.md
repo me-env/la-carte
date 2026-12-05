@@ -41,11 +41,12 @@ web. Still no cookie, no device storage, no banner, no card text, no token.
 ## Decisions
 1. **posthog-js vendored, same origin.** `api/src/la_carte_api/site/vendor/posthog-<version>.js` is
    `posthog-js/dist/array.no-external.js` copied byte for byte from `web/node_modules` at the version pinned in
-   `web/package.json`, plus `site/vendor/LICENSE-posthog-js` (MIT notice). Served at `/site/vendor/posthog-<version>.js`
-   (`text/javascript`, `Cache-Control: public, max-age=86400`; the version in the name busts caches). A pytest pins
-   the two versions together, so bumping posthog-js in `web/` fails the API tests until the file is re-copied. No CDN,
-   no build step for the site. (Rejected: a Vite entry in `web/` for the site: couples the site to the web build and
-   to hashed names; a reverse proxy: still backlog #90.)
+   `web/package.json`, plus `site/vendor/LICENSE-posthog-js` (posthog-js's LICENSE as shipped: Apache-2.0 AND MIT;
+   upstream has no NOTICE). Served at `/site/vendor/posthog-<version>.js` (`text/javascript`, `Cache-Control: public,
+   max-age=86400`; the version in the name busts caches). A pytest pins the two versions together, so bumping
+   posthog-js in `web/` fails the API tests until the file is re-copied. No CDN, no build step for the site.
+   (Rejected: a Vite entry in `web/` for the site: couples the site to the web build and to hashed names; a reverse
+   proxy: still backlog #90.)
 2. **Rendered only when the key is set.** `render_pages` gets a `{{{analytics}}}` placeholder in every page's
    `<head>` (all five templates). Key unset: empty, so the HTML is exactly today's (plus decision 7's ids/attributes).
    Key set:
