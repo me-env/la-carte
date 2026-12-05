@@ -515,7 +515,7 @@ for (const reduce of [true, false]) {
       expect(await animation("study.back")).toBe("fade-in");
       expect(await front(page).evaluate((node) => getComputedStyle(node).transitionProperty)).toContain("color");
       await page.keyboard.press("r");
-      const menu = page.locator("dialog[aria-label='Report']");
+      const menu = page.locator("dialog[aria-label='Menu']");
       expect(await menu.evaluate((node) => getComputedStyle(node).animationName)).toBe(reduce ? "fade-in" : "sheet-in");
       await page.getByTestId("study.report.cancel").click();
       await page.keyboard.press("4");
