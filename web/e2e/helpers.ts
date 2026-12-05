@@ -312,24 +312,10 @@ export interface LineStats {
   widths: number[];
   last: number;
   widest: number;
-  /** Width change from each line to the next (n − 1 entries): px and % of the column width. */
-  steps: { px: number; percent: number }[];
-  /** Each line's centre minus the column's centre, px (0 = centred). */
-  centreOffsets: number[];
 }
 
-/** Plain numbers about `lines` in `column` (e.g. the element's box); thresholds stay in the specs. */
-export function lineStats(lines: TextLine[], column: { left: number; width: number }): LineStats {
+/** Plain numbers about `lines`; thresholds stay in the specs. */
+export function lineStats(lines: TextLine[]): LineStats {
   const widths = lines.map((l) => Math.round(l.width));
-  const steps = widths
-    .slice(1)
-    .map((w, i) => ({ px: w - widths[i]!, percent: ((w - widths[i]!) / column.width) * 100 }));
-  const centre = column.left + column.width / 2;
-  return {
-    widths,
-    last: widths[widths.length - 1] ?? 0,
-    widest: Math.max(0, ...widths),
-    steps,
-    centreOffsets: lines.map((l) => (l.left + l.right) / 2 - centre),
-  };
+  return { widths, last: widths[widths.length - 1] ?? 0, widest: Math.max(0, ...widths) };
 }

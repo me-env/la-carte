@@ -52,8 +52,6 @@ const cases = [
 
 interface Measure {
   lines: TextLine[];
-  /** The description's box: the column for lineStats. */
-  column: { left: number; width: number };
   textContent: string;
   align: string;
   scrollWidth: number;
@@ -64,8 +62,9 @@ interface Measure {
   stage: { scrollWidth: number; clientWidth: number; scrollHeight: number; clientHeight: number };
 }
 
-/** The description's lines (textLines) plus its box, joined runs and the study stage's scroll sizes. */
+/** The description's lines (textLines) plus its alignment, joined runs and the study stage's scroll sizes. */
 async function measure(locator: Locator): Promise<Measure> {
+  // Walks the element twice: textLines for the lines, then one evaluate for the box, joined runs and stage.
   const lines = await textLines(locator);
   const rest = await locator.evaluate((element) => {
     const nodes: Text[] = [];
@@ -100,7 +99,6 @@ async function measure(locator: Locator): Promise<Measure> {
     const stage = document.getElementById("study-stage")!;
     const style = getComputedStyle(element);
     return {
-      column: { left: box.left, width: box.width },
       textContent: element.textContent ?? "",
       align: style.textAlign,
       scrollWidth: element.scrollWidth,
@@ -193,7 +191,7 @@ for (const size of sizes) {
         const record = (state: string, m: Measure) => {
           metrics[state] = {
             lines: m.lines.map((l) => l.text),
-            widths: lineStats(m.lines, m.column).widths,
+            widths: lineStats(m.lines).widths,
             align: m.align,
             stageOverflowY: m.stage.scrollHeight - m.stage.clientHeight,
           };
@@ -211,7 +209,7 @@ for (const size of sizes) {
           check(m, c.text, `${c.id} question`, c.chain);
           if (m.lines.length >= 3) {
             expect.soft(m.align, `${c.id} question: 3+ lines lead`).toBe("left");
-            const st = lineStats(m.lines, m.column);
+            const st = lineStats(m.lines);
             if (!c.chain)
               expect
                 .soft(st.last, `${c.id} question: last line ≥ 45% of the widest (${st.widths.join(",")})`)
@@ -238,7 +236,7 @@ for (const size of sizes) {
           check(m, c.text, `${c.id} caption`, c.chain);
           expect.soft(m.align, `${c.id} caption centred`).toBe("center");
           if (m.lines.length >= 2 && !c.chain) {
-            const st = lineStats(m.lines, m.column);
+            const st = lineStats(m.lines);
             expect
               .soft(st.last, `${c.id} caption: balanced, last line ≥ 45% of the widest (${st.widths.join(",")})`)
               .toBeGreaterThanOrEqual(0.45 * st.widest);
