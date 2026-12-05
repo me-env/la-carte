@@ -550,3 +550,5 @@ async def test_agent_texts(engine):  # AC 16
         prompt = await client.get_prompt("learn_transit", {"network": PARIS})
         text = prompt.messages[0].content.text
         assert PARIS in text and "list_networks" in text and "never write station order" in text
+        assert "Don't add the whole network at once" in text
+        assert "a line left out is deleted" in text
