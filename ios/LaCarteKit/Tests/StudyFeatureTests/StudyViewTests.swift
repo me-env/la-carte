@@ -8,32 +8,28 @@ import UIKit
 /// Between the last rating and "All caught up" the content is empty; the theme must still fill the screen.
 @MainActor
 struct StudyViewTests {
-  @Test func theBackgroundFillsTheScreenWhileTheContentIsEmpty() throws {
+  @Test func theBackgroundFillsTheScreenWhileTheContentIsEmpty() {
     var state = StudyFeature.State()
     state.phase = .studying
-    // No animation in flight and a settled graph: the first pass runs `onAppear` and the geometry callbacks, the
-    // sampled one draws their result (once, under CI load, a pass sampled the background not yet opaque).
-    let view = StudyView(store: Store(initialState: state) {})
-      .frame(width: 390, height: 844)
-      .transaction { $0.disablesAnimations = true }
-    let renderer = ImageRenderer(content: view)
-    renderer.scale = 1
-    renderer.proposedSize = ProposedViewSize(width: 390, height: 844)
-    _ = renderer.cgImage
-    let image = try #require(renderer.cgImage)
+    let pixels = render(StudyView(store: Store(initialState: state) {}), width: 390, height: 844)
 
     for (x, y) in [(2, 2), (387, 2), (2, 841), (387, 841), (195, 841)] {
-      #expect(alpha(of: image, x: x, y: y) == 255, "transparent at (\(x), \(y))")
+      #expect(pixels[(y * 390 + x) * 4 + 3] == 255, "transparent at (\(x), \(y))")
     }
   }
 
-  private func alpha(of image: CGImage, x: Int, y: Int) -> UInt8 {
-    var pixel: [UInt8] = [0, 0, 0, 0]
-    let context = CGContext(
-      data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-    )!
-    context.draw(image, in: CGRect(x: -x, y: y - image.height + 1, width: image.width, height: image.height))
-    return pixel[3]
+  /// RGBA bytes, top row first. Drawn by Core Graphics into our own bitmap: `ImageRenderer.cgImage` rasterizes on the
+  /// GPU, and on CI's virtual GPU it sometimes left the region at the origin unwritten (alpha 0 at (2, 2) only).
+  private func render(_ view: some View, width: Int, height: Int) -> [UInt8] {
+    var pixels = [UInt8](repeating: 0, count: width * height * 4)
+    let renderer = ImageRenderer(content: view.frame(width: CGFloat(width), height: CGFloat(height)))
+    pixels.withUnsafeMutableBytes { buffer in
+      let context = CGContext(
+        data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+      )!
+      renderer.render { _, draw in draw(context) }
+    }
+    return pixels
   }
 }
