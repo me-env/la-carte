@@ -606,8 +606,8 @@ struct DeckFeatureTests {
       $0.notes = IdentifiedArray(uniqueElements: self.notes.dropFirst())
     }
     await store.receive(\.notesResponse.success)
-    await store.send(\.binding.filter, .all) {
-      $0.filter = .all
+    await store.send(\.binding.filter, nil) {
+      $0.filter = nil
       $0.notes = IdentifiedArray(uniqueElements: self.notes)
     }
     await store.receive(\.notesResponse.success)
@@ -631,8 +631,8 @@ struct DeckFeatureTests {
     }
     #expect(store.state.message == .noneOfType(.station))
 
-    await store.send(\.binding.filter, .all) {
-      $0.filter = .all
+    await store.send(\.binding.filter, nil) {
+      $0.filter = nil
       $0.notes = IdentifiedArray(uniqueElements: self.notes)
     }
     #expect(store.state.message == nil)
@@ -703,7 +703,7 @@ struct DeckFeatureTests {
     #expect(message?.detail == "Show all cards to see the rest of your deck.")
 
     await store.send(.showAllButtonTapped) {
-      $0.filter = .all
+      $0.filter = nil
       $0.notes = IdentifiedArray(uniqueElements: self.notes)
     }
     await store.receive(\.notesResponse.success)
@@ -736,7 +736,7 @@ struct DeckFeatureTests {
     #expect(message?.detail == "in People")
 
     await store.send(.showAllButtonTapped) {
-      $0.filter = .all
+      $0.filter = nil
     }
     await store.receive(\.notesResponse.success) {
       $0.notes = [self.notes[1]]
@@ -766,7 +766,7 @@ struct DeckFeatureTests {
 
     await store.send(\.binding.isSearching, false) {
       $0.isSearching = false
-      $0.filter = .all
+      $0.filter = nil
       $0.query = ""
       $0.notes = IdentifiedArray(uniqueElements: self.notes)
     }
@@ -799,7 +799,7 @@ struct DeckFeatureTests {
     #expect(state.message?.title == "No Questions")
     state.query = "zzz"
     #expect(state.message == .noFilteredMatches(.basic, query: "zzz"))
-    state.filter = .all
+    state.filter = nil
     #expect(state.message == .noMatches)
     state.phase = .offline
     state.filter = .person

@@ -20,8 +20,8 @@ public struct DeckFeature {
   public struct State: Equatable {
     var notes: IdentifiedArrayOf<Note> = []
     var query = ""
-    /// The type of note shown (spec 045). Not persisted: each Cards screen starts on All.
-    var filter: DeckFilter = .all
+    /// The type of note shown, nil for All (spec 045). Not persisted: each Cards screen starts on All.
+    var filter: NoteType?
     /// Bound to the search field: the filter's scope bar only shows while searching, so ending the search resets it.
     var isSearching = false
     /// The last load with no search and no filter: clearing the search shows it at once instead of an empty list.
@@ -139,14 +139,14 @@ public struct DeckFeature {
         return filterChanged(&state)
 
       case .binding(\.isSearching):
-        guard !state.isSearching, state.filter != .all else { return .none }
-        state.filter = .all
+        guard !state.isSearching, state.filter != nil else { return .none }
+        state.filter = nil
         state.query = ""
         showCachedDeck(&state)
         return loadNotes(&state)
 
       case .showAllButtonTapped:
-        state.filter = .all
+        state.filter = nil
         return filterChanged(&state)
 
       case .onAppear, .scenePhaseChanged(.active):
@@ -194,7 +194,7 @@ public struct DeckFeature {
       case let .notesResponse(.success(notes)):
         state.notes = IdentifiedArray(uniqueElements: notes)
         state.phase = .loaded
-        if state.query.isEmpty, state.filter == .all {
+        if state.query.isEmpty, state.filter == nil {
           state.deck = state.notes
         }
         return .none
@@ -220,7 +220,7 @@ public struct DeckFeature {
         return loadNotes(&state)
 
       case let .destination(.presented(.editor(.delegate(.saved(note))))):
-        if note.isShown(by: state.filter.type) {
+        if note.isShown(by: state.filter) {
           state.notes.updateOrInsert(note, at: 0)
         }
         state.deck?.updateOrInsert(note, at: 0)
@@ -257,7 +257,7 @@ public struct DeckFeature {
     if state.query.isEmpty {
       showCachedDeck(&state)
     } else {
-      let filter = state.filter.type
+      let filter = state.filter
       state.notes = state.notes.filter { $0.isShown(by: filter) }
     }
     return loadNotes(&state)
@@ -269,7 +269,7 @@ public struct DeckFeature {
       state.phase = .loading
       return
     }
-    let filter = state.filter.type
+    let filter = state.filter
     state.notes = deck.filter { $0.isShown(by: filter) }
   }
 
@@ -284,7 +284,7 @@ public struct DeckFeature {
       return .merge(.cancel(id: CancelID.load), .send(.delegate(.signInRequired(sessionExpired: false))))
     }
     let query = state.query
-    let filter = state.filter.type
+    let filter = state.filter
     return .run { [apiClient, clock] send in
       if delay > .zero {
         try await clock.sleep(for: delay)
@@ -296,23 +296,6 @@ public struct DeckFeature {
 }
 
 extension DeckFeature.Destination.State: Equatable {}
-
-/// The scope bar's segments in order (spec 045): All, then one per note type.
-enum DeckFilter: CaseIterable, Hashable {
-  case all, basic, person, station
-
-  /// The type shown; nil shows every type.
-  var type: NoteType? {
-    switch self {
-    case .all: nil
-    case .basic: .basic
-    case .person: .person
-    case .station: .station
-    }
-  }
-
-  var name: String { type?.filterName ?? "All" }
-}
 
 extension NoteType {
   /// The scope bar's name for the type (spec 045).
