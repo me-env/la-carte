@@ -184,6 +184,7 @@ uv run scripts/design-review.py --mode web DIR/*.png [--json]      # PASS/FAIL p
 uv run scripts/design-review.py --mode web --make-synthetic DIR    # regression: one fixture per defect
 uv run scripts/design-review.py --mode text DIR/*.png [--centered] [--json] [--out DIR]   # even lines of every p/h1-h3/li
 uv run scripts/design-review.py --mode text shot.png --box 52,562,298,114:caption --centered [--lines 5]   # iOS, pt at 3x
+#   person question/caption: add --min-last 0.45 (their criterion: docs/design-system.md, web/e2e/person-lines.spec.ts)
 uv run scripts/design-review.py --mode text --make-synthetic DIR   # regression: clean blocks + one per defect
 ```
 

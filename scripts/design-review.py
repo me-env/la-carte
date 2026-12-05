@@ -162,22 +162,25 @@ checks that the clean page passes every check and each defect fails only its own
 `--box x,y,w,h[:name]` (repeatable, pt), `--boxes FILE.json` (web-render's boxes.json shape, `{"elements": [{"rect":
 {x,y,w,h}, "name"?}]}`, so UI tests can dump frames; with tags, only p / h1-h3 / li with their own text), else the
 PNG's `<stem>.boxes.json` (a web render). All lengths in pt = px / `--scale` (default 2 with a web-render boxes.json,
-else 3; printed). Lines as `inkLines` in ios/LaCarteUITests/StudyLineBreakUITests.swift: background = the box's most
+else 3; printed). Lines as `inkLines` (ios/LaCarteUITests): background = the box's most
 common colour, ink = L1 RGB distance > 60 (ColorProbe; light, dark and forest backgrounds), consecutive ink rows = one
 line, bands under 4 pt (accents, i-dots) joined to the nearest line within 3 pt or dropped. Line width = ink extent.
 Per block: line count (and the DOM's when the boxes.json has it), widths, last / widest, notches (a line wider than
 the one above by > 0.5 pt: +pt and % of the widest), centre offset (widest line's centre - column centre: the screen
 centre or `--center-x`), line pitch (top to top, INFO), left edges. PASS / FAIL (constants TEXT_*), exit 1 on any FAIL:
-- last line: last / widest >= `--min-last` (0.5); notch: each notch <= `--max-notch` (15 %) of the widest;
-- stub: the last line is under 15 % of the widest, or one word (no empty column run >= 0.25 x the median line height,
-  about a space, inside its ink); 2+ lines only;
+- last line: last / widest >= `--min-last` (0.5; use `--min-last 0.45` for the person question and caption, the
+  criteria of docs/design-system.md and web/e2e/person-lines.spec.ts); notch: each notch <= `--max-notch` (15 %) of
+  the widest;
+- stub: the last line is one word (no empty column run >= 0.25 x the median line height, about a space, inside its
+  ink) AND last / widest < `--min-last` (so a stub also fails "last line"; a long lone word passes both); 2+ lines;
 - centred (`--centered`): the widest line's and every line's centre within +-2 pt of the column centre;
 - leading edge (`--align leading`): max - min left edge <= 1 pt; line count (`--lines N`): == N.
 `--json`: every number. `--out DIR`: DIR/<stem>-text-review.png, the whole render with each box (blue) and each
 line's ink box (green, red when the block fails), labelled under the box. `--make-synthetic DIR` draws (Pillow, SF or
 Pillow's default font, 17 pt at 3x) clean blocks (centred, leading, dark, accents) and one per defect (stub, short last
-line, notch light and dark, off-centre by 6 pt, a ragged leading edge of 4 pt, wrong count), each with its
-`<name>.text-boxes.json`; the clean ones must pass every check and each defect fail only its own (exit 1 otherwise).
+line, notch light and dark, off-centre by 6 pt, a ragged leading edge of 4 pt, wrong count) and a long lone last
+word (clean), each with its `<name>.text-boxes.json`; the clean ones must pass every check and each defect fail only
+its own, the stub also "last line" (exit 1 otherwise).
 
 `--against APPROVED` compares each render (a production master: the app icon PNG, png/logo-*.png, a SwiftUI
 snapshot) with the approved render, both rasterised to 1024 (an SVG through rsvg-convert, alpha kept: a transparent
@@ -4058,15 +4061,13 @@ def synthetic_web(out_dir):
 
 
 # ---- Text mode (`--mode text`, 2026-12-03): even lines in a text block (replaces the throwaway pixel scripts of the
-# even-lines QA). Lines by row projection inside each box, the method of `inkLines` in
-# ios/LaCarteUITests/StudyLineBreakUITests.swift. Checks: the module docstring ("Text mode"); the limits:
+# even-lines QA). Lines by row projection inside each box, the method of `inkLines` (ios/LaCarteUITests). Checks: the module docstring ("Text mode"); the limits:
 TEXT_INK_RGB = 60          # L1 RGB distance (0-255 per channel) from the box's dominant colour = ink (ColorProbe)
 TEXT_SPECK_PT = 4.0        # a band of ink rows under this height is a speck (an accent or dot): joined or dropped
 TEXT_JOIN_PT = 3.0         # ... joined to the nearest line within this vertical gap, else dropped
 TEXT_NOTCH_EPS_PT = 0.5    # a line wider than the one above by more than this is a notch (counted; judged by %)
 TEXT_CENTRE_PT = 2.0       # --centered: widest line's centre and every line's centre vs the column centre
 TEXT_LEADING_PT = 1.0      # --align leading: max - min of the left edges
-TEXT_STUB_SHARE = 0.15     # last line under this share of the widest = a stub
 TEXT_SPACE_EM = 0.25       # a word gap: an empty column run >= this x the median line height (~ a space width)
 TEXT_CHECKS = ("last line", "notch", "stub", "centred", "leading edge", "line count")
 
@@ -4168,8 +4169,8 @@ def text_block(img, name, box, scale, centre_x, opts, dom_lines=None):
         add("notch", worst is None or worst["pct"] <= opts["max_notch"], worst["pct"] if worst else 0.0,
             opts["max_notch"], "; ".join(f"line {n['line']} +{n['plus_pt']:g} pt ({n['pct']:.1%})"
                                          for n in rec["notches"]) or "none")
-        # stub: the last line is one short word: under TEXT_STUB_SHARE of the widest, or one word (no empty column
-        # run of a space width inside its ink)
+        # stub: the last line is one word (no empty column run of a space width inside its ink) and short (last /
+        # widest under --min-last)
         ln = lines_px[-1]
         cols = ink[ln[0]:ln[1], ln[2]:ln[3]].any(axis=0)
         space = TEXT_SPACE_EM * float(np.median([b[1] - b[0] for b in lines_px]))
@@ -4177,8 +4178,8 @@ def text_block(img, name, box, scale, centre_x, opts, dom_lines=None):
         for c in cols:
             run = 0 if c else run + 1
             gaps += run == math.ceil(space)
-        short = w[-1] / widest < TEXT_STUB_SHARE
-        add("stub", not (short or gaps == 0), gaps + 1, None,
+        short = w[-1] / widest < opts["min_last"]
+        add("stub", not (short and gaps == 0), gaps + 1, None,
             f"last line {w[-1]:.0f} pt ({w[-1] / widest:.0%} of widest), {gaps + 1} word(s) "
             f"(word gap >= {space / scale:.1f} pt)")
     if opts.get("centered"):
@@ -4293,14 +4294,17 @@ def review_text(pngs, box_specs, boxes_file, scale, opts, out_dir=None, as_json=
 
 TEXT_SYNTH_CLEAN = ["Marie Curie, physicist and", "chemist, first woman to win", "the Nobel Prize, twice",
                     "honoured in Paris"]
-TEXT_SYNTH = {   # fixture -> (the one check it must fail, lines, layout, options, dark)
+TEXT_SYNTH = {   # fixture -> (the check(s) it must fail, lines, layout, options, dark)
     "clean-centred": (None, TEXT_SYNTH_CLEAN, "centre", {"centered": True, "lines": 4}, False),
     "clean-leading": (None, TEXT_SYNTH_CLEAN, "leading", {"align": "leading", "lines": 4}, False),
     "clean-dark": (None, TEXT_SYNTH_CLEAN, "centre", {"centered": True, "lines": 4}, True),
     "clean-accents": (None, ["Émile Zola, French novelist", "and critic, défenseur of", "ÉCOLE NORMALE ÉLÈVE"],
                       "centre", {"centered": True, "lines": 3}, False),
-    "stub": ("stub", ["Marie Curie, physicist and", "chemist, first woman to win", "the Nobel Prize, twice",
-                      "extraordinarily"], "centre", {"centered": True, "lines": 4}, False),
+    "clean-long-word": (None, ["Marie Curie, physicist and", "chemist, first woman to win", "the Nobel Prize, twice",
+                               "extraordinarily"], "centre", {"centered": True, "lines": 4}, False),   # 53 % of widest
+    "stub": (("last line", "stub"), ["Marie Curie, physicist and", "chemist, first woman to win",
+                                     "the Nobel Prize, twice", "Warsaw"], "centre", {"centered": True, "lines": 4},
+             False),   # one word, 30 % of widest
     "short-last": ("last line", ["Marie Curie, physicist and", "chemist, first woman to win", "the Nobel Prize, twice",
                                  "in Paris"], "centre", {"centered": True, "lines": 4}, False),
     "notch": ("notch", ["Marie Curie, physicist and", "chemist, first", "woman to win the Nobel Prize",
@@ -4316,7 +4320,7 @@ TEXT_SYNTH = {   # fixture -> (the one check it must fail, lines, layout, option
 def synthetic_text(out_dir):
     """--mode text --make-synthetic DIR: clean text blocks (centred, leading, dark, accents) and one per defect, drawn
     with Pillow at 3x on a 402 pt wide screen, each with <name>.text-boxes.json; the clean ones must pass every check
-    and each defect fail only its own."""
+    and each defect fail only its own (a stub is also a short last line: it fails both)."""
     out = Path(out_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
     S, W, H, size, pitch, top = 3, 402, 260, 17, 22, 60
@@ -4347,9 +4351,10 @@ def synthetic_text(out_dir):
         rec = text_review(png, [("caption", box, None)], S, o)
         b = rec["blocks"][0]
         failed = [c["check"] for c in b["checks"] if c["ok"] is False]
-        ok = failed == ([expect] if expect else [])
+        want = [expect] if isinstance(expect, str) else list(expect or [])
+        ok = sorted(failed) == sorted(want)
         bad += not ok
-        print(f"  {'PASS' if ok else 'FAIL'} {name:<15} expected {expect or 'no FAIL':<13} got "
+        print(f"  {'PASS' if ok else 'FAIL'} {name:<15} expected {', '.join(want) or 'no FAIL':<13} got "
               f"{', '.join(failed) or 'no FAIL':<13} widths {[round(v) for v in b.get('widths', [])]} last "
               f"{b.get('last_ratio', 0):.2f} offset {b.get('centre_offset', 0):+g} left {b.get('left_edges')}")
     print(f"RESULT: {'PASS' if not bad else 'FAIL'}  (fixtures: {out})")
