@@ -156,11 +156,21 @@ final class RefreshUITests: XCTestCase {
       try server.start()
       let app = launch(api: .live(server.url))
       waitForLabel(el(app, "study.message"), "All caught up")
-      XCTAssertTrue(el(app, "study.nextDue").waitFor(timeout: 5), "study.nextDue missing")
-      XCTAssertFalse(el(app, "study.front").exists, "card shown before it is due")
-      snapshot("study-auto-due-before", appearance: appearance)
-
       let due = try XCTUnwrap(dueAt.withLock { $0 }, "the app made no request")
+      // The before-due state is judged only from queries that answered before `due`: on a loaded CI runner one query
+      // can take 6–20 s (run 47513586720: "All caught up" found 42 s after launch), so a check that ends after `due`
+      // may rightly see the card instead.
+      let nextDue = el(app, "study.nextDue").waitFor(timeout: 5)
+      if !nextDue, Date() < due { XCTFail("study.nextDue missing") }
+      let front = el(app, "study.front").exists
+      if Date() < due {
+        XCTAssertFalse(front, "card shown before it is due")
+        snapshot("study-auto-due-before", appearance: appearance)
+      } else {
+        XCTContext.runActivity(named: "before-due checks ended \(Int(Date().timeIntervalSince(due))) s after due: "
+                               + "not judged (nextDue \(nextDue), front \(front))") { _ in }
+      }
+
       // Timing is judged on the app's own reload request, not on when the UI test sees the card (a loaded machine
       // delays the render and the accessibility snapshot by seconds). The 30 s poll armed at launch would reload
       // ~22 s after `due`; a reload within 10 s of it can only be the next-due timer.

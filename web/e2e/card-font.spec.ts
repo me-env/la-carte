@@ -74,7 +74,7 @@ async function textStyle(locator: Locator): Promise<TextStyle> {
       weight: Number(style.fontWeight),
       color: style.color,
       text: element.textContent ?? "",
-      accents: [...element.querySelectorAll("span")].map((span) => {
+      accents: [...element.querySelectorAll("span.card-accent")].map((span) => {
         const s = getComputedStyle(span);
         return {
           text: span.textContent ?? "",
