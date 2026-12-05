@@ -14,10 +14,12 @@ final class ReportUITests: XCTestCase {
   static let longNotices = ["-noticeSeconds", "\(Int(noticeSeconds))"]
   /// testAsk_copiesCardText makes more slow queries while its notice is up (snapshot, counter, label checks).
   static let askNoticeSeconds: TimeInterval = 20
-  /// Menu order (016a #1): Ask first, then the five reasons of 015b. Ids and the titles the spec gives them.
-  static let menu: [(id: String, title: String)] = [
-    ("ask", "Ask about this card"), ("wrong", "This is wrong"), ("drop", "I don't want this card"),
-    ("doubt", "I doubt this is correct"), ("rephrase", "I want it phrased differently"), ("other", "Other…"),
+  /// The sheet's card rows (016a #1, 046 design note): Ask, then "Report a problem…", which holds the reasons.
+  static let menu: [(id: String, title: String)] = [("ask", "Ask about this card"), ("reasons", "Report a problem…")]
+  /// The five reasons of 015b behind "Report a problem…", in order. Ids and the titles the spec gives them.
+  static let reasons: [(id: String, title: String)] = [
+    ("wrong", "This is wrong"), ("drop", "I don't want this card"), ("doubt", "I doubt this is correct"),
+    ("rephrase", "I want it phrased differently"), ("other", "Other…"),
   ]
 
   override func setUp() {
@@ -27,8 +29,8 @@ final class ReportUITests: XCTestCase {
   // MARK: - Menu (015b #1, #4; 016a #1)
 
   /// 015b #1 / 016a #1 (light, dark, forest): double-tapping the revealed card outside the text opens the menu with no
-  /// title: Ask, then the five reasons in order, all the same height, below the answer, with the screen behind dimmed
-  /// (audit 2026-11-22 P0-1/2/3).
+  /// title: Ask, then "Report a problem…" (its menu holds the five reasons in order), all the same height, below the
+  /// answer, with the screen behind dimmed (audit 2026-11-22 P0-1/2/3).
   /// #4: dismissing it closes it, the card stays revealed, nothing changes.
   @MainActor
   func testReport_menuOpensAndCancels() {
@@ -61,10 +63,21 @@ final class ReportUITests: XCTestCase {
       XCTAssertLessThanOrEqual(el(app, "study.back").frame.maxY, buttons[0].frame.minY,
                                "the menu covers the answer")
       XCTAssertFalse(app.staticTexts["Report this card"].exists, "dialog still has the title 'Report this card' (016 #5)")
-      XCTAssertFalse(app.buttons["Broken photo"].exists || el(app, "study.report.broken_photo").exists,
-                     "menu offers broken_photo")
       snapshot("study-report-menu\(name)", appearance: appearance)
       snapshot("study-ask-menu\(name)", appearance: appearance)
+
+      // 015b #1 (046 design note): "Report a problem…" shows the five reasons in order.
+      let reasons = Self.reasons.map { reasonButton(app, $0.id, $0.title) }
+      for (button, item) in zip(reasons, Self.reasons) {
+        XCTAssertTrue(el(app, "study.report.\(item.id)").exists, "reason '\(item.title)' has no study.report.\(item.id) id")
+        XCTAssertEqual(button.label, item.title, "study.report.\(item.id) title")
+      }
+      let reasonYs = reasons.map(\.frame.midY)
+      XCTAssertEqual(reasonYs, reasonYs.sorted(), "reasons order: \(zip(Self.reasons.map(\.id), reasonYs).map { "\($0)=\($1)" })")
+      XCTAssertFalse(app.buttons["Broken photo"].exists || el(app, "study.report.broken_photo").exists,
+                     "menu offers broken_photo")
+      cancelMenu(app)  // closes the reasons menu
+      waitForAbsence(reasons[0], "reasons menu still shown after a tap outside")
 
       cancelMenu(app)
       waitForAbsence(buttons[1], "dialog still shown after Cancel")
@@ -87,12 +100,12 @@ final class ReportUITests: XCTestCase {
     el(app, "study.card").coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08)).doubleTap()
     waitForLabel(el(app, "study.back"), Self.back)
     Thread.sleep(forTimeInterval: 1)
-    XCTAssertFalse(menuButton(app, "wrong", "This is wrong").exists, "double tap on an unrevealed card opened the menu")
+    XCTAssertFalse(menuButton(app, "ask", "Ask about this card").exists, "double tap on an unrevealed card opened the menu")
 
     el(app, "study.back").doubleTap()
     XCTAssertTrue(el(app, "study.backField").waitFor(timeout: 5), "double tap on study.back opened no editor")
     Thread.sleep(forTimeInterval: 1)
-    XCTAssertFalse(menuButton(app, "wrong", "This is wrong").exists, "double tap on the text opened the menu")
+    XCTAssertFalse(menuButton(app, "ask", "Ask about this card").exists, "double tap on the text opened the menu")
     snapshot("study-report-doubletap-text", appearance: .light)
     app.terminate()
   }
@@ -117,7 +130,7 @@ final class ReportUITests: XCTestCase {
     for (i, reason) in ["wrong", "drop", "doubt", "rephrase"].enumerated() {
       reveal(app, front: words[i], back: "\(words[i]) back")
       openMenu(app)
-      menuButton(app, reason, Self.menu.first { $0.id == reason }!.title).tap()
+      reasonButton(app, reason, Self.reasons.first { $0.id == reason }!.title).tap()
       waitForLabel(el(app, "study.reportNotice"), "Reported", timeout: 5)
       XCTAssertEqual(el(app, "study.reportNotice").frame.midX, app.windows.firstMatch.frame.midX, accuracy: 1,
                      "notice not centered in the counter slot")
@@ -137,7 +150,7 @@ final class ReportUITests: XCTestCase {
     // Other…: alert straight after the menu, Cancel sends nothing.
     reveal(app, front: "echo", back: "echo back")
     openMenu(app)
-    menuButton(app, "other", "Other…").tap()
+    reasonButton(app, "other", "Other…").tap()
     // The id the spec asks for; the flow goes on with the alert's only text field so the rest is still checked,
     // and the missing id fails the test at the end.
     XCTAssertTrue(app.alerts.firstMatch.waitFor(timeout: 5), "no alert after Other…")
@@ -157,7 +170,7 @@ final class ReportUITests: XCTestCase {
     XCTAssertEqual(deck.reports.count, 4, "Cancel sent a report")
 
     openMenu(app)
-    menuButton(app, "other", "Other…").tap()
+    reasonButton(app, "other", "Other…").tap()
     XCTAssertTrue(comment.waitFor(timeout: 3), "no study.report.comment on the second Other…")
     comment.tap()
     comment.typeText(" typo in the answer ")
@@ -190,7 +203,7 @@ final class ReportUITests: XCTestCase {
     let app = launch(api: .live(server.url), arguments: Self.longNotices)
     reveal(app)
     openMenu(app)
-    menuButton(app, "drop", "I don't want this card").tap()
+    reasonButton(app, "drop", "I don't want this card").tap()
     var sawReported = false
     let caughtUp = poll(timeout: Self.noticeSeconds + 10) {
       let n = self.el(app, "study.reportNotice")
@@ -226,7 +239,7 @@ final class ReportUITests: XCTestCase {
     let app = launch(api: .live(server.url))
     reveal(app)
     openMenu(app)
-    menuButton(app, "wrong", "This is wrong").tap()
+    reasonButton(app, "wrong", "This is wrong").tap()
     waitForLabel(el(app, "study.reportNotice"), "Couldn't send the report", timeout: 5)
     XCTAssertEqual(deck.reports.count, 1, "reports: \(deck.reports)")
     waitForLabel(el(app, "study.back"), Self.back)
@@ -255,7 +268,7 @@ final class ReportUITests: XCTestCase {
     let app = launch(api: .mock)
     reveal(app)
     openMenu(app)
-    menuButton(app, "drop", "I don't want this card").tap()
+    reasonButton(app, "drop", "I don't want this card").tap()
     // 021: the report refetches the ladder ("3 new" → "2 new") without a step notice.
     var sawStepNotice = false
     _ = poll(timeout: 4) {
@@ -407,7 +420,7 @@ final class ReportUITests: XCTestCase {
     XCTAssertTrue(skipped, "the card after the broken prompt photo never showed")
     XCTAssertFalse(sawBrokenPrompt, "the broken prompt photo was shown (placeholder) before the skip")
     XCTAssertFalse(sawNotice, "a notice was shown for the silent broken_photo report")
-    XCTAssertFalse(menuButton(app, "wrong", "This is wrong").exists, "a dialog opened")
+    XCTAssertFalse(menuButton(app, "ask", "Ask about this card").exists, "a dialog opened")
     waitForCounter(app, "2 to review")
     snapshot("study-broken-photo-skipped", appearance: .light)
     XCTAssertTrue(poll(timeout: 5) { deck.reports.contains { $0.cardID == promptCard.id } }, "no report for the prompt photo")
@@ -456,7 +469,7 @@ final class ReportUITests: XCTestCase {
     let app = launch(api: .live(url))
     reveal(app, front: "obsolete", back: "no longer used")
     openMenu(app)
-    menuButton(app, "drop", "I don't want this card").tap()
+    reasonButton(app, "drop", "I don't want this card").tap()
     // #6: "Reported" for 2 s; #8: the last card reported → "All caught up". Watch for both.
     var sawNotice = false
     let caughtUp = poll(timeout: 10) {
@@ -491,6 +504,17 @@ final class ReportUITests: XCTestCase {
     XCTAssertTrue(menuButton(app, "ask", "Ask about this card").waitFor(timeout: 5),
                   "double tap on the revealed card opened no menu", file: file, line: line)
     Thread.sleep(forTimeInterval: 0.6)  // presentation animation
+  }
+
+  /// Opens "Report a problem…" and returns one of its reasons.
+  @MainActor
+  private func reasonButton(_ app: XCUIApplication, _ id: String, _ title: String) -> XCUIElement {
+    let reason = menuButton(app, id, title)
+    if !reason.exists {
+      el(app, "study.report.reasons").tap()
+      _ = reason.waitFor(timeout: 3)
+    }
+    return menuButton(app, id, title)
   }
 
   /// A dialog button by its id; the spec allows its label when the system drops ids inside a dialog.

@@ -364,11 +364,17 @@ public struct StudyView: View {
       if store.canReport {
         Section {
           menuItem("Ask about this card", id: "study.report.ask") { store.send(.askTapped) }
-        }
-        Section {
-          ForEach(Self.reportReasons, id: \.reason) { reason, title in
-            menuItem(title, id: "study.report.\(reason.rawValue)") { store.send(.reportReasonTapped(reason)) }
+          Menu {
+            ForEach(Self.reportReasons, id: \.reason) { reason, title in
+              Button(title) { store.send(.reportReasonTapped(reason)) }
+                .accessibilityIdentifier("study.report.\(reason.rawValue)")
+            }
+          } label: {
+            Text("Report a problem…")
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .contentShape(Rectangle())
           }
+          .menuRowStyle(id: "study.report.reasons")
         }
       }
       Section {
@@ -412,11 +418,7 @@ public struct StudyView: View {
 
   private func menuItem(_ title: String, id: String, action: @escaping () -> Void) -> some View {
     Button(title, action: action)
-      .font(.body)
-      .foregroundStyle(Theme.ink)
-      .listRowInsets(EdgeInsets(top: 0, leading: Theme.Spacing.m, bottom: 0, trailing: Theme.Spacing.m))
-      .listRowBackground(Rectangle().fill(Theme.surface))
-      .accessibilityIdentifier(id)
+      .menuRowStyle(id: id)
   }
 
   /// The menu's reasons in order; `brokenPhoto` is filed by the app alone, never offered.
@@ -635,4 +637,15 @@ private struct CapsuleLabel: ViewModifier {
   state.editing = .back
   state.draft = [Card].fixtures[0].back
   return StudyView(store: Store(initialState: state) { StudyFeature() })
+}
+
+private extension View {
+  /// One look for every row of the Study menu, buttons and the reasons `Menu` alike.
+  func menuRowStyle(id: String) -> some View {
+    font(.body)
+      .foregroundStyle(Theme.ink)
+      .listRowInsets(EdgeInsets(top: 0, leading: Theme.Spacing.m, bottom: 0, trailing: Theme.Spacing.m))
+      .listRowBackground(Rectangle().fill(Theme.surface))
+      .accessibilityIdentifier(id)
+  }
 }

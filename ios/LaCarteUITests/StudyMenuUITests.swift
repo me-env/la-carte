@@ -7,8 +7,10 @@ import XCTest
 final class StudyMenuUITests: XCTestCase {
   static let front = "serendipity"
   static let back = "finding something good without looking for it"
-  static let reportRows = ["study.report.ask", "study.report.wrong", "study.report.drop", "study.report.doubt",
-                           "study.report.rephrase", "study.report.other"]
+  static let reportRows = ["study.report.ask", "study.report.reasons"]
+  /// Behind `study.report.reasons` (046 design note), in the 015 order.
+  static let reasonRows = ["study.report.wrong", "study.report.drop", "study.report.doubt", "study.report.rephrase",
+                           "study.report.other"]
   static let appRows = ["study.menu.settings", "study.menu.connect", "study.menu.feedback"]
   static let appTitles = ["Settings", "Connect an AI App", "Send Feedback"]
 
@@ -18,9 +20,10 @@ final class StudyMenuUITests: XCTestCase {
 
   // MARK: - #6, #13: revealed card, full menu
 
-  /// #6 (light, dark): a long press on the revealed card's empty area opens Ask, the five reasons, then Settings,
-  /// Connect an AI App, Send Feedback, top to bottom; the card stays revealed after the menu is dismissed.
-  /// #13: a double-tap on the same area opens the same nine rows; a double-tap on a hidden card only reveals.
+  /// #6 (light, dark): a long press on the revealed card's empty area opens Ask, "Report a problem…", then Settings,
+  /// Connect an AI App, Send Feedback, top to bottom, all below the answer; "Report a problem…" shows the five
+  /// reasons in order; the card stays revealed after the menu is dismissed.
+  /// #13: a double-tap on the same area opens the same five rows; a double-tap on a hidden card only reveals.
   @MainActor
   func testStudyMenu_revealedLongPress() {
     for appearance in [XCUIDevice.Appearance.light, .dark] {
@@ -37,9 +40,20 @@ final class StudyMenuUITests: XCTestCase {
       XCTAssertEqual(heights.max()! - heights.min()!, 0, accuracy: 1, "menu rows differ in height: \(heights)")
       let window = app.windows.firstMatch.frame
       XCTAssertLessThanOrEqual(rows.last!.maxY, window.maxY, "Send Feedback off screen: \(rows.last!)")
+      let answerMaxY = el(app, "study.back").frame.maxY
       print("046 menu: first row minY \(rows[0].minY), last row maxY \(rows.last!.maxY), window \(window.height), "
-            + "study.back maxY \(el(app, "study.back").frame.maxY)")
+            + "study.back maxY \(answerMaxY)")
+      XCTAssertGreaterThan(rows[0].minY, answerMaxY, "the menu covers the answer")
       snapshot("study-menu-revealed", appearance: appearance)
+
+      el(app, "study.report.reasons").tap()
+      XCTAssertTrue(el(app, Self.reasonRows.last!).waitFor(timeout: 3), "Report a problem… shows no reasons")
+      Thread.sleep(forTimeInterval: 0.6)  // menu animation settled
+      let reasonYs = Self.reasonRows.map { el(app, $0).frame.midY }
+      XCTAssertEqual(reasonYs, reasonYs.sorted(), "reasons order: \(zip(Self.reasonRows, reasonYs).map { "\($0)=\($1)" })")
+      snapshot("study-menu-reasons", appearance: appearance)
+      app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+      waitForAbsence(el(app, Self.reasonRows[0]), "reasons menu still shown after a tap outside")
       dismissMenu(app)
       waitForLabel(el(app, "study.back"), Self.back)
 
@@ -421,7 +435,7 @@ final class StudyMenuUITests: XCTestCase {
     XCTAssertTrue(el(app, rows.last!).waitFor(timeout: 5), "no menu (\(rows.last!)) after \(context)", file: file, line: line)
     Thread.sleep(forTimeInterval: 0.6)  // presentation settled
     for id in rows { XCTAssertTrue(el(app, id).exists, "\(id) missing (\(context))", file: file, line: line) }
-    for id in Self.reportRows + Self.appRows where !rows.contains(id) {
+    for id in Self.reportRows + Self.reasonRows + Self.appRows where !rows.contains(id) {
       XCTAssertFalse(el(app, id).exists, "\(id) shown (\(context))", file: file, line: line)
     }
     let ys = rows.map { el(app, $0).frame.midY }
