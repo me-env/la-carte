@@ -32,7 +32,8 @@ if [ "${1:-}" = --baseline ]; then
   PARENT="${TMPDIR:-/tmp}"; [ -n "${LA_CARTE_SCRATCH:-}" ] && [ -d "$LA_CARTE_SCRATCH" ] && PARENT="$LA_CARTE_SCRATCH"
   BASE="$(mktemp -d "${PARENT%/}/web-e2e-base.XXXXXX")"
   trap 'git -C "$ROOT" worktree remove --force "$BASE" 2>/dev/null; rm -rf "$BASE"; git -C "$ROOT" worktree prune' EXIT
-  trap 'exit 130' INT TERM
+  stop() { echo "web-e2e: interrupted" >&2; exit 130; }
+  trap stop INT TERM  # bash runs it once the child exits; a child killed by Ctrl-C (status >= 128) also stops here
   git -C "$ROOT" worktree add -q --detach "$BASE" "$sha" || exit 2
   if cmp -s "$ROOT/web/package-lock.json" "$BASE/web/package-lock.json"; then
     ln -s "$ROOT/web/node_modules" "$BASE/web/node_modules"
@@ -40,17 +41,19 @@ if [ "${1:-}" = --baseline ]; then
   fi  # else the baseline's own _web-env.sh runs `npm ci` in its worktree
   t0=$SECONDS
   echo "web-e2e: baseline $REF (${sha:0:9}) → $SHOTS/$RUN-base"
-  "$BASE/scripts/web-e2e.sh" "$RUN-base" "$@" 2>&1 | tail -4 || true
+  { "$BASE/scripts/web-e2e.sh" "$RUN-base" "$@" 2>&1 | tail -4; } && status=0 || status=$?
+  [ "$status" -lt 128 ] || stop
   rm -rf "${SHOTS:?}/$RUN-base"; mkdir -p "$SHOTS"; mv "$BASE/qa/screenshots/$RUN-base" "$SHOTS/" 2>/dev/null || true
   echo "web-e2e: baseline took $((SECONDS - t0))s"; t0=$SECONDS
   "$0" "$RUN" "$@" && status=0 || status=$?
+  [ "$status" -lt 128 ] || stop
   echo "web-e2e: current tree took $((SECONDS - t0))s"
   python3 -I - "$SHOTS/$RUN-base/logs/results.jsonl" "$SHOTS/$RUN/logs/results.jsonl" "$status" <<'PY'
 import json, sys
 def load(path):  # {"<project> › <file> › <describe…> › <title>": failed?}, or None if that run didn't finish
     try: lines = [json.loads(l) for l in open(path) if l.strip()]
     except OSError: return None
-    if not any("end" in l for l in lines): return None
+    if not any(l.get("end") in ("passed", "failed") for l in lines): return None  # not interrupted/timedout
     return {l["test"]: l["status"] not in (l["expected"], "skipped") for l in lines if "test" in l}
 base, cur = load(sys.argv[1]), load(sys.argv[2])
 if base is None: sys.exit(print(f"web-e2e: BASELINE DID NOT RUN ({sys.argv[1]} missing or unfinished): no verdict") or 2)
