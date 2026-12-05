@@ -527,8 +527,10 @@ final class RatingsUITests: XCTestCase {
       Thread.sleep(forTimeInterval: 1)  // a still frame before each sweep
       let card = el(app, "study.card"), w = card.frame.width
       let start = card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-      start.press(forDuration: 0.3, thenDragTo: start.withOffset(CGVector(dx: 0, dy: step.dy * w)),
-                  withVelocity: XCUIGestureVelocity(rawValue: 20), thenHoldForDuration: 1.5)
+      // Spec 046: a finger still for 0.5 s is a long press (the old 0.3 s press + 20 pt/s start stayed within 10 pt
+      // past 0.5 s), so the sweep starts moving at once, at the 60 pt/s this test is meant to record.
+      start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: step.dy * w)),
+                  withVelocity: XCUIGestureVelocity(rawValue: 60), thenHoldForDuration: 1.5)
       let post = try waitForPost(server, count: i + 1)
       let body = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(post.body.utf8)) as? [String: Any])
       XCTAssertEqual(body["rating"] as? String, step.rating, "sweep \(i) sent \(post.body)")

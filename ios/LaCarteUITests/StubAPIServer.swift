@@ -255,6 +255,9 @@ final class StubDeck: @unchecked Sendable {
 
   /// Reports received, in order (failed writes included: `writeStatus` doesn't stop the recording).
   var reports: [Report] { lock.withLock { _reports } }
+  private var _feedback: [String] = []
+  /// `POST /feedback` messages as received (spec 046), failed writes included.
+  var feedback: [String] { lock.withLock { _feedback } }
 
   init(_ cards: [Card], notes: [Note] = []) {
     _cards = cards
@@ -339,6 +342,10 @@ final class StubDeck: @unchecked Sendable {
       ]
       let json = String(decoding: try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]), as: UTF8.self)
       return .init(status: 201, body: json, delay: _writeDelay)
+    case ("POST", "/feedback"):  // spec 046: recorded (failed writes too), 204 No Content
+      _feedback.append(body["message"] as? String ?? "")
+      if _writeStatus != 0 { return .init(status: _writeStatus, body: #"{"detail":"boom"}"#, delay: _writeDelay) }
+      return .init(status: 204, body: "", delay: _writeDelay)
     case ("POST", let r) where r.hasPrefix("/cards/") && r.hasSuffix("/review"):
       if _writeStatus != 0 { return .init(status: _writeStatus, body: #"{"detail":"boom"}"#, delay: _writeDelay) }
       let id = String(r.dropFirst("/cards/".count).dropLast("/review".count)).lowercased()
