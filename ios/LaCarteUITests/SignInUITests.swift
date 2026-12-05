@@ -16,7 +16,7 @@ final class SignInUITests: SettingsTestCase {
     continueAfterFailure = true  // keep going so every state gets its screenshot
     for appearance in [XCUIDevice.Appearance.light, .dark] {
       XCUIDevice.shared.appearance = appearance
-      let app = launchSignedOut()
+      var app = launchSignedOut()
       assertSignInScreen(app)
       assertNoInviteText(app)
       Thread.sleep(forTimeInterval: 1.5)  // let the launch mark finish drawing
@@ -31,13 +31,26 @@ final class SignInUITests: SettingsTestCase {
       assertSignInScreen(app)
       snapshot("signin-after-swipe-down", appearance: appearance)
 
-      let google = el(app, "signIn.google")
-      let frameBefore = google.frame
-      google.tap()
       // The mock signs in after 0.3 s: the spinner is in the button meanwhile. One element-tree snapshot (not separate
       // queries, which take ~0.4 s each on CI and read the cover as it slides off) with the button on screen.
+      // On a slow runner the tap's own idle wait can outlast the 0.3 s (CI 47555815078): relaunch signed out and
+      // tap again, as in testSignIn_googleSigningInDisablesApple.
       let theme = appearance == .dark ? "dark" : "light"
-      let busy = captureBusy(app, tapped: "signIn.google", shot: "signin-signing-in", theme)
+      var busy: BusyState?
+      var frameBefore = CGRect.null
+      for attempt in 1...3 {
+        if attempt > 1 {
+          note("[\(theme)] busy state missed (attempt \(attempt - 1)): relaunching")
+          app.terminate()
+          app = launchSignedOut()
+          assertSignInScreen(app)
+        }
+        let google = el(app, "signIn.google")
+        frameBefore = google.frame
+        google.tap()
+        busy = captureBusy(app, tapped: "signIn.google", shot: "signin-signing-in", theme)
+        if busy != nil { break }
+      }
       assertBusy(busy, tapped: "signIn.google", other: "signIn.apple", idleFrame: frameBefore, theme)
       waitForLabel(el(app, "study.front"), Self.firstFront, timeout: 10)
       waitForAbsence(el(app, "signIn.google"), "sign-in screen still shown after signing in")

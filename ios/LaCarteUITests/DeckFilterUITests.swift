@@ -249,11 +249,18 @@ final class DeckFilterUITests: XCTestCase {
     XCTAssertEqual(selected, [title], "selected segment \(context)", file: file, line: line)
   }
 
-  /// A drag on the list drops the keyboard (search stays active).
+  /// An upward drag on the list drops the keyboard (`.scrollDismissesKeyboard(.immediately)`; search stays active). It
+  /// starts 120 pt above the `keyboards` frame, clear of the suggestion strip drawn above it. Upward, because a downward
+  /// swipe can hand over to the sheet and dismiss it (CI 47555815078: `app.swipeDown()` closed the Cards sheet).
   @MainActor
   private func dismissKeyboard(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-    guard app.keyboards.firstMatch.exists else { return }
-    app.swipeDown()
+    let keyboard = app.keyboards.firstMatch
+    guard keyboard.exists else { return }
+    let window = app.windows.firstMatch
+    let height = window.frame.height
+    let startY = keyboard.frame.minY - 120, endY = max(startY - 200, height * 0.25)
+    let point = { (y: CGFloat) in window.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: y / height)) }
+    point(startY).press(forDuration: 0.05, thenDragTo: point(endY))
     XCTAssertTrue(poll(timeout: 3) { !app.keyboards.firstMatch.exists }, "keyboard still up", file: file, line: line)
     XCTAssertTrue(deckTitle(app).exists, "deck sheet closed while dismissing the keyboard", file: file, line: line)
   }
