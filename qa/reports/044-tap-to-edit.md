@@ -1,7 +1,29 @@
 # QA: 044 Tap to edit the revealed card
 
-Verdict: **FAIL** (1 iOS bug: a double-tap on revealed editable text opens the report menu, not the editor)
-Date: 2026-12-05 · Simulator: iPhone 17 Pro / iOS 27 · Branch `tap-edit` (1eb3805 + QA tests)
+Verdict: **PASS** (re-validation after the bug 1 fix, 81f3ea1 + main merged)
+Date: 2026-12-05 · Simulator: iPhone 17 Pro / iOS 27 · Branch `tap-edit` (first run 1eb3805 + QA tests: FAIL, bug 1)
+
+## Re-validation (81f3ea1, main merged in)
+- `scripts/ios-ui-test.sh --split 044-mock-b` with every test in TapEdit, Report, Ratings, StudyEdit, CardFont,
+  StudyAnswerAlign, StudyLengths and Marketing: 70 passed, 1 failed, 2 skipped (3 shards). The one failure is
+  `StudyLengthsUITests/testStudyLengths_alignmentByLength`, which is not caused by 044. It makes no tap and is
+  unchanged from main. It still asserts the pre-042 leading edge (answer minX 16), but 042's even block draws the
+  long answer at 22.8: the same stale assertion that main fixed in AnswerAlign and layoutD (0a92bdd), and the same
+  22.8 value seen there. A follow-up for whoever owns the 042 test cleanup, not a 044 blocker.
+- Bug 1 is fixed. `TapEditUITests/testTapEdit_doubleTapAreaMenuTextEdits` (light, dark), Report
+  `doubleTapTextStillEdits`, StudyEdit `tapFieldRightAfterOpen` and Ratings `tapAndDoubleTapUnchanged` pass.
+  `044-mock-b/study-tap-doubletap-text-edits-{light,dark}.png` and `study-doubletap-edit-{light,dark}.png` show the
+  answer field with the keyboard and no report menu.
+- Ratings `tapAndDoubleTapUnchanged`: I verified the engineer's timing claim before changing the test. Unmodified
+  run (`044b-ratings-pre`, log deleted after review): reveal tap at t=4.71–5.05 s, `Double tap "study.back"` sent at
+  5.10–5.48 s, so both taps land within decision 5's 0.5 s window and are ignored ("double-tap no longer opens
+  study.backField"). The test now waits 0.6 s after the reveal, like the other edit tests. This is test timing, not
+  a product bug.
+- Merge conflict in `StudyLengthsUITests` layoutD: kept main's drawn-left-edge measurement and 044's `back.tap()`.
+- AC 9 is now PASS. The other ACs keep their first-run evidence (web and e2e are unaffected by the iOS-only fix; the
+  iOS classes above re-pass).
+
+## First run
 Runs: `qa/screenshots/044-mock/`, `qa/screenshots/044-e2e/`, `qa/screenshots/044-timing/` (AC 3 recording),
 `qa/screenshots/044-web/web/{chromium,webkit}/`
 Commands:
@@ -31,7 +53,7 @@ layout changed these positions and the tests weren't updated. That needs a separ
 | 6 | PASS | `testTapEdit_deadZoneDragOnTextDoesNothing` (stub, light, dark): ±0.04 w, +0.06 w and 0.05 w down, all starting on `study.back`. Card stays revealed, no field, no review, no PATCH. `study-tap-deadzone-on-text-{light,dark}.png` |
 | 7 | PASS | `testTapEdit_edgeSwipeAcrossTextGoesBack` (light, dark): after Got it on card 1 and revealing la carte, a swipe from x = 0 to 70 % at the answer's height → `study.pastCard`, "Rated Got it", serendipity, no field or keyboard. The right-edge swipe goes back to the live card with no field. `study-tap-edge-swipe-past-{light,dark}.png` |
 | 8 | PASS | `testTapEdit_tapEmptyAreaDoesNothing` (light, dark): tap at (201, 541), 60 pt below the answer → no field, no menu, still revealed. `study-tap-empty-area-{light,dark}.png` |
-| 9 | **FAIL** | First half passes: a double-tap on the empty area opens the menu (`study-tap-doubletap-area-menu-light.png`). Second half fails: a double-tap on the revealed `study.back` opens the **report menu** and no field. Bug 1. |
+| 9 | PASS (re-run) | A double-tap on the empty area opens the menu (`044-mock-b/study-tap-doubletap-area-menu-{light,dark}.png`). A double-tap on the revealed `study.back` shows `study.backField` and no menu (`044-mock-b/study-tap-doubletap-text-edits-{light,dark}.png`). First run: FAIL, bug 1, now fixed. |
 | 10 | PASS | `testTapEdit_personCardNotEditable` (mock-notes, light, dark): a tap on the photo does nothing; a double-tap on the photo opens the menu; taps on the name and the description add no text input. `study-tap-person-photo-menu-{light,dark}.png`, `study-tap-person-text-{light,dark}.png` |
 | 11 | PASS (unit) | `StudyStationTests` sends `textTapped(.front/.back)` on a station card, with no state change. |
 | 12 | PASS | Covered by the #7 test: taps on the past card's `study.front` and `study.back` → no field and still on the past card. `study-tap-past-card-tapped-{light,dark}.png` |
@@ -62,7 +84,9 @@ layout changed these positions and the tests weren't updated. That needs a separ
   `tapAndDoubleTapUnchanged`, the card-corner and menu double-taps, and the in-field word selection.
 
 ## Bugs
-1. **iOS: a double-tap on revealed editable text opens the report menu instead of the editor** (spec 044 decision 2,
+None open. Bug 1 below was fixed in 81f3ea1 and verified in the re-run.
+
+1. (FIXED) **iOS: a double-tap on revealed editable text opens the report menu instead of the editor** (spec 044 decision 2,
    AC 9; 015 #2 regression).
    Steps: mock deck → reveal serendipity → wait ≥ 1 s → double-tap `study.back`.
    Expected: `study.backField` shown and no report menu.

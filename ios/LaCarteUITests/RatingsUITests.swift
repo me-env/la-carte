@@ -548,6 +548,7 @@ final class RatingsUITests: XCTestCase {
       el(app, "study.card").tap()
       waitForLabel(el(app, "study.back"), Self.mockBack)
       XCTAssertFalse(ring(app).exists, "ring after tap-to-reveal")
+      Thread.sleep(forTimeInterval: 0.6)  // spec 044 #4: a text tap within 0.5 s of the reveal is ignored
       el(app, "study.back").doubleTap()
       XCTAssertTrue(el(app, "study.backField").waitFor(timeout: 3), "double-tap no longer opens study.backField")
       XCTAssertFalse(ring(app).exists, "ring after double-tap")
