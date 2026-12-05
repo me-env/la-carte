@@ -44,6 +44,7 @@ if [ "${1:-}" = --baseline ]; then
   { "$BASE/scripts/web-e2e.sh" "$RUN-base" "$@" 2>&1 | tail -4; } && status=0 || status=$?
   [ "$status" -lt 128 ] || stop
   rm -rf "${SHOTS:?}/$RUN-base"; mkdir -p "$SHOTS"; mv "$BASE/qa/screenshots/$RUN-base" "$SHOTS/" 2>/dev/null || true
+  [ "$status" -eq 0 ] || echo "web-e2e: baseline exited $status: full output in $SHOTS/$RUN-base/logs/"
   echo "web-e2e: baseline took $((SECONDS - t0))s"; t0=$SECONDS
   "$0" "$RUN" "$@" && status=0 || status=$?
   [ "$status" -lt 128 ] || stop
@@ -74,6 +75,7 @@ RUN="${1:-web-e2e-$(date +%Y%m%d-%H%M%S)}"
 [ $# -gt 0 ] && shift
 OUT="$ROOT/qa/screenshots/$RUN"
 rm -rf "$OUT/web"
+rm -f "$OUT/logs/results.jsonl"  # results-reporter.ts appends: a reused run name must not judge stale results
 mkdir -p "$OUT/web" "$OUT/logs"
 LOG="$OUT/logs"
 
