@@ -142,15 +142,16 @@ enum EvenLines {
 
   /// A line's cost. Balanced: every line near the measure (with a fixed count, that evens them), a line wider than the
   /// one above it (a notch) costing far more, so a notch stays as small as the words allow, and a last line under half
-  /// the measure too. Pretty: lines but the last near the measure, the last at least half of it.
+  /// the measure too. Pretty: lines but the last near the measure, the last at least half of it: a stub costs as much
+  /// as a notch, so a looser rag above wins over it (spec 042: "and cluster settings." under two full lines).
   private static func cost(_ w: CGFloat, above: CGFloat?, width: CGFloat, isLast: Bool, goal: Goal) -> CGFloat {
-    let stub = isLast ? pow(max(0, 0.5 * width - w), 2) * 4 : 0
+    let short = isLast ? pow(max(0, 0.5 * width - w), 2) : 0
     switch goal {
     case .balanced:
       let growth = above.map { max(0, w - $0) } ?? 0
-      return pow(width - w, 2) + 100 * pow(growth, 2) + stub
+      return pow(width - w, 2) + 100 * pow(growth, 2) + 4 * short
     case .pretty:
-      return isLast ? stub : pow(width - w, 2)
+      return isLast ? 100 * short : pow(width - w, 2)
     }
   }
 

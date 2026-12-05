@@ -282,6 +282,37 @@ struct StudyRenders {
     }
   }
 
+  /// Spec 042's long answers, revealed, light and dark: back B under a centred question (column and layout D), and
+  /// description P (long) or a short one revealed on a name card, without and with a photo
+  /// (`screen-study-042-<case>-<theme>-<scheme>.png`). Synthetic texts only.
+  @Test func longAnswers() throws {
+    let dir = try #require(ProcessInfo.processInfo.environment["LA_CARTE_RENDER_DIR"])
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    let back = "The shared configuration repository and build system that owns service routes, releases, and cluster "
+      + "settings."
+    let long = "PRX (radio side). Head of audio/video distribution projects, North Radio group. Main scoping contact: "
+      + "ingest workflow, SFTP drop to the partner portal; entry point for the named radio tech contact (compliance "
+      + "referent still TBD)."
+    func person(_ description: String, photo: Bool) -> Card {
+      let fields = ["photo": photo ? "https://invalid.example/p.jpg" : "", "name": "Lise Moreau", "description": description]
+      return Card(id: UUID(), type: .person, prompt: ["name"], answer: ["photo", "description"], fields: fields,
+                  front: "", back: "", due: Fixture.date, createdAt: Fixture.date, updatedAt: Fixture.date)
+    }
+    let cards = [
+      ("basic-long-answer", CardLines.card("Platform repo?", back)),
+      ("basic-long-answer-layoutD", CardLines.card("Which internal tool owns the service routes and the release settings?", back)),
+      ("person-nophoto-description-long", person(long, photo: false)),
+      ("person-nophoto-description-short", person("Audio lead, North Radio.", photo: false)),
+      ("person-photo-description", person(long, photo: true)),
+    ]
+    for (name, card) in cards {
+      for look in Self.looks.prefix(2) {
+        _ = try Screen(StudyView(store: Store(initialState: Self.studying(card, revealed: true)) { EmptyReducer() }),
+                       look, name: "study-042-\(name)")
+      }
+    }
+  }
+
   /// Person cards (spec 014d), light and dark: every direction with a short, a long and no description, before and
   /// after reveal, with and without a photo (`screen-study-person-<photo|name|desc|nophoto-name|nophoto-desc>-<short|long|none>-<q|rev>-<theme>-<scheme>.png`). The photo
   /// URL never loads, so the placeholder stands in for it.

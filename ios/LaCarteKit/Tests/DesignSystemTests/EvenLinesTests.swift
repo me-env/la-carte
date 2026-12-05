@@ -80,6 +80,18 @@ struct EvenLinesTests {
     }
   }
 
+  /// Spec 042 AC 1: a 3-line answer in the iPhone 17 Pro column (354 pt less the slack) ends on a line at least half
+  /// its widest; at a cost of 4 a stub ("and cluster settings.", 44 %) beat a looser rag above.
+  @Test func prettyNeverEndsOnAStub() throws {
+    let measure = { CardFont.body.width(of: $0, size: .large, style: .standard) }
+    let answer = "The shared configuration repository and build system that owns service routes, releases, and cluster "
+      + "settings."
+    let lines = try #require(EvenLines.lines(answer, width: 352, goal: .pretty, measure: measure))
+    let widths = lines.map(measure)
+    #expect(lines.count == 3, "\(lines)")
+    #expect(try #require(widths.last) >= 0.5 * (try #require(widths.max())), "\(lines)")
+  }
+
   @Test func leavesOneLineAndOverlongWordsToText() {
     #expect(EvenLines.lines("Ada Example", width: 40, goal: .pretty, measure: measure) == nil)
     #expect(EvenLines.lines("Donaudampfschifffahrtsgesellschaft ist", width: 20, goal: .pretty, measure: measure) == nil)
