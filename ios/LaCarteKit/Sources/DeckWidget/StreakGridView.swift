@@ -34,7 +34,9 @@ struct StreakGridView: View {
         .overlay { Circle().strokeBorder(today, lineWidth: 2).widgetAccentable() }
         .frame(width: 9, height: 9)
     case (_, .todayStudied):
-      Circle().fill(today).widgetAccentable().frame(width: 9, height: 9)
+      Circle().fill(style(.run))
+        .overlay { Circle().fill(today).widgetAccentable().frame(width: 3, height: 3) }
+        .frame(width: 9, height: 9)
     case (.day, _):
       Circle().fill(style(mark.status)).frame(width: 9, height: 9)
     case (.week, _):

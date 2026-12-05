@@ -31,11 +31,13 @@ struct WidgetRenders {
           count += 1
         }
       }
-      let nine = try #require(scenarios.first { $0.id == "nine" }?.entry)
-      try write(DeckWidgetTile(entry: nine, family: family).widgetTheme(.dark)
-                  .environment(\.widgetRenderingMode, .accented),
-                to: "\(dir)/widget-\(name)-nine-accented.png")
-      count += 1
+      for id in ["nine", "three"] {
+        let entry = try #require(scenarios.first { $0.id == id }?.entry)
+        try write(DeckWidgetTile(entry: entry, family: family).widgetTheme(.dark)
+                    .environment(\.widgetRenderingMode, .accented),
+                  to: "\(dir)/widget-\(name)-\(id)-accented.png")
+        count += 1
+      }
     }
     print("WidgetRenders: \(count) PNGs in \(dir)")
   }
