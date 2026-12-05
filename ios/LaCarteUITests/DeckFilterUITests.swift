@@ -90,6 +90,12 @@ final class DeckFilterUITests: XCTestCase {
       XCTAssertEqual(deckSearch(app).value as? String, "ephemeral", "search text not kept by Search All Cards")
       assertSelected(app, "All", "after Search All Cards")
       snapshot("deck-filter-search-all", appearance: appearance)
+      // People can be picked again right after Search All Cards.
+      segment(app, "People").tap()
+      waitForRows(app, [], timeout: 5)
+      waitForLabel(el(app, "deck.detail"), "in People")
+      assertSelected(app, "People", "re-picked after Search All Cards")
+      snapshot("deck-filter-search-all-repick", appearance: appearance)
       app.terminate()
     }
   }
@@ -124,6 +130,8 @@ final class DeckFilterUITests: XCTestCase {
       segment(app, "Stations").tap()
       waitForRows(app, [], timeout: 5)
       XCTAssertTrue(el(app, "deck.message").waitFor(timeout: 3), "re-picking Stations after Show All shows no \"No Stations\"")
+      assertSelected(app, "Stations", "re-picked after Show All")
+      snapshot("deck-filter-show-all-repick", appearance: appearance)
       app.terminate()
     }
   }

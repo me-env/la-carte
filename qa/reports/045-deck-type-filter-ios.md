@@ -1,22 +1,25 @@
 # QA: 045 Filter the card list by type (iOS part, search scopes)
 
-Verdict: FAIL (the scope bar keeps the old segment selected after Show All / Search All Cards, and that segment can't
-be re-picked; everything else passes, including AC 17)
-Date: 2026-12-05 · Simulator: iPhone 17 Pro / iOS 27 · Branch `filter-ios` at b136a09 (app code) + main merged, tests on top
-Re-validation after design-lead's amendment (decisions 2, 4, 11; ACs 1, 2, 4, 10, 16, 17): the filter is
-`.searchScopes` under the search field, no toolbar Menu. Supersedes the earlier FAIL (009a collapsed title).
+Verdict: PASS
+Date: 2026-12-05 · Simulator: iPhone 17 Pro / iOS 27 · Branch `filter-ios` at 04aa237 (scope-bar fix for bug 1), tests on top
+Re-validation after the fix for bug 1 of the previous FAIL (scope bar kept the old segment after Show All / Search All
+Cards). Earlier rounds: design-lead's amendment (decisions 2, 4, 11; ACs 1, 2, 4, 10, 16, 17), the filter is
+`.searchScopes` under the search field, no toolbar Menu.
 
-Runs: `qa/screenshots/045-mock/` (DeckFilterUITests, light + dark), `qa/screenshots/045-regress/` (DeckUITests + NotesUITests)
+Run: `qa/screenshots/045-fix/` (DeckFilterUITests light + dark, DeckUITests, NotesUITests)
 Commands:
-- `scripts/ios-ui-test.sh --split 045-mock -only-testing:LaCarteUITests/DeckFilterUITests` (❌ 2 passed, 2 failed: Bug 1)
-- `scripts/ios-ui-test.sh 045-mock-empty -only-testing:…/DeckFilterUITests/testDeckFilter_emptyTypeShowAll` (❌ Bug 1,
-  rerun to get the dark screenshots; they were copied into `045-mock/`)
-- `scripts/ios-ui-test.sh --split 045-regress -only-testing:…/DeckUITests -only-testing:…/NotesUITests` (33 passed, 1 failed, 4 skipped, 7.8 min: only `NotesUITests/testNotesStudy_personCaption`, which fails on `main` too and is handled separately)
+- `scripts/ios-ui-test.sh --split 045-fix -only-testing:LaCarteUITests/DeckFilterUITests -only-testing:LaCarteUITests/DeckUITests -only-testing:LaCarteUITests/NotesUITests`
+  → 37 passed, 1 failed, 4 skipped (7.1 min, 3 shards). All 4 DeckFilterUITests pass. The one failure is
+  `NotesUITests/testNotesStudy_personCaption` ("description wider than the caption block"): a stale test on this
+  branch, already updated on `main` by f9f800f (spec 042, no-photo description uses the full column); goes away when
+  `main` is merged. Not 045.
 - `scripts/e2e.sh`: not run (no `_liveAPI` test: the live client's `type` parameter is covered by `LiveAPIClientTests`,
   station filtering against a seeded network by the web E2E, as the spec plans). Full suite: CI's job.
 
-`ios/LaCarteUITests/DeckFilterUITests.swift` rewritten for the scope bar (CI shard `widget`, unchanged): segments are
-matched by label inside the system `scopeBar` segmented control (they expose no identifier, as the spec says).
+`ios/LaCarteUITests/DeckFilterUITests.swift` (CI shard `widget`, unchanged): segments are matched by label inside the
+system `scopeBar` segmented control (they expose no identifier, as the spec says). This round adds the re-pick checks:
+after Search All Cards, People is tapped again → "in People" and People selected (`deck-filter-search-all-repick-*`);
+after Show All, Stations is tapped again → "No Stations" and Stations selected (`deck-filter-show-all-repick-*`).
 - `testDeckFilter_scopesActiveSearch`: ACs 1, 2, 3, 4, 5, 8, 16; keyboard dismissal keeps the filter (empty query and "bak").
 - `testDeckFilter_emptyTypeShowAll`: AC 7, then re-picking Stations.
 - `testDeckFilter_cancelResets`: decision 11 / AC 10 (Close with and without a query, no blank flash, All on the next search).
@@ -31,8 +34,8 @@ matched by label inside the system `scopeBar` segmented control (they expose no 
 | 4 | PASS | People selected; keyboard dismissed (drag), search still active, scope bar shown, People still selected, list still filtered, query empty. `deck-filter-active-{light,dark}.png` |
 | 5 | PASS | People + "bak" → the person; keyboard dismissed → "bak" and People kept, still filtered. `deck-filter-search-{light,dark}.png` |
 | 6 | PASS (unit) | `pickingATypeShowsOnlyThoseNotesAndKeepsTheFullDeck`, `pickingAllShowsTheCachedDeckAtOnce` |
-| 7 | **FAIL** | "No Stations" / "Show all cards…" / `deck.filter.showAll` "Show All" in quiet ink (0 tinted px) are right (`deck-filter-empty-*.png`); tapping it lists all 4 notes **but the scope bar still shows Stations selected** (`deck-filter-show-all-{light,dark}.png`), and tapping Stations again does nothing. Bug 1 |
-| 8 | **FAIL** | `No Results for "ephemeral"` / "in People" / `deck.filter.searchAll` "Search All Cards" right (`deck-filter-search-empty-*.png`); tapping it lists ephemeral with the text kept, **but People stays selected** in the scope bar (`deck-filter-search-all-{light,dark}.png`). Bug 1 |
+| 7 | PASS | "No Stations" / "Show all cards…" / `deck.filter.showAll` "Show All" in quiet ink (`deck-filter-empty-*.png`); tapping it lists all 4 notes **with All selected** in the scope bar (`deck-filter-show-all-{light,dark}.png`); tapping Stations again → "No Stations", Stations selected (`deck-filter-show-all-repick-{light,dark}.png`) |
+| 8 | PASS | `No Results for "ephemeral"` / "in People" / `deck.filter.searchAll` "Search All Cards" (`deck-filter-search-empty-*.png`); tapping it lists ephemeral with the text kept **and All selected** (`deck-filter-search-all-{light,dark}.png`); tapping People again → `No Results for "ephemeral"` / "in People", People selected (`deck-filter-search-all-repick-{light,dark}.png`) |
 | 9 | PASS (unit) | `filteredEmptyStatesOnlyWithAFilterOn`; Deck/Notes empty-state UI tests in the regression run |
 | 10 | PASS | Close (x) on the search with People (empty query and "bak"): scope bar gone, 4 rows in every sample of the first 1.5 s (no blank, no message), field empty; next search starts on All (`deck-filter-cancelled-*.png`). Sheet swiped down with People on, reopened → 4 rows, All (`deck-filter-reopened-*.png`); relaunch → All |
 | 11 | PASS (unit) | `aSavedNoteShowsOnlyIfOfTheFilteredType` |
@@ -40,7 +43,7 @@ matched by label inside the system `scopeBar` segmented control (they expose no 
 | 13 | PASS (unit) | `pickingATypeShowsOnlyThoseNotesAndKeepsTheFullDeck` |
 | 14, 15 | n/a | Web only (web QA report) |
 | 16 | PASS | System segmented scope bar, 0 saturated (accent/blue) pixels over its frame idle and with People selected, ink labels, light + dark (selected pill is a neutral grey / black). `deck-filter-menu-*.png`, `deck-filter-active-*.png` |
-| 17 | PASS | `DeckUITests/testDeck_largeTitleCollapsesOnScroll` passes (failed before the amendment): collapsed inline "Cards" centred in the bar, Settings · Add on the right. `045-regress/deck-collapsed-light.png`, `deck-large-title-light.png` |
+| 17 | PASS | `DeckUITests/testDeck_largeTitleCollapsesOnScroll` passes (failed before the amendment): collapsed inline "Cards" centred in the bar, Settings · Add on the right. `045-fix/deck-collapsed-light.png`, `deck-large-title-light.png` |
 
 ## Visual review (docs/design-system.md checklist)
 - [x] background edge to edge, light + dark
@@ -50,16 +53,8 @@ matched by label inside the system `scopeBar` segmented control (they expose no 
 - [ ] Dynamic Type: deferred (no accessibility checks for now)
 
 ## Bugs
-1. **The scope bar does not follow a filter reset from the empty-state buttons (ACs 7, 8).** Owner: ios-engineer.
-   Steps (mock-notes, light or dark): open Cards, tap Search, tap Stations → "No Stations"; tap Show All.
-   Expected: All selected in the scope bar, every note listed. Actual: every note listed, **Stations still selected**
-   (`045-mock/deck-filter-show-all-{light,dark}.png`, `isSelected` read 3 s later). Tapping Stations again then does
-   nothing (the list stays unfiltered; UIKit thinks it is already selected), so the user must tap another segment
-   first. Same with Search All Cards: People + "ephemeral" → Search All Cards → ephemeral listed, People still
-   selected (`045-mock/deck-filter-search-all-{light,dark}.png`). The reducer sets `filter = nil`
-   (`showAllButtonTapped`), so the store is right; the system scope bar does not pick up a programmatic change of the
-   `.searchScopes` selection. Cancel → reopen is fine (the bar is rebuilt). Tests:
-   `DeckFilterUITests/testDeckFilter_emptyTypeShowAll` (line "selected segment after Show All" and the re-pick check),
-   `testDeckFilter_scopesActiveSearch` ("selected segment after Search All Cards").
+None. Bug 1 of the previous round (scope bar not following Show All / Search All Cards, old segment not re-pickable)
+is fixed at 04aa237: verified in light and dark by assertion (`isSelected`) and on screen.
 
-Not 045: `NotesUITests/testNotesStudy_personCaption` fails the same way on `main`; handled separately, ignored here.
+Not 045: `NotesUITests/testNotesStudy_personCaption` fails on this branch only because its test predates f9f800f on
+`main`; merging `main` brings the updated test.
