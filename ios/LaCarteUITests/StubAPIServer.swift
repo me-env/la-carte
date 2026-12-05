@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import UIKit
+import XCTest
 
 /// Tiny HTTP/1.1 server running inside the UI-test runner, used to put the app in states the in-memory
 /// mock can't reach (API down then back up, slow/failing reviews, empty deck, long card text).
@@ -131,15 +132,25 @@ final class StubAPIServer: @unchecked Sendable {
     let extra = response.headers.map { "\($0.key): \($0.value)\r\n" }.joined()
     let head = "HTTP/1.1 \(response.status) Stub\r\nContent-Type: \(response.contentType)\r\n" + extra
       + "Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"
-    let queue = queue, hold = response.hold
+    let queue = queue, hold = response.hold, path = request.path
     queue.asyncAfter(deadline: .now() + response.delay) {
       let send: @Sendable () -> Void = {
-        connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in
+        connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { error in
+          if let error { Self.reportSendFailure(error, path: path, bytes: body.count) }
           connection.cancel()
         })
       }
       if let hold { hold.notify(queue: queue, execute: send) } else { send() }
     }
+  }
+
+  /// A response that couldn't be sent fails the running test, unless the client simply went away first (app
+  /// terminated, request cancelled).
+  private static func reportSendFailure(_ error: NWError, path: String, bytes: Int) {
+    let message = "StubAPIServer: sending \(path) (\(bytes) body bytes) failed: \(error)"
+    NSLog("%@", message)
+    if case .posix(let code) = error, [.ECONNRESET, .EPIPE, .ECANCELED, .ENOTCONN].contains(code) { return }
+    XCTFail(message)
   }
 }
 
@@ -480,11 +491,32 @@ enum StubPhoto {
     }
   }()
 
+  /// A 600×750 JPEG of seeded colour noise (noise doesn't compress: well over 300 KB), served at `/photos/large-*`: real
+  /// photos are often 100–400 KB, more than one socket buffer.
+  static let largeJPEG: Data = {
+    let size = CGSize(width: 600, height: 750)
+    var seed: UInt64 = 42
+    let image = UIGraphicsImageRenderer(size: size, format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }())
+      .image { ctx in
+        for y in stride(from: 0, to: Int(size.height), by: 2) {
+          for x in stride(from: 0, to: Int(size.width), by: 2) {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            let bits = seed >> 40
+            UIColor(red: CGFloat(bits & 0xFF) / 255, green: CGFloat((bits >> 8) & 0xFF) / 255,
+                    blue: CGFloat((bits >> 16) & 0xFF) / 255, alpha: 1).setFill()
+            ctx.fill(CGRect(x: x, y: y, width: 2, height: 2))
+          }
+        }
+      }
+    return image.jpegData(compressionQuality: 0.95)!
+  }()
+
   static func response(_ request: StubAPIServer.Request) -> StubAPIServer.Response? {
     guard request.method == "GET", request.path.hasPrefix("/photos/") else { return nil }
     if request.path.hasPrefix("/photos/broken-") {  // spec 015b #13/#14: a photo URL that fails to load
       return .init(status: 404, body: #"{"detail":"Not Found"}"#)
     }
+    if request.path.hasPrefix("/photos/large-") { return .init(data: largeJPEG, contentType: "image/jpeg") }
     return .init(data: png, contentType: "image/png")
   }
 }
