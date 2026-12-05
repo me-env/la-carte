@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { expect, expectedSignedOut401, newUser, rest, shot, signIn, test, type User } from "./helpers";
+import { expect, expectedSignedOut401, newUser, rest, shot, signIn, test, textLines, type User } from "./helpers";
 
 // Spec 039 (web, 039c): station cards as line strips / line roundels, the Deck's station rows and the read-only
 // station view, against the real API. Decks are imported through POST /networks (Paris metro); the spec's QA deck is
@@ -89,12 +89,7 @@ async function stopTexts(page: Page) {
 async function expectWrapsAtMost(labels: Locator, max: number) {
   const all = await labels.all();
   for (const label of all) {
-    const lines = await label.evaluate((node) => {
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      const tops = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
-      return tops.size;
-    });
+    const lines = (await textLines(label)).length;
     expect(lines, `'${await label.textContent()}' on ${lines} lines`).toBeLessThanOrEqual(max);
     const overflow = await label.evaluate((node) => node.scrollWidth > node.clientWidth + 0.5);
     expect(overflow, `'${await label.textContent()}' clipped`).toBe(false);

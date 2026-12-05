@@ -629,3 +629,41 @@ extension XCTestCase {
     settings.terminate()
   }
 }
+
+// MARK: - Text lines read from pixels (line-breaking checks)
+
+/// One line of rendered text, from its ink.
+struct Line: CustomStringConvertible {
+  var minY: CGFloat, maxY: CGFloat, minX: CGFloat, maxX: CGFloat
+  var width: CGFloat { maxX - minX }
+  var midX: CGFloat { (minX + maxX) / 2 }
+  var description: String { String(format: "y %.1f–%.1f x %.1f–%.1f", minY, maxY, minX, maxX) }
+}
+
+extension XCTestCase {
+  /// Ink lines in the rows of `rect`, scanned across the whole card column (± 8 pt), 1/3 pt steps.
+  @MainActor
+  func inkLines(_ app: XCUIApplication, _ rect: CGRect, _ card: CGRect) -> [Line] {
+    let probe = ColorProbe(screenOf: app)
+    let bg = probe.color(at: CGPoint(x: card.minX - 8, y: card.midY))
+    var result: [Line] = []
+    var inLine = false
+    for y in stride(from: rect.minY, to: rect.maxY, by: 1.0 / 3) {
+      let xs = stride(from: card.minX - 8, to: card.maxX + 8, by: 1.0 / 3)
+        .filter { probe.color(at: CGPoint(x: $0, y: y)).distance(to: bg) > 60 }
+      if let lo = xs.first, let hi = xs.last {
+        if inLine, var last = result.popLast() {
+          last.maxY = y; last.minX = min(last.minX, lo); last.maxX = max(last.maxX, hi)
+          result.append(last)
+        } else {
+          result.append(Line(minY: y, maxY: y, minX: lo, maxX: hi))
+        }
+        inLine = true
+      } else {
+        inLine = false
+      }
+    }
+    // Drop specks (e.g. an umlaut's dots or a hyphen alone in a row band are joined to their line by y overlap).
+    return result.filter { $0.maxY - $0.minY > 4 }
+  }
+}

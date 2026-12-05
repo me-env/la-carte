@@ -1,7 +1,18 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
-import { addNote, expect, expectedSignedOut401, newUser, shot, signIn, test } from "./helpers";
+import {
+  addNote,
+  expect,
+  expectedSignedOut401,
+  lineStats,
+  newUser,
+  shot,
+  signIn,
+  test,
+  textLines,
+  type TextLine,
+} from "./helpers";
 
 // Person card descriptions (docs/design-system.md "Line breaking"): as the question, 3+ lines are left-aligned with an
 // even rag (last line ≥ ~45% of the widest); as the caption under photo + name, centred and balanced. Lines break only
@@ -39,15 +50,8 @@ const cases = [
   },
 ];
 
-interface Line {
-  text: string;
-  start: number;
-  end: number;
-  left: number;
-  right: number;
-}
 interface Measure {
-  lines: Line[];
+  lines: TextLine[];
   textContent: string;
   align: string;
   scrollWidth: number;
@@ -58,41 +62,19 @@ interface Measure {
   stage: { scrollWidth: number; clientWidth: number; scrollHeight: number; clientHeight: number };
 }
 
-/** Line boxes of the description from one-character Ranges, grouped by their baseline row. */
+/** The description's lines (textLines) plus its alignment, joined runs and the study stage's scroll sizes. */
 async function measure(locator: Locator): Promise<Measure> {
-  return locator.evaluate((element) => {
+  // Walks the element twice: textLines for the lines, then one evaluate for the box, joined runs and stage.
+  const lines = await textLines(locator);
+  const rest = await locator.evaluate((element) => {
     const nodes: Text[] = [];
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) nodes.push(walker.currentNode as Text);
-    const chars: { ch: string; index: number; top: number; left: number; right: number }[] = [];
-    let index = 0;
-    for (const node of nodes) {
-      const value = node.data;
-      for (let i = 0; i < value.length; i++) {
-        const range = document.createRange();
-        range.setStart(node, i);
-        range.setEnd(node, i + 1);
-        const rects = [...range.getClientRects()].filter((r) => r.width > 0 || r.height > 0);
-        const r = rects[rects.length - 1];
-        if (r && !/\s/.test(value[i]!)) chars.push({ ch: value[i]!, index, top: r.top, left: r.left, right: r.right });
-        index++;
-      }
-    }
-    const lines: { text: string; start: number; end: number; left: number; right: number; top: number }[] = [];
-    for (const c of chars) {
-      const last = lines[lines.length - 1];
-      if (last && Math.abs(c.top - last.top) < 4) {
-        last.end = c.index;
-        last.left = Math.min(last.left, c.left);
-        last.right = Math.max(last.right, c.right);
-      } else lines.push({ text: "", start: c.index, end: c.index, left: c.left, right: c.right, top: c.top });
-    }
-    const text = element.textContent ?? "";
-    for (const line of lines) line.text = text.slice(line.start, line.end + 1);
     // Joined runs: each inline-block span's character range, and whether it is wider than one line would allow.
     const inside: { start: number; end: number; overwide: boolean }[] = [];
     let offset = 0;
-    const width = element.getBoundingClientRect().width;
+    const box = element.getBoundingClientRect();
+    const width = box.width;
     const spanOf = new Map<Node, HTMLElement>();
     for (const span of element.querySelectorAll<HTMLElement>("span.inline-block")) {
       const w = document.createTreeWalker(span, NodeFilter.SHOW_TEXT);
@@ -117,8 +99,7 @@ async function measure(locator: Locator): Promise<Measure> {
     const stage = document.getElementById("study-stage")!;
     const style = getComputedStyle(element);
     return {
-      lines: lines.map(({ text, start, end, left, right }) => ({ text, start, end, left, right })),
-      textContent: text,
+      textContent: element.textContent ?? "",
       align: style.textAlign,
       scrollWidth: element.scrollWidth,
       clientWidth: element.clientWidth,
@@ -132,6 +113,7 @@ async function measure(locator: Locator): Promise<Measure> {
       },
     };
   });
+  return { lines, ...rest };
 }
 
 /** The shared checks; soft so every state leaves its screenshot and numbers. */
@@ -169,10 +151,6 @@ function check(m: Measure, source: string, label: string, chain = false) {
     if (source[line.start - 1] !== "\n")
       expect.soft(line.text, s(`line ${n} starts with a number cut from its word`)).not.toMatch(/^\d/);
   }
-}
-
-function widths(m: Measure) {
-  return m.lines.map((l) => Math.round(l.right - l.left));
 }
 
 for (const size of sizes) {
@@ -213,7 +191,7 @@ for (const size of sizes) {
         const record = (state: string, m: Measure) => {
           metrics[state] = {
             lines: m.lines.map((l) => l.text),
-            widths: widths(m),
+            widths: lineStats(m.lines).widths,
             align: m.align,
             stageOverflowY: m.stage.scrollHeight - m.stage.clientHeight,
           };
@@ -231,11 +209,11 @@ for (const size of sizes) {
           check(m, c.text, `${c.id} question`, c.chain);
           if (m.lines.length >= 3) {
             expect.soft(m.align, `${c.id} question: 3+ lines lead`).toBe("left");
-            const w = widths(m);
+            const st = lineStats(m.lines);
             if (!c.chain)
               expect
-                .soft(w[w.length - 1]!, `${c.id} question: last line ≥ 45% of the widest (${w.join(",")})`)
-                .toBeGreaterThanOrEqual(0.45 * Math.max(...w));
+                .soft(st.last, `${c.id} question: last line ≥ 45% of the widest (${st.widths.join(",")})`)
+                .toBeGreaterThanOrEqual(0.45 * st.widest);
           }
           await page.keyboard.press("Space");
           await expect(page.getByTestId("study.back").first()).toBeVisible();
@@ -258,10 +236,10 @@ for (const size of sizes) {
           check(m, c.text, `${c.id} caption`, c.chain);
           expect.soft(m.align, `${c.id} caption centred`).toBe("center");
           if (m.lines.length >= 2 && !c.chain) {
-            const w = widths(m);
+            const st = lineStats(m.lines);
             expect
-              .soft(w[w.length - 1]!, `${c.id} caption: balanced, last line ≥ 45% of the widest (${w.join(",")})`)
-              .toBeGreaterThanOrEqual(0.45 * Math.max(...w));
+              .soft(st.last, `${c.id} caption: balanced, last line ≥ 45% of the widest (${st.widths.join(",")})`)
+              .toBeGreaterThanOrEqual(0.45 * st.widest);
           }
           await page.keyboard.press("4");
         }
