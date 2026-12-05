@@ -20,7 +20,8 @@ public struct APIClient: Sendable {
   /// `GET /cards/curves` (spec 035): cards with a review at or after `since` (all reviewed cards when nil), each with
   /// its reviews at or after `from`.
   public var curves: @Sendable (_ since: Date?, _ from: Date) async throws -> Curves
-  public var notes: @Sendable (_ query: String?) async throws -> [Note]
+  /// `GET /notes`: the notes matching both the search text and the type (spec 045); nil means any.
+  public var notes: @Sendable (_ query: String?, _ type: NoteType?) async throws -> [Note]
   public var addNote: @Sendable (_ draft: NoteDraft) async throws -> Note
   /// Sends every field of the draft's type (absent ones as `""`, which clears them) and the full set of directions.
   public var updateNote: @Sendable (_ id: Note.ID, _ draft: NoteDraft) async throws -> Note

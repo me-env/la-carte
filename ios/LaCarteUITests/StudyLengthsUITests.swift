@@ -57,8 +57,11 @@ final class StudyLengthsUITests: XCTestCase {
     snapshot("study-lengths-shortq-longa-front", appearance: .light)
     reveal(app, nil)
     XCTAssertEqual(front.frame.midX, card.frame.midX, accuracy: 1, "short question not centred after reveal")
-    XCTAssertEqual(back.frame.minX, lead, accuracy: 1, "long answer not leading: \(back.frame) in \(card.frame)")
-    XCTAssertGreaterThan(back.frame.width, card.frame.width * 0.8, "long answer doesn't span the card: \(back.frame)")
+    // Spec 042: the long answer is an even, left-aligned block centred in the column (it was on the column's edge
+    // before 042).
+    let longA = inkLines(app, back.frame, card.frame)
+    note("QA042 by-length mitochondria answer lines \(longA)")
+    assertEvenAnswerBlock(longA, centreX: card.frame.midX, "mitochondria long answer")
     assertTextsReadable(in: app)
     snapshot("study-lengths-shortq-longa-back", appearance: .light)
   }

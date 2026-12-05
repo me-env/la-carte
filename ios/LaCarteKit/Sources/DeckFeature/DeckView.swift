@@ -36,6 +36,9 @@ public struct DeckView: View {
     $store.scope(\.$destination, action: \.destination).settings
   }
 
+  /// The scope bar's segments in order (spec 045): All, then one per note type.
+  private let scopes: [NoteType?] = [nil] + NoteType.allCases
+
   private var navigationContent: some View {
     content
       // Rows, menus and swipe-delete keep the system tint; the search cursor's pink is `Theme.tintSearchFields()`.
@@ -45,7 +48,18 @@ public struct DeckView: View {
       .scrollBounceBehavior(.basedOnSize)
       .navigationTitle("Cards")
       .toolbar { toolbar }
-      .searchable(text: $store.query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
+      .searchable(
+        text: $store.query,
+        isPresented: $store.isSearching,
+        placement: .navigationBarDrawer(displayMode: .always),
+        prompt: "Search"
+      )
+      .searchScopes($store.filter, activation: .onSearchPresentation) {
+        ForEach(scopes, id: \.self) { filter in
+          Text(filter?.filterName ?? "All").tag(filter)
+        }
+      }
+      .background(ScopeBarSelection(index: scopes.firstIndex(of: store.filter) ?? 0))
       .textInputAutocapitalization(.never)
       .autocorrectionDisabled()
   }
@@ -141,13 +155,26 @@ public struct DeckView: View {
           .accessibilityIdentifier("deck.detail")
       }
     } actions: {
-      if message == .offline {
+      switch message {
+      case .offline:
         CircleIconButton("arrow.clockwise", accessibilityLabel: "Retry") {
           store.send(.retryButtonTapped)
         }
         .accessibilityIdentifier("deck.retry")
+      case .noneOfType:
+        showAllButton("Show All", id: "deck.filter.showAll")
+      case .noFilteredMatches:
+        showAllButton("Search All Cards", id: "deck.filter.searchAll")
+      case .noCards, .noMatches, .signedOut:
+        EmptyView()
       }
     }
+  }
+
+  private func showAllButton(_ title: String, id: String) -> some View {
+    Button(title) { store.send(.showAllButtonTapped) }
+      .tint(Theme.ink)
+      .accessibilityIdentifier(id)
   }
 
   private func delete(_ note: Note) {
@@ -198,8 +225,36 @@ public struct DeckView: View {
   }
 }
 
+/// Works around FB10558881: SwiftUI never shows a scope picked in code (Show All, Search All Cards) in the system scope
+/// bar, which keeps the old segment selected and ignores a tap on it. Setting the index in code fires no delegate call.
+/// A no-op when no ancestor owns a search controller. Once FB10558881 is fixed, delete this struct and its `.background`.
+private struct ScopeBarSelection: UIViewControllerRepresentable {
+  let index: Int
+
+  func makeUIViewController(context: Context) -> UIViewController { UIViewController() }
+
+  func updateUIViewController(_ controller: UIViewController, context: Context) {
+    var ancestor = controller.parent
+    while let viewController = ancestor, viewController.navigationItem.searchController == nil {
+      ancestor = viewController.parent
+    }
+    guard let searchBar = ancestor?.navigationItem.searchController?.searchBar,
+      searchBar.selectedScopeButtonIndex != index
+    else { return }
+    searchBar.selectedScopeButtonIndex = index
+  }
+}
+
 #Preview("Deck") {
   DeckView(store: Store(initialState: DeckFeature.State()) { DeckFeature() } withDependencies: {
+    $0.apiClient = .inMemory(notes: .fixtures)
+  })
+}
+
+#Preview("Filtered, none of the type") {
+  var state = DeckFeature.State()
+  state.filter = .station
+  return DeckView(store: Store(initialState: state) { DeckFeature() } withDependencies: {
     $0.apiClient = .inMemory(notes: .fixtures)
   })
 }
@@ -212,7 +267,7 @@ public struct DeckView: View {
 
 #Preview("Offline") {
   DeckView(store: Store(initialState: DeckFeature.State()) { DeckFeature() } withDependencies: {
-    $0.apiClient.notes = { _ in throw URLError(.notConnectedToInternet) }
+    $0.apiClient.notes = { _, _ in throw URLError(.notConnectedToInternet) }
   })
 }
 
