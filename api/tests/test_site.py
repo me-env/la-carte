@@ -1,5 +1,6 @@
-"""Specs 030h, 033c, 033d, 033e, 033f: landing, privacy, support and connect pages served by the
-API."""
+"""Specs 030h, 033c, 033d, 033e, 033f, 043: landing, privacy, support and connect pages served by
+the API. Spec 043's analytics attributes are tested on their own (end of file); the earlier specs'
+tests read the pages without them (`bare`)."""
 
 import hashlib
 import html
@@ -14,7 +15,15 @@ from fastapi.testclient import TestClient
 
 from la_carte_api.app import create_app
 from la_carte_api.config import Settings
-from la_carte_api.site import SITE, claude_add_link, cursor_link, fill, page_values, vscode_link
+from la_carte_api.site import (
+    SITE,
+    VENDOR,
+    claude_add_link,
+    cursor_link,
+    fill,
+    page_values,
+    vscode_link,
+)
 
 PAGES = ["/", "/privacy", "/support"]  # no script
 # Every page, with one per /connect kind (all eleven app pages are in the /connect tests below).
@@ -31,6 +40,18 @@ SET = {
 
 def make_client(**settings: str) -> TestClient:
     return TestClient(create_app(Settings(database_url="sqlite://", _env_file=None, **settings)))
+
+
+# Spec 043 decision 5's named-step attributes and the ids added with them.
+FUNNEL = re.compile(
+    r' (?:data-(?:attr|client|what|setup|placement)="[^"]*"'
+    r'|id="(?:app-store-link|connect-link|footer-connect)")'
+)
+
+
+def bare(page: str) -> str:
+    """The page without spec 043's funnel attributes, as the earlier specs' tests expect it."""
+    return FUNNEL.sub("", page)
 
 
 @pytest.fixture
@@ -118,7 +139,7 @@ def test_configured_values_are_shown(configured):
     privacy = configured.get("/privacy").text
     assert "run by Example." in privacy
     assert 'href="mailto:help@example.com"' in privacy
-    assert 'deletion at\n    <a href="mailto:help@example.com">' in privacy
+    assert 'deletion at\n    <a class="ph-no-capture" href="mailto:help@example.com">' in privacy
     support = configured.get("/support").text
     assert 'href="mailto:help@example.com"' in support
     assert "within 30 days" in support
@@ -208,10 +229,25 @@ def test_committed_site_text_has_no_urls_or_emails():
     for path in text_files():
         if path.name in LOGO_FILES:  # the owners' bytes, pinned (033e decision 6)
             continue
+        if path.parent == VENDOR:  # posthog-js, byte for byte (spec 043 decision 1)
+            continue
         # The SVG namespace is an XML identifier, not a link (Apple badge files keep it).
         text = path.read_text().replace('xmlns="http://www.w3.org/2000/svg"', "")
         assert not re.search(r"https?://", text), path
         assert not re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", text), path
+
+
+def test_mailto_links_are_not_captured():
+    """PostHog autocapture would send the support email as `$el_text` (spec 043)."""
+    links = [
+        (path.name, tag)
+        for path in SITE.glob("*.html")
+        for tag in re.findall(r"<a\b[^>]*>", path.read_text())
+        if 'href="mailto:' in tag
+    ]
+    assert links
+    for page, tag in links:
+        assert re.search(r'class="[^"]*\bph-no-capture\b', tag), (page, tag)
 
 
 def test_site_size_and_media_rules():
@@ -280,9 +316,9 @@ OFF_SITE = {  # 033f "Phone links" added
     "vscode": [VSCODE_WEB_LINK],
     "cursor": [CURSOR_LINK],
 }
-CSP = (
-    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; "
-    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+CSP = (  # spec 043 decision 9, without a PostHog key
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; "
+    "connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 URLS = ["claude-url", "chatgpt-url", "vibe-url"]
 VIBE_TOKEN_COMMAND = (
@@ -511,7 +547,7 @@ PAGE_TEXTS = {
                "Click Install in VS Code, then sign in."),
     "cursor": ("Cursor", "Editor", "Anysphere", "Click Install in Cursor, then sign in."),
 }  # fmt: skip
-PRIVACY = "No forms, no cookies. We count page views anonymously."
+PRIVACY = "No forms, no cookies. We count visits and clicks anonymously."
 PRIVACY_NOTES = {
     "/connect": PRIVACY,
     **{f"/connect/{slug}": f"{PRIVACY} The button only opens {PAGE_TEXTS[slug][0]}."
@@ -612,7 +648,7 @@ def public():
 def pages() -> dict[str, str]:
     """Every /connect page as served, with the test URL."""
     with make_client(public_url="https://la-carte.example", db_key="0" * 64) as client:
-        return {path: client.get(path).text for path in CONNECT_PAGES}
+        return {path: bare(client.get(path).text) for path in CONNECT_PAGES}
 
 
 def text_of(page: str, id_: str) -> str:
@@ -739,8 +775,10 @@ def test_copy_script_is_served(unset):
 
 
 @pytest.mark.parametrize("path", PAGES)
-def test_other_pages_have_no_csp(unset, path):
-    assert "content-security-policy" not in unset.get(path).headers
+def test_other_pages_send_the_site_csp(unset, path):  # spec 043 AC 4
+    page = unset.get(path)
+    assert page.headers["content-security-policy"] == CSP
+    assert "referrer-policy" not in page.headers
 
 
 # 033e AC 4: no input, one script, links on the page's allow-list only
@@ -1304,7 +1342,8 @@ def test_templates_have_flat_blocks_and_known_raw_placeholders():
     for path in SITE.glob("*.html"):
         template = path.read_text()
         found = set(re.findall(r"\{\{\{(\w+)\}\}\}", template))
-        assert found == raw.get(path.name, set()), path.name
+        # Every page: spec 043's analytics scripts, built by site.py (every value escaped).
+        assert found == raw.get(path.name, set()) | {"analytics"}, path.name
         assert "{{{{" not in template
         depth = 0
         for marker in re.findall(r"<!-- (if \w+|else|end) -->", template):
@@ -1322,7 +1361,7 @@ def test_fill_raw_and_escaped():
 
 @pytest.mark.parametrize("path", ALL_PAGES)
 def test_footer_links(unset, path):
-    page = unset.get(path).text
+    page = bare(unset.get(path).text)
     footer = re.search(r"<footer\b.*?</footer>", page, re.DOTALL)[0]
     links = re.findall(r'<a href="([^"]*)"([^>]*)>', footer)
     assert [href for href, _ in links] == ["/connect", "/privacy", "/support"]
@@ -1331,7 +1370,7 @@ def test_footer_links(unset, path):
 
 
 def test_landing_and_support_link_connect(unset):
-    landing = unset.get("/").text
+    landing = bare(unset.get("/").text)
     item = re.search(r"<li><strong>Your AI agent can add cards\.</strong>.*?</li>", landing)[0]
     assert item.endswith(' <a href="/connect">How to connect</a></li>')
     support = unset.get("/support").text
@@ -1802,3 +1841,340 @@ def test_other_snippets_are_the_constants():
     ]:
         assert constant.replace("<url>", MCP_URL) == expected
         assert not constant.endswith("\n")
+
+
+# Spec 043: the site funnel (ACs 1-7). PostHog's script and ours, only with a key; the named-step
+# attributes; one CSP on every page; the privacy text.
+
+KEY = "phc_test"
+HOST = "https://eu.i.posthog.com"  # the default `posthog_host`
+REPO = SITE.parents[3]
+FUNNEL_PAGES = ["/", "/privacy", "/support", "/connect", "/connect/claude"]
+EVERY_PAGE = ["/", "/privacy", "/support", *CONNECT_PAGES]
+STEPS = {
+    "app_store_clicked", "web_app_opened", "connect_clicked", "connect_client_chosen",
+    "connector_copied", "connector_opened", "connect_page_shared",
+}  # fmt: skip
+OPENED = {  # decision 5: links that open the app without copying
+    "claude": ["claude-add-link-phone", "claude-browser-link-phone", "claude-add-link"],
+    "vibe": ["vibe-browser-link"],
+    "vscode": ["vscode-link"],
+    "cursor": ["cursor-link"],
+}
+
+
+def posthog_js_version() -> str:
+    return json.loads((REPO / "web" / "package.json").read_text())["dependencies"]["posthog-js"]
+
+
+@pytest.fixture(scope="module")
+def tracked() -> dict[str, str]:
+    """Every site page as served with a PostHog key."""
+    with make_client(posthog_key=KEY, **SET) as client:
+        return {path: client.get(path).text for path in EVERY_PAGE}
+
+
+def scripts(page: str) -> list[str]:
+    return re.findall(r"<script\b[^>]*>", page)
+
+
+def head(page: str) -> str:
+    return re.search(r"<head>.*?</head>", page, re.DOTALL)[0]
+
+
+@pytest.mark.parametrize("path", EVERY_PAGE)
+def test_no_key_no_analytics(unset, path):  # AC 1
+    page = unset.get(path)
+    assert "posthog" not in page.text and "analytics.js" not in page.text
+    assert "connect-src 'none';" in page.headers["content-security-policy"]
+    copy = ['<script src="/site/copy.js" defer>'] if path.startswith("/connect") else []
+    assert scripts(page.text) == copy
+
+
+@pytest.mark.parametrize("path", FUNNEL_PAGES)
+def test_key_adds_the_two_scripts(tracked, path):  # AC 2
+    version = posthog_js_version()
+    expected = [
+        f'<script src="/site/vendor/posthog-{version}.js" defer>',
+        f'<script src="/site/analytics.js" data-key="{KEY}" data-host="{HOST}" defer>',
+    ]
+    found = scripts(head(tracked[path]))
+    assert scripts(tracked[path]) == found  # all in <head>
+    copy = '<script src="/site/copy.js" defer>'
+    assert [tag for tag in found if tag != copy] == expected
+    assert found.count(copy) == (1 if path.startswith("/connect") else 0)
+
+
+def test_script_attributes_are_escaped():  # AC 2: values HTML-escaped
+    with make_client(posthog_key='phc_"<x>&') as client:
+        page = client.get("/").text
+    assert 'data-key="phc_&quot;&lt;x&gt;&amp;"' in page
+
+
+def test_scripts_are_served(unset):  # AC 3
+    version = posthog_js_version()
+    vendor = unset.get(f"/site/vendor/posthog-{version}.js")
+    assert vendor.status_code == 200
+    assert vendor.headers["content-type"].startswith("text/javascript")
+    assert vendor.headers["cache-control"] == "public, max-age=86400"
+    assert "set-cookie" not in vendor.headers
+    ours = unset.get("/site/analytics.js")
+    assert ours.status_code == 200 and ours.headers["content-type"].startswith("text/javascript")
+    assert (VENDOR / "LICENSE-posthog-js").is_file()
+    assert sorted(p.name for p in VENDOR.iterdir()) == [
+        "LICENSE-posthog-js",
+        f"posthog-{version}.js",
+    ]  # bumping posthog-js in web/ fails here until the file is re-copied
+    assert unset.get("/site/vendor/LICENSE-posthog-js").status_code == 404  # only the script
+
+
+def test_vendored_posthog_js_is_the_pinned_build():  # decision 1
+    vendored = (VENDOR / f"posthog-{posthog_js_version()}.js").read_bytes()
+    assert b"phc_" not in vendored and b"phx_" not in vendored
+    package = REPO / "web" / "node_modules" / "posthog-js"
+    if not (package / "package.json").is_file():
+        pytest.skip("web/node_modules not installed")
+    installed = json.loads((package / "package.json").read_text())["version"]
+    assert installed == posthog_js_version()
+    assert vendored == (package / "dist" / "array.no-external.js").read_bytes()
+
+
+@pytest.mark.parametrize("path", EVERY_PAGE)
+def test_site_csp_with_a_key(path):  # AC 4
+    with make_client(posthog_key=KEY) as client:
+        page = client.get(path)
+    assert page.headers["content-security-policy"] == CSP.replace("'none'; base", f"{HOST}; base")
+    if path.startswith("/connect"):
+        assert page.headers["referrer-policy"] == "no-referrer"
+        assert page.headers["permissions-policy"] == (
+            "camera=(), microphone=(), geolocation=(), clipboard-read=()"
+        )
+        assert page.headers["x-content-type-options"] == "nosniff"
+
+
+def test_site_csp_allows_the_hosts_origin_only():  # AC 4
+    with make_client(posthog_key=KEY, posthog_host="https://ph.example:8443/ingest/") as client:
+        csp = client.get("/connect").headers["content-security-policy"]
+    assert "connect-src https://ph.example:8443; " in csp
+
+
+def tags_with(page: str, attribute_name: str) -> list[str]:
+    return re.findall(rf"<\w+\b[^>]*\s{attribute_name}=[^>]*>", page)
+
+
+def test_landing_steps(tracked):  # AC 6
+    landing = tracked["/"]
+    store = tag_with_id(landing, "app-store-link")
+    assert store.startswith('<a class="store" ')
+    assert attribute(store, "data-attr") == "app_store_clicked"
+    web = tag_with_id(landing, "web-app-link")
+    assert web == '<a id="web-app-link" data-attr="web_app_opened" href="/app/">'
+    assert '<p class="store-soon">' + web + "Or use it in your browser</a></p>" in landing
+    assert landing.index('id="app-store-link"') < landing.index('id="web-app-link"')
+    connect = tag_with_id(landing, "connect-link")
+    assert attribute(connect, "href") == "/connect"
+    assert attribute(connect, "data-attr") == "connect_clicked"
+    assert attribute(connect, "data-placement") == "features"
+
+
+def test_web_app_link_without_a_store_url(unset):  # AC 6
+    landing = unset.get("/").text
+    assert "app-store-link" not in landing
+    soon = landing.index("Coming soon to the App Store")
+    assert soon < landing.index('<a id="web-app-link" data-attr="web_app_opened" href="/app/">')
+
+
+@pytest.mark.parametrize("path", EVERY_PAGE)
+def test_footer_connect_step(tracked, path):  # AC 6
+    footer = re.search(r"<footer\b.*?</footer>", tracked[path], re.DOTALL)[0]
+    connect = tag_with_id(footer, "footer-connect")
+    assert attribute(connect, "href") == "/connect"
+    assert attribute(connect, "data-attr") == "connect_clicked"
+    assert attribute(connect, "data-placement") == "footer"
+
+
+def test_tiles_are_client_choices(tracked):  # AC 6
+    tiles = re.findall(r'<a class="tile"[^>]*>', tracked["/connect"])
+    assert len(tiles) == len(SLUGS) + len(CHAT)
+    for tile in tiles:
+        id_ = attribute(tile, "id").removeprefix("tile-")
+        phone = id_.endswith("-phone")
+        assert attribute(tile, "data-attr") == "connect_client_chosen", tile
+        assert attribute(tile, "data-client") == id_.removesuffix("-phone"), tile
+        assert attribute(tile, "data-setup") == ("phone" if phone else "computer"), tile
+
+
+def what_of(target: str) -> str:
+    base = target.removesuffix("-phone")
+    for suffix, what in [("token-config", "token_config"), ("config", "config"), ("url", "url")]:
+        if base.endswith(f"-{suffix}"):
+            return what
+    assert base.endswith("-command"), target
+    return "command"
+
+
+@pytest.mark.parametrize("path", CONNECT_PAGES)
+def test_copy_share_and_open_steps(tracked, path):  # AC 6
+    page = tracked[path]
+    client = "other" if path == "/connect" else path.removeprefix("/connect/")
+    for name in ["phone", "computer"]:
+        region = setup(page, name)
+        for tag in tags_with(region, "data-copy"):
+            assert attribute(tag, "data-attr") == "connector_copied", tag
+            assert attribute(tag, "data-client") == client, tag
+            assert attribute(tag, "data-what") == what_of(attribute(tag, "data-copy")), tag
+            assert attribute(tag, "data-setup") == name, tag
+        for tag in tags_with(region, "data-share"):
+            assert attribute(tag, "data-attr") == "connect_page_shared", tag
+            assert attribute(tag, "data-client") == ("home" if client == "other" else client)
+            assert attribute(tag, "data-setup") == "phone" == name, tag
+        for tag in re.findall(r'<\w+\b[^>]*data-attr="connector_opened"[^>]*>', region):
+            assert attribute(tag, "data-client") == client and "data-copy" not in tag, tag
+            assert attribute(tag, "data-setup") == name, tag
+    opened = re.findall(r'<a [^>]*id="([^"]+)" data-attr="connector_opened"', page)
+    assert opened == OPENED.get(client, [])
+    assert len(tags_with(page, "data-copy")) == page.count("data-copy=")
+
+
+def test_step_attributes_are_known_and_hold_no_address(tracked):  # AC 6
+    for path, page in tracked.items():
+        assert set(re.findall(r'\sdata-attr="([^"]*)"', page)) <= STEPS, path
+        for name, value in re.findall(r'\sdata-([\w-]+)="([^"]*)"', page):
+            if name in ("key", "host"):  # the analytics script's own config (decision 2)
+                continue
+            assert "/mcp" not in value and "://" not in value, (path, name, value)
+
+
+def test_privacy_says_what_is_counted(unset):  # AC 7
+    privacy = unset.get("/privacy").text
+    text = " ".join(privacy.split())
+    for phrase in [
+        "PostHog’s script, served from this site",
+        "buttons clicked",
+        "never what you type or copy",
+        "sets no cookie",
+        "stores nothing on your device",
+        "changes every day",
+        "14 days",
+        "pages viewed and buttons clicked on this site, pages viewed in the web app",
+    ]:
+        assert phrase in text, phrase
+    assert "The website sets no cookies" not in text
+
+
+@pytest.mark.parametrize("path", CONNECT_PAGES)
+def test_connect_pages_say_clicks_are_counted(unset, path):  # AC 7
+    page = unset.get(path).text
+    assert "We count visits and clicks anonymously" in page
+    assert "We count page views anonymously" not in page
+
+
+# Spec 043 decisions 3-4: analytics.js run in Node against a stub posthog-js and DOM (skipped where
+# Node is missing; QA's Playwright run checks real requests).
+
+ANALYTICS_JS_HARNESS = r"""
+const vm = require("vm");
+const script = require("fs").readFileSync(process.argv[1], "utf8");
+let options = null, listener = null;
+const captured = [];
+const posthog = {
+  init(key, config) { options = { key, config }; },
+  capture(name, props, how) { captured.push({ name, props, how }); },
+};
+const element = (dataset, parent = null) => ({ dataset, parent, closest(selector) {
+  return "attr" in this.dataset ? this : this.parent?.closest(selector) ?? null; } });
+class Element {}
+const tile = Object.assign(Object.create(Element.prototype), element({ attr: "connector_copied",
+  client: "claude", what: "url", setup: "phone", copy: "claude-url-phone", other: "x" }));
+const inner = Object.assign(Object.create(Element.prototype), element({}, tile));
+const plain = Object.assign(Object.create(Element.prototype), element({}));
+const context = {
+  Element, URL, location: { origin: "https://site.example" },
+  document: {
+    currentScript: { dataset: { key: "phc_test", host: "https://ph.example" } },
+    addEventListener(type, handler, capture) {
+      listener = { type, capture }; this.handler = handler; },
+  },
+};
+context.window = { posthog };
+vm.runInNewContext(script, context);
+context.document.handler({ target: inner });
+context.document.handler({ target: plain });
+const send = options.config.before_send;
+const kept = (event, properties = {}, extra = {}) => send({ event, properties, ...extra });
+console.log(JSON.stringify({
+  key: options.key,
+  config: { ...options.config, before_send: typeof send },
+  listener, captured,
+  dropped: ["$pageleave", "$rageclick", "$dead_click", "$copy_autocapture", "$exception",
+    "$web_vitals", "$identify", "$set", "signed_in"].filter((name) => kept(name) === null),
+  pageview: kept("$pageview", {
+    $current_url: "https://site.example/connect/claude?x=1#phone", $pathname: "/connect/claude",
+    $referrer: "https://news.example/item?id=1", $initial_referrer: "https://site.example/a?b#c",
+    $session_entry_referrer: "https://news.example/p", title: "Connect Claude", n: 3,
+    nested: [{ href: "/connect#computer" }], $initial_current_url: "/x?y",
+  }, { $set: { $referrer: "https://other.example/p?q" },
+    $set_once: { $initial_current_url: "https://site.example/?a" } }),
+  click: kept("$autocapture", { $external_click_url: "https://claude.ai/x?y", $el_text: "Add" }),
+}));
+"""
+
+
+def analytics_js_result() -> dict:
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    out = subprocess.run(
+        [node, "-e", ANALYTICS_JS_HARNESS, str(SITE / "analytics.js")],
+        capture_output=True, text=True, check=True, timeout=30,
+    )  # fmt: skip
+    return json.loads(out.stdout)
+
+
+def test_analytics_script_init_and_named_clicks():  # decision 3
+    result = analytics_js_result()
+    assert result["key"] == "phc_test"
+    config = result["config"]
+    assert config["api_host"] == "https://ph.example"
+    for name, value in {
+        "cookieless_mode": "always", "persistence": "memory", "person_profiles": "never",
+        "disable_session_recording": True, "enable_heatmaps": False, "capture_exceptions": False,
+        "capture_dead_clicks": False, "disable_surveys": True,
+        "disable_external_dependency_loading": True, "advanced_disable_flags": True,
+        "disable_product_tours": True, "disable_conversations": True,
+        "disable_web_experiments": True, "capture_pageleave": False, "capture_performance": False,
+        "capture_pageview": True, "capture_copied_text": False, "rageclick": False,
+        "mask_all_text": False, "before_send": "function",
+    }.items():  # fmt: skip
+        assert config[name] == value, name
+    assert config["autocapture"] == {
+        "dom_event_allowlist": ["click"],
+        "element_allowlist": ["a", "button"],
+        "element_attribute_ignorelist": ["href", "src", "srcset", "data-copy", "data-share"],
+    }
+    assert result["listener"] == {"type": "click", "capture": True}
+    assert result["captured"] == [{
+        "name": "connector_copied",
+        "props": {"client": "claude", "what": "url", "setup": "phone"},
+        "how": {"send_instantly": True, "transport": "sendBeacon"},
+    }]  # fmt: skip
+
+
+def test_analytics_script_before_send():  # decision 4
+    result = analytics_js_result()
+    assert len(result["dropped"]) == 9
+    assert result["pageview"]["properties"] == {
+        "$current_url": "https://site.example/connect/claude",
+        "$pathname": "/connect/claude",
+        "$referrer": "https://news.example",
+        "$initial_referrer": "https://site.example/a",
+        "$session_entry_referrer": "https://news.example",
+        "title": "Connect Claude",
+        "n": 3,
+        "nested": [{"href": "/connect"}],
+        "$initial_current_url": "/x",
+        "app": "la-carte",
+    }
+    assert result["pageview"]["$set"] == {"$referrer": "https://other.example"}
+    assert result["pageview"]["$set_once"] == {"$initial_current_url": "https://site.example/"}
+    assert result["click"]["properties"] == {"$el_text": "Add", "app": "la-carte"}

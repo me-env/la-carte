@@ -1,6 +1,7 @@
-"""Spec 036a: PostHog usage events, MCP tool usage, site page views and log export (AC 1-12 in
-comments). Every app here gets `conftest.RecordingClient` and an in-memory log exporter
-(`no_posthog`): no test reaches PostHog. `phc_test` is the only key used."""
+"""Spec 036a: PostHog usage events, MCP tool usage and log export (AC 1-12 in comments; site page
+views moved to the page's own script, spec 043). Every app here gets `conftest.RecordingClient`
+and an in-memory log exporter (`no_posthog`): no test reaches PostHog. `phc_test` is the only
+key used."""
 
 import hashlib
 import json
@@ -14,7 +15,7 @@ from conftest import RecordingClient, bearer, token_for
 from fastapi.testclient import TestClient
 from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter
 from sqlmodel import Session, select
-from test_oauth import MCP_HEADERS, PUBLIC, _app, _ios_tokens, _tokens
+from test_oauth import MCP_HEADERS, _app, _ios_tokens, _tokens
 from test_web_session import _signed_in
 from test_webapp import CSP
 
@@ -373,35 +374,21 @@ def test_mcp_replies_are_unchanged_by_counting():  # AC 8
         assert len(_events(on, "$mcp_tool_call")) == len(calls)
 
 
-# --- AC 9: site page views ---------------------------------------------------------------------
+# --- AC 9: site page views (spec 043 decision 8: the page's own script sends them) -------------
 
 
 PAGES = ["/", "/privacy", "/support", "/connect", "/connect/claude"]
 
 
-def test_site_page_views():  # AC 9
-    with _on() as client, _app() as off:
+def test_site_pages_queue_no_server_page_view():  # spec 043 AC 5 (replaces 036 AC 9)
+    with _on() as client:
         for path in PAGES:
-            page = client.get(path).text
-            assert page == off.get(path).text  # HTML unchanged
-            if not path.startswith("/connect"):
-                assert "<script" not in page
-        views = _events(client, "$pageview")
-        assert [view["properties"]["$pathname"] for view in views] == PAGES
-        assert views[0]["properties"] == {
-            "$current_url": f"{PUBLIC}/", "$pathname": "/", "$host": "127.0.0.1:8000",
-            "app": "la-carte", "$process_person_profile": False,
-        }  # fmt: skip
-        client.get("/support", headers={"Referer": "https://News.example.com/item?id=1#x"})
-        client.get("/support", headers={"Referer": f"{PUBLIC}/privacy"})  # own site: none
-        client.head("/")
-        client.get("/", headers={"User-Agent": "Mozilla/5.0 (compatible; Googlebot/2.1)"})
-        client.get("/site/site.css")
-        client.get("/health")
-        later = _events(client, "$pageview")[len(PAGES) :]
-    assert [view["properties"].get("$referrer") for view in later] == [
-        "https://news.example.com", None,
-    ]  # fmt: skip
+            for agent in ["Mozilla/5.0 (iPhone)", "Mozilla/5.0 (compatible; Googlebot/2.1)", ""]:
+                assert client.get(path, headers={"User-Agent": agent}).status_code == 200
+            assert client.head(path).status_code == 200
+        assert _events(client, "$pageview") == []
+    for gone in ["pageview", "counted_view", "BOTS"]:
+        assert not hasattr(analytics, gone), gone
 
 
 # --- AC 10: the /app CSP -----------------------------------------------------------------------

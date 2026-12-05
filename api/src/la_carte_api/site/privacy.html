@@ -11,7 +11,7 @@
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/site/site.css">
-</head>
+{{{analytics}}}</head>
 <body>
 <div class="page">
 
@@ -21,10 +21,10 @@
 
 <main class="doc">
   <h1>Privacy policy</h1>
-  <p class="updated">Last updated: 2 December 2026</p>
+  <p class="updated">Last updated: 5 December 2026</p>
 
   <p class="lead">la carte is a flashcard app with spaced repetition. This service is run by {{operator}}.<!-- if support_email -->
-    Contact: <a href="mailto:{{support_email}}">{{support_email}}</a>.<!-- end --></p>
+    Contact: <a class="ph-no-capture" href="mailto:{{support_email}}">{{support_email}}</a>.<!-- end --></p>
 
   <h2>What we collect</h2>
   <ul>
@@ -51,18 +51,21 @@
   <p>We don’t collect passwords (la carte has none), names, photos, contacts, location, payment details or
     advertising identifiers. There are no ads and no tracking.</p>
   <p><strong>Usage statistics and server logs.</strong> To see how la carte is used and fix problems, we send
-    PostHog, an analytics service hosted in the EU, counts of what happens: a card rated (and how), notes added (how
-    many, never what), sign-ins (Apple or Google), pages viewed on this site and in the web app, how fast the
-    apps and the server respond, and which
-    tools AI agents call, how long they take and whether they fail. These events are anonymized: they carry a code
-    that changes every day and can’t be traced back to your account, never your email, and never contain card text,
-    notes, photo links, searches or what agents send or receive. The server’s technical logs go there too, without
-    card text, emails or tokens. The web app sets no cookie and stores nothing for statistics, and nothing records
-    your screen. PostHog deletes the logs after 14 days.</p>
-  <p>The website sets no
-    cookies; signing in an AI agent uses one cookie for the length of that sign-in only. The web app
-    (<code>/app</code>) keeps you signed in with one strictly necessary cookie that holds your session only, and
-    stores your theme and Ask AI app choice in your browser; nothing else.</p>
+    PostHog, an analytics service hosted in the EU, counts of what happens: a card rated (and how), notes added
+    (how many, never what), sign-ins (Apple or Google), pages viewed and buttons clicked on this site, pages viewed
+    in the web app, how fast the apps and the server respond, and which tools AI agents call, how long they take
+    and whether they fail. These events are anonymized: they carry a code that changes every day and can’t be
+    traced back to your account, never your email, and never contain card text, notes, photo links, searches or
+    what agents send or receive. The server’s technical logs go there too, without card text, emails or tokens. The
+    web app sets no cookie and stores nothing for statistics, and nothing records your screen. PostHog deletes the
+    logs after 14 days.</p>
+  <p>The website and the web app use PostHog’s script, served from this site, to count pages viewed and buttons
+    clicked (for example the App Store link, a Copy button or the app you pick on Connect), never what you type or
+    copy. It sets no cookie and stores nothing on your device: PostHog groups one day’s visits with a code it
+    computes from your IP address and browser, which it doesn’t keep and which changes every day. Signing in an AI
+    agent uses one cookie for the length of that sign-in only. The web app (<code>/app</code>) keeps you signed in
+    with one strictly necessary cookie that holds your session only, and stores your theme and Ask AI app choice in
+    your browser; nothing else.</p>
   <p><strong>In App Store terms</strong>, the app collects Email Address, User ID and Other User Content (your
     cards), linked to your account and used only to make the app work. It also collects anonymized logs, metrics,
     analytics and crash data (Product Interaction, Performance Data, Crash Data, Other Diagnostic Data), used to
@@ -105,11 +108,11 @@
   <h2>Delete your account</h2>
   <p>In the app: Settings → Delete Account. It deletes your account, deck, review history, reports, feedback and
     activity right away, and revokes Sign in with Apple. Copies left in our encrypted backups are gone within 30 days.<!-- if support_email --> Or email
-    <a href="mailto:{{support_email}}">{{support_email}}</a> and we’ll delete it within 30 days.<!-- end --></p>
+    <a class="ph-no-capture" href="mailto:{{support_email}}">{{support_email}}</a> and we’ll delete it within 30 days.<!-- end --></p>
 
   <h2>Your rights</h2>
   <p>You can ask for a copy of your data, its correction or its deletion<!-- if support_email --> at
-    <a href="mailto:{{support_email}}">{{support_email}}</a><!-- end -->, and complain to your data protection
+    <a class="ph-no-capture" href="mailto:{{support_email}}">{{support_email}}</a><!-- end -->, and complain to your data protection
     authority.</p>
 
   <h2>Children</h2>
@@ -121,7 +124,7 @@
 
 <footer class="site-footer">
   <nav aria-label="Site">
-    <a href="/connect">Connect</a>
+    <a id="footer-connect" data-attr="connect_clicked" data-placement="footer" href="/connect">Connect</a>
     <a href="/privacy" aria-current="page">Privacy</a>
     <a href="/support">Support</a>
   </nav>
