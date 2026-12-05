@@ -1,5 +1,5 @@
 // Study's markup and keys (spec 034 ACs 8–14, 16, 18, 19, 21, 23), driven through the real store and a fake api.
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Study from "../src/components/Study.svelte";
 import { ApiError } from "../src/lib/api";
@@ -9,7 +9,7 @@ afterEach(() => vi.useRealTimers());
 
 async function shown(init: Parameters<typeof studyStore>[0]) {
   const setup = studyStore(init);
-  render(Study, { store: setup.store, onDeck: setup.onDeck, onAdd: setup.onAdd });
+  render(Study, { store: setup.store, onDeck: setup.onDeck, onAdd: setup.onAdd, onSettings() {} });
   await settle();
   return setup;
 }
@@ -26,6 +26,9 @@ const labels = (rating: string) => {
   const [shown, reserved] = first!.classList.contains("invisible") ? [second!, first!] : [first!, second!];
   return { shown: shown.textContent, reserved: reserved.textContent };
 };
+/** The open menu's buttons, by test id. */
+const menuItems = () =>
+  [...document.querySelectorAll("dialog[open] button")].map((button) => button.getAttribute("data-testid"));
 const testids = () => [...document.querySelectorAll("[data-testid]")].map((el) => el.getAttribute("data-testid"));
 
 describe("Study", () => {
@@ -152,19 +155,213 @@ describe("Study", () => {
     await press(" ");
     await press("r");
     const menu = document.querySelector("dialog[open]")!;
-    expect([...menu.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual([
+    const titles = () => [...menu.querySelectorAll("button")].map((b) => b.textContent?.trim());
+    expect(titles()).toEqual([
       "Ask about this card",
+      "Report a problem…",
+      "Settings",
+      "Connect an AI App",
+      "Send Feedback",
+      "Cancel",
+    ]);
+    await fireEvent.click(screen.getByTestId("study.report.reasons"));
+    expect(titles()).toEqual([
       "This is wrong",
       "I don't want this card",
       "I doubt this is correct",
       "I want it phrased differently",
       "Other…",
+      "Back",
       "Cancel",
     ]);
     await fireEvent.click(screen.getByTestId("study.report.drop"));
     await settle();
     expect(api.reportCard).toHaveBeenCalledWith("a", "drop", undefined);
     expect(screen.getByTestId("study.reportNotice").textContent?.trim()).toBe("Reported");
+  });
+
+  it("a right-click on the revealed card opens the menu, the browser's prevented (spec 046 #22)", async () => {
+    await shown({ cards: [[basicCard("a")]] });
+    await press(" ");
+    expect(await fireEvent.contextMenu(screen.getByTestId("study.card"))).toBe(false);
+    await settle();
+    expect(menuItems()).toEqual([
+      "study.report.ask",
+      "study.report.reasons",
+      "study.menu.settings",
+      "study.menu.connect",
+      "study.menu.feedback",
+      "study.report.cancel",
+    ]);
+  });
+
+  it("Report a problem… swaps the rows for the five reasons and Back; Back and Esc return (046 design note)", async () => {
+    await shown({ cards: [[basicCard("a")]] });
+    await press(" ");
+    await fireEvent.contextMenu(screen.getByTestId("study.card"));
+    await fireEvent.click(screen.getByTestId("study.report.reasons"));
+    await settle();
+    const reasonsStep = [
+      "study.report.wrong",
+      "study.report.drop",
+      "study.report.doubt",
+      "study.report.rephrase",
+      "study.report.other",
+      "study.report.back",
+      "study.report.cancel",
+    ];
+    expect(menuItems()).toEqual(reasonsStep);
+    await fireEvent.click(screen.getByTestId("study.report.back"));
+    await settle();
+    expect(menuItems()[1]).toBe("study.report.reasons");
+    // Esc on the reasons goes back, as it leaves a submenu on the Mac; on the first step it is the dialog's own close.
+    await fireEvent.click(screen.getByTestId("study.report.reasons"));
+    await settle();
+    const sheet = document.querySelector("dialog[open]")!;
+    expect(await fireEvent.keyDown(sheet, { key: "Escape" })).toBe(false);
+    await settle();
+    expect(menuItems()[1]).toBe("study.report.reasons");
+    expect(document.activeElement).toBe(screen.getByTestId("study.report.reasons"));
+    expect(await fireEvent.keyDown(sheet, { key: "Escape" })).toBe(true);
+    // Reopened, the menu starts on its first step again.
+    await fireEvent.click(screen.getByTestId("study.report.reasons"));
+    await fireEvent.click(screen.getByTestId("study.report.cancel"));
+    await fireEvent.contextMenu(screen.getByTestId("study.card"));
+    expect(menuItems()[1]).toBe("study.report.reasons");
+  });
+
+  it("by key the reasons take the focus on their first row; by the pointer, the sheet does (046 bug 3)", async () => {
+    await shown({ cards: [[basicCard("a")]] });
+    await press(" ");
+    await press("r");
+    await fireEvent.click(screen.getByTestId("study.report.reasons")); // Enter on the row: a click with no pointerdown
+    await settle();
+    expect(document.activeElement).toBe(screen.getByTestId("study.report.wrong"));
+    await fireEvent.click(screen.getByTestId("study.report.back"));
+    await settle();
+    expect(document.activeElement).toBe(screen.getByTestId("study.report.reasons"));
+    const row = screen.getByTestId("study.report.reasons");
+    await fireEvent.pointerDown(row);
+    await fireEvent.click(row);
+    await settle();
+    expect(document.activeElement).toBe(document.querySelector("dialog[open]"));
+    const back = screen.getByTestId("study.report.back");
+    await fireEvent.pointerDown(back);
+    await fireEvent.click(back);
+    await settle();
+    expect(document.activeElement).toBe(document.querySelector("dialog[open]"));
+  });
+
+  it("a right-click on the hidden card or a message opens only the app section; the card stays hidden (046 #23)", async () => {
+    const appOnly = ["study.menu.settings", "study.menu.connect", "study.menu.feedback", "study.report.cancel"];
+    await shown({ cards: [[basicCard("a")]] });
+    await fireEvent.contextMenu(screen.getByTestId("study.front"));
+    expect(menuItems()).toEqual(appOnly);
+    expect(screen.queryByTestId("study.back")).toBeNull();
+    cleanup();
+    for (const init of [{ cards: [[]] }, { cards: [[]], stats: [stats({ total: 0 })] }]) {
+      await shown(init);
+      await fireEvent.contextMenu(screen.getByTestId("study.message"));
+      expect(menuItems()).toEqual(appOnly);
+      cleanup();
+    }
+  });
+
+  it("keeps the browser's menu on a selection, a button or the open edit field (046 #24)", async () => {
+    await shown({ cards: [[basicCard("a", "serendipity", "luck")]] });
+    await press(" ");
+    expect(await fireEvent.contextMenu(screen.getByTestId("study.rate.good"))).toBe(true);
+    window.getSelection()!.selectAllChildren(screen.getByTestId("study.back"));
+    expect(await fireEvent.contextMenu(screen.getByTestId("study.card"))).toBe(true);
+    window.getSelection()!.removeAllRanges();
+    await fireEvent.click(screen.getByTestId("study.back"), { detail: 1 });
+    expect(await fireEvent.contextMenu(screen.getByTestId("study.backField"))).toBe(true);
+    expect(await fireEvent.contextMenu(screen.getByTestId("study.card"))).toBe(true);
+    await settle();
+    expect(document.querySelector("dialog[open]")).toBeNull();
+  });
+
+  it("a right-click on text opens the menu though the press selected a word, as WebKit does (046 #23, bug 1)", async () => {
+    await shown({ cards: [[basicCard("a", "serendipity", "luck")]] });
+    const front = screen.getByTestId("study.front");
+    await fireEvent.pointerDown(front, { button: 2 });
+    window.getSelection()!.selectAllChildren(front); // the browser selects the word under the pointer
+    expect(await fireEvent.contextMenu(front)).toBe(false);
+    expect(menuItems()).toEqual([
+      "study.menu.settings",
+      "study.menu.connect",
+      "study.menu.feedback",
+      "study.report.cancel",
+    ]);
+    expect(window.getSelection()!.toString()).toBe("");
+  });
+
+  it("a selection made before the right button went down keeps the browser's menu (046 #24)", async () => {
+    await shown({ cards: [[basicCard("a", "serendipity", "luck")]] });
+    window.getSelection()!.selectAllChildren(screen.getByTestId("study.front"));
+    const card = screen.getByTestId("study.card");
+    await fireEvent.pointerDown(card, { button: 2 });
+    expect(await fireEvent.contextMenu(card)).toBe(true);
+    expect(document.querySelector("dialog[open]")).toBeNull();
+    window.getSelection()!.removeAllRanges();
+  });
+
+  it("a right-click beside the open edit field keeps the edit and opens no menu (046 #24, bug 2)", async () => {
+    const { api } = await shown({ cards: [[basicCard("a", "serendipity", "luck")]] });
+    await press(" ");
+    await fireEvent.click(screen.getByTestId("study.back"), { detail: 1 });
+    const field = screen.getByTestId("study.backField");
+    const card = screen.getByTestId("study.card");
+    await fireEvent.pointerDown(card, { button: 2 });
+    expect(await fireEvent.mouseDown(card, { button: 2 })).toBe(false); // focus stays in the field
+    expect(await fireEvent.contextMenu(card)).toBe(true);
+    await settle();
+    expect(document.querySelector("dialog[open]")).toBeNull();
+    expect(document.activeElement).toBe(field);
+    expect(api.updateCard).not.toHaveBeenCalled();
+    // A right press inside the field keeps its own behaviour; a primary press is still the tap-away.
+    expect(await fireEvent.mouseDown(field, { button: 2 })).toBe(true);
+    expect(await fireEvent.mouseDown(card, { button: 0 })).toBe(true);
+  });
+
+  it("opened by the pointer the menu focuses the sheet; by R, not: the browser rings its first row (046 bug 3)", async () => {
+    await shown({ cards: [[basicCard("a")]] });
+    await press(" ");
+    const card = screen.getByTestId("study.card");
+    await fireEvent.pointerDown(card, { button: 2 });
+    await fireEvent.contextMenu(card);
+    expect(document.activeElement).toBe(document.querySelector("dialog[open]"));
+    await fireEvent.click(screen.getByTestId("study.report.cancel"));
+    await press("r");
+    expect(document.querySelector("dialog[open]")).not.toBeNull();
+    expect(document.activeElement).not.toBe(document.querySelector("dialog[open]")); // jsdom's showModal() focuses nothing
+  });
+
+  it("Settings closes the menu and goes to Settings (046 #26)", async () => {
+    const setup = studyStore({ cards: [[]] });
+    const onSettings = vi.fn();
+    render(Study, { store: setup.store, onSettings });
+    await settle();
+    await fireEvent.contextMenu(screen.getByTestId("study.message"));
+    await fireEvent.click(screen.getByTestId("study.menu.settings"));
+    expect(onSettings).toHaveBeenCalledOnce();
+    expect(document.querySelector("dialog[open]")).toBeNull();
+  });
+
+  it("Send Feedback: 2000 characters at most, Send off while blank, posts and says Feedback sent (046 #27)", async () => {
+    const { api } = await shown({ cards: [[basicCard("a")]] });
+    await fireEvent.contextMenu(screen.getByTestId("study.card"));
+    await fireEvent.click(screen.getByTestId("study.menu.feedback"));
+    const field = screen.getByTestId("study.feedback.message") as HTMLInputElement;
+    const send = screen.getByTestId("study.feedback.send") as HTMLButtonElement;
+    expect(field.maxLength).toBe(2000);
+    expect(send.disabled).toBe(true);
+    await fireEvent.input(field, { target: { value: "Widget is late" } });
+    expect(send.disabled).toBe(false);
+    await fireEvent.click(send);
+    await settle();
+    expect(api.sendFeedback).toHaveBeenCalledExactlyOnceWith("Widget is late");
+    expect(screen.getByTestId("study.reportNotice").textContent?.trim()).toBe("Feedback sent");
   });
 
   it("a double-click on a hidden answer only reveals; on a revealed card it opens the report menu (AC 16)", async () => {
@@ -251,6 +448,7 @@ describe("Study", () => {
     await shown({ cards: [[basicCard("a")]] });
     await press(" ");
     await press("r");
+    await fireEvent.click(screen.getByTestId("study.report.reasons"));
     await fireEvent.click(screen.getByTestId("study.report.other"));
     const send = screen.getByTestId("study.report.send") as HTMLButtonElement;
     expect(send.disabled).toBe(true);
@@ -332,7 +530,7 @@ describe("Study", () => {
   it("shows nothing for 0.5 s while loading, then the loading mark (AC 19)", async () => {
     vi.useFakeTimers();
     const { store } = studyStore({ cards: [() => new Promise(() => {}) as never] });
-    const { container } = render(Study, { store, onDeck() {}, onAdd() {} });
+    const { container } = render(Study, { store, onDeck() {}, onAdd() {}, onSettings() {} });
     expect(container.querySelector("main svg")).toBeNull();
     await vi.advanceTimersByTimeAsync(500);
     expect(container.querySelector("main svg")?.getAttribute("class")).toContain("animate-pulse-mark");
@@ -379,11 +577,7 @@ describe("Study", () => {
       "study.rate.good",
       "study.rate.easy",
       "study.report.ask",
-      "study.report.wrong",
-      "study.report.drop",
-      "study.report.doubt",
-      "study.report.rephrase",
-      "study.report.other",
+      "study.report.reasons",
       "study.report.cancel",
       "study.report.comment",
       "study.report.send",

@@ -23,7 +23,7 @@ async function shown(
   const style = new CardStyle(memoryStorage(stored), document.createElement("html"));
   const setup = studyStore({ cards });
   render(Study, {
-    props: { store: setup.store, onDeck() {}, onAdd() {} },
+    props: { store: setup.store, onDeck() {}, onAdd() {}, onSettings() {} },
     context: new Map([[cardStyleKey, style]]),
   });
   await settle();

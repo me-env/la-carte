@@ -18,7 +18,7 @@ const front = (page: Page) => page.getByTestId("study.front");
 const back = (page: Page) => page.getByTestId("study.back");
 const backField = (page: Page) => page.getByTestId("study.backField");
 const frontField = (page: Page) => page.getByTestId("study.frontField");
-const menu = (page: Page) => page.getByTestId("study.report.wrong");
+const menu = (page: Page) => page.getByTestId("study.report.reasons");
 
 // WebKit reports Playwright's own screenshot <style> as a CSP refusal (same allowance as the other screenshot specs).
 test.use({

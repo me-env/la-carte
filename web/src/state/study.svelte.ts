@@ -23,6 +23,9 @@ export type Notice =
   | { kind: "rerateFailed" }
   /** After "Ask about this card": "Copied", "Opened in Claude", "Couldn't copy" (askNotice). */
   | { kind: "asked"; text: string }
+  /** Send Feedback (spec 046): "Feedback sent"; a failure, like `failed`, stays until the next action. */
+  | { kind: "feedbackSent" }
+  | { kind: "feedbackFailed" }
   /** A ladder step a rating just completed: its label ("At risk", "15 new"). */
   | { kind: "stepDone"; label: string };
 
@@ -64,6 +67,10 @@ export const noticeText = (notice: Notice): string => {
       return "Couldn't change the rating";
     case "asked":
       return notice.text;
+    case "feedbackSent":
+      return "Feedback sent";
+    case "feedbackFailed":
+      return "Couldn't send the feedback";
     case "stepDone":
       return `${notice.label} done`;
   }
@@ -81,8 +88,13 @@ export class StudyStore {
   isSavingEdit = $state(false);
   editFailed = $state(false);
   isReportMenuShown = $state(false);
+  /** The menu shows the five report reasons instead of its rows ("Report a problem…", spec 046 design note). */
+  isReportReasonsShown = $state(false);
   isReportCommentShown = $state(false);
   reportComment = $state("");
+  isFeedbackShown = $state(false);
+  /** Kept after a failed send, for the next try. */
+  feedbackMessage = $state("");
   /** The cards rated this session, oldest first, each once (its latest rating). */
   history = $state.raw<Rated[]>([]);
   /** The index in `history` of the past card shown; null = the live card (or caught up). */
@@ -99,7 +111,10 @@ export class StudyStore {
   private refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
-    private readonly api: Pick<Api, "dueCards" | "stats" | "review" | "rerate" | "updateCard" | "reportCard">,
+    private readonly api: Pick<
+      Api,
+      "dueCards" | "stats" | "review" | "rerate" | "updateCard" | "reportCard" | "sendFeedback"
+    >,
     private readonly env: StudyEnvironment,
   ) {}
 
@@ -367,14 +382,27 @@ export class StudyStore {
     this.notice = notice;
     clearTimeout(this.noticeTimer);
     this.noticeTimer = setTimeout(() => {
-      if (this.notice?.kind !== "failed" && this.notice?.kind !== "rerateFailed") this.notice = null;
+      const kind = this.notice?.kind;
+      if (kind !== "failed" && kind !== "rerateFailed" && kind !== "feedbackFailed") this.notice = null;
     }, noticeDuration);
   }
 
-  // ---------- Report and Ask AI ----------
+  // ---------- The Study menu: report, Ask AI, and the app section (specs 015, 016, 046) ----------
 
+  /** The double-click and R: the menu with the card's rows, so only on a card that can be reported. */
   openReportMenu() {
-    if (this.canReport) this.isReportMenuShown = true;
+    if (this.canReport) this.showMenu();
+  }
+
+  /** The right-click (spec 046): whatever Study shows, except during an edit; the card's rows only if `canReport`. */
+  openMenu() {
+    if (this.editing === null) this.showMenu();
+  }
+
+  /** The menu always opens on its first step, not on the reasons it showed last time. */
+  private showMenu() {
+    this.isReportReasonsShown = false;
+    this.isReportMenuShown = true;
   }
 
   closeReportMenu() {
@@ -441,6 +469,28 @@ export class StudyStore {
     );
     if (url) this.env.open(url);
     copied.then((ok) => this.show({ kind: "asked", text: askNotice(app, ok) }));
+  }
+
+  /** "Send Feedback" in the menu: its dialog replaces the menu. */
+  openFeedback() {
+    this.isReportMenuShown = false;
+    this.isFeedbackShown = true;
+  }
+
+  submitFeedback() {
+    const message = this.feedbackMessage.trim();
+    if (!message) return;
+    this.isFeedbackShown = false;
+    this.notice = null;
+    // Cleared now, so text typed while this one is in flight isn't lost; a failure puts it back for the next try.
+    this.feedbackMessage = "";
+    this.api.sendFeedback(message).then(
+      () => this.show({ kind: "feedbackSent" }),
+      () => {
+        if (!this.feedbackMessage) this.feedbackMessage = message;
+        this.notice = { kind: "feedbackFailed" };
+      },
+    );
   }
 
   /** A photo on the card couldn't load: a broken prompt can't be asked, so the card is skipped; reported once. */
