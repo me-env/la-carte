@@ -659,7 +659,8 @@ final class NotesUITests: XCTestCase {
 
   /// 014d "Caption alignment and spacing" (2026-11-25), light + dark: on the revealed person card, with and without a
   /// photo, short and 3-line descriptions, a wrapping name: name and description centred on one axis (the photo's
-  /// midX, else the card's, ± 1 pt), both ≤ 288 pt wide, name → description `Theme.Spacing.s` (8 ± 1 pt), photo → name
+  /// midX, else the card's, ± 1 pt), both ≤ 288 pt wide (spec 042: without a photo the description
+  /// uses the full column, centred ± 4 pt), name → description `Theme.Spacing.s` (8 ± 1 pt), photo → name
   /// `Theme.Spacing.m` (16 ± 1 pt). Per-line ink centring is measured on the screenshots (QA report).
   @MainActor
   func testNotesStudy_personCaption() throws {
@@ -718,9 +719,19 @@ final class NotesUITests: XCTestCase {
     if !c.photo { XCTAssertFalse(photo.exists, "\(ctx): photo shown on a note without one") }
     let axis = c.photo ? photoF.midX : cardF.midX
     XCTAssertEqual(nameF.midX, axis, accuracy: 1, "\(ctx): name \(nameF) not centred on x \(axis)")
-    XCTAssertEqual(descF.midX, axis, accuracy: 1, "\(ctx): description \(descF) not centred on x \(axis)")
     XCTAssertLessThanOrEqual(nameF.width, 288 + 1, "\(ctx): name wider than the caption block \(nameF)")
-    XCTAssertLessThanOrEqual(descF.width, 288 + 1, "\(ctx): description wider than the caption block \(descF)")
+    if c.photo {
+      XCTAssertEqual(descF.midX, axis, accuracy: 1, "\(ctx): description \(descF) not centred on x \(axis)")
+      XCTAssertLessThanOrEqual(descF.width, 288 + 1, "\(ctx): description wider than the caption block \(descF)")
+    } else {
+      // Spec 042: with no photo row the description is not a caption; it uses the full column, block centred ± 4 pt.
+      XCTAssertEqual(descF.midX, axis, accuracy: 4, "\(ctx): description \(descF) not centred on x \(axis)")
+      XCTAssertGreaterThanOrEqual(descF.minX, cardF.minX, "\(ctx): description \(descF) overflows the card \(cardF)")
+      XCTAssertLessThanOrEqual(descF.maxX, cardF.maxX, "\(ctx): description \(descF) overflows the card \(cardF)")
+      if c.description == Self.longDescription {
+        XCTAssertGreaterThan(descF.width, 288 + 1, "\(ctx): long description kept the caption width \(descF) (042: full column)")
+      }
+    }
     XCTAssertEqual(descF.minY - nameF.maxY, 8, accuracy: 1, "\(ctx): name → description gap \(descF.minY - nameF.maxY) ≠ s (8)")
     if c.photo {
       XCTAssertEqual(nameF.minY - photoF.maxY, 16, accuracy: 1, "\(ctx): photo → name gap \(nameF.minY - photoF.maxY) ≠ m (16)")

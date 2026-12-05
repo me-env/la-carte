@@ -57,8 +57,11 @@ final class StudyLengthsUITests: XCTestCase {
     snapshot("study-lengths-shortq-longa-front", appearance: .light)
     reveal(app, nil)
     XCTAssertEqual(front.frame.midX, card.frame.midX, accuracy: 1, "short question not centred after reveal")
-    XCTAssertEqual(back.frame.minX, lead, accuracy: 1, "long answer not leading: \(back.frame) in \(card.frame)")
-    XCTAssertGreaterThan(back.frame.width, card.frame.width * 0.8, "long answer doesn't span the card: \(back.frame)")
+    // Spec 042: the long answer is an even, left-aligned block centred in the column (it was on the column's edge
+    // before 042).
+    let longA = inkLines(app, back.frame, card.frame)
+    note("QA042 by-length mitochondria answer lines \(longA)")
+    assertEvenAnswerBlock(longA, centreX: card.frame.midX, "mitochondria long answer")
     assertTextsReadable(in: app)
     snapshot("study-lengths-shortq-longa-back", appearance: .light)
   }
@@ -145,7 +148,7 @@ final class StudyLengthsUITests: XCTestCase {
 
   // MARK: - AC 10
 
-  /// AC 10: double-tap the revealed long front → `study.frontField` keeps its leading edge, and typing a short
+  /// AC 10: tap the revealed long front → `study.frontField` keeps its leading edge, and typing a short
   /// then a medium-length draft keeps the saved text's 22 pt line height (smaller than the 34 pt "la mer" field).
   @MainActor
   func testStudyLengths_inlineEditLongFront() {
@@ -154,7 +157,8 @@ final class StudyLengthsUITests: XCTestCase {
 
     waitForLabel(front, Self.short.0)
     reveal(app, Self.short.1)
-    front.doubleTap()
+    Thread.sleep(forTimeInterval: 0.6)  // spec 044 #4: a text tap within 0.5 s of the reveal is ignored
+    front.tap()
     XCTAssertTrue(field.waitFor(timeout: 5), "frontField missing on la mer")
     Thread.sleep(forTimeInterval: 0.6)
     let shortLine = field.frame.height
@@ -167,8 +171,8 @@ final class StudyLengthsUITests: XCTestCase {
     Thread.sleep(forTimeInterval: 0.4)
     let text = front.frame, answer = back.frame
     snapshot("study-lengths-long-revealed", appearance: .light)
-    front.doubleTap()
-    XCTAssertTrue(field.waitFor(timeout: 5), "frontField missing after double-tap on the long front")
+    front.tap()
+    XCTAssertTrue(field.waitFor(timeout: 5), "frontField missing after the tap on the long front")
     XCTAssertTrue(app.keyboards.firstMatch.waitFor(timeout: 5), "no keyboard")
     Thread.sleep(forTimeInterval: 0.6)
     XCTAssertEqual(field.frame.minX, text.minX, accuracy: 1, "frontField leading edge \(field.frame) vs text \(text)")
@@ -245,8 +249,8 @@ final class StudyLengthsUITests: XCTestCase {
     let text = front.frame, answer = back.frame
     snapshot("study-lengths-newline-revealed", appearance: .light)
 
-    front.doubleTap()
-    XCTAssertTrue(field.waitFor(timeout: 5), "frontField missing after double-tap")
+    front.tap()
+    XCTAssertTrue(field.waitFor(timeout: 5), "frontField missing after the tap")
     XCTAssertTrue(app.keyboards.firstMatch.waitFor(timeout: 5), "no keyboard")
     Thread.sleep(forTimeInterval: 0.6)
     XCTAssertEqual(back.frame.minY - field.frame.minY, answer.minY - text.minY, accuracy: 0.5,
@@ -456,7 +460,7 @@ final class StudyLengthsUITests: XCTestCase {
         // q.minX + (q.width - drawnWidth) / 2, while the revealed answer above is a block centred on that line.
         let shot = ColorProbe(at3x: XCUIScreen.main.screenshot().image.cgImage!)
         let drawnLeft = q.minX + (q.width - (inkMaxX(shot, q) - inkMinX(shot, q))) / 2
-        back.doubleTap()
+        back.tap()
         let field = el(app, "study.backField")
         XCTAssertTrue(field.waitFor(timeout: 5), "backField missing")
         Thread.sleep(forTimeInterval: 0.6)
@@ -474,7 +478,7 @@ final class StudyLengthsUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.4)
       }
       if names[i] == "2line-widerAnswer" {  // AC 10: a centred answer's field spans the column
-        back.doubleTap()
+        back.tap()
         let field = el(app, "study.backField")
         XCTAssertTrue(field.waitFor(timeout: 5), "backField missing")
         Thread.sleep(forTimeInterval: 0.6)

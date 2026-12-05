@@ -60,6 +60,7 @@ struct StudyActivityTests {
     now.withValue { $0 += 1.5 }
     await store.send(.revealTapped) {
       $0.isRevealed = true
+      $0.revealedAt = self.now.value
     }
     await store.send(.cardTapped)
     now.withValue { $0 += 2 }
@@ -93,6 +94,7 @@ struct StudyActivityTests {
     await load(store)
     await store.send(.revealTapped) {
       $0.isRevealed = true
+      $0.revealedAt = self.now.value
     }
 
     await store.send(.swipeChanged(fraction: 0.04)) {
@@ -125,6 +127,7 @@ struct StudyActivityTests {
     await load(store)
     await store.send(.revealTapped) {
       $0.isRevealed = true
+      $0.revealedAt = self.now.value
     }
     await store.send(.ratingTapped(.again)) {
       $0.isReviewing = true
@@ -221,7 +224,7 @@ struct StudyActivityTests {
       $0.apiClient.updateCard = { _, _, _ in saved }
     }
 
-    await store.send(.textDoubleTapped(.back)) {
+    await store.send(.textTapped(.back)) {
       $0.editing = .back
       $0.draft = "finding something good without looking for it"
     }
@@ -256,6 +259,7 @@ struct StudyActivityTests {
       $0.apiClient.isConfigured = { true }
       $0.activity = activity
       $0.activity.now = { now.value }
+      $0.date = DateGenerator { now.value }
       dependencies(&$0)
     }
     return (store, logged)

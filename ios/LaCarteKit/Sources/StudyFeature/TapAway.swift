@@ -62,8 +62,10 @@ struct TapAway: UIGestureRecognizerRepresentable {
   }
 
   final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-    /// Only a touch UIKit didn't route to the edit field, while the field stands still.
+    /// Only a touch UIKit didn't route to the edit field, while the field stands still. Never a double-tap's second
+    /// tap: its first tap opened the edit (spec 044 decision 2).
     func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+      guard touch.tapCount < 2 else { return false }
       guard let window = touch.window, let field = Self.firstResponder(in: window) else { return true }
       let routedToField = touch.view?.isDescendant(of: field) ?? false
       return !routedToField && !Self.isMoving(field)

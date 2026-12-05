@@ -182,6 +182,71 @@ describe("Study", () => {
     expect(document.querySelector("dialog[open]")).not.toBeNull();
   });
 
+  it("a click on the revealed back edits it, caret at the end; Enter saves (spec 044 AC 15)", async () => {
+    const { api } = await shown({ cards: [[basicCard("a", "serendipity", "luck")]] });
+    await press(" ");
+    const back = screen.getByTestId("study.back");
+    expect(back.classList).toContain("cursor-text");
+    await fireEvent.pointerDown(back, { clientX: 10, clientY: 10 });
+    await fireEvent.click(back, { detail: 1, clientX: 12, clientY: 14 });
+    const field = screen.getByTestId("study.backField") as HTMLTextAreaElement;
+    expect(document.activeElement).toBe(field);
+    expect(field.selectionStart).toBe(4);
+    await fireEvent.input(field, { target: { value: "luck!" } });
+    await fireEvent.keyDown(field, { key: "Enter" });
+    await settle();
+    expect(api.updateCard).toHaveBeenCalledWith("a", "serendipity", "luck!");
+  });
+
+  it("a click on the hidden front only reveals; hidden text has no text cursor (spec 044 ACs 16, 19)", async () => {
+    await shown({ cards: [[basicCard("a", "serendipity", "luck")]] });
+    const front = screen.getByTestId("study.front");
+    expect(front.classList).not.toContain("cursor-text");
+    await fireEvent.click(front, { detail: 1 });
+    expect(screen.getByTestId("study.back")).toBeTruthy();
+    expect(screen.queryByTestId("study.frontField")).toBeNull();
+    expect(screen.getByTestId("study.front").classList).toContain("cursor-text");
+  });
+
+  it("a person card's revealed text has no text cursor and a click on it opens no field (spec 044 AC 19)", async () => {
+    await shown({ cards: [[personCard("p")]] });
+    await press(" ");
+    expect(document.querySelector(".cursor-text")).toBeNull();
+    for (const el of screen.getAllByTestId("study.back")) await fireEvent.click(el, { detail: 1 });
+    expect(screen.queryByTestId("study.backField")).toBeNull();
+  });
+
+  it("a double-click on the hidden front reveals and opens neither field nor menu (spec 044 AC 16)", async () => {
+    await shown({ cards: [[basicCard("a")]] });
+    const front = screen.getByTestId("study.front");
+    await fireEvent.click(front, { detail: 1 });
+    await fireEvent.click(front, { detail: 2 });
+    await fireEvent.dblClick(front, { detail: 2 });
+    expect(screen.getByTestId("study.back")).toBeTruthy();
+    expect(screen.queryByTestId("study.frontField")).toBeNull();
+    expect(document.querySelector("dialog[open]")).toBeNull();
+  });
+
+  it("a click more than 6 px from its pointerdown (a selection) opens no field (spec 044 AC 17)", async () => {
+    await shown({ cards: [[basicCard("a")]] });
+    await press(" ");
+    const back = screen.getByTestId("study.back");
+    await fireEvent.pointerDown(back, { clientX: 10, clientY: 10 });
+    await fireEvent.click(back, { detail: 1, clientX: 40, clientY: 10 });
+    expect(screen.queryByTestId("study.backField")).toBeNull();
+  });
+
+  it("a double-click on the revealed back edits and opens no menu (spec 044 AC 18)", async () => {
+    await shown({ cards: [[basicCard("a")]] });
+    await press(" ");
+    await fireEvent.click(screen.getByTestId("study.back"), { detail: 1 });
+    const field = screen.getByTestId("study.backField");
+    await fireEvent.click(field, { detail: 2 });
+    await fireEvent.dblClick(field, { detail: 2 });
+    expect(screen.getByTestId("study.backField")).toBeTruthy();
+    expect(document.querySelector("dialog[open]")).toBeNull();
+  });
+
   it("Other… opens What's wrong? with Report disabled while blank (AC 16)", async () => {
     await shown({ cards: [[basicCard("a")]] });
     await press(" ");
