@@ -349,6 +349,75 @@ final class NotesUITests: XCTestCase {
     }
   }
 
+  /// Stub server: a photo over 300 KB (more than one socket buffer) reaches the client whole and the person card
+  /// shows it (not the grey loading fill, not the "not loaded" symbol).
+  @MainActor
+  func testNotesStudy_largePhotoLoads() throws {
+    XCTAssertGreaterThan(StubPhoto.largeJPEG.count, 300_000, "test photo too small to prove anything")
+    for appearance in Self.appearances {
+      XCUIDevice.shared.appearance = appearance
+      let server = StubAPIServer(handler: StubDeck([]).handle)
+      try server.start()
+      let photoURL = server.url + "/photos/large-ada.jpg"
+
+      // The bytes, straight from the runner: every one arrives.
+      let (received, _) = try awaitData(URL(string: photoURL)!)
+      XCTAssertEqual(received.count, StubPhoto.largeJPEG.count, "photo body cut short")
+      XCTAssertEqual(received, StubPhoto.largeJPEG, "photo body differs")
+
+      // On screen: the person card shows the photo.
+      let note = StubDeck.Note(type: "person", fields: ["photo": photoURL, "name": "Ada Example"],
+                               cards: [.init(prompt: ["photo"], answer: ["name", "description"],
+                                             due: Date(timeIntervalSince1970: 1_767_225_600))])
+      server.handler = StubDeck([], notes: [note]).handle
+      let app = launch(api: .live(server.url))
+      let photo = el(app, "study.photo")
+      XCTAssertTrue(photo.waitFor(timeout: 10), "no study.photo")
+      XCTAssertTrue(poll(timeout: 10) { Self.lumaSpread(photo.screenshot().image) > 40 },
+                    "photo not drawn (luma spread \(Self.lumaSpread(photo.screenshot().image)))")
+      XCTAssertEqual(photo.label, "Photo", "photo reported as not loaded")
+      snapshot("study-person-large-photo", appearance: appearance)
+      app.terminate()
+      server.stop()
+    }
+  }
+
+  /// GET from the runner itself, waiting for the whole body.
+  private func awaitData(_ url: URL) throws -> (Data, URLResponse?) {
+    let done = expectation(description: "GET \(url.path)")
+    nonisolated(unsafe) var result: (Data?, URLResponse?, Error?)
+    URLSession.shared.dataTask(with: url) { data, response, error in
+      result = (data, response, error)
+      done.fulfill()
+    }.resume()
+    wait(for: [done], timeout: 10)
+    if let error = result.2 { throw error }
+    return (result.0 ?? Data(), result.1)
+  }
+
+  /// Standard deviation of the luma (0–255) over every pixel: ≈ 0 for the flat loading fill, high for the noise photo.
+  static func lumaSpread(_ image: UIImage) -> Double {
+    guard let cg = image.cgImage else { return 0 }
+    let w = cg.width, h = cg.height
+    var pixels = [UInt8](repeating: 0, count: w * h * 4)
+    let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+      guard let ctx = CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+      ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+      return true
+    }
+    guard drawn else { return 0 }
+    var sum = 0.0, sumSquares = 0.0
+    for i in stride(from: 0, to: pixels.count, by: 4) {
+      let luma = 0.299 * Double(pixels[i]) + 0.587 * Double(pixels[i + 1]) + 0.114 * Double(pixels[i + 2])
+      sum += luma
+      sumSquares += luma * luma
+    }
+    let n = Double(w * h)
+    return (sumSquares / n - (sum / n) * (sum / n)).squareRoot()
+  }
+
   // MARK: - 014d person card text (design 2026-11-22)
 
   /// Made-up people, one note each (no sibling burying): every direction, short and long descriptions.
