@@ -11,7 +11,9 @@
     | "gear"
     | "back"
     | "uturnBackward"
-    | "stack";
+    | "stack"
+    | "filter"
+    | "filterFill";
 </script>
 
 <script lang="ts">
@@ -55,6 +57,15 @@
     <path d="M9 14L4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
   {:else if name === "back"}
     <path d="M15 5l-7 7 7 7" />
+  {:else if name === "filter"}
+    <!-- line.3.horizontal.decrease.circle (spec 045). -->
+    <circle cx="12" cy="12" r="9.5" /><path d="M7.5 8.5h9M9 12h6M10.5 15.5h3" />
+  {:else if name === "filterFill"}
+    <!-- line.3.horizontal.decrease.circle.fill: an ink disc, the lines cut out in the background. -->
+    <circle cx="12" cy="12" r="10.25" fill="currentColor" stroke="none" /><path
+      class="stroke-background"
+      d="M7.5 8.5h9M9 12h6M10.5 15.5h3"
+    />
   {:else if name === "xmarkCircleFill"}
     <!-- §12 item 10's 17-unit glyph on this 24 grid: a full disc, an x from 6 to 11 (×24/17), cut in surface. -->
     <circle cx="12" cy="12" r="12" fill="currentColor" stroke="none" /><path

@@ -7,12 +7,14 @@ import { ApiError, type Api } from "../src/lib/api";
 import { aiAppStorageKey } from "../src/lib/askAI";
 import type { Session } from "../src/lib/session";
 import { themeStorageKey } from "../src/lib/theme";
+import { searchDelay } from "../src/state/deck.svelte";
 import { autoRefreshInterval } from "../src/state/study.svelte";
 import type { Note, PersonalToken } from "../src/lib/types";
 import { note, settle, stats } from "./fakes";
 import tokenCreated from "./fixtures/token-created.json";
 
 afterEach(() => {
+  vi.useRealTimers();
   history.replaceState(null, "", "/app/");
   delete document.documentElement.dataset.theme;
   localStorage.clear();
@@ -120,6 +122,39 @@ describe("App routes", () => {
   it("an unknown /app/* path becomes /app/", async () => {
     await start("/app/nowhere");
     expect(location.pathname).toBe("/app/");
+  });
+
+  it("the filter starts at All each time Cards opens; Settings over Cards keeps it (spec 045 AC 10)", async () => {
+    const api = await start("/app/cards");
+    const filter = () => screen.getByTestId("deck.filter").getAttribute("aria-label");
+    await fireEvent.click(screen.getByTestId("deck.filter.person"));
+    await settle();
+    expect([filter(), api.notes.mock.calls.at(-1)]).toEqual(["Filter: People", [undefined, "person"]]);
+    await fireEvent.click(screen.getByTestId("deck.settings"));
+    await settle();
+    await back();
+    expect(filter()).toBe("Filter: People");
+
+    await fireEvent.click(screen.getByTestId("deck.close"));
+    await fireEvent.click(screen.getByTestId("study.deck"));
+    await settle();
+    expect([filter(), api.notes.mock.calls.at(-1)]).toEqual(["Filter", [undefined, undefined]]);
+  });
+
+  it("Study straight to the editor with a search and a filter on: the filter is All and the search reloads (AC 10)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const api = await start("/app/cards");
+    await fireEvent.input(screen.getByTestId("deck.search"), { target: { value: "n" } });
+    vi.advanceTimersByTime(searchDelay);
+    await fireEvent.click(screen.getByTestId("deck.filter.person"));
+    await settle();
+    expect(api.notes.mock.calls.at(-1)).toEqual(["n", "person"]);
+    await fireEvent.click(screen.getByTestId("deck.close"));
+    await fireEvent.click(screen.getByTestId("study.add"));
+    await settle();
+    expect(location.pathname).toBe("/app/cards/new");
+    const filter = screen.getByTestId("deck.filter").getAttribute("aria-label");
+    expect([filter, api.notes.mock.calls.at(-1)]).toEqual(["Filter", ["n", undefined]]);
   });
 
   it("the gear opens Settings over Cards; Back returns to Cards (AC 36)", async () => {

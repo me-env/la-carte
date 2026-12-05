@@ -666,4 +666,25 @@ extension XCTestCase {
     // Drop specks (e.g. an umlaut's dots or a hyphen alone in a row band are joined to their line by y overlap).
     return result.filter { $0.maxY - $0.minY > 4 }
   }
+
+  /// Spec 042: a 3+ line answer under a centred question is an even block. Every line on one left edge (±4 pt), the
+  /// last ≥ 50 % of the widest, the block (left edge + widest / 2) centred on `centreX` (±4 pt): the column's centre,
+  /// or under layout D the question's widest line's centre, in which case the block also stays inside `within` (±2).
+  func assertEvenAnswerBlock(_ lines: [Line], centreX: CGFloat, within: ClosedRange<CGFloat>? = nil, _ ctx: String,
+                             file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertGreaterThanOrEqual(lines.count, 3, "\(ctx): answer not 3+ lines \(lines)", file: file, line: line)
+    guard let edge = lines.map(\.minX).min(), let right = lines.map(\.maxX).max(),
+          let widest = lines.map(\.width).max(), let last = lines.last else { return }
+    for l in lines {
+      XCTAssertEqual(l.minX, edge, accuracy: 4, "\(ctx): line off the left edge \(l) vs \(edge)", file: file, line: line)
+    }
+    XCTAssertGreaterThanOrEqual(last.width, widest * 0.5, "\(ctx): last line \(last.width) < 50 % of \(widest)",
+                                file: file, line: line)
+    XCTAssertEqual(edge + widest / 2, centreX, accuracy: 4,
+                   "\(ctx): block centre \(edge + widest / 2) vs \(centreX)", file: file, line: line)
+    if let within {
+      XCTAssertGreaterThanOrEqual(edge, within.lowerBound - 2, "\(ctx): answer starts left of \(within)", file: file, line: line)
+      XCTAssertLessThanOrEqual(right, within.upperBound + 2, "\(ctx): answer ends right of \(within)", file: file, line: line)
+    }
+  }
 }

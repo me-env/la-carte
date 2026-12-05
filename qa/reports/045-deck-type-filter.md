@@ -1,0 +1,53 @@
+# QA: 045 Filter the card list by type
+
+## Web (045b)
+
+Verdict: **PASS** (AC 15 amended by the manager, see below)
+Date: 2026-12-05 · Branch `filter-web` at `2883e23` (app code under test; the QA commit adds only tests, report, spec id)
+Run: `qa/screenshots/045-web/` (screens in `web/chromium/` and `web/webkit/`, logs in `logs/`)
+Commands: full suite `scripts/web-e2e.sh 045-web` (Chromium + WebKit, 454 tests): every test passed except
+`deckFilter_menu_1280` (the original AC 15 focus check), so no regression in earlier features. After the AC 15
+amendment, `scripts/web-e2e.sh 045-web deck-filter.spec.ts`: ✅ 22 passed, 2 skipped (WebKit dark, by design).
+Tests: `web/e2e/deck-filter.spec.ts` (`deckFilter_screens_<390|1280>_<light|dark>`, `deckFilter_types_*`,
+`deckFilter_noFlash_*`, `deckFilter_menu_*`, `deckFilter_reset_*`), against the real API. 390 × 844 with touch
+(action sheet) and 1280 × 800 (popover), 2×. Screens light + dark in Chromium, light in WebKit.
+
+### Acceptance criteria
+| # | Result | Evidence |
+|---|---|---|
+| 1 | PASS | `deck.filter` right after the search field, same row (centres < 2 px apart), label "Filter", outline glyph. `web-deck-filter-idle-390-light.png`, `web-deck-filter-menu-1280-light.png` |
+| 2 | PASS | Options in order `deck.filter.all/basic/person/station` with text All, Questions, People, Stations; only All checked. `web-deck-filter-menu-390-dark.png` (action sheet), `web-deck-filter-menu-1280-light.png` (popover) |
+| 3 | PASS | Each option shows exactly the API's ids for that type, stations included (Paris 3bis imported); one request `limit=500&type=<t>`, no `query`. `deckFilter_types_*`, `web-deck-filter-stations-390-light.png`, `web-deck-filter-active-390-dark.png` |
+| 4 | PASS | People: `aria-label="Filter: People"`, filled disc, checkmark on People in the reopened menu; back on All: outline, "Filter". `web-deck-filter-active-*` |
+| 5 | PASS | People + "bak" lists Josephine Baker only (not the "bakery" question); one request `query=bak&type=person` (typing debounced). A held Questions response released after People is picked does not replace People. `web-deck-filter-search-1280-light.png`, `deckFilter_noFlash_*` |
+| 6 | PASS | (unit-owned; also checked on screen) with the People response held, the other rows go within 300 ms; with the unfiltered reload held, All shows the whole deck at once. A MutationObserver saw no state with 0 rows or a message. `deckFilter_noFlash_*` |
+| 7 | PASS | Stations on a deck without stations: "No Stations", "Show all cards to see the rest of your deck.", `deck.filter.showAll` "Show All"; tapping it sets All and lists all 5 notes. `web-deck-filter-empty-390-light.png` |
+| 8 | PASS | People + "thank": `No Results for "thank"`, "in People", `deck.filter.searchAll` "Search All Cards"; tapping it sets All, keeps "thank" and lists the gratitude question. `web-deck-filter-search-empty-1280-dark.png` |
+| 9 | PASS | Unit-owned (vitest). The existing E2E for these states passed in the same run (`search-clear`, `cards`, `desktop`) |
+| 10 | PASS | Starts at All (label, outline glyph, every type listed) after closing and reopening Cards, after re-entering through Study's Add/New card and the editor, and after a reload of `/app/cards`. Nothing in local/session storage. `deckFilter_reset_*` |
+| 11 | PASS (unit) | Unit-owned; vitest not re-judged here |
+| 12 | PASS (unit) | Unit-owned |
+| 13 | PASS | Wide: with People on, the sidebar `nav.cards.count` still reads 5. `web-deck-filter-active-1280-*` |
+| 14 | PASS | `deck.count` reads "2 notes · 2 cards" with People on (narrow footnote, wide header "1 note · 1 card" with "bak"). `web-deck-filter-active-390-dark.png`, `web-deck-filter-search-1280-light.png` |
+| 15 | PASS | Esc, a choice and (narrow) Cancel or a backdrop tap close the menu with focus back on `deck.filter`; wide click outside closes the popover and focus follows the click (the focusable container under the pointer), as amended AC 15 states; options are `menuitemradio` with `aria-checked`. `deckFilter_menu_*` |
+| 16 | PASS | Computed colour of `deck.filter` equals `deck.add` in both states and schemes. Measured (screen-sample `at`): filled disc #1C1C1C in light, #F2F2F0 in dark, the same as the Add stroke; no accent |
+
+Accessibility-only checks (text sizes, VoiceOver) deferred per docs/testing.md.
+
+### Visual review (docs/design-system.md checklist)
+- [x] background edge to edge, light + dark
+- [x] nothing competes with the list; the glyph is ink, no tint, no accent
+- [x] filter button aligned with the search field (narrow 44 px; wide matches the compact search field height of the desktop pane)
+- [x] empty-state copy centred, wraps cleanly at 390
+- [x] action sheet and popover match the existing row menu (`deck.menu`) styling
+- Note (not a bug): in WebKit the focus ring shows on `deck.filter` after a menu choice made with the pointer
+  (`webkit/web-deck-filter-stations-390-light.png`); Chromium shows none. It follows from focus returning to the
+  button (AC 15) and WebKit's `:focus-visible` rules for programmatic focus.
+
+### Bugs
+None open.
+
+Resolved by a spec change (manager, 2026-12-05): the first run failed `deckFilter_menu_1280` because a wide click outside
+left focus on the Shell's content container, not on `deck.filter`. Following the WAI-ARIA menu-button pattern, AC 15
+now reads "click outside closes the popover; focus follows the click (Esc and a choice return focus to
+`deck.filter`)"; the app was not changed and the test asserts the amended behaviour.
