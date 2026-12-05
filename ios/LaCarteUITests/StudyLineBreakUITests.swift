@@ -5,8 +5,8 @@ import XCTest
 /// - a long multi-word centred question is balanced: its two lines have even widths, not a full line over a stub;
 /// - a one-word side (a long German compound) is not balanced: it wraps (hyphenates) with a full first line, and its
 ///   ink and frame stay inside the card column and the screen (no clipping);
-/// - layout D: under a centred question whose widest line fills the column, a leading answer starts on that line's
-///   left edge and never runs past its right edge;
+/// - layout D: under a centred question whose widest line fills the column, a leading answer is a block no wider than
+///   that line and centred on it (spec 042 AC 3);
 /// - the caught-up title (`study.message`), the empty message and its detail (`study.message`, `study.detail`) still
 ///   resolve now that `.balancedLines()` wraps them (reviewer's request).
 final class StudyLineBreakUITests: XCTestCase {
@@ -85,10 +85,8 @@ final class StudyLineBreakUITests: XCTestCase {
     XCTAssertGreaterThanOrEqual(a.count, 2, "wide: answer not multi-line \(a)")
     if let widest = q.max(by: { $0.width < $1.width }) {
       XCTAssertGreaterThanOrEqual(widest.width, card.frame.width * 0.85 - 2, "wide fixture: widest line < 85 % \(widest)")
-      for (i, l) in a.enumerated() {
-        XCTAssertEqual(l.minX, widest.minX, accuracy: 3, "layout D: answer line \(i + 1) not on the question's widest line edge \(l) vs \(widest)")
-        XCTAssertLessThanOrEqual(l.maxX, widest.maxX + 3, "layout D: answer line \(i + 1) past the widest line \(l) vs \(widest)")
-      }
+      // Spec 042 AC 3: the answer block is no wider than that line and centred on it.
+      assertLayoutD(a, widest, "wide \(appearance)")
     }
     snapshot("study-wrap-wide-back", appearance: appearance)
     rateGood(app, next: Self.compound.0)
@@ -372,5 +370,267 @@ extension StudyLineBreakUITests {
     let start = origin.withOffset(CGVector(dx: from == 0 ? 0 : window.width * from - 1, dy: window.midY))
     let end = origin.withOffset(CGVector(dx: window.width * to, dy: window.midY))
     start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0)
+  }
+}
+
+// MARK: - Spec 042: long answer layout
+
+/// Spec 042 (docs/specs/042-long-answer-layout.md), light and dark, synthetic cards only:
+/// - AC 1, 2: basic card, centred question, long back B: 3+ lines on one left edge, last ≥ 50 % of the widest, the block
+///   (left edge + widest / 2) within 4 pt of the column centre;
+/// - AC 3: layout D (question's widest line ≥ 85 % of the column): the answer block no wider than that line, centred on it;
+/// - AC 4: under a 3+ line (leading) question, the answer shares the question's left edge (±1 pt frame, ±3 pt ink);
+/// - AC 5 (amended): a 1–2 line answer: lines centred, line widths unchanged from main (a notch is only logged);
+/// - AC 6, 7: person card with no photo, name → description: long P as AC 1/2 and wider than the caption width;
+///   short: 1–2 centred lines, no notch;
+/// - AC 8: with a photo: the caption (centred on the photo, within the caption width, balanced);
+/// - manager decision (1): description → name with no photo keeps the full column after reveal, in body like any
+///   revealed prompt description (with a photo it
+///   becomes the caption: `testStudyLineBreak_personDescription_*`, case long-q);
+/// - AC 9: nothing past the column, text found by its full label (unchanged). Breaks at spaces only: checked by OCR
+///   on the screenshots (qa/reports/042-long-answer-layout.md).
+extension StudyLineBreakUITests {
+  static let longBack = "The shared configuration repository and build system that owns service routes, releases, "
+    + "and cluster settings."
+  static let longPerson = "PRX (radio side). Head of audio/video distribution projects, North Radio group. Main "
+    + "scoping contact: ingest workflow, SFTP drop to the partner portal; entry point for the named radio tech contact "
+    + "(compliance referent still TBD)."
+  static let shortPerson = "Audio lead, North Radio."
+  static let layoutDFront = "Which internal tool owns the service routes and the release settings?"
+  static let leadingFront = "Which shared repository holds the service routes, the release settings, the cluster "
+    + "configuration and the build system for every team in the company?"
+  static let shortBack = "The shared configuration repository and its build system"
+  /// `shortBack`'s line widths on main (pt): a wider second line, an older defect (spec 042 AC 5, backlog follow-up).
+  static let shortBackOnMain: [CGFloat] = [189.3, 229.7]
+
+  @MainActor func testStudyLineBreak_longAnswer_light() throws { try runLongAnswer(.light) }
+  @MainActor func testStudyLineBreak_longAnswer_dark() throws { try runLongAnswer(.dark) }
+
+  @MainActor
+  private func runLongAnswer(_ appearance: XCUIDevice.Appearance) throws {
+    XCUIDevice.shared.appearance = appearance
+    let server = StubAPIServer()
+    try server.start()  // first: the photo URL needs its port
+    let base = Date(timeIntervalSince1970: 1_767_225_600)
+    let at = { (i: Int) in base.addingTimeInterval(Double(i) * 60) }
+    let basics = [("Platform repo?", Self.longBack), (Self.layoutDFront, Self.longBack),
+                  (Self.leadingFront, Self.longBack), ("Config repo?", Self.shortBack)]
+    var cards = basics.enumerated().map { i, c in
+      StubDeck.Card(id: "B0B0B0D\(i)-0000-0000-0000-00000000000\(i)", front: c.0, back: c.1, state: "review",
+                    due: at(i), createdAt: at(i))
+    }
+    cards.append(StubDeck.Card(id: "B0B0B0D9-0000-0000-0000-000000000009", front: "la mer", back: "the sea",
+                               state: "review", due: at(20), createdAt: base))
+    let person = { (i: Int, name: String, description: String, photo: Bool, prompt: [String], answer: [String]) in
+      var fields = ["name": name, "description": description]
+      if photo { fields["photo"] = server.url + "/photos/p\(i).png" }
+      return StubDeck.Note(type: "person", fields: fields,
+                           cards: [.init(prompt: prompt, answer: answer, state: "review", due: at(i))])
+    }
+    let notes = [
+      person(4, "Lise Moreau", Self.longPerson, false, ["name"], ["description"]),
+      person(5, "Noa Lindqvist", Self.shortPerson, false, ["name"], ["description"]),
+      person(6, "Ines Varga", Self.longPerson, false, ["description"], ["name"]),
+      person(7, "Theo Marchal", Self.longPerson, true, ["name"], ["photo", "description"]),
+    ]
+    let deck = StubDeck(cards, notes: notes)
+    server.handler = deck.handle
+    defer { server.stop() }
+    let app = launch(api: .live(server.url))
+    let card = el(app, "study.card"), front = el(app, "study.front"), back = el(app, "study.back")
+    let window = app.windows.firstMatch.frame
+    let ctx = { (tag: String) in "042 \(tag) \(appearance)" }
+
+    // AC 1, 2, 9: centred question, long answer B.
+    waitForLabel(front, basics[0].0)
+    Thread.sleep(forTimeInterval: 0.6)
+    reveal(app, Self.longBack)
+    var q = inkLines(app, front.frame, card.frame)
+    var a = inkLines(app, back.frame, card.frame)
+    note("\(ctx("B")) card \(card.frame) front \(front.frame) back \(back.frame) q \(q) a \(a) widths \(a.map(\.width))")
+    XCTAssertEqual(q.count, 1, "\(ctx("B")): question not one centred line \(q)")
+    assertEvenBlock(a, column: card.frame, ctx("B"))
+    assertInside(a, back.frame, card: card.frame, window: window, ctx("B"))
+    snapshot("study-basic-long-answer", appearance: appearance)
+    rateGood(app, next: basics[1].0)
+
+    // AC 3: layout D.
+    reveal(app, Self.longBack)
+    q = inkLines(app, front.frame, card.frame)
+    a = inkLines(app, back.frame, card.frame)
+    note("\(ctx("D")) front \(front.frame) back \(back.frame) q \(q) a \(a) widths q \(q.map(\.width)) a \(a.map(\.width))")
+    XCTAssertEqual(q.count, 2, "\(ctx("D")): question not two lines \(q)")
+    if let widest = q.max(by: { $0.width < $1.width }) {
+      XCTAssertGreaterThanOrEqual(widest.width, card.frame.width * 0.85, "\(ctx("D")) fixture: widest < 85 % \(widest)")
+      for l in q { XCTAssertEqual(l.midX, card.frame.midX, accuracy: 3, "\(ctx("D")): question not centred \(l)") }
+      assertLayoutD(a, widest, ctx("D"))
+    }
+    XCTAssertGreaterThanOrEqual(a.count, 3, "\(ctx("D")): answer not 3+ lines \(a)")
+    assertInside(a, back.frame, card: card.frame, window: window, ctx("D"))
+    snapshot("study-basic-long-answer-layoutD", appearance: appearance)
+    rateGood(app, next: basics[2].0)
+
+    // AC 4: under a 3+ line (leading) question the answer shares its left edge (#16).
+    reveal(app, Self.longBack)
+    q = inkLines(app, front.frame, card.frame)
+    a = inkLines(app, back.frame, card.frame)
+    note("\(ctx("lead")) front \(front.frame) back \(back.frame) q \(q) a \(a)")
+    XCTAssertGreaterThanOrEqual(q.count, 3, "\(ctx("lead")) fixture: question not 3+ lines \(q)")
+    XCTAssertEqual(back.frame.minX, front.frame.minX, accuracy: 1, "\(ctx("lead")): answer frame edge \(back.frame) vs \(front.frame)")
+    if let qe = q.map(\.minX).min(), let ae = a.map(\.minX).min() {
+      XCTAssertEqual(ae, qe, accuracy: 3, "\(ctx("lead")): answer ink edge \(ae) vs question \(qe)")
+    }
+    snapshot("study-basic-leading-question", appearance: appearance)
+    rateGood(app, next: basics[3].0)
+
+    reveal(app, Self.shortBack)
+    a = inkLines(app, back.frame, card.frame)
+    note("\(ctx("short")) back \(back.frame) a \(a) widths \(a.map(\.width))")
+    // AC 5 (amended): centred, line widths unchanged from main (measured on main 7915749, iPhone 17 Pro).
+    assertCentredAsMain(a, column: card.frame, main: Self.shortBackOnMain, ctx("short"))
+    snapshot("study-basic-short-answer", appearance: appearance)
+    el(app, "study.rate.good").tap()
+
+    // AC 6: person, no photo, long description revealed.
+    let longDesc = text(app, Self.longPerson)
+    XCTAssertTrue(text(app, "Lise Moreau").waitFor(timeout: 10), "\(ctx("P")): name question not shown")
+    Thread.sleep(forTimeInterval: 0.6)
+    el(app, "study.reveal").tap()
+    XCTAssertTrue(longDesc.waitFor(timeout: 5), "\(ctx("P")): description not found by its full label")
+    XCTAssertTrue(el(app, "study.rate.good").waitFor(timeout: 3), "ratings missing")
+    Thread.sleep(forTimeInterval: 0.9)
+    XCTAssertFalse(el(app, "study.photo").exists, "\(ctx("P")) fixture: a photo is shown")
+    XCTAssertEqual(copies(app, Self.longPerson), 1, "\(ctx("P")): description shown more than once")
+    a = inkLines(app, longDesc.frame, card.frame)
+    note("\(ctx("P")) desc \(longDesc.frame) card \(card.frame) a \(a) widths \(a.map(\.width))")
+    assertEvenBlock(a, column: card.frame, ctx("P"))
+    assertWiderThanCaption(a, ctx("P"))
+    assertInside(a, longDesc.frame, card: card.frame, window: window, ctx("P"))
+    snapshot("study-person-nophoto-description-long", appearance: appearance)
+    el(app, "study.rate.good").tap()
+
+    // AC 7: person, no photo, short description revealed.
+    XCTAssertTrue(text(app, "Noa Lindqvist").waitFor(timeout: 10), "\(ctx("Pshort")): name question not shown")
+    Thread.sleep(forTimeInterval: 0.6)
+    el(app, "study.reveal").tap()
+    let shortDesc = text(app, Self.shortPerson)
+    XCTAssertTrue(shortDesc.waitFor(timeout: 5), "\(ctx("Pshort")): description not found by its label")
+    Thread.sleep(forTimeInterval: 0.9)
+    a = inkLines(app, shortDesc.frame, card.frame)
+    note("\(ctx("Pshort")) desc \(shortDesc.frame) a \(a) widths \(a.map(\.width))")
+    assertCentredBalanced(a, column: card.frame, ctx("Pshort"))
+    snapshot("study-person-nophoto-description-short", appearance: appearance)
+    el(app, "study.rate.good").tap()
+
+    // Manager decision (1): description → name, no photo: the full column before and after reveal.
+    let promptDesc = text(app, Self.longPerson)
+    XCTAssertTrue(promptDesc.waitFor(timeout: 10), "\(ctx("Pq")): description question not shown")
+    XCTAssertTrue(el(app, "study.answerHint").waitFor(timeout: 5), "\(ctx("Pq")): no hint")
+    Thread.sleep(forTimeInterval: 0.6)
+    let before = inkLines(app, promptDesc.frame, card.frame)
+    note("\(ctx("Pq")) question \(promptDesc.frame) lines \(before) widths \(before.map(\.width))")
+    // As the prompt: the design system's rule for the question (last line ≥ 45 %, docs/design-system.md).
+    assertEvenBlock(before, column: card.frame, minLast: 0.45, ctx("Pq question"))
+    snapshot("study-person-nophoto-description-prompt", appearance: appearance)
+    el(app, "study.reveal").tap()
+    XCTAssertTrue(text(app, "Ines Varga").waitFor(timeout: 5), "\(ctx("Pq")): name not revealed")
+    Thread.sleep(forTimeInterval: 0.9)
+    let after = inkLines(app, promptDesc.frame, card.frame)
+    note("\(ctx("Pq")) revealed \(promptDesc.frame) lines \(after) widths \(after.map(\.width))")
+    assertEvenBlock(after, column: card.frame, ctx("Pq revealed"))
+    assertWiderThanCaption(after, ctx("Pq revealed"))
+    snapshot("study-person-nophoto-description-prompt-revealed", appearance: appearance)
+    el(app, "study.rate.good").tap()
+
+    // AC 8: with a photo, the caption is unchanged.
+    XCTAssertTrue(text(app, "Theo Marchal").waitFor(timeout: 10), "\(ctx("photo")): name question not shown")
+    Thread.sleep(forTimeInterval: 0.6)
+    el(app, "study.reveal").tap()
+    let photo = el(app, "study.photo")
+    XCTAssertTrue(photo.waitFor(timeout: 5), "\(ctx("photo")): no photo after reveal")
+    waitForLabel(photo, "Photo")
+    let caption = text(app, Self.longPerson)
+    XCTAssertTrue(caption.waitFor(timeout: 5), "\(ctx("photo")): caption not found by its label")
+    Thread.sleep(forTimeInterval: 0.9)
+    a = inkLines(app, caption.frame, card.frame)
+    note("\(ctx("photo")) caption \(caption.frame) photo \(photo.frame) a \(a) widths \(a.map(\.width))")
+    let cap = photo.frame.insetBy(dx: -Self.captionInset, dy: 0)
+    XCTAssertGreaterThanOrEqual(a.count, 3, "\(ctx("photo")): caption not 3+ lines \(a)")
+    for l in a {
+      XCTAssertEqual(l.midX, photo.frame.midX, accuracy: 3, "\(ctx("photo")): caption line not centred \(l)")
+      XCTAssertGreaterThanOrEqual(l.minX, cap.minX - 1, "\(ctx("photo")): caption past the caption width \(l)")
+      XCTAssertLessThanOrEqual(l.maxX, cap.maxX + 1, "\(ctx("photo")): caption past the caption width \(l)")
+    }
+    for (x, y) in zip(a, a.dropFirst()) {
+      XCTAssertLessThanOrEqual(y.width - x.width, cap.width * 0.15, "\(ctx("photo")): caption notch \(y) vs \(x)")
+    }
+    snapshot("study-person-photo-description", appearance: appearance)
+    el(app, "study.rate.good").tap()
+    waitForLabel(front, "la mer")
+    app.terminate()
+  }
+
+  /// 3+ lines on one left edge (±4 pt of ink), the last ≥ `minLast` (50 %) of the widest, the block centre (left edge + widest / 2)
+  /// within 4 pt of the column centre.
+  private func assertEvenBlock(_ lines: [Line], column: CGRect, minLast: CGFloat = 0.5, _ ctx: String,
+                               file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertGreaterThanOrEqual(lines.count, 3, "\(ctx): not 3+ lines \(lines)", file: file, line: line)
+    guard let edge = lines.map(\.minX).min(), let widest = lines.map(\.width).max(), let last = lines.last else { return }
+    for l in lines {
+      XCTAssertEqual(l.minX, edge, accuracy: 4, "\(ctx): line not on the left edge \(l) vs \(edge)", file: file, line: line)
+    }
+    XCTAssertGreaterThanOrEqual(last.width, widest * minLast, "\(ctx): last line \(last.width) < \(minLast) × \(widest)",
+                                file: file, line: line)
+    let centre = edge + widest / 2
+    note("\(ctx) block centre \(centre) column centre \(column.midX) last/widest \(last.width / widest)")
+    XCTAssertEqual(centre, column.midX, accuracy: 4, "\(ctx): block centre \(centre) vs column \(column.midX)",
+                   file: file, line: line)
+  }
+
+  /// Layout D: the answer block no wider than the question's widest line, centred on it (±4 pt).
+  private func assertLayoutD(_ a: [Line], _ widest: Line, _ ctx: String) {
+    guard let edge = a.map(\.minX).min(), let right = a.map(\.maxX).max() else {
+      return XCTFail("\(ctx): no answer lines")
+    }
+    XCTAssertGreaterThanOrEqual(edge, widest.minX - 2, "\(ctx): answer starts left of the widest line \(edge) vs \(widest)")
+    XCTAssertLessThanOrEqual(right, widest.maxX + 2, "\(ctx): answer past the widest line \(right) vs \(widest)")
+    let centre = edge + (right - edge) / 2
+    XCTAssertEqual(centre, widest.midX, accuracy: 4, "\(ctx): answer block centre \(centre) vs widest line \(widest.midX)")
+  }
+
+  /// 1–2 lines, each centred (±4 pt of the column centre), no line wider than the one above (+1 pt).
+  private func assertCentredBalanced(_ lines: [Line], column: CGRect, _ ctx: String) {
+    XCTAssertTrue((1...2).contains(lines.count), "\(ctx): not 1–2 lines \(lines)")
+    for l in lines { XCTAssertEqual(l.midX, column.midX, accuracy: 4, "\(ctx): line not centred \(l)") }
+    for (x, y) in zip(lines, lines.dropFirst()) {
+      XCTAssertLessThanOrEqual(y.width, x.width + 1, "\(ctx): line wider than the one above \(y) vs \(x)")
+    }
+  }
+
+  /// AC 5 (amended): every line centred (±4 pt), the same line count and widths (±2 pt) as on main. A wider second
+  /// line (a notch) is logged, not failed: it is main's too.
+  private func assertCentredAsMain(_ lines: [Line], column: CGRect, main: [CGFloat], _ ctx: String) {
+    for l in lines { XCTAssertEqual(l.midX, column.midX, accuracy: 4, "\(ctx): line not centred \(l)") }
+    XCTAssertEqual(lines.count, main.count, "\(ctx): line count \(lines.count) differs from main's \(main.count)")
+    for (l, m) in zip(lines, main) {
+      XCTAssertEqual(l.width, m, accuracy: 2, "\(ctx): line width \(l.width) differs from main's \(m)")
+    }
+    let notch = zip(lines, lines.dropFirst()).map { $1.width - $0.width }.max() ?? 0
+    note("\(ctx) notch (widest growth over the line above) \(notch) pt, main \(main)")
+  }
+
+  /// Wider than the caption width (photo 240 + 2 × 24 = 288 pt): the block uses the column.
+  private func assertWiderThanCaption(_ lines: [Line], _ ctx: String) {
+    let widest = lines.map(\.width).max() ?? 0
+    XCTAssertGreaterThan(widest, 240 + 2 * Self.captionInset, "\(ctx): widest line \(widest) within the caption width")
+  }
+
+  /// Ink inside the column and the screen; the frame inside the screen.
+  private func assertInside(_ lines: [Line], _ frame: CGRect, card: CGRect, window: CGRect, _ ctx: String) {
+    XCTAssertTrue(frame.width > 0 && window.contains(frame), "\(ctx): frame \(frame) not inside the screen")
+    for l in lines {
+      XCTAssertGreaterThanOrEqual(l.minX, card.minX - 1, "\(ctx): ink past the column \(l)")
+      XCTAssertLessThanOrEqual(l.maxX, card.maxX + 1, "\(ctx): ink past the column \(l)")
+    }
   }
 }

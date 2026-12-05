@@ -16,6 +16,9 @@ export const tierClass: Record<Tier, string> = {
 /** One axis per paragraph: 1–2 lines centred and balanced, 3+ leading and pretty. */
 export const centredClass = "text-center text-balance card-wrap";
 export const leadingClass = "text-left text-pretty card-wrap";
+/** A leading answer under a centred question (spec 042): left, balanced (pretty re-wraps once the box shrinks to its
+ *  widest line, balance keeps its lines), the block centred in the column (`fitToWidestLine`). */
+export const centredBlockClass = "self-center text-left text-balance card-wrap";
 
 const segmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
 
@@ -105,4 +108,41 @@ export function descriptionRuns(text: string): { text: string; joined: boolean }
   });
   end();
   return runs;
+}
+
+/** The width of the widest drawn line, from a text's client rects (`Range.getClientRects()`): rects whose vertical
+ *  middles fall inside one another's top–bottom are one line (spans of one line, e.g. a joined run). Empty rects are
+ *  left out. A leading block shrinks to this width so it can be centred on its widest line (spec 042). */
+export function widestLine(rects: Iterable<{ top: number; bottom: number; left: number; right: number }>): number {
+  const lines: { top: number; bottom: number; left: number; right: number }[] = [];
+  for (const rect of rects) {
+    if (rect.right - rect.left <= 0) continue;
+    const middle = (rect.top + rect.bottom) / 2;
+    const line = lines.find((l) => middle >= l.top && middle <= l.bottom);
+    if (!line)
+      lines.push({ top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right }); // DOMRect: getters
+    else {
+      line.left = Math.min(line.left, rect.left);
+      line.right = Math.max(line.right, rect.right);
+    }
+  }
+  return Math.max(0, ...lines.map((line) => line.right - line.left));
+}
+
+/** Shrinks a leading block to its widest drawn line, so a centring parent centres the block, not a box wider than
+ *  its text (spec 042: within 4 px of the column centre). `fit` false, or nothing drawn yet, leaves the box as laid out.
+ *  Set through the CSSOM (CSP-safe, as Deck's popover): the width comes from the browser's line breaks. */
+export function fitToWidestLine(el: HTMLElement, fit: boolean) {
+  el.style.width = "";
+  if (!fit) return;
+  // Text nodes only: a range over the whole element would also return each paragraph's block box.
+  const range = document.createRange();
+  const rects: DOMRect[] = [];
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    range.selectNodeContents(node);
+    rects.push(...range.getClientRects());
+  }
+  const width = widestLine(rects);
+  if (width > 0) el.style.width = `${Math.ceil(width)}px`;
 }

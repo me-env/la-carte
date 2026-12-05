@@ -211,9 +211,11 @@ struct ScreenColorTests {
       if leadingQuestion {
         #expect(abs(answerInk.minX - ink.minX) <= 3, "answer off the question's edge: \(answerInk) vs \(ink) (answer: \(answer))")
       } else if leading, !CardLines.wide.contains(question) {
-        // Amended 2026-11-22 (user): a question under 85 % of the column, even wrapped, leaves the answer the column.
-        #expect(answerInk.minX < 16 + 3 && answerInk.width > ink.width,  // at the column's 16 pt edge
-                "answer held to a narrow question: \(answerInk) vs \(ink) (answer: \(answer))")
+        // Amended 2026-11-22 (user): a question under 85 % of the column, even wrapped, leaves the answer the column;
+        // spec 042: its block is centred in it, on its widest line, and nearly fills it (the 16 pt margins aside).
+        #expect(abs(answerInk.midX - revealed.size.width / 2) <= 4 && answerInk.width > ink.width
+                  && answerInk.width > 0.85 * (revealed.size.width - 32),
+                "answer held to a narrow question or off centre: \(answerInk) vs \(ink) (answer: \(answer))")
       } else if leading {
         // Ink, not frames: a glyph's ink starts a little inside its advance (side bearings differ by letter). Measured
         // with the space a wrapped line breaks at, the answer overhung a centred question by ~3.5 pt; laid out in the

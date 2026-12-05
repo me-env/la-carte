@@ -80,6 +80,26 @@ struct EvenLinesTests {
     }
   }
 
+  /// Spec 042 AC 1 and 6: a long answer ends on a line at least half its widest, in the iPhone 17 Pro column (370 pt
+  /// less `EvenText.slack`) and at layout D's width (the render's "Which internal tool…" question draws 352 pt wide,
+  /// less the slack). Back B: at a cost of 4, "and cluster settings." (44 %) beat a looser rag above; description P is
+  /// the revealed description on a person card with no photo.
+  @Test(arguments: [CGFloat(368), 350])
+  func prettyNeverEndsOnAStub(width: CGFloat) throws {
+    let measure = { CardFont.body.width(of: $0, size: .large, style: .standard) }
+    let back = "The shared configuration repository and build system that owns service routes, releases, and cluster "
+      + "settings."
+    let description = "PRX (radio side). Head of audio/video distribution projects, North Radio group. Main scoping "
+      + "contact: ingest workflow, SFTP drop to the partner portal; entry point for the named radio tech contact "
+      + "(compliance referent still TBD)."
+    for (answer, count) in [(back, 3), (description, 6)] {
+      let lines = try #require(EvenLines.lines(answer, width: width, goal: .pretty, measure: measure))
+      let widths = lines.map(measure)
+      #expect(lines.count == count, "\(lines)")
+      #expect(try #require(widths.last) >= 0.5 * (try #require(widths.max())), "\(lines)")
+    }
+  }
+
   @Test func leavesOneLineAndOverlongWordsToText() {
     #expect(EvenLines.lines("Ada Example", width: 40, goal: .pretty, measure: measure) == nil)
     #expect(EvenLines.lines("Donaudampfschifffahrtsgesellschaft ist", width: 20, goal: .pretty, measure: measure) == nil)

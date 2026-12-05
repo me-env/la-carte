@@ -85,7 +85,12 @@ struct StudyCardView: View {
             .background(alignment: .top) {
               VStack {
                 probe(card.promptText, font: card.promptFont, into: $frontMeasure)
-                probe(card.answerText, font: answerFont(card), into: $backMeasure)
+                // A person card measures its description as revealed, in body, whichever row is the prompt.
+                if card.type == .person {
+                  probe(card.fields[Card.descriptionField] ?? "", font: .body, into: $backMeasure)
+                } else {
+                  probe(card.answerText, font: answerFont(card), into: $backMeasure)
+                }
               }
             }
             // A person card centres itself, not through the scroll view's alignment (kept for basic cards): that one
@@ -258,19 +263,25 @@ struct StudyCardView: View {
             .accessibilityIdentifier("study.\(name)Field")
         }
     } else {
-      font.text(text, style: cardStyle)
-        .lineSpacing(lineSpacing)
-        .animation(Theme.Motion.standard) { $0.foregroundStyle(color) }
-        .id(field)
-        .allowsHitTesting(editing == nil)
-        .gesture(TapGesture(count: 2).onEnded { store.send(.textDoubleTapped(field)) }, isEnabled: canEdit)
-        .accessibilityActions {
-          if canEdit {
-            Button("Edit") { store.send(.textDoubleTapped(field)) }
-          }
-          cardActions
+      Group {
+        // A 3+-line answer under a centred question: an even rag, its block centred in its width (spec 042).
+        if field == .back, Self.answerUsesEvenText(question: promptAlignment, answer: answerAlignment) {
+          EvenText(text, font: font, alignment: .leading)
+        } else {
+          font.text(text, style: cardStyle).lineSpacing(lineSpacing)
         }
-        .accessibilityIdentifier("study.\(name)")
+      }
+      .animation(Theme.Motion.standard) { $0.foregroundStyle(color) }
+      .id(field)
+      .allowsHitTesting(editing == nil)
+      .gesture(TapGesture(count: 2).onEnded { store.send(.textDoubleTapped(field)) }, isEnabled: canEdit)
+      .accessibilityActions {
+        if canEdit {
+          Button("Edit") { store.send(.textDoubleTapped(field)) }
+        }
+        cardActions
+      }
+      .accessibilityIdentifier("study.\(name)")
     }
   }
 
@@ -312,6 +323,12 @@ struct StudyCardView: View {
   /// question the answer aligns on its own lines.
   static func answerAlignment(question: TextAlignment, answer: TextMeasure) -> TextAlignment {
     question == .leading ? .leading : alignment(of: answer)
+  }
+
+  /// A leading answer under a centred question is drawn by `EvenText` (spec 042); under a leading question it keeps
+  /// the column's left edge (#16).
+  static func answerUsesEvenText(question: TextAlignment, answer: TextAlignment) -> Bool {
+    question == .center && answer == .leading
   }
 
   static func alignment(of side: TextMeasure) -> TextAlignment {
@@ -608,7 +625,11 @@ struct StudyCardView: View {
     let isPrompt = card.prompt.contains(name)
     let isQuestion = !revealed && isPrompt
     let isName = name == Card.nameField
-    let alignment: TextAlignment = isQuestion ? promptAlignment : .center
+    // A photo prompt draws its photo row even without a URL (the placeholder).
+    let hasPhoto = card.prompt.contains(Card.photoField) || card.personRows.contains(Card.photoField)
+    let fillsColumn = !isName && Self.descriptionFillsColumn(isPrompt: isPrompt, revealed: revealed, hasPhoto: hasPhoto)
+    // A revealed description on a card with no photo takes the alignment of its own body-font measure (spec 042).
+    let alignment: TextAlignment = isQuestion ? promptAlignment : fillsColumn ? Self.alignment(of: backMeasure) : .center
     let fills = !isQuestion || promptAlignment == .center || Self.textLayout == .column
     let font: CardFont = isQuestion ? card.promptFont : isName ? .cardFaceSmall : .body
     let text = card.fields[name] ?? ""
@@ -619,18 +640,22 @@ struct StudyCardView: View {
           .contentTransition(.interpolate)
           .multilineTextAlignment(alignment)
           .frame(maxWidth: fills ? .infinity : nil, alignment: Alignment(horizontal: alignment.horizontal, vertical: .center))
-      } else if isQuestion && alignment == .leading {
-        // A 3+-line description: left-aligned like a basic card's, with an even rag and no stub last line, its block
-        // centred on the hint and buttons (design-critic, 2026-12-03).
-        EvenText(text, font: font, alignment: .leading)
-          .contentTransition(.identity)
       } else {
-        EvenText(text, font: font, alignment: .center)
+        // A 3+-line description is left-aligned like a basic card's, with an even rag and no stub last line, its block
+        // centred on the hint and buttons (design-critic, 2026-12-03); revealed without a photo too, prompt or not
+        // (spec 042). One view for both alignments: the measure that picks it arrives after the first layout.
+        EvenText(text, font: font, alignment: alignment)
           .contentTransition(.identity)
       }
     }
     .foregroundStyle(revealed && isPrompt ? Theme.recededInk : Theme.ink)
-    .frame(maxWidth: isQuestion ? nil : captionWidth)
+    .frame(maxWidth: isQuestion || fillsColumn ? nil : captionWidth)
+  }
+
+  /// A description is a caption under a photo; as the asked prompt, or on a card with no photo row, it takes the
+  /// column (spec 042, as the web's PersonCard).
+  static func descriptionFillsColumn(isPrompt: Bool, revealed: Bool, hasPhoto: Bool) -> Bool {
+    (isPrompt && !revealed) || !hasPhoto
   }
 
   /// What a person card asks to recall, centred under the prompt.

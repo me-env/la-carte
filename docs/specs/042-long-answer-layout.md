@@ -38,7 +38,7 @@ Tolerances: centre ±4 pt/px. Column = the card text column (`max-w-card` on web
 | 2 | Same card: the centre of the answer block (left edge + widest line / 2) is within 4 pt/px of the column centre | UI (iOS + web) |
 | 3 | Same card, iOS, question whose widest drawn line is ≥ 85 % of the column: the answer block is no wider than that line and centred on it (layout D kept) | unit (`referenceWidth`) + UI |
 | 4 | Basic card with a 3+ line question: the answer's left edge equals the question's left edge (±1), as today | UI (regression) |
-| 5 | Basic card with a 1–2 line answer: centred and balanced as today (no line wider than the one above) | UI (regression) |
+| 5 | Basic card with a 1–2 line answer: centred, line widths unchanged from main (amended 2026-12-05: a wider second line is an older defect, backlog follow-up) | UI (regression) |
 | 6 | Person card, no photo, name → description, synthetic description P revealed: ≥ 3 lines, one left edge, last line ≥ 50 % of the widest, block centre within 4 pt/px of the column centre, block wider than iOS `captionWidth` (uses the full column) | UI (iOS + web) |
 | 7 | Person card, no photo, short description ("Audio lead, North Radio.") revealed: 1–2 lines, each centred (line centre within 4 of the column centre), no line wider than the one above | UI (iOS + web) |
 | 8 | Person card **with** a photo, description revealed: unchanged caption (centred, balanced, within caption width), same line breaks as on main | UI (regression) |
