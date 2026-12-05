@@ -88,6 +88,8 @@ export class StudyStore {
   isSavingEdit = $state(false);
   editFailed = $state(false);
   isReportMenuShown = $state(false);
+  /** The menu shows the five report reasons instead of its rows ("Report a problem…", spec 046 design note). */
+  isReportReasonsShown = $state(false);
   isReportCommentShown = $state(false);
   reportComment = $state("");
   isFeedbackShown = $state(false);
@@ -389,12 +391,18 @@ export class StudyStore {
 
   /** The double-click and R: the menu with the card's rows, so only on a card that can be reported. */
   openReportMenu() {
-    if (this.canReport) this.isReportMenuShown = true;
+    if (this.canReport) this.showMenu();
   }
 
   /** The right-click (spec 046): whatever Study shows, except during an edit; the card's rows only if `canReport`. */
   openMenu() {
-    if (this.editing === null) this.isReportMenuShown = true;
+    if (this.editing === null) this.showMenu();
+  }
+
+  /** The menu always opens on its first step, not on the reasons it showed last time. */
+  private showMenu() {
+    this.isReportReasonsShown = false;
+    this.isReportMenuShown = true;
   }
 
   closeReportMenu() {

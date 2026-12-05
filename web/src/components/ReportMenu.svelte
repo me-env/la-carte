@@ -1,11 +1,14 @@
 <script lang="ts">
+  import { tick } from "svelte";
+  import { lastInputWasPointer } from "../lib/pointer";
   import type { StudyStore } from "../state/study.svelte";
   import ActionSheet, { actionItem } from "./ActionSheet.svelte";
   import { modal } from "./modal";
 
-  // The Study menu (specs 015, 016, 046): an action sheet. On a card that can be reported, Ask and the report reasons
-  // ("Other…" asks "What's wrong?" in an alert), then the app section; elsewhere the app section alone. "Send
-  // Feedback" asks for the message in an alert too.
+  // The Study menu (specs 015, 016, 046): an action sheet. On a card that can be reported, Ask and "Report a
+  // problem…", then the app section; elsewhere the app section alone. "Report a problem…" swaps the sheet's rows for
+  // the five reasons and Back (the web's stand-in for iOS's native menu); "Other…" asks "What's wrong?" in an alert.
+  // "Send Feedback" asks for the message in an alert too.
   let { store, onSettings }: { store: StudyStore; onSettings: () => void } = $props();
 
   const reasons = [
@@ -15,6 +18,18 @@
     { id: "rephrase", title: "I want it phrased differently" },
     { id: "other", title: "Other…" },
   ] as const;
+
+  /** What the sheet shows: the card's rows then the app's, the reasons then Back, or the app's rows alone. */
+  const step = $derived(!store.canReport ? "app" : store.isReportReasonsShown ? "reasons" : "card");
+
+  /** Shows the reasons step or the first one. A key user lands on the first reason, or back on "Report a problem…";
+   *  by the pointer the sheet itself takes the focus, as when it opened (ActionSheet's `focusSheet`): no ring. */
+  async function showReasons(shown: boolean, sheet: HTMLDialogElement | null) {
+    store.isReportReasonsShown = shown;
+    await tick();
+    const row = sheet?.querySelector<HTMLElement>(`[data-testid="study.report.${shown ? reasons[0].id : "reasons"}"]`);
+    (lastInputWasPointer() ? sheet : row)?.focus();
+  }
 
   const alert =
     "w-full max-w-alert overflow-hidden rounded-alert bg-surface-raised text-center shadow-alert backdrop:bg-scrim";
@@ -54,17 +69,38 @@
   </button>
 {/snippet}
 
+{#snippet backItem()}
+  <button
+    type="button"
+    class={actionItem}
+    data-testid="study.report.back"
+    onclick={(event) => showReasons(false, event.currentTarget.closest("dialog"))}
+  >
+    Back
+  </button>
+{/snippet}
+
 <ActionSheet
   open={store.isReportMenuShown}
   label="Menu"
   cancelTestid="study.report.cancel"
   onClose={() => (store.isReportMenuShown = false)}
-  more={store.canReport ? appItems : undefined}
+  more={step === "card" ? appItems : step === "reasons" ? backItem : undefined}
+  onBack={step === "reasons" ? (sheet) => showReasons(false, sheet) : undefined}
 >
-  {#if store.canReport}
+  {#if step === "card"}
     <button type="button" class={actionItem} data-testid="study.report.ask" onclick={() => store.ask()}>
       Ask about this card
     </button>
+    <button
+      type="button"
+      class={actionItem}
+      data-testid="study.report.reasons"
+      onclick={(event) => showReasons(true, event.currentTarget.closest("dialog"))}
+    >
+      Report a problem…
+    </button>
+  {:else if step === "reasons"}
     {#each reasons as reason (reason.id)}
       <button
         type="button"

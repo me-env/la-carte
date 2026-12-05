@@ -155,16 +155,23 @@ describe("Study", () => {
     await press(" ");
     await press("r");
     const menu = document.querySelector("dialog[open]")!;
-    expect([...menu.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual([
+    const titles = () => [...menu.querySelectorAll("button")].map((b) => b.textContent?.trim());
+    expect(titles()).toEqual([
       "Ask about this card",
+      "Report a problem…",
+      "Settings",
+      "Connect an AI App",
+      "Send Feedback",
+      "Cancel",
+    ]);
+    await fireEvent.click(screen.getByTestId("study.report.reasons"));
+    expect(titles()).toEqual([
       "This is wrong",
       "I don't want this card",
       "I doubt this is correct",
       "I want it phrased differently",
       "Other…",
-      "Settings",
-      "Connect an AI App",
-      "Send Feedback",
+      "Back",
       "Cancel",
     ]);
     await fireEvent.click(screen.getByTestId("study.report.drop"));
@@ -180,16 +187,69 @@ describe("Study", () => {
     await settle();
     expect(menuItems()).toEqual([
       "study.report.ask",
-      "study.report.wrong",
-      "study.report.drop",
-      "study.report.doubt",
-      "study.report.rephrase",
-      "study.report.other",
+      "study.report.reasons",
       "study.menu.settings",
       "study.menu.connect",
       "study.menu.feedback",
       "study.report.cancel",
     ]);
+  });
+
+  it("Report a problem… swaps the rows for the five reasons and Back; Back and Esc return (046 design note)", async () => {
+    await shown({ cards: [[basicCard("a")]] });
+    await press(" ");
+    await fireEvent.contextMenu(screen.getByTestId("study.card"));
+    await fireEvent.click(screen.getByTestId("study.report.reasons"));
+    await settle();
+    const reasonsStep = [
+      "study.report.wrong",
+      "study.report.drop",
+      "study.report.doubt",
+      "study.report.rephrase",
+      "study.report.other",
+      "study.report.back",
+      "study.report.cancel",
+    ];
+    expect(menuItems()).toEqual(reasonsStep);
+    await fireEvent.click(screen.getByTestId("study.report.back"));
+    await settle();
+    expect(menuItems()[1]).toBe("study.report.reasons");
+    // Esc on the reasons goes back, as it leaves a submenu on the Mac; on the first step it is the dialog's own close.
+    await fireEvent.click(screen.getByTestId("study.report.reasons"));
+    await settle();
+    const sheet = document.querySelector("dialog[open]")!;
+    expect(await fireEvent.keyDown(sheet, { key: "Escape" })).toBe(false);
+    await settle();
+    expect(menuItems()[1]).toBe("study.report.reasons");
+    expect(document.activeElement).toBe(screen.getByTestId("study.report.reasons"));
+    expect(await fireEvent.keyDown(sheet, { key: "Escape" })).toBe(true);
+    // Reopened, the menu starts on its first step again.
+    await fireEvent.click(screen.getByTestId("study.report.reasons"));
+    await fireEvent.click(screen.getByTestId("study.report.cancel"));
+    await fireEvent.contextMenu(screen.getByTestId("study.card"));
+    expect(menuItems()[1]).toBe("study.report.reasons");
+  });
+
+  it("by key the reasons take the focus on their first row; by the pointer, the sheet does (046 bug 3)", async () => {
+    await shown({ cards: [[basicCard("a")]] });
+    await press(" ");
+    await press("r");
+    await fireEvent.click(screen.getByTestId("study.report.reasons")); // Enter on the row: a click with no pointerdown
+    await settle();
+    expect(document.activeElement).toBe(screen.getByTestId("study.report.wrong"));
+    await fireEvent.click(screen.getByTestId("study.report.back"));
+    await settle();
+    expect(document.activeElement).toBe(screen.getByTestId("study.report.reasons"));
+    const row = screen.getByTestId("study.report.reasons");
+    await fireEvent.pointerDown(row);
+    await fireEvent.click(row);
+    await settle();
+    expect(document.activeElement).toBe(document.querySelector("dialog[open]"));
+    const back = screen.getByTestId("study.report.back");
+    await fireEvent.pointerDown(back);
+    await fireEvent.click(back);
+    await settle();
+    expect(document.activeElement).toBe(document.querySelector("dialog[open]"));
   });
 
   it("a right-click on the hidden card or a message opens only the app section; the card stays hidden (046 #23)", async () => {
@@ -388,6 +448,7 @@ describe("Study", () => {
     await shown({ cards: [[basicCard("a")]] });
     await press(" ");
     await press("r");
+    await fireEvent.click(screen.getByTestId("study.report.reasons"));
     await fireEvent.click(screen.getByTestId("study.report.other"));
     const send = screen.getByTestId("study.report.send") as HTMLButtonElement;
     expect(send.disabled).toBe(true);
@@ -516,11 +577,7 @@ describe("Study", () => {
       "study.rate.good",
       "study.rate.easy",
       "study.report.ask",
-      "study.report.wrong",
-      "study.report.drop",
-      "study.report.doubt",
-      "study.report.rephrase",
-      "study.report.other",
+      "study.report.reasons",
       "study.report.cancel",
       "study.report.comment",
       "study.report.send",

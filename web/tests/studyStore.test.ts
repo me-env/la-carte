@@ -245,6 +245,20 @@ describe("report and ask (ACs 16, 17)", () => {
     expect(store.isReportMenuShown).toBe(true);
   });
 
+  it("the menu opens on its first step, not on the reasons shown last time (046 design note)", async () => {
+    const { store } = await loaded({ cards: [[basicCard("a")]] });
+    store.reveal();
+    store.openReportMenu();
+    store.isReportReasonsShown = true;
+    store.closeReportMenu();
+    store.openReportMenu();
+    expect(store.isReportReasonsShown).toBe(false);
+    store.isReportReasonsShown = true;
+    store.closeReportMenu();
+    store.openMenu();
+    expect(store.isReportReasonsShown).toBe(false);
+  });
+
   it("a reason posts the report, the card leaves, notice Reported", async () => {
     const { store, api } = await loaded({ cards: [[basicCard("a"), basicCard("b")]] });
     store.reveal();

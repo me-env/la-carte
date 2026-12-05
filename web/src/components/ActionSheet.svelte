@@ -20,6 +20,7 @@
     onClose,
     children,
     more,
+    onBack,
   }: {
     open: boolean;
     label: string;
@@ -30,7 +31,16 @@
     children: Snippet;
     /** A second group of items, between the first and Cancel (the Study menu's app section, spec 046). */
     more?: Snippet;
+    /** Set while the sheet shows a second step (the Study menu's report reasons): Esc goes back to the first step
+     *  instead of closing, as Esc leaves a submenu on the Mac. Cancelling the keydown stops the dialog's close. */
+    onBack?: (sheet: HTMLDialogElement) => void;
   } = $props();
+
+  function onkeydown(event: KeyboardEvent & { currentTarget: HTMLDialogElement }) {
+    if (event.key !== "Escape" || !onBack) return;
+    event.preventDefault();
+    onBack(event.currentTarget);
+  }
 
   /** showModal() focuses the first item, and some browsers ring it even after a click (spec 046 bug 3): opened by
    *  the pointer, the sheet itself takes the focus, so nothing is ringed and Tab goes to the first item. Opened by a
@@ -50,6 +60,7 @@
   {@attach modal(open)}
   {@attach focusSheet}
   onclose={onClose}
+  {onkeydown}
   onclick={(event) => closeOnBackdrop(event, onClose)}
 >
   <div class={group} {role}>
