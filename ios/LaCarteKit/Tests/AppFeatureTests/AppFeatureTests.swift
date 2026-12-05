@@ -111,7 +111,7 @@ struct AppFeatureTests {
       $0.apiClient.isConfigured = { true }
       $0.apiClient.deleteNote = { _ in }
       // The deck's reload waits for the test's go so the two reloads arrive in a fixed order.
-      $0.apiClient.notes = { _ in
+      $0.apiClient.notes = { _, _ in
         for await _ in deckReload { break }
         return Array(notes.dropFirst())
       }
@@ -235,7 +235,7 @@ struct AppFeatureTests {
     } withDependencies: {
       $0.apiClient.baseURL = { URL(string: "https://deck.example.com") }
       $0.apiClient.isConfigured = { true }
-      $0.apiClient.notes = { _ in throw APIError(statusCode: 401, message: "Unauthorized") }
+      $0.apiClient.notes = { _, _ in throw APIError(statusCode: 401, message: "Unauthorized") }
     }
 
     await store.send(\.destination.deck.onAppear)

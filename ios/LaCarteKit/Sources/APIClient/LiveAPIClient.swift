@@ -166,10 +166,11 @@ extension APIClient: DependencyKey {
         parameters["since"] = since?.formatted(.iso8601)
         return try await http.send("GET", "cards/curves", query: parameters)
       },
-      notes: { query in
+      notes: { query, type in
         // 500 is the API max: the deck list must not be silently cut at the default 100.
         var parameters = ["limit": "500"]
         parameters["query"] = query
+        parameters["type"] = type?.rawValue
         return try await (http.send("GET", "notes", query: parameters) as KnownTypes<Note>).elements
       },
       addNote: { draft in

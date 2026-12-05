@@ -52,6 +52,26 @@ public struct DeckView: View {
 
   @ToolbarContentBuilder private var toolbar: some ToolbarContent {
     ToolbarItem(placement: .primaryAction) {
+      Menu {
+        Picker("Filter", selection: $store.filter) {
+          Text("All")
+            .tag(NoteType?.none)
+            .accessibilityIdentifier("deck.filter.all")
+          ForEach(NoteType.allCases, id: \.self) { (type: NoteType) in
+            Text(type.filterName)
+              .tag(Optional(type))
+              .accessibilityIdentifier("deck.filter.\(type.rawValue)")
+          }
+        }
+      } label: {
+        Label("Filter", systemImage: filterSymbol)
+          .contentTransition(.symbolEffect(.replace))
+      }
+      .tint(Theme.ink)
+      .accessibilityValue(store.filter?.filterName ?? "All")
+      .accessibilityIdentifier("deck.filter")
+    }
+    ToolbarItem(placement: .primaryAction) {
       Button("Settings", systemImage: "gearshape") { store.send(.settingsButtonTapped) }
         .tint(Theme.ink)
         .accessibilityIdentifier("deck.settings")
@@ -61,6 +81,10 @@ public struct DeckView: View {
         .tint(Theme.ink)
         .accessibilityIdentifier("deck.add")
     }
+  }
+
+  private var filterSymbol: String {
+    store.filter == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill"
   }
 
   private static func isErrorPhase(_ old: DeckFeature.State.Phase, _ new: DeckFeature.State.Phase) -> Bool {
@@ -141,13 +165,27 @@ public struct DeckView: View {
           .accessibilityIdentifier("deck.detail")
       }
     } actions: {
-      if message == .offline {
+      switch message {
+      case .offline:
         CircleIconButton("arrow.clockwise", accessibilityLabel: "Retry") {
           store.send(.retryButtonTapped)
         }
         .accessibilityIdentifier("deck.retry")
+      case .noneOfType:
+        showAllButton("Show All", id: "deck.filter.showAll")
+      case .noFilteredMatches:
+        showAllButton("Search All Cards", id: "deck.filter.searchAll")
+      case .noCards, .noMatches, .signedOut:
+        EmptyView()
       }
     }
+  }
+
+  private func showAllButton(_ title: String, id: String) -> some View {
+    Button(title) { store.send(.showAllButtonTapped) }
+      .buttonStyle(.bordered)
+      .tint(Theme.ink)
+      .accessibilityIdentifier(id)
   }
 
   private func delete(_ note: Note) {
@@ -204,6 +242,14 @@ public struct DeckView: View {
   })
 }
 
+#Preview("Filtered, none of the type") {
+  var state = DeckFeature.State()
+  state.filter = .station
+  return DeckView(store: Store(initialState: state) { DeckFeature() } withDependencies: {
+    $0.apiClient = .inMemory(notes: .fixtures)
+  })
+}
+
 #Preview("Not set up") {
   DeckView(store: Store(initialState: DeckFeature.State()) { DeckFeature() } withDependencies: {
     $0.apiClient.isConfigured = { false }
@@ -212,7 +258,7 @@ public struct DeckView: View {
 
 #Preview("Offline") {
   DeckView(store: Store(initialState: DeckFeature.State()) { DeckFeature() } withDependencies: {
-    $0.apiClient.notes = { _ in throw URLError(.notConnectedToInternet) }
+    $0.apiClient.notes = { _, _ in throw URLError(.notConnectedToInternet) }
   })
 }
 
