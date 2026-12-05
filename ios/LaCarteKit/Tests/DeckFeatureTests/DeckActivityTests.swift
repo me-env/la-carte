@@ -19,7 +19,7 @@ struct DeckActivityTests {
     let clock = TestClock()
     let (store, logged) = makeStore { [notes] in
       $0.continuousClock = clock
-      $0.apiClient.notes = { query in query == nil ? notes : [notes[0]] }
+      $0.apiClient.notes = { query, _ in query == nil ? notes : [notes[0]] }
     }
 
     await store.send(.onAppear)
@@ -45,7 +45,7 @@ struct DeckActivityTests {
     state.phase = .loaded
     let (store, logged) = makeStore(state) { [notes] in
       $0.apiClient.deleteNote = { _ in }
-      $0.apiClient.notes = { _ in Array(notes.dropFirst()) }
+      $0.apiClient.notes = { _, _ in Array(notes.dropFirst()) }
     }
 
     await store.send(.rowSwipedToDelete(notes[0].id)) {

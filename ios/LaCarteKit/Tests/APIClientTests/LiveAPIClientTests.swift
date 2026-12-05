@@ -10,7 +10,7 @@ struct LiveAPIClientTests {
 
   @Test func notesRequestsUpTo500MatchingTheQuery() async throws {
     let (client, requests) = capturing(response: "[]")
-    _ = try await client.notes("ada")
+    _ = try await client.notes("ada", nil)
 
     let request = try #require(requests.value.first)
     let components = try #require(request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) })
@@ -19,13 +19,30 @@ struct LiveAPIClientTests {
     #expect(Set(components.queryItems ?? []) == [.init(name: "limit", value: "500"), .init(name: "query", value: "ada")])
   }
 
+  /// Spec 045 AC 3, 5: the type rides on the same request as the search, either may be absent.
+  @Test func notesSendsTheTypeFilter() async throws {
+    let (client, requests) = capturing(response: "[]")
+    _ = try await client.notes(nil, .person)
+    _ = try await client.notes("bak", .station)
+
+    let items = try requests.value.map { request in
+      try #require(request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?.queryItems)
+    }
+    #expect(Set(items[0]) == [.init(name: "limit", value: "500"), .init(name: "type", value: "person")])
+    #expect(
+      Set(items[1]) == [
+        .init(name: "limit", value: "500"), .init(name: "query", value: "bak"), .init(name: "type", value: "station"),
+      ]
+    )
+  }
+
   /// Spec 039 AC 27, through the live client: both lists skip an unknown type.
   @Test func dueCardsAndNotesSkipAnUnknownType() async throws {
     let future = #"{"id":"9d1f0c2e-1a2b-4c3d-8e4f-0000000000ff","type":"future"}"#
     let (cards, _) = capturing(response: "[\(future),\(DecodingTests.stationCard)]")
     #expect(try await cards.dueCards(20).map(\.back) == ["Châtelet"])
     let (notes, _) = capturing(response: "[\(future),\(DecodingTests.stationNote)]")
-    #expect(try await notes.notes(nil).map(\.type) == [.station])
+    #expect(try await notes.notes(nil, nil).map(\.type) == [.station])
   }
 
   @Test func curvesSendsSinceAndFromInUTC() async throws {
