@@ -237,8 +237,7 @@ final class StudyMenuUITests: XCTestCase {
         XCTAssertTrue(el(app, "settings.close").waitFor(timeout: 3), "round \(round): Settings not shown after study.menu.settings")
         XCTAssertFalse(el(app, "study.menu.settings").exists, "round \(round): menu still shown over Settings")
         if round == 1 { snapshot("settings-from-menu", appearance: appearance) }
-        el(app, "settings.close").tap()
-        waitForAbsence(el(app, "settings.close"), "round \(round): Settings still shown after Close")
+        closeSettings(app, "round \(round)")
         waitForLabel(el(app, "study.front"), Self.front)
         waitForLabel(el(app, "study.back"), Self.back)
         waitForCounter(app, "3 new")
@@ -259,8 +258,7 @@ final class StudyMenuUITests: XCTestCase {
         XCTAssertTrue(el(app, "settings.connect").waitFor(timeout: 3), "round \(round): Back didn't show the Settings list")
         XCTAssertTrue(el(app, "settings.close").exists, "round \(round): no settings.close after Back")
         if round == 1 { snapshot("settings-from-menu-connect-back", appearance: appearance) }
-        el(app, "settings.close").tap()
-        waitForAbsence(el(app, "settings.close"), "round \(round): Settings still shown after Close")
+        closeSettings(app, "round \(round)")
         waitForLabel(el(app, "study.back"), Self.back)
       }
       app.terminate()
@@ -467,6 +465,30 @@ final class StudyMenuUITests: XCTestCase {
                 withVelocity: .fast, thenHoldForDuration: 0)
   }
 
+  /// Taps `settings.close` once the Settings sheet has settled, then waits for it to go. A tap while the sheet is
+  /// still sliding in is swallowed by UIKit (no touches during a presentation), which is what a fast test does and
+  /// a person doesn't. If it still stays, a second tap tells a lost tap from a stuck sheet.
+  @MainActor
+  private func closeSettings(_ app: XCUIApplication, _ context: String, file: StaticString = #filePath, line: UInt = #line) {
+    let close = el(app, "settings.close")
+    var last = CGRect.null
+    let settled = poll(timeout: 5) {
+      let frame = close.frame
+      defer { last = frame }
+      return close.isHittable && frame == last
+    }
+    XCTAssertTrue(settled, "\(context): Settings sheet never settled", file: file, line: line)
+    Thread.sleep(forTimeInterval: 0.2)
+    close.tap()
+    if poll(timeout: 5, { !close.exists }) { return }
+    let lost = close.exists && close.isHittable
+    if lost { close.tap() }
+    let closedOnRetry = lost && poll(timeout: 5) { !close.exists }
+    XCTFail("\(context): Settings still shown 5 s after Close on a settled sheet; "
+            + (closedOnRetry ? "a second tap closed it (first tap lost)" : "a second tap did not close it either (stuck)"),
+            file: file, line: line)
+  }
+
   /// Opens Settings from the menu, picks `theme`, closes Settings.
   @MainActor
   private func setTheme(_ app: XCUIApplication, _ theme: String) {
@@ -477,8 +499,7 @@ final class StudyMenuUITests: XCTestCase {
     let segment = themeSegment(app, theme)
     XCTAssertTrue(segment.waitFor(timeout: 3), "no \(theme) theme segment")
     segment.tap()
-    el(app, "settings.close").tap()
-    waitForAbsence(el(app, "settings.close"), "Settings still shown after Close")
+    closeSettings(app, "setTheme(\(theme))")
   }
 
   private func stub(_ cards: [StubDeck.Card]) throws -> (StubAPIServer, StubDeck) {
