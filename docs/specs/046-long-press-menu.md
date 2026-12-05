@@ -23,7 +23,7 @@ Settings, Connect an AI App and Send Feedback, so these are one gesture away ins
 1. **One menu, two triggers.** The long press and the existing card double-tap (015) open the same sheet
    (`isReportMenuShown`). Its sections, top to bottom:
    - "Ask about this card" (016), unchanged;
-   - the five report reasons (015), unchanged;
+   - the five report reasons (015), in a native menu behind "Report a problem…" (see the design note below);
    - **new**: Settings, Connect an AI App, Send Feedback.
    The first two sections show only when `canReport` holds (revealed live card, as today). Otherwise the menu holds
    only the app section. No section headers (as today): inset-grouped sections are the grouping. Text rows only,
@@ -110,10 +110,53 @@ Web = `scripts/web-e2e.sh` against the fresh API.
 | 27 | `study.menu.feedback` opens the "Send Feedback" dialog (`study.feedback.message`, `maxlength` 2000; `study.feedback.send` disabled while blank); Send posts `POST /feedback` `{"message": …}` and shows "Feedback sent"; a failed post shows "Couldn't send the feedback" and keeps the text | vitest + Playwright |
 
 ## Screens & states
-No new screen. The menu sheet is taller by one section (three 44 pt rows); its height still follows its rows
-(`presentationDetents([.height(reportMenuHeight)])`). Design check: on the revealed card the 9-row sheet may
-cover more of the answer than today; QA's screenshots go to design-critic, who may ask design-lead to tweak spacing
-(not the structure) before QA passes.
+No new screen. The sheet's height still follows its rows (`presentationDetents([.height(reportMenuHeight)])`).
+
+### Design note (design-lead, 2026-12-05): five rows, reasons in a native menu
+*Supersedes decision 1's "five report reasons, unchanged" and the old design check.* QA found that the 9-row sheet
+starts at y 411 of 874 pt and hides the whole revealed card (question and answer, `study.back` maxY 481), which
+breaks 015 #1. Fix: the five reasons move behind one row, **"Report a problem…"**, a SwiftUI `Menu` whose
+items are the five reasons. Measured on a prototype (mock deck, iPhone 17 Pro): the first row starts at **y 591**,
+about 110 pt below the answer. That is more room than 015 had alone.
+
+Layout, top to bottom, when `canReport` holds:
+1. **Section "this card"**: `Ask about this card` (`study.report.ask`), then `Report a problem…`
+   (`study.report.reasons`, new id). The latter is a `Menu { ForEach(reportReasons) { Button(title) … } }` whose
+   label is the same row (body font, `Theme.ink`, leading, full-width `contentShape`, same insets and
+   `Theme.surface` background as `menuItem`). Its five buttons keep the existing titles, order and ids
+   `study.report.<reason>`, and send `reportReasonTapped` as before. "Other…" still opens the "What's wrong?" alert.
+2. **Section "the app"**: `Settings`, `Connect an AI App`, `Send Feedback` (`study.menu.*`), unchanged.
+
+Without `canReport` (hidden card, caught up, empty, offline), only section 2 shows, as today. There are no
+headers and no icons. Rows stay 44 pt (`defaultMinListRowHeight`) with `.listSectionSpacing(.compact)`.
+`Report a problem…` uses sentence case to match its section ("Ask about this card"). The app rows keep their
+title-case screen names.
+
+Why: the card stays visible, which is 015's reason for using a sheet. A native `Menu` is Apple's "Report a
+Concern" pattern. Settings stays one tap away (046's goal), and reporting costs one extra tap. Reporting is rare and
+deliberate, so that trade is fair. The reasons menu pops up over the card while you pick a reason; that is
+transient and native.
+Rejected:
+- a "More" row for the app actions: Settings would take three taps, worse than the deck sheet;
+- a compact three-button row: the sheet would start at y ~473, still on the answer;
+- `.contextMenu`: a double-tap can't open it, and it clashes with the rating drag and the 044 text gestures;
+- a sheet detent: it scrolls the rows out of sight.
+
+Blind A/B (design-critic): this layout scored 8/10 and the 9-row sheet 3/10 ("covers the card completely").
+
+Acceptance changes (iOS):
+- **#6 and #13**: the menu shows `study.report.ask`, `study.report.reasons`, `study.menu.settings`,
+  `study.menu.connect` and `study.menu.feedback` in that order. Tapping `study.report.reasons` shows the five
+  `study.report.<reason>` buttons in the 015 order. The first row's minY is greater than `study.back`'s maxY.
+- **#11**: same rows on the person card.
+
+QA: reporting in `ReportUITests` / `StudyMenuUITests` now taps `study.report.reasons` first.
+`testReport_menuOpensAndCancels`' "menu below the answer" assertion stays as it is. Screenshots: also
+`study-menu-reasons` (light, dark), which shows the reasons menu open.
+
+Web (046c) matches the structure: "Ask about this card" and "Report a problem…" in the first group, then the app
+group. "Report a problem…" swaps the action sheet's content for the five reasons plus a Back button (the web has no
+native menu), with the same ids.
 
 Screenshots (iOS light + dark; web 390 + 1280 light):
 - `study-menu-revealed` (#6, full menu), `study-menu-hidden` (#7), `study-menu-caughtup` (#8, light only)

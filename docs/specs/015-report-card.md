@@ -114,6 +114,9 @@ at normalized (0.08, 0.08), clear of the text.
 ### Acceptance criteria (015b)
 > Amended by [016](016-ask-ai.md) (built together): the dialog has no title and starts with "Ask about this card";
 > `ReportNotice` / `reportNotice` become `Notice` / `notice`.
+> Amended by [046](046-long-press-menu.md) (design note, 2026-12-05): the five reasons are no longer top-level rows.
+> They sit in a native menu behind "Report a problem…" (`study.report.reasons`), keeping the same titles, order and
+> ids, so the sheet stays below the answer. #1 means: the reasons show after that row is tapped.
 
 | # | Criterion (observable) | Validated by |
 |---|---|---|
