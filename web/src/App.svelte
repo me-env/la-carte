@@ -135,8 +135,9 @@
       tokens?.closeForm();
       tokens = null;
     }
-    if (showsCards(next) && !showsCards(route)) deck?.resetFilter();
-    if (next.name === "cards" && route.name !== "cards") deck?.load();
+    // Opening Cards again starts the filter at All; setFilter reloads the list, whichever route opens it.
+    if (showsCards(next) && !showsCards(route) && deck?.filter) deck.setFilter(null);
+    else if (next.name === "cards" && route.name !== "cards") deck?.load();
     route = next;
   }
 

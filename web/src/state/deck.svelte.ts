@@ -139,13 +139,6 @@ export class DeckStore {
     this.load();
   }
 
-  /** The Cards screen opens again: the filter starts at All (spec 045 decision 7). The caller loads. */
-  resetFilter() {
-    if (!this.filter) return;
-    this.filter = null;
-    if (this.deck && !this.query.trim()) this.notes = this.deck;
-  }
-
   /** The search is empty: the last unfiltered list (of the filter's type) now (or loading, never "No cards yet"),
    *  refreshed behind it. */
   private showDeck() {

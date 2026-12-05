@@ -519,15 +519,6 @@ describe("DeckStore filter", () => {
     expect(env.onSignedOut).not.toHaveBeenCalled();
   });
 
-  it("resetFilter (the Cards screen opened again) sets All and shows the cached deck (AC 10)", async () => {
-    const { store, answer } = await loaded();
-    store.setFilter("person");
-    answer(1);
-    await settle();
-    store.resetFilter();
-    expect([store.filter, store.filterLabel, ids(store)]).toEqual([null, "Filter", ["p", "q"]]);
-  });
-
   it("a saved note shows only if of the filter's type; All has both (AC 11)", async () => {
     const { store, answer } = await loaded();
     store.setFilter("person");
