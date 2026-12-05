@@ -98,13 +98,16 @@ width, about 45–75 characters per line.
 | Text | iOS (SwiftUI) | Web (`/app`, site) | Why |
 |---|---|---|---|
 | Card text, centred (≤ 2 lines) | `.balancedLines()` (`DesignSystem/LineBreaking.swift`); off for one-word text | `text-balance card-wrap` | Even lines read as one idea; breaks land after commas |
-| Card text, leading (3+ lines) | default `Text` (avoids a lone last word, see below) | `text-pretty card-wrap` | Good rag; no lone last word |
-| Person card description, prompt (3+ lines) | `EvenText(alignment: .leading)` (pretty) (`DesignSystem/EvenLines.swift`): left-aligned, even rag, last line ≥ about half the measure, the block centred on its widest line (on the centred hint and buttons) | `PersonCard.svelte`: `max-w-card text-left text-balance` (Chromium's pretty leaves a stub once "(Jul 2026–Feb 2027);" stays whole); short runs joined by `descriptionRuns` (`lib/cardText.ts`, nowrap, ≤ 3 words / 24 chars) | Its neighbours are all centred: a block on the left edge looked misaligned, a stub looked unfinished (user, Dec 2026) |
-| Person card description, caption | `EvenText(alignment: .center)` (balanced) in the caption width (photo + `l` each side) | `text-balance`, `w-full max-w-caption` (`--container-caption`), same `descriptionRuns`; long chains (year ranges, phone numbers) are left to normal wrapping | Centred and even: no stub, no dash at a line start, no number cut from its word; a notch (a line wider than the one above) only where unbreakable words force it, as small as possible. The photo's width cost up to 9 typewriter lines |
+| Card text, leading (3+ lines), under a centred question (basic answer) | `EvenText(alignment: .leading)` (pretty): left-aligned, even rag, no stub, the block centred on its widest line | `centredBlockClass` (`lib/cardText.ts`): `self-center text-left text-balance card-wrap`, the box fitted to its widest line (`fitToWidestLine`), block centred | Under a centred question a block on the left edge looked misaligned (spec 042) |
+| Card text, leading (3+ lines), under a leading question, or the leading question itself | default `Text` (avoids a lone last word, see below) | `text-pretty card-wrap` (`leadingClass`) | Good rag; no lone last word; on the column's left edge (#16) |
+| Person card description, prompt, or revealed on a card without a photo | Full column. 3+ lines: `EvenText(alignment: .leading)` (pretty) (`DesignSystem/EvenLines.swift`): left-aligned, even rag, last line ≥ about half the measure, the block centred on its widest line (on the centred hint and buttons). 1–2 lines: centred and balanced | `PersonCard.svelte`: 3+ lines `max-w-card text-left text-balance` (Chromium's pretty leaves a stub once "(Jul 2026–Feb 2027);" stays whole), the box fitted to its widest line (`fitToWidestLine`) so the column centres the block; 1–2 lines `max-w-card text-center text-balance`; short runs joined by `descriptionRuns` (`lib/cardText.ts`, nowrap, ≤ 3 words / 24 chars) | Its neighbours are all centred: a block on the left edge looked misaligned, a stub looked unfinished (user, Dec 2026) |
+| Person card description, caption (under a photo only) | `EvenText(alignment: .center)` (balanced) in the caption width (photo + `l` each side) | `text-balance`, `w-full max-w-caption` (`--container-caption`), same `descriptionRuns`; long chains (year ranges, phone numbers) are left to normal wrapping | Centred and even: no stub, no dash at a line start, no number cut from its word; a notch (a line wider than the one above) only where unbreakable words force it, as small as possible. The photo's width cost up to 9 typewriter lines |
 | Titles, empty and caught-up messages | `.balancedLines()` | `h1–h3, button, [role="status"]`: `text-wrap: balance` (base rule) | A 2-line title must not end on a stub |
 | Footnotes, guide paragraphs, alert text | default `Text` / system `Form` footers | `p, li`: `text-wrap: pretty` (base rule) | No lone last word |
 | Buttons, rows, chips | one line; system controls | `text-wrap: balance` if they ever wrap | Labels should fit; when they wrap, keep the lines even |
 | Tokens, URLs, codes | `.lineLimit(1)` + truncation or monospaced block | `break-all` / `overflow-wrap: anywhere` | They have no word breaks |
+
+Measure it, don't eyeball it: `uv run scripts/design-review.py --mode text <render> --box x,y,w,h` (or `--boxes`) checks each block's line count, widths, last line, notches, stub, centring (`--centered`) and leading edge (docs/testing.md, "Study renders").
 
 What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
 - **SwiftUI `Text`** wraps like TextKit's `.standard` strategy: it avoids a one-word last line and hyphenates a
@@ -125,7 +128,8 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
   the line to `Text`. Balanced, a notch (a line wider than the one above) costs far more than an uneven line, so one
   only comes where unbreakable words force it, and as small as they allow; it is not a hard rule, since together with
   the dash and number rules it can't always hold. It takes the greedy line count, or up to two more lines only when
-  that is what keeps the dash and number rules and, balanced, the stub rule.
+  that is what keeps the dash and number rules and, balanced, the stub rule. Pretty (leading), a stub costs 100× the shortfall
+  squared (the last line's distance under half the measure), so a looser rag above wins over a stub (spec 042).
 - **Web**: `text-wrap: balance` works in Chrome 114+, Firefox 121+ and Safari 17.5+ (Chrome up to 6 lines, Firefox
   up to 10). `text-wrap: pretty` works in Chrome 117+ (last 4 lines only) and Safari 26+ (whole paragraph: evens the
   rag, avoids short last lines). Firefox falls back to normal wrapping. `hyphens: auto` needs `lang`
