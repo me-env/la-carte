@@ -201,10 +201,10 @@ warn() { echo "⚠️  $1 failed (exit code unchanged: $STATUS)" >&2; }
 for b in "${BUNDLES[@]}"; do
   EXP="$OUT/.export"; rm -rf "$EXP"   # same volume as $OUT: renames, not copies
   xcrun xcresulttool export attachments --path "$b" --output-path "$EXP" >/dev/null || { warn "screenshot export"; continue; }
-  python3 -I - "$EXP" "$OUT" "$b" "${UI_RECORD:+$ROOT/scripts/_ui-activities.py}" <<'PY' || warn "screenshot rename"
+  python3 -I - "$EXP" "$OUT" "$b" "$ROOT/scripts/_ui-activities.py" <<'PY' || warn "screenshot rename"
 import json, os, re, subprocess, sys
 src_dir, out, result, activities = sys.argv[1:5]
-recs = []  # --record: (test id, recording timestamp, mp4) for _ui-activities.py
+recs = []  # (test id, recording timestamp, mp4) for _ui-activities.py
 manifest = os.path.join(src_dir, "manifest.json")
 for test in json.load(open(manifest)) if os.path.exists(manifest) else []:
     test_name = re.sub(r"\W", "", test["testIdentifier"].split("/")[-1])
@@ -221,7 +221,7 @@ for test in json.load(open(manifest)) if os.path.exists(manifest) else []:
             recs += [test["testIdentifier"], str(a.get("timestamp", "")), dest]
         else:  # "home-dark_0_<UUID>" → "home-dark"
             os.rename(src, os.path.join(out, re.sub(r"_\d+_[0-9A-F-]{36}$", "", name) + ext))
-if activities and recs:  # --record: <recording>.activities.tsv next to each mp4 (best effort, warns only)
+if activities and recs:  # <recording>.activities.tsv next to each mp4, failed tests too (best effort, warns only)
     subprocess.run([sys.executable, "-I", activities, result, *recs])
 PY
   rm -rf "$EXP"

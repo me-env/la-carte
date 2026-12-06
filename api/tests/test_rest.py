@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
+from la_carte_api import deck
 from la_carte_api.app import create_app
 from la_carte_api.config import Settings
 from la_carte_api.models import ReviewLog
@@ -24,8 +25,10 @@ def test_card_lifecycle(client):
 
     stats = client.get("/stats").json()
     today = datetime.now(UTC).date().isoformat()
+    learning_ready = datetime.fromisoformat(reviewed["due"]) - deck.LEARNING_LEAD  # spec 048
+    assert datetime.fromisoformat(stats.pop("next_due")) == learning_ready
     assert stats == {
-        "total": 1, "due": 0, "new": 0, "reviewed_today": 1, "next_due": reviewed["due"],
+        "total": 1, "due": 0, "new": 0, "reviewed_today": 1,
         "new_today": 1, "milestone": 15, "streak": 1, "streak_start": today,
         "history_start": today, "history": "s", "due_new": 0,
         "at_risk_total": 0, "at_risk_done": 0, "reviews_total": 0, "reviews_done": 0,

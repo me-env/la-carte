@@ -16,10 +16,10 @@ struct StudyReportTests {
   let person = [Note].fixtures[0]
   struct Offline: Error {}
 
-  @Test func doubleTappingARevealedCardOpensTheMenu() async {
+  @Test func theReportActionOnARevealedCardOpensTheMenu() async {
     let store = TestStore(initialState: revealed(cards)) { StudyFeature() }
 
-    await store.send(.cardDoubleTapped) {
+    await store.send(.reportActionTapped) {
       $0.isReportMenuShown = true
     }
     await store.send(.binding(.set(\.isReportMenuShown, false))) {
@@ -44,7 +44,7 @@ struct StudyReportTests {
       $0.isReportCommentShown = false
       $0.isReportMenuShown = false
     }
-    await store.send(.cardDoubleTapped) {
+    await store.send(.reportActionTapped) {
       $0.isReportMenuShown = true
     }
     let task = await store.send(.reportReasonTapped(.wrong)) {
@@ -85,13 +85,13 @@ struct StudyReportTests {
     reviewing.isReviewing = true
     for state in [unrevealed, editing, reviewing] {
       let store = TestStore(initialState: state) { StudyFeature() }
-      await store.send(.cardDoubleTapped)
+      await store.send(.reportActionTapped)
       await store.send(.askTapped)
       await store.send(.reportReasonTapped(.wrong))
     }
     unrevealed.phase = .offline
     let store = TestStore(initialState: unrevealed) { StudyFeature() }
-    await store.send(.cardDoubleTapped)
+    await store.send(.reportActionTapped)
   }
 
   @Test func theMenuOffersTheFiveReasonsButNotBrokenPhoto() {

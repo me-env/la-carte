@@ -31,10 +31,11 @@ extension APIClient {
     /// The feedback messages sent, oldest first (spec 046): accepted, never read back, as on the API.
     let feedback = LockIsolated<[String]>([])
 
-    /// When a card can be served: once due, and, unless (re)learning, until 6 h after a sibling's last review or that
-    /// sibling's due, whichever comes first (spec 014). Only reviews from the last 6 h bury; held siblings don't.
+    /// When a card can be served: a (re)learning card `learningLead` before its due (spec 048), never buried; any
+    /// other once due and until 6 h after a sibling's last review or that sibling's due, whichever comes first
+    /// (spec 014). Only reviews from the last 6 h bury; held siblings don't.
     @Sendable func readyAt(_ card: Card, _ notes: [Note], at now: Date) -> Date {
-      guard !card.isLearning else { return card.due }
+      guard !card.isLearning else { return card.due - learningLead }
       let siblings =
         notes.first { $0.id == card.noteId }?.cards.filter { $0.id != card.id && !held.value.contains($0.id) } ?? []
       return siblings.compactMap { sibling in
@@ -250,6 +251,8 @@ extension APIClient {
   /// `LA_CARTE_MILESTONE` (15) is the step size and `LA_CARTE_NEW_TODAY` (0) the new cards already introduced today.
   /// `LA_CARTE_DUE_IN=<s>` (spec 040): every card is a started review due `s` seconds after `now` (negative = already
   /// due), and the deck follows the real clock, so a card comes due while the app runs.
+  /// `LA_CARTE_RELEARN_IN=<s>` (spec 048): the same, but every card is `relearning`, last reviewed 10 min before its
+  /// due, so it is served `learningLead` early.
   static func inMemory(
     notes: [Note], environment: [String: String], now: Date = Date(), held: Set<Card.ID> = []
   ) -> APIClient {
@@ -265,12 +268,14 @@ extension APIClient {
       }
     }
     let dueIn = environment["LA_CARTE_DUE_IN"].flatMap { TimeInterval($0) }
-    if let dueIn {
+    let relearnIn = environment["LA_CARTE_RELEARN_IN"].flatMap { TimeInterval($0) }
+    if let seconds = relearnIn ?? dueIn {
+      let due = now.addingTimeInterval(seconds)
       for noteIndex in notes.indices {
         for cardIndex in notes[noteIndex].cards.indices {
-          notes[noteIndex].cards[cardIndex].state = .review
-          notes[noteIndex].cards[cardIndex].due = now.addingTimeInterval(dueIn)
-          notes[noteIndex].cards[cardIndex].lastReview = now.addingTimeInterval(-2 * 86_400)
+          notes[noteIndex].cards[cardIndex].state = relearnIn != nil ? .relearning : .review
+          notes[noteIndex].cards[cardIndex].due = due
+          notes[noteIndex].cards[cardIndex].lastReview = relearnIn != nil ? due - 600 : now - 2 * 86_400
         }
       }
     }
@@ -281,13 +286,13 @@ extension APIClient {
       milestone: count("LA_CARTE_MILESTONE") ?? 15,
       newToday: count("LA_CARTE_NEW_TODAY") ?? 0,
       held: held,
-      followsClock: dueIn != nil
+      followsClock: dueIn != nil || relearnIn != nil
     )
   }
 }
 
 /// No FSRS here (spec 035): a rated card's stability is its interval (FSRS sets it so recall is 90 % when due), at
-/// least 2.5 days, so older cards keep their longer memories in Show all; the deck's first card also gets two earlier
+/// least 2.5 days, so older cards keep their longer memories in the all-cards chart; the deck's first card also gets two earlier
 /// reviews, so its line shows the sawtooth. Ordered as the API: last review descending, then id.
 private func cannedCurves(_ cards: [Card], since: Date?, from: Date) -> Curves {
   let day: TimeInterval = 86_400
@@ -323,6 +328,9 @@ private func cannedCurves(_ cards: [Card], since: Date?, from: Date) -> Curves {
 
 /// How long a review buries the card's siblings (`SIBLING_BURY` in `api/src/la_carte_api/deck.py`).
 let siblingBury: TimeInterval = 6 * 3600
+
+/// How early a (re)learning card is served (`LEARNING_LEAD` in `api/src/la_carte_api/deck.py`, spec 048).
+let learningLead: TimeInterval = 15
 
 private let notFound = APIError(statusCode: 404, message: "Not found")
 

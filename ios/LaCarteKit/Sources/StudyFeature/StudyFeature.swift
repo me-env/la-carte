@@ -197,7 +197,8 @@ public struct StudyFeature {
     case cardAppeared(Card.ID)
     case caughtUpAppeared
     case editSaveResponse(Result<Card, any Error>, previous: Card)
-    case cardDoubleTapped
+    /// VoiceOver's "Report" action on the revealed card opens the menu.
+    case reportActionTapped
     /// A long press anywhere on Study without a gesture of its own (spec 046).
     case longPressed
     case settingsTapped
@@ -517,7 +518,7 @@ public struct StudyFeature {
         state.notice = .rerateFailed
         return expireNotice()
 
-      case .cardDoubleTapped:
+      case .reportActionTapped:
         guard state.canReport else { return .none }
         state.isReportMenuShown = true
         return .none

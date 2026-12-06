@@ -8,12 +8,13 @@ Design reference: docs/design/reference/02-editor-light.jpg, 01-editor-dark.jpg 
 the menu is the system `.confirmationDialog` (Apple Mail / Photos action sheets).
 
 ## Goal
-Agents write most cards. When the user meets a bad one while studying, they double-tap the revealed card, pick
+Agents write most cards. When the user meets a bad one while studying, they long-press the revealed card (046; was a double tap until 2026-12-06), pick
 what's wrong, and move on. The card leaves study at once. Later an agent with MCP access works through the
 reports: it fixes the note, drops the card, or asks the user first.
 
 ## Decisions to confirm with the user
-1. **Gesture**: double-tapping the revealed card **anywhere except an editable text** opens the menu. Double-tapping
+1. *Superseded 2026-12-06 (owner): the menu opens only on a long press (046 decision 4); a double tap opens nothing.*
+   **Gesture** (original): double-tapping the revealed card **anywhere except an editable text** opens the menu. Double-tapping
    the front or back text still edits it (010). On a card with no inline edit (person or photo cards, 014d #9),
    double-tapping the text also opens the menu. Before reveal there's no menu: a double tap reveals (010 #1). Why:
    SwiftUI gives the more specific (child) gesture priority, so there's no new gesture to learn and no timing tricks.
@@ -108,8 +109,9 @@ or comment returns 422 `{"detail": …}`.
 
 ## 015b — iOS (ios-engineer)
 
-Mock = `LA_CARTE_API=mock`. Stub = `StubAPIServer` (records request bodies). "Double-tap the card" = on `study.card`
-at normalized (0.08, 0.08), clear of the text.
+Mock = `LA_CARTE_API=mock`. Stub = `StubAPIServer` (records request bodies). "Open the menu" = a long press
+(`press(forDuration: 1.0)`, 046) on `study.card` at normalized (0.08, 0.08), clear of the text (was a double tap
+until 2026-12-06).
 
 ### Acceptance criteria (015b)
 > Amended by [016](016-ask-ai.md) (built together): the dialog has no title and starts with "Ask about this card";
@@ -117,12 +119,14 @@ at normalized (0.08, 0.08), clear of the text.
 > Amended by [046](046-long-press-menu.md) (design note, 2026-12-05): the five reasons are no longer top-level rows.
 > They sit in a native menu behind "Report a problem…" (`study.report.reasons`), keeping the same titles, order and
 > ids, so the sheet stays below the answer. #1 means: the reasons show after that row is tapped.
+> **Amended 2026-12-06 (owner, iOS).** The Study menu opens **only** on a long press held still for 0.5 s that isn't a drag (046 decision 4). It opens on the question side and on the answer side, while the finger is still down. A double tap on the card never opens it. The VoiceOver "Report" action on the revealed card still opens it (action `reportActionTapped`, was `cardDoubleTapped`).
+> Web is pending: the owner hasn't ruled yet, so the web double-click menu (044 #18, 046 #25) stays as written.
 
 | # | Criterion (observable) | Validated by |
 |---|---|---|
-| 1 | On a revealed card, double-tapping the card opens a dialog titled "Report this card" with, in this order: "This is wrong", "I don't want this card", "I doubt this is correct", "I want it phrased differently", "Other…", and Cancel | unit + UI (light, dark) |
+| 1 | *Amended 2026-12-06.* On a revealed card, a long press on the card (046 #6; question or answer side, opens while the finger is down) opens a dialog; a double tap opens nothing (046 #13). The dialog was titled "Report this card" with, in this order: "This is wrong", "I don't want this card", "I doubt this is correct", "I want it phrased differently", "Other…", and Cancel | unit + UI (light, dark) |
 | 2 | Double-tapping `study.back` on a revealed basic card still opens `study.backField` (010 #3) and no dialog. Double-tapping an unrevealed card reveals it and opens no dialog (010 #1) | UI (regression) |
-| 3 | `cardDoubleTapped` changes nothing while editing, while a review or report is in flight, or before reveal | unit |
+| 3 | *Amended 2026-12-06 (renamed).* `reportActionTapped` (VoiceOver "Report") changes nothing while editing, while a review or report is in flight, or before reveal | unit |
 | 4 | Cancel closes the dialog. The card stays revealed and nothing is sent | unit + UI |
 | 5 | The first four choices send `POST /cards/{id}/report` with `wrong` / `drop` / `doubt` / `rephrase` and no `comment` key. The rating buttons are disabled while it's in flight | unit (all four) + UI (stub body, "This is wrong") |
 | 6 | On success: the next card shows unrevealed and `study.remaining` decrements. `study.reportNotice` "Reported" takes the counter slot for 2 s, then `study.remaining` comes back | unit (`TestClock`) + UI |
@@ -163,11 +167,11 @@ No new module. `StudyFeature` + `StudyView`, `APIClient`.
   ```
   A report in flight sets **`isReviewing`**, the same flag a rating uses. One request about the current card runs
   at a time, so the buttons, the drag and refresh are all blocked with no new guard.
-- Actions (new): `cardDoubleTapped`, `reportReasonTapped(ReportReason)`, `reportCommentSubmitted`,
+- Actions (new): `cardDoubleTapped` (renamed `reportActionTapped` 2026-12-06: VoiceOver only), `reportReasonTapped(ReportReason)`, `reportCommentSubmitted`,
   `reportResponse(Result<Void, any Error>, cardID: Card.ID)`, `reportNoticeExpired`. Bindings come through 010's
   `BindableAction`.
 - Logic:
-  - `cardDoubleTapped`: `guard canReport`, then `isReportMenuShown = true`.
+  - `cardDoubleTapped` (now `reportActionTapped`): `guard canReport`, then `isReportMenuShown = true`.
   - `reportReasonTapped(.other)`: `reportComment = ""` and `isReportCommentShown = true`. Any other reason goes
     straight to the private helper `report(reason, comment: nil)`.
   - `reportCommentSubmitted`: trim. If the result is empty, do nothing. Otherwise hide the alert and call
@@ -180,7 +184,7 @@ No new module. `StudyFeature` + `StudyView`, `APIClient`.
     `reportNotice = .failed`.
   - `reportNoticeExpired`: if the notice is `.reported`, set it to nil. A rating or an edit start sets
     `reportNotice = nil`.
-- View: on `study.card`, `.gesture(TapGesture(count: 2).onEnded { store.send(.cardDoubleTapped) }, isEnabled:
+- View (*superseded 2026-12-06*: no double-tap gesture; the menu's only gesture is 046's long press): on `study.card`, `.gesture(TapGesture(count: 2).onEnded { store.send(.cardDoubleTapped) }, isEnabled:
   store.canReport)`. The text's own 010 double-tap stays on the child, so it wins there. This gesture is only on
   when revealed (where a single tap does nothing), so the single tap that reveals isn't delayed.
   - The menu: `.confirmationDialog("Report this card", isPresented: $store.isReportMenuShown, titleVisibility:

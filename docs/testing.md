@@ -8,7 +8,7 @@
 | UI end-to-end (mock) | `ios/LaCarteUITests/` | XCUITest, `LA_CARTE_API=mock` (3 basic cards) or `mock-notes` (notes with several directions + a person, spec 014b) | **qa-validator** | `scripts/ios-ui-test.sh <run>` |
 | Full-stack E2E | same, `*_liveAPI` tests | XCUITest against a fresh seeded API | **qa-validator** | `scripts/e2e.sh <run>` |
 
-**One test.** A Swift Testing test id ends in `()`: `scripts/ios-test.sh --render -only-testing:ScreenColorTests/StudyRenders/curvesToggle()`
+**One test.** A Swift Testing test id ends in `()`: `scripts/ios-test.sh --render -only-testing:ScreenColorTests/StudyRenders/curvesMorph()`
 (without it 0 tests match, exit 66, and the script prints that hint).
 
 **Logo renders.** `scripts/ios-test.sh --render -only-testing:DesignSystemTests/RenderTests` (about 15 s) writes
@@ -119,7 +119,7 @@ sends a token for the same reason.
 qa/screenshots/<run>/home-light.png
 qa/screenshots/<run>/home-dark.png
 qa/screenshots/<run>/recordings/<test>.mp4   # Xcode's screen recording: failed tests only, every test with --record
-qa/screenshots/<run>/recordings/<test>.activities.tsv  # --record: XCTest steps at video seconds (video_s, activity)
+qa/screenshots/<run>/recordings/<test>.activities.tsv  # next to each recording: XCTest steps at video seconds (video_s, activity)
 qa/screenshots/<run>/logs/console.txt        # the test runner's output: tests' print(), XCTest's "t = …" steps
 qa/screenshots/<run>/logs/<Class>_<test>.txt # the same, one test (a retried test has one block per attempt)
 ```

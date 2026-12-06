@@ -2,15 +2,20 @@
 
 Status: ready
 Owners: 046a api-engineer ∥ (after 044 merges) 046b ios-engineer ∥ 046c web-engineer → code-reviewer → qa-validator
-Amends: 015 / 016 (the double-tap menu gains an app section), 025 decision 1 (feedback gets one REST endpoint).
+Amends: 015 / 016 (the menu gains an app section; since 2026-12-06 the long press is its only gesture on iOS), 025 decision 1 (feedback gets one REST endpoint).
 Depends on: 044 (tap to edit; same gesture code in `StudyCardView.swift` and `CardFace.svelte`), 015, 016, 033,
 034, 038.
 Design reference: docs/design/reference/02-editor-light.jpg, 01-editor-dark.jpg (nothing new on screen at rest;
 the menu is the existing 015 sheet with one more inset-grouped section).
 
+> **Amended 2026-12-06 (owner, iOS).** The Study menu opens **only** on a long press held still for 0.5 s that isn't a drag (046 decision 4). It opens on the question side and on the answer side, while the finger is still down. A double tap on the card never opens it. The VoiceOver "Report" action on the revealed card still opens it (action `reportActionTapped`, was `cardDoubleTapped`).
+> Web is pending: the owner hasn't ruled yet, so the web double-click menu (044 #18, 046 #25) stays as written.
+> In this spec that changes decision 1, decision 3's last sentence, decision 4, decision 5, #6 (wording), #13, the
+> TCA shape (`cardDoubleTapped` → `reportActionTapped`) and the View note.
+
 ## Goal
 Holding a finger still anywhere on the Study screen that has no gesture of its own opens the Study menu, the
-same sheet a double-tap on the revealed card opens today. The menu gains a second group of app actions:
+same sheet 015 opened on a revealed-card double-tap (since 2026-12-06 the long press is its only gesture on iOS). The menu gains a second group of app actions:
 Settings, Connect an AI App and Send Feedback, so these are one gesture away instead of behind the deck sheet.
 
 ## User stories
@@ -20,8 +25,9 @@ Settings, Connect an AI App and Send Feedback, so these are one gesture away ins
 - On the revealed card, the same menu still lets me report the card or ask about it.
 
 ## Decisions
-1. **One menu, two triggers.** The long press and the existing card double-tap (015) open the same sheet
-   (`isReportMenuShown`). Its sections, top to bottom:
+1. **One menu, one gesture** (*amended 2026-12-06; was "two triggers": long press + the 015 card double-tap*). On
+   iOS only the long press opens the sheet (`isReportMenuShown`), plus the VoiceOver "Report" action (decision 9);
+   a double tap never does. Web keeps its double-click for now (pending, decision 8). Its sections, top to bottom:
    - "Ask about this card" (016), unchanged;
    - the five report reasons (015), in a native menu behind "Report a problem…" (see the design note below);
    - **new**: Settings, Connect an AI App, Send Feedback.
@@ -36,16 +42,19 @@ Settings, Connect an AI App and Send Feedback, so these are one gesture away ins
    capsule, `study.add`), the rating buttons `study.rate.*`, `study.retry`, the caught-up logo / curves toggle
    (035), and editable revealed text (`study.front` / `study.back` where 044 edits). A long press there opens no
    menu. Lifting after a long press on editable text is 044's business and isn't asserted here. Photo, person and
-   station text are not editable, so they open the menu, as they already do for the double-tap (044 #10).
-4. **Duration and conflicts: system defaults.** SwiftUI `LongPressGesture()` defaults (0.5 s, 10 pt). A touch that
+   station text are not editable, so a long press on them opens the menu (044 #10).
+4. **Duration and conflicts: system defaults** (*amended 2026-12-06*). A `UILongPressGestureRecognizer` through
+   `UIGestureRecognizerRepresentable` with its defaults (0.5 s, 10 pt), acting on `.began`: the menu opens while
+   the finger is still down, on the question side and on the answer side, as a system context menu does. Once it
+   begins, the card's tap and rating pan fail, so lifting doesn't reveal and moving doesn't rate. A touch that
    moves beyond that before 0.5 s is a rating drag (019), a scroll or the 038 edge swipe, and the long press fails.
    A finger held still for 0.5 s opens the menu; the drag that might follow is not a rating (the menu sheet owns
-   the screen). The tap that reveals is not delayed: a quick tap ends long before 0.5 s. The long press needs
+   the screen). The tap that reveals is not delayed: a quick tap ends long before 0.5 s. (Original text, kept for history:) The long press needs
    no `count: 2` interaction with the double-tap. If the SwiftUI gesture lets the card's tap (reveal) fire on lift
    after a successful long press, use a `UILongPressGestureRecognizer` through `UIGestureRecognizerRepresentable`
    (as `RatingPan` / `EdgePan`) and make the card's tap require it to fail. No custom durations.
 5. **Haptic.** The long press that opens the menu plays `.sensoryFeedback(.impact(weight: .light))` (view-local
-   trigger), as system long-press menus do. The double-tap stays silent, as today.
+   trigger), as system long-press menus do. (The double-tap that stayed silent is gone, 2026-12-06.)
 6. **Settings and Connect reuse the existing screens.** Settings is `SettingsFeature` (today reached from the deck
    sheet toolbar, `deck.settings`). `AppFeature` already has a `.settings` destination sheet (spec 008) that
    nothing presents any more: the menu uses it. Connect an AI App is `ConnectAIFeature`, pushed inside
@@ -58,7 +67,7 @@ Settings, Connect an AI App and Send Feedback, so these are one gesture away ins
    "Couldn't send the feedback" and the typed text is kept for the next try.
 8. **Web parity: right-click (`contextmenu`).** The smallest match: on `/app` Study, a `contextmenu` event on the
    study area (card or centred message) opens the same `ReportMenu` action sheet with the same app section, and
-   the double-click menu gains it too. Chrome on Android fires `contextmenu` on a long press, so touch gets it
+   the double-click menu gains it too (web double-click: pending the owner's call, 2026-12-06). Chrome on Android fires `contextmenu` on a long press, so touch gets it
    there for free; iOS Safari doesn't, and that's accepted (iPhone users have the app). The browser's own menu
    stays where it is useful: on links, buttons, inputs, the open edit field, and whenever text is selected
    (Copy). No custom touch timer on web.
@@ -82,14 +91,14 @@ Web = `scripts/web-e2e.sh` against the fresh API.
 ### iOS (046b)
 | # | Criterion (observable) | Validated by |
 |---|---|---|
-| 6 | Revealed card: a long press on empty card area opens the menu with `study.report.ask`, the five `study.report.<reason>` rows, then `study.menu.settings`, `study.menu.connect`, `study.menu.feedback`, in that order | unit + UI (light, dark) |
+| 6 | *Amended 2026-12-06.* Revealed card: a long press on empty card area (or on non-editable text) opens the menu while the finger is still down (`.began`; QA asserts it with a long press, review checks `.began`) with `study.report.ask`, the five `study.report.<reason>` rows, then `study.menu.settings`, `study.menu.connect`, `study.menu.feedback`, in that order | unit + UI (light, dark) |
 | 7 | Hidden card: a long press on empty card area opens the menu with only the three `study.menu.*` rows; no `study.report.*` row exists; after Cancel (swipe down) `study.back` does not exist (card not revealed) | unit + UI |
 | 8 | Caught up (`study.message` "All caught up"): a long press on empty space opens the menu with only the three `study.menu.*` rows. Same for the empty deck and offline (`study.retry` shown) screens | unit + UI (caught up), unit (empty, offline) |
 | 9 | A long press on `study.deck`, `study.add`, `study.rate.good` (revealed) or `study.retry` opens no menu | UI |
 | 10 | Revealed basic card: a long press on `study.back` opens no menu (044 owns the text) | UI |
 | 11 | Revealed person card (`mock-notes`): a long press on `study.photo` opens the menu with the report rows (not editable, decision 3) | UI |
 | 12 | A rating drag that starts on empty card area and moves at once is unchanged: released in Got it, the card is rated and no menu appears (019) | UI (regression) |
-| 13 | A double-tap on empty revealed card area opens the same menu as #6 (015 #1 + app section); a double-tap on a hidden card still only reveals | UI (regression) |
+| 13 | *Amended 2026-12-06 (owner).* A double-tap never opens the menu: on empty revealed card area and on `study.photo` (`mock-notes`) it opens no menu and changes nothing; on a hidden card it only reveals. The VoiceOver "Report" action (`reportActionTapped`) on the revealed card opens the menu of #6 | unit (`reportActionTapped`) + UI (regression) |
 | 14 | While editing (`study.backField` shown), `longPressed` changes no state; while a drag is held (`swipeEase != nil`) too | unit |
 | 15 | `study.menu.settings` closes the menu and shows Settings (`settings.close` exists); Close returns to Study with the same card | unit (AppFeature) + UI |
 | 16 | `study.menu.connect` closes the menu and shows `settings.connect.url`; the back button shows the Settings list (`settings.connect` exists) | unit (AppFeature) + UI |
@@ -105,7 +114,7 @@ Web = `scripts/web-e2e.sh` against the fresh API.
 | 22 | Right-click on the revealed card outside text opens the action sheet with `study.report.ask`, the reasons, then `study.menu.settings`, `study.menu.connect`, `study.menu.feedback`; the browser menu is prevented | vitest (store) + Playwright |
 | 23 | Right-click on the hidden card, on "All caught up" and on the empty deck message opens the sheet with only the three `study.menu.*` buttons; the hidden card stays hidden | Playwright |
 | 24 | Right-click while text is selected, on a button or link, or in the open edit field opens no sheet (browser default kept) | Playwright |
-| 25 | Double-click on the revealed card outside text opens the sheet of #22 (044 #18 + app section) | Playwright (regression) |
+| 25 | *Web pending (2026-12-06): iOS dropped the double-tap menu; the owner hasn't ruled on web, so this stands.* Double-click on the revealed card outside text opens the sheet of #22 (044 #18 + app section) | Playwright (regression) |
 | 26 | `study.menu.settings` closes the sheet and navigates to `/app/settings`; `study.menu.connect` goes to `/connect` (same tab, as the Settings row) | Playwright |
 | 27 | `study.menu.feedback` opens the "Send Feedback" dialog (`study.feedback.message`, `maxlength` 2000; `study.feedback.send` disabled while blank); Send posts `POST /feedback` `{"message": …}` and shows "Feedback sent"; a failed post shows "Couldn't send the feedback" and keeps the text | vitest + Playwright |
 
@@ -174,7 +183,7 @@ No new module. `StudyFeature` + `StudyView` + `StudyCardView`, `AppFeature`, `Se
   (close the menu, send the delegate); `feedbackTapped` (`isFeedbackShown = true`); `feedbackSubmitted` (trim;
   blank → no-op; close alert and menu; call `apiClient.sendFeedback`); `feedbackResponse(Result<Void, any Error>)`.
   `binding(\.isFeedbackShown)` → false closes the menu, as `isReportCommentShown` does. `cardDoubleTapped`
-  unchanged (still needs `canReport`).
+  unchanged (still needs `canReport`); *renamed `reportActionTapped` 2026-12-06, sent only by VoiceOver "Report"*.
 - **Delegate**: `.settingsRequested`, `.connectRequested`.
 - **Dependencies**: `apiClient.sendFeedback: @Sendable (_ message: String) async throws -> Void` (new; live:
   `POST feedback` body `{"message"}`, 204; mock: records the message, succeeds; `LA_CARTE_LATENCY_MS` not needed).
@@ -185,8 +194,8 @@ No new module. `StudyFeature` + `StudyView` + `StudyCardView`, `AppFeature`, `Se
   stays.
 - **SettingsFeature.State**: new `public init(connectingTo baseURL: URL)` setting `showsConnect = true` and
   `connect = ConnectAIFeature.State(baseURL:)`, so the stack opens with Connect pushed.
-- **View**: the long press is attached to the card's scroll content (`StudyCardView`, next to the existing
-  double-tap, `isEnabled` per decision 2) and to the centred-message container (`centeredMessage` in `StudyView`),
+- **View**: the long press is attached to the card's scroll content (`StudyCardView`, `MenuLongPress`, the card's
+  only menu gesture since 2026-12-06, `isEnabled` per decision 2) and to the centred-message container (`centeredMessage` in `StudyView`),
   never to the top bar. The menu (`reportMenu`) wraps the two card sections in `if store.canReport` and appends the
   app section with `menuItem(_, id:)` using ids `study.menu.*` (pass the full id, the report rows keep
   `study.report.*`). The feedback alert hangs on the menu sheet like "What's wrong?"; title "Send Feedback",

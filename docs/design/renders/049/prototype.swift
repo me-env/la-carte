@@ -1,5 +1,5 @@
-// Spec 048 design prototype (design-lead): reference only, not compiled into the app. It rendered
-// docs/design/renders/048/ from ios/LaCarteKit/Tests/ScreenColorTests with a temporary StudyCardView hook
+// Spec 049 design prototype (design-lead): reference only, not compiled into the app. It rendered
+// docs/design/renders/049/ from ios/LaCarteKit/Tests/ScreenColorTests with a temporary StudyCardView hook
 // (`studyCardOverride`, reverted after rendering).
 import APIClient
 import ComposableArchitecture
@@ -11,7 +11,7 @@ import UIKit
 
 @testable import StudyFeature
 
-// MARK: - Payload (the server's `transit.map`, spec 048 draft)
+// MARK: - Payload (the server's `transit.map`, spec 049 draft)
 
 struct MapPayload: Decodable {
   struct Station: Decodable { let name: String?; let x: Double; let y: Double; let inside: Bool }
@@ -326,7 +326,7 @@ struct PMap: View {
 
 @MainActor
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["LA_CARTE_RENDER_DIR"] != nil), .serialized)
-struct MapPrototype048 {
+struct MapPrototype049 {
   static let dir = "/private/tmp/claude-501/s/349144280734/scratchpad/design-lead-048/"
   static let light = Look(theme: .light, scheme: .light, palette: .light)
   static let dark = Look(theme: .dark, scheme: .dark, palette: .dark)
@@ -338,7 +338,7 @@ struct MapPrototype048 {
 
   static func state(revealed: Bool) -> StudyFeature.State {
     let date = Date(timeIntervalSince1970: 1_767_225_600)
-    let card = Card(id: UUID(uuidString: "00000000-0000-0000-0000-000000000480")!, front: " ", back: " ",
+    let card = Card(id: UUID(uuidString: "00000000-0000-0000-0000-000000000490")!, front: " ", back: " ",
                     due: date, createdAt: date, updatedAt: date)
     var s = StudyFeature.State()
     s.cards = IdentifiedArray(uniqueElements: [card])
@@ -351,7 +351,7 @@ struct MapPrototype048 {
     let view = StudyView(store: Store(initialState: Self.state(revealed: revealed)) { EmptyReducer() })
       .environment(\.studyCardOverride, AnyView(content))
       .environment(\._accessibilityReduceMotion, true)
-    _ = try Screen(view, look, name: "t048-\(name)")
+    _ = try Screen(view, look, name: "t049-\(name)")
   }
 
   @Test func maps() throws {

@@ -4,9 +4,9 @@
 #   scripts/ios-ui-test.sh [--record] [run-name] [--smoke] [-only-testing:LaCarteUITests/LaCarteUITests/testX ...]
 #
 # --smoke: only the SMOKE tests below (one per screen/flow, for PR feedback).
-# --record (or UI_RECORD=1): keep Xcode's screen recordings of passing tests too (default: failed tests only), in
-# qa/screenshots/<run-name>/recordings/, each with <test>.activities.tsv (XCTest steps at video seconds,
-# scripts/_ui-activities.py); the run ends with their count and size.
+# Xcode's screen recordings of failed tests land in qa/screenshots/<run-name>/recordings/, each with
+# <test>.activities.tsv (XCTest steps at video seconds, scripts/_ui-activities.py); the run ends with their count and
+# size. --record (or UI_RECORD=1): keep passing tests' recordings too.
 # Screenshots (XCTAttachments named in the tests) land in qa/screenshots/<run-name>/; the test runner's output (tests'
 # print(), XCTest steps) in its logs/: console.txt (whole run) and <Class>_<test>.txt per test (scripts/_ui-retry.sh).
 # Builds under the app's DerivedData lock into a private copy of the test products, then tests that copy
@@ -111,10 +111,10 @@ fi
 stage "ios-ui-test: export screenshots + logs"
 xcrun xcresulttool export attachments --path "$RESULT" --output-path "$OUT" >/dev/null || warn "screenshot export"
 # Screenshots → <name>-<light|dark>.png; Xcode's screen recordings → recordings/<test>.mp4
-python3 -I - "$OUT" "$RESULT" "${UI_RECORD:+$ROOT/scripts/_ui-activities.py}" <<'PY' || warn "screenshot rename"
+python3 -I - "$OUT" "$RESULT" "$ROOT/scripts/_ui-activities.py" <<'PY' || warn "screenshot rename"
 import json, os, re, subprocess, sys
 out, result, activities = sys.argv[1:4]
-recs = []  # --record: (test id, recording timestamp, mp4) for _ui-activities.py
+recs = []  # (test id, recording timestamp, mp4) for _ui-activities.py
 manifest = os.path.join(out, "manifest.json")
 for test in json.load(open(manifest)) if os.path.exists(manifest) else []:
     test_name = re.sub(r"\W", "", test["testIdentifier"].split("/")[-1])
@@ -133,7 +133,7 @@ for test in json.load(open(manifest)) if os.path.exists(manifest) else []:
             os.rename(src, os.path.join(out, re.sub(r"_\d+_[0-9A-F-]{36}$", "", name) + ext))
 if os.path.exists(manifest):
     os.remove(manifest)
-if activities and recs:  # --record: <recording>.activities.tsv next to each mp4 (best effort, warns only)
+if activities and recs:  # <recording>.activities.tsv next to each mp4, failed tests too (best effort, warns only)
     subprocess.run([sys.executable, "-I", activities, result, *recs])
 PY
 if [ -f "$ROOT/scripts/contact-sheet.py" ] && command -v uv >/dev/null; then

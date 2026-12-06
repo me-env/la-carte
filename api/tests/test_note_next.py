@@ -163,8 +163,9 @@ def test_reviewing_a_new_card_keeps_the_note_off_the_queue_until_its_step(sessio
     session.refresh(reviewed)
     for now in (t, t + timedelta(minutes=1)):
         [read] = deck.list_notes(session, USER, now=now)
-        assert read.next.ready_at == min(t + deck.SIBLING_BURY, reviewed.due) > now
-        assert read.next.card_id == reviewed.id  # (re)learning, ready no later than its sibling
+        # (re)learning: ready LEARNING_LEAD before its due (spec 048), before its sibling's hold
+        assert read.next.ready_at == reviewed.due - deck.LEARNING_LEAD > now
+        assert read.next.card_id == reviewed.id
 
 
 def test_reviewing_a_review_card_buries_its_sibling_six_hours(session):  # AC 5

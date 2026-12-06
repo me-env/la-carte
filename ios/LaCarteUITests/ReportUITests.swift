@@ -91,16 +91,28 @@ final class ReportUITests: XCTestCase {
   // MARK: - Gestures (015b #2)
 
   /// 015b #2 (regression of 010 #1, #3): an unrevealed card's double tap only reveals; a double tap on the revealed
-  /// back text opens the inline editor, not the dialog.
+  /// back text opens the inline editor, not the dialog. 015b #1 (amended 2026-12-06): a double tap on the revealed
+  /// card's corner opens nothing; a long press there opens the dialog.
   @MainActor
   func testReport_doubleTapTextStillEdits() {
     XCUIDevice.shared.appearance = .light
     let app = launch(api: .mock)
     waitForLabel(el(app, "study.front"), Self.front)
-    el(app, "study.card").coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08)).doubleTap()
+    let corner = el(app, "study.card").coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08))
+    corner.doubleTap()
     waitForLabel(el(app, "study.back"), Self.back)
     Thread.sleep(forTimeInterval: 1)
     XCTAssertFalse(menuButton(app, "ask", "Ask about this card").exists, "double tap on an unrevealed card opened the menu")
+
+    // Revealed: the same corner's double tap opens nothing (owner 2026-12-06); its long press opens the dialog.
+    corner.doubleTap()
+    Thread.sleep(forTimeInterval: 2)
+    XCTAssertFalse(menuButton(app, "ask", "Ask about this card").exists, "double tap on the revealed card opened the menu")
+    XCTAssertFalse(el(app, "study.backField").exists || el(app, "study.frontField").exists, "double tap on the corner opened a field")
+    openMenu(app)
+    cancelMenu(app)
+    waitForAbsence(menuButton(app, "ask", "Ask about this card"), "menu still shown after cancel")
+    Thread.sleep(forTimeInterval: 0.6)
 
     el(app, "study.back").doubleTap()
     XCTAssertTrue(el(app, "study.backField").waitFor(timeout: 5), "double tap on study.back opened no editor")
@@ -496,13 +508,13 @@ final class ReportUITests: XCTestCase {
     assertRatingsEnabled(app, file: file, line: line)
   }
 
-  /// Double-taps the revealed card clear of its text and waits for the dialog.
+  /// Long-presses the revealed card clear of its text (015b, 046 since 2026-12-06) and waits for the dialog.
   @MainActor
   private func openMenu(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
     Thread.sleep(forTimeInterval: 0.5)  // reveal animation settled
-    el(app, "study.card").coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08)).doubleTap()
+    el(app, "study.card").coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08)).press(forDuration: 1.0)
     XCTAssertTrue(menuButton(app, "ask", "Ask about this card").waitFor(timeout: 5),
-                  "double tap on the revealed card opened no menu", file: file, line: line)
+                  "long press on the revealed card opened no menu", file: file, line: line)
     Thread.sleep(forTimeInterval: 0.6)  // presentation animation
   }
 

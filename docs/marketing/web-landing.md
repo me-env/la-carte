@@ -72,7 +72,7 @@ stills, so they stay.
   right away. `<!-- if support_email -->`Or email us and we'll delete it within 30 days.`<!-- end -->`
 - **Connect an AI agent.** Add this site's address followed by `/mcp` as a custom connector in your agent (for
   example Claude), then sign in.
-- **Report a wrong card.** Double-tap the card in the app and choose Report: your agent can fix it.
+- **Report a wrong card.** Hold your finger on the card in the app and choose Report: your agent can fix it.
 - Link: [Privacy policy](/privacy)
 - Footer: same as the landing.
 

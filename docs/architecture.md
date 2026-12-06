@@ -66,13 +66,15 @@ Rules:
   field/direction, never a value (photo URLs are private; they're never logged).
 - **Sibling burying**: `deck.SIBLING_BURY = 6 h` cap. A card reviewed at `t` (its latest review) holds its
   siblings until `min(t + 6 h, its current due)`: never past its own next due (spec 014, user decision
-  2026-11-22; its own reviews don't bury it). A `learning` / `relearning` card is never buried. The servable queue
+  2026-11-22; its own reviews don't bury it). A `learning` / `relearning` card is never buried, and is ready
+  `deck.LEARNING_LEAD = 15 s` before its `due` (spec 048: a failed card comes back without a last-seconds
+  countdown; review cards keep their exact due, as FSRS counts whole days). The servable queue
   (`deck._queue`) = due, not buried, at most one card per note, in one order (specs 021, 022): `learning` /
   `relearning` cards by `due`, then `review` cards lowest FSRS retrievability first
   (`Scheduler.get_card_retrievability` at `now`), then new cards oldest first (`_card_order`); ties by `due`, then
   `_card_order`, then id. The first card of a note in that order is its one servable card. It backs
   `/cards/due`, `due_cards`, `stats.due`, and `stats.next_due` (earliest time a card not servable now
-  becomes servable: `max(due, every sibling's hold)`, just `due` for a (re)learning card). `total` / `new` count
+  becomes servable: `max(due, every sibling's hold)`, `due - LEARNING_LEAD` for a (re)learning card). `total` / `new` count
   cards. `Note.next` reads the same queue, spec 028 (`deck._candidates`: every non-held card with its ready time,
   in queue order; `next` = the note's first card ready now, else its earliest ready one, ties by queue order).
 - **Due-date spreading (spec 023)**: `deck._scheduler` runs with `enable_fuzzing=False`; `deck.review_card` does
@@ -133,10 +135,14 @@ Rules:
   sources and licences in `networks/SOURCES.md`). Importing (`deck.add_network`, REST `POST /networks`, MCP
   `add_network`) makes the deck match the network: kept cards keep their schedule, the rest is added/deleted.
   Validation in `transit.py` (structure only; long hops are warnings).
-- **Map form (spec 048)**: on a *mapped* network (bundled data, name in `transit.MAPPED`) the `neighbours` angle
-  makes one `["map"]` card per station instead of the strips; `Card.transit.map` is the window the server cut
-  around the station (normalised `x`/`y`, labelled neighbours, edges with their lines). Agent data never gets maps.
-  Switching form keeps one card's schedule per station; `deck.sync_station_maps` converts decks at API start.
+- **Map form (spec 049)**: on a *mapped* network (bundled data, name in `transit.MAPPED`, a
+  `networks/<slug>.basemap.json` present; Paris only) the `neighbours` angle makes one `["map"]` card per station
+  instead of the strips, and `["lines"]` cards are drawn on the map too (same prompt, nothing converted).
+  `Card.transit` (`angle` `map`) carries `map`: the window the server cut around the station (`ask` station/lines,
+  normalised `x`/`y`, labelled neighbours, edges with their lines and track points, and the base map: water, parks,
+  major roads, curated landmark labels from OpenStreetMap, never station or street names), plus the short `credit`
+  and full `attribution`. Agent data never gets maps. Switching form keeps one card's schedule per station;
+  `deck.sync_station_maps` converts decks at API start. Responses are gzip-compressed (`GZipMiddleware`).
 - Reads: `Card.transit` (what the strip shows, built server-side) and `Note.station` (attribution, lines, position, neighbours);
   `front` / `back` carry a text version for agents.
 
@@ -282,7 +288,7 @@ Chromium + WebKit, fake identity provider): `scripts/web-e2e.sh`.
 | POST | `/activity` | `{events: [{id, kind, at, tz, session, app_version, build, os, card_id, data}]}` (≤ 500, else 413; each event validated on its own — spec 029; kind `study_latency` is also forwarded to PostHog — spec 037) | `{stored, duplicates, rejected}` |
 | GET | `/activity` | `?since=&until=&card_id=&kind=&session=&limit=` (≤ 1000, default 100) | `[ActivityEvent]` newest first (`ActivityEventRead`, + `local_at`) |
 
-| GET | `/networks` | — | `[Network]`: bundled networks and the user's (spec 039; `map` flag spec 048) |
+| GET | `/networks` | — | `[Network]`: bundled networks and the user's (spec 039; `map` flag spec 049) |
 | POST | `/networks` | `{network, angles, lines?, data?}` | `{network, notes_added, notes_removed, cards_added, cards_removed, new, warnings}` (201 created / 200 updated; invalid data → 422) — spec 039 |
 | DELETE | `/networks/{id}` | — | 204 (the network, its station notes and cards; history kept) |
 
@@ -418,6 +424,7 @@ Changes flow up as delegates: `CardEditor.saved` → Deck/App; `Settings.serverC
 | `LA_CARTE_ACTIVITY_URL` | Where activity is sent instead of the API URL; in `mock*` modes activity is sent only when this is set (spec 029) |
 | `LA_CARTE_LATENCY_MS` | Mock modes: each Study call (`dueCards`, `upcomingCards`, `stats`, `review`, `reportCard`) waits that long first (spec 040) |
 | `LA_CARTE_DUE_IN` | Mock modes: every card is a started review due that many seconds after launch (negative = already due), served by the real clock (spec 040) |
+| `LA_CARTE_RELEARN_IN` | Mock modes: like `LA_CARTE_DUE_IN`, but every card is `relearning` (last reviewed 10 min before its due), so the 15 s learning lead shows (spec 048) |
 | `LA_CARTE_KEEP_QUEUE=1` | Keep Study's queue snapshot across a launch that sets `LA_CARTE_API`, `LA_CARTE_API_URL` or `LA_CARTE_API_TOKEN` (otherwise `bootstrap()` deletes it, spec 040) |
 
 On device the theme lives in the **App Group suite** `UserDefaults(suiteName: AppGroup.id)` (spec 007):

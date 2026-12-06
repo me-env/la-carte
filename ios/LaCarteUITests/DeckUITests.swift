@@ -1161,8 +1161,8 @@ extension DeckUITests {
     el(app, "study.reveal").tap()
     waitForLabel(el(app, "study.back"), Self.fixtures[0].back)
     Thread.sleep(forTimeInterval: 0.5)  // reveal animation settled
-    el(app, "study.card").coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08)).doubleTap()
-    XCTAssertTrue(el(app, "study.report.reasons").waitFor(timeout: 5), "double tap on the revealed card opened no report menu")
+    el(app, "study.card").coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08)).press(forDuration: 1.0)
+    XCTAssertTrue(el(app, "study.report.reasons").waitFor(timeout: 5), "long press on the revealed card opened no report menu")
     Thread.sleep(forTimeInterval: 0.6)
     el(app, "study.report.reasons").tap()  // 046: the reasons sit behind "Report a problem…"
     XCTAssertTrue(reportButton(app, "drop", "I don't want this card").waitFor(timeout: 3), "no reasons menu")

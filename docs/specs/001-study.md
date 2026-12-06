@@ -34,7 +34,7 @@ Mock deck = `LA_CARTE_API=mock`, 3 fixture cards, all due, in fixture order (`se
 | 9 | Sending `.deckChanged` to Study re-fetches due cards without showing the loading state; if the first card is the same id as before, `isRevealed` is kept, otherwise it resets to `false` | unit |
 | 10 | Against the live API seeded by `scripts/e2e.sh` (`bonjour`, `merci`): reveal + rate good twice → "All caught up" and `study.nextDue` starts with "Next card in" | UI (`_liveAPI`) |
 | 11 | At Dynamic Type accessibility XL a revealed card with the rating row stays readable (no clipped/overlapping text); long text wraps and stays centered | UI |
-| 12 | `GET /stats` and MCP `deck_stats` return `next_due`: the earliest `due` strictly after now, or `null` if no such card | pytest |
+| 12 | `GET /stats` and MCP `deck_stats` return `next_due`: the earliest `due` strictly after now, or `null` if no such card (*amended by 014a: when the next card becomes servable; by [048](048-near-due-learning.md): 15 s before a (re)learning card's due*) | pytest |
 
 ## Screens & states
 Layout (Vyst editor, ref 01/02): `Theme.background` edge to edge. Top row: `study.deck` left, `study.add`
