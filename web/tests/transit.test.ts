@@ -1,6 +1,6 @@
 // A station card's layout model (spec 039 AC 19) and labels (ACs 17, 20, 25), against the contract's fixtures.
 import { describe, expect, it } from "vitest";
-import { angleLabel, isCapsule, linesLabel, stripLabel, stripRows } from "../src/lib/transit";
+import { angleLabel, isCapsule, isMapCard, linesLabel, stripLabel, stripRows } from "../src/lib/transit";
 import type { Card } from "../src/lib/types";
 import cardsDueStation from "./fixtures/cards-due-station.json";
 
@@ -81,5 +81,14 @@ describe("labels", () => {
   it("names a station's cards by angle (AC 25)", () => {
     expect(angleLabel({ prompt: ["neighbours", "1"] })).toBe("Neighbours · 1");
     expect(angleLabel({ prompt: ["lines"] })).toBe("Lines");
+    expect(angleLabel({ prompt: ["map"] })).toBe("Map");
+  });
+
+  it("knows a map card by its prompt (spec 049 AC 27)", () => {
+    expect([["map"], ["lines"], ["neighbours", "1"]].map((prompt) => isMapCard({ prompt }))).toEqual([
+      true,
+      false,
+      false,
+    ]);
   });
 });

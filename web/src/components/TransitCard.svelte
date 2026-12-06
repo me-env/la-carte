@@ -2,6 +2,7 @@
   import { linesLabel, metrics, stripLabel, stripRows } from "../lib/transit";
   import type { Card } from "../lib/types";
   import LineRoundel from "./LineRoundel.svelte";
+  import StationMap from "./StationMap.svelte";
 
   // A station card's face (spec 039 ACs 17–22, "Design notes"). `neighbours`: the line strip in a fixed 340 px column
   // (the stroke sits at the same x on every card): the roundel heading one stroke, "↑ from" and "↓ to" in quiet text
@@ -9,11 +10,13 @@
   // nothing moves). `lines`: the station's name over one roundel per line, empty until revealed.
   // The line colours are SVG attributes (data, not tokens); the SVG sizes come from `metrics`, the boxes from the
   // classes: stop rows min-h-14 (56 px; 48 from md, so a 5-stop strip fits Study's 600 px column), termini rows
-  // min-h-11 (44), the dot column w-9 (36).
+  // min-h-11 (44), the dot column w-9 (36). `map` (spec 049): either question on a small map of the area, the "?" or
+  // the lines block under it; no inline edit (CardFace), the Study menu carries the map's attribution.
   let { card, revealed }: { card: Card; revealed: boolean } = $props();
 
   const transit = $derived(card.transit!);
   const color = $derived(transit.line?.color);
+  const name = $derived(card.fields.name ?? "");
 </script>
 
 <!-- The dot column of one row: the stroke above and/or below the middle, and a dot of `dot` px (none when 0). -->
@@ -54,38 +57,76 @@
   </div>
 {/snippet}
 
-<div class={["mx-auto w-full", transit.angle === "lines" ? "max-w-card" : "max-w-strip"]} data-testid="study.front">
-  {#if transit.angle === "lines"}
-    {@const name = card.fields.name ?? ""}
-    <div
-      class="flex flex-col items-center gap-7"
-      role="group"
-      aria-label={linesLabel(name, transit.lines, revealed)}
-      data-testid="study.lines"
+<!-- The lines card's block: the station's name over one roundel per line (also under a lines map). -->
+{#snippet linesBlock()}
+  <div
+    class="flex flex-col items-center gap-7"
+    role="group"
+    aria-label={linesLabel(name, transit.lines, revealed)}
+    data-testid="study.lines"
+  >
+    <p
+      class={[
+        "text-center text-card-1 font-medium tracking-title text-balance card-wrap",
+        revealed ? "text-ink-receded" : "text-ink",
+      ]}
+      data-testid="study.lines.station"
     >
-      <p
-        class={[
-          "text-center text-card-1 font-medium tracking-title text-balance card-wrap",
-          revealed ? "text-ink-receded" : "text-ink",
-        ]}
-        data-testid="study.lines.station"
+      {name}
+    </p>
+    {#key revealed}
+      <div
+        class={["flex flex-wrap justify-center gap-2", revealed && "animate-fade-in"]}
+        data-testid={revealed ? "study.back" : undefined}
       >
-        {name}
-      </p>
-      {#key revealed}
-        <div
-          class={["flex flex-wrap justify-center gap-2", revealed && "animate-fade-in"]}
-          data-testid={revealed ? "study.back" : undefined}
-        >
-          <!-- Before reveal every roundel is the same 44 px circle, centred in the filled roundel's slot (a capsule
+        <!-- Before reveal every roundel is the same 44 px circle, centred in the filled roundel's slot (a capsule
                for "bis"), so nothing moves on reveal. -->
-          {#each transit.lines as line (line.line)}
-            <LineRoundel {line} empty={!revealed} size={44} testid="study.lines.roundel" />
-          {/each}
-        </div>
-      {/key}
+        {#each transit.lines as line (line.line)}
+          <LineRoundel {line} empty={!revealed} size={44} testid="study.lines.roundel" />
+        {/each}
+      </div>
+    {/key}
+  </div>
+{/snippet}
+
+<div
+  class={["mx-auto w-full", transit.angle === "neighbours" ? "max-w-strip" : "max-w-card"]}
+  data-testid="study.front"
+>
+  {#if transit.angle === "map" && transit.map}
+    <!-- A station map (spec 049): the map, then at 24 px the answer slot ("?", then the name) or the lines block. -->
+    <div class="flex flex-col items-center gap-6">
+      <div class="w-full max-w-strip">
+        <StationMap map={transit.map} {revealed} />
+      </div>
+      {#if transit.map.ask === "lines"}
+        {@render linesBlock()}
+      {:else}
+        <!-- "?" and the name share one cell sized for the larger, so nothing moves on reveal; they cross-fade. -->
+        <p class="grid w-full text-center font-medium text-ink" data-testid="study.map.answer">
+          <span class="invisible col-start-1 row-start-1 text-card-3 text-balance card-wrap" aria-hidden="true">
+            {name}
+          </span>
+          <span class="invisible col-start-1 row-start-1 text-card-1" aria-hidden="true">?</span>
+          {#if revealed}
+            <span class="col-start-1 row-start-1 animate-fade-out self-center text-card-1 opacity-0" aria-hidden="true">
+              ?
+            </span>
+            <span
+              class="col-start-1 row-start-1 animate-fade-in self-center text-card-3 text-balance card-wrap"
+              data-testid="study.back"
+            >
+              {name}
+            </span>
+          {:else}
+            <span class="col-start-1 row-start-1 self-center text-card-1">?</span>
+          {/if}
+        </p>
+      {/if}
     </div>
-  {:else}
+  {:else if transit.angle === "lines"}
+    {@render linesBlock()}
+  {:else if transit.angle === "neighbours"}
     <div role="group" aria-label={stripLabel(transit, revealed)} data-testid="study.strip">
       <!-- With a `from`, the stroke starts at the roundel's bottom edge; without, 8 px lower, at the first dot. -->
       <div class={["flex w-9 justify-center", transit.from === null && "pb-2"]}>

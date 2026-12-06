@@ -10,6 +10,8 @@
 // deck-empty, deck-offline, editor-new-basic, editor-new-person, editor-edit-person, editor-invalid, editor-discard,
 // editor-notfound; station cards (spec 039): study-strip-front, study-strip-revealed, study-strip-terminus,
 // study-strip-longnames, study-strip-bis, study-lines-front, study-lines-revealed, deck-stations, editor-station;
+// station maps (spec 049): study-map-front, study-map-revealed, study-map-terminus, study-map-shared,
+// study-linesmap-front, study-linesmap-revealed, study-map-menu, editor-station-map;
 // settings, settings-forest, settings-delete, settings-error, tokens-list, tokens-empty, tokens-revoke, tokens-create,
 // tokens-created.
 // The whole app at a route (the desktop shell from 1024 px, web-app.md §14): app-study, app-revealed, app-cards,
@@ -35,6 +37,11 @@ import { StudyStore } from "../src/state/study.svelte";
 import { TokensStore } from "../src/state/tokens.svelte";
 import stationCards from "../tests/fixtures/cards-due-station.json";
 import noteStation from "../tests/fixtures/note-station.json";
+import chateletLinesMap from "../tests/fixtures/station-map/chatelet-lines.json";
+import chateletMap from "../tests/fixtures/station-map/chatelet-map.json";
+import grandsBoulevardsMap from "../tests/fixtures/station-map/grands-boulevards-map.json";
+import laDefenseMap from "../tests/fixtures/station-map/la-defense-map.json";
+import noteStationMap from "../tests/fixtures/station-map/note-station-map.json";
 import portrait from "./portrait.svg";
 
 const [screen = "", ...options] = location.hash.slice(1).replace(/\/$/, "").split(".");
@@ -97,6 +104,9 @@ const descriptionP =
   "still TBD).";
 const longAnswer = card("b", "Platform repo?", backB);
 const longAnswerLayoutD = card("bd", "Which internal tool owns the service routes and the release settings?", backB);
+
+/** A station map card (spec 049) from 049a's fixtures. */
+const mapCard = (json: unknown) => json as Card;
 
 /** A station card from the contract's fixtures (spec 039), by station name and angle. */
 function station(name: string, angle = "neighbours"): Card {
@@ -397,6 +407,19 @@ const screens: Record<string, () => unknown> = {
   "study-lines-revealed": () => study(store([station("Montparnasse-Bienvenüe", "lines")]), (s) => s.reveal()),
   "deck-stations": () => deck(deckStore([noteStation as Note, ...notes])),
   "editor-station": () => editor(() => new EditorStore(editorApi, editorEnv, "station", noteStation as Note)),
+  "study-map-front": () => study(store([mapCard(chateletMap)])),
+  "study-map-revealed": () => study(store([mapCard(chateletMap)]), (s) => s.reveal()),
+  "study-map-terminus": () => study(store([mapCard(laDefenseMap)])),
+  "study-map-shared": () => study(store([mapCard(grandsBoulevardsMap)])),
+  "study-linesmap-front": () => study(store([mapCard(chateletLinesMap)])),
+  "study-linesmap-revealed": () => study(store([mapCard(chateletLinesMap)]), (s) => s.reveal()),
+  "study-map-menu": () =>
+    study(store([mapCard(chateletMap)]), (s) => {
+      s.reveal();
+      s.openReportMenu();
+    }),
+  "editor-station-map": () =>
+    editor(() => new EditorStore(editorApi, editorEnv, "station", noteStationMap as unknown as Note)),
   "study-milestones": () => study(store([short]), () => document.getElementById("milestones")?.showPopover()),
   "study-report": () =>
     study(store([short]), (s) => {

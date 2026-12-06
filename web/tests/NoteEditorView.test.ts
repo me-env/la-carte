@@ -8,6 +8,7 @@ import type { Note } from "../src/lib/types";
 import { EditorStore } from "../src/state/editor.svelte";
 import { note, settle } from "./fakes";
 import noteStation from "./fixtures/note-station.json";
+import noteStationMap from "./fixtures/station-map/note-station-map.json";
 
 const ada = note(
   "ada",
@@ -180,6 +181,22 @@ describe("NoteEditor", () => {
     expect(screen.queryByTestId("editor.save")).toBeNull();
     expect(screen.queryByTestId("editor.type.basic")).toBeNull();
     expect(screen.getByTestId("editor.delete").textContent?.trim()).toBe("Delete station");
+  });
+
+  it("a mapped station lists its map card as 'Map' and adds the map's credit to the footer (spec 049 AC 27)", async () => {
+    shown((noteStationMap as Note).id, noteStationMap as Note);
+    const cards = screen.getByTestId("editor.station.cards").children;
+    expect([...cards].map((el) => el.textContent)).toEqual(["Map", "Lines"]);
+    const footer = [...screen.getByTestId("editor.station.attribution").children].map((el) => el.textContent?.trim());
+    expect(footer).toEqual([
+      "Contains data from Île-de-France Mobilités (ODbL, Licence Ouverte 2.0)",
+      "Map data © OpenStreetMap contributors (ODbL)",
+    ]);
+  });
+
+  it("an unmapped station's footer has the network's credit only", async () => {
+    shown((noteStation as Note).id, noteStation as Note);
+    expect(screen.getByTestId("editor.station.attribution").children.length).toBe(1);
   });
 
   it("the new-note type picker never offers Station (spec 039 AC 25)", async () => {

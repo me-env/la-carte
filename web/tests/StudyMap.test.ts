@@ -1,0 +1,156 @@
+// Station map cards in Study (spec 049 ACs 19–22, 26): the map with "?" under it, the lines card on the map, both
+// revealed in place with the same layout, no inline edit, and the map data's notice in the Study menu. Driven through
+// the real store and a fake api, on 049a's Châtelet payloads.
+import { fireEvent, render, screen } from "@testing-library/svelte";
+import { describe, expect, it } from "vitest";
+import Study from "../src/components/Study.svelte";
+import type { Card } from "../src/lib/types";
+import { settle, studyStore } from "./fakes";
+import cardsDueStation from "./fixtures/cards-due-station.json";
+import chateletLines from "./fixtures/station-map/chatelet-lines.json";
+import chateletMap from "./fixtures/station-map/chatelet-map.json";
+
+const mapCard = chateletMap as unknown as Card;
+const linesCard = chateletLines as unknown as Card;
+
+async function shown(card: Card) {
+  const setup = studyStore({ cards: [[card]] });
+  render(Study, { store: setup.store, onDeck: setup.onDeck, onAdd: setup.onAdd, onSettings() {} });
+  await settle();
+  return setup;
+}
+
+const press = async (key: string) => {
+  await fireEvent(window, new KeyboardEvent("keydown", { key, bubbles: true }));
+  await fireEvent(window, new KeyboardEvent("keyup", { key, bubbles: true }));
+};
+const testids = (id: string) => screen.queryAllByTestId(id);
+/** Where every label, place and the credit sit: the same on both faces (AC 22). */
+const placement = () =>
+  ["study.map.label", "study.map.place", "study.map.credit"].flatMap((id) =>
+    testids(id).map((el) => [el.textContent?.trim(), el.getAttribute("x"), el.getAttribute("y")]),
+  );
+const lineColours = (card: Card) => card.transit!.map!.lines.map((line) => line.color);
+
+describe("a station map card", () => {
+  it("shows the map with lines, roundels, neighbour labels, places and the credit, '?' under it (AC 19)", async () => {
+    await shown(mapCard);
+    const map = screen.getByTestId("study.map");
+    expect(screen.getByTestId("study.front").contains(map)).toBe(true);
+    expect(map.getAttribute("aria-label")).toMatch(/^Map around the hidden station\. Lines 1, 4, 7, 11, 14\. /);
+    expect(testids("study.map.stroke").length).toBeGreaterThan(0);
+    expect(testids("study.map.roundel").length).toBeGreaterThan(0);
+    expect(testids("study.map.label").map((el) => el.textContent?.trim())).toContain("Pont Neuf");
+    expect(testids("study.map.place").every((el) => el.textContent === el.textContent?.toUpperCase())).toBe(true);
+    expect(screen.getByTestId("study.map.credit").textContent?.trim()).toBe("© OpenStreetMap · IDFM");
+    // Line colours are data, drawn as attributes, unaltered.
+    const strokes = new Set(testids("study.map.stroke").map((el) => el.getAttribute("stroke")));
+    expect([...strokes].every((colour) => lineColours(mapCard).includes(colour!))).toBe(true);
+    // The asked station is named nowhere on the map, and "?" waits under it.
+    const drawn = [...map.querySelectorAll("text")].filter((el) => !el.closest(".invisible"));
+    expect(drawn.map((el) => el.textContent).join(" ")).not.toContain("Châtelet");
+    expect(screen.getByTestId("study.map.answer").textContent).toContain("?");
+    expect(screen.queryByTestId("study.back")).toBeNull();
+  });
+
+  it("reveals the name under the map with Space; the map doesn't change (AC 20)", async () => {
+    await shown(mapCard);
+    const before = placement();
+    const strokes = testids("study.map.stroke").length;
+    await press(" ");
+    expect(screen.getByTestId("study.back").textContent?.trim()).toBe("Châtelet");
+    expect(screen.getByTestId("study.map.answer").contains(screen.getByTestId("study.back"))).toBe(true);
+    expect(placement()).toEqual(before);
+    expect(testids("study.map.stroke").length).toBe(strokes);
+    expect(screen.getByTestId("study.map").getAttribute("aria-label")).toMatch(/^Map around Châtelet\. Lines /);
+    expect(screen.getByTestId("study.rate.good")).toBeTruthy();
+  });
+
+  it("can't be edited inline; the Study menu has the map data row, opening the ODbL page in a new tab (AC 26)", async () => {
+    const { store } = await shown(mapCard);
+    expect(store.canEditInline).toBe(false);
+    await press(" ");
+    await press("e");
+    expect(store.editing).toBeNull();
+    store.openReportMenu();
+    await settle();
+    const row = screen.getByTestId("study.menu.mapCredit");
+    expect(row.textContent?.trim()).toBe(mapCard.transit!.map!.attribution);
+    expect([row.getAttribute("href"), row.getAttribute("target"), row.getAttribute("rel")]).toEqual([
+      "https://www.openstreetmap.org/copyright",
+      "_blank",
+      "noopener",
+    ]);
+    expect(screen.getByTestId("study.report.reasons")).toBeTruthy();
+    await fireEvent.click(row);
+    expect(store.isReportMenuShown).toBe(false);
+  });
+
+  it("has the map data row on the front too, before the card can be reported", async () => {
+    const { store } = await shown(mapCard);
+    store.openReportMenu();
+    await settle();
+    expect(screen.queryByTestId("study.report.reasons")).toBeNull();
+    expect(screen.getByTestId("study.menu.mapCredit")).toBeTruthy();
+  });
+
+  it("a strip card's menu has no map data row", async () => {
+    const { store } = await shown((cardsDueStation as Card[])[0]!);
+    await press(" ");
+    store.openReportMenu();
+    await settle();
+    expect(screen.getByTestId("study.report.reasons")).toBeTruthy();
+    expect(screen.queryByTestId("study.menu.mapCredit")).toBeNull();
+  });
+});
+
+describe("a lines map card", () => {
+  it("shows the map without strokes, roundels or line colours, the name and one '?' per line under it (AC 21)", async () => {
+    await shown(linesCard);
+    const map = screen.getByTestId("study.map");
+    expect(map.getAttribute("aria-label")).toMatch(/^Map around Châtelet\. Next to: /);
+    expect(testids("study.map.stroke")).toEqual([]);
+    expect(testids("study.map.roundel")).toEqual([]);
+    const colours = [...map.querySelectorAll("[stroke], [fill]")].flatMap((el) => [
+      el.getAttribute("stroke"),
+      el.getAttribute("fill"),
+    ]);
+    expect(colours.filter((c) => c && lineColours(linesCard).includes(c))).toEqual([]);
+    // Every dot but the target is the same neutral ring.
+    const dots = [...map.querySelectorAll("circle")];
+    expect(new Set(dots.slice(1).map((el) => el.getAttribute("class")))).toEqual(
+      new Set(["fill-background transition-opacity stroke-ink-secondary"]),
+    );
+    expect(screen.getByTestId("study.lines.station").textContent?.trim()).toBe("Châtelet");
+    expect(testids("study.lines.roundel").map((el) => el.getAttribute("aria-label"))).toEqual([
+      "?",
+      "?",
+      "?",
+      "?",
+      "?",
+    ]);
+    expect(screen.getByTestId("study.front").contains(screen.getByTestId("study.lines"))).toBe(true);
+  });
+
+  it("draws the lines and fills the roundels on reveal; labels and places don't move (AC 22)", async () => {
+    await shown(linesCard);
+    const before = placement();
+    await fireEvent.click(screen.getByTestId("study.card"));
+    expect(testids("study.map.stroke").length).toBeGreaterThan(0);
+    expect(testids("study.map.roundel").length).toBeGreaterThan(0);
+    expect(placement()).toEqual(before);
+    expect(testids("study.lines.roundel").map((el) => el.getAttribute("aria-label"))).toEqual([
+      "1",
+      "4",
+      "7",
+      "11",
+      "14",
+    ]);
+    expect(screen.getByTestId("study.back").contains(testids("study.lines.roundel")[0]!)).toBe(true);
+    expect(screen.getByTestId("study.map").getAttribute("aria-label")).toMatch(
+      /^Map around Châtelet\. Lines 1, 4, 7, 11, 14\. Next to: /,
+    );
+    // Dots on none of the drawn lines recede.
+    expect(screen.getByTestId("study.map").querySelectorAll("circle.opacity-30").length).toBeGreaterThan(0);
+  });
+});
