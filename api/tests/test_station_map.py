@@ -7,6 +7,7 @@ import math
 import os
 import subprocess
 from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -217,8 +218,7 @@ def test_window_radius(station, r):  # AC 6, decision 5
     assert transit.window_radius(distances) == r
     m = view(station)
     near = next(s for s in m.stations[1:] if s.name)
-    named = next(name for name in transit.neighbours(paris(), station) if name == near.name)
-    assert km_from(station, named) / math.hypot(near.x, near.y) == pytest.approx(r, rel=0.01)
+    assert km_from(station, near.name) / math.hypot(near.x, near.y) == pytest.approx(r, rel=0.01)
 
 
 def test_window_radius_with_few_stations():  # AC 6: fewer than 8 others -> the farthest
@@ -347,6 +347,66 @@ def test_beyond_names_are_capped_and_never_the_target():  # AC 8
         assert len(names) - len(direct) <= (transit.MAP_MAX_BEYOND if len(direct) < 3 else 0)
 
 
+def test_la_defense_does_not_offer_its_own_name():  # AC 8: no answer leak
+    m = view("La Défense")
+    names = [s.name for s in m.stations]
+    assert "Esplanade de La Défense" not in names
+    assert named_besides_target("La Défense") == ["Pont de Neuilly"]  # topped up from beyond
+
+
+def test_no_offered_name_shares_a_word_with_the_target(windows):  # AC 8, every Paris window
+    for station, m in windows:
+        target = transit._words(station)
+        for s in m.stations[1:]:
+            assert s.name is None or not transit._words(s.name) & target, (station, s.name)
+
+
+def reaches(m, e, inset: float) -> bool:
+    """The edge's drawn line enters the square |x|, |y| <= inset."""
+    a, b = m.stations[e.a], m.stations[e.b]
+    shape = [(a.x, a.y), *zip(e.points[::2], e.points[1::2], strict=True), (b.x, b.y)]
+    return any(transit._clip_segment(p, q, inset) for p, q in pairwise(shape))
+
+
+def test_edges_only_in_the_fade_band_are_dropped(windows):  # AC 7
+    for station, m in windows:
+        for e in m.edges:
+            if not m.stations[e.a].inside and not m.stations[e.b].inside:
+                assert reaches(m, e, transit.MAP_EDGE_DEPTH + 0.002), (station, e.lines)  # rounding
+        used = {line for e in m.edges for line in e.lines}
+        assert {v.line for v in m.lines} == used, station
+
+
+def test_republique_has_no_7bis():  # AC 7: 7bis only cut the top-right corner of the fade band
+    m = view("République")
+    assert "7bis" not in [v.line for v in m.lines]
+    assert all("7bis" not in e.lines for e in m.edges)
+    assert {"3", "5", "8", "9", "11"} <= {v.line for v in m.lines}
+
+
+def test_chatelet_keeps_the_lines_that_reach_the_window():  # AC 7
+    m = view("Châtelet")
+    assert [v.line for v in m.lines] == ["1", "3", "4", "5", "7", "8", "9", "10", "11", "14"]
+    assert all(
+        m.stations[e.a].inside or m.stations[e.b].inside or reaches(m, e, 0.97) for e in m.edges
+    )
+
+
+def test_a_corner_cut_in_the_fade_band_is_dropped():  # AC 7, synthetic, r = 1.2 km
+    data = synthetic(
+        {
+            "O": (0, 0),
+            **{f"S{i}": (-0.2 - 0.1 * i, -0.3) for i in range(8)},  # 8 near stations: r = 1.2
+            "A": (0.79, 1.59), "B": (1.59, 0.79),  # cuts the corner 0.008 (1 pt) inside: dropped
+            "C": (0.7, 1.5), "D": (1.5, 0.7),  # cuts it 0.083 (12 pt) inside: kept
+        },
+        {"1": ["O", *(f"S{i}" for i in range(8))], "2": ["A", "B"], "3": ["C", "D"]},
+    )  # fmt: skip
+    m = transit.map_view(data, empty_base(), "O", "station")
+    assert [v.line for v in m.lines] == ["1", "3"]
+    assert len(m.stations) == 11  # O, S0-S7, C, D: A and B went with their edge
+
+
 @pytest.mark.parametrize("station", ["Châtelet", "République"])
 def test_rich_windows_name_only_neighbours(station):  # AC 8: 3+ neighbours, no extra names
     names = named_besides_target(station)
@@ -373,13 +433,15 @@ def test_coordinates():  # AC 9
 def test_text_versions(session):  # AC 10
     add(session)
     card = card_of(session, "Châtelet", ["map"])
-    # Decision 9's rule: every direct neighbour (line 11 runs Châtelet - Hôtel de Ville -
-    # Rambuteau, so Rambuteau is not one).
+    # Decision 9's rule: the names the map offers, in its order.
     assert card.front == (
-        "Map, lines 1 · 4 · 7 · 11 · 14: ? next to Louvre–Rivoli, Hôtel de Ville, Les Halles, "
-        "Cité, Pont Neuf, Pont Marie, Pyramides, Gare de Lyon"
+        "Map, lines 1 · 4 · 7 · 11 · 14: ? next to Hôtel de Ville, Pont Neuf, Cité, Les Halles, "
+        "Louvre–Rivoli, Pont Marie, Pyramides"
     )
     assert card.back == "Châtelet"
+    assert (
+        card_of(session, "La Défense", ["map"]).front == "Map, lines 1: ? next to Pont de Neuilly"
+    )
     lines = card_of(session, "Châtelet", ["lines"])
     assert (lines.front, lines.back) == ("Châtelet: which lines?", "1 · 4 · 7 · 11 · 14")
 
@@ -765,6 +827,7 @@ FIXTURE_CARDS = {
     "la-defense-map": ("La Défense", ["map"]),
     "grands-boulevards-map": ("Grands Boulevards", ["map"]),
     "republique-map": ("République", ["map"]),
+    "sentier-map": ("Sentier", ["map"]),
 }
 
 

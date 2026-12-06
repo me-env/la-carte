@@ -10,7 +10,7 @@
   "name": "La Défense",
   "network": "Paris metro"
  },
- "front": "Map, lines 1: ? next to Esplanade de La Défense",
+ "front": "Map, lines 1: ? next to Pont de Neuilly",
  "back": "La Défense",
  "state": "new",
  "due": "2026-12-06T09:00:00Z",
@@ -36,7 +36,7 @@
      "inside": true
     },
     {
-     "name": "Esplanade de La Défense",
+     "name": null,
      "x": 0.374,
      "y": 0.18,
      "inside": true

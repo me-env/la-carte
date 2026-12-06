@@ -120,7 +120,7 @@ export interface Network {
   attribution: string;
   stations: number;
   lines: (TransitLine & { stations: number })[];
-  angles: Transit["angle"][] | null;
+  angles: Exclude<Transit["angle"], "map">[] | null;
   lines_chosen: string[] | null;
   cards: number;
   /** Both angles are drawn on a map (spec 049); absent from an older server. */

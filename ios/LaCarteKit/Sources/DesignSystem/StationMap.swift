@@ -10,6 +10,7 @@ public struct StationMap: View {
   let map: TransitMap
   let revealed: Bool
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+  @State private var cache = LayoutCache()
 
   public init(map: TransitMap, revealed: Bool) {
     self.map = map
@@ -18,7 +19,7 @@ public struct StationMap: View {
 
   public var body: some View {
     let textSize = min(dynamicTypeSize, .xxxLarge)
-    let layout = Layout(map, measure: .system(UIContentSizeCategory(textSize)))
+    let layout = cache.layout(map, textSize: textSize)
     let showsLines = map.ask == .station || revealed
     ZStack(alignment: .topLeading) {
       ZStack(alignment: .topLeading) {
@@ -42,11 +43,7 @@ public struct StationMap: View {
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(Self.accessibilityLabel(map, revealed: revealed))
       .accessibilityIdentifier("study.map")
-      Text(map.credit)
-        .font(.system(size: Theme.Station.mapCredit))
-        .foregroundStyle(Theme.secondaryInk)
-        .lineLimit(1)
-        .fixedSize()
+      haloed(Text(map.credit).font(.system(size: Theme.Station.mapCredit)), Theme.secondaryInk)
         .position(x: layout.credit.midX, y: layout.credit.midY)
         .accessibilityIdentifier("study.map.credit")
     }
@@ -122,30 +119,34 @@ public struct StationMap: View {
     }
   }
 
-  /// One line of text over a `background` halo: the text drawn 16 times on a circle under itself.
   private func label(_ label: Layout.Label) -> some View {
-    func text() -> Text {
+    let text =
       label.isPlace
-        ? Text(label.text).font(Theme.Station.mapPlaceFont).kerning(Theme.Station.mapPlaceTracking)
-        : Text(label.text).font(Theme.Station.mapLabelFont)
-    }
-    return text()
-      .foregroundStyle(label.isPlace ? Theme.recededInk : Theme.ink)
+      ? Text(label.text).font(Theme.Station.mapPlaceFont).kerning(Theme.Station.mapPlaceTracking)
+      : Text(label.text).font(Theme.Station.mapLabelFont)
+    return haloed(text, label.isPlace ? Theme.recededInk : Theme.ink)
+      .position(x: label.rect.midX, y: label.rect.midY)
+  }
+
+  /// One line of text over a `background` halo: the text drawn 16 times on a circle under itself.
+  private func haloed(_ text: Text, _ ink: some ShapeStyle) -> some View {
+    text
+      .foregroundStyle(ink)
       .lineLimit(1)
       .fixedSize()
       .background {
         ZStack {
           ForEach(0..<16, id: \.self) { step in
             let angle = Double(step) * .pi / 8
-            text()
+            text
               .foregroundStyle(Theme.background)
               .lineLimit(1)
               .fixedSize()
               .offset(x: Theme.Station.mapHalo * cos(angle), y: Theme.Station.mapHalo * sin(angle))
           }
         }
+        .accessibilityHidden(true)
       }
-      .position(x: label.rect.midX, y: label.rect.midY)
   }
 
   /// Fades its content to clear over the outer `mapFade` of the square.
@@ -169,17 +170,16 @@ public struct StationMap: View {
   }
 }
 
-#Preview("Station maps") {
-  ScrollView {
-    VStack(spacing: Theme.Spacing.xl) {
-      let maps = [Card].stationMapFixtures.compactMap(\.transit?.map)
-      ForEach(maps.indices, id: \.self) { index in
-        StationMap(map: maps[index], revealed: false)
-        StationMap(map: maps[index], revealed: true)
-      }
-    }
-    .padding(.vertical, Theme.Spacing.l)
-    .frame(maxWidth: .infinity)
+/// The last layout a map was drawn with: placement samples every stroke against every slot, too slow to redo on each
+/// body evaluation (a reveal re-evaluates it), and a reference so the view can fill it while drawing.
+@MainActor
+private final class LayoutCache {
+  private var last: (map: TransitMap, textSize: DynamicTypeSize, layout: StationMap.Layout)?
+
+  func layout(_ map: TransitMap, textSize: DynamicTypeSize) -> StationMap.Layout {
+    if let last, last.map == map, last.textSize == textSize { return last.layout }
+    let layout = StationMap.Layout(map, measure: .system(UIContentSizeCategory(textSize)))
+    last = (map, textSize, layout)
+    return layout
   }
-  .background(Theme.background)
 }

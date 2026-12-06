@@ -336,11 +336,12 @@ def card_view(
     if prompt == [MAP]:
         if base is None:
             return None
+        window = map_view(data, base, station, "station")
         transit = Transit(
             angle=MAP, network=network, line=None, stops=[], hidden=None, from_=None, to=None,
-            lines=[], map=map_view(data, base, station, "station"),
+            lines=[], map=window,
         )  # fmt: skip
-        near = ", ".join(neighbours(data, station))
+        near = ", ".join(s.name for s in window.stations[1:] if s.name)  # the names the map offers
         return transit, f"Map, lines {' · '.join(v.line for v in views)}: ? next to {near}", station
     if len(prompt) != 2 or prompt[0] != NEIGHBOURS:
         return None
@@ -425,6 +426,9 @@ MAP_K = 8  # the window reaches past the station's 8th-nearest station (decision
 MAP_FACTOR = 1.1
 MAP_MIN_KM, MAP_MAX_KM = 1.2, 2.5
 MAP_BAND = 1.14  # base shapes are clipped here: the window (+/-1) plus the clients' fade band
+# An edge with no end inside the window is kept only when its drawn line reaches more than one
+# stroke (5 pt of the clients' 150 pt unit) inside: less only shows in the fade band (decision 6).
+MAP_EDGE_DEPTH = 1 - 5 / 150
 MAP_SIMPLIFY = 0.005  # normalised units, under 1 pt on the clients' 300 pt window
 MAP_ROAD_SIMPLIFY = 0.012  # roads are 4 pt strokes: under 2 pt is invisible
 MAP_MIN_ROAD = 0.1  # a road piece shorter than this (15 pt) is dropped
@@ -518,14 +522,16 @@ def map_view(data: NetworkData, base: Basemap, station: str, ask: MapAsk) -> Tra
                 entry = pairs.setdefault(frozenset((a, b)), (a, b, []))
                 if line.line not in entry[2]:
                     entry[2].append(line.line)
-    kept = []
-    for a, b, lines in pairs.values():
-        shape = [xy[a], *[norm(p) for p in _track(base, lines, a, b)], xy[b]]
-        if any(_clip_segment(p, q, 1.0) for p, q in _pairs(shape)):
-            kept.append((a, b, lines, shape))
 
     def inside(name: str) -> bool:
         return max(map(abs, xy[name])) <= 1
+
+    kept = []
+    for a, b, lines in pairs.values():
+        shape = _simplify([xy[a], *[norm(p) for p in _track(base, lines, a, b)], xy[b]])
+        deep = any(_clip_segment(p, q, MAP_EDGE_DEPTH) for p, q in _pairs(shape))
+        if inside(a) or inside(b) or deep:
+            kept.append((a, b, lines, shape))
 
     def by_distance(names: set[str]) -> list[str]:
         return sorted(names - {station}, key=lambda n: (math.hypot(*xy[n]), n))
@@ -537,9 +543,15 @@ def map_view(data: NetworkData, base: Basemap, station: str, ask: MapAsk) -> Tra
         *by_distance({name for name in ends if not inside(name)}),
     ]
     index = {name: i for i, name in enumerate(order)}
-    named = [name for name in neighbours(data, station) if inside(name)]
+    station_words = _words(station)
+
+    def offered(name: str) -> bool:
+        """Inside the window and not giving the answer away (no shared significant word)."""
+        return inside(name) and not _words(name) & station_words
+
+    named = [name for name in neighbours(data, station) if offered(name)]
     if len(named) < MAP_MIN_NAMES:
-        beyond = {name for name in beyond_neighbours(data, station) if inside(name)}
+        beyond = {name for name in beyond_neighbours(data, station) if offered(name)}
         named += by_distance(beyond - set(named))[:MAP_MAX_BEYOND]
     labelled = {station, *named}
     stations = [
@@ -556,10 +568,9 @@ def map_view(data: NetworkData, base: Basemap, station: str, ask: MapAsk) -> Tra
     for a, b, lines, shape in kept:
         shown = [line for line in lines if ask != "lines" or line in own]
         if shown:
-            inner = _simplify(shape)[1:-1]
+            inner = shape[1:-1]
             edges.append(MapEdge(a=index[a], b=index[b], lines=shown, points=_flat(inner)))
     used = {line for edge in edges for line in edge.lines}
-    station_words = _words(station)
     return TransitMap(
         ask=ask,
         stations=stations,
