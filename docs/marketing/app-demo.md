@@ -59,11 +59,11 @@ time with 0.25 s fades up to Day 7, then eases; the label counts days, weeks, mo
 | 2 | 3.0 | `v02-reveal`: answer + Forgot / Got it | Tap to see the answer |
 | 3 | 2.2 | `v03-ring-forgot`: drag ring held left (scattered dots) | Forgot or got it: tap, or drag |
 | 4 | 2.2 | `v03-ring-easy`: ring held right (regular circle) | (same) |
-| 5 | 3.0 | `v04-edit`: double-tapped answer, "calm" → "calm and peaceful" typed, keyboard up | Double-tap to fix a card in place |
+| 5 | 3.0 | `v04-edit`: tapped answer, "calm" → "calm and peaceful" typed, keyboard up | Tap to fix a card in place |
 | 6 | 2.0 | `v05-edited`: saved, back at rest | (same) |
 | 7 | 2.6 | `v06-person-front`: placeholder photo, "Name and description?" | Remember people: a face |
 | 8 | 2.6 | `v07-person-back`: **Nora Vale**, runs the corner bakery | a name, and who they are |
-| 9 | 2.6 | `v08-menu`: double-tap menu on "Capital of Australia?" | Double-tap the card for more |
+| 9 | 2.6 | `v08-menu`: long-press menu on "Capital of Australia?" | Hold the card for more |
 | 10 | 2.6 | `v09-copied`: "Copied" in the counter slot (Ask, copy-only app) | Ask an AI about it |
 | 11 | 2.4 | `v10-report-menu`: **Largest planet? / Saturn** (deliberately wrong) + menu | Something wrong? Report it |
 | 12 | 2.4 | `v11-reported`: "Reported", next card | Your agent fixes it over MCP |

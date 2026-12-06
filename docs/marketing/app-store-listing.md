@@ -49,7 +49,7 @@ METRO LINES
 Ask your agent to add a metro network, then learn it station by station: the line around a station with its name hidden, or which lines stop there. Paris, Lyon, Marseille, Lille, Toulouse and Rennes are built in; for another city your agent builds the cards from the transit authority's open data.
 
 FIX IN PLACE
-Double-tap a card to edit it, report it as wrong, or ask your AI app about it: the card is copied and the AI app you chose (or its website) opens.
+Tap a revealed answer to edit it. Hold a card to report it as wrong or ask your AI app about it: the card is copied and the AI app you chose (or its website) opens.
 
 CALM
 Large centered text, native controls, light, dark or forest. Nothing else on screen.
@@ -121,7 +121,7 @@ No demo account is needed. Sign-up is open: tap "Continue with Apple" (or "Conti
 TRY THE APP
 1. Tap the list button (top left, "Deck"), then + to add a card (for example "petrichor" / "the smell of rain on dry earth").
 2. Go back: the card is in the middle of the screen. Tap it to see the answer, then tap Got it or Forgot (or drag right or left).
-3. Double-tap a revealed card to edit it, report it, or "Ask about this card" (copies the card and opens the AI app picked in Settings, or its website in Safari; set it to "Copy only" to stay in the app).
+3. Tap the revealed text to edit it in place. Hold a finger still on the card for half a second to report it or "Ask about this card" (copies the card and opens the AI app picked in Settings, or its website in Safari; set it to "Copy only" to stay in the app).
 4. Widget: add "la carte" from the Home Screen widget gallery. It shows the cards left to review and the streak, and needs a signed-in app.
 5. Account deletion: Deck -> Settings (gear) -> Delete Account. It deletes the account and all its data immediately.
 
@@ -153,7 +153,7 @@ Thanks for testing! This build adds accounts.
 - Sign in with Apple or Google. You start with an empty deck.
 - Add a few cards (list button, then +), or connect your AI assistant over MCP and ask it to add some.
 - Study: tap to see the answer, then Forgot or Got it. Try dragging too.
-- Double-tap a card to edit, report or ask about it.
+- Tap a revealed answer to edit it; hold the card to report or ask about it.
 - Add the widget to your Home Screen.
 - Settings: theme, Ask AI app, access tokens, sign out, delete account.
 
