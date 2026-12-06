@@ -64,6 +64,9 @@ attributes in `TransitCard.svelte`).
   `#62259D` 1.88:1 on dark). Below the floor the fix is a 1 pt `recededInk` edge, never a recolour (none needed in v1).
 - Our own drawing in the system font: never an operator's map artwork or typeface (e.g. RATP's Parisine).
 - Sizes: spec 039 "Design notes" (`TransitStrip`, `LineRoundel`, lines card).
+- Station map (spec 049): strokes, dot rings and roundels in data colours, unaltered; base layers (`mapWater`,
+  `mapPark`, `mapRoadColor`), the line casing (`background`), labels and the target in tokens; same 1.5:1 floor,
+  held over water and parks by the casing.
 
 | Type | Font | Use |
 |---|---|---|
@@ -162,6 +165,31 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
   `background`-filled ringed dots with `.title3` `recededInk` names, the hidden stop a larger dot with "?" (`.cardFace`)
   that cross-fades to the name (`.cardFaceSmall` `ink`), termini as "↑ / ↓ name" `.subheadline` at the stroke's ends.
   Values: spec 039 "Design notes"; colours: "Content colours" above.
+- `StationMap(map:revealed:)` (spec 049, values in its "Design notes"): a 340 pt Paris map square, our own drawing
+  of bundled OpenStreetMap layers, never tiles or MapKit (their labels give stations away and don't fit the paper
+  card). Rules engineers follow:
+  - **Quiet base.** Water, parks, streets are flat token fills 1.13–1.29:1 against `background` in every theme, no
+    outlines, no names. Lines get a 1.5 pt `background` casing, so a line always meets paper.
+  - **Two kinds of label, told apart at a glance.** Station names (direct neighbours): `.footnote` regular `ink`,
+    sentence case. Places (landmarks): `.caption2` semibold, uppercased, tracking 0.6, `recededInk`. Both one line,
+    2 pt `background` halo. Never italics, never a third style.
+  - **One line, or nothing.** A map label never wraps, truncates or shrinks; one that fits nowhere is dropped (a
+    neighbour stays in the accessibility label). Priority: credit box, target, roundels, neighbours (nearest the
+    target first), then at most 3 places (nearest first). A later label never moves an earlier one.
+  - **A label belongs to its dot.** 4 pt off the ring, beside before diagonal before above/below (above/below may
+    slide away from the target, never toward it), away from the target first; never on or within 4 pt of another
+    dot; from its anchor (the point touching its dot) every other dot at least twice as far as its own, every other
+    ring farther from the label than its own, and no dot on the label's row within 12 pt of either end.
+  - **No name reads as the answer.** The target's row and column are a keep-out: a label enters only beyond its own
+    dot (its dot between it and the target), and stays 12 pt farther from the target's ring than from its own.
+  - **Context beats a clean line.** A busy station must still show names. Prefer slots crossing no line, then only
+    its own lines; if none fits, another station's line may cross the middle of the label steeply under its halo
+    (strokes inside the box ≤ 1.5 × its height), never run along it and never clip its first or last letter. Places
+    may use the fade band and a second row at 24 pt, 6 pt clear of every dot.
+  - **Roundels ride the stroke.** Every roundel offset is walked along the stroke's polyline, so it stays centred on
+    a curve.
+  - **Same layout on both faces.** One layout per payload; reveal changes what is drawn (strokes, roundels, receded
+    off-line dots on a lines card), never where labels are.
 - Multi-select rows (note directions, spec 014c): checkmark rows (ink `checkmark`, `.isSelected` trait), not `Toggle` switches, so no green or low-contrast track.
 - `ContinueWithGoogleButton(isLoading:action:)` (spec 030c) — Google's "Continue with Google" pill to their
   branding guidelines: Google Sans Medium (bundled subset), the unaltered standard-colour "G" (`Brand.xcassets`),
