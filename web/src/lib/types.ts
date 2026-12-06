@@ -21,8 +21,9 @@ export function isKnownType(type: string): type is NoteType {
   return Object.hasOwn(noteFields, type);
 }
 
-/** The station card angles this client draws; a card of another (future) angle is skipped like an unknown type. */
-export const transitAngles = ["neighbours", "lines"] as const;
+/** The station card angles this client draws; a card of another (future) angle is skipped like an unknown type.
+ *  `map`: either question drawn on a map of the area (spec 049). */
+export const transitAngles = ["neighbours", "lines", "map"] as const;
 
 /** A card or note this client can show: a known type and, for a card with a `transit`, a known angle. */
 export function isKnown(item: { type: string; transit?: { angle: string } | null }): boolean {
@@ -37,7 +38,8 @@ export interface TransitLine {
 }
 
 /** What a station card shows, built by the server (spec 039 decision 9): a strip of `stops` with `hidden` as "?"
- *  (`neighbours`), or the station's `lines` (`lines`). `from` / `to` are the termini, null when one is in `stops`. */
+ *  (`neighbours`), the station's `lines` (`lines`), or a map of the area (`map`, spec 049). `from` / `to` are the
+ *  termini, null when one is in `stops`. */
 export interface Transit {
   angle: (typeof transitAngles)[number];
   network: string;
@@ -47,6 +49,53 @@ export interface Transit {
   from: string | null;
   to: string | null;
   lines: TransitLine[];
+  /** The window around the station, `angle` `map` only (null otherwise, absent from an older server). */
+  map?: TransitMap | null;
+}
+
+/** A map window's station (spec 049 decision 6): `x` east, `y` down, the square is −1…1. `name` only on the asked
+ *  station (`stations[0]`, at 0, 0) and its labelled neighbours; `inside: false` is an edge's end past the square. */
+export interface MapStation {
+  name: string | null;
+  x: number;
+  y: number;
+  inside: boolean;
+}
+
+/** Two consecutive stations (`a`, `b` index `stations`), the lines running them in network order, and `points`, the
+ *  track between them as flat `x, y` pairs (`[]`: a straight chord). */
+export interface MapEdge {
+  a: number;
+  b: number;
+  lines: string[];
+  points: number[];
+}
+
+export interface MapPlace {
+  name: string;
+  x: number;
+  y: number;
+}
+
+/** OpenStreetMap layers (decision 15): polygons as lists of rings (flat `x, y`, filled even-odd), roads as flat lines. */
+export interface MapBase {
+  water: number[][][];
+  parks: number[][][];
+  roads: number[][];
+  places: MapPlace[];
+}
+
+/** A small north-up map around a station, cut by the server (spec 049 "API changes"). `ask`: name the ringed station
+ *  (`station`) or say which lines serve it (`lines`, `edges` then hold only its lines). */
+export interface TransitMap {
+  ask: "station" | "lines";
+  stations: MapStation[];
+  edges: MapEdge[];
+  lines: TransitLine[];
+  base: MapBase;
+  /** The short credit in the map's corner; `attribution` is the full notice (Study menu). */
+  credit: string;
+  attribution: string;
 }
 
 /** A station note's place in its network, derived by the server (spec 039 decision 3). */
@@ -74,6 +123,8 @@ export interface Network {
   angles: Transit["angle"][] | null;
   lines_chosen: string[] | null;
   cards: number;
+  /** Both angles are drawn on a map (spec 049); absent from an older server. */
+  map?: boolean;
 }
 
 /** One direction of a note, as `/cards` returns it. */

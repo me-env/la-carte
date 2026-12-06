@@ -21,6 +21,8 @@
 
   /** What the sheet shows: the card's rows then the app's, the reasons then Back, or the app's rows alone. */
   const step = $derived(!store.canReport ? "app" : store.isReportReasonsShown ? "reasons" : "card");
+  /** On a station map card: the map data's full notice, a row of its own (spec 049 AC 26). */
+  const mapAttribution = $derived(store.card?.transit?.map?.attribution);
 
   /** Shows the reasons step or the first one. A key user lands on the first reason, or back on "Report a problem…";
    *  by the pointer the sheet itself takes the focus, as when it opened (ActionSheet's `focusSheet`): no ring. */
@@ -69,6 +71,22 @@
   </button>
 {/snippet}
 
+<!-- A station map's data notice (spec 049 decision 17), on either face: it opens the ODbL page in a new tab. -->
+{#snippet mapItem()}
+  {#if mapAttribution}
+    <a
+      class="{actionItem} text-center"
+      href="https://www.openstreetmap.org/copyright"
+      target="_blank"
+      rel="noopener"
+      data-testid="study.menu.mapCredit"
+      onclick={() => store.closeReportMenu()}
+    >
+      {mapAttribution}
+    </a>
+  {/if}
+{/snippet}
+
 {#snippet backItem()}
   <button
     type="button"
@@ -100,6 +118,7 @@
     >
       Report a problem…
     </button>
+    {@render mapItem()}
   {:else if step === "reasons"}
     {#each reasons as reason (reason.id)}
       <button
@@ -112,6 +131,7 @@
       </button>
     {/each}
   {:else}
+    {@render mapItem()}
     {@render appItems()}
   {/if}
 </ActionSheet>

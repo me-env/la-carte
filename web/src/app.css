@@ -44,6 +44,12 @@
   --text-card-3: calc(1.294rem * var(--card-scale));  --text-card-3--line-height: 1.3;    /* question > 60 or a break; short answer */
   --text-card-body: calc(1rem * var(--card-scale));   --text-card-body--line-height: 1.45; /* long answer */
   --tracking-title: -0.01em;
+  /* Station map labels (spec 049 design notes): roundel labels (.caption 12), places (.caption2 11, tracked), the
+     corner credit (a fixed 9 px, as iOS). */
+  --text-caption: 0.706rem;      --text-caption--line-height: 1.3;
+  --text-caption2: 0.647rem;     --text-caption2--line-height: 1.2;
+  --text-map-credit: 9px;        --text-map-credit--line-height: 1.2;
+  --tracking-map-place: 0.6px;
 
   --radius-key: 4px;      /* key caps */
   --radius-thumb: 8px;    /* segmented control's selected segment */
@@ -95,6 +101,10 @@
   --color-switch-on: var(--switch-on);
   --color-scrim: rgb(0 0 0 / 0.25);
   --color-transparent: transparent;
+  /* The station map's base layers (spec 049): flat fills 1.13–1.29:1 against the background. */
+  --color-map-water: var(--map-water);
+  --color-map-park: var(--map-park);
+  --color-map-road: var(--map-road);
 }
 
 /* ---------- Themes: System (no attribute, follows the OS), Light, Dark, Forest ---------- */
@@ -112,6 +122,9 @@
     --accent:        light-dark(#B8325A, #ED6E8C);
     --destructive:   light-dark(#D70015, #FF6961);  /* Apple's Increase Contrast reds: 5.4 / 5.4 / 5.7:1 */
     --switch-on:     light-dark(#1C1C1C, #8E8E93);  /* a switch's on track: ink in light, systemGray in dark (spec 041) */
+    --map-water:     light-dark(#D5E3EB, #22303A);  /* station map base (spec 049), iOS mapWater / mapPark / mapRoadColor */
+    --map-park:      light-dark(#E3EBD9, #202A20);
+    --map-road:      light-dark(#ECECE6, #2A2A2A);
     --card-scale: 1;
     --person-text: calc(7rem * var(--card-scale));  /* room a person card keeps under its photo: name + description */
   }
@@ -121,6 +134,7 @@
     color-scheme: dark;  /* forest forces the dark scheme, as in the app */
     --background: #0E1913; --surface: #16241B; --ink: #EEF2EC; --ink-secondary: #83938A; --ink-receded: #83938A;
     --surface-raised: #22362A;  /* 1.37:1 on dimmed forest rows */
+    --map-water: #112828; --map-park: #132A1C; --map-road: #1A2A21;
   }
   @media (prefers-contrast: more) { :root, :root[data-theme] { --ink-secondary: var(--ink); } }  /* receded stays: 4.5:1, carries 017 #17 */
   @media (min-width: 64rem) { :root { --card-scale: 1.25; } }               /* a laptop is read from ~1.5x a phone's distance */

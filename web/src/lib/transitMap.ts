@@ -1,0 +1,570 @@
+// A station map's drawing (spec 049 "Design notes", final table), the web port of iOS `StationMap.Layout`: where the
+// strokes run, which roundels and labels fit and where. Pure: the component measures each text with `getBBox()` and
+// passes the sizes in, so the same payload always gives the same layout, on both faces of the card. The server cuts the
+// window (`Transit.map`); this only lays it out.
+
+import { isCapsule } from "./transit";
+import type { MapEdge, TransitLine, TransitMap } from "./types";
+
+/** The sizes in px of the 340 px square (design notes: the same numbers as iOS `Theme.Station`). */
+export const mapMetrics = {
+  side: 340,
+  /** The fade band: the window −1…1 maps into the square inset by it (300 px across, 150 px per unit). */
+  fade: 20,
+  stroke: 5,
+  casing: 1.5,
+  dot: 12,
+  ring: 3,
+  interchange: 14,
+  target: 26,
+  targetRing: 4,
+  /** A lines card's dots: one neutral ring. */
+  neutralRing: 2.5,
+  roundel: 20,
+  /** A "bis" roundel is a capsule this much wider. */
+  capsule: 6,
+  labelGap: 4,
+  labelClearance: 4,
+  /** The label halo: a 2 px ring, drawn as a 4 px stroke under the text. */
+  halo: 2,
+  /** Tier (e): other lines may cover at most this many label heights of a label (a steep crossing, not along it). */
+  labelCrossing: 1.5,
+  /** A label's first and last letter: this many label heights wide at either end of its glyph box. */
+  labelEnd: 0.4,
+  /** Its own lines may still pass above or below a first or last letter: this many label heights of the box's top and
+   *  bottom are not the letter's body. */
+  labelEndInset: 0.2,
+  placeLimit: 3,
+  placeShift: 12,
+  road: 3,
+  /** A lines card's dot on none of the drawn lines, once revealed. */
+  offLineDot: 0.3,
+};
+
+const { side, fade } = mapMetrics;
+const unit = (side - 2 * fade) / 2;
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface Size {
+  width: number;
+  height: number;
+}
+
+/** What a text measures: a neighbour's name, a place (already uppercased) or the corner credit. */
+export type TextKind = "station" | "place" | "credit";
+export type Measure = (text: string, kind: TextKind) => Size;
+
+/** A window coordinate in the square's px. */
+export function point(x: number, y: number): Point {
+  return { x: side / 2 + x * unit, y: side / 2 + y * unit };
+}
+
+/** An edge's track in px, `a` to `b`. An end outside the square continues past it along the last segment, so the
+ *  stroke reaches the square's edge and the fade. */
+export function edgePolyline(map: TransitMap, edge: MapEdge): Point[] {
+  const a = map.stations[edge.a]!;
+  const b = map.stations[edge.b]!;
+  const points = [point(a.x, a.y)];
+  for (let i = 0; i + 1 < edge.points.length; i += 2) points.push(point(edge.points[i]!, edge.points[i + 1]!));
+  points.push(point(b.x, b.y));
+  const beyond = (from: Point, to: Point): Point => {
+    const length = Math.max(Math.hypot(to.x - from.x, to.y - from.y), 0.001);
+    return { x: to.x + ((to.x - from.x) / length) * side, y: to.y + ((to.y - from.y) / length) * side };
+  };
+  if (!b.inside) points.push(beyond(points.at(-2)!, points.at(-1)!));
+  if (!a.inside) points.unshift(beyond(points[1]!, points[0]!));
+  return points;
+}
+
+/** The polyline moved `distance` px to its left (screen coordinates), point by point. */
+export function offsetPolyline(points: Point[], distance: number): Point[] {
+  if (distance === 0) return points;
+  return points.map((p, i) => {
+    const a = points[Math.max(i - 1, 0)]!;
+    const b = points[Math.min(i + 1, points.length - 1)]!;
+    const length = Math.max(Math.hypot(b.x - a.x, b.y - a.y), 0.001);
+    return { x: p.x - ((b.y - a.y) / length) * distance, y: p.y + ((b.x - a.x) / length) * distance };
+  });
+}
+
+/** One line's stroke along one edge. */
+export interface MapStroke {
+  edge: number;
+  line: TransitLine;
+  points: Point[];
+  /** Round caps on a single-line edge, butt caps on a shared one (the strokes sit side by side). */
+  shared: boolean;
+}
+
+/** Every stroke: a shared edge's lines side by side, `stroke` apart centre to centre, centred on its track, in `lines`
+ *  order (AC 23). */
+export function mapStrokes(map: TransitMap): MapStroke[] {
+  return map.edges.flatMap((edge, index) => {
+    const track = edgePolyline(map, edge);
+    const count = edge.lines.length;
+    return edge.lines.map((label, k) => ({
+      edge: index,
+      line: map.lines.find((line) => line.line === label) ?? { line: label, color: "#888888", text_color: "#FFFFFF" },
+      points: offsetPolyline(track, (k - (count - 1) / 2) * mapMetrics.stroke),
+      shared: count > 1,
+    }));
+  });
+}
+
+/** The casing under an edge's strokes: as wide as them plus `casing` each side. */
+export function casingWidth(edge: MapEdge): number {
+  return edge.lines.length * mapMetrics.stroke + 2 * mapMetrics.casing;
+}
+
+/** The lines at each station index, from the edges that end there (in edge order). */
+export function linesAtStations(map: TransitMap): Map<number, string[]> {
+  const at = new Map<number, string[]>();
+  for (const edge of map.edges) {
+    for (const index of [edge.a, edge.b]) {
+      const lines = at.get(index) ?? [];
+      for (const line of edge.lines) if (!lines.includes(line)) lines.push(line);
+      at.set(index, lines);
+    }
+  }
+  return at;
+}
+
+/** A dot's size: the target, an interchange (station ask), or a plain stop. */
+export function dotDiameter(map: TransitMap, index: number, linesAt: Map<number, string[]>): number {
+  if (index === 0) return mapMetrics.target;
+  if (map.ask === "lines") return mapMetrics.dot;
+  return (linesAt.get(index)?.length ?? 0) > 1 ? mapMetrics.interchange : mapMetrics.dot;
+}
+
+export interface MapLabel {
+  kind: "station" | "place";
+  /** As drawn: a place is uppercased. */
+  text: string;
+  rect: Rect;
+}
+
+export interface MapRoundel {
+  line: TransitLine;
+  center: Point;
+  width: number;
+}
+
+export interface MapLayout {
+  roundels: MapRoundel[];
+  labels: MapLabel[];
+  /** Names that fit nowhere (neighbours stay in the accessibility label). */
+  dropped: string[];
+  credit: Rect;
+}
+
+// Rect helpers, with CGRect's semantics so the rules read as on iOS.
+const inset = (r: Rect, d: number): Rect => ({
+  x: r.x + d,
+  y: r.y + d,
+  width: r.width - 2 * d,
+  height: r.height - 2 * d,
+});
+const intersects = (r: Rect, s: Rect) =>
+  r.x < s.x + s.width && s.x < r.x + r.width && r.y < s.y + s.height && s.y < r.y + r.height;
+const containsRect = (outer: Rect, r: Rect) =>
+  r.x >= outer.x &&
+  r.y >= outer.y &&
+  r.x + r.width <= outer.x + outer.width &&
+  r.y + r.height <= outer.y + outer.height;
+const containsPoint = (r: Rect, p: Point) => p.x >= r.x && p.x < r.x + r.width && p.y >= r.y && p.y < r.y + r.height;
+const distance = (p: Point, r: Rect) =>
+  Math.hypot(Math.max(r.x - p.x, 0, p.x - (r.x + r.width)), Math.max(r.y - p.y, 0, p.y - (r.y + r.height)));
+const angleDistance = (a: number, b: number) => {
+  const d = Math.abs(a - b) % (2 * Math.PI);
+  return Math.min(d, 2 * Math.PI - d);
+};
+/** Clockwise from north around the square's centre, 0…2π. */
+const clock = (p: Point) => {
+  const a = Math.atan2(p.x - side / 2, -(p.y - side / 2));
+  return a < 0 ? a + 2 * Math.PI : a;
+};
+/** Whether the segment passes through the rect (sampled every 2 px). */
+function crosses(a: Point, b: Point, r: Rect): boolean {
+  const n = Math.max(Math.floor(Math.hypot(b.x - a.x, b.y - a.y) / 2), 1);
+  for (let t = 0; t <= n; t++) {
+    if (containsPoint(r, { x: a.x + ((b.x - a.x) * t) / n, y: a.y + ((b.y - a.y) * t) / n })) return true;
+  }
+  return false;
+}
+/** The point `length` px along a polyline from `from`, walking vertex `next`, then `next + step`…; it stops at the
+ *  polyline's end. So a roundel slides along the track, not off it where the track bends. */
+function walk(points: Point[], from: Point, next: number, step: number, length: number): Point {
+  let at = from;
+  let left = length;
+  for (let i = next; i >= 0 && i < points.length && left > 0; i += step) {
+    const to = points[i]!;
+    const d = Math.hypot(to.x - at.x, to.y - at.y);
+    if (d >= left) return { x: at.x + ((to.x - at.x) * left) / d, y: at.y + ((to.y - at.y) * left) / d };
+    left -= d;
+    at = to;
+  }
+  return at;
+}
+
+/** A label's rect in slot direction `d` (radians, screen), `r` px from the dot's centre. */
+function slot(c: Point, r: number, d: number, size: Size): Rect {
+  const dx = Math.cos(d);
+  const dy = Math.sin(d);
+  const ax = c.x + r * dx;
+  const ay = c.y + r * dy;
+  const x = Math.abs(dx) < 0.1 ? ax - size.width / 2 : dx > 0 ? ax : ax - size.width;
+  const y = Math.abs(dy) < 0.1 ? ay - size.height / 2 : dy > 0 ? ay : ay - size.height;
+  return { x, y, width: size.width, height: size.height };
+}
+
+/** Places a map's roundels, neighbour labels and places, in priority order (design notes "Label priority"): the
+ *  corner credit's box, the target, roundels, neighbours nearest the target first, then at most `placeLimit` places,
+ *  nearest first. A later item never moves an earlier one; one that fits nowhere is dropped (AC 24). */
+export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
+  const m = mapMetrics;
+  const frame = inset({ x: 0, y: 0, width: side, height: side }, 2);
+  const inner = { x: fade, y: fade, width: side - 2 * fade, height: side - 2 * fade };
+  const creditSize = measure(map.credit, "credit");
+  const credit = {
+    x: side - 2 - creditSize.width,
+    y: side - 2 - creditSize.height,
+    width: creditSize.width,
+    height: creditSize.height,
+  };
+  const linesAt = linesAtStations(map);
+
+  // Dots by station index, so a label can ignore its own.
+  const dots = new Map<number, Rect>();
+  map.stations.forEach((station, index) => {
+    if (!station.inside) return;
+    const r = dotDiameter(map, index, linesAt) / 2;
+    const c = point(station.x, station.y);
+    dots.set(index, { x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r });
+  });
+  const taken: Rect[] = [credit];
+  const segments: { a: Point; b: Point; from: number; to: number }[] = [];
+  const strokes = mapStrokes(map);
+  for (const stroke of strokes) {
+    const edge = map.edges[stroke.edge]!;
+    for (let s = 1; s < stroke.points.length; s++) {
+      segments.push({ a: stroke.points[s - 1]!, b: stroke.points[s]!, from: edge.a, to: edge.b });
+    }
+  }
+
+  const hitsDot = (r: Rect, own: number | null, pad: number) =>
+    [...dots].some(([index, dot]) => index !== own && intersects(inset(dot, -pad), r));
+  const hitsTaken = (r: Rect, pad: number) => taken.some((t) => intersects(inset(t, -pad), r));
+  /** A stroke not leaving the dot `own` (none: every stroke) runs through the rect. */
+  const crossesStroke = (r: Rect, own: number | null = null) =>
+    segments.some((s) => s.from !== own && s.to !== own && crosses(s.a, s.b, r));
+  /** How many px of strokes lie inside the rect: a line crossing a label covers about its height, one along it more. */
+  const strokeCover = (r: Rect, own: number | null = null) =>
+    segments.reduce((sum, s) => {
+      if (s.from === own || s.to === own) return sum;
+      const length = Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y);
+      const n = Math.max(Math.floor(length), 1);
+      let inside = 0;
+      for (let t = 0; t < n; t++) {
+        if (containsPoint(r, { x: s.a.x + ((s.b.x - s.a.x) * t) / n, y: s.a.y + ((s.b.y - s.a.y) * t) / n })) inside++;
+      }
+      return sum + (inside * length) / n;
+    }, 0);
+
+  // Roundels: where the line's stroke crosses the window's edge, every crossing (at it, then 10 px into the band,
+  // clockwise from north) before any slide inward (12, 24, 36 px along the stroke, again clockwise).
+  const roundels: MapRoundel[] = [];
+  for (const line of map.lines) {
+    const candidates: { at: Point; rank: number }[] = [];
+    for (const stroke of strokes.filter((s) => s.line.line === line.line)) {
+      const pts = stroke.points;
+      for (let s = 1; s < pts.length; s++) {
+        const a = pts[s - 1]!;
+        const b = pts[s]!;
+        const aIn = containsPoint(inner, a);
+        if (aIn === containsPoint(inner, b)) continue;
+        let lo = 0;
+        let hi = 1;
+        for (let k = 0; k < 30; k++) {
+          const mid = (lo + hi) / 2;
+          if (containsPoint(inner, { x: a.x + (b.x - a.x) * mid, y: a.y + (b.y - a.y) * mid }) === aIn) lo = mid;
+          else hi = mid;
+        }
+        const cross = { x: a.x + (b.x - a.x) * lo, y: a.y + (b.y - a.y) * lo };
+        // Walking the stroke from the crossing: toward `a` (vertex s − 1) or toward `b` (vertex s).
+        const out = aIn ? { next: s, step: 1 } : { next: s - 1, step: -1 };
+        const inward = aIn ? { next: s - 1, step: -1 } : { next: s, step: 1 };
+        // At the crossing or 10 px out first (rank 0), then 12, 24, 36 px in (ranks 2–4).
+        const steps = [
+          walk(pts, cross, out.next, out.step, 0),
+          walk(pts, cross, out.next, out.step, 10),
+          walk(pts, cross, inward.next, inward.step, 12),
+          walk(pts, cross, inward.next, inward.step, 24),
+          walk(pts, cross, inward.next, inward.step, 36),
+        ];
+        steps.forEach((at, i) => candidates.push({ at, rank: (i >= 2 ? i : 0) * 10 + clock(cross) }));
+      }
+    }
+    candidates.sort((p, q) => p.rank - q.rank);
+    const width = m.roundel + (isCapsule(line.line) ? m.capsule : 0);
+    for (const { at } of candidates) {
+      const r = { x: at.x - width / 2, y: at.y - m.roundel / 2, width, height: m.roundel };
+      if (hitsDot(r, null, 4) || hitsTaken(r, 6) || !containsRect(frame, r)) continue;
+      roundels.push({ line, center: at, width });
+      taken.push(r);
+      break;
+    }
+  }
+
+  // The target's keep-out: its row band (ring + clearance above and below) 75 px either side, its column band 40 px
+  // above and below. A label may enter the row band only beyond its own dot with that dot on the label's row, the
+  // column band only beyond it with the dot in the label's column: its dot between it and the target.
+  const centre = point(0, 0);
+  const band = m.target / 2 + m.labelClearance;
+  const inKeepOut = (rect: Rect, own: Point, ownRadius: number) => {
+    const row = { x: centre.x - 75, y: centre.y - band, width: 150, height: 2 * band };
+    const column = { x: centre.x - band, y: centre.y - 40, width: 2 * band, height: 80 };
+    const beyondX = own.x > centre.x ? rect.x >= own.x + ownRadius : rect.x + rect.width <= own.x - ownRadius;
+    const beyondY = own.y > centre.y ? rect.y >= own.y + ownRadius : rect.y + rect.height <= own.y - ownRadius;
+    const ownRow = own.y + ownRadius > rect.y && own.y - ownRadius < rect.y + rect.height;
+    const ownColumn = own.x + ownRadius > rect.x && own.x - ownRadius < rect.x + rect.width;
+    return (intersects(rect, row) && !(beyondX && ownRow)) || (intersects(rect, column) && !(beyondY && ownColumn));
+  };
+
+  // Neighbour labels, nearest the target first: 8 slots around the dot, one line, never wrapped.
+  const labels: MapLabel[] = [];
+  const dropped: string[] = [];
+  const order = map.stations
+    .map((station, index) => ({ station, index }))
+    .filter(({ station, index }) => index !== 0 && station.name !== null && station.inside)
+    .sort((p, q) => Math.hypot(p.station.x, p.station.y) - Math.hypot(q.station.x, q.station.y));
+  for (const { station, index } of order) {
+    const text = station.name!;
+    const size = measure(text, "station");
+    const c = point(station.x, station.y);
+    const r = dotDiameter(map, index, linesAt) / 2 + m.labelGap;
+    const away = Math.atan2(c.y - centre.y, c.x - centre.x);
+    // Away half first (within 90° of "away from the target"); in each half, beside (E/W) before the diagonals before
+    // above/below (N/S); then by the angle to "away".
+    const key = (d: number) => {
+      const a = angleDistance(d, away);
+      return [
+        a <= Math.PI / 2 + 0.01 ? 0 : 1,
+        Math.abs(Math.sin(d)) < 0.1 ? 0 : Math.abs(Math.cos(d)) < 0.1 ? 2 : 1,
+        a,
+      ];
+    };
+    const directions = Array.from({ length: 8 }, (_, k) => (k * Math.PI) / 4).sort((p, q) => {
+      const [kp, kq] = [key(p), key(q)];
+      return kp[0]! - kq[0]! || kp[1]! - kq[1]! || kp[2]! - kq[2]!;
+    });
+    // No line through a first or last letter: another line stays out of the glyph box's ends (the halo cuts the
+    // rest), its own lines out of the letters' body (the ends without the top and bottom `labelEndInset`).
+    const end = m.labelEnd * size.height;
+    const body = m.labelEndInset * size.height;
+    const endsClear = (rect: Rect) =>
+      [rect.x, rect.x + rect.width - end].every(
+        (x) => !crossesStroke({ x, y: rect.y + body, width: end, height: rect.height - 2 * body }),
+      );
+    const candidates: { rect: Rect; away: boolean; clear: boolean; ownOnly: boolean; crossing: boolean }[] = [];
+    for (const d of directions) {
+      // Beside the dot: centred on it, then raised, then lowered by a third of the label's height. Above/below:
+      // centred, then slid by a sixth, a third, a half of the label's width, away from the target before toward it.
+      const sideways = c.x >= centre.x ? 1 : -1;
+      const shifts: [number, number][] =
+        Math.abs(Math.sin(d)) < 0.1
+          ? [
+              [0, 0],
+              [0, -size.height / 3],
+              [0, size.height / 3],
+            ]
+          : Math.abs(Math.cos(d)) < 0.1
+            ? [0, 1, -1, 2, -2, 3, -3].map((k) => [(sideways * k * size.width) / 6, 0])
+            : [[0, 0]];
+      for (const [dx, dy] of shifts) {
+        const base = slot(c, r, d, size);
+        const rect = { ...base, x: base.x + dx, y: base.y + dy };
+        if (!containsRect(frame, rect) || hitsDot(rect, index, m.labelClearance) || hitsTaken(rect, m.labelClearance)) {
+          continue;
+        }
+        // Clearly its own dot. Any other dot, from the label's anchor (its point nearest its own dot): more than 4 px
+        // farther and at least twice as far as its own dot. The target: its ring 12 px farther from the label than this
+        // dot's ring.
+        const mine = distance(c, rect);
+        const anchor = {
+          x: Math.min(Math.max(c.x, rect.x), rect.x + rect.width),
+          y: Math.min(Math.max(c.y, rect.y), rect.y + rect.height),
+        };
+        const owned = [...dots.keys()].every((j) => {
+          if (j === index) return true;
+          const o = point(map.stations[j]!.x, map.stations[j]!.y);
+          if (j === 0) return distance(o, rect) - m.target / 2 >= mine - (r - m.labelGap) + 12;
+          const far = Math.hypot(o.x - anchor.x, o.y - anchor.y);
+          const ring = dotDiameter(map, j, linesAt) / 2;
+          // Level with the label (in its row), a dot also stays 12 px clear of either end.
+          const level = o.y > rect.y && o.y < rect.y + rect.height;
+          const ends = { ...rect, x: rect.x - 12 - ring, width: rect.width + 24 + 2 * ring };
+          return (
+            far > mine + 4 &&
+            far >= 2 * mine &&
+            distance(o, rect) - ring > mine - (r - m.labelGap) + 1 &&
+            !(level && containsPoint(ends, o))
+          );
+        });
+        if (!owned) continue;
+        // Off the target's row and column (a name there reads as the answer), unless its own dot sits between.
+        if (inKeepOut(rect, c, r - m.labelGap)) continue;
+        candidates.push({
+          rect,
+          away: angleDistance(d, away) <= Math.PI / 2 + 0.01,
+          clear: !crossesStroke(inset(rect, -m.halo)),
+          ownOnly: !crossesStroke(inset(rect, -m.halo), index) && endsClear(rect),
+          crossing:
+            strokeCover(rect, index) <= m.labelCrossing * rect.height &&
+            !crossesStroke({ ...rect, width: end }, index) &&
+            !crossesStroke({ ...rect, x: rect.x + rect.width - end, width: end }, index) &&
+            endsClear(rect),
+        });
+      }
+    }
+    // Tiers, first hit wins: away and clear; any clear; away crossing only its own lines; any such; away, other lines
+    // crossing it steeply between its first and last letter (under the halo); any such.
+    const tiers = [
+      (k: (typeof candidates)[number]) => k.away && k.clear,
+      (k: (typeof candidates)[number]) => k.clear,
+      (k: (typeof candidates)[number]) => k.away && k.ownOnly,
+      (k: (typeof candidates)[number]) => k.ownOnly,
+      (k: (typeof candidates)[number]) => k.away && k.crossing,
+      (k: (typeof candidates)[number]) => k.crossing,
+    ];
+    let pick: Rect | undefined;
+    for (const tier of tiers) {
+      pick = candidates.find(tier)?.rect;
+      if (pick) break;
+    }
+    if (pick) {
+      labels.push({ kind: "station", text, rect: pick });
+      taken.push(pick);
+    } else {
+      dropped.push(text);
+    }
+  }
+
+  // Places, nearest the target first, at most `placeLimit`: centred on the point, else above, below, beside, then the
+  // same a second row out; inside the square inset 4 px (the fade band allowed), 6 px clear of dots; a line may cross
+  // one, never run along it.
+  const places = [...map.base.places].sort((p, q) => Math.hypot(p.x, p.y) - Math.hypot(q.x, q.y));
+  let shown = 0;
+  for (const place of places) {
+    if (shown >= m.placeLimit) {
+      dropped.push(place.name);
+      continue;
+    }
+    const text = placeText(place.name);
+    const size = measure(text, "place");
+    const c = point(place.x, place.y);
+    const beside = size.width / 2 + 6;
+    const v = m.placeShift;
+    const offsets = [
+      [0, 0],
+      [0, -v],
+      [0, v],
+      [beside, 0],
+      [-beside, 0],
+      [beside, -v],
+      [-beside, -v],
+      [beside, v],
+      [-beside, v],
+      [0, -2 * v],
+      [0, 2 * v],
+      [beside, -2 * v],
+      [-beside, -2 * v],
+      [beside, 2 * v],
+      [-beside, 2 * v],
+    ] as const;
+    const fits: { rect: Rect; clear: boolean }[] = [];
+    for (const [dx, dy] of offsets) {
+      const rect = {
+        x: c.x + dx - size.width / 2,
+        y: c.y + dy - size.height / 2,
+        width: size.width,
+        height: size.height,
+      };
+      if (!containsRect(inset(frame, 2), rect) || hitsDot(rect, null, 6) || hitsTaken(rect, m.labelClearance)) continue;
+      if (strokeCover(rect) > rect.height) continue;
+      fits.push({ rect, clear: !crossesStroke(inset(rect, -3)) });
+    }
+    const pick = (fits.find((f) => f.clear) ?? fits[0])?.rect;
+    if (pick) {
+      labels.push({ kind: "place", text, rect: pick });
+      taken.push(pick);
+      shown++;
+    } else {
+      dropped.push(place.name);
+    }
+  }
+
+  return { roundels, labels, dropped, credit };
+}
+
+/** A place as drawn: uppercased in the string itself, so `getBBox()` measures what is drawn. */
+export function placeText(name: string): string {
+  return name.toLocaleUpperCase("en");
+}
+
+/** The asked station's lines, network order. */
+export function stationLines(map: TransitMap): TransitLine[] {
+  const own = linesAtStations(map).get(0) ?? [];
+  return map.lines.filter((line) => own.includes(line.line));
+}
+
+/** The map's accessibility label (spec 049 "Accessibility identifiers"): every labelled neighbour and place in the
+ *  payload, drawn or dropped; the asked station is named once it is the prompt or revealed, its lines once they are
+ *  not the question. "Map around the hidden station. Lines 1, 4. Next to: Pont Neuf, Cité. Near: Louvre". */
+export function mapLabel(map: TransitMap, revealed: boolean): string {
+  const name = map.stations[0]?.name ?? "";
+  const neighbours = map.stations.slice(1).flatMap((s) => (s.name !== null && s.inside ? [s.name] : []));
+  const places = map.base.places.map((place) => place.name);
+  const showName = map.ask === "lines" || revealed;
+  const showLines = map.ask === "station" || revealed;
+  const lines = stationLines(map).map((line) => line.line);
+  return [
+    showName ? `Map around ${name}` : "Map around the hidden station",
+    showLines ? `Lines ${lines.join(", ")}` : "",
+    neighbours.length > 0 ? `Next to: ${neighbours.join(", ")}` : "",
+    places.length > 0 ? `Near: ${places.join(", ")}` : "",
+  ]
+    .filter(Boolean)
+    .join(". ");
+}
+
+/** The SVG path data of a polyline or a polygon's rings (window coordinates, flat `x, y`). */
+export function pathData(rings: number[][], closed: boolean): string {
+  return rings
+    .map((flat) => {
+      const parts: string[] = [];
+      for (let i = 0; i + 1 < flat.length; i += 2) {
+        const p = point(flat[i]!, flat[i + 1]!);
+        parts.push(`${i === 0 ? "M" : "L"}${round(p.x)} ${round(p.y)}`);
+      }
+      return parts.join("") + (closed ? "Z" : "");
+    })
+    .join("");
+}
+
+/** A polyline in px as SVG path data. */
+export function polylineData(points: Point[]): string {
+  return points.map((p, i) => `${i === 0 ? "M" : "L"}${round(p.x)} ${round(p.y)}`).join("");
+}
+
+const round = (n: number) => Math.round(n * 100) / 100;

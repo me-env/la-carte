@@ -1,6 +1,6 @@
 <script lang="ts">
   import { addedText } from "../lib/format";
-  import { angleLabel } from "../lib/transit";
+  import { angleLabel, isMapCard, mapCredit } from "../lib/transit";
   import { isSaveKey } from "../lib/keys";
   import { noteFields, type NoteType } from "../lib/types";
   import { fieldLabels, fieldPlaceholders, type EditorStore } from "../state/editor.svelte";
@@ -123,7 +123,11 @@
       {/each}
     </div>
     <p class="mx-4 mt-2 text-footnote text-ink-secondary" data-testid="editor.station.attribution">
-      {store.note?.station?.attribution}
+      <span class="block">{store.note?.station?.attribution}</span>
+      {#if store.note?.cards.some(isMapCard)}
+        <!-- Drawn on a map (spec 049 AC 27): the base map's credit too. -->
+        <span class="block">{mapCredit}</span>
+      {/if}
     </p>
   </div>
 {/snippet}
