@@ -134,7 +134,7 @@ Design-lead owns the morph and the chart look; the numbers below are the default
   (identical pixels, no jump).
 - **Accent (proposal).** The morphed line stays `Theme.accent`: it *is* the logo's line, moved (accent rule 1).
   It's the only pink on screen (the logo is gone; `study.remaining` isn't shown at caught-up). Every other line is
-  `ink` at low opacity, thinner; in Show all, today's lines stay at today's weight and older ones are fainter
+  `ink` at low opacity, thinner; in the all-cards chart, today's lines stay at today's weight and older ones are fainter
   (opacity can scale with the line count so 2,000 lines read as a density, not a black blob). If accepted,
   design-lead adds this case to the accent rule in `docs/design-system.md` (rule 1) and documents the chart under
   Components (`MemoryChart`).

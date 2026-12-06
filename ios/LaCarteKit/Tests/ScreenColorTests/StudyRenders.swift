@@ -130,9 +130,11 @@ struct StudyRenders {
       for progress in [0, 0.25, 0.5, 0.75, 1] {
         let morph = CurvesMorph(
           progress: progress, plot: state.plot, canOpen: true, reduceMotion: reduceMotion,
+          // As in the app: the texts swap as soon as the chart starts to open.
           message: VStack(spacing: Theme.Spacing.s) {
-            Text("All caught up").font(.cardFace).foregroundStyle(Theme.ink)
-            Text("Next card in 3 hours").font(.meta).foregroundStyle(Theme.secondaryInk)
+            Text(progress > 0 ? "Forgetting curves" : "All caught up").font(.cardFace).foregroundStyle(Theme.ink)
+            Text(progress > 0 ? "The chance you recall each card, fading over time." : "Next card in 3 hours")
+              .font(.meta).foregroundStyle(Theme.secondaryInk)
           }
         )
         let view = morph
@@ -536,7 +538,6 @@ extension Curves {
     max(0.5, age) * 1.05 * pow(12 / 1.05, Double(index * 31 % 97) / 96) + 0.5
   }
 
-  /// Curves loaded and the chart shown, in `mode`.
   /// The chart open on `curves`, drawing the history of the cards in `history` (default: all of them, as for today).
   static func renderState(_ curves: Curves, history: Set<Card.ID>? = nil) -> CurvesFeature.State {
     var state = CurvesFeature.State()
