@@ -79,12 +79,12 @@ extension StationMap {
         )
       }
 
-      /// The text's box as the web's `getBBox()` measures it: 1.2 em high, the span of a name's accents and
+      /// The text's box as the web's `getBBox()` measures it: 1.2 em high rounded up, the span of a name's accents and
       /// descenders. iOS 27's SF reports a 1.42 em `lineHeight` of mostly empty room, which would shift every label
       /// test away from the web's.
       private static func size(_ text: String, _ font: UIFont, kern: CGFloat) -> CGSize {
         let size = (text as NSString).size(withAttributes: [.font: font, .kern: kern])
-        return CGSize(width: ceil(size.width), height: (1.2 * font.pointSize).rounded())
+        return CGSize(width: ceil(size.width), height: ceil(1.2 * font.pointSize))
       }
     }
 
@@ -127,7 +127,7 @@ extension StationMap {
           let points = Self.offset(track, by: Self.offset(k, of: edge.lines.count))
           strokes.append(
             Stroke(
-              line: colors[line] ?? TransitLine(line: line, color: "", textColor: ""), edge: index, points: points,
+              line: colors[line] ?? TransitLine(line: line, color: "#888888", textColor: "#FFFFFF"), edge: index, points: points,
               isShared: edge.lines.count > 1
             )
           )
@@ -163,7 +163,7 @@ extension StationMap {
         x: Self.side - 2 - creditSize.width, y: Self.side - 2 - creditSize.height,
         width: creditSize.width, height: creditSize.height
       )
-      placeRoundels(map, strokes: strokes)
+      placeRoundels(map, strokes: strokes, own: linesAt[0] ?? [])
       placeNeighbours(map, measure: measure, segments: segments)
       placePlaces(map, measure: measure, segments: segments)
     }
@@ -182,9 +182,12 @@ extension StationMap {
 
     /// (3) One roundel per line where its stroke crosses into the fade band: every crossing (at the edge, then 10 pt
     /// into the band; clockwise from north) before any slide inward (12, 24, 36 pt). Every offset is walked along the
-    /// stroke, so a roundel stays on it where it bends.
-    private mutating func placeRoundels(_ map: TransitMap, strokes: [Stroke]) {
-      for line in map.lines {
+    /// stroke, so a roundel stays on it where it bends. The asked station's lines (`own`) go first and are never
+    /// dropped: they slide on, 12 pt at a time, along the line through its dots (onto its next edge there) to its end.
+    private mutating func placeRoundels(_ map: TransitMap, strokes: [Stroke], own: [String]) {
+      let lines = map.lines.filter { own.contains($0.line) } + map.lines.filter { !own.contains($0.line) }
+      for line in lines {
+        let isAsked = own.contains(line.line)
         var candidates: [(key: (Int, Double, Int), center: CGPoint)] = []
         for stroke in strokes where stroke.line.line == line.line {
           let points = stroke.points
@@ -194,17 +197,18 @@ extension StationMap {
             guard aInside != Self.inner.contains(b), let (enter, exit) = Self.clip(a, b, Self.inner) else { continue }
             let t = aInside ? exit : enter
             let cross = CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
-            let out = aInside ? (next: s, step: 1) : (next: s - 1, step: -1)
-            let inward = aInside ? (next: s - 1, step: -1) : (next: s, step: 1)
-            let centers = [
-              Self.walk(points, from: cross, next: out.next, step: out.step, length: 0),
-              Self.walk(points, from: cross, next: out.next, step: out.step, length: 10),
-              Self.walk(points, from: cross, next: inward.next, step: inward.step, length: 12),
-              Self.walk(points, from: cross, next: inward.next, step: inward.step, length: 24),
-              Self.walk(points, from: cross, next: inward.next, step: inward.step, length: 36),
-            ]
-            for (rank, center) in centers.enumerated() {
-              candidates.append(((rank < 2 ? 0 : rank, Self.clock(cross), rank), center))
+            let clock = Self.clock(cross)
+            let out = [cross] + (aInside ? Array(points[s...]) : points[..<s].reversed())
+            candidates.append(((0, clock, 0), Self.walk(out, 0)))
+            candidates.append(((0, clock, 1), Self.walk(out, 10)))
+            let inward = [cross] + (aInside ? points[..<s].reversed() : Array(points[s...]))
+            let edge = map.edges[stroke.edge]
+            let path = isAsked ? Self.onward(inward, from: stroke, end: aInside ? edge.a : edge.b, map, strokes) : inward
+            let length = Self.length(path)
+            var k = 1
+            while k <= 3 || (isAsked && CGFloat(12 * k) <= length) {
+              candidates.append(((k + 1, clock, k + 1), Self.walk(path, CGFloat(12 * k))))
+              k += 1
             }
           }
         }
@@ -222,17 +226,31 @@ extension StationMap {
       }
     }
 
-    /// A neighbour label's candidate slot, with what crosses it.
+    /// `path` (ending at station `end` of `from`'s edge) continued along the same line: at an inside station, onto the
+    /// line's first other edge there (`edges` order) not yet walked, and so on to the line's end.
+    static func onward(
+      _ path: [CGPoint], from: Stroke, end: Int, _ map: TransitMap, _ strokes: [Stroke]
+    ) -> [CGPoint] {
+      var path = path, at = end, walked: Set = [from.edge]
+      while map.stations[at].inside,
+        let next = strokes.first(where: { stroke in
+          stroke.line.line == from.line.line && !walked.contains(stroke.edge)
+            && [map.edges[stroke.edge].a, map.edges[stroke.edge].b].contains(at)
+        })
+      {
+        walked.insert(next.edge)
+        let edge = map.edges[next.edge]
+        path += edge.a == at ? next.points : next.points.reversed()
+        at = edge.a == at ? edge.b : edge.a
+      }
+      return path
+    }
+
+    /// A neighbour label's candidate slot.
     private struct Slot {
       var rect: CGRect
       /// Within 90° of "away from the target".
       var isAway: Bool
-      /// No stroke crosses it (halo included).
-      var isClear: Bool
-      /// Only the dot's own lines cross it (halo included), none through its first or last letter.
-      var crossesOnlyOwn: Bool
-      /// Other lines only cross it between its first and last letter, steeply: under `mapLabelCrossing` × its height.
-      var isCrossedSteeply: Bool
     }
 
     /// (4) Neighbour labels, nearest the target first, in one of 8 slots around their dot: the half facing away
@@ -264,32 +282,34 @@ extension StationMap {
               isOwn(rect, by: dot),
               !Self.isInKeepOut(rect, of: dot)
             else { continue }
-            let pad = -Theme.Station.mapHalo
-            let halo = rect.insetBy(dx: pad, dy: pad)
-            let end = Theme.Station.mapLabelEnd * size.height
-            let body = Theme.Station.mapLabelEndInset * size.height
-            let ends = [rect.minX, rect.maxX - end].map { CGRect(x: $0, y: rect.minY, width: end, height: rect.height) }
-            let endsClear = !ends.contains { end in
-              segments.contains { Self.crosses($0, end.insetBy(dx: 0, dy: body)) }
-            }
-            slots.append(
-              Slot(
-                rect: rect,
-                isAway: Self.angle(direction, from: away) <= .pi / 2 + 0.01,
-                isClear: !segments.contains { Self.crosses($0, halo) },
-                crossesOnlyOwn: !others.contains { Self.crosses($0, halo) } && endsClear,
-                isCrossedSteeply: Self.cover(others, rect) <= Theme.Station.mapLabelCrossing * rect.height
-                  && !ends.contains { end in others.contains { Self.crosses($0, end) } } && endsClear
-              )
-            )
+            slots.append(Slot(rect: rect, isAway: Self.angle(direction, from: away) <= .pi / 2 + 0.01))
           }
         }
-        let tiers: [(Slot) -> Bool] = [
-          { $0.isAway && $0.isClear }, { $0.isClear },
-          { $0.isAway && $0.crossesOnlyOwn }, { $0.crossesOnlyOwn },
-          { $0.isAway && $0.isCrossedSteeply }, { $0.isCrossedSteeply },
+        let end = Theme.Station.mapLabelEnd * size.height
+        let body = Theme.Station.mapLabelEndInset * size.height
+        func ends(_ rect: CGRect) -> [CGRect] {
+          [rect.minX, rect.maxX - end].map { CGRect(x: $0, y: rect.minY, width: end, height: rect.height) }
+        }
+        func halo(_ rect: CGRect) -> CGRect { rect.insetBy(dx: -Theme.Station.mapHalo, dy: -Theme.Station.mapHalo) }
+        func endsClear(_ rect: CGRect) -> Bool {
+          !ends(rect).contains { end in segments.contains { Self.crosses($0, end.insetBy(dx: 0, dy: body)) } }
+        }
+        // Each test is a pair of tiers: the away half first, then any slot. Tested only when reached.
+        let tests: [(CGRect) -> Bool] = [
+          // No stroke crosses it (halo included).
+          { rect in !segments.contains { Self.crosses($0, halo(rect)) } },
+          // Only the dot's own lines cross it (halo included), none through its first or last letter.
+          { rect in !others.contains { Self.crosses($0, halo(rect)) } && endsClear(rect) },
+          // Other lines only cross it between its first and last letter, steeply: under `mapLabelCrossing` × its height.
+          { rect in
+            Self.cover(others, rect) <= Theme.Station.mapLabelCrossing * rect.height
+              && !ends(rect).contains { end in others.contains { Self.crosses($0, end) } } && endsClear(rect)
+          },
         ]
-        let pick = tiers.lazy.compactMap { tier in slots.first(where: tier) }.first
+        let pick = tests.lazy.compactMap { test in
+          slots.first { $0.isAway && test($0.rect) } ?? slots.first { !$0.isAway && test($0.rect) }
+        }
+        .first
         if let pick { labels.append(Label(text: name, rect: pick.rect, isPlace: false, station: index)) }
       }
     }
@@ -375,7 +395,9 @@ extension StationMap {
       var ends: [Int]
     }
 
-    /// An edge's track in points; an end outside the window continues past the square along its last segment.
+    /// An edge's track in points; an end outside the window but inside the square continues past the square along its
+    /// last segment (an end beyond the square already reaches past it, and extending a segment almost parallel to the
+    /// square's edge would smear it along the fade band).
     static func track(_ edge: TransitMap.Edge, _ stations: [TransitMap.Station]) -> [CGPoint] {
       let a = stations[edge.a], b = stations[edge.b]
       var points = [point(a.x, a.y)] + Self.points(edge.points) + [point(b.x, b.y)]
@@ -383,8 +405,12 @@ extension StationMap {
         let length = max(Self.norm(to.x - from.x, to.y - from.y), 0.001)
         return CGPoint(x: to.x + (to.x - from.x) / length * side, y: to.y + (to.y - from.y) / length * side)
       }
-      if !b.inside { points.append(beyond(points[points.count - 2], points[points.count - 1])) }
-      if !a.inside { points.insert(beyond(points[1], points[0]), at: 0) }
+      let square = 1 + Theme.Station.mapFade / unit
+      func continues(_ station: TransitMap.Station) -> Bool {
+        !station.inside && abs(station.x) <= square && abs(station.y) <= square
+      }
+      if continues(b) { points.append(beyond(points[points.count - 2], points[points.count - 1])) }
+      if continues(a) { points.insert(beyond(points[1], points[0]), at: 0) }
       return points
     }
 
@@ -422,6 +448,7 @@ extension StationMap {
 
     /// Whether the segment passes through the rect, sampled every 2 pt (as the web measures it).
     static func crosses(_ segment: Segment, _ rect: CGRect) -> Bool {
+      guard mayCross(segment, rect) else { return false }
       let a = segment.from, b = segment.to
       let n = max(Int(Self.norm(b.x - a.x, b.y - a.y) / 2), 1)
       return (0...n).contains { rect.contains(sample(segment, $0, of: n)) }
@@ -431,6 +458,7 @@ extension StationMap {
     /// about its height, one running along it more.
     static func cover(_ segments: [Segment], _ rect: CGRect) -> CGFloat {
       segments.reduce(0) { sum, segment in
+        guard mayCross(segment, rect) else { return sum }
         let a = segment.from, b = segment.to
         let length = Self.norm(b.x - a.x, b.y - a.y)
         let n = max(Int(length), 1)
@@ -439,24 +467,32 @@ extension StationMap {
       }
     }
 
+    /// The segment's bounding box meets the rect: no sample can lie inside it otherwise.
+    static func mayCross(_ segment: Segment, _ rect: CGRect) -> Bool {
+      let a = segment.from, b = segment.to
+      return max(a.x, b.x) >= rect.minX && min(a.x, b.x) <= rect.maxX && max(a.y, b.y) >= rect.minY
+        && min(a.y, b.y) <= rect.maxY
+    }
+
     /// The `t`th of `n` steps along the segment.
     static func sample(_ segment: Segment, _ t: Int, of n: Int) -> CGPoint {
       let a = segment.from, b = segment.to
       return CGPoint(x: a.x + (b.x - a.x) * CGFloat(t) / CGFloat(n), y: a.y + (b.y - a.y) * CGFloat(t) / CGFloat(n))
     }
 
-    /// The point `length` along the polyline from `start`, walking vertex `next`, then `next + step`…; it stops at the
-    /// polyline's end.
-    static func walk(_ points: [CGPoint], from start: CGPoint, next: Int, step: Int, length: CGFloat) -> CGPoint {
-      var at = start, left = length, i = next
-      while points.indices.contains(i) && left > 0 {
-        let to = points[i], d = Self.norm(to.x - at.x, to.y - at.y)
+    /// The point `length` along the polyline from its first point; it stops at its end.
+    static func walk(_ points: [CGPoint], _ length: CGFloat) -> CGPoint {
+      var left = length
+      for (at, to) in zip(points, points.dropFirst()) where left > 0 {
+        let d = Self.norm(to.x - at.x, to.y - at.y)
         if d >= left { return CGPoint(x: at.x + (to.x - at.x) * left / d, y: at.y + (to.y - at.y) * left / d) }
         left -= d
-        at = to
-        i += step
       }
-      return at
+      return left > 0 ? points[points.count - 1] : points[0]
+    }
+
+    static func length(_ points: [CGPoint]) -> CGFloat {
+      zip(points, points.dropFirst()).reduce(0) { $0 + Self.norm($1.1.x - $1.0.x, $1.1.y - $1.0.y) }
     }
 
     /// A label of `size` in the slot `direction` (radians, screen axes) of a dot, `mapLabelGap` off its ring.

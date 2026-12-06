@@ -83,12 +83,13 @@ struct StationMapLayoutTests {
       names(republique).neighbours
         == ["Temple", "Jacques Bonsergent", "Filles du Calvaire", "Arts et Métiers", "Goncourt", "Parmentier"]
     )
-    #expect(names(republique).places == ["POMPIDOU CENTRE"])
+    // Its ten roundels, 8 and 9 slid in along their line, leave no room for Pompidou Centre at iOS sizes.
+    #expect(names(republique).places == [])
     #expect(names(grandsBoulevards).neighbours == ["Bonne Nouvelle", "Opéra"])
     #expect(names(grandsBoulevards).places == ["LOUVRE"])
     #expect(names(sentier).neighbours == ["Bourse", "Arts et Métiers"])
     #expect(names(sentier).places == ["LOUVRE"])
-    #expect(names(laDefense).neighbours == ["Esplanade de La Défense", "Pont de Neuilly"])
+    #expect(names(laDefense).neighbours == ["Pont de Neuilly"])
   }
 
   @Test func aRoundelSitsOnItsStrokeWhereItBends() {
@@ -127,6 +128,45 @@ struct StationMapLayoutTests {
     }
   }
 
+  @Test(arguments: maps.indices)
+  func theAskedStationsLinesAllGetARoundel(_ index: Int) {
+    let map = Self.maps[index]
+    let roundels = Self.layout(map).roundels.map(\.line.line)
+    #expect(Set(map.stationLines.map(\.line)).isSubset(of: roundels), "\(map.stations[0].name ?? "")")
+    #expect(Array(roundels.prefix(map.stationLines.count)) == map.stationLines.map(\.line))
+  }
+
+  /// The web's roundels on the same payloads, in placement order: the asked station's lines first, never dropped.
+  @Test func realPayloadsGetTheWebsRoundels() {
+    func roundels(_ map: TransitMap) -> [String] { Self.layout(map).roundels.map(\.line.line) }
+    #expect(roundels(chatelet) == ["1", "4", "7", "11", "14", "3", "5", "8", "10"])
+    #expect(roundels(chateletLines) == ["1", "4", "7", "11", "14"])
+    #expect(roundels(laDefense) == ["1"])
+    #expect(roundels(grandsBoulevards) == ["8", "9", "4", "5", "7", "11", "12", "14"])
+    #expect(roundels(republique) == ["3", "5", "8", "9", "11", "1", "2", "4", "7", "14"])
+    #expect(roundels(sentier) == ["3", "1", "4", "7", "8", "9", "12", "14"])
+  }
+
+  @Test func sharedTrackRoundelsSitEachOnItsOwnStroke() throws {
+    let layout = Self.layout(republique)
+    let eight = try #require(layout.roundels.first { $0.line.line == "8" })
+    let nine = try #require(layout.roundels.first { $0.line.line == "9" })
+    for (roundel, other) in [(eight, "9"), (nine, "8")] {
+      let center = CGPoint(x: roundel.rect.midX, y: roundel.rect.midY)
+      let offOther = layout.strokes.filter { $0.line.line == other }.allSatisfy { stroke in
+        zip(stroke.points, stroke.points.dropFirst()).allSatisfy { Self.distance(center, $0, $1) > 1 }
+      }
+      #expect(offOther, "line \(roundel.line.line) roundel on line \(other)'s stroke")
+    }
+  }
+
+  @Test func labelBoxesAreTheWebsBBoxHeight() {
+    let measure = Layout.Measure.system(.large)
+    #expect(measure.label("Cité").height == 16)
+    #expect(measure.place("LOUVRE").height == 14)
+    #expect(measure.credit("© OpenStreetMap").height == 11)
+  }
+
   @Test func everyLineGetsOneRoundelInsideTheSquare() {
     let layout = Self.layout(laDefense)
     #expect(layout.roundels.map(\.line.line) == ["1"])
@@ -162,10 +202,20 @@ struct StationMapLayoutTests {
     #expect(layout.strokes.filter { !$0.isShared }.allSatisfy { stroke in grandsBoulevards.edges[stroke.edge].lines.count == 1 })
   }
 
-  @Test func anEdgeToAStationOutsideRunsPastTheSquare() throws {
-    let edge = try #require(laDefense.edges.first { !laDefense.stations[$0.a].inside || !laDefense.stations[$0.b].inside })
-    let track = Layout.track(edge, laDefense.stations)
-    #expect(track.contains { !CGRect(x: 0, y: 0, width: Layout.side, height: Layout.side).contains($0) })
+  @Test(arguments: maps.indices)
+  func anEdgeToAStationOutsideRunsPastTheSquareAndOnlyAStationInsideItContinues(_ index: Int) {
+    let map = Self.maps[index]
+    let square = CGRect(x: 0, y: 0, width: Layout.side, height: Layout.side)
+    let limit = 1 + Theme.Station.mapFade / Layout.unit
+    for edge in map.edges {
+      let ends = [map.stations[edge.a], map.stations[edge.b]]
+      let track = Layout.track(edge, map.stations)
+      let continued = ends.filter { !$0.inside && abs($0.x) <= limit && abs($0.y) <= limit }.count
+      #expect(track.count == 2 + edge.points.count / 2 + continued)
+      if ends.contains(where: { !$0.inside }) {
+        #expect(track.contains { !square.contains($0) })
+      }
+    }
   }
 
   // MARK: AC 22
@@ -200,11 +250,11 @@ struct StationMapLayoutTests {
   @Test func theAccessibilityLabelHidesWhatTheCardAsks() {
     #expect(
       StationMap.accessibilityLabel(laDefense, revealed: false)
-        == "Map around the hidden station. Lines 1. Next to: Esplanade de La Défense, Pont de Neuilly"
+        == "Map around the hidden station. Lines 1. Next to: Pont de Neuilly"
     )
     #expect(
       StationMap.accessibilityLabel(laDefense, revealed: true)
-        == "Map around La Défense. Lines 1. Next to: Esplanade de La Défense, Pont de Neuilly"
+        == "Map around La Défense. Lines 1. Next to: Pont de Neuilly"
     )
     let front = StationMap.accessibilityLabel(chateletLines, revealed: false)
     #expect(front.hasPrefix("Map around Châtelet. Next to: "))

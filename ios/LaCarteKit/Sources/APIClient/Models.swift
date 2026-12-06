@@ -187,13 +187,6 @@ public struct TransitMap: Codable, Equatable, Sendable {
     public var parks: [[[Double]]]
     public var roads: [[Double]]
     public var places: [Place]
-
-    public init(water: [[[Double]]] = [], parks: [[[Double]]] = [], roads: [[Double]] = [], places: [Place] = []) {
-      self.water = water
-      self.parks = parks
-      self.roads = roads
-      self.places = places
-    }
   }
 
   /// A landmark label.
@@ -201,25 +194,6 @@ public struct TransitMap: Codable, Equatable, Sendable {
     public var name: String
     public var x: Double
     public var y: Double
-
-    public init(name: String, x: Double, y: Double) {
-      self.name = name
-      self.x = x
-      self.y = y
-    }
-  }
-
-  public init(
-    ask: Ask, stations: [Station], edges: [Edge], lines: [TransitLine], base: Base = Base(),
-    credit: String = "", attribution: String = ""
-  ) {
-    self.ask = ask
-    self.stations = stations
-    self.edges = edges
-    self.lines = lines
-    self.base = base
-    self.credit = credit
-    self.attribution = attribution
   }
 
   /// The asked station's lines on this map (edges leaving it), in `lines` order.
