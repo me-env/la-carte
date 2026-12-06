@@ -146,7 +146,7 @@ struct StudyCardView: View {
         }
       }
       .contentShape(.rect)
-      // The menu's only trigger: a double tap opens nothing (owner, 1.0.5). Editable text claims its own long press.
+      // The menu's only trigger; editable text claims its own long press.
       .modifier(MenuLongPress(isEnabled: store.canOpenMenu) { store.send(.longPressed) })
       .gesture(
         TapGesture().onEnded { sendAnimated(.cardTapped) },
@@ -235,7 +235,7 @@ struct StudyCardView: View {
   private func side(_ field: StudyFeature.State.Field, text: String, font: CardFont, color: ThemeColor) -> some View {
     let lineSpacing = font.lineSpacing(cardStyle)
     let name = field == .front ? "front" : "back"
-    // Without a tap of their own, person and station texts keep the card's double tap (report menu).
+    // Without a tap of their own, person and station texts keep the card's long press (menu).
     let canEdit = !isPast && isRevealed && editing == nil && store.canEditInline
     if editing == field {
       // The draft as text sizes the slot and the field draws over it from the same first baseline: a multi-line

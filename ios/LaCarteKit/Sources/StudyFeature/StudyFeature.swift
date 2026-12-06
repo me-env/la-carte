@@ -197,7 +197,7 @@ public struct StudyFeature {
     case cardAppeared(Card.ID)
     case caughtUpAppeared
     case editSaveResponse(Result<Card, any Error>, previous: Card)
-    /// VoiceOver's "Report" action on the revealed card: the menu, which a double tap no longer opens.
+    /// VoiceOver's "Report" action on the revealed card opens the menu.
     case reportActionTapped
     /// A long press anywhere on Study without a gesture of its own (spec 046).
     case longPressed

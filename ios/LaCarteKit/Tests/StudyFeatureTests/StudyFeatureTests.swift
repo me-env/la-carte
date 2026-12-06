@@ -657,8 +657,8 @@ struct StudyFeatureTests {
   }
 
   /// A double-tap on the text is two single taps: the first starts the edit, the second changes nothing (spec 044
-  /// decision 2). No double tap opens the menu.
-  @Test func aDoubleTapOnTheTextEditsAndOpensNoMenu() async {
+  /// decision 2).
+  @Test func aSecondTextTapWhileEditingChangesNothing() async {
     let store = TestStore(initialState: revealed(cards)) { StudyFeature() }
 
     await store.send(.textTapped(.back)) {
