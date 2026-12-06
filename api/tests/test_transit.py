@@ -29,6 +29,12 @@ TINY = "Testville metro"
 PARIS = "Paris metro"
 
 
+@pytest.fixture
+def strips(monkeypatch):
+    """Paris as before spec 049 (no map data): its `neighbours` cards are strips."""
+    monkeypatch.setattr(transit, "MAPPED", frozenset())
+
+
 def add(session, network=TINY, angles=BOTH, lines=None, data=None, now=NOW):
     if data is None and network == TINY:
         data = tiny_network()
@@ -92,7 +98,7 @@ def test_rest_lists_networks(client):  # AC 1
     assert [n["name"] for n in networks] == list(transit.BUNDLE)
     assert set(networks[0]) == {
         "id", "name", "city", "bundled", "in_deck", "source", "licence", "attribution",
-        "stations", "lines", "angles", "lines_chosen", "cards",
+        "stations", "lines", "angles", "lines_chosen", "cards", "map",
     }  # fmt: skip
     assert set(networks[0]["lines"][0]) == {"line", "color", "text_color", "stations"}
 
@@ -100,7 +106,7 @@ def test_rest_lists_networks(client):  # AC 1
 # --- AC 2-4: importing --------------------------------------------------------------------------
 
 
-def test_importing_paris_creates_what_the_bundle_implies(session):  # AC 2
+def test_importing_paris_creates_what_the_bundle_implies(session, strips):  # AC 2
     stations, neighbours, lines = expected_counts(transit.bundle()[PARIS])
     reply = add(session, PARIS)
     assert reply.notes_added == stations
@@ -125,7 +131,7 @@ def test_tiny_network_cards(session):  # AC 2 (by hand)
     assert all(card.answer == [] for cards in found.values() for card in cards.values())
 
 
-def test_some_lines_only(session):  # AC 3
+def test_some_lines_only(session, strips):  # AC 3
     stations, neighbours, lines = expected_counts(transit.bundle()[PARIS], ["1"])
     reply = add(session, PARIS, lines=["1"])
     assert (reply.notes_added, reply.cards_added) == (stations, neighbours + lines)
@@ -210,7 +216,7 @@ def test_neighbours_strip_tiny(session):  # AC 5
     assert card_of(session, "A", ["neighbours", "1"]).front == "Line 1: ? · B"
 
 
-def test_neighbours_strip_paris(session):  # AC 5
+def test_neighbours_strip_paris(session, strips):  # AC 5
     add(session, PARIS, ["neighbours"])
     paris = transit.bundle()[PARIS]
     line1 = paris.lines[0].paths[0]
@@ -238,7 +244,7 @@ def test_neighbours_strip_paris(session):  # AC 5
     assert trunk.transit.to == seven.paths[0][-1]
 
 
-def test_lines_card(session):  # AC 6
+def test_lines_card(session, strips):  # AC 6
     add(session, PARIS, ["lines"])
     republique = card_of(session, "République", ["lines"])
     t = republique.transit
@@ -259,6 +265,7 @@ def test_transit_json_shape(client):  # AC 5, contract
         "angle": "neighbours", "network": TINY,
         "line": {"line": "1", "color": "#FFCD00", "text_color": "#000000"},
         "stops": ["A", "B", "C", "D", "E"], "hidden": 2, "from": None, "to": "F", "lines": [],
+        "map": None,
     }  # fmt: skip
     basic = client.post("/cards", json={"front": "chat", "back": "cat"}).json()
     assert basic["transit"] is None
@@ -385,7 +392,12 @@ def test_validation_rules(session, rule):  # AC 9
 @pytest.mark.parametrize(
     ("angles", "lines", "message"),
     [
-        (["map"], None, "Unknown angle 'map': use neighbours, lines."),
+        (
+            ["map"],
+            None,
+            "Unknown angle 'map': use neighbours (drawn as a map on networks with map data), "
+            "lines.",
+        ),
         ([], None, "Choose at least one angle"),
         (BOTH, ["9"], f"Line '9' isn't in {TINY}."),
         (BOTH, [], "names at least one line"),
@@ -511,7 +523,7 @@ def test_paris_lines_and_sources():  # AC 13
 # --- AC 14: teaching order ----------------------------------------------------------------------
 
 
-def test_new_cards_come_in_teaching_order(session):  # AC 14
+def test_new_cards_come_in_teaching_order(session, strips):  # AC 14
     add(session, PARIS)
     line1 = transit.bundle()[PARIS].lines[0].paths[0]
     due = deck.due_cards(session, USER, limit=200, now=NOW)

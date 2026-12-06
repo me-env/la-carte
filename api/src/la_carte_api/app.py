@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from mcp.server.transport_security import TransportSecuritySettings
 from sqlalchemy.engine import Engine
 from sqlmodel import Session
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.responses import FileResponse, HTMLResponse
 from starlette.routing import BaseRoute, Match, Mount
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -213,6 +214,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             session, settings.owner_email, settings.api_token, first_start=first_start
         )
     prune(engine)  # spec 029: at start, then daily (lifespan)
+    deck.sync_station_maps(engine)  # spec 049: decks follow the bundles' map data
     # Spec 036: nothing at all without the key (no client, no log exporter).
     usage = analytics.from_settings(settings)
     logs = analytics.export_logs(analytics.make_log_exporter(settings)) if usage.client else None
@@ -273,5 +275,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )  # spec 034
     # Serves /mcp (bearer-checked by the SDK) and /register; mounted last.
     app.mount("/", with_scope_challenge(mcp_app))
+    app.add_middleware(GZipMiddleware, minimum_size=1000)  # spec 049: map windows are 4-12 KB
     app.add_middleware(with_server_timing)  # spec 037
     return app

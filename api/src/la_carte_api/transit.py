@@ -2,19 +2,27 @@
 
 A network is lines of ordered paths over named stations (`NetworkData`). Every adjacency comes
 from one path, so symmetry and "each line is one chain" hold by construction; a station's
-neighbours, lines and strips are read from the paths here, never stored.
+neighbours, lines and strips are read from the paths here, never stored. On a mapped network
+(spec 049) the cards are drawn on a small map the server cuts around the station (`map_view`).
 """
 
 import json
 import math
 import re
 import statistics
+import unicodedata
 from collections.abc import Iterator
+from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from la_carte_api.models import (
+    MapAsk,
+    MapBase,
+    MapEdge,
+    MapPlace,
+    MapStation,
     NetworkData,
     NetworkLineData,
     Position,
@@ -23,11 +31,14 @@ from la_carte_api.models import (
     StationNeighbour,
     Transit,
     TransitLine,
+    TransitMap,
 )
 
 NEIGHBOURS = "neighbours"
 LINES = "lines"
 ANGLES = (NEIGHBOURS, LINES)
+MAP = "map"  # the `neighbours` angle's card on a mapped network: prompt ["map"]
+MAPPED = frozenset({"Paris metro"})  # bundles drawn on a map (spec 049 decision 3)
 
 STATION_NOTES = "Station notes come from a network: use add_network."
 
@@ -214,7 +225,10 @@ def check_choice(
         raise InvalidNetwork(f"Choose at least one angle: {', '.join(ANGLES)}.")
     for angle in angles:
         if angle not in ANGLES:
-            raise InvalidNetwork(f"Unknown angle '{angle}': use {', '.join(ANGLES)}.")
+            raise InvalidNetwork(
+                f"Unknown angle '{angle}': use neighbours (drawn as a map on networks with map "
+                "data), lines."
+            )
     if lines is None:
         return None
     if not lines:
@@ -245,7 +259,7 @@ def long_hops(data: NetworkData) -> list[str]:
     return warnings
 
 
-def _pairs(path: list[str]) -> Iterator[tuple[str, str]]:
+def _pairs[T](path: list[T]) -> Iterator[tuple[T, T]]:
     return zip(path, path[1:], strict=False)
 
 
@@ -263,12 +277,13 @@ def _km(a: tuple[float, float], b: tuple[float, float]) -> float:
 
 
 def plan(
-    data: NetworkData, angles: list[str], lines: list[str] | None
+    data: NetworkData, angles: list[str], lines: list[str] | None, mapped: bool
 ) -> list[tuple[str, list[str]]]:
     """What an import creates: (station, card prompt) pairs in teaching order (decision 8).
     Line by line (network order), each path from its first station: a station's `neighbours`
-    card for a line when that line is walked, its `lines` card right after its first card. A
-    station with no card (single-line station, `lines` angle only) gets no note."""
+    card for a line when that line is walked (mapped, spec 049: its one `map` card, when its
+    first chosen line is walked), its `lines` card right after its first card. A station with
+    no card (single-line station, `lines` angle only) gets no note."""
     serving = station_lines(data)
     pairs: list[tuple[str, list[str]]] = []
     for line in data.lines:
@@ -276,8 +291,9 @@ def plan(
             continue
         for path in line.paths:
             for name in path:
-                if NEIGHBOURS in angles and (name, [NEIGHBOURS, line.line]) not in pairs:
-                    pairs.append((name, [NEIGHBOURS, line.line]))
+                where = [MAP] if mapped else [NEIGHBOURS, line.line]
+                if NEIGHBOURS in angles and (name, where) not in pairs:
+                    pairs.append((name, where))
                 if LINES in angles and len(serving[name]) >= 2 and (name, [LINES]) not in pairs:
                     pairs.append((name, [LINES]))
     return pairs
@@ -297,20 +313,35 @@ def line_view(line: NetworkLineData) -> TransitLine:
 
 
 def card_view(
-    network: str, data: NetworkData, station: str, prompt: list[str]
+    network: str,
+    data: NetworkData,
+    station: str,
+    prompt: list[str],
+    base: "Basemap | None" = None,
 ) -> tuple[Transit, str, str] | None:
     """A station card's `transit` and its text `front` / `back` (decision 9); None when the
-    station or line is no longer in the data."""
+    station or line is no longer in the data. `base` set: the network is mapped (spec 049), so
+    `map` and `lines` cards carry the window around the station."""
     serving = station_lines(data).get(station)
     if not serving:
         return None
+    views = [line_view(line) for line in serving]
     if prompt == [LINES]:
-        views = [line_view(line) for line in serving]
         transit = Transit(
-            angle=LINES, network=network, line=None, stops=[], hidden=None, from_=None, to=None,
-            lines=views,
+            angle=MAP if base else LINES, network=network, line=None, stops=[], hidden=None,
+            from_=None, to=None, lines=views,
+            map=map_view(data, base, station, "lines") if base else None,
         )  # fmt: skip
         return transit, f"{station}: which lines?", " · ".join(v.line for v in views)
+    if prompt == [MAP]:
+        if base is None:
+            return None
+        transit = Transit(
+            angle=MAP, network=network, line=None, stops=[], hidden=None, from_=None, to=None,
+            lines=[], map=map_view(data, base, station, "station"),
+        )  # fmt: skip
+        near = ", ".join(neighbours(data, station))
+        return transit, f"Map, lines {' · '.join(v.line for v in views)}: ? next to {near}", station
     if len(prompt) != 2 or prompt[0] != NEIGHBOURS:
         return None
     line = next((line for line in serving if line.line == prompt[1]), None)
@@ -332,6 +363,32 @@ def card_view(
     )
     near = ["?" if name == station else name for name in path[max(0, i - 1) : i + 2]]
     return transit, f"Line {line.line}: {' · '.join(near)}", station
+
+
+def neighbours(data: NetworkData, station: str) -> list[str]:
+    """The station's direct neighbours on any line: network line order, then path order."""
+    found: dict[str, None] = {}
+    for line in data.lines:
+        for path in line.paths:
+            if station in path:
+                i = path.index(station)
+                for j in (i - 1, i + 1):
+                    if 0 <= j < len(path):
+                        found[path[j]] = None
+    return list(found)
+
+
+def beyond_neighbours(data: NetworkData, station: str) -> list[str]:
+    """The next station beyond each direct neighbour on the same line path (never the station)."""
+    found: dict[str, None] = {}
+    for line in data.lines:
+        for path in line.paths:
+            if station in path:
+                i = path.index(station)
+                for j in (i - 2, i + 2):
+                    if 0 <= j < len(path) and path[j] != station:
+                        found[path[j]] = None
+    return list(found)
 
 
 def station_view(network: str, data: NetworkData, station: str) -> Station | None:
@@ -358,3 +415,335 @@ def station_view(network: str, data: NetworkData, station: str) -> Station | Non
         position=Position(lat=where.lat, lon=where.lon),
         neighbours=neighbours,
     )
+
+
+# --- Station map (spec 049) --------------------------------------------------------------------
+
+MAP_MIN_NAMES = 3  # fewer named neighbours: also name the stations one beyond them (decision 6),
+MAP_MAX_BEYOND = 3  # at most this many, nearest first
+MAP_K = 8  # the window reaches past the station's 8th-nearest station (decision 5)
+MAP_FACTOR = 1.1
+MAP_MIN_KM, MAP_MAX_KM = 1.2, 2.5
+MAP_BAND = 1.14  # base shapes are clipped here: the window (+/-1) plus the clients' fade band
+MAP_SIMPLIFY = 0.005  # normalised units, under 1 pt on the clients' 300 pt window
+MAP_ROAD_SIMPLIFY = 0.012  # roads are 4 pt strokes: under 2 pt is invisible
+MAP_MIN_ROAD = 0.1  # a road piece shorter than this (15 pt) is dropped
+MAP_MIN_AREA = 0.002  # a polygon smaller than this (normalised units squared) is dropped
+KM_PER_DEGREE = 111.32
+# Words of a place's name that don't give a station away (decision 15), accents folded.
+GENERIC_WORDS = frozenset(
+    "place gare porte pont musee jardin parc tour rue saint sainte palais grand canal".split()
+)
+
+LatLon = tuple[float, float]
+XY = tuple[float, float]
+Box = tuple[float, float, float, float]  # min lat, min lon, max lat, max lon
+
+
+@dataclass(frozen=True)
+class Basemap:
+    """A bundle's `.basemap.json` (built by `api/scripts/build_basemap.py`), ready to cut."""
+
+    credit: str
+    attribution: str
+    water: list[tuple[Box, list[list[LatLon]]]]  # polygons: rings, first outer
+    parks: list[tuple[Box, list[list[LatLon]]]]
+    roads: list[tuple[Box, list[LatLon]]]
+    places: list[tuple[str, LatLon]]
+    tracks: dict[tuple[str, str, str], list[LatLon]]  # (line, a, b) -> points between a and b
+
+
+def basemap_path(bundled: str) -> Path:
+    return BUNDLE_DIR / BUNDLE[bundled].replace(".json", ".basemap.json")
+
+
+@cache
+def basemap(bundled: str) -> Basemap | None:
+    """The bundled network's base map, None without a file (read once)."""
+    path = basemap_path(bundled)
+    if not path.exists():
+        return None
+    raw = json.loads(path.read_text())
+
+    def points(flat: list[float]) -> list[LatLon]:
+        return list(zip(flat[::2], flat[1::2], strict=True))
+
+    def polygons(layer: list[list[list[float]]]) -> list[tuple[Box, list[list[LatLon]]]]:
+        shapes = [[points(ring)[:-1] for ring in polygon] for polygon in layer]  # rings closed
+        return [(_box(rings[0]), rings) for rings in shapes]
+
+    return Basemap(
+        credit=raw["credit"],
+        attribution=raw["attribution"],
+        water=polygons(raw["water"]),
+        parks=polygons(raw["parks"]),
+        roads=[(_box(line), line) for line in map(points, raw["roads"])],
+        places=[(p["name"], (p["lat"], p["lon"])) for p in raw["places"]],
+        tracks={(t["line"], t["a"], t["b"]): points(t["points"]) for t in raw["tracks"]},
+    )
+
+
+def mapped_base(bundled_name: str | None) -> Basemap | None:
+    """The base map when a network whose data is the bundle `bundled_name` is mapped (decision
+    3: in MAPPED, with a base map file); None for agent data and unmapped bundles."""
+    return basemap(bundled_name) if bundled_name in MAPPED else None
+
+
+def _box(points: list[LatLon]) -> Box:
+    lats, lons = [p[0] for p in points], [p[1] for p in points]
+    return (min(lats), min(lons), max(lats), max(lons))
+
+
+def map_view(data: NetworkData, base: Basemap, station: str, ask: MapAsk) -> TransitMap:
+    """The window around `station` (decisions 5-7, 16): `ask` "station" (its map card) or
+    "lines" (its lines card: same stations and labels, only its own lines' edges)."""
+    where = {s.name: (s.lat, s.lon) for s in data.stations}
+    lat0, lon0 = where[station]
+    kx = KM_PER_DEGREE * math.cos(math.radians(lat0))
+
+    def km(p: LatLon) -> XY:
+        return ((p[1] - lon0) * kx, (p[0] - lat0) * KM_PER_DEGREE)
+
+    r = window_radius([math.hypot(*km(p)) for name, p in where.items() if name != station])
+
+    def norm(p: LatLon) -> XY:
+        x, y = km(p)
+        return (x / r, -y / r)
+
+    xy = {name: norm(p) for name, p in where.items()}
+    pairs: dict[frozenset[str], tuple[str, str, list[str]]] = {}
+    for line in data.lines:
+        for path in line.paths:
+            for a, b in _pairs(path):
+                entry = pairs.setdefault(frozenset((a, b)), (a, b, []))
+                if line.line not in entry[2]:
+                    entry[2].append(line.line)
+    kept = []
+    for a, b, lines in pairs.values():
+        shape = [xy[a], *[norm(p) for p in _track(base, lines, a, b)], xy[b]]
+        if any(_clip_segment(p, q, 1.0) for p, q in _pairs(shape)):
+            kept.append((a, b, lines, shape))
+
+    def inside(name: str) -> bool:
+        return max(map(abs, xy[name])) <= 1
+
+    def by_distance(names: set[str]) -> list[str]:
+        return sorted(names - {station}, key=lambda n: (math.hypot(*xy[n]), n))
+
+    ends = {name for a, b, _, _ in kept for name in (a, b)}
+    order = [
+        station,
+        *by_distance({name for name in where if inside(name)}),
+        *by_distance({name for name in ends if not inside(name)}),
+    ]
+    index = {name: i for i, name in enumerate(order)}
+    named = [name for name in neighbours(data, station) if inside(name)]
+    if len(named) < MAP_MIN_NAMES:
+        beyond = {name for name in beyond_neighbours(data, station) if inside(name)}
+        named += by_distance(beyond - set(named))[:MAP_MAX_BEYOND]
+    labelled = {station, *named}
+    stations = [
+        MapStation(
+            name=name if name in labelled else None,
+            x=round(xy[name][0], 3) + 0.0,
+            y=round(xy[name][1], 3) + 0.0,
+            inside=inside(name),
+        )
+        for name in order
+    ]
+    own = {line.line for line in station_lines(data)[station]}
+    edges = []
+    for a, b, lines, shape in kept:
+        shown = [line for line in lines if ask != "lines" or line in own]
+        if shown:
+            inner = _simplify(shape)[1:-1]
+            edges.append(MapEdge(a=index[a], b=index[b], lines=shown, points=_flat(inner)))
+    used = {line for edge in edges for line in edge.lines}
+    station_words = _words(station)
+    return TransitMap(
+        ask=ask,
+        stations=stations,
+        edges=edges,
+        lines=[line_view(line) for line in data.lines if line.line in used],
+        base=MapBase(
+            water=_cut_polygons(base.water, norm, (lat0, lon0), r, kx),
+            parks=_cut_polygons(base.parks, norm, (lat0, lon0), r, kx),
+            roads=_cut_roads(base.roads, norm, (lat0, lon0), r, kx),
+            places=[
+                MapPlace(name=name, x=round(x, 3) + 0.0, y=round(y, 3) + 0.0)
+                for name, p in base.places
+                for x, y in [norm(p)]
+                if max(abs(x), abs(y)) <= 1 and not _words(name) & station_words
+            ],
+        ),
+        credit=base.credit,
+        attribution=base.attribution,
+    )
+
+
+def window_radius(distances: list[float]) -> float:
+    """Decision 5: 1.1 x the distance (km) to the 8th-nearest other station (fewer: the
+    farthest), within 1.2-2.5 km."""
+    ranked = sorted(distances)
+    d8 = ranked[min(MAP_K, len(ranked)) - 1]
+    return min(max(MAP_FACTOR * d8, MAP_MIN_KM), MAP_MAX_KM)
+
+
+def _track(base: Basemap, lines: list[str], a: str, b: str) -> list[LatLon]:
+    """The first of `lines` with a track between a and b, in a -> b order ([] = chord)."""
+    for line in lines:
+        if (line, a, b) in base.tracks:
+            return base.tracks[line, a, b]
+        if (line, b, a) in base.tracks:
+            return base.tracks[line, b, a][::-1]
+    return []
+
+
+def _words(name: str) -> set[str]:
+    """A name's significant words (decision 15): accents folded, 4+ letters, not generic."""
+    folded = unicodedata.normalize("NFKD", name.casefold().replace("œ", "oe"))
+    plain = "".join(c for c in folded if not unicodedata.combining(c))  # dashes stay separators
+    return {w for w in re.split(r"[^a-z]+", plain) if len(w) >= 4 and w not in GENERIC_WORDS}
+
+
+def _near(box_: Box, centre: LatLon, r: float, kx: float) -> bool:
+    """`box_` overlaps the window plus its band (a cheap pre-filter)."""
+    dlat, dlon = MAP_BAND * r / KM_PER_DEGREE, MAP_BAND * r / kx
+    return not (
+        box_[0] > centre[0] + dlat
+        or box_[2] < centre[0] - dlat
+        or box_[1] > centre[1] + dlon
+        or box_[3] < centre[1] - dlon
+    )
+
+
+def _cut_polygons(
+    layer: list[tuple[Box, list[list[LatLon]]]], norm, centre: LatLon, r: float, kx: float
+) -> list[list[list[float]]]:
+    out = []
+    for box_, rings in layer:
+        if not _near(box_, centre, r, kx):
+            continue
+        outer, *holes = (_cut_ring(ring, norm) for ring in rings)
+        if len(outer) >= 6 and abs(_area(outer)) >= MAP_MIN_AREA:
+            out.append([outer, *(hole for hole in holes if len(hole) >= 6)])
+    return out
+
+
+def _cut_roads(
+    roads: list[tuple[Box, list[LatLon]]], norm, centre: LatLon, r: float, kx: float
+) -> list[list[float]]:
+    out = []
+    for box_, line in roads:
+        if not _near(box_, centre, r, kx):
+            continue
+        simple = _simplify([norm(p) for p in line], MAP_ROAD_SIMPLIFY)
+        for run in _clip_line(simple, MAP_BAND):
+            if sum(math.dist(p, q) for p, q in _pairs(run)) >= MAP_MIN_ROAD:
+                out.append(_flat(run))
+    return out
+
+
+def _cut_ring(ring: list[LatLon], norm) -> list[float]:
+    """A ring normalised, simplified, clipped to the band, flat (unclosed)."""
+    simple = _simplify([*(norm(p) for p in ring), norm(ring[0])])[:-1]
+    return _flat(_clip_ring(simple, MAP_BAND))
+
+
+def _area(flat: list[float]) -> float:
+    xs, ys = flat[::2], flat[1::2]
+    return sum(xs[i - 1] * ys[i] - xs[i] * ys[i - 1] for i in range(len(xs))) / 2
+
+
+def _flat(points: list[XY]) -> list[float]:
+    """Flat x, y rounded to 3 decimals, without repeated points."""
+    out: list[float] = []
+    for x, y in points:
+        p = (round(x, 3) + 0.0, round(y, 3) + 0.0)  # + 0.0: no "-0.0"
+        if out[-2:] != list(p):
+            out.extend(p)
+    return out
+
+
+def _simplify(points: list[XY], tolerance: float = MAP_SIMPLIFY) -> list[XY]:
+    """Douglas-Peucker: the ends stay."""
+    if len(points) < 3:
+        return points
+    keep = [False] * len(points)
+    keep[0] = keep[-1] = True
+    stack = [(0, len(points) - 1)]
+    while stack:
+        i, j = stack.pop()
+        far, k = 0.0, 0
+        for m in range(i + 1, j):
+            d = _to_segment(points[m], points[i], points[j])
+            if d > far:
+                far, k = d, m
+        if far > tolerance:
+            keep[k] = True
+            stack += [(i, k), (k, j)]
+    return [p for p, kept in zip(points, keep, strict=True) if kept]
+
+
+def _to_segment(c: XY, p: XY, q: XY) -> float:
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    length = dx * dx + dy * dy
+    t = (
+        0.0
+        if length == 0
+        else max(0.0, min(1.0, ((c[0] - p[0]) * dx + (c[1] - p[1]) * dy) / length))
+    )
+    return math.hypot(c[0] - p[0] - t * dx, c[1] - p[1] - t * dy)
+
+
+def _clip_segment(p: XY, q: XY, e: float) -> tuple[XY, XY] | None:
+    """The part of p-q inside the closed square |x|, |y| <= e (Liang-Barsky), None if none.
+    An end inside is returned as is, so consecutive pieces join exactly."""
+    t0, t1 = 0.0, 1.0
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    for d, room in ((-dx, p[0] + e), (dx, e - p[0]), (-dy, p[1] + e), (dy, e - p[1])):
+        if d == 0:
+            if room < 0:
+                return None
+        elif d < 0:
+            t0 = max(t0, room / d)
+        else:
+            t1 = min(t1, room / d)
+    if t0 > t1:
+        return None
+    start = p if t0 == 0 else (p[0] + t0 * dx, p[1] + t0 * dy)
+    end = q if t1 == 1 else (p[0] + t1 * dx, p[1] + t1 * dy)
+    return start, end
+
+
+def _clip_line(line: list[XY], e: float) -> list[list[XY]]:
+    """A polyline's runs inside the square |x|, |y| <= e."""
+    runs: list[list[XY]] = []
+    for p, q in _pairs(line):
+        piece = _clip_segment(p, q, e)
+        if piece is None:
+            continue
+        if runs and runs[-1][-1] == piece[0] and piece[0] == p:
+            runs[-1].append(piece[1])
+        else:
+            runs.append(list(piece))
+    return runs
+
+
+def _clip_ring(ring: list[XY], e: float) -> list[XY]:
+    """A polygon ring clipped to the square |x|, |y| <= e (Sutherland-Hodgman)."""
+    for axis in (0, 1):
+        for sign in (1, -1):
+            out: list[XY] = []
+            for i, cur in enumerate(ring):
+                prev = ring[i - 1]
+                cur_in, prev_in = sign * cur[axis] <= e, sign * prev[axis] <= e
+                if cur_in != prev_in:
+                    t = (sign * e - prev[axis]) / (cur[axis] - prev[axis])
+                    out.append((prev[0] + t * (cur[0] - prev[0]), prev[1] + t * (cur[1] - prev[1])))
+                if cur_in:
+                    out.append(cur)
+            ring = out
+            if not ring:
+                return []
+    return ring

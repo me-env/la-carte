@@ -67,9 +67,12 @@ For the agent nothing changes: same `station` note, same `add_network` call, sam
    lines that run it, network order) whose drawn shape intersects the closed square; every station inside the square
    (a dot); every endpoint of a kept edge outside it (`inside: false`, no dot: the client clips the stroke at the
    window's edge). Labels: the asked station (`stations[0]`, never drawn on the map) and its **direct neighbours on
-   any line that are inside the window**; every other station has `name: null`. Neighbours only: they are the
-   strip's cue (the map is a superset of the strip), all names would crowd a 340 pt square, none would make a card
-   unanswerable before the map is known.
+   any line that are inside the window**. When fewer than 3 of those are named, also the **next station beyond each
+   direct neighbour on the same line** (the station two stops away), when inside the window: at most 3 of these,
+   nearest first, never the asked station, never an interchange for being one. Every other station has
+   `name: null`. Neighbours first: they are the strip's cue (the map is a superset of the strip), all names would
+   crowd a 340 pt square, none would make a card unanswerable before the map is known; the stations beyond keep a
+   thin window (Grands Boulevards: two neighbours among dense unnamed dots) from showing no name at all.
 7. **Coordinates are normalised** to the window: `x` east, `y` **down** (screen order), the square is −1…1 on both
    axes, rounded to 3 decimals; outside endpoints, track points and base-map shapes may lie beyond ±1 (base shapes
    are clipped at ±1.14, the fade band). The client scales by its map size / 2 and never sees kilometres or lat/lon.
@@ -80,9 +83,9 @@ For the agent nothing changes: same `station` note, same `add_network` call, sam
    numbers compresses ≈ 4×. A "whole network geometry" endpoint was rejected: it would move the window rule into two
    clients.
 9. **Text versions** for agents and old clients (039 decision 9). Map card: front
-   `Map, lines 1 · 4 · 7 · 11 · 14: ? next to Louvre–Rivoli, Hôtel de Ville, Les Halles, Cité, Pont Neuf, Pont Marie, Rambuteau, Pyramides, Gare de Lyon`
+   `Map, lines 1 · 4 · 7 · 11 · 14: ? next to Louvre–Rivoli, Hôtel de Ville, Les Halles, Cité, Pont Neuf, Pont Marie, Pyramides, Gare de Lyon`
    (the station's lines, network order; all its direct neighbours, network line order then path order,
-   deduplicated); back `Châtelet`. Lines card: unchanged from 039 (`Châtelet: which lines?` / `1 · 4 · 7 · 11 · 14`)
+   deduplicated; line 11 runs Châtelet – Hôtel de Ville – Rambuteau, so Rambuteau is not one); back `Châtelet`. Lines card: unchanged from 039 (`Châtelet: which lines?` / `1 · 4 · 7 · 11 · 14`)
    on every network: the map is only its drawing.
 10. **Switching form keeps the schedule** (`neighbours` only). When an import (039 decision 6) wants a station's
     cards in the other form than it has (strip cards → `map`, or back), the station's existing card of the old form
@@ -131,7 +134,8 @@ For the agent nothing changes: same `station` note, same `add_network` call, sam
     - Size: the inner-Paris extract measured 23 KB water, 27 KB parks, 57 KB roads (lat/lon, 5 m); the whole metro
       area with tracks is estimated at ≤ 500 KB, API side only (the clients get per-card windows).
     - Licence: OSM is ODbL 1.0, the same licence as our bundle (`networks/LICENSE.md`); `SOURCES.md` gets the
-      extract date and the Overpass query.
+      extract date and the Geofabrik extract it was built from (`ile-de-france-latest.osm.pbf`, by
+      `api/scripts/build_basemap.py`).
     **Rejected: (b) MapKit + MapKit JS.** It needs the network (no offline Study), MapKit JS needs a signed JWT from
     the Apple developer account (a secret and an Apple-account change), the two renderers differ, and its labels give
     answers away: the point-of-interest filter can hide transit POIs but not street names or district labels
@@ -184,7 +188,7 @@ For the agent nothing changes: same `station` note, same `add_network` call, sam
 | 5 | Teaching order (039 decision 8): a station's map card is created when its first chosen line is walked; `due_cards` after a fresh Paris import serves line 1's first station first | unit |
 | 6 | Map card `transit`: `angle` `map`, `map.ask` `station`, `map.credit` and `map.attribution` as in decision 17, `line` null, `stops` `[]`, `hidden` null, `from`/`to` null, `lines` `[]`, `map` as in "API changes"; `stations[0]` is the station at (0, 0) with its name; r follows decision 5 (tested on Châtelet = 1.2, La Défense = 2.5, a station with < 8 others in a 5-station test network) | unit |
 | 7 | Window content (decision 6): every station within the square is a dot (`inside: true`); an edge with one end outside is kept with that end `inside: false`; an edge whose shape crosses the square with both ends outside is kept (synthetic network); an edge wholly outside is absent; a pair run by two lines (Paris 8 + 9, Richelieu–Drouot–Grands Boulevards) is one edge with `lines: ["8", "9"]` | unit |
-| 8 | Labels: `name` is set only for `stations[0]` and its direct neighbours inside the window; every other station has `name: null`; `map.lines` lists the lines of the kept edges in network order with colours | unit |
+| 8 | Labels: `name` is set only for `stations[0]`, its direct neighbours inside the window and, when fewer than 3 of those, at most 3 stations beyond a neighbour on the same line, inside the window, nearest first (Grands Boulevards: Bonne Nouvelle, Richelieu–Drouot, Strasbourg–Saint-Denis, Chaussée d'Antin–La Fayette, Opéra; Châtelet and République: neighbours only); the asked station is never among the added names; every other station has `name: null`; `map.lines` lists the lines of the kept edges in network order with colours | unit |
 | 9 | Coordinates rounded to 3 decimals, `y` grows southward (a station south of the target has `y > 0`), inside dots within −1…1; an edge's `points` are its track between `a` and `b` (Châtelet → Pont Neuf on line 7 has ≥ 1 point), `[]` for a chord | unit |
 | 10 | Text versions (decision 9): Châtelet's map card front and back exactly as in decision 9; its lines card exactly as 039 | unit |
 | 11 | Conversion (decision 10): a Paris deck imported with strip cards (MAPPED patched empty), some reviewed, re-imported with Paris in MAPPED → each station has exactly one `["map"]` card; for Châtelet it has the `id`, `due`, `stability` of its reviewed strip card with the lowest stability; the other strip cards are gone, their `ReviewLog` rows stay; a station with no reviewed card keeps its first line's card id as a new card; every `["lines"]` card keeps its id and schedule | unit |
@@ -387,8 +391,8 @@ all three themes, Bir-Hakeim and République light), from `prototype-map-final.s
 | Dots | `inside` stations only. `ask` station: 12 pt, `Theme.background` fill, 3 pt ring in the line colour; interchange (2+ lines among its edges): 14 pt, 3 pt `ink` ring. `ask` lines: every non-target dot 12 pt, 2.5 pt `secondaryInk` ring, on both faces |
 | Target | 26 pt, `background` fill, 4 pt `ink` ring: the screen's one focal point; no "?" inside (the "?" is under the map: the slot or the roundels) |
 | Roundels | One per line, 20 pt (`LineRoundel`, label `.caption` semibold, capsule rule of 039), placed before labels, on the line's stroke where it crosses the window edge (start of the fade). Every crossing of the line at the edge (0, then −10 pt into the band; clockwise from north) is tried before any slide inward (+12, +24, +36 pt, again clockwise); 4 pt from any dot, 6 pt from another roundel or the credit; never further in. **Every offset is a distance walked along the stroke's polyline** (vertex to vertex from the crossing, stopping at its end), never along the crossing segment's straight line, so the roundel stays centred on the stroke where it bends (the straight slide put it 1–4 pt off the stroke on curves). `ask` lines: placed the same way (so the layout is shared), drawn only when revealed |
-| Labels | Direct neighbours inside the window only (server rule). Names to read: `.footnote` regular, `ink`, sentence case as in the data, **one line, never wrapped, never truncated** (`.lineLimit(1)` + `.fixedSize()`, measured with the same font). A 2 pt `background` halo on every map label (iOS: the text drawn 16 times offset on a 2 pt circle under itself; web: `paint-order="stroke"`, 4 px stroke). Stations and places differ in case, weight, size and colour at once, so each kind is told apart without reading |
-| Label priority | Placed in this order; a later item never moves an earlier one: (1) the corner credit's box (reserved first); (2) the target; (3) roundels; (4) neighbour labels, nearest the target first; (5) places, nearest the target first, at most `mapPlaceLimit` 3. Anything that fits nowhere is **dropped**, never squeezed, wrapped or shrunk: a dropped neighbour stays in the accessibility label, a dropped place is simply not drawn |
+| Labels | The named stations of the payload (server rule, decision 6: direct neighbours inside the window, plus up to 3 stations beyond them when fewer than 3 are named). Names to read: `.footnote` regular, `ink`, sentence case as in the data, **one line, never wrapped, never truncated** (`.lineLimit(1)` + `.fixedSize()`, measured with the same font). A 2 pt `background` halo on every map label (iOS: the text drawn 16 times offset on a 2 pt circle under itself; web: `paint-order="stroke"`, 4 px stroke). Stations and places differ in case, weight, size and colour at once, so each kind is told apart without reading |
+| Label priority | Placed in this order; a later item never moves an earlier one: (1) the corner credit's box (reserved first); (2) the target; (3) roundels; (4) station labels (every named station but the target, whether neighbour or beyond), nearest the target first; (5) places, nearest the target first, at most `mapPlaceLimit` 3. Anything that fits nowhere is **dropped**, never squeezed, wrapped or shrunk: a dropped neighbour stays in the accessibility label, a dropped place is simply not drawn |
 | Neighbour slots | 8 slots `mapLabelGap` 4 pt off the dot's ring: E/W vertically centred on the dot (then raised, then lowered, by a third of the label's height), the diagonals with the label's corner at the gap, N/S centred, **then slid horizontally away from the target by a sixth, a third, a half of the label's width** (east when the dot is east of the target or level with it, else west; never toward the target). Order: slots within 90° of "away from the target" first; inside each half, beside (E/W) before diagonals before above/below; then by angle to "away" |
 | Neighbour rejects | A slot is rejected if it leaves the square (2 pt inset), comes within `mapLabelClearance` 4 pt of any other dot, the target, a roundel, the credit or a placed label, is not clearly its own dot's, or enters the target's keep-out. **Own dot**, with `own` = the distance from its dot's centre to the label box and the **anchor** = the box's point nearest that centre: every other dot (i) has its centre farther than `own` + 4 pt **and** at least 2 × `own` from the anchor (a dot past the label's far end doesn't claim it; one beside its start does), (ii) has its ring more than 1 pt farther from the box than its own dot's ring, and (iii) when its centre is level with the label (inside the box's height), is more than 12 pt + its radius beyond either end of the box (a name never ends next to another dot on its row); the target's **ring** (centre − 13 pt) is ≥ 12 pt farther from the box than its own dot's ring. **Keep-out**: the target's row band (centre ± (13 + 4) pt, 75 pt either side) and column band (centre ± 17 pt, 40 pt above and below); a label may enter it only when it lies beyond its own dot as seen from the target, on either axis (box entirely past the dot's ring), so its dot sits between it and the target. Tiers, first hit wins, "crossing" tested on the box grown by the 2 pt halo: (a) away half, crossing no stroke; (b) any slot, crossing no stroke; (c) away half, crossing only its own lines (the strokes leaving its dot); (d) any slot, same; **(e) away half, other stations' lines crossing it through the middle: those strokes cover at most `mapLabelCrossing` 1.5 × the label's height inside the box (steep, cut by the halo; a line along a name is refused) and none passes within the 6 pt at either end of the box (grown by the halo), so no line clips a first or last letter; (f) any slot, same**. Strokes count for `ask` lines too, so nothing moves on reveal |
 | Place slots | Centred on the point, then 12 pt (`mapPlaceShift`) above, below, then beside (near edge 6 pt from the point) level, raised and lowered, **then the same at 24 pt (2 × `mapPlaceShift`): above, below, beside raised, beside lowered**. **Inside the square inset 4 pt** (the fade band allowed: labels don't fade); rejected within **6 pt** of a dot or 4 pt of a roundel, label or the credit, or when strokes cover more of it than its height (a line may cross a place label, never run along it). Among the rest: the first slot 3 pt clear of every stroke, else the first one left |
@@ -414,11 +418,12 @@ others are listed below. Renders `real-map-{chatelet,grandsboulevards,republique
 Measured (web, `getBBox`): Châtelet 7 of 7 neighbours + Louvre, Sainte-Chapelle; République 7 of 8 + Pompidou
 Centre; Grands Boulevards 1 of 2 (Bonne Nouvelle) + Louvre; La Défense unchanged.
 
-Known gaps: **Grands Boulevards stays thin**: the server names only its two neighbours, both on the shared 8/9 track
-between dense unnamed dots; Richelieu–Drouot has no slot that is not on the target's row or beside another dot.
-Layout rules can't add context the payload doesn't name. Proposed follow-up (architect, API contract): when fewer than
-3 neighbour names are in the window, also name the next station beyond each neighbour on the same line (and
-interchanges in the window), labelled after the neighbours with the same rules, so every card can reach 3 names.
+Decided (was a known gap, 2026-12-06): **thin windows name the stations beyond.** Grands Boulevards named only its
+two neighbours, both on the shared 8/9 track between dense unnamed dots, and the label rules dropped both. When
+fewer than 3 neighbours are named, the server also names up to 3 stations beyond a neighbour on the same line, inside
+the window, nearest first (decision 6, AC 8); Grands Boulevards now offers Bonne Nouvelle, Richelieu–Drouot,
+Strasbourg–Saint-Denis, Chaussée d'Antin–La Fayette and Opéra. Interchanges are not named for being interchanges. No
+contract change: clients place every named station with rule (4), nearest first.
 Remaining critic items (round 2): "Temple" sits between its dot and Arts et Métiers' dot; "Filles du Calvaire" sits
 below its dot between two line 8 dots; line 11 cuts "Arts et Métiers" between words; the "O" of "Oberkampf" meets its
 own line 5/9. The critic also suggests a larger map (the square uses ≈ 40 % of the screen height): a separate layout
