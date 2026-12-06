@@ -598,7 +598,7 @@ class Transit(BaseModel):
 
 
 class MapStation(BaseModel):
-    name: str | None  # the asked station and its direct neighbours inside the window
+    name: str | None  # the asked station, its neighbours inside the window (+ beyond, decision 6)
     x: float  # east, the window is -1..1
     y: float  # down (screen order)
     inside: bool  # false: an edge's endpoint outside the window, no dot

@@ -299,7 +299,10 @@ def test_labels_are_the_station_and_its_neighbours_inside():  # AC 8
         m = view(station)
         expected = {station} | {
             n
-            for n in transit.neighbours(paris(), station)
+            for n in [
+                *transit.neighbours(paris(), station),
+                *transit.beyond_neighbours(paris(), station),
+            ]
             if max_offset(station, n) <= radius(station)
         }
         named = {s.name for s in m.stations if s.name}
@@ -316,6 +319,39 @@ def test_labels_are_the_station_and_its_neighbours_inside():  # AC 8
     assert [v.line for v in m.lines] == [line for line in order if line in used]
     seven = next(v for v in m.lines if v.line == "7")
     assert seven.color.startswith("#") and seven.text_color in ("#000000", "#FFFFFF")
+
+
+def named_besides_target(station: str) -> list[str]:
+    return [s.name for s in view(station).stations[1:] if s.name]
+
+
+def test_thin_windows_also_name_the_stations_beyond():  # AC 8: fewer than 3 neighbours named
+    names = named_besides_target("Grands Boulevards")
+    assert set(names) == {
+        "Bonne Nouvelle",
+        "Richelieu–Drouot",
+        "Strasbourg–Saint-Denis",
+        "Chaussée d'Antin–La Fayette",
+        "Opéra",
+    }
+    assert "Grands Boulevards" not in names
+    assert view("Grands Boulevards").stations[0].name == "Grands Boulevards"
+
+
+def test_beyond_names_are_capped_and_never_the_target():  # AC 8
+    data = paris()
+    for station in (s.name for s in data.stations):
+        names = named_besides_target(station)
+        direct = [n for n in names if n in transit.neighbours(data, station)]
+        assert station not in names
+        assert len(names) - len(direct) <= (transit.MAP_MAX_BEYOND if len(direct) < 3 else 0)
+
+
+@pytest.mark.parametrize("station", ["Châtelet", "République"])
+def test_rich_windows_name_only_neighbours(station):  # AC 8: 3+ neighbours, no extra names
+    names = named_besides_target(station)
+    assert len(names) >= 7
+    assert set(names) <= set(transit.neighbours(paris(), station))
 
 
 def test_coordinates():  # AC 9

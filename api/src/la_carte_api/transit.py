@@ -378,6 +378,19 @@ def neighbours(data: NetworkData, station: str) -> list[str]:
     return list(found)
 
 
+def beyond_neighbours(data: NetworkData, station: str) -> list[str]:
+    """The next station beyond each direct neighbour on the same line path (never the station)."""
+    found: dict[str, None] = {}
+    for line in data.lines:
+        for path in line.paths:
+            if station in path:
+                i = path.index(station)
+                for j in (i - 2, i + 2):
+                    if 0 <= j < len(path) and path[j] != station:
+                        found[path[j]] = None
+    return list(found)
+
+
 def station_view(network: str, data: NetworkData, station: str) -> Station | None:
     """A station note's `station` (lines, position, neighbours per line and direction)."""
     serving = station_lines(data).get(station)
@@ -406,6 +419,8 @@ def station_view(network: str, data: NetworkData, station: str) -> Station | Non
 
 # --- Station map (spec 049) --------------------------------------------------------------------
 
+MAP_MIN_NAMES = 3  # fewer named neighbours: also name the stations one beyond them (decision 6),
+MAP_MAX_BEYOND = 3  # at most this many, nearest first
 MAP_K = 8  # the window reaches past the station's 8th-nearest station (decision 5)
 MAP_FACTOR = 1.1
 MAP_MIN_KM, MAP_MAX_KM = 1.2, 2.5
@@ -522,7 +537,11 @@ def map_view(data: NetworkData, base: Basemap, station: str, ask: MapAsk) -> Tra
         *by_distance({name for name in ends if not inside(name)}),
     ]
     index = {name: i for i, name in enumerate(order)}
-    labelled = {station} | {name for name in neighbours(data, station) if inside(name)}
+    named = [name for name in neighbours(data, station) if inside(name)]
+    if len(named) < MAP_MIN_NAMES:
+        beyond = {name for name in beyond_neighbours(data, station) if inside(name)}
+        named += by_distance(beyond - set(named))[:MAP_MAX_BEYOND]
+    labelled = {station, *named}
     stations = [
         MapStation(
             name=name if name in labelled else None,
