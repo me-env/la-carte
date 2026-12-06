@@ -33,7 +33,7 @@ marks, see recent gaps and older runs in grey, and watch a long streak level up 
 years.
 
 ## User stories
-- As the user, I see three dark dots ending in a pink one and know I have a 3-day streak and studied today.
+- As the user, I see three dark dots ending at today and know I have a 3-day streak and studied today.
 - As the user, I see a pink ring in the corner and know today is still to do.
 - As the user, I see last week's pattern: one day alone, a gap, then my 3-day streak.
 - As the user, I missed one day last week and my streak survived: that day is a hollow ring, not a gap.
