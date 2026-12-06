@@ -67,29 +67,53 @@ struct StationMapLayoutTests {
     }
   }
 
-  /// The round 3 label rules' results on real payloads, the same names the web places with the same rules and sizes
-  /// (the node parity tool, iOS text sizes).
+  /// The label rules' results on real payloads at iOS text sizes; the web runs the same rules (QA bug 1 fix: a3c659b).
   @Test func realPayloadsGetTheWebsNames() {
     func names(_ map: TransitMap) -> (neighbours: Set<String>, places: Set<String>) {
       let labels = Self.layout(map).labels
       return (Set(labels.filter { !$0.isPlace }.map(\.text)), Set(labels.filter(\.isPlace).map(\.text)))
     }
-    let allOfChatelet: Set = ["Hôtel de Ville", "Pont Neuf", "Cité", "Les Halles", "Louvre–Rivoli", "Pont Marie", "Pyramides"]
-    #expect(names(chatelet).neighbours == allOfChatelet)
-    #expect(names(chatelet).places == ["SAINTE-CHAPELLE"])
-    #expect(names(chateletLines).neighbours == allOfChatelet)
-    #expect(names(chateletLines).places == ["SAINTE-CHAPELLE"])
-    #expect(
-      names(republique).neighbours
-        == ["Temple", "Jacques Bonsergent", "Filles du Calvaire", "Arts et Métiers", "Goncourt", "Parmentier"]
-    )
+    // A line's stroke in a first or last letter drops Louvre–Rivoli (which leaves room for Louvre), Jacques
+    // Bonsergent and Sentier's Arts et Métiers at iOS text sizes.
+    let chateletNames: Set = ["Hôtel de Ville", "Pont Neuf", "Cité", "Les Halles", "Pont Marie", "Pyramides"]
+    #expect(names(chatelet).neighbours == chateletNames)
+    #expect(names(chatelet).places == ["SAINTE-CHAPELLE", "LOUVRE"])
+    #expect(names(chateletLines).neighbours == chateletNames)
+    #expect(names(chateletLines).places == ["SAINTE-CHAPELLE", "LOUVRE"])
+    #expect(names(republique).neighbours == ["Temple", "Filles du Calvaire", "Arts et Métiers", "Goncourt", "Parmentier"])
     // Its ten roundels, 8 and 9 slid in along their line, leave no room for Pompidou Centre at iOS sizes.
     #expect(names(republique).places == [])
     #expect(names(grandsBoulevards).neighbours == ["Bonne Nouvelle", "Opéra"])
     #expect(names(grandsBoulevards).places == ["LOUVRE"])
-    #expect(names(sentier).neighbours == ["Bourse", "Arts et Métiers"])
+    #expect(names(sentier).neighbours == ["Bourse"])
     #expect(names(sentier).places == ["LOUVRE"])
     #expect(names(laDefense).neighbours == ["Pont de Neuilly"])
+  }
+
+  /// QA bug 1: line 7 ran flush through the last letter of "Louvre–Rivoli", its centreline 0.6 pt past the box. A
+  /// stroke's painted width (half `mapStroke` either side) counts: another station's line never reaches a label's
+  /// first or last letter (`mapLabelEnd` × its height), and its own only above or below it (`mapLabelEndInset`).
+  /// Crossing as the layout and the web test it (sampled every 2 pt).
+  @Test(arguments: maps.indices)
+  func noLinesPaintedStrokeRunsThroughALabelsFirstOrLastLetter(_ index: Int) {
+    let map = Self.maps[index]
+    let layout = Self.layout(map)
+    let reach = Theme.Station.mapStroke / 2
+    for label in layout.labels where !label.isPlace {
+      let rect = label.rect, end = Theme.Station.mapLabelEnd * rect.height
+      let letters = [rect.minX, rect.maxX - end].map {
+        CGRect(x: $0 - reach, y: rect.minY, width: end + 2 * reach, height: rect.height)
+      }
+      for stroke in layout.strokes {
+        let edge = map.edges[stroke.edge]
+        let isOwn = [edge.a, edge.b].contains(label.station)
+        let zones = isOwn ? letters.map { $0.insetBy(dx: 0, dy: Theme.Station.mapLabelEndInset * rect.height) } : letters
+        for (a, b) in zip(stroke.points, stroke.points.dropFirst()) {
+          let inside = zones.contains { Layout.crosses(Layout.Segment(from: a, to: b, ends: [edge.a, edge.b]), $0) }
+          #expect(!inside, "line \(stroke.line.line)\(isOwn ? " (own)" : "") through an end letter of \(label.text)")
+        }
+      }
+    }
   }
 
   @Test func aRoundelSitsOnItsStrokeWhereItBends() {

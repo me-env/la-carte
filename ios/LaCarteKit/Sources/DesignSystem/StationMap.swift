@@ -37,6 +37,8 @@ public struct StationMap: View {
         ForEach(layout.labels.indices, id: \.self) { index in
           label(layout.labels[index])
         }
+        // Spoken in the map's one label: never their own elements (QA saw each name 17 times in the tree).
+        .accessibilityHidden(true)
       }
       .frame(width: Layout.side, height: Layout.side)
       .animation(Theme.Motion.standard, value: revealed)

@@ -287,8 +287,11 @@ extension StationMap {
         }
         let end = Theme.Station.mapLabelEnd * size.height
         let body = Theme.Station.mapLabelEndInset * size.height
+        // A line is its stroke, not its centre: each end is widened by half a stroke on both sides.
         func ends(_ rect: CGRect) -> [CGRect] {
-          [rect.minX, rect.maxX - end].map { CGRect(x: $0, y: rect.minY, width: end, height: rect.height) }
+          [rect.minX, rect.maxX - end].map {
+            CGRect(x: $0, y: rect.minY, width: end, height: rect.height).insetBy(dx: -Theme.Station.mapStroke / 2, dy: 0)
+          }
         }
         func halo(_ rect: CGRect) -> CGRect { rect.insetBy(dx: -Theme.Station.mapHalo, dy: -Theme.Station.mapHalo) }
         func endsClear(_ rect: CGRect) -> Bool {
