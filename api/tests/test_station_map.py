@@ -728,6 +728,7 @@ FIXTURE_CARDS = {
     "chatelet-lines": ("Châtelet", ["lines"]),
     "la-defense-map": ("La Défense", ["map"]),
     "grands-boulevards-map": ("Grands Boulevards", ["map"]),
+    "republique-map": ("République", ["map"]),
 }
 
 
