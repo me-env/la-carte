@@ -124,9 +124,9 @@ final class WidgetUITests: XCTestCase {
       let e = el(app, "widgetGallery.tile.\(tile.id)")
       scrollFullyIntoView(app, e)
       XCTAssertTrue(e.waitFor(timeout: 5), "[\(context)] tile \(tile.id) missing", file: file, line: line)
-      XCTAssertEqual(e.frame.width, tile.width, accuracy: 0.5, "[\(context)] \(tile.id) width", file: file, line: line)
-      XCTAssertEqual(e.frame.height, 170, accuracy: 0.5, "[\(context)] \(tile.id) height", file: file, line: line)
-      let f = e.frame
+      let f = e.frame  // one query: each one is an accessibility snapshot (≈ 1 s on CI)
+      XCTAssertEqual(f.width, tile.width, accuracy: 0.5, "[\(context)] \(tile.id) width", file: file, line: line)
+      XCTAssertEqual(f.height, 170, accuracy: 0.5, "[\(context)] \(tile.id) height", file: file, line: line)
       // The top-right corner (inside the 22 pt radius) and the right content margin are empty background in every
       // state (the status line and the grid are leading / trailing on the 16 pt margin); just outside is wallpaper.
       waitForColors(app, [
@@ -139,13 +139,18 @@ final class WidgetUITests: XCTestCase {
     scrollBackIntoView(app, title, maxSwipes: 20)
   }
 
-  /// Scrolls until the whole tile is on screen (a hittable tile can still be cut by the bottom edge).
+  /// Scrolls until the whole tile is on screen (a hittable tile can still be cut by the bottom edge). Tiles are
+  /// visited in gallery order, so the next one is on screen or below; but on CI an accessibility snapshot can time
+  /// out (≈ 30 s, the app on screen and idle), which reads as "not hittable": the downward drags then push an
+  /// on-screen tile out of the lazy grid for good (run 47685182373). So a tile still missing is searched back up.
   @MainActor
   private func scrollFullyIntoView(_ app: XCUIApplication, _ tile: XCUIElement) {
     scrollIntoView(app, tile)
+    if !tile.exists { scrollBackIntoView(app, tile, maxSwipes: 10) }
     let window = app.windows.firstMatch
+    let bottom = window.frame.maxY - 40
     var drags = 0
-    while tile.frame.maxY > window.frame.maxY - 40, drags < 6 {
+    while tile.exists, tile.frame.maxY > bottom, drags < 6 {
       window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
         .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)))
       drags += 1

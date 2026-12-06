@@ -176,8 +176,18 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
   - **One line, or nothing.** A map label never wraps, truncates or shrinks; one that fits nowhere is dropped (a
     neighbour stays in the accessibility label). Priority: credit box, target, roundels, neighbours (nearest the
     target first), then at most 3 places (nearest first). A later label never moves an earlier one.
-  - **A label belongs to its dot.** 4 pt off the ring, beside before diagonal before above/below, away from the
-    target first; never within 4 pt of another dot, never nearer another dot, never across another station's line.
+  - **A label belongs to its dot.** 4 pt off the ring, beside before diagonal before above/below (above/below may
+    slide away from the target, never toward it), away from the target first; never on or within 4 pt of another
+    dot; from its anchor (the point touching its dot) every other dot at least twice as far as its own, every other
+    ring farther from the label than its own, and no dot on the label's row within 12 pt of either end.
+  - **No name reads as the answer.** The target's row and column are a keep-out: a label enters only beyond its own
+    dot (its dot between it and the target), and stays 12 pt farther from the target's ring than from its own.
+  - **Context beats a clean line.** A busy station must still show names. Prefer slots crossing no line, then only
+    its own lines; if none fits, another station's line may cross the middle of the label steeply under its halo
+    (strokes inside the box ≤ 1.5 × its height), never run along it and never clip its first or last letter. Places
+    may use the fade band and a second row at 24 pt, 6 pt clear of every dot.
+  - **Roundels ride the stroke.** Every roundel offset is walked along the stroke's polyline, so it stays centred on
+    a curve.
   - **Same layout on both faces.** One layout per payload; reveal changes what is drawn (strokes, roundels, receded
     off-line dots on a lines card), never where labels are.
 - Multi-select rows (note directions, spec 014c): checkmark rows (ink `checkmark`, `.isSelected` trait), not `Toggle` switches, so no green or low-contrast track.
