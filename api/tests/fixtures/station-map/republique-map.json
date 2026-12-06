@@ -10,7 +10,7 @@
   "name": "République",
   "network": "Paris metro"
  },
- "front": "Map, lines 3 · 5 · 8 · 9 · 11: ? next to Temple, Parmentier, Jacques Bonsergent, Oberkampf, Strasbourg–Saint-Denis, Filles du Calvaire, Arts et Métiers, Goncourt",
+ "front": "Map, lines 3 · 5 · 8 · 9 · 11: ? next to Temple, Jacques Bonsergent, Oberkampf, Filles du Calvaire, Arts et Métiers, Goncourt, Strasbourg–Saint-Denis, Parmentier",
  "back": "République",
  "state": "new",
  "due": "2026-12-06T09:00:00Z",
@@ -235,18 +235,6 @@
     },
     {
      "name": null,
-     "x": -0.402,
-     "y": 1.305,
-     "inside": false
-    },
-    {
-     "name": null,
-     "x": 0.656,
-     "y": -1.208,
-     "inside": false
-    },
-    {
-     "name": null,
      "x": 0.319,
      "y": 1.363,
      "inside": false
@@ -271,20 +259,8 @@
     },
     {
      "name": null,
-     "x": 1.09,
-     "y": -1.007,
-     "inside": false
-    },
-    {
-     "name": null,
      "x": 1.41,
      "y": 0.464,
-     "inside": false
-    },
-    {
-     "name": null,
-     "x": -1.003,
-     "y": 1.179,
      "inside": false
     },
     {
@@ -322,7 +298,7 @@
      "points": []
     },
     {
-     "a": 38,
+     "a": 36,
      "b": 20,
      "lines": [
       "2"
@@ -429,7 +405,7 @@
     },
     {
      "a": 21,
-     "b": 41,
+     "b": 38,
      "lines": [
       "3"
      ],
@@ -525,23 +501,6 @@
       0.424,
       -1.07,
       0.459
-     ]
-    },
-    {
-     "a": 33,
-     "b": 42,
-     "lines": [
-      "4"
-     ],
-     "points": [
-      -0.998,
-      0.853,
-      -1.003,
-      0.916,
-      -0.978,
-      1.047,
-      -0.982,
-      1.113
      ]
     },
     {
@@ -651,39 +610,11 @@
     },
     {
      "a": 23,
-     "b": 37,
+     "b": 35,
      "lines": [
       "7"
      ],
      "points": []
-    },
-    {
-     "a": 33,
-     "b": 34,
-     "lines": [
-      "7"
-     ],
-     "points": [
-      -1.052,
-      0.952,
-      -0.796,
-      1.074
-     ]
-    },
-    {
-     "a": 35,
-     "b": 40,
-     "lines": [
-      "7bis"
-     ],
-     "points": [
-      0.87,
-      -1.064,
-      0.977,
-      -0.981,
-      1.018,
-      -0.98
-     ]
     },
     {
      "a": 31,
@@ -755,7 +686,7 @@
     },
     {
      "a": 19,
-     "b": 36,
+     "b": 34,
      "lines": [
       "8"
      ],
@@ -787,7 +718,7 @@
     },
     {
      "a": 24,
-     "b": 43,
+     "b": 39,
      "lines": [
       "9"
      ],
@@ -871,7 +802,7 @@
     },
     {
      "a": 16,
-     "b": 39,
+     "b": 37,
      "lines": [
       "11"
      ],
@@ -882,7 +813,7 @@
     },
     {
      "a": 33,
-     "b": 44,
+     "b": 40,
      "lines": [
       "14"
      ],
@@ -937,11 +868,6 @@
     {
      "line": "7",
      "color": "#FF82B4",
-     "text_color": "#000000"
-    },
-    {
-     "line": "7bis",
-     "color": "#82DC73",
      "text_color": "#000000"
     },
     {

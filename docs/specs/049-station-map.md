@@ -64,13 +64,18 @@ For the agent nothing changes: same `station` note, same `add_network` call, sam
    République 25, Bir-Hakeim 17 at r 1.3); termini still grow to 2.5 km. No scale is shown; the neighbours' names,
    the Seine and the landmarks anchor each card.
 6. **What the window holds.** Every edge (a pair of consecutive stations on a path, one entry per pair, listing all
-   lines that run it, network order) whose drawn shape intersects the closed square; every station inside the square
+   lines that run it, network order) with an end inside the square, or whose drawn shape (as sent, simplified) reaches
+   more than one stroke (5 pt = 1/30 unit) inside it: an edge that only shows in the fade band is dropped (République's
+   7bis cut the top-right corner 3 pt in), and a line left with no edge is not in `map.lines`; every station inside the square
    (a dot); every endpoint of a kept edge outside it (`inside: false`, no dot: the client clips the stroke at the
    window's edge). Labels: the asked station (`stations[0]`, never drawn on the map) and its **direct neighbours on
    any line that are inside the window**. When fewer than 3 of those are named, also the **next station beyond each
    direct neighbour on the same line** (the station two stops away), when inside the window: at most 3 of these,
    nearest first, never the asked station, never an interchange for being one. Every other station has
-   `name: null`. Neighbours first: they are the strip's cue (the map is a superset of the strip), all names would
+   `name: null`. **No offered name gives the answer away**: a neighbour or station beyond whose name shares a
+   significant word with the asked station (decision 15's filter: accents folded, 4+ letters, not generic) is not
+   named (`name: null`) and does not count toward the 3; La Défense never offers "Esplanade de La Défense". The
+   clients build the accessibility label from these names, so this also keeps the answer out of VoiceOver. Neighbours first: they are the strip's cue (the map is a superset of the strip), all names would
    crowd a 340 pt square, none would make a card unanswerable before the map is known; the stations beyond keep a
    thin window (Grands Boulevards: two neighbours among dense unnamed dots) from showing no name at all.
 7. **Coordinates are normalised** to the window: `x` east, `y` **down** (screen order), the square is −1…1 on both
@@ -83,9 +88,10 @@ For the agent nothing changes: same `station` note, same `add_network` call, sam
    numbers compresses ≈ 4×. A "whole network geometry" endpoint was rejected: it would move the window rule into two
    clients.
 9. **Text versions** for agents and old clients (039 decision 9). Map card: front
-   `Map, lines 1 · 4 · 7 · 11 · 14: ? next to Louvre–Rivoli, Hôtel de Ville, Les Halles, Cité, Pont Neuf, Pont Marie, Pyramides, Gare de Lyon`
-   (the station's lines, network order; all its direct neighbours, network line order then path order,
-   deduplicated; line 11 runs Châtelet – Hôtel de Ville – Rambuteau, so Rambuteau is not one); back `Châtelet`. Lines card: unchanged from 039 (`Châtelet: which lines?` / `1 · 4 · 7 · 11 · 14`)
+   `Map, lines 1 · 4 · 7 · 11 · 14: ? next to Hôtel de Ville, Pont Neuf, Cité, Les Halles, Louvre–Rivoli, Pont Marie, Pyramides`
+   (the station's lines, network order; the names the map offers (decision 6), in `stations` order, so the text
+   never gives the answer away either: La Défense is `Map, lines 1: ? next to Pont de Neuilly`, not "Esplanade de
+   La Défense"; was every direct neighbour until 2026-12-06); back `Châtelet`. Lines card: unchanged from 039 (`Châtelet: which lines?` / `1 · 4 · 7 · 11 · 14`)
    on every network: the map is only its drawing.
 10. **Switching form keeps the schedule** (`neighbours` only). When an import (039 decision 6) wants a station's
     cards in the other form than it has (strip cards → `map`, or back), the station's existing card of the old form
@@ -162,7 +168,9 @@ For the agent nothing changes: same `station` note, same `add_network` call, sam
     - In the Study menu (046) when the current card has `transit.map`: a row with `map.attribution` ("Map data ©
       OpenStreetMap contributors (ODbL). Stations and lines: Île-de-France Mobilités (ODbL, Licence Ouverte 2.0)"),
       which opens `https://www.openstreetmap.org/copyright` (the ODbL link the guidelines ask for), as the owner
-      asked; and the station view footer (039) shows the same text.
+      asked; and the station view footer (039) shows the same text. Accepted (manager, 2026-12-06): the footer may
+      show the client constant "Map data © OpenStreetMap contributors (ODbL)" on a station with a map card, next to
+      the station's `attribution`; no contract change.
     Owner question 2 asks to confirm the corner credit.
 
 ## User stories
@@ -187,8 +195,8 @@ For the agent nothing changes: same `station` note, same `add_network` call, sam
 | 4 | `angles=["map"]` → 422 / `ToolError` "Unknown angle 'map': use neighbours (drawn as a map on networks with map data), lines." and nothing saved | unit |
 | 5 | Teaching order (039 decision 8): a station's map card is created when its first chosen line is walked; `due_cards` after a fresh Paris import serves line 1's first station first | unit |
 | 6 | Map card `transit`: `angle` `map`, `map.ask` `station`, `map.credit` and `map.attribution` as in decision 17, `line` null, `stops` `[]`, `hidden` null, `from`/`to` null, `lines` `[]`, `map` as in "API changes"; `stations[0]` is the station at (0, 0) with its name; r follows decision 5 (tested on Châtelet = 1.2, La Défense = 2.5, a station with < 8 others in a 5-station test network) | unit |
-| 7 | Window content (decision 6): every station within the square is a dot (`inside: true`); an edge with one end outside is kept with that end `inside: false`; an edge whose shape crosses the square with both ends outside is kept (synthetic network); an edge wholly outside is absent; a pair run by two lines (Paris 8 + 9, Richelieu–Drouot–Grands Boulevards) is one edge with `lines: ["8", "9"]` | unit |
-| 8 | Labels: `name` is set only for `stations[0]`, its direct neighbours inside the window and, when fewer than 3 of those, at most 3 stations beyond a neighbour on the same line, inside the window, nearest first (Grands Boulevards: Bonne Nouvelle, Richelieu–Drouot, Strasbourg–Saint-Denis, Chaussée d'Antin–La Fayette, Opéra; Châtelet and République: neighbours only); the asked station is never among the added names; every other station has `name: null`; `map.lines` lists the lines of the kept edges in network order with colours | unit |
+| 7 | Window content (decision 6): every station within the square is a dot (`inside: true`); an edge with one end outside is kept with that end `inside: false`; an edge whose shape crosses the square with both ends outside is kept (synthetic network); an edge wholly outside is absent; an edge with both ends outside that reaches no more than 5 pt (1/30) inside the square is absent, and its line too when it has no other edge (République: no 7bis); a pair run by two lines (Paris 8 + 9, Richelieu–Drouot–Grands Boulevards) is one edge with `lines: ["8", "9"]` | unit |
+| 8 | Labels: `name` is set only for `stations[0]`, its direct neighbours inside the window and, when fewer than 3 of those, at most 3 stations beyond a neighbour on the same line, inside the window, nearest first (Grands Boulevards: Bonne Nouvelle, Richelieu–Drouot, Strasbourg–Saint-Denis, Chaussée d'Antin–La Fayette, Opéra; Châtelet and République: neighbours only); the asked station is never among the added names; no offered name shares a significant word with the asked station (La Défense: no "Esplanade de La Défense"; tested over every Paris window); every other station has `name: null`; `map.lines` lists the lines of the kept edges in network order with colours | unit |
 | 9 | Coordinates rounded to 3 decimals, `y` grows southward (a station south of the target has `y > 0`), inside dots within −1…1; an edge's `points` are its track between `a` and `b` (Châtelet → Pont Neuf on line 7 has ≥ 1 point), `[]` for a chord | unit |
 | 10 | Text versions (decision 9): Châtelet's map card front and back exactly as in decision 9; its lines card exactly as 039 | unit |
 | 11 | Conversion (decision 10): a Paris deck imported with strip cards (MAPPED patched empty), some reviewed, re-imported with Paris in MAPPED → each station has exactly one `["map"]` card; for Châtelet it has the `id`, `due`, `stability` of its reviewed strip card with the lowest stability; the other strip cards are gone, their `ReviewLog` rows stay; a station with no reviewed card keeps its first line's card id as a new card; every `["lines"]` card keeps its id and schedule | unit |
@@ -319,9 +327,10 @@ Step 3 (not bundled) gets: "(Networks you build from data get line strips, not m
 No new feature module or action; the map is presentational like the strip.
 - `APIClient`: `Transit.Angle.map`; `Transit.map: TransitMap?` (`TransitMap` with `Ask` enum `station` / `lines`,
   `MapStation`, `MapEdge`, `MapBase`, `MapPlace`, `Codable`, `Equatable`, `Sendable`); `Network.map` (if `Network`
-  is decoded). `TransitFixtures` / `InMemoryAPIClient` `mock-transit` deck: Châtelet (map + lines map), La Défense
-  and Grands Boulevards map cards, JSON copied from the real API (049a's pytest snapshots), and Châtelet's note
-  listing its `["map"]` and `["lines"]` cards.
+  is decoded). `TransitFixtures` / `InMemoryAPIClient`: a separate `mock-station-map` deck
+  (`LA_CARTE_API=mock-station-map`, `stationMapFixtures`): Châtelet (map + lines map, as two separate notes),
+  La Défense, Grands Boulevards, République and Sentier map cards, JSON copied from the real API (049a's pytest
+  snapshots in `api/tests/fixtures/station-map/`); `mock-transit` (039) is unchanged.
 - `DesignSystem` (`TransitViews.swift`): `StationMap(map:revealed:)` (Canvas: base layers, strokes, fade mask, dots;
   SwiftUI `Text` labels, places and `LineRoundel`s positioned from the layout; corner credit; for `ask == .lines` no
   strokes/roundels until revealed and neutral dots) and `StationMap.Layout` (pure: points, parallel-stroke offsets,
@@ -446,6 +455,13 @@ fewer than 3 neighbours are named, the server also names up to 3 stations beyond
 the window, nearest first (decision 6, AC 8); Grands Boulevards now offers Bonne Nouvelle, Richelieu–Drouot,
 Strasbourg–Saint-Denis, Chaussée d'Antin–La Fayette and Opéra. Interchanges are not named for being interchanges. No
 contract change: clients place every named station with rule (4), nearest first.
+Decided (manager, 2026-12-06, critic + review fixes): **no offered name gives the answer away** and **edges only in
+the fade band are dropped** (decision 6, AC 7, AC 8). La Défense no longer offers "Esplanade de La Défense" (it offers
+Pont de Neuilly, from the stations beyond); République loses 7bis (3 edges). Châtelet keeps every edge: its pink
+smear along the bottom is not a band-only edge but line 7's Sully–Morland → Jussieu edge (Sully–Morland is inside),
+whose last track segment runs almost parallel to the bottom edge (≈ (−0.11, −0.01)); the clients' "continues past the
+square along its last segment" extends it back across the bottom band. That is a client fix (extend only when the
+outside end lies inside the 340 pt square), not a payload one.
 Remaining critic items (round 2): "Temple" sits between its dot and Arts et Métiers' dot; "Filles du Calvaire" sits
 below its dot between two line 8 dots; line 11 cuts "Arts et Métiers" between words; the "O" of "Oberkampf" meets its
 own line 5/9. The critic also suggests a larger map (the square uses ≈ 40 % of the screen height): a separate layout
@@ -455,7 +471,7 @@ still get no roundel (v1).
 
 ## Phasing
 1. **Phase 1 (this spec): Paris.** 049a ∥ 049b ∥ 049c → code-reviewer → design-critic (implemented screens) →
-   qa-validator (iOS `mock-transit`, web e2e seeded through `POST /networks` Paris with
+   qa-validator (iOS `mock-station-map`, web e2e seeded through `POST /networks` Paris with
    `lines: ["1", "4", "8", "9"]`) → merge together → version tag (decision 14).
 2. **Later: Lyon, Marseille, Lille, Toulouse, Rennes** (backlog), each with its own base map extract and landmark
    list, after design-lead reviews a dense and a sparse station per city.
