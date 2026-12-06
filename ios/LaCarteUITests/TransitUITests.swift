@@ -240,31 +240,34 @@ final class TransitUITests: XCTestCase {
 
   // MARK: - live
 
-  /// Live: Paris lines 1, 3bis, 13 imported into the empty e2e API; the first card is La Défense's strip, revealed in
-  /// place; the network is removed again (net zero for the other live tests).
+  /// Live: Lyon metro line A imported into the empty e2e API (a bundle without map data: strips, spec 049 AC 3, 29;
+  /// since 049 bundled Paris is drawn on a map, `StationMapUITests` covers it). The first card is Perrache's strip (a
+  /// terminus), revealed in place; the network is removed again (net zero for the other live tests).
   @MainActor
   func testTransit_importedStrip_liveAPI() throws {
     guard let url = ProcessInfo.processInfo.environment["LA_CARTE_EMPTY_API_URL"], !url.isEmpty else {
       throw XCTSkip("LA_CARTE_EMPTY_API_URL not set — run scripts/e2e.sh")
     }
     let imported = liveJSON("\(url)/networks", method: "POST",
-                            body: #"{"network":"Paris metro","angles":["neighbours","lines"],"lines":["1","3bis","13"]}"#)
+                            body: #"{"network":"Lyon metro","angles":["neighbours","lines"],"lines":["A"]}"#)
     let network = (imported as? [String: Any])?["network"] as? [String: Any]
     let id = try XCTUnwrap(network?["id"] as? String, "import failed: \(String(describing: imported))")
     addTeardownBlock { _ = self.liveJSON("\(url)/networks/\(id)", method: "DELETE") }
+    XCTAssertEqual(network?["map"] as? Bool, false, "Lyon metro has no map data (spec 049)")
     note("imported: \((imported as? [String: Any])?.filter { $0.key != "network" } ?? [:])")
 
     XCUIDevice.shared.appearance = .light
     let app = launch(api: .live(url))
     waitForHidden(app, "?", timeout: 15)
-    XCTAssertEqual(el(app, "study.strip.roundel").label, "1")
-    XCTAssertFalse(el(app, "study.strip.from").exists, "La Défense card has a from label")
-    XCTAssertEqual(el(app, "study.strip.to").label, "↓ Château de Vincennes")
-    XCTAssertEqual(stopLabels(app), ["Esplanade de La Défense", "Pont de Neuilly"])
+    XCTAssertFalse(el(app, "study.map").exists, "a map for Lyon (no map data)")
+    XCTAssertEqual(el(app, "study.strip.roundel").label, "A")
+    XCTAssertFalse(el(app, "study.strip.from").exists, "Perrache card has a from label")
+    XCTAssertEqual(el(app, "study.strip.to").label, "↓ Vaulx-en-Velin La Soie")
+    XCTAssertEqual(stopLabels(app), ["Ampère - Victor Hugo", "Bellecour"])
     let before = stripFrames(app)
     snapshot("study-strip-live-front", appearance: .light)
     el(app, "study.card").tap()
-    waitForHidden(app, "La Défense")
+    waitForHidden(app, "Perrache")
     assertRatingsShown(app)
     Thread.sleep(forTimeInterval: 0.5)
     for (key, frame) in before { XCTAssertTrue(same(frame, stripFrames(app)[key] ?? .null), "\(key) moved on reveal") }

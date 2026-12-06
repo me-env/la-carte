@@ -11,6 +11,9 @@ enum APIMode {
   /// `LA_CARTE_API=mock-transit`: Paris metro station cards (spec 039: Châtelet, La Défense, Les Agnettes, Pelleport,
   /// République).
   case mockTransit
+  /// `LA_CARTE_API=mock-station-map`: Paris map cards (spec 049: Châtelet map, Châtelet lines map, La Défense,
+  /// Grands Boulevards, République, Sentier).
+  case mockStationMap
   case live(String)
   /// No API env at all (neither `LA_CARTE_API` nor `LA_CARTE_API_URL`/`_TOKEN`): the app uses the URL and token
   /// stored by Settings (spec 003 #6, #9).
@@ -71,6 +74,8 @@ extension XCTestCase {
       app.launchEnvironment["LA_CARTE_API"] = "mock-labels"
     case .mockTransit:
       app.launchEnvironment["LA_CARTE_API"] = "mock-transit"
+    case .mockStationMap:
+      app.launchEnvironment["LA_CARTE_API"] = "mock-station-map"
     case let .live(url):
       app.launchEnvironment["LA_CARTE_API_URL"] = url
       // Spec 008 #14: the app needs URL + token to be "set up"; unguarded stubs ignore the header.

@@ -23,7 +23,7 @@ push to main ──┬─ API ────────────────�
                ├─ iOS unit tests                     ├─► Deploy API (Dokploy) → wait → scripts/api-live-check.sh
                └─ iOS UI build (once: build-for-testing → artifact `ui-products`)
                     ├─ iOS E2E (live API), same build ┘    ≈ 19 min after the run starts
-                    └─ iOS UI, 14 shards (light + dark), no build: download, boot, test
+                    └─ iOS UI, 15 shards (light + dark), no build: download, boot, test
                          notes │ deck │ edit-study │ widget │ study-menu │ ratings │ theme-report │ study-logo │
                          connect-ai-agents │ connect-ai-guides │ settings-tokens │ signin-notes │ curves-lines │ rest
 
@@ -292,7 +292,8 @@ class (cancelled jobs count when the class finished). A class or test split out 
 | settings-tokens | Settings 13.0 (13.2), AccessTokens 6.7 (7.7) | 19.7 |
 | signin-notes | SignIn 11.5 (16.4), Notes `personCreateEditDelete` 7.1 (9.6), CardFont `study_dark` 2.5 | 21.1 |
 | curves-lines | Curves 12.1 (13.2), StudyLineBreak 6.9 (10.3), StudyRevealLift 1.8 (3.8) | 20.8 |
-| rest | InstantFrame 7.5 (8.2), Transit 5.1 (13.4), Rerate 5.0 (6.0), StudyLatency (live only, skips) + any new class | 17.6 |
+| transit-maps | Transit 5.1 (13.4), StationMap ≈ 6 (estimate: 3.5 min locally, spec 049) | ≈ 11 |
+| rest | InstantFrame 7.5 (8.2), Rerate 5.0 (6.0), StudyLatency (live only, skips) + any new class | 12.5 |
 
 Each shard job ≈ tests + ≈ 2 min (xcodebuild start, export) + ≈ 6–8 min (setup, download, boot, upload): ≈ 25–33
 min. The step stops at 36 min, which leaves ≈ 33 min of test cases. A class's time varies up to 1.5× from run to run

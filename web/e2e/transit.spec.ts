@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { Locator, Page } from "@playwright/test";
 import { expect, expectedSignedOut401, newUser, rest, shot, signIn, test, textLines, type User } from "./helpers";
 
@@ -7,6 +8,12 @@ import { expect, expectedSignedOut401, newUser, rest, shot, signIn, test, textLi
 // (a fresh user per test, so nothing is shared). Light + dark at 390 × 844 and 1440 × 900 (2×) in Chromium, WebKit
 // at 390 light. Names: web-<screen>-<state>-<width>-<scheme>.png.
 
+// Since spec 049 the bundled Paris metro is drawn on a map; sent as agent `data` (the bundle file itself) it keeps the
+// 039 strips and text lines cards with the same stations, so these tests and their screenshots stay those of 039
+// (049 AC 29). Map cards: station-map.spec.ts.
+const PARIS_DATA = JSON.parse(
+  readFileSync(new URL("../../api/src/la_carte_api/networks/paris-metro.json", import.meta.url), "utf8"),
+);
 const PARIS = { network: "Paris metro", angles: ["neighbours", "lines"], lines: ["1", "3bis", "13"] };
 const CHATELET_1 = "Line 1: Louvre–Rivoli · ? · Hôtel de Ville";
 const AGNETTES_13 = "Line 13: Gabriel Péri · ? · Asnières–Gennevilliers–Les Courtilles";
@@ -16,8 +23,9 @@ const id = (page: Page, testid: string) => page.getByTestId(testid);
 
 async function importParis(body: object = PARIS): Promise<User> {
   const user = await newUser();
-  const imported = await rest(user, "POST", "/networks", body);
+  const imported = await rest(user, "POST", "/networks", { ...body, data: PARIS_DATA });
   expect(imported.warnings).toEqual([]);
+  expect(imported.network.map, "agent data must give strips (049 decision 12)").toBe(false);
   return user;
 }
 
