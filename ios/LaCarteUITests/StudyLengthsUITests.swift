@@ -160,7 +160,7 @@ final class StudyLengthsUITests: XCTestCase {
     Thread.sleep(forTimeInterval: 0.6)  // spec 044 #4: a text tap within 0.5 s of the reveal is ignored
     front.tap()
     XCTAssertTrue(field.waitFor(timeout: 5), "frontField missing on la mer")
-    Thread.sleep(forTimeInterval: 0.6)
+    waitForEditKeyboard(app, field, "la mer")
     let shortLine = field.frame.height
     tapDone(app)
     waitForAbsence(field)
@@ -173,8 +173,7 @@ final class StudyLengthsUITests: XCTestCase {
     snapshot("study-lengths-long-revealed", appearance: .light)
     front.tap()
     XCTAssertTrue(field.waitFor(timeout: 5), "frontField missing after the tap on the long front")
-    XCTAssertTrue(app.keyboards.firstMatch.waitFor(timeout: 5), "no keyboard")
-    Thread.sleep(forTimeInterval: 0.6)
+    waitForEditKeyboard(app, field, "long front")
     XCTAssertEqual(field.frame.minX, text.minX, accuracy: 1, "frontField leading edge \(field.frame) vs text \(text)")
     XCTAssertEqual(field.frame.width, text.width, accuracy: 1, "frontField width \(field.frame) vs the block \(text)")
     // AC 16 (g): a leading question's field starts at the 16 pt edge and spans the column.
@@ -251,8 +250,7 @@ final class StudyLengthsUITests: XCTestCase {
 
     front.tap()
     XCTAssertTrue(field.waitFor(timeout: 5), "frontField missing after the tap")
-    XCTAssertTrue(app.keyboards.firstMatch.waitFor(timeout: 5), "no keyboard")
-    Thread.sleep(forTimeInterval: 0.6)
+    waitForEditKeyboard(app, field, "two-line card")
     XCTAssertEqual(back.frame.minY - field.frame.minY, answer.minY - text.minY, accuracy: 0.5,
                    "answer moved relative to the question when the edit started")
     assertAnswerClear(field, back, "two-line card, edit start")
@@ -685,6 +683,18 @@ final class StudyLengthsUITests: XCTestCase {
     XCTAssertLessThanOrEqual(f.maxY, b.minY, "frontField \(f) overlaps study.back \(b) (\(what))", file: file, line: line)
   }
 
+  /// The keyboard is up for the inline edit and the edit survived its arrival. On a loaded CI runner the first
+  /// keyboard of a fresh simulator can take ~25 s (CI 47593239036: caret shown, no keyboard, then the edit was gone
+  /// when `typeText` ran as the keyboard finally slid in), so wait for it before measuring or typing, as the editor
+  /// tests do (DeckUITests: 30 s).
+  @MainActor
+  private func waitForEditKeyboard(_ app: XCUIApplication, _ field: XCUIElement, _ what: String,
+                                   file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertTrue(app.keyboards.firstMatch.waitFor(timeout: 30), "no keyboard for the \(what) edit", file: file, line: line)
+    Thread.sleep(forTimeInterval: 0.6)  // keyboard slide-in and the card's lift are over
+    XCTAssertTrue(field.exists, "the \(what) edit ended when the keyboard came up", file: file, line: line)
+  }
+
   /// Return commits the edit (spec 010 #4, `submitLabel(.done)`); typed into the focused field.
   @MainActor
   private func tapDone(_ app: XCUIApplication) {
@@ -702,12 +712,18 @@ final class StudyLengthsUITests: XCTestCase {
 
   /// Screenshots taken off the main thread as fast as possible for `duration` seconds, starting just before
   /// `action` (XCUITest only returns from a tap once the app is idle, so frames must be captured concurrently).
+  /// A loaded CI runner takes ~0.33 s per screenshot (4 frames in 1.4 s, CI 47593239036), so capture goes on past
+  /// `duration` until there are `minFrames` (at most `4 × duration`): the sequence still starts before the tap and
+  /// covers the transition plus the settled screen.
   @MainActor
-  private func captureFrames(during duration: TimeInterval, _ action: () -> Void) -> [(t: TimeInterval, png: Data)] {
+  private func captureFrames(during duration: TimeInterval, minFrames: Int = 5,
+                             _ action: () -> Void) -> [(t: TimeInterval, png: Data)] {
     let box = FrameBox()
     let start = Date()
     let thread = Thread {
-      while Date().timeIntervalSince(start) < duration {
+      while true {
+        let elapsed = Date().timeIntervalSince(start)
+        guard elapsed < duration || (box.frames.count < minFrames && elapsed < duration * 4) else { break }
         if let png = screenshotPNGOffMain() { box.append((Date().timeIntervalSince(start), png)) }
       }
       box.finish()
@@ -715,7 +731,7 @@ final class StudyLengthsUITests: XCTestCase {
     thread.start()
     Thread.sleep(forTimeInterval: 0.15)
     action()
-    let deadline = Date().addingTimeInterval(duration + 10)
+    let deadline = Date().addingTimeInterval(duration * 4 + 10)
     while !box.isDone, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
     return box.frames
   }

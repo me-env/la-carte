@@ -212,12 +212,15 @@ final class InstantFrameUITests: XCTestCase {
   /// (the 0.25 s cross-fade keeps both in the tree meanwhile). AC 15's literal "not in the tree at the first query"
   /// can't be asserted: `activate()` returns before iOS has even started the zoom (recording: first zoom frame
   /// ~0.06 s after it returned), i.e. before the app is told it is coming back, so the first query still reads the
-  /// backgrounded tree. It is logged.
+  /// backgrounded tree.
+  /// Until the card shows, only `study.card` is queried: `study.message` before the card counts for nothing, and on a
+  /// loaded runner each query takes ~1 s, so an interleaved message query doubled the sampling step (CI 47593239036:
+  /// card query 0 s → false, message query 1.06 s, next card query at 2.07 s → true, failed at "2.07 s").
   @MainActor
   private func assertResumedAtOnce(_ app: XCUIApplication, _ label: String,
                                    file: StaticString = #filePath, line: UInt = #line) {
     let activated = Date()
-    var firstQueryCaughtUp: Bool?
+    var messageWithCard: Bool?
     var cardAt: TimeInterval?
     var messageLastSeen: TimeInterval?
     var cardQueryTook: TimeInterval = 0
@@ -225,17 +228,21 @@ final class InstantFrameUITests: XCTestCase {
     // (CI: 1–3 s per query seen) is not app time. The card is checked first, the activity logs the query's duration.
     while Date().timeIntervalSince(activated) < 2.5 {
       let t = Date().timeIntervalSince(activated)
-      let card = el(app, "study.card").exists
-      let took = Date().timeIntervalSince(activated) - t
-      let message = el(app, "study.message").exists
-      if firstQueryCaughtUp == nil { firstQueryCaughtUp = message }
-      if card, cardAt == nil { cardAt = t; cardQueryTook = took }
-      if message { messageLastSeen = t }
+      if cardAt == nil {
+        let card = el(app, "study.card").exists
+        if card { cardAt = t; cardQueryTook = Date().timeIntervalSince(activated) - t }
+      }
+      if cardAt != nil {
+        let m = Date().timeIntervalSince(activated)
+        let message = el(app, "study.message").exists
+        if messageWithCard == nil { messageWithCard = message }
+        if message { messageLastSeen = m }
+      }
       if let cardAt, Date().timeIntervalSince(activated) > cardAt + 0.6 { break }
       Thread.sleep(forTimeInterval: 0.05)
     }
     func fmt(_ t: TimeInterval?) -> String { t.map { String(format: "%.2f s", $0) } ?? "never" }
-    XCTContext.runActivity(named: "\(label): study.message at first query = \(firstQueryCaughtUp ?? false), "
+    XCTContext.runActivity(named: "\(label): study.message at the first query after the card = \(messageWithCard ?? false), "
                            + "study.card after \(fmt(cardAt)) (query took \(fmt(cardQueryTook))), "
                            + "study.message last seen \(fmt(messageLastSeen))") { _ in }
     guard let cardAt else {
