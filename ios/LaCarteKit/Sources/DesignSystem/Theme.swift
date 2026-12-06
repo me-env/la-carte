@@ -133,7 +133,7 @@ public enum Theme {
     /// Today's other lines: `ink` at `lineOpacity`.
     public static let lineWidth: CGFloat = 1
     public static let lineOpacity = 0.35
-    /// Show all's older lines (their current decay only), see `olderLayerOpacity(isDark:)`.
+    /// Older cards' lines in the all-cards chart (their current decay only), see `olderLayerOpacity(isDark:)`.
     public static let olderWidth: CGFloat = 0.5
     /// The prediction (after now) is the same line at this share of its own opacity: lighter, never dashed.
     public static let predictionOpacity = 0.55

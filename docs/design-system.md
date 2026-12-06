@@ -175,18 +175,19 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
   |---|---|
   | lead (the card just reviewed) | `accent`, 2 pt, full history in the window |
   | today's others | `ink` 35 %, 1 pt, full history |
-  | Show all's older cards | `ink`, 0.5 pt, each strand at `olderStrandOpacity` (0.35) in one layer drawn at `olderLayerOpacity(isDark:)` (0.2, 0.12 dark/forest), so overlaps cap at the layer's tone; 30 samples crowded toward the review; the layer fades in over the plot's leftmost 15 % (`olderEntryFade`); above 150 cards an evenly spaced 150 are drawn; **only their current decay** (last review → end): old teeth add noise, not meaning |
+  | older cards (all-cards chart: nothing reviewed today) | `ink`, 0.5 pt, each strand at `olderStrandOpacity` (0.35) in one layer drawn at `olderLayerOpacity(isDark:)` (0.2, 0.12 dark/forest), so overlaps cap at the layer's tone; 30 samples crowded toward the review; the layer fades in over the plot's leftmost 15 % (`olderEntryFade`); above 150 cards an evenly spaced 150 are drawn; **only their current decay** (last review → end): old teeth add noise, not meaning |
   | prediction (after now) | the same line at 55 % of its opacity, same width, solid |
   | now | `secondaryInk` 50 % hairline (0.75 pt), full plot height |
 
-  Axes: y from the **lowest plotted value** to 100 % (user, 2026-12-01), labels "100%" and the lowest value rounded
-  to a whole percent, trailing, centred on their values. The plot keeps `Chart.floorMargin` (12 pt) empty below the
-  floor line (`.plotDimension(startPadding:)`), so no line runs along the plot's bottom edge or into the low label
+  Axes: y from the **lowest plotted value** to 100 % (user, 2026-12-01), **unlabelled** (owner, 2026-12-06: labels
+  pushed the plot off centre; the chart sits centred like the mark it replaces). The plot keeps `Chart.floorMargin`
+  (12 pt) empty below the floor line (`.plotDimension(startPadding:)`), so no line runs along the plot's bottom edge
   (user, 2026-12-02). x labels: "Now" centred under its hairline (a `RuleMark` annotation, so it never drifts),
   shifted to stay whole inside the plot when now is at its edge (a first day), the window's end date flush with the
   plot's right edge, and its start date flush left only when now is more than 25 % into the window (across that
-  threshold it fades with the toggle). All labels `.meta` `secondaryInk`, one baseline. Show all / Show today eases
-  every line, the hairline and the older layer's opacity together with the axes (`Motion.standard`). Draw order:
+  threshold). All labels `.meta` `secondaryInk`, one baseline. No toggle (owner, 2026-12-06): tapping the chart
+  plays the morph back to the mark; while it shows, the caught-up texts read "Forgetting curves" / "The chance you
+  recall each card, fading over time." (spec 035 amendment). Draw order:
   older, today's, lead on top. No 90 % reference line (tried: noise without a label, a third y label with one). Size:
   content width (24 pt side margins), 4:3; while it shows, the caught-up group lifts by `Chart.liftAbove` (120 pt) to
   sit at the optical centre. Renders: `docs/design/renders/035/`.

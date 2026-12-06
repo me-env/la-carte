@@ -60,18 +60,16 @@ struct StudyRenders {
     done.phase = .caughtUp(nextDue: .now + 3.5 * 3600)  // "Next card in 3 hours"
     shots.append(("done", done, true))
     // Spec 035: the memory chart in the mark's place (Reduce Motion: the chart as it lands).
-    for (name, mode) in [("curves-today", CurvesFeature.Mode.today), ("curves-all", .all)] {
+    // Decision 4's main case for curves-firstDay: every card first reviewed minutes ago, so now sits on the plot's left
+    // edge. curves-allOnly: nothing reviewed today, so the chart shows every reviewed card.
+    for (name, curves) in [
+      ("curves-today", Curves.renderState(.preview)), ("curves-allOnly", Curves.renderState(.renderAll, history: [])),
+      ("curves-firstDay", Curves.renderState(.firstDay)),
+    ] {
       var state = done
-      state.curves = Curves.renderState(mode)
+      state.curves = curves
       shots.append((name, state, false))
     }
-    // Decision 4's main case: every card first reviewed minutes ago, so now sits on the plot's left edge.
-    var firstDay = done
-    firstDay.curves = CurvesFeature.State()
-    let firstDayCurves = Curves.firstDay
-    firstDay.curves?.today = MemoryPlot(firstDayCurves, history: Set(firstDayCurves.cards.map(\.id)), now: .now)
-    firstDay.curves?.isChartShown = true
-    shots.append(("curves-firstDay", firstDay, false))
     // Spec 021's milestone ladder: the mockup's five counters and the three step notices.
     for (name, stats) in Ladders.states {
       var state = studying(Fixture.short)
@@ -127,11 +125,11 @@ struct StudyRenders {
 
   /// Spec 035's morph, one frame per progress, normal and Reduce Motion: `screen-study-curvesMorph-<motion>-<p>-…png`.
   @Test func curvesMorph() throws {
-    let state = Curves.renderState(.today)
+    let state = Curves.renderState(.preview)
     for reduceMotion in [false, true] {
       for progress in [0, 0.25, 0.5, 0.75, 1] {
         let morph = CurvesMorph(
-          progress: progress, plot: state.today, older: [], canOpen: true, toggle: "Show all", reduceMotion: reduceMotion,
+          progress: progress, plot: state.plot, canOpen: true, reduceMotion: reduceMotion,
           message: VStack(spacing: Theme.Spacing.s) {
             Text("All caught up").font(.cardFace).foregroundStyle(Theme.ink)
             Text("Next card in 3 hours").font(.meta).foregroundStyle(Theme.secondaryInk)
@@ -151,36 +149,9 @@ struct StudyRenders {
     }
   }
 
-  /// AC 13's toggle, Show today → Show all at eased fractions of the scale: every line, the Now hairline and the
-  /// labels in one scale on each frame (`screen-study-curvesToggle-<percent>-…png`).
-  @Test func curvesToggle() throws {
-    let state = Curves.renderState(.all)
-    let today = try #require(state.today)
-    let all = try #require(state.all)
-    let from = MemoryChart.Scale(today)
-    let to = MemoryChart.Scale(all)
-    for fraction in [0, 0.25, 0.5, 0.75, 1] {
-      var chart = MemoryChart(plot: all, older: all.older, showsLead: true)
-      chart.scale.start = from.start + (to.start - from.start) * fraction
-      chart.scale.end = from.end + (to.end - from.end) * fraction
-      chart.scale.low = from.low + (to.low - from.low) * fraction
-      chart.scale.olderOpacity = fraction
-      chart.scale.startLabelOpacity =
-        from.startLabelOpacity + (to.startLabelOpacity - from.startLabelOpacity) * fraction
-      let view = chart
-        .aspectRatio(1 / Theme.Chart.aspect, contentMode: .fit)
-        .padding(.horizontal, Theme.Spacing.l)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.background)
-      for look in Self.looks {
-        _ = try Screen(view, look, name: "study-curvesToggle-\(Int(fraction * 100))")
-      }
-    }
-  }
-
-  /// AC 14: Show all with 2,000 cards (10 reviews each, all in the window): the plot and its first frame in under
-  /// 500 ms, PNG export included (fastest of 3 runs). The caught-up screen with today's chart is drawn first, as the app
-  /// does before Show all. Writes `screen-study-curves-2000-…png`.
+  /// AC 14: the all-cards chart with 2,000 cards (10 reviews each, all in the window): the plot and its first frame in
+  /// under 500 ms, PNG export included (fastest of 3 runs). A small chart is drawn first, so the timing leaves out the
+  /// renderer's warm-up. Writes `screen-study-curves-2000-…png`.
   @Test func curvesAtScale() throws {
     let now = Date.now
     var chart = CurvesFeature.State()
@@ -194,17 +165,14 @@ struct StudyRenders {
       _ = try Screen(view, Self.looks[0], name: name)
     }
     let curves = Curves.large(2_000, now: now)
-    let reviewedToday = Array(curves.cards.prefix(3))
-    chart.today = MemoryPlot(
-      Curves(decay: curves.decay, cards: reviewedToday), history: Set(reviewedToday.map(\.id)), now: now
-    )
+    let few = Array(curves.cards.prefix(3))
+    chart.plot = MemoryPlot(Curves(decay: curves.decay, cards: few), history: Set(few.map(\.id)), now: now)
     try screen("study-curves-2000-warmup")
 
     let clock = ContinuousClock()
     let runs = try (0..<3).map { _ in
       try clock.measure {
-        chart.all = MemoryPlot(curves, history: chart.today?.historyIDs ?? [], now: now)
-        chart.mode = .all
+        chart.plot = MemoryPlot(curves, history: [], now: now)
         try screen("study-curves-2000")
       }
     }
@@ -569,11 +537,10 @@ extension Curves {
   }
 
   /// Curves loaded and the chart shown, in `mode`.
-  static func renderState(_ mode: CurvesFeature.Mode) -> CurvesFeature.State {
+  /// The chart open on `curves`, drawing the history of the cards in `history` (default: all of them, as for today).
+  static func renderState(_ curves: Curves, history: Set<Card.ID>? = nil) -> CurvesFeature.State {
     var state = CurvesFeature.State()
-    state.today = MemoryPlot(preview, history: Set(preview.cards.map(\.id)), now: .now)
-    state.all = MemoryPlot(renderAll, history: state.today?.historyIDs ?? [], now: .now)
-    state.mode = mode
+    state.plot = MemoryPlot(curves, history: history ?? Set(curves.cards.map(\.id)), now: .now)
     state.isChartShown = true
     return state
   }

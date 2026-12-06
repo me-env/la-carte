@@ -9,6 +9,23 @@ Design reference: the caught-up screen as it is (`StudyRenders`: `screen-study-c
 `05-theme-forest.jpg`. Chart look: Apple's Health and Fitness trend charts (thin lines, almost no axes), not
 Vyst (it has no chart).
 
+## Amendment (owner, 2026-12-06)
+1. **No Show all / Show today toggle.** The chart opens as before: on today's lines, or on every reviewed card when
+   nothing was reviewed today (AC 9). There is no way to switch. `curves.showAll`, the cached all-cards plot and the
+   eased toggle (`MemoryChart` was `Animatable` for it) are gone.
+2. **Tapping the chart closes it** back to the caught-up mark: the same animation as opening, played in reverse
+   (`progress` 1 → 0, `Motion.curvesMorph`; Reduce Motion: `Motion.standard` fades). The mark it lands on is the
+   still logo, not a second draw-in. The curves stay loaded, so the next tap on the logo morphs again at once.
+   VoiceOver: `curves.chart` is a button (hint "Shows the logo again"; activating it closes the chart).
+3. **No y-axis labels.** The "100%" and lowest-value labels are removed (not moved), so the plot spans the full width
+   and sits centred like the mark it replaces. There were no gridlines or ticks; none are added.
+4. **The texts below the chart explain it.** While the chart shows, "All caught up" (`study.message`) becomes
+   "Forgetting curves" (`curves.title`) and the next-due line (`study.nextDue`) becomes "The chance you recall each
+   card, fading over time." (`curves.caption`, `.meta` `secondaryInk`, one line on an iPhone SE width at default
+   size). Closing the chart brings both back. The swap is a cross-fade in the chart's own animation.
+
+The ACs, screens, design notes and TCA shape below are updated to match; superseded design text is marked.
+
 ## Goal
 User request (2026-11-30): "Once we are all set (card finished) the logo appears. On click of this logo: make the
 card of the logo leave and the curve becomes a real one, part of a chart showing the learning / forgetting curve,
@@ -36,9 +53,10 @@ session, tapping it turns that drawing into the real data: your memory of each c
    now − 30 days)`. Older history is clipped at the left edge. For cards first seen today the past is a sliver at
    the left (today's learning steps as a near-vertical rise) and the 30-day future fills the chart, like the logo.
 5. **No new screen.** The chart replaces the 64 pt logo in place on the caught-up screen and stays until Study
-   leaves caught-up (new cards due, spec 018 auto-refresh). No close button, no reverse animation (v1).
+   leaves caught-up (new cards due, spec 018 auto-refresh) or the user taps it (amendment 2026-12-06: it closes back
+   to the mark, the morph reversed). No close button.
 6. **Prefetch.** Today's curves are fetched when caught-up appears (one small request), so the tap morphs at
-   once. "Show all" fetches on first tap and caches.
+   once. Only when today's is empty is a second request made, for all reviewed cards.
 7. **First line = the most recently reviewed card** (the last one rated: the card the user just saw). It is the
    only animated line and the only accent element (proposal for design-lead, below).
 8. **iOS first, Swift Charts.** `Chart` + vectorized `LinePlot` (iOS 18+; we target 26) for the lines; a
@@ -47,7 +65,8 @@ session, tapping it turns that drawing into the real data: your memory of each c
 ## User stories
 - As the user, after finishing my reviews, I tap the logo and see how well I'll remember each card I just
   reviewed, and how that will fade until its next review.
-- As the user, I tap "Show all" to see every card I've ever reviewed, and "Show today" to go back.
+- As the user, I tap the chart to go back to the logo.
+- As the user who reviewed nothing today, I tap the logo and see every card I've ever reviewed.
 
 ## Retrievability (FSRS 6, `fsrs` 6.3.3, `Scheduler(enable_fuzzing=False)`, default parameters)
 ```
@@ -81,28 +100,28 @@ S 3, t 3 → 0.900000; S 3, t 10 → 0.799507; S 0.5, t 30 → 0.532120; S 20, t
 | 6 | `Retrievability.value(days:stability:decay:)` matches the four reference values above to 1e-6, and the API's `decay` is used (a fixture with decay 0.5 changes the result). | unit |
 | 7 | `CardCurve.points(in: window)` builds the sawtooth exactly as specified: a segment per review with `stability_before`, a jump to 100 % at each review, the last segment from `last_review`, clipping at `start`, and at most 120 + 2 × (reviews in window + 1) points. | unit |
 | 8 | When Study enters caught-up, `curves` state is created and fetches `GET /cards/curves?since=<start of local day>&from=<now − 30 d>` (dates from `\.date` and `\.calendar`). Leaving caught-up (phase `studying`, `empty`, `offline`, …) clears it; the next caught-up starts again from the logo. A caught-up → caught-up refresh (new `nextDue`) keeps it. | unit |
-| 9 | If today's response is empty, the feature fetches all (`from` only) and opens in Show all mode with no `curves.showAll` button. If that is empty too, or a fetch fails, `study.logo` stays as it is today: not a button, no message. | unit |
+| 9 | If today's response is empty, the feature fetches all (`from` only) and the chart opens on every reviewed card (amended 2026-12-06: there is no toggle in any mode). If that is empty too, or a fetch fails, `study.logo` stays as it is today: not a button, no message. | unit |
 | 10 | Once curves are loaded, `study.logo` is a button (`.isButton`, label "Memory curves"). Tapping it: the logo's card leaves, its pink curve morphs into the first line (the most recently reviewed card) at its place in `curves.chart`, then the other lines and the axes fade in. Total ≤ 1.0 s, ease-in-out, nothing bounces. Before curves load, a tap does nothing. | unit (state) + UI (`curves.chart` appears) + render frames (morph) |
 | 11 | With Reduce Motion on: no morph; the logo fades out and the whole chart fades in (`Theme.Motion.standard`). | render |
-| 12 | The chart (design notes below): y from the lowest plotted value of the lines shown to 100 % (user, 2026-12-01), x the window of decision 4; the lead line and today's lines as in "A card's line", Show all's older cards only their last segment (from `last_review`); the part after now is the same line at 55 % opacity; a "Now" hairline. No gridlines, no legend, no plot background, no dashes, at most 3 labels per axis in `.meta` `secondaryInk`. Tokens only (`Theme.Chart`), correct in light, dark and forest. | render + UI screenshots |
-| 13 | `curves.showAll` ("Show all", under the caught-up text) adds a line for every card reviewed at least once (above 150 older cards, an evenly spaced 150; see Chart below) (fetched once per caught-up, then cached); the new lines fade in and the y range eases to the new lowest value (`Motion.standard`), nothing morphs; its label becomes "Show today". Tapping "Show today" returns to today's lines without a refetch. While Show all loads, today's lines stay; on failure they stay and the button keeps "Show all". With Reduce Motion on, the toggle is instant. | unit + UI |
-| 14 | Show all at scale: a 2,000-card fixture (10 reviews each, all in the window) draws its first chart frame in under 500 ms on the iPhone 17 Pro simulator, and the morph/fades in today mode stay smooth with 200 cards. As built: ~0.1 s (fastest of 3). | render (timed) |
-| 15 | Accessibility: `curves.chart` reads "Memory curves, N cards" (N the lines shown). Dynamic Type doesn't clip the axis labels or the button (no AX-size test runs until release). | UI |
+| 12 | The chart (design notes below): y from the lowest plotted value of the lines shown to 100 % (user, 2026-12-01), x the window of decision 4; the lead line and today's lines as in "A card's line", in the all-cards chart (AC 9) the older cards only their last segment (from `last_review`); the part after now is the same line at 55 % opacity; a "Now" hairline. No gridlines, no legend, no plot background, no dashes, no y-axis labels (amended 2026-12-06), at most 3 x labels in `.meta` `secondaryInk`. Tokens only (`Theme.Chart`), correct in light, dark and forest. | render + UI screenshots |
+| 13 | (Amended 2026-12-06; was the Show all / Show today toggle, now removed.) Tapping `curves.chart` closes it: the reverse of AC 10's morph (Reduce Motion: of AC 11's fades), ending on the still logo (no draw-in replay); `study.logo` is again the "Memory curves" button and a tap reopens the chart with no refetch. While the chart shows, `study.message` / `study.nextDue` are replaced by `curves.title` "Forgetting curves" and `curves.caption` "The chance you recall each card, fading over time."; closing brings both back, cross-fading in the same animation. | unit (state) + UI |
+| 14 | All cards at scale (AC 9): a 2,000-card fixture (10 reviews each, all in the window) draws its first chart frame in under 500 ms on the iPhone 17 Pro simulator, and the morph/fades in today mode stay smooth with 200 cards. As built: ~0.1 s (fastest of 3). | render (timed) |
+| 15 | Accessibility: `curves.chart` reads "Memory curves, N cards" (N the lines shown); it is a button with the hint "Shows the logo again", and activating it closes the chart (amended 2026-12-06). Dynamic Type doesn't clip the axis labels or the button (no AX-size test runs until release). | UI |
 
 UI-validated: 10, 12, 13, 15 (UI tests, mock deck + live e2e); 11, 12, 14 also by renders.
 
 ## Screens & states
 The caught-up screen keeps its layout: mark, "All caught up" (`study.message`), next due (`study.nextDue`). The
-chart takes the mark's place, full width (side margins 24) at 4:3; "Show all" sits below the next-due line as a
-quiet text button (`.body` ink, like "Try again"), not glass, not pink. Exact layout in the design notes.
+chart takes the mark's place, full width (side margins 24) at 4:3; the two texts below it explain the chart while it
+shows (amendment 4). Exact layout in the design notes.
 
 Screenshots (light, dark, forest; full device screens, mock deck after rating its cards):
 - `study-caughtUp` (unchanged at rest; regression)
 - `study-curves-today` (after tapping `study.logo`)
-- `study-curves-all` (after tapping `curves.showAll`)
-- `study-curves-allOnly` (no review today: chart opened in all mode, no button)
+- `study-curves-allOnly` (no review today: chart opened on all cards)
+- `study-caughtUp-closed` (after tapping `curves.chart`: the mark and the caught-up texts again)
 Renders (`ScreenColorTests/StudyRenders`, store state only): `screen-study-curves-today-*`,
-`screen-study-curves-all-*`, and the morph frames `StudyRenders/curvesMorph()` at progress 0, 0.25, 0.5, 0.75, 1
+`screen-study-curves-allOnly-*`, `screen-study-curves-firstDay-*`, and the morph frames `StudyRenders/curvesMorph()` at progress 0, 0.25, 0.5, 0.75, 1
 (normal + Reduce Motion), like `launchMark`.
 
 ## Design notes (for design-lead, step 0, before ios-engineer starts)
@@ -140,10 +159,10 @@ winner with its fixes vs the same plus an unlabelled 90 % hairline: 7.5 vs 6.5 (
 winner with the label fixes: 8/10, "show to user". Decided: **no 90 % reference, prediction lighter, never dashed.**
 
 **Chart** (`MemoryChart`, Swift Charts; `LineMark` series for the lines with history, a `Canvas` in the chart
-background for Show all's older lines):
+background for the all-cards chart's older lines):
 - Lines: lead = `Theme.accent`, `Chart.leadWidth` 2 pt; today's others = `Theme.ink` at `Chart.lineOpacity` 0.35,
   `Chart.lineWidth` 1 pt. Lines with history are sampled at 120 even columns.
-- Show all's older cards: `Theme.ink`, `Chart.olderWidth` 0.5 pt, **only their last segment** (from `last_review`
+- Older cards (all-cards chart, AC 9): `Theme.ink`, `Chart.olderWidth` 0.5 pt, **only their last segment** (from `last_review`
   to the window's end, clipped at `start`; their `reviews` are not drawn), each sampled at 30 points crowded toward
   the review (quadratic spacing). Drawn as one layer on a `Canvas` in `chartBackground` (not Swift Charts series):
   each strand at `Chart.olderStrandOpacity` (0.35), the layer at `Chart.olderLayerOpacity(isDark:)` (0.2 light,
@@ -160,11 +179,9 @@ background for Show all's older lines):
   .disabled)) { Text("Now") }` (fit, so on a first day, with now on the plot's left edge, it shifts right instead of
   being cut; QA 2026-12-02), which puts it on the date labels' baseline (measured equal).
 - y: `.chartYScale(domain: low...1, range: .plotDimension(startPadding: Chart.floorMargin))`, `low` = the lowest R of every point of the lines shown (both parts), floored at
-  0.99 only if everything sits above it (so the domain never collapses). Today and Show all have different `low`;
-  the change animates with the toggle. `.chartYAxis { AxisMarks(position: .trailing, values: [low, 1]) {
-  AxisValueLabel { Text(percent) } } }`, default (centred) anchor: "100%" centres on the top edge, the low label
-  (`low` rounded to a whole percent, `.percent` format) on the floor line, which sits `Chart.floorMargin` (12 pt)
-  above the plot's bottom edge so no line touches the edge or the label (user, 2026-12-02). No grid lines or ticks.
+  0.99 only if everything sits above it (so the domain never collapses). The floor line sits `Chart.floorMargin`
+  (12 pt) above the plot's bottom edge so no line touches the edge (user, 2026-12-02). `.chartYAxis(.hidden)`: no
+  labels, grid lines or ticks (amendment 2026-12-06; the trailing "100%" / low labels pushed the plot off centre).
 - x: `.chartXScale(domain: start...end)`. `AxisMarks(values: [end])`, plus `start` only when
   `(now − start) / (end − start) > 0.25` (else it would crowd "Now"); `AxisValueLabel(anchor: .topTrailing` for end,
   `.topLeading` for start`, collisionResolution: .disabled, horizontalSpacing: 0)`, format
@@ -175,8 +192,8 @@ background for Show all's older lines):
 - Chart frame: full width minus 2 × 8 (= 24 pt screen margins), height = width × `Chart.aspect` (4:3, 265 pt on
   iPhone 17 Pro). Bottom padding `Spacing.m`, so with the stack's `Spacing.s` the chart sits 24 pt above "All caught
   up".
-- "Show all" / "Show today": `Button` with `.buttonStyle(.plain)`, `.body`, `Theme.ink`, `frame(minHeight: 44)`,
-  `.padding(.top, Spacing.xs)` below `study.nextDue`. Present only while the chart shows and Show all is available.
+- (Removed 2026-12-06: the "Show all" / "Show today" button.) While the chart shows, the title and the next-due
+  line read "Forgetting curves" / "The chance you recall each card, fading over time." in the same fonts and slots.
 - While the chart shows, the whole group gets `.padding(.bottom, Chart.liftAbove)` (120 pt): it sits at the optical
   centre (~45 % of the screen height) instead of the geometric one. At rest (logo) nothing changes.
 - Dynamic Type: labels scale (text styles); the chart keeps 4:3; the stack already scrolls (`centeredMessage`).
@@ -207,7 +224,8 @@ background for Show all's older lines):
   to be a value the view takes (e.g. `CurvesView`'s morph progress as an `Animatable` parameter), not hidden view
   state, so a render can draw any frame. Same approach as `LaCarteLaunchMark.frame(at:)`.
 
-**Show all toggle**: lines added or removed fade (`Motion.standard`), the y domain eases to its new `low` in the same
+**Show all toggle** (superseded 2026-12-06: the toggle is gone and `MemoryChart` is no longer `Animatable`; kept
+for history): lines added or removed fade (`Motion.standard`), the y domain eases to its new `low` in the same
 animation; nothing morphs. Implementation (QA 2026-12-02): `MemoryChart` is `Animatable` over x start/end, `low` and
 the older layer's opacity, and turns Swift Charts' own animations off (`.transaction { $0.animation = nil }`): Swift
 Charts eased the Now `RuleMark` but held the vectorized `LinePlot`s in the old scale until the animation ended, then
@@ -217,7 +235,7 @@ domain's values on each frame, and the start label shows only while now is more 
 the toggle, so it fades across that threshold instead of popping). With Reduce Motion on, the toggle is instant. The
 label is "Show today" (not "Today"), so it names the action, as "Show all" does (critic round 3).
 
-**Not decided by design, for the architect**: the client draws no `reviews` for older cards in Show all, so the all
+**Not decided by design, for the architect**: the client draws no `reviews` for older cards in the all-cards chart, so the all
 fetch could omit them (smaller response, easier AC 14). Contract unchanged for now.
 
 
@@ -225,11 +243,10 @@ fetch could omit them (smaller response, easier AC 14). Contract unchanged for n
 - New module `CurvesFeature` (`Sources/CurvesFeature/`): reducer, `CurvesView` (the mark ↔ chart in one view, so
   the morph has both ends), `Retrievability` + `CardCurve.points(in:)` (pure maths), `MemoryChart` (the chart).
   Study's own files change only by the hooks below, keeping the busy `StudyFeature/**` lane short.
-- `CurvesFeature.State`: `mode: Mode` (`.today`, `.all`), `today: Curves?`, `all: Curves?`,
-  `isShowAllAvailable: Bool` (false when opened in all mode), `isChartShown: Bool`, `isLoadingAll: Bool`.
-  Derived: `shown: Curves?`, `canOpen: Bool` (shown has cards).
-- Actions: `task` (view `.task`: prefetch today), `logoTapped`, `showAllTapped`, `todayTapped`,
-  `curvesResponse(Result<Curves, any Error>, Mode)`.
+- `CurvesFeature.State` (amended 2026-12-06): `plot: MemoryPlot?` (today's, or all cards' when none today),
+  `isChartShown: Bool`. Derived: `canOpen: Bool` (plot exists).
+- Actions: `task` (view `.task`: prefetch today), `logoTapped`, `chartTapped`, `todayResponse(Result<Curves, any
+  Error>)`, `allResponse(Result<Curves, any Error>)`.
 - Dependencies: `\.apiClient` (new endpoint `curves(since: Date?, from: Date) async throws -> Curves`), `\.date`,
   `\.calendar`.
 - Delegate actions: none.
@@ -238,8 +255,9 @@ fetch could omit them (smaller response, easier AC 14). Contract unchanged for n
   other phase, `nil` when it becomes anything else (AC 8). `StudyView.caughtUp` shows
   `CurvesView(store: store.scope(\.curves, action: \.curves))` in place of `LaCarteLaunchMark()`, with the text
   below unchanged; the `study.logo` id moves onto the mark inside `CurvesView`.
-- The morph and fades are view animations driven by `isChartShown` (view sends `logoTapped` inside
-  `withAnimation`, per `docs/tca-conventions.md`); Reduce Motion is read in the view.
+- The morph and fades are view animations driven by `isChartShown` (view sends `logoTapped` / `chartTapped` inside
+  the same `withAnimation`, per `docs/tca-conventions.md`); Reduce Motion is read in the view. `CurvesView`'s message
+  builder gets `isChartShown`, so Study swaps its texts in that animation.
 - `APIClient` models: `Curves { decay: Double; cards: [CardCurve] }`,
   `CardCurve { id: Card.ID; stability: Double; lastReview: Date; reviews: [CurveReview] }`,
   `CurveReview { reviewedAt: Date; rating: Rating; stabilityBefore: Double?; lastReviewBefore: Date? }`;
@@ -268,17 +286,20 @@ fetch could omit them (smaller response, easier AC 14). Contract unchanged for n
 ```
 Implementation: one query for cards (`last_review` not null, joined to `reviewlog` for `since`), one for their
 logs (`reviewed_at >= from`); `decay` from `deck._scheduler.parameters[20]`. No card text (the chart has no labels;
-keeps Show all small: about 100 bytes per review). No MCP tool: agents already have `review_history`, and they
+keeps the all-cards response small: about 100 bytes per review). No MCP tool: agents already have `review_history`, and they
 don't draw charts.
 
 ## Accessibility identifiers
 - `study.logo`: the caught-up mark; a button (label "Memory curves") once curves are loaded (AC 10).
-- `curves.chart`: the chart (label "Memory curves, N cards").
-- `curves.showAll`: "Show all" / "Show today" toggle.
+- `curves.chart`: the chart (label "Memory curves, N cards"); a button that closes it (amendment 2026-12-06).
+- `curves.title`: "Forgetting curves", in place of `study.message` while the chart shows.
+- `curves.caption`: "The chance you recall each card, fading over time.", in place of `study.nextDue` while the
+  chart shows.
+- (Removed 2026-12-06: `curves.showAll`.)
 
 ## Out of scope
 - Tapping a line to see its card, labels per line, zoom or scrolling the time axis (backlog if asked).
-- Collapsing the chart back into the logo; any chart elsewhere (Deck, Settings, widget).
+- Any chart elsewhere (Deck, Settings, widget).
 - Aggregates (median, bands), per-card retrievability in `find_notes` or other MCP tools.
 - The web app's version (backlog row 86): same endpoint and maths, an inline SVG under `/app`, after 034 v1.
 - Changing the scheduler, its parameters or the caught-up layout at rest.

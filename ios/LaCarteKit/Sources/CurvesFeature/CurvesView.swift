@@ -3,61 +3,61 @@ import ComposableArchitecture
 import DesignSystem
 import SwiftUI
 
-/// The caught-up mark, and once tapped the memory chart in its place (spec 035), around Study's caught-up `message`.
-/// The store is nil until Study creates the curves state: the mark then shows as it always did.
+/// The caught-up mark, and once tapped the memory chart in its place (spec 035), around Study's caught-up `message`,
+/// which gets whether the chart shows so its texts change in the same animation. The store is nil until Study creates
+/// the curves state: the mark then shows as it always did.
 public struct CurvesView<Message: View>: View {
   let store: StoreOf<CurvesFeature>?
-  let message: Message
+  let message: (_ isChartShown: Bool) -> Message
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  /// Once the chart has opened, the mark it closes back to is the still logo, not a second draw-in.
+  @State private var hasOpened = false
 
-  public init(store: StoreOf<CurvesFeature>?, @ViewBuilder message: () -> Message) {
+  public init(store: StoreOf<CurvesFeature>?, @ViewBuilder message: @escaping (_ isChartShown: Bool) -> Message) {
     self.store = store
-    self.message = message()
+    self.message = message
   }
 
   public var body: some View {
     CurvesMorph(
       progress: store?.isChartShown == true ? 1 : 0,
-      plot: store?.shown,
-      older: store?.all?.older ?? [],
+      plot: store?.plot,
       canOpen: store?.canOpen == true,
-      toggle: toggle,
+      drawsMarkIn: !hasOpened,
       reduceMotion: reduceMotion,
-      message: message,
+      message: message(store?.isChartShown == true),
       logoTapped: {
-        withAnimation(reduceMotion ? Theme.Motion.standard : Theme.Motion.curvesMorph) {
-          _ = store?.send(.logoTapped)
-        }
+        if store?.canOpen == true { hasOpened = true }
+        withAnimation(morph) { _ = store?.send(.logoTapped) }
       },
-      toggleTapped: { _ = store?.send(store?.mode == .all ? .todayTapped : .showAllTapped) }
+      chartTapped: {
+        withAnimation(morph) { _ = store?.send(.chartTapped) }
+      }
     )
-    .animation(reduceMotion ? nil : Theme.Motion.standard, value: store?.mode)
     .task { _ = store?.send(.task) }
   }
 
-  private var toggle: String? {
-    guard let store, store.isShowAllAvailable else { return nil }
-    return store.mode == .all ? "Show today" : "Show all"
+  /// Closing runs the same animation as opening, so the morph plays in reverse.
+  private var morph: Animation {
+    reduceMotion ? Theme.Motion.standard : Theme.Motion.curvesMorph
   }
 }
 
 /// One frame of the mark becoming the chart, a pure function of `progress` (0 = the mark, 1 = the chart), so renders
-/// can draw any frame. Normal motion: release (0–0.3), morph (0.3–0.75), reveal (0.65–1), with the frame growing and
-/// the group lifting until the morph ends. Reduce Motion: the layout jumps to the chart's at once, the mark fades out,
-/// then the chart fades in.
+/// can draw any frame and closing plays it backwards. Normal motion: release (0–0.3), morph (0.3–0.75), reveal
+/// (0.65–1), with the frame growing and the group lifting until the morph ends. Reduce Motion: the layout jumps to the
+/// chart's at once, the mark fades out, then the chart fades in.
 struct CurvesMorph<Message: View>: View, Animatable {
   nonisolated var progress: Double
   let plot: MemoryPlot?
-  /// Show all's older lines once fetched, also in today mode, so they fade out (see `MemoryChart.older`).
-  let older: [MemoryPlot.Line]
   let canOpen: Bool
-  /// The Show all / Show today title, nil when there is no toggle.
-  let toggle: String?
+  /// The mark at rest draws itself in (as on launch) until the chart has opened once.
+  var drawsMarkIn = true
   let reduceMotion: Bool
   let message: Message
   var logoTapped: () -> Void = {}
-  var toggleTapped: () -> Void = {}
+  var chartTapped: () -> Void = {}
 
   nonisolated var animatableData: Double {
     get { progress }
@@ -78,9 +78,14 @@ struct CurvesMorph<Message: View>: View, Animatable {
     VStack(spacing: Theme.Spacing.s) {
       MorphFrame(progress: layout) {
         if let plot, progress > 0 {
-          MemoryChart(plot: plot, older: older, showsLead: reduceMotion || progress >= 1)
+          MemoryChart(plot: plot, showsLead: reduceMotion || progress >= 1)
             .equatable()
             .opacity(chart)
+            .contentShape(.rect)
+            .onTapGesture(perform: chartTapped)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint("Shows the logo again")
+            .accessibilityAction { chartTapped() }
             .overlayPreferenceValue(LeadTargets.self) { targets in
               if !reduceMotion, progress >= Self.morph.lowerBound, progress < 1 {
                 GeometryReader { geometry in
@@ -100,28 +105,17 @@ struct CurvesMorph<Message: View>: View, Animatable {
       .padding(.horizontal, Theme.Spacing.s)
       .padding(.bottom, Theme.Spacing.m)
       message
-      if let toggle, progress > 0 {
-        Button(toggle, action: toggleTapped)
-          .buttonStyle(.plain)
-          .font(.body)
-          .foregroundStyle(Theme.ink)
-          .frame(minHeight: 44)
-          .padding(.top, Theme.Spacing.xs)
-          .opacity(chart)
-          .frame(maxHeight: layout < 1 ? 48 * layout : nil, alignment: .top)
-          .accessibilityIdentifier("curves.showAll")
-      }
     }
     .multilineTextAlignment(.center)
     .padding(.bottom, Theme.Chart.liftAbove * layout)
   }
 
-  /// The launch mark at rest (it draws itself in), the releasing logo once the morph starts. A button once curves
-  /// are loaded; until then the tap gesture stays (so the mark keeps its identity) but VoiceOver sees an image
-  /// (AC 9), and the reducer ignores the tap.
+  /// The launch mark at rest (it draws itself in), the releasing logo once the morph starts or after a close. A
+  /// button once curves are loaded; until then the tap gesture stays (so the mark keeps its identity) but VoiceOver
+  /// sees an image (AC 9), and the reducer ignores the tap.
   private func mark(release: Double) -> some View {
     Group {
-      if release > 0 {
+      if release > 0 || !drawsMarkIn {
         LaCarteLogo(release: release)
       } else {
         LaCarteLaunchMark()
@@ -257,8 +251,8 @@ private struct MorphOverlay: View {
     store: Store(initialState: CurvesFeature.State()) { CurvesFeature() } withDependencies: {
       $0.apiClient.curves = { _, _ in .preview }
     }
-  ) {
-    Text("All caught up").font(.cardFace).foregroundStyle(Theme.ink)
+  ) { isChartShown in
+    Text(isChartShown ? "Forgetting curves" : "All caught up").font(.cardFace).foregroundStyle(Theme.ink)
   }
   .background(Theme.background)
 }
