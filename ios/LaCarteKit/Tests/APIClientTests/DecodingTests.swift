@@ -143,16 +143,6 @@ struct DecodingTests {
     #expect(cached == stats)
   }
 
-  /// Spec 024 #9: Study's count, from `/stats` alone.
-  @Test func toReviewCountsNewCardsUpToTheEndOfTodaysBatch() {
-    var stats = DeckStats(total: 120, due: 64, new: 45, reviewedToday: 30, nextDue: nil, newToday: 19, dueNew: 45)
-    #expect(stats.toReview == 19 + 11)
-    stats.dueNew = 0
-    #expect(stats.toReview == 64)
-    stats.dueNew = 5
-    #expect(stats.toReview == 59 + 5)
-  }
-
   /// Spec 037: `Server-Timing` as the API sends it (`app;dur=12.4`), and as proxies may extend it.
   @Test func readsTheServerTimingAppDuration() {
     #expect(Reviewed.serverMs(serverTiming: "app;dur=12.4") == 12)

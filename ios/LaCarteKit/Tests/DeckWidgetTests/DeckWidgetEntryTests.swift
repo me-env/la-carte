@@ -29,6 +29,17 @@ struct DeckWidgetEntryTests {
     #expect(DeckWidgetEntry.Content.make(result: .failure(Offline()), cached: stats) == .stats(stats))
   }
 
+  /// Spec 047 #8: the cached stats read as the counter Study showed when they were fetched.
+  @Test func aCachedStatsShowsItsLaddersCounter() throws {
+    let report = DeckStats(
+      total: 42, due: 16, new: 8, reviewedToday: 1, nextDue: nil, dueNew: 8, reviewsTotal: 9, reviewsDone: 1
+    )
+    guard case let .stats(cached) = DeckWidgetEntry.Content.make(result: .failure(Offline()), cached: report) else {
+      throw Offline()
+    }
+    #expect(DeckWidgetEntry.statusText(cached) == "8 to review")
+  }
+
   @Test func aFailedFetchWithoutCacheIsUnavailable() {
     #expect(DeckWidgetEntry.Content.make(result: .failure(Offline()), cached: nil) == .unavailable)
   }
@@ -70,32 +81,43 @@ struct DeckWidgetEntryTests {
     #expect(DeckWidgetEntry.streakText(0) == "Start a streak today")
   }
 
-  /// Spec 024 #18.
+  func scenario(_ id: String) throws -> DeckStats {
+    let entry = DeckWidgetEntry.scenarios(calendar: calendar).first { $0.id == id }?.entry
+    guard case let .stats(stats) = entry?.content else { throw Offline() }
+    return stats
+  }
+
+  /// Specs 024 #18, 047 #7.
   @Test func accessibilityText() throws {
-    let scenarios = Dictionary(uniqueKeysWithValues: DeckWidgetEntry.scenarios(calendar: calendar).map {
-      ($0.id, $0.entry.content)
-    })
-    func text(_ id: String) throws -> String {
-      guard case let .stats(stats) = scenarios[id] else { throw Offline() }
-      return DeckWidgetEntry.accessibilityText(stats: stats)
-    }
+    func text(_ id: String) throws -> String { DeckWidgetEntry.accessibilityText(stats: try scenario(id)) }
     #expect(try text("zero") == "Start a streak today, no cards yet")
     #expect(try text("nine") == "9-day streak, today still to do, 8 to review")
     #expect(try text("three") == "3-day streak, studied today, all caught up")
-    #expect(try text("eightHundred") == "800-day streak, today still to do, 5 to review")
+    #expect(try text("eightHundred") == "800-day streak, today still to do, 4 to review")
+    #expect(try text("atRisk") == "1-day streak, studied today, 8 at risk")
+    #expect(try text("newStep") == "12-day streak, studied today, 6 new")
+
+    let backFromABreak = DeckStats(
+      total: 42, due: 8, new: 0, reviewedToday: 0, nextDue: nil, streak: 9, atRiskTotal: 8, history: "sp"
+    )
+    #expect(DeckWidgetEntry.accessibilityText(stats: backFromABreak) == "9-day streak, today still to do, 8 at risk")
   }
 
-  @Test func statusTextUsesStudysCount() {
-    var stats = stats
+  /// Spec 047 #6, #9: the status line is Study's counter.
+  @Test func statusTextIsStudysCounter() throws {
+    let expected = [
+      "zero": "No cards yet", "three": "All caught up", "nine": "8 to review", "sixty": "3 to review",
+      "twoHundred": "12 to review", "eightHundred": "4 to review", "atRisk": "8 at risk", "report": "8 to review",
+      "newStep": "6 new",
+    ]
+    for (id, text) in expected {
+      #expect(DeckWidgetEntry.statusText(try scenario(id)) == text, "\(id)")
+    }
+  }
+
+  /// Every step done with cards still due: Study's fallback, "{due} to review".
+  @Test func statusTextFallsBackToTheDueCount() {
     #expect(DeckWidgetEntry.statusText(stats) == "8 to review")
-    stats.dueNew = 8
-    stats.newToday = 14
-    #expect(DeckWidgetEntry.statusText(stats) == "1 to review")
-    stats.due = 0
-    stats.dueNew = 0
-    #expect(DeckWidgetEntry.statusText(stats) == "All caught up")
-    stats.total = 0
-    #expect(DeckWidgetEntry.statusText(stats) == "No cards yet")
   }
 
   @Test func nextDueWithinADayShowsTheTime() {

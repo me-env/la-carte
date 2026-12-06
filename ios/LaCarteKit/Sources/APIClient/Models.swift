@@ -377,12 +377,6 @@ public struct DeckStats: Equatable, Sendable {
     self.streakStart = streakStart
   }
 
-  /// The count Study shows (spec 021 decision 6): due reviews, plus new cards up to the end of today's batch.
-  public var toReview: Int {
-    let batchLeft = milestone > 0 ? milestone - newToday % milestone : dueNew
-    return (due - dueNew) + min(dueNew, batchLeft)
-  }
-
   /// Calendar days in the device's time zone, in the Gregorian calendar whatever the user's calendar setting.
   public static var calendar: Calendar {
     var calendar = Calendar(identifier: .gregorian)
