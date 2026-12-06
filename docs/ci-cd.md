@@ -80,6 +80,8 @@ Screenshots: each UI job uploads its own artifact (`screenshots-smoke`, `screens
 before the upload, `ci/artifact-safe-names.sh qa/screenshots` replaces the characters `upload-artifact` rejects
 (`" : < > | * ?`, CR, LF) with `_`: one such name (an XCUITest attachment named
 `Debug description for "NotificationShortLookView" …`) failed the whole upload of a shard in run 45925206158.
+A failed test's screen recording is in `recordings/<test>.mp4` with `<test>.activities.tsv` (XCTest steps at video
+seconds, docs/testing.md), in every UI artifact.
 
 ### Failure summary
 
@@ -141,10 +143,10 @@ server; ≈ 190 MB each, idle between requests, no `--reload`) and the simulator
 `ci/host-load.sh` samples the runner every 5 s for the whole job (load, CPU %, free / compressed memory, swap,
 pageins, swapouts, top 6 processes by CPU with their priority; simulator processes such as `LaCarte`, `SpringBoard`,
 `backboardd` show up as host processes). Each sample ends with a `mem MB:` line (RSS per group: the app with its
-extensions, the UI test runner, the APIs (python), the rest of the simulator, xcodebuild, and the 3 largest
-processes), so app memory growth can be told apart from pressure on the whole runner. The step `Host load` puts the 10 worst samples on the run's page and copies
-the log to the artifact (`screenshots-e2e` → `ci-e2e/logs/host-load.log`). Line up a stall with a test log's
-`started` time + `t =` offset (UTC on the runner).
+extensions, the UI test runner, the APIs (Python + their uv parents), the rest of the simulator, xcodebuild, and the
+3 largest processes), so app memory growth can be told apart from pressure on the whole runner. The step `Host load`
+puts the 10 worst samples on the run's page and copies the log to the artifact (`screenshots-e2e` →
+`ci-e2e/logs/host-load.log`). Line up a stall with a test log's `started` time + `t =` offset (UTC on the runner).
 
 Measured 2026-12-03 (before the sampler): E2E passed 16 runs in a row (11 on `xcode-27`) until spec 040 merged
 (26bc2e2), then failed 5 of 5 attempts. Each failure is a stall of 1–2 min that slows everything at once: the API
@@ -167,6 +169,30 @@ extra xcodebuild args through yet, and each live test must be safe to rerun afte
 InstantFrame posts a card to the EMPTY API and deletes it at the end; a leftover card would break
 `testStudy_emptyDeck_liveAPI`). Until both land, E2E does not retry. The new `mem MB:` lines tell whether the app
 or the runner causes the pressure.
+
+2026-12-06 (cicd-lead, the 26 sampled E2E runs of 2026-12-03..06): the simulator's own system services starve the
+runner, not this job's concurrency. Inside the job run one simulator (no clones: `UI_POOL_SIZE=1`, `UI_WORKERS=1`),
+one `xcodebuild test-without-building` (no build), the four APIs + capture server (≈ 1 % of the sampled CPU) and
+the failed-test recording (no encoder in the samples). Load average sits at 400–580 (median per run) in green and red
+runs alike, free RAM ≈ 100–160 MB, compressed memory grows from 0.45 to 1.8 GB during the job, and the sampler
+itself misses up to 152 s (the VM froze). Of the top-6 CPU samples: `diagnosticd` 30 % (the simulator streams every
+system log live), `LaCarte` 22 %, `apsd` 8 %, xcodebuild 3 %, then widget extensions (Health, Fitness, Calendar,
+News, Safari), `amsengagementd`, `STExtractionService`, `BackgroundShortcutRunner` and host Spotlight
+(`mds_stores` ≈ 250 MB). A fresh iOS 27 boot runs ≈ 290 simulator processes whose RSS sums to ≈ 29 GB on a 7 GB
+runner. Bigger runner: checked again, not possible (`gh api orgs/me-env` → plan `free`; the org's hosted-runners API
+answers "not supported for this organization").
+**Change: a lean E2E simulator.** `SIM_LEAN=1 ci/boot-simulator.sh` (E2E job only) disables and stops 35 launchd
+jobs the app never uses (`LEAN_JOBS`: chronod and so every widget extension, push, Health/Fitness, Spotlight, Siri
+and Apple Intelligence, News/Weather/Tips/Game Center, Screen Time), right after the boot (≈ 26 s locally, during the
+artifact download), and the
+job turns off the runner's Spotlight (`mdutil -a -i off`). Measured locally on a fresh iOS 27.0 boot, first 4 min:
+291 → 201 simulator processes, 521 → 374 CPU s, 29.1 → 21.0 GB summed RSS (−28 % each). `simctl boot
+--disabledJob` has no effect on iOS 27 (the jobs still ran), hence `launchctl disable` + `bootout` after boot; the
+simulator refuses `log config` for the system mode, so the live log stream stays. The disables outlive `simctl
+erase`, and with 7 more jobs disabled (Watch/Wallet companions, account sync) the next boot never finished: CI only,
+on its fresh device. Local check: the 17 live tests passed on a simulator trimmed after boot (all 42 jobs; `CI=1 scripts/e2e.sh`,
+7.6 min). Not for the mock shards: the widget shard needs chronod. Compare a run's `host-load.log` with the numbers
+above before extending it.
 
 ## Runner and Xcode
 

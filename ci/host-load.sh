@@ -5,8 +5,8 @@
 # since the last sample) and the top 6 processes by CPU (%CPU, scheduling priority, RSS MB, command; simulator
 # processes such as LaCarte, SpringBoard, backboardd are host processes too), then one `mem` line: resident memory
 # (RSS) per group, to tell the app's own growth apart from pressure on the whole machine: the app (LaCarte, its
-# widget and other extensions), the UI test runner, the APIs (python), the rest of the simulator (CoreSimulator
-# processes), xcodebuild, and the 3 largest processes. Runs until killed.
+# widget and other extensions), the UI test runner, the APIs (Python + their uv parents), the rest of the simulator
+# (CoreSimulator processes), xcodebuild, and the 3 largest processes. Runs until killed.
 #
 #   ci/host-load.sh <log> &     # start (the workflow kills it, or it stops when its parent step ends)
 #   ci/host-load.sh --summary <log>   # the 10 worst samples by load (on the run's page, `if: always()`)
@@ -54,7 +54,7 @@ while :; do
     { mb = $1 / 1024; c = $2; for (i = 3; i <= NF; i++) c = c " " $i; n = split(c, p, "/"); name = p[n]
       if (c ~ /LaCarteUITests-Runner/) runner += mb
       else if (c ~ /\/LaCarte[^\/]*\.app\//) app += mb
-      else if (name ~ /^(python|uvicorn)/) api += mb
+      else if (tolower(name) ~ /^(python|uvicorn|uv$)/) api += mb
       else if (c ~ /CoreSimulator|\.simruntime/) sim += mb
       else if (name == "xcodebuild") xcb += mb
       # the 3 largest processes (insertion into top[1..3])

@@ -49,6 +49,33 @@ step "booting $SIMULATOR ($OS): $UDID"
 xcrun simctl boot "$UDID" 2>/dev/null || true  # already booted is fine
 xcrun simctl bootstatus "$UDID" -b >/dev/null
 step "booted"
+# SIM_LEAN=1 (the E2E job): stop and disable system services the app never uses, so the 3-vCPU / 7 GB runner has room
+# for the app, the test runner and the local APIs. A fresh iOS 27 boot runs ≈ 290 processes; these jobs and what they
+# start (Health/Fitness/News/Calendar widget extensions via chronod, Spotlight, Siri and Apple Intelligence, Screen
+# Time, push) took 28 % of its CPU and RSS in the first 4 min (docs/ci-cd.md → E2E host load). Not for the mock
+# shards: the widget shard needs chronod. A job missing from a runtime is skipped (errors ignored).
+# CI only: the disables outlive `simctl erase`, and with more jobs disabled (Watch/Wallet) a later boot never finished.
+LEAN_JOBS=(
+  com.apple.chronod com.apple.apsd com.apple.amsengagementd
+  com.apple.healthd com.apple.healthappd com.apple.fitnessintelligenced com.apple.fitnesscoachingd com.apple.finhealthd
+  com.apple.searchd com.apple.hybridsearchd com.apple.spotlightknowledged com.apple.spotlightknowledged.updater
+  com.apple.mediaanalysisd com.apple.photoanalysisd
+  com.apple.siriinferenced com.apple.siriknowledged com.apple.sirittsd com.apple.siriactionsd com.apple.siri.context.service
+  com.apple.intelligenceplatformd com.apple.intelligencecontextd com.apple.intelligenceflowd
+  com.apple.knowledgeconstructiond
+  com.apple.newsd com.apple.weatherd com.apple.tipsd com.apple.gamed com.apple.itunescloudd com.apple.icloudmailagent
+  com.apple.remotemanagementd com.apple.MapKit.SnapshotService com.apple.routined
+  com.apple.ScreenTimeAgent com.apple.familycircled com.apple.FamilyControlsAgent
+)
+if [ "${SIM_LEAN:-}" = 1 ]; then
+  # disable: launchd won't start it again on demand; bootout: stop it now. One `simctl spawn` per call (≈ 0.3 s
+  # locally): a simulator /bin/sh can't start simulator programs ("DYLD_ROOT_PATH not set").
+  for j in "${LEAN_JOBS[@]}"; do
+    xcrun simctl spawn "$UDID" launchctl disable "system/$j" 2>/dev/null || true
+    xcrun simctl spawn "$UDID" launchctl bootout "system/$j" 2>/dev/null || true
+  done
+  step "lean: stopped ${#LEAN_JOBS[@]} system jobs; $(xcrun simctl spawn "$UDID" launchctl list | awk 'NR > 1 && $1 != "-"' | wc -l | tr -d ' ') jobs running"
+fi
 # No "slide to type" intro over the first keyboard a test opens (it swallowed typing in testDeck_addFromDeck).
 # iOS 26+ reads the flag from com.apple.keyboard.preferences; older runtimes from com.apple.Preferences.
 for domain in com.apple.keyboard.preferences com.apple.Preferences; do
