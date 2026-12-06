@@ -381,7 +381,6 @@ jobs:
           - name: widget
             tests: >-
               -only-testing:LaCarteUITests/WidgetUITests
-              -only-testing:LaCarteUITests/DeckFilterUITests
           - name: study-menu
             tests: >-
               -only-testing:LaCarteUITests/StudyMenuUITests
@@ -435,6 +434,7 @@ jobs:
               -only-testing:LaCarteUITests/CurvesUITests
               -only-testing:LaCarteUITests/StudyLineBreakUITests
               -only-testing:LaCarteUITests/StudyRevealLiftUITests
+              -only-testing:LaCarteUITests/DeckFilterUITests
           - name: rest
             tests: >-
               -only-testing:LaCarteUITests
