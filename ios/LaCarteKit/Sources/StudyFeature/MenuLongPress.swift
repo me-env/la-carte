@@ -43,14 +43,18 @@ struct MenuLongPress: ViewModifier {
       if recognizer.state == .began { onBegan() }
     }
 
-    /// A view that claims its own long press (editable text, the caught-up logo) keeps it: the menu waits for that
-    /// one to fail. Both fire at 0.5 s, so without the wait either could win.
+    /// A view that claims its own long press (editable text, the caught-up logo) keeps it: the menu doesn't begin on a
+    /// touch a `LongPressClaim` receives. Checked at 0.5 s, when the touch's recognizers are settled, so it never races.
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-      func gestureRecognizer(
-        _ recognizer: UIGestureRecognizer,
-        shouldRequireFailureOf other: UIGestureRecognizer
-      ) -> Bool {
-        other is LongPressClaim.Recognizer
+      private weak var touch: UITouch?
+
+      func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        self.touch = touch
+        return true
+      }
+
+      func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+        !(touch?.gestureRecognizers ?? []).contains { $0 is LongPressClaim.Recognizer }
       }
     }
   }
