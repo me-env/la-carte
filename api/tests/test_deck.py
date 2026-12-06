@@ -84,7 +84,8 @@ def test_next_due_is_the_earliest_due_strictly_after_now(session):
     later = deck.review_card(session, USER, later.id, Rating.easy, now=now)
     assert now < soon.due < later.due
 
-    assert deck.stats(session, USER, now=now).next_due == soon.due
+    # `soon` is learning: servable LEARNING_LEAD before its due (spec 048).
+    assert deck.stats(session, USER, now=now).next_due == soon.due - deck.LEARNING_LEAD
     assert deck.stats(session, USER, now=soon.due).next_due == later.due  # strictly after now
     assert deck.stats(session, USER, now=later.due).next_due is None
 

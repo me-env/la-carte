@@ -66,13 +66,15 @@ Rules:
   field/direction, never a value (photo URLs are private; they're never logged).
 - **Sibling burying**: `deck.SIBLING_BURY = 6 h` cap. A card reviewed at `t` (its latest review) holds its
   siblings until `min(t + 6 h, its current due)`: never past its own next due (spec 014, user decision
-  2026-11-22; its own reviews don't bury it). A `learning` / `relearning` card is never buried. The servable queue
+  2026-11-22; its own reviews don't bury it). A `learning` / `relearning` card is never buried, and is ready
+  `deck.LEARNING_LEAD = 15 s` before its `due` (spec 048: a failed card comes back without a last-seconds
+  countdown; review cards keep their exact due, as FSRS counts whole days). The servable queue
   (`deck._queue`) = due, not buried, at most one card per note, in one order (specs 021, 022): `learning` /
   `relearning` cards by `due`, then `review` cards lowest FSRS retrievability first
   (`Scheduler.get_card_retrievability` at `now`), then new cards oldest first (`_card_order`); ties by `due`, then
   `_card_order`, then id. The first card of a note in that order is its one servable card. It backs
   `/cards/due`, `due_cards`, `stats.due`, and `stats.next_due` (earliest time a card not servable now
-  becomes servable: `max(due, every sibling's hold)`, just `due` for a (re)learning card). `total` / `new` count
+  becomes servable: `max(due, every sibling's hold)`, `due - LEARNING_LEAD` for a (re)learning card). `total` / `new` count
   cards. `Note.next` reads the same queue, spec 028 (`deck._candidates`: every non-held card with its ready time,
   in queue order; `next` = the note's first card ready now, else its earliest ready one, ties by queue order).
 - **Due-date spreading (spec 023)**: `deck._scheduler` runs with `enable_fuzzing=False`; `deck.review_card` does
@@ -414,6 +416,7 @@ Changes flow up as delegates: `CardEditor.saved` → Deck/App; `Settings.serverC
 | `LA_CARTE_ACTIVITY_URL` | Where activity is sent instead of the API URL; in `mock*` modes activity is sent only when this is set (spec 029) |
 | `LA_CARTE_LATENCY_MS` | Mock modes: each Study call (`dueCards`, `upcomingCards`, `stats`, `review`, `reportCard`) waits that long first (spec 040) |
 | `LA_CARTE_DUE_IN` | Mock modes: every card is a started review due that many seconds after launch (negative = already due), served by the real clock (spec 040) |
+| `LA_CARTE_RELEARN_IN` | Mock modes: like `LA_CARTE_DUE_IN`, but every card is `relearning` (last reviewed 10 min before its due), so the 15 s learning lead shows (spec 048) |
 | `LA_CARTE_KEEP_QUEUE=1` | Keep Study's queue snapshot across a launch that sets `LA_CARTE_API`, `LA_CARTE_API_URL` or `LA_CARTE_API_TOKEN` (otherwise `bootstrap()` deletes it, spec 040) |
 
 On device the theme lives in the **App Group suite** `UserDefaults(suiteName: AppGroup.id)` (spec 007):
