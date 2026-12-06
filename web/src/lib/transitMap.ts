@@ -29,6 +29,11 @@ export const mapMetrics = {
   halo: 2,
   /** Tier (e): other lines may cover at most this many label heights of a label (a steep crossing, not along it). */
   labelCrossing: 1.5,
+  /** A label's first and last letter: this many label heights wide at either end of its glyph box. */
+  labelEnd: 0.4,
+  /** Its own lines may still pass above or below a first or last letter: this many label heights of the box's top and
+   *  bottom are not the letter's body. */
+  labelEndInset: 0.2,
   placeLimit: 3,
   placeShift: 12,
   road: 3,
@@ -322,7 +327,8 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
   }
 
   // The target's keep-out: its row band (ring + clearance above and below) 75 px either side, its column band 40 px
-  // above and below. A label may enter it only beyond its own dot (seen from the target, on either axis).
+  // above and below. A label may enter the row band only beyond its own dot with that dot on the label's row, the
+  // column band only beyond it with the dot in the label's column: its dot between it and the target.
   const centre = point(0, 0);
   const band = m.target / 2 + m.labelClearance;
   const inKeepOut = (rect: Rect, own: Point, ownRadius: number) => {
@@ -330,7 +336,9 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
     const column = { x: centre.x - band, y: centre.y - 40, width: 2 * band, height: 80 };
     const beyondX = own.x > centre.x ? rect.x >= own.x + ownRadius : rect.x + rect.width <= own.x - ownRadius;
     const beyondY = own.y > centre.y ? rect.y >= own.y + ownRadius : rect.y + rect.height <= own.y - ownRadius;
-    return (intersects(rect, row) || intersects(rect, column)) && !beyondX && !beyondY;
+    const ownRow = own.y + ownRadius > rect.y && own.y - ownRadius < rect.y + rect.height;
+    const ownColumn = own.x + ownRadius > rect.x && own.x - ownRadius < rect.x + rect.width;
+    return (intersects(rect, row) && !(beyondX && ownRow)) || (intersects(rect, column) && !(beyondY && ownColumn));
   };
 
   // Neighbour labels, nearest the target first: 8 slots around the dot, one line, never wrapped.
@@ -360,10 +368,18 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
       const [kp, kq] = [key(p), key(q)];
       return kp[0]! - kq[0]! || kp[1]! - kq[1]! || kp[2]! - kq[2]!;
     });
+    // No line through a first or last letter: another line stays out of the glyph box's ends (the halo cuts the
+    // rest), its own lines out of the letters' body (the ends without the top and bottom `labelEndInset`).
+    const end = m.labelEnd * size.height;
+    const body = m.labelEndInset * size.height;
+    const endsClear = (rect: Rect) =>
+      [rect.x, rect.x + rect.width - end].every(
+        (x) => !crossesStroke({ x, y: rect.y + body, width: end, height: rect.height - 2 * body }),
+      );
     const candidates: { rect: Rect; away: boolean; clear: boolean; ownOnly: boolean; crossing: boolean }[] = [];
     for (const d of directions) {
       // Beside the dot: centred on it, then raised, then lowered by a third of the label's height. Above/below:
-      // centred, then slid away from the target by a sixth, a third, a half of the label's width.
+      // centred, then slid by a sixth, a third, a half of the label's width, away from the target before toward it.
       const sideways = c.x >= centre.x ? 1 : -1;
       const shifts: [number, number][] =
         Math.abs(Math.sin(d)) < 0.1
@@ -373,7 +389,7 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
               [0, size.height / 3],
             ]
           : Math.abs(Math.cos(d)) < 0.1
-            ? [0, 1, 2, 3].map((k) => [(sideways * k * size.width) / 6, 0])
+            ? [0, 1, -1, 2, -2, 3, -3].map((k) => [(sideways * k * size.width) / 6, 0])
             : [[0, 0]];
       for (const [dx, dy] of shifts) {
         const base = slot(c, r, d, size);
@@ -412,16 +428,17 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
           rect,
           away: angleDistance(d, away) <= Math.PI / 2 + 0.01,
           clear: !crossesStroke(inset(rect, -m.halo)),
-          ownOnly: !crossesStroke(inset(rect, -m.halo), index),
+          ownOnly: !crossesStroke(inset(rect, -m.halo), index) && endsClear(rect),
           crossing:
             strokeCover(rect, index) <= m.labelCrossing * rect.height &&
-            !crossesStroke(inset({ ...rect, width: 6 }, -m.halo), index) &&
-            !crossesStroke(inset({ ...rect, x: rect.x + rect.width - 6, width: 6 }, -m.halo), index),
+            !crossesStroke({ ...rect, width: end }, index) &&
+            !crossesStroke({ ...rect, x: rect.x + rect.width - end, width: end }, index) &&
+            endsClear(rect),
         });
       }
     }
     // Tiers, first hit wins: away and clear; any clear; away crossing only its own lines; any such; away, other lines
-    // crossing it steeply (under the halo); any such.
+    // crossing it steeply between its first and last letter (under the halo); any such.
     const tiers = [
       (k: (typeof candidates)[number]) => k.away && k.clear,
       (k: (typeof candidates)[number]) => k.clear,

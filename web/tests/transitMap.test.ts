@@ -22,6 +22,7 @@ import chateletMap from "./fixtures/station-map/chatelet-map.json";
 import grandsBoulevards from "./fixtures/station-map/grands-boulevards-map.json";
 import laDefense from "./fixtures/station-map/la-defense-map.json";
 import republique from "./fixtures/station-map/republique-map.json";
+import sentier from "./fixtures/station-map/sentier-map.json";
 import { textBox } from "./textBox";
 
 const mapOf = (card: unknown) => (card as Card).transit!.map!;
@@ -31,6 +32,7 @@ const fixtures: [string, TransitMap][] = [
   ["La Défense", mapOf(laDefense)],
   ["Grands Boulevards", mapOf(grandsBoulevards)],
   ["République", mapOf(republique)],
+  ["Sentier", mapOf(sentier)],
 ];
 
 const { side, fade } = mapMetrics;
@@ -182,33 +184,43 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
 });
 
 describe("busy stations keep their names (the label revision, real tracks)", () => {
-  const named = (card: unknown) =>
+  const named = (card: unknown, kind: "station" | "place") =>
     layoutMap(mapOf(card), textBox)
-      .labels.filter((l) => l.kind === "station")
+      .labels.filter((l) => l.kind === kind)
       .map((l) => l.text);
 
-  it("Châtelet names Hôtel de Ville and Les Halles among its neighbours", () => {
-    expect(named(chateletMap)).toEqual(
-      expect.arrayContaining(["Hôtel de Ville", "Les Halles", "Pont Neuf", "Cité", "Pont Marie", "Pyramides"]),
+  it("Châtelet names all seven neighbours, and Sainte-Chapelle", () => {
+    expect(named(chateletMap, "station").sort()).toEqual(
+      ["Cité", "Hôtel de Ville", "Les Halles", "Louvre–Rivoli", "Pont Marie", "Pont Neuf", "Pyramides"].sort(),
     );
+    expect(named(chateletMap, "place")).toContain("SAINTE-CHAPELLE");
   });
 
-  it("République names six of its eight neighbours, Temple off the target's row", () => {
-    expect(named(republique)).toEqual(
-      expect.arrayContaining([
-        "Temple",
-        "Arts et Métiers",
-        "Filles du Calvaire",
-        "Goncourt",
-        "Parmentier",
-        "Oberkampf",
-      ]),
-    );
+  it("Châtelet's lines map names all seven neighbours", () => {
+    expect(named(chateletLines, "station")).toHaveLength(7);
   });
 
-  it("Grands Boulevards names Bonne Nouvelle and the Louvre", () => {
-    const layout = layoutMap(mapOf(grandsBoulevards), textBox);
-    expect(layout.labels.map((l) => l.text)).toEqual(expect.arrayContaining(["Bonne Nouvelle", "LOUVRE"]));
+  it("République names six of its eight neighbours, Temple off the target's row, and Pompidou Centre", () => {
+    const names = named(republique, "station");
+    expect(names).toHaveLength(6);
+    expect(names).toEqual(
+      expect.arrayContaining(["Temple", "Arts et Métiers", "Filles du Calvaire", "Goncourt", "Parmentier"]),
+    );
+    expect(named(republique, "place")).toEqual(["POMPIDOU CENTRE"]);
+  });
+
+  it("Grands Boulevards names Bonne Nouvelle, Opéra and the Louvre", () => {
+    expect(named(grandsBoulevards, "station")).toEqual(["Bonne Nouvelle", "Opéra"]);
+    expect(named(grandsBoulevards, "place")).toEqual(["LOUVRE"]);
+  });
+
+  it("Sentier names Bourse, Arts et Métiers and the Louvre", () => {
+    expect(named(sentier, "station")).toEqual(["Bourse", "Arts et Métiers"]);
+    expect(named(sentier, "place")).toEqual(["LOUVRE"]);
+  });
+
+  it("La Défense names both its neighbours", () => {
+    expect(named(laDefense, "station")).toHaveLength(2);
   });
 });
 
@@ -275,6 +287,8 @@ describe("the map's accessibility label", () => {
   });
 
   it("leaves out an empty 'Near'", () => {
-    expect(mapLabel(mapOf(laDefense), true)).toBe("Map around La Défense. Lines 1. Next to: Esplanade de La Défense");
+    expect(mapLabel(mapOf(laDefense), true)).toBe(
+      "Map around La Défense. Lines 1. Next to: Esplanade de La Défense, Pont de Neuilly",
+    );
   });
 });
