@@ -304,7 +304,9 @@ final class CurvesUITests: XCTestCase {
     let rest = restingState(app)
     snapshot("study-curves-live-caughtUp", appearance: .light)
     assertLogoIsButton(logo, "live")
-    openChart(app, logo: logo)
+    // This test checks the live data; "at once" is the mock tests' (locally ≈ 0.4 s). The CI E2E runner, overloaded
+    // (load average ≈ 600 on 3 CPUs), drew the morph ≈ 2.5 s after the tap (run 47665596673's recording).
+    openChart(app, logo: logo, timeout: 6)
     XCTAssertEqual(el(app, "curves.chart").label, "Memory curves, \(count) cards", "live chart label")
     assertChartTexts(app, rest)
     snapshot("study-curves-live-today", appearance: .light)
@@ -335,10 +337,11 @@ final class CurvesUITests: XCTestCase {
                   + "label '\(logo.label)'", file: file, line: line)
   }
 
-  /// Taps the logo; the chart must appear within 1.5 s. With `frames`, attaches the screens sampled during the morph.
+  /// Taps the logo; the chart must appear within `timeout` (1.5 s, the mock tests' "at once"). With `frames`, attaches
+  /// the screens sampled during the morph.
   @MainActor
   private func openChart(_ app: XCUIApplication, logo: XCUIElement, frames name: String? = nil,
-                         appearance: XCUIDevice.Appearance = .light,
+                         appearance: XCUIDevice.Appearance = .light, timeout: TimeInterval = 1.5,
                          file: StaticString = #filePath, line: UInt = #line) {
     logo.tap()
     if let name {
@@ -347,7 +350,7 @@ final class CurvesUITests: XCTestCase {
         attach(frame.image, "\(name)-t\(String(format: "%04d", frame.ms))-\(suffix)")
       }
     }
-    XCTAssertTrue(el(app, "curves.chart").waitFor(timeout: 1.5), "curves.chart missing after tapping study.logo",
+    XCTAssertTrue(el(app, "curves.chart").waitFor(timeout: timeout), "curves.chart missing after tapping study.logo",
                   file: file, line: line)
     settle(1.2)
   }

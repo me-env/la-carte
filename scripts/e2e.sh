@@ -5,6 +5,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$(dirname "$0")/_proc.sh"; stage "e2e: setup"  # stage lines + "still waiting at" warnings
 RUN="${1:-e2e-$(date +%Y%m%d-%H%M%S)}"
+# Extra args (`-only-testing:…`, `-test-iterations N`) replace the default live-test list, e.g. to rerun one test.
+ONLY=("${@:2}")
 # Free ports picked by the OS, so several e2e runs (or a dev API) never clash. Override with E2E_PORT(S).
 free_port() { python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 PORT="${E2E_PORT:-$(free_port)}"
@@ -112,21 +114,24 @@ done
 # Spec 046 #21 long-presses the EMPTY API's empty deck, sends feedback (POST /feedback), finds it with MCP
 # list_feedback and closes it (no card change).
 stage "e2e: live UI tests (ios-ui-test.sh)"
-UI_WORKERS=1 "$ROOT/scripts/ios-ui-test.sh" "$RUN" \
-  "-only-testing:LaCarteUITests/ActivityUITests/testActivity_eventsArriveAfterRelaunch_liveAPI" \
-  "-only-testing:LaCarteUITests/CurvesUITests/testCurves_todayChart_liveAPI" \
-  "-only-testing:LaCarteUITests/DeckUITests/testDeck_addFromStudyThenDelete_liveAPI" \
-  "-only-testing:LaCarteUITests/DeckUITests/testDeckLabels_matchStudy_liveAPI" \
-  "-only-testing:LaCarteUITests/InstantFrameUITests/testInstantFrame_resume_liveAPI" \
-  "-only-testing:LaCarteUITests/NotesUITests/testNoteEditor_personCreateDelete_liveAPI" \
-  "-only-testing:LaCarteUITests/NotesUITests/testNotesStudy_unreachablePhoto_liveAPI" \
-  "-only-testing:LaCarteUITests/RerateUITests/testRerate_rateBackRerate_liveAPI" \
-  "-only-testing:LaCarteUITests/ReportUITests/testReport_dropCard_liveAPI" \
-  "-only-testing:LaCarteUITests/StudyEditUITests/testStudyEdit_appendToBack_liveAPI" \
-  "-only-testing:LaCarteUITests/StudyLatencyUITests/testStudyLatency_loggedAndForwarded_liveAPI" \
-  "-only-testing:LaCarteUITests/StudyMenuUITests/testStudyMenu_sendFeedback_liveAPI" \
-  "-only-testing:LaCarteUITests/StudyMilestonesUITests/testStudyMilestones_ladderFromStats_liveAPI" \
-  "-only-testing:LaCarteUITests/StudyUITests/testStudy_revealRateToCaughtUp_liveAPI" \
-  "-only-testing:LaCarteUITests/StudyUITests/testStudy_emptyDeck_liveAPI" \
-  "-only-testing:LaCarteUITests/ThemeUITests/testTheme_forestDeck_liveAPI" \
+DEFAULT_ONLY=(
+  "-only-testing:LaCarteUITests/ActivityUITests/testActivity_eventsArriveAfterRelaunch_liveAPI"
+  "-only-testing:LaCarteUITests/CurvesUITests/testCurves_todayChart_liveAPI"
+  "-only-testing:LaCarteUITests/DeckUITests/testDeck_addFromStudyThenDelete_liveAPI"
+  "-only-testing:LaCarteUITests/DeckUITests/testDeckLabels_matchStudy_liveAPI"
+  "-only-testing:LaCarteUITests/InstantFrameUITests/testInstantFrame_resume_liveAPI"
+  "-only-testing:LaCarteUITests/NotesUITests/testNoteEditor_personCreateDelete_liveAPI"
+  "-only-testing:LaCarteUITests/NotesUITests/testNotesStudy_unreachablePhoto_liveAPI"
+  "-only-testing:LaCarteUITests/RerateUITests/testRerate_rateBackRerate_liveAPI"
+  "-only-testing:LaCarteUITests/ReportUITests/testReport_dropCard_liveAPI"
+  "-only-testing:LaCarteUITests/StudyEditUITests/testStudyEdit_appendToBack_liveAPI"
+  "-only-testing:LaCarteUITests/StudyLatencyUITests/testStudyLatency_loggedAndForwarded_liveAPI"
+  "-only-testing:LaCarteUITests/StudyMenuUITests/testStudyMenu_sendFeedback_liveAPI"
+  "-only-testing:LaCarteUITests/StudyMilestonesUITests/testStudyMilestones_ladderFromStats_liveAPI"
+  "-only-testing:LaCarteUITests/StudyUITests/testStudy_revealRateToCaughtUp_liveAPI"
+  "-only-testing:LaCarteUITests/StudyUITests/testStudy_emptyDeck_liveAPI"
+  "-only-testing:LaCarteUITests/ThemeUITests/testTheme_forestDeck_liveAPI"
   "-only-testing:LaCarteUITests/TransitUITests/testTransit_importedStrip_liveAPI"
+)
+[ ${#ONLY[@]} -gt 0 ] || ONLY=("${DEFAULT_ONLY[@]}")
+UI_WORKERS=1 "$ROOT/scripts/ios-ui-test.sh" "$RUN" "${ONLY[@]}"
