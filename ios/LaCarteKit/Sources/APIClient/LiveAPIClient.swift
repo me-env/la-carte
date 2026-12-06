@@ -11,6 +11,7 @@ extension APIClient: DependencyKey {
   /// - `LA_CARTE_API=mock-lengths` → `[Card].lengthFixtures` (short, long and very long cards first, spec 017)
   /// - `LA_CARTE_API=mock-labels` → `[Note].labelFixtures`, one row per deck label relative to launch (spec 028)
   /// - `LA_CARTE_API=mock-transit` → `[Note].transitFixtures`, Paris metro station cards (spec 039)
+  /// - `LA_CARTE_API=mock-station-map` → `[Note].stationMapFixtures`, Paris map cards (spec 049)
   /// - `LA_CARTE_STARTED`, `LA_CARTE_AT_RISK`, `LA_CARTE_MILESTONE`, `LA_CARTE_NEW_TODAY` → a mock's daily ladder
   ///   (spec 021, see `inMemory(notes:environment:now:)`)
   /// - `LA_CARTE_AUTH=signed-out|not-allowed` → a mock deck behind a mock sign-in (`AuthClient.inMemory`)
@@ -37,6 +38,7 @@ extension APIClient: DependencyKey {
     case "mock": client = .inMemory(notes: [Card].fixtures.map(\.basicNote), environment: environment)
     case "mock-notes": client = .inMemory(notes: .fixtures, environment: environment)
     case "mock-transit": client = .inMemory(notes: .transitFixtures, environment: environment)
+    case "mock-station-map": client = .inMemory(notes: .stationMapFixtures, environment: environment)
     case "mock-lengths": client = .inMemory(notes: [Card].lengthFixtures.map(\.basicNote), environment: environment)
     case "mock-labels":
       let now = Date()

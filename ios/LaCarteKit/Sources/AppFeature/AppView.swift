@@ -45,6 +45,7 @@ public struct RootView: View {
       #if DEBUG
         switch galleryScreen {
         case "design-system": DesignSystemGallery()
+        case "station-map": StationMapGallery()
         case "widget": DeckWidgetGallery()
         default: AppView(store: store)
         }

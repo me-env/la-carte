@@ -162,12 +162,18 @@ public struct NoteEditorView: View {
     } header: {
       Text("Cards")
     } footer: {
-      if let attribution = store.note?.station?.attribution, !attribution.isEmpty {
-        Text(attribution)
-          .font(.meta)
-          .foregroundStyle(Theme.secondaryInk)
-          .accessibilityIdentifier("editor.station.attribution")
+      VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+        if let attribution = store.note?.station?.attribution, !attribution.isEmpty {
+          Text(attribution)
+            .accessibilityIdentifier("editor.station.attribution")
+        }
+        if let mapCredit = store.mapCredit {
+          Text(mapCredit)
+            .accessibilityIdentifier("editor.station.mapCredit")
+        }
       }
+      .font(.meta)
+      .foregroundStyle(Theme.secondaryInk)
     }
   }
 
@@ -293,6 +299,12 @@ public struct NoteEditorView: View {
 #Preview("Station") {
   NoteEditorView(
     store: Store(initialState: NoteEditorFeature.State(note: [Note].transitFixtures[0])) { NoteEditorFeature() }
+  )
+}
+
+#Preview("Station on a map") {
+  NoteEditorView(
+    store: Store(initialState: NoteEditorFeature.State(note: [Note].stationMapFixtures[0])) { NoteEditorFeature() }
   )
 }
 

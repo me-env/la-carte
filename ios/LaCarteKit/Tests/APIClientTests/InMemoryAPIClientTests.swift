@@ -30,6 +30,15 @@ struct InMemoryAPIClientTests {
     #expect(try await client.notes("châtelet", nil).map { $0.fields["name"] } == ["Châtelet"])
   }
 
+  /// Spec 049: `mock-station-map` serves every map card in fixture order, each with its map.
+  @Test func theStationMapMockServesMapCards() async throws {
+    let client = APIClient.inMemory(notes: .stationMapFixtures, now: now)
+    let due = try await client.dueCards(20)
+    #expect(due.map(\.id) == [Card].stationMapFixtures.map(\.id))
+    #expect(due.map(\.transit) == [Card].stationMapFixtures.map(\.transit))
+    #expect(due.map { $0.transit?.map?.ask } == [.station, .lines, .station, .station, .station, .station])
+  }
+
   /// Spec 039 decision 7, as on the API: a station is never added or edited as a note.
   @Test func theMockRefusesToAddOrEditAStation() async {
     let client = APIClient.inMemory(notes: .transitFixtures, now: now)

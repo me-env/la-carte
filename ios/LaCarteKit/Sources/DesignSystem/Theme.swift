@@ -122,6 +122,53 @@ public enum Theme {
     public static let roundelFont = Font.system(.title3, weight: .semibold)
     public static let roundelLargeFont = Font.system(.title2, weight: .semibold)
     public static let roundelSmallFont = Font.system(.subheadline, weight: .semibold)
+
+    // The station map (spec 049 "Design notes"): a `maxWidth` square, fixed geometry; only its labels scale.
+    /// A line's stroke; a shared edge's lines sit this far apart, centre to centre.
+    public static let mapStroke: CGFloat = 5
+    /// The `background` casing on each side of an edge's strokes, so a line always meets paper.
+    public static let mapCasing: CGFloat = 1.5
+    public static let mapDot: CGFloat = 12
+    public static let mapInterchange: CGFloat = 14
+    public static let mapTarget: CGFloat = 26
+    /// A dot's ring in its line's colour, an interchange's in `ink`.
+    public static let mapRing: CGFloat = 3
+    public static let mapTargetRing: CGFloat = 4
+    /// A lines card's neutral dot ring (`secondaryInk`): no line colour gives a line away.
+    public static let mapNeutralRing: CGFloat = 2.5
+    public static let mapRoundel: CGFloat = 20
+    public static let mapRoundelFont = Font.caption.weight(.semibold)
+    /// The fade band around the window: −1…1 maps into the square inset by it.
+    public static let mapFade: CGFloat = 20
+    /// Between a dot's ring and its label.
+    public static let mapLabelGap: CGFloat = 4
+    /// What a label keeps clear of other dots, roundels, labels and the credit.
+    public static let mapLabelClearance: CGFloat = 4
+    /// How much of other lines' strokes may lie inside a neighbour label crossed through its middle, × its height.
+    public static let mapLabelCrossing: CGFloat = 1.5
+    /// A label's first and last letter: this many label heights wide at either end of its glyph box.
+    public static let mapLabelEnd: CGFloat = 0.4
+    /// Its own lines may pass above or below a first or last letter: this many label heights off the box's top and
+    /// bottom.
+    public static let mapLabelEndInset: CGFloat = 0.2
+    public static let mapHalo: CGFloat = 2
+    /// A place label's shift above, below or beside its point.
+    public static let mapPlaceShift: CGFloat = 12
+    public static let mapPlaceLimit = 3
+    public static let mapPlaceTracking: CGFloat = 0.6
+    /// A lines card's revealed dot on none of the drawn lines.
+    public static let mapOffLineDot = 0.3
+    public static let mapRoad: CGFloat = 3
+    /// The corner credit's size; it never scales.
+    public static let mapCredit: CGFloat = 9
+    /// Station names to read.
+    public static let mapLabelFont = Font.footnote
+    /// Landmarks: map furniture, uppercased and tracked.
+    public static let mapPlaceFont = Font.caption2.weight(.semibold)
+    /// Base layers: 1.13–1.29:1 against `background`, far below every line colour.
+    public static let mapWater = ThemeColor(light: 0xD5E3EB, dark: 0x22303A, forest: 0x112828)
+    public static let mapPark = ThemeColor(light: 0xE3EBD9, dark: 0x202A20, forest: 0x132A1C)
+    public static let mapRoadColor = ThemeColor(light: 0xECECE6, dark: 0x2A2A2A, forest: 0x1A2A21)
   }
 
   /// The memory chart (spec 035, docs/design-system.md "Memory chart"): thin lines, no grid, the lead line pink.

@@ -377,6 +377,19 @@ public struct StudyView: View {
           .menuRowStyle(id: "study.report.reasons")
         }
       }
+      // Spec 049: a map card's data notice, linked to OpenStreetMap's copyright page.
+      if let attribution = store.mapAttribution {
+        Section {
+          Button { store.send(.mapCreditTapped) } label: {
+            Text(attribution)
+              .font(.meta)
+              .foregroundStyle(Theme.secondaryInk)
+              .padding(.vertical, Theme.Spacing.s)
+              .frame(maxWidth: .infinity, alignment: .leading)
+          }
+          .menuRowStyle(id: "study.menu.mapCredit")
+        }
+      }
       Section {
         menuItem("Settings", id: "study.menu.settings") { store.send(.settingsTapped) }
         menuItem("Connect an AI App", id: "study.menu.connect") { store.send(.connectTapped) }
@@ -612,6 +625,12 @@ private struct CapsuleLabel: ViewModifier {
 #Preview("Person photo") {
   StudyView(store: Store(initialState: StudyFeature.State()) { StudyFeature() } withDependencies: {
     $0.apiClient = .inMemory(notes: .fixtures)
+  })
+}
+
+#Preview("Station maps") {
+  StudyView(store: Store(initialState: StudyFeature.State()) { StudyFeature() } withDependencies: {
+    $0.apiClient = .inMemory(notes: .stationMapFixtures)
   })
 }
 

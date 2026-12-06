@@ -376,7 +376,7 @@ extension Card {
   var isLearning: Bool { state == .learning || state == .relearning }
 
   /// The card as `/cards` returns it: the note's data plus this direction's schedule. A station card's strip and
-  /// texts come from `[Card].transitFixtures`: the mock holds no network to build them from.
+  /// texts come from `[Card].transitFixtures` / `.stationMapFixtures`: the mock holds no network to build them from.
   init(note: Note, card: Note.Card) {
     func side(_ names: [String]) -> String {
       names.compactMap { note.fields[$0] }.joined(separator: "\n")
@@ -396,7 +396,9 @@ extension Card {
       createdAt: note.createdAt,
       updatedAt: note.updatedAt
     )
-    if note.type == .station, let fixture = [Card].transitFixtures.first(where: { $0.id == card.id }) {
+    if note.type == .station,
+      let fixture = ([Card].transitFixtures + .stationMapFixtures).first(where: { $0.id == card.id })
+    {
       front = fixture.front
       back = fixture.back
       transit = fixture.transit

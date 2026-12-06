@@ -95,7 +95,7 @@ public enum NoteType: String, Codable, CaseIterable, Sendable {
 
 /// A `station` card's strip (spec 039 decision 9): a `neighbours` card shows `stops` along `line` with `stops[hidden]`
 /// as "?" and the path's termini `from` (top) / `to` (bottom), nil when that terminus is itself a stop; a `lines`
-/// card asks for the station's `lines`.
+/// card asks for the station's `lines`. On a network with map data both are asked on a `map` (spec 049).
 public struct Transit: Codable, Equatable, Sendable {
   public var angle: Angle
   public var network: String
@@ -105,14 +105,16 @@ public struct Transit: Codable, Equatable, Sendable {
   public var from: String?
   public var to: String?
   public var lines: [TransitLine]
+  /// Angle `map` only; absent from servers before spec 049.
+  public var map: TransitMap?
 
   public enum Angle: String, Codable, Sendable {
-    case neighbours, lines
+    case neighbours, lines, map
   }
 
   public init(
     angle: Angle, network: String, line: TransitLine? = nil, stops: [String] = [], hidden: Int? = nil,
-    from: String? = nil, to: String? = nil, lines: [TransitLine] = []
+    from: String? = nil, to: String? = nil, lines: [TransitLine] = [], map: TransitMap? = nil
   ) {
     self.angle = angle
     self.network = network
@@ -122,6 +124,108 @@ public struct Transit: Codable, Equatable, Sendable {
     self.from = from
     self.to = to
     self.lines = lines
+    self.map = map
+  }
+}
+
+/// The small north-up map around a station that the server cuts for a map card (spec 049 "API changes"). Coordinates
+/// are normalised to the window: `x` east, `y` down, the square is −1…1; outside endpoints and base shapes go beyond.
+public struct TransitMap: Codable, Equatable, Sendable {
+  public var ask: Ask
+  /// `[0]` is the asked station, at (0, 0).
+  public var stations: [Station]
+  public var edges: [Edge]
+  /// Every line in `edges`, network order.
+  public var lines: [TransitLine]
+  public var base: Base
+  /// The short always-visible credit, in the map's corner.
+  public var credit: String
+  /// The full notice (Study menu, station view).
+  public var attribution: String
+
+  public enum Ask: String, Codable, Sendable {
+    /// Name the ringed station.
+    case station
+    /// Which lines serve it: the map without lines until revealed.
+    case lines
+  }
+
+  /// A dot (`inside`), or an edge's endpoint beyond the window. `name` only for the asked station and its neighbours.
+  public struct Station: Codable, Equatable, Sendable {
+    public var name: String?
+    public var x: Double
+    public var y: Double
+    public var inside: Bool
+
+    public init(name: String?, x: Double, y: Double, inside: Bool) {
+      self.name = name
+      self.x = x
+      self.y = y
+      self.inside = inside
+    }
+  }
+
+  /// Two consecutive stations (`stations` indices) and the lines running between them; `points` is the track as
+  /// flat x, y pairs from `a` to `b`, empty for a straight chord.
+  public struct Edge: Codable, Equatable, Sendable {
+    public var a: Int
+    public var b: Int
+    public var lines: [String]
+    public var points: [Double]
+
+    public init(a: Int, b: Int, lines: [String], points: [Double] = []) {
+      self.a = a
+      self.b = b
+      self.lines = lines
+      self.points = points
+    }
+  }
+
+  /// OpenStreetMap layers, unnamed: polygons are lists of flat x, y rings (first outer, even-odd), roads flat lines.
+  public struct Base: Codable, Equatable, Sendable {
+    public var water: [[[Double]]]
+    public var parks: [[[Double]]]
+    public var roads: [[Double]]
+    public var places: [Place]
+
+    public init(water: [[[Double]]] = [], parks: [[[Double]]] = [], roads: [[Double]] = [], places: [Place] = []) {
+      self.water = water
+      self.parks = parks
+      self.roads = roads
+      self.places = places
+    }
+  }
+
+  /// A landmark label.
+  public struct Place: Codable, Equatable, Sendable {
+    public var name: String
+    public var x: Double
+    public var y: Double
+
+    public init(name: String, x: Double, y: Double) {
+      self.name = name
+      self.x = x
+      self.y = y
+    }
+  }
+
+  public init(
+    ask: Ask, stations: [Station], edges: [Edge], lines: [TransitLine], base: Base = Base(),
+    credit: String = "", attribution: String = ""
+  ) {
+    self.ask = ask
+    self.stations = stations
+    self.edges = edges
+    self.lines = lines
+    self.base = base
+    self.credit = credit
+    self.attribution = attribution
+  }
+
+  /// The asked station's lines on this map (edges leaving it), in `lines` order.
+  public var stationLines: [TransitLine] {
+    let own = Set(edges.filter { $0.a == 0 || $0.b == 0 }.flatMap(\.lines))
+    return lines.filter { own.contains($0.line) }
   }
 }
 

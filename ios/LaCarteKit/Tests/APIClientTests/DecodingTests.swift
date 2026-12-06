@@ -419,9 +419,60 @@ struct DecodingTests {
   }
 
   @Test func listsSkipStationCardsOfAnUnknownAngle() throws {
-    let map = Self.stationCard.replacingOccurrences(of: #""angle":"neighbours""#, with: #""angle":"map""#)
-    let cards = try JSONDecoder.api.decode(KnownTypes<Card>.self, from: Data("[\(map),\(Self.stationCard)]".utf8))
+    let future = Self.stationCard.replacingOccurrences(of: #""angle":"neighbours""#, with: #""angle":"future""#)
+    let cards = try JSONDecoder.api.decode(KnownTypes<Card>.self, from: Data("[\(future),\(Self.stationCard)]".utf8))
     #expect(cards.elements.map(\.transit?.angle) == [.neighbours])
+  }
+
+  /// Spec 049 AC 28: real map cards of each ask (the API's snapshots, `[Card].stationMapFixtures`).
+  @Test func decodesAStationMapCard() throws {
+    let card = [Card].stationMapFixtures[0]
+    let map = try #require(card.transit?.map)
+    #expect(card.prompt == ["map"])
+    #expect(card.transit?.angle == .map)
+    #expect(card.transit?.lines == [])
+    #expect(map.ask == .station)
+    #expect(map.stations[0] == TransitMap.Station(name: "Châtelet", x: 0, y: 0, inside: true))
+    #expect(map.stations[1] == TransitMap.Station(name: "Hôtel de Ville", x: 0.259, y: 0.109, inside: true))
+    #expect(map.edges[0] == TransitMap.Edge(a: 27, b: 10, lines: ["1"], points: [-0.679, -0.36]))
+    #expect(map.lines.map(\.line) == ["1", "3", "4", "5", "7", "8", "9", "10", "11", "14"])
+    #expect(map.lines[0] == TransitLine(line: "1", color: "#FFBE00", textColor: "#000000"))
+    #expect(map.base.water.count == 1)
+    #expect(map.base.parks.count == 3)
+    #expect(map.base.roads.count == 24)
+    #expect(map.base.places.map(\.name) == ["Louvre", "Notre-Dame", "Pompidou Centre", "Sainte-Chapelle"])
+    #expect(map.credit == "© OpenStreetMap · IDFM")
+    #expect(
+      map.attribution
+        == "Map data © OpenStreetMap contributors (ODbL). Stations and lines: Île-de-France Mobilités (ODbL, Licence Ouverte 2.0)"
+    )
+    #expect(map.stationLines.map(\.line) == ["1", "4", "7", "11", "14"])
+  }
+
+  @Test func decodesALinesCardOnTheMap() throws {
+    let card = [Card].stationMapFixtures[1]
+    let map = try #require(card.transit?.map)
+    #expect(card.prompt == ["lines"])
+    #expect(card.transit?.angle == .map)
+    #expect(card.transit?.lines.map(\.line) == ["1", "4", "7", "11", "14"])
+    #expect(map.ask == .lines)
+    #expect(map.lines.map(\.line) == ["1", "4", "7", "11", "14"])
+    #expect(map.edges.allSatisfy { Set($0.lines).isSubset(of: ["1", "4", "7", "11", "14"]) })
+  }
+
+  /// `map` is null on a strip or text lines card, and absent from a server before spec 049.
+  @Test func aCardWithoutAMapDecodesWithNone() throws {
+    let null = Self.stationCard.replacingOccurrences(of: #""lines":[]}"#, with: #""lines":[],"map":null}"#)
+    #expect(null != Self.stationCard)
+    #expect(try JSONDecoder.api.decode(Card.self, from: Data(null.utf8)).transit?.map == nil)
+    #expect(try JSONDecoder.api.decode(Card.self, from: Data(Self.stationCard.utf8)).transit?.map == nil)
+  }
+
+  @Test func theMockStationMapDeckDecodes() {
+    #expect([Card].stationMapFixtures.map(\.back) == ["Châtelet", "1 · 4 · 7 · 11 · 14", "La Défense", "Grands Boulevards", "République", "Sentier"])
+    #expect([Note].stationMapFixtures.map { $0.cards.map(\.prompt) } == [[["map"]], [["lines"]], [["map"]], [["map"]], [["map"]], [["map"]]])
+    #expect([Note].stationMapFixtures[0].station?.lines.map(\.line) == ["1", "4", "7", "11", "14"])
+    #expect([Note].stationMapFixtures[3].station?.lines.map(\.line) == ["8", "9"])
   }
 
   @Test func aKnownTypeThatFailsToDecodeStillFailsTheList() {

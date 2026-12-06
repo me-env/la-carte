@@ -1,0 +1,214 @@
+import APIClient
+import Foundation
+import Testing
+
+@testable import DesignSystem
+
+/// Spec 049 AC 22–24: the map's layout, on the API's snapshots (Châtelet map and lines, La Défense, Grands Boulevards,
+/// République, Sentier).
+@MainActor
+struct StationMapLayoutTests {
+  typealias Layout = StationMap.Layout
+
+  nonisolated static let maps = [Card].stationMapFixtures.compactMap(\.transit?.map)
+  var chatelet: TransitMap { Self.maps[0] }
+  var chateletLines: TransitMap { Self.maps[1] }
+  var laDefense: TransitMap { Self.maps[2] }
+  var grandsBoulevards: TransitMap { Self.maps[3] }
+  var republique: TransitMap { Self.maps[4] }
+  var sentier: TransitMap { Self.maps[5] }
+
+  static func layout(_ map: TransitMap) -> Layout { Layout(map, measure: .system(.large)) }
+
+  static func distance(_ p: CGPoint, _ a: CGPoint, _ b: CGPoint) -> CGFloat {
+    let dx = b.x - a.x, dy = b.y - a.y
+    let t = max(0, min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / max(dx * dx + dy * dy, 0.0001)))
+    return hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy))
+  }
+
+  // MARK: AC 24
+
+  @Test(arguments: maps.indices)
+  func placementIsDeterministic(_ index: Int) {
+    #expect(Self.layout(Self.maps[index]) == Self.layout(Self.maps[index]))
+  }
+
+  @Test(arguments: maps.indices)
+  func noTwoLabelsRoundelsOrTheCreditComeWithin4Points(_ index: Int) {
+    let layout = Self.layout(Self.maps[index])
+    let boxes = [layout.credit] + layout.roundels.map(\.rect) + layout.labels.map(\.rect)
+    for i in boxes.indices {
+      #expect(Layout.frame.contains(boxes[i]), "\(boxes[i]) leaves the square")
+      for j in boxes.indices where j > i {
+        #expect(!boxes[i].insetBy(dx: -1.99, dy: -1.99).intersects(boxes[j].insetBy(dx: -1.99, dy: -1.99)), "\(i) \(j)")
+      }
+    }
+  }
+
+  @Test(arguments: maps.indices)
+  func aNeighbourLabelCoversNoOtherDotIsClearlyItsOwnAndKeepsOffTheTargetsRowAndColumn(_ index: Int) throws {
+    let layout = Self.layout(Self.maps[index])
+    for label in layout.labels where !label.isPlace {
+      let own = try #require(layout.dots.first { $0.station == label.station })
+      for dot in layout.dots where dot.station != label.station {
+        #expect(!dot.rect.insetBy(dx: -3.99, dy: -3.99).intersects(label.rect), "\(label.text) on dot \(dot.station)")
+      }
+      #expect(layout.isOwn(label.rect, by: own), "\(label.text) reads as another dot's")
+      #expect(!Layout.isInKeepOut(label.rect, of: own), "\(label.text) on the target's row or column")
+    }
+  }
+
+  @Test(arguments: maps.indices)
+  func aPlaceStaysInsideTheSquareAndClearOfDots(_ index: Int) {
+    let layout = Self.layout(Self.maps[index])
+    for place in layout.labels where place.isPlace {
+      #expect(Layout.frame.insetBy(dx: 2, dy: 2).contains(place.rect), "\(place.text) leaves the square")
+      #expect(!layout.dots.contains { $0.rect.insetBy(dx: -5.99, dy: -5.99).intersects(place.rect) }, "\(place.text) on a dot")
+    }
+  }
+
+  /// The round 3 label rules' results on real payloads, the same names the web places with the same rules and sizes
+  /// (the node parity tool, iOS text sizes).
+  @Test func realPayloadsGetTheWebsNames() {
+    func names(_ map: TransitMap) -> (neighbours: Set<String>, places: Set<String>) {
+      let labels = Self.layout(map).labels
+      return (Set(labels.filter { !$0.isPlace }.map(\.text)), Set(labels.filter(\.isPlace).map(\.text)))
+    }
+    let allOfChatelet: Set = ["Hôtel de Ville", "Pont Neuf", "Cité", "Les Halles", "Louvre–Rivoli", "Pont Marie", "Pyramides"]
+    #expect(names(chatelet).neighbours == allOfChatelet)
+    #expect(names(chatelet).places == ["SAINTE-CHAPELLE"])
+    #expect(names(chateletLines).neighbours == allOfChatelet)
+    #expect(names(chateletLines).places == ["SAINTE-CHAPELLE"])
+    #expect(
+      names(republique).neighbours
+        == ["Temple", "Jacques Bonsergent", "Filles du Calvaire", "Arts et Métiers", "Goncourt", "Parmentier"]
+    )
+    #expect(names(republique).places == ["POMPIDOU CENTRE"])
+    #expect(names(grandsBoulevards).neighbours == ["Bonne Nouvelle", "Opéra"])
+    #expect(names(grandsBoulevards).places == ["LOUVRE"])
+    #expect(names(sentier).neighbours == ["Bourse", "Arts et Métiers"])
+    #expect(names(sentier).places == ["LOUVRE"])
+    #expect(names(laDefense).neighbours == ["Esplanade de La Défense", "Pont de Neuilly"])
+  }
+
+  @Test func aRoundelSitsOnItsStrokeWhereItBends() {
+    for map in Self.maps {
+      let layout = Self.layout(map)
+      for roundel in layout.roundels {
+        let center = CGPoint(x: roundel.rect.midX, y: roundel.rect.midY)
+        let onStroke = layout.strokes.filter { $0.line.line == roundel.line.line }.contains { stroke in
+          zip(stroke.points, stroke.points.dropFirst()).contains { Self.distance(center, $0, $1) < 0.01 }
+        }
+        #expect(onStroke, "line \(roundel.line.line) roundel off its stroke")
+      }
+    }
+  }
+
+  @Test(arguments: maps.indices)
+  func onlyNeighboursAndAtMostThreePlacesAreLabelled(_ index: Int) {
+    let map = Self.maps[index]
+    let layout = Self.layout(map)
+    let neighbours = Set(map.stations.dropFirst().compactMap(\.name))
+    #expect(layout.labels.filter { !$0.isPlace }.allSatisfy { neighbours.contains($0.text) })
+    #expect(!layout.labels.contains { $0.text == map.stations[0].name })
+    let places = layout.labels.filter(\.isPlace)
+    #expect(places.count <= Theme.Station.mapPlaceLimit)
+    #expect(places.allSatisfy { place in map.base.places.contains { $0.name.uppercased() == place.text } })
+  }
+
+  @Test func neighboursArePlacedNearestTheTargetFirstAndADroppedOneStaysInTheAccessibilityLabel() {
+    let layout = Self.layout(chatelet)
+    #expect(layout.labels.filter { !$0.isPlace }.count >= 5)
+    let order = layout.labels.compactMap(\.station)
+    #expect(order == order.sorted { hypot(chatelet.stations[$0].x, chatelet.stations[$0].y) < hypot(chatelet.stations[$1].x, chatelet.stations[$1].y) })
+    let spoken = StationMap.accessibilityLabel(chatelet, revealed: false)
+    for name in chatelet.stations.dropFirst().compactMap(\.name) {
+      #expect(spoken.contains(name), "\(name) missing from the accessibility label")
+    }
+  }
+
+  @Test func everyLineGetsOneRoundelInsideTheSquare() {
+    let layout = Self.layout(laDefense)
+    #expect(layout.roundels.map(\.line.line) == ["1"])
+    #expect(Set(Self.layout(chatelet).roundels.map(\.line.line)).isSubset(of: chatelet.lines.map(\.line)))
+  }
+
+  @Test func aLabelCrossedByAnotherLineIsCrossedOnlyThroughItsMiddle() {
+    let rect = CGRect(x: 100, y: 100, width: 60, height: 16)
+    func segment(_ from: CGPoint, _ to: CGPoint) -> Layout.Segment { Layout.Segment(from: from, to: to, ends: [1, 2]) }
+    let steep = segment(CGPoint(x: 130, y: 80), CGPoint(x: 132, y: 140))
+    let along = segment(CGPoint(x: 90, y: 108), CGPoint(x: 170, y: 108))
+    #expect(Layout.cover([steep], rect) <= Theme.Station.mapLabelCrossing * rect.height)
+    #expect(Layout.cover([along], rect) > Theme.Station.mapLabelCrossing * rect.height)
+    #expect(!Layout.crosses(steep, CGRect(x: 98, y: 98, width: 10, height: 20)))
+    #expect(Layout.crosses(steep, rect))
+  }
+
+  // MARK: AC 23
+
+  @Test func aSharedEdgeDrawsItsLinesSideBySideCentredOnItsTrack() throws {
+    let layout = Self.layout(grandsBoulevards)
+    let edge = try #require(grandsBoulevards.edges.firstIndex { $0.a == 0 && $0.b == 1 })
+    #expect(grandsBoulevards.edges[edge].lines == ["8", "9"])
+    let strokes = layout.strokes.filter { $0.edge == edge }
+    #expect(strokes.map(\.line.line) == ["8", "9"])
+    #expect(strokes.allSatisfy { $0.isShared })
+    let track = Layout.track(grandsBoulevards.edges[edge], grandsBoulevards.stations)
+    for (k, point) in track.enumerated() {
+      let a = strokes[0].points[k], b = strokes[1].points[k]
+      #expect(abs((a.x + b.x) / 2 - point.x) < 0.001 && abs((a.y + b.y) / 2 - point.y) < 0.001)
+      #expect(abs(hypot(a.x - b.x, a.y - b.y) - Theme.Station.mapStroke) < 0.001)
+    }
+    #expect(layout.strokes.filter { !$0.isShared }.allSatisfy { stroke in grandsBoulevards.edges[stroke.edge].lines.count == 1 })
+  }
+
+  @Test func anEdgeToAStationOutsideRunsPastTheSquare() throws {
+    let edge = try #require(laDefense.edges.first { !laDefense.stations[$0.a].inside || !laDefense.stations[$0.b].inside })
+    let track = Layout.track(edge, laDefense.stations)
+    #expect(track.contains { !CGRect(x: 0, y: 0, width: Layout.side, height: Layout.side).contains($0) })
+  }
+
+  // MARK: AC 22
+
+  @Test func aLinesCardDrawsEveryDotAlikeAndRecedesOnlyDotsOffItsLines() {
+    let layout = Self.layout(chateletLines)
+    #expect(layout.dots[0].ring == .target)
+    #expect(layout.dots.dropFirst().allSatisfy { $0.ring == .neutral && $0.diameter == Theme.Station.mapDot })
+    let onLines = Set(chateletLines.edges.flatMap { [$0.a, $0.b] })
+    #expect(layout.dots.dropFirst().allSatisfy { $0.isOnLine == onLines.contains($0.station) })
+    #expect(layout.dots.contains { !$0.isOnLine })
+    // Roundels are placed for the hidden lines too, so the revealed face adds them without moving anything.
+    #expect(layout.roundels.count == chateletLines.lines.count)
+  }
+
+  @Test func bothAsksOfAStationShareItsDotsAndLabelledNames() {
+    let station = Self.layout(chatelet), lines = Self.layout(chateletLines)
+    #expect(station.dots.map(\.center) == lines.dots.map(\.center))
+    #expect(Set(station.labels.map(\.text)).union(lines.labels.map(\.text)).isSubset(
+      of: chatelet.stations.compactMap(\.name) + chatelet.base.places.map { $0.name.uppercased() }
+    ))
+  }
+
+  @Test func aStationCardRingsInterchangesInInkAndOtherDotsInTheirLine() {
+    let layout = Self.layout(chatelet)
+    #expect(layout.dots[0].ring == .target)
+    #expect(layout.dots[0].diameter == Theme.Station.mapTarget)
+    #expect(layout.dots.contains { $0.ring == .interchange && $0.diameter == Theme.Station.mapInterchange })
+    #expect(layout.dots.contains { if case .line = $0.ring { $0.diameter == Theme.Station.mapDot } else { false } })
+  }
+
+  @Test func theAccessibilityLabelHidesWhatTheCardAsks() {
+    #expect(
+      StationMap.accessibilityLabel(laDefense, revealed: false)
+        == "Map around the hidden station. Lines 1. Next to: Esplanade de La Défense, Pont de Neuilly"
+    )
+    #expect(
+      StationMap.accessibilityLabel(laDefense, revealed: true)
+        == "Map around La Défense. Lines 1. Next to: Esplanade de La Défense, Pont de Neuilly"
+    )
+    let front = StationMap.accessibilityLabel(chateletLines, revealed: false)
+    #expect(front.hasPrefix("Map around Châtelet. Next to: "))
+    #expect(!front.contains("Lines"))
+    #expect(StationMap.accessibilityLabel(chateletLines, revealed: true).hasPrefix("Map around Châtelet. Lines 1, 4, 7, 11, 14. Next to: "))
+  }
+}
