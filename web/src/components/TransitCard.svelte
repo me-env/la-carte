@@ -11,7 +11,8 @@
   // The line colours are SVG attributes (data, not tokens); the SVG sizes come from `metrics`, the boxes from the
   // classes: stop rows min-h-14 (56 px; 48 from md, so a 5-stop strip fits Study's 600 px column), termini rows
   // min-h-11 (44), the dot column w-9 (36). `map` (spec 049): either question on a small map of the area, the "?" or
-  // the lines block under it; no inline edit (CardFace), the Study menu carries the map's attribution.
+  // the lines block under it; no inline edit (CardFace), the Study menu carries the map's attribution. A map card
+  // without its `map` falls back to the card's text sides.
   let { card, revealed }: { card: Card; revealed: boolean } = $props();
 
   const transit = $derived(card.transit!);
@@ -170,6 +171,19 @@
       {#if transit.to !== null}
         {@render terminus(`↓ ${transit.to}`, false, "study.strip.to")}
       {/if}
+    </div>
+  {:else}
+    <!-- A map card the server sent no map for: its plain-text sides, read-only (iOS `stationWithoutStrip`). The back
+         is laid out before reveal, so nothing moves. -->
+    <div class="flex flex-col items-center gap-4 text-center font-medium">
+      <p class={["text-card-3 text-balance card-wrap", revealed ? "text-ink-receded" : "text-ink"]}>{card.front}</p>
+      <p
+        class={["text-card-3 text-balance card-wrap text-ink", !revealed && "invisible"]}
+        aria-hidden={!revealed}
+        data-testid={revealed ? "study.back" : undefined}
+      >
+        {card.back}
+      </p>
     </div>
   {/if}
 </div>

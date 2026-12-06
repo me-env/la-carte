@@ -43,6 +43,11 @@ describe("a station map card", () => {
     expect(testids("study.map.label").map((el) => el.textContent?.trim())).toContain("Pont Neuf");
     expect(testids("study.map.place").every((el) => el.textContent === el.textContent?.toUpperCase())).toBe(true);
     expect(screen.getByTestId("study.map.credit").textContent?.trim()).toBe("© OpenStreetMap · IDFM");
+    // The credit has the labels' 2 px background halo.
+    for (const el of [screen.getByTestId("study.map.credit"), testids("study.map.label")[0]!]) {
+      expect([el.getAttribute("paint-order"), el.getAttribute("stroke-width")]).toEqual(["stroke", "4"]);
+      expect(el.getAttribute("class")).toContain("stroke-background");
+    }
     // Line colours are data, drawn as attributes, unaltered.
     const strokes = new Set(testids("study.map.stroke").map((el) => el.getAttribute("stroke")));
     expect([...strokes].every((colour) => lineColours(mapCard).includes(colour!))).toBe(true);
@@ -101,6 +106,18 @@ describe("a station map card", () => {
     await settle();
     expect(screen.getByTestId("study.report.reasons")).toBeTruthy();
     expect(screen.queryByTestId("study.menu.mapCredit")).toBeNull();
+  });
+});
+
+describe("a map card without its map", () => {
+  it("falls back to its text sides, the answer on reveal (as iOS)", async () => {
+    const card = { ...mapCard, transit: { ...mapCard.transit!, map: null } };
+    await shown(card);
+    expect(screen.queryByTestId("study.map")).toBeNull();
+    expect(screen.getByTestId("study.front").textContent).toContain(card.front);
+    expect(screen.queryByTestId("study.back")).toBeNull();
+    await press(" ");
+    expect(screen.getByTestId("study.back").textContent?.trim()).toBe(card.back);
   });
 });
 

@@ -4,7 +4,7 @@
 // window (`Transit.map`); this only lays it out.
 
 import { isCapsule } from "./transit";
-import type { MapEdge, TransitLine, TransitMap } from "./types";
+import type { MapEdge, MapStation, TransitLine, TransitMap } from "./types";
 
 /** The sizes in px of the 340 px square (design notes: the same numbers as iOS `Theme.Station`). */
 export const mapMetrics = {
@@ -70,8 +70,11 @@ export function point(x: number, y: number): Point {
   return { x: side / 2 + x * unit, y: side / 2 + y * unit };
 }
 
-/** An edge's track in px, `a` to `b`. An end outside the square continues past it along the last segment, so the
- *  stroke reaches the square's edge and the fade. */
+/** An outside station that still lies in the 340 px square: |x|, |y| ≤ 1 + fade / unit. */
+const inSquare = (s: MapStation) => !s.inside && Math.max(Math.abs(s.x), Math.abs(s.y)) <= 1 + fade / unit;
+
+/** An edge's track in px, `a` to `b`. An outside end still inside the 340 px square (in the fade band) continues past
+ *  the square along the last segment, so the stroke reaches the square's edge; one beyond the square already does. */
 export function edgePolyline(map: TransitMap, edge: MapEdge): Point[] {
   const a = map.stations[edge.a]!;
   const b = map.stations[edge.b]!;
@@ -82,12 +85,12 @@ export function edgePolyline(map: TransitMap, edge: MapEdge): Point[] {
     const length = Math.max(Math.hypot(to.x - from.x, to.y - from.y), 0.001);
     return { x: to.x + ((to.x - from.x) / length) * side, y: to.y + ((to.y - from.y) / length) * side };
   };
-  if (!b.inside) points.push(beyond(points.at(-2)!, points.at(-1)!));
-  if (!a.inside) points.unshift(beyond(points[1]!, points[0]!));
+  if (inSquare(b)) points.push(beyond(points.at(-2)!, points.at(-1)!));
+  if (inSquare(a)) points.unshift(beyond(points[1]!, points[0]!));
   return points;
 }
 
-/** The polyline moved `distance` px to its left (screen coordinates), point by point. */
+/** The polyline moved `distance` px to its right (screen coordinates), point by point. */
 export function offsetPolyline(points: Point[], distance: number): Point[] {
   if (distance === 0) return points;
   return points.map((p, i) => {
@@ -163,8 +166,6 @@ export interface MapRoundel {
 export interface MapLayout {
   roundels: MapRoundel[];
   labels: MapLabel[];
-  /** Names that fit nowhere (neighbours stay in the accessibility label). */
-  dropped: string[];
   credit: Rect;
 }
 
@@ -194,27 +195,71 @@ const clock = (p: Point) => {
   const a = Math.atan2(p.x - side / 2, -(p.y - side / 2));
   return a < 0 ? a + 2 * Math.PI : a;
 };
+/** The segment's bounding box misses the rect, so no sample of it can lie inside (a cheap skip, same result). */
+const missesBox = (a: Point, b: Point, r: Rect) =>
+  Math.max(a.x, b.x) < r.x ||
+  Math.min(a.x, b.x) >= r.x + r.width ||
+  Math.max(a.y, b.y) < r.y ||
+  Math.min(a.y, b.y) >= r.y + r.height;
 /** Whether the segment passes through the rect (sampled every 2 px). */
 function crosses(a: Point, b: Point, r: Rect): boolean {
+  if (missesBox(a, b, r)) return false;
   const n = Math.max(Math.floor(Math.hypot(b.x - a.x, b.y - a.y) / 2), 1);
   for (let t = 0; t <= n; t++) {
     if (containsPoint(r, { x: a.x + ((b.x - a.x) * t) / n, y: a.y + ((b.y - a.y) * t) / n })) return true;
   }
   return false;
 }
-/** The point `length` px along a polyline from `from`, walking vertex `next`, then `next + step`…; it stops at the
- *  polyline's end. So a roundel slides along the track, not off it where the track bends. */
-function walk(points: Point[], from: Point, next: number, step: number, length: number): Point {
-  let at = from;
+/** The point `length` px along a polyline from its first point; it stops at the polyline's end. So a roundel slides
+ *  along the track, not off it where the track bends. */
+function walk(points: Point[], length: number): Point {
   let left = length;
-  for (let i = next; i >= 0 && i < points.length && left > 0; i += step) {
-    const to = points[i]!;
+  for (let i = 1; i < points.length && left > 0; i++) {
+    const [at, to] = [points[i - 1]!, points[i]!];
     const d = Math.hypot(to.x - at.x, to.y - at.y);
     if (d >= left) return { x: at.x + ((to.x - at.x) * left) / d, y: at.y + ((to.y - at.y) * left) / d };
     left -= d;
-    at = to;
   }
-  return at;
+  return left > 0 ? points.at(-1)! : points[0]!;
+}
+
+function pathLength(points: Point[]): number {
+  let length = 0;
+  for (let i = 1; i < points.length; i++)
+    length += Math.hypot(points[i]!.x - points[i - 1]!.x, points[i]!.y - points[i - 1]!.y);
+  return length;
+}
+
+/** The parameters (0…1) where the segment enters and leaves the rect, null when it misses it (Liang–Barsky, as iOS
+ *  `StationMap.Layout.clip`). */
+export function clip(a: Point, b: Point, r: Rect): [number, number] | null {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  let enter = 0;
+  let exit = 1;
+  const sides: [number, number][] = [
+    [-dx, a.x - r.x],
+    [dx, r.x + r.width - a.x],
+    [-dy, a.y - r.y],
+    [dy, r.y + r.height - a.y],
+  ];
+  for (const [p, q] of sides) {
+    if (p === 0) {
+      if (q < 0) return null;
+    } else if (p < 0) {
+      enter = Math.max(enter, q / p);
+    } else {
+      exit = Math.min(exit, q / p);
+    }
+    if (enter > exit) return null;
+  }
+  return [enter, exit];
+}
+
+/** `f`, computed on the first call only. */
+function once<T>(f: () => T): () => T {
+  let value: { v: T } | undefined;
+  return () => (value ??= { v: f() }).v;
 }
 
 /** A label's rect in slot direction `d` (radians, screen), `r` px from the dot's centre. */
@@ -262,6 +307,27 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
     }
   }
 
+  /** `path` (ending at station `end` of `from`'s edge) continued along the same line: at an inside station, onto the
+   *  line's first other edge there (`edges` order) not yet walked, and so on to the line's end. */
+  const lineOnward = (path: Point[], from: MapStroke, end: number): Point[] => {
+    const walked = new Set([from.edge]);
+    let points = path;
+    let at = end;
+    for (;;) {
+      if (!map.stations[at]!.inside) return points;
+      const next = strokes.find(
+        (s) =>
+          s.line.line === from.line.line &&
+          !walked.has(s.edge) &&
+          [map.edges[s.edge]!.a, map.edges[s.edge]!.b].includes(at),
+      );
+      if (!next) return points;
+      walked.add(next.edge);
+      const edge = map.edges[next.edge]!;
+      points = [...points, ...(edge.a === at ? next.points : [...next.points].reverse())];
+      at = edge.a === at ? edge.b : edge.a;
+    }
+  };
   const hitsDot = (r: Rect, own: number | null, pad: number) =>
     [...dots].some(([index, dot]) => index !== own && intersects(inset(dot, -pad), r));
   const hitsTaken = (r: Rect, pad: number) => taken.some((t) => intersects(inset(t, -pad), r));
@@ -271,7 +337,7 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
   /** How many px of strokes lie inside the rect: a line crossing a label covers about its height, one along it more. */
   const strokeCover = (r: Rect, own: number | null = null) =>
     segments.reduce((sum, s) => {
-      if (s.from === own || s.to === own) return sum;
+      if (s.from === own || s.to === own || missesBox(s.a, s.b, r)) return sum;
       const length = Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y);
       const n = Math.max(Math.floor(length), 1);
       let inside = 0;
@@ -282,40 +348,43 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
     }, 0);
 
   // Roundels: where the line's stroke crosses the window's edge, every crossing (at it, then 10 px into the band,
-  // clockwise from north) before any slide inward (12, 24, 36 px along the stroke, again clockwise).
+  // clockwise from north) before any slide inward (12, 24, 36 px along the stroke, again clockwise). The asked
+  // station's lines go first and are never dropped: they slide on, 12 px at a time, along the line through its dots
+  // (onto its next edge there) to the line's end.
   const roundels: MapRoundel[] = [];
-  for (const line of map.lines) {
-    const candidates: { at: Point; rank: number }[] = [];
+  const own = linesAt.get(0) ?? [];
+  const lines = [...map.lines.filter((l) => own.includes(l.line)), ...map.lines.filter((l) => !own.includes(l.line))];
+  for (const line of lines) {
+    const asked = own.includes(line.line);
+    const candidates: { at: Point; key: [number, number, number] }[] = [];
     for (const stroke of strokes.filter((s) => s.line.line === line.line)) {
       const pts = stroke.points;
       for (let s = 1; s < pts.length; s++) {
         const a = pts[s - 1]!;
         const b = pts[s]!;
         const aIn = containsPoint(inner, a);
-        if (aIn === containsPoint(inner, b)) continue;
-        let lo = 0;
-        let hi = 1;
-        for (let k = 0; k < 30; k++) {
-          const mid = (lo + hi) / 2;
-          if (containsPoint(inner, { x: a.x + (b.x - a.x) * mid, y: a.y + (b.y - a.y) * mid }) === aIn) lo = mid;
-          else hi = mid;
+        const clipped = clip(a, b, inner);
+        if (aIn === containsPoint(inner, b) || !clipped) continue;
+        const t = aIn ? clipped[1] : clipped[0];
+        const cross = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+        const clock0 = clock(cross);
+        // Out: from the crossing toward the outside end, at it and 10 px out (rank 0).
+        const out = aIn ? pts.slice(s) : pts.slice(0, s).reverse();
+        candidates.push({ at: walk([cross, ...out], 0), key: [0, clock0, 0] });
+        candidates.push({ at: walk([cross, ...out], 10), key: [0, clock0, 1] });
+        // In: 12, 24, 36 px (ranks 2–4) along the stroke, stopping at its end; the asked station's lines on along
+        // the line until it ends.
+        const inward = [cross, ...(aIn ? pts.slice(0, s).reverse() : pts.slice(s))];
+        const path = asked
+          ? lineOnward(inward, stroke, aIn ? map.edges[stroke.edge]!.a : map.edges[stroke.edge]!.b)
+          : inward;
+        const length = pathLength(path);
+        for (let k = 1; k <= 3 || (asked && 12 * k <= length); k++) {
+          candidates.push({ at: walk(path, 12 * k), key: [k + 1, clock0, k + 1] });
         }
-        const cross = { x: a.x + (b.x - a.x) * lo, y: a.y + (b.y - a.y) * lo };
-        // Walking the stroke from the crossing: toward `a` (vertex s − 1) or toward `b` (vertex s).
-        const out = aIn ? { next: s, step: 1 } : { next: s - 1, step: -1 };
-        const inward = aIn ? { next: s - 1, step: -1 } : { next: s, step: 1 };
-        // At the crossing or 10 px out first (rank 0), then 12, 24, 36 px in (ranks 2–4).
-        const steps = [
-          walk(pts, cross, out.next, out.step, 0),
-          walk(pts, cross, out.next, out.step, 10),
-          walk(pts, cross, inward.next, inward.step, 12),
-          walk(pts, cross, inward.next, inward.step, 24),
-          walk(pts, cross, inward.next, inward.step, 36),
-        ];
-        steps.forEach((at, i) => candidates.push({ at, rank: (i >= 2 ? i : 0) * 10 + clock(cross) }));
       }
     }
-    candidates.sort((p, q) => p.rank - q.rank);
+    candidates.sort((p, q) => p.key[0] - q.key[0] || p.key[1] - q.key[1] || p.key[2] - q.key[2]);
     const width = m.roundel + (isCapsule(line.line) ? m.capsule : 0);
     for (const { at } of candidates) {
       const r = { x: at.x - width / 2, y: at.y - m.roundel / 2, width, height: m.roundel };
@@ -343,7 +412,6 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
 
   // Neighbour labels, nearest the target first: 8 slots around the dot, one line, never wrapped.
   const labels: MapLabel[] = [];
-  const dropped: string[] = [];
   const order = map.stations
     .map((station, index) => ({ station, index }))
     .filter(({ station, index }) => index !== 0 && station.name !== null && station.inside)
@@ -376,7 +444,14 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
       [rect.x, rect.x + rect.width - end].every(
         (x) => !crossesStroke({ x, y: rect.y + body, width: end, height: rect.height - 2 * body }),
       );
-    const candidates: { rect: Rect; away: boolean; clear: boolean; ownOnly: boolean; crossing: boolean }[] = [];
+    // The stroke tests are the costly part: each runs only when a tier asks for it, once.
+    const candidates: {
+      rect: Rect;
+      away: boolean;
+      clear: () => boolean;
+      ownOnly: () => boolean;
+      crossing: () => boolean;
+    }[] = [];
     for (const d of directions) {
       // Beside the dot: centred on it, then raised, then lowered by a third of the label's height. Above/below:
       // centred, then slid by a sixth, a third, a half of the label's width, away from the target before toward it.
@@ -427,25 +502,27 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
         candidates.push({
           rect,
           away: angleDistance(d, away) <= Math.PI / 2 + 0.01,
-          clear: !crossesStroke(inset(rect, -m.halo)),
-          ownOnly: !crossesStroke(inset(rect, -m.halo), index) && endsClear(rect),
-          crossing:
-            strokeCover(rect, index) <= m.labelCrossing * rect.height &&
-            !crossesStroke({ ...rect, width: end }, index) &&
-            !crossesStroke({ ...rect, x: rect.x + rect.width - end, width: end }, index) &&
-            endsClear(rect),
+          clear: once(() => !crossesStroke(inset(rect, -m.halo))),
+          ownOnly: once(() => !crossesStroke(inset(rect, -m.halo), index) && endsClear(rect)),
+          crossing: once(
+            () =>
+              strokeCover(rect, index) <= m.labelCrossing * rect.height &&
+              !crossesStroke({ ...rect, width: end }, index) &&
+              !crossesStroke({ ...rect, x: rect.x + rect.width - end, width: end }, index) &&
+              endsClear(rect),
+          ),
         });
       }
     }
     // Tiers, first hit wins: away and clear; any clear; away crossing only its own lines; any such; away, other lines
     // crossing it steeply between its first and last letter (under the halo); any such.
     const tiers = [
-      (k: (typeof candidates)[number]) => k.away && k.clear,
-      (k: (typeof candidates)[number]) => k.clear,
-      (k: (typeof candidates)[number]) => k.away && k.ownOnly,
-      (k: (typeof candidates)[number]) => k.ownOnly,
-      (k: (typeof candidates)[number]) => k.away && k.crossing,
-      (k: (typeof candidates)[number]) => k.crossing,
+      (k: (typeof candidates)[number]) => k.away && k.clear(),
+      (k: (typeof candidates)[number]) => k.clear(),
+      (k: (typeof candidates)[number]) => k.away && k.ownOnly(),
+      (k: (typeof candidates)[number]) => k.ownOnly(),
+      (k: (typeof candidates)[number]) => k.away && k.crossing(),
+      (k: (typeof candidates)[number]) => k.crossing(),
     ];
     let pick: Rect | undefined;
     for (const tier of tiers) {
@@ -455,8 +532,6 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
     if (pick) {
       labels.push({ kind: "station", text, rect: pick });
       taken.push(pick);
-    } else {
-      dropped.push(text);
     }
   }
 
@@ -466,10 +541,7 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
   const places = [...map.base.places].sort((p, q) => Math.hypot(p.x, p.y) - Math.hypot(q.x, q.y));
   let shown = 0;
   for (const place of places) {
-    if (shown >= m.placeLimit) {
-      dropped.push(place.name);
-      continue;
-    }
+    if (shown >= m.placeLimit) break;
     const text = placeText(place.name);
     const size = measure(text, "place");
     const c = point(place.x, place.y);
@@ -509,12 +581,10 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
       labels.push({ kind: "place", text, rect: pick });
       taken.push(pick);
       shown++;
-    } else {
-      dropped.push(place.name);
     }
   }
 
-  return { roundels, labels, dropped, credit };
+  return { roundels, labels, credit };
 }
 
 /** A place as drawn: uppercased in the string itself, so `getBBox()` measures what is drawn. */

@@ -1,6 +1,6 @@
 {
- "id": "00000000-0000-4049-8000-000000000099",
- "note_id": "00000000-0000-4049-8000-000000000199",
+ "id": "00000000-0000-4049-8000-000000000005",
+ "note_id": "00000000-0000-4049-8000-000000000105",
  "type": "station",
  "prompt": [
   "map"
@@ -10,13 +10,13 @@
   "name": "Sentier",
   "network": "Paris metro"
  },
- "front": "Map, line 3: ? next to Bourse, Réaumur–Sébastopol",
+ "front": "Map, lines 3: ? next to Bourse, Réaumur–Sébastopol, Arts et Métiers, Quatre-Septembre",
  "back": "Sentier",
  "state": "new",
  "due": "2026-12-06T09:00:00Z",
  "last_review": null,
- "created_at": "2026-12-06T09:00:00.238000Z",
- "updated_at": "2026-12-06T09:00:00.238000Z",
+ "created_at": "2026-12-06T09:00:00.083000Z",
+ "updated_at": "2026-12-06T09:00:00.083000Z",
  "transit": {
   "angle": "map",
   "network": "Paris metro",

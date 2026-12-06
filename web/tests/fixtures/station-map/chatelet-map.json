@@ -10,7 +10,7 @@
   "name": "Châtelet",
   "network": "Paris metro"
  },
- "front": "Map, lines 1 · 4 · 7 · 11 · 14: ? next to Louvre–Rivoli, Hôtel de Ville, Les Halles, Cité, Pont Neuf, Pont Marie, Pyramides, Gare de Lyon",
+ "front": "Map, lines 1 · 4 · 7 · 11 · 14: ? next to Hôtel de Ville, Pont Neuf, Cité, Les Halles, Louvre–Rivoli, Pont Marie, Pyramides",
  "back": "Châtelet",
  "state": "new",
  "due": "2026-12-06T09:00:00Z",
