@@ -1,4 +1,5 @@
-"""--record: write <recording>.activities.tsv next to each test's screen recording (scripts/ios-ui-test.sh, --split).
+"""Write <recording>.activities.tsv next to each exported screen recording (failed tests; every test with --record;
+scripts/ios-ui-test.sh, --split).
 
     python3 -I scripts/_ui-activities.py <result.xcresult> <test-id> <timestamp> <file.mp4> [<test-id> <timestamp> <mp4> ...]
 

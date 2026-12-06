@@ -119,7 +119,7 @@ sends a token for the same reason.
 qa/screenshots/<run>/home-light.png
 qa/screenshots/<run>/home-dark.png
 qa/screenshots/<run>/recordings/<test>.mp4   # Xcode's screen recording: failed tests only, every test with --record
-qa/screenshots/<run>/recordings/<test>.activities.tsv  # --record: XCTest steps at video seconds (video_s, activity)
+qa/screenshots/<run>/recordings/<test>.activities.tsv  # next to each recording: XCTest steps at video seconds (video_s, activity)
 qa/screenshots/<run>/logs/console.txt        # the test runner's output: tests' print(), XCTest's "t = …" steps
 qa/screenshots/<run>/logs/<Class>_<test>.txt # the same, one test (a retried test has one block per attempt)
 ```

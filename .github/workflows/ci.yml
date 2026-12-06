@@ -543,7 +543,12 @@ jobs:
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78  # v7.6.0
       - name: Sample the runner's load (background, every 5 s until the job ends; docs/ci-cd.md → E2E host load)
         run: nohup ci/host-load.sh "$RUNNER_TEMP/host-load.log" >/dev/null 2>&1 &
-      - name: Boot simulator (background)
+      # The runner's Spotlight indexes the unpacked build and the simulator's files (mds_stores ≈ 250 MB, plus disk I/O)
+      - name: Stop Spotlight indexing on the runner
+        run: sudo mdutil -a -i off >/dev/null || true
+      - name: Boot simulator (background, lean: no system services the app doesn't use)
+        env:
+          SIM_LEAN: "1"  # ci/boot-simulator.sh, docs/ci-cd.md → E2E host load
         run: ci/boot-simulator.sh --start
       # download-artifact has no retry: a second try after 30 s (ETIMEDOUT failed a shard, 2026-12-04)
       - id: products
