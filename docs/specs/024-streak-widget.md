@@ -88,6 +88,8 @@ years.
    `due_new` (new field) = the never-reviewed cards in the servable queue (a subset of `due`). The function is
    `DeckStats.toReview` in `APIClient`. Study's batch is capped at 100, so the two can differ only when more than
    100 cards are due. That's accepted.
+   **Superseded by [047](047-widget-ladder-count.md) (2026-12-06):** the widget shows Study's ladder counter
+   (`DeckStats.status`); `toReview` is removed. AC 9 and the count in AC 14 follow 047.
 10. **Counting.** Up to 28 days of history, the dark marks count the streak exactly. Beyond that, counting is exact
     to the unit: a mark that straddles the streak's start is dark when at least half its days are in the streak. So
     "6 pentagons + 22 dots" reads as about 6 months and 22 days. The label gives the exact number ("200-day streak").

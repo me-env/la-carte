@@ -1,6 +1,10 @@
 # 007 — Home Screen widget: cards to review + study streak
 
 Status: ready (layout, streak rule and AC 2, 16–19 superseded by [024](024-streak-widget.md), pending the user's approval)
+
+> **Amendment (2026-12-06, [047](047-widget-ladder-count.md)):** the widget's count is no longer `due` (AC 16) nor
+> 024's `toReview`: it is Study's top-bar counter at that moment ("8 at risk" / "8 to review" / "6 new" / "All caught
+> up"), from `DeckStats.status` in `APIClient`. VoiceOver reads the same words. Refresh (AC 20–21) is unchanged.
 Owners: api-engineer (streak, step 1) → ios-engineer (contract, shared storage, widget, step 2) →
 release-engineer (signing / CI for the second bundle ID, step 3)
 Depends on: 001 (study, caught-up copy), 003 (server settings, `TokenStore`), 004 (themes)

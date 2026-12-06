@@ -277,6 +277,6 @@ Module: `StudyFeature`. No child reducer: the popover is a few lines of view ove
 - Explanation text, a ladder screen, confetti, sounds, a history of past days' ladders.
 - An in-app setting or REST endpoint for M (backlog #44); a setting for the 0.8 / 10 thresholds.
 - The widget: it keeps 024's `toReview` count (decision 9 there). Showing the ladder's counter on the widget is
-  backlog #49.
+  backlog #49, specced in [047](047-widget-ladder-count.md).
 - Changing the counter's accent or `secondaryInk` contrast (separate decision for the user).
 - A `tz` on `add_notes` / `add_cards`.
