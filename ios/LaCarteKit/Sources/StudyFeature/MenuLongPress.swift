@@ -1,3 +1,4 @@
+import DesignSystem
 import SwiftUI
 import UIKit
 
@@ -25,8 +26,11 @@ struct MenuLongPress: ViewModifier {
     var isEnabled: Bool
     var onBegan: () -> Void
 
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
     func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
       let press = UILongPressGestureRecognizer()
+      press.delegate = context.coordinator
       press.isEnabled = isEnabled
       return press
     }
@@ -37,6 +41,17 @@ struct MenuLongPress: ViewModifier {
 
     func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
       if recognizer.state == .began { onBegan() }
+    }
+
+    /// A view that claims its own long press (editable text, the caught-up logo) keeps it: the menu waits for that
+    /// one to fail. Both fire at 0.5 s, so without the wait either could win.
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+      func gestureRecognizer(
+        _ recognizer: UIGestureRecognizer,
+        shouldRequireFailureOf other: UIGestureRecognizer
+      ) -> Bool {
+        other is LongPressClaim.Recognizer
+      }
     }
   }
 }

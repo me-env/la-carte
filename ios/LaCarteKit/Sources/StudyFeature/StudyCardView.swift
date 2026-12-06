@@ -277,7 +277,7 @@ struct StudyCardView: View {
       // A pan (rating, edge swipe) that begins makes the tap fail: UIKit recognizers are exclusive by default.
       .gesture(TapGesture().onEnded { store.send(.textTapped(field)) }, isEnabled: canEdit)
       // Its long press too, so the card's (the menu) never claims editable text (spec 046 decision 3).
-      .simultaneousGesture(LongPressGesture(), isEnabled: canEdit)
+      .gesture(LongPressClaim(isEnabled: canEdit))
       .accessibilityActions {
         if canEdit {
           Button("Edit") { store.send(.textTapped(field)) }
