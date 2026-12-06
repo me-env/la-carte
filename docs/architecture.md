@@ -135,6 +135,14 @@ Rules:
   sources and licences in `networks/SOURCES.md`). Importing (`deck.add_network`, REST `POST /networks`, MCP
   `add_network`) makes the deck match the network: kept cards keep their schedule, the rest is added/deleted.
   Validation in `transit.py` (structure only; long hops are warnings).
+- **Map form (spec 049)**: on a *mapped* network (bundled data, name in `transit.MAPPED`, a
+  `networks/<slug>.basemap.json` present; Paris only) the `neighbours` angle makes one `["map"]` card per station
+  instead of the strips, and `["lines"]` cards are drawn on the map too (same prompt, nothing converted).
+  `Card.transit` (`angle` `map`) carries `map`: the window the server cut around the station (`ask` station/lines,
+  normalised `x`/`y`, labelled neighbours, edges with their lines and track points, and the base map: water, parks,
+  major roads, curated landmark labels from OpenStreetMap, never station or street names), plus the short `credit`
+  and full `attribution`. Agent data never gets maps. Switching form keeps one card's schedule per station;
+  `deck.sync_station_maps` converts decks at API start. Responses are gzip-compressed (`GZipMiddleware`).
 - Reads: `Card.transit` (what the strip shows, built server-side) and `Note.station` (attribution, lines, position, neighbours);
   `front` / `back` carry a text version for agents.
 
@@ -280,7 +288,7 @@ Chromium + WebKit, fake identity provider): `scripts/web-e2e.sh`.
 | POST | `/activity` | `{events: [{id, kind, at, tz, session, app_version, build, os, card_id, data}]}` (≤ 500, else 413; each event validated on its own — spec 029; kind `study_latency` is also forwarded to PostHog — spec 037) | `{stored, duplicates, rejected}` |
 | GET | `/activity` | `?since=&until=&card_id=&kind=&session=&limit=` (≤ 1000, default 100) | `[ActivityEvent]` newest first (`ActivityEventRead`, + `local_at`) |
 
-| GET | `/networks` | — | `[Network]`: bundled networks and the user's (spec 039) |
+| GET | `/networks` | — | `[Network]`: bundled networks and the user's (spec 039; `map` flag spec 049) |
 | POST | `/networks` | `{network, angles, lines?, data?}` | `{network, notes_added, notes_removed, cards_added, cards_removed, new, warnings}` (201 created / 200 updated; invalid data → 422) — spec 039 |
 | DELETE | `/networks/{id}` | — | 204 (the network, its station notes and cards; history kept) |
 
