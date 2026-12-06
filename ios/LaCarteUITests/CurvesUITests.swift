@@ -162,6 +162,11 @@ final class CurvesUITests: XCTestCase {
                            + inkAbove.map { "\($0.ms)ms \($0.n)" }.joined(separator: " ")) { _ in }
     XCTAssertTrue(inkAbove.allSatisfy { $0.n < 5 },
                   "Reduce Motion close: the logo shows above its rest place, then jumps down: \(inkAbove.filter { $0.n >= 5 })")
+    // A second open and close, so a recording (`--record`) shows whether the open's fade differs between the first
+    // and a later open (the frames above start too late to see a 0.25 s fade; judge the fade in the recording).
+    settle(1.0)
+    openChart(app, logo: logo)
+    _ = closeChart(app, rest, "reduce motion, second time")
     app.terminate()
   }
 
