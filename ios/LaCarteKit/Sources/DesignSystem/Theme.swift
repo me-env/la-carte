@@ -144,6 +144,8 @@ public enum Theme {
     public static let mapLabelGap: CGFloat = 4
     /// What a label keeps clear of other dots, roundels, labels and the credit.
     public static let mapLabelClearance: CGFloat = 4
+    /// How much of other lines' strokes may lie inside a neighbour label crossed through its middle, × its height.
+    public static let mapLabelCrossing: CGFloat = 1.5
     public static let mapHalo: CGFloat = 2
     /// A place label's shift above, below or beside its point.
     public static let mapPlaceShift: CGFloat = 12

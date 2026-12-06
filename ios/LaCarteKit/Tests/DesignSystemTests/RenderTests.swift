@@ -104,7 +104,8 @@ struct RenderTests {
     }
   }
 
-  /// Spec 049: the station map gallery, 402 pt wide (`station-map-<theme>.png`).
+  /// Spec 049: the station map gallery, 402 pt wide (`station-map-<theme>.png`), at 2x: seven maps at 3x are too tall
+  /// for `pngData()`.
   @Test func stationMaps() throws {
     for (name, theme, scheme) in Self.themes {
       let view = StationMapGalleryContent()
@@ -112,7 +113,7 @@ struct RenderTests {
         .background(Theme.background)
         .environment(\.appTheme, theme)
         .environment(\.colorScheme, scheme)
-      try write(view, scale: 3, to: "station-map-\(name).png", expectedPixels: nil)
+      try write(view, scale: 2, to: "station-map-\(name).png", expectedPixels: nil)
     }
   }
 

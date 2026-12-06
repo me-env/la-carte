@@ -4,7 +4,8 @@ import Testing
 
 @testable import DesignSystem
 
-/// Spec 049 AC 22–24: the map's layout, on the API's snapshots (Châtelet map and lines, La Défense, Grands Boulevards).
+/// Spec 049 AC 22–24: the map's layout, on the API's snapshots (Châtelet map and lines, La Défense, Grands Boulevards,
+/// République).
 @MainActor
 struct StationMapLayoutTests {
   typealias Layout = StationMap.Layout
@@ -14,8 +15,15 @@ struct StationMapLayoutTests {
   var chateletLines: TransitMap { Self.maps[1] }
   var laDefense: TransitMap { Self.maps[2] }
   var grandsBoulevards: TransitMap { Self.maps[3] }
+  var republique: TransitMap { Self.maps[4] }
 
   static func layout(_ map: TransitMap) -> Layout { Layout(map, measure: .system(.large)) }
+
+  static func distance(_ p: CGPoint, _ a: CGPoint, _ b: CGPoint) -> CGFloat {
+    let dx = b.x - a.x, dy = b.y - a.y
+    let t = max(0, min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / max(dx * dx + dy * dy, 0.0001)))
+    return hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy))
+  }
 
   // MARK: AC 24
 
@@ -37,14 +45,51 @@ struct StationMapLayoutTests {
   }
 
   @Test(arguments: maps.indices)
-  func aNeighbourLabelCoversNoOtherDotAndIsNearestItsOwn(_ index: Int) throws {
+  func aNeighbourLabelCoversNoOtherDotIsClearlyItsOwnAndKeepsOffTheTargetsRowAndColumn(_ index: Int) throws {
     let layout = Self.layout(Self.maps[index])
     for label in layout.labels where !label.isPlace {
       let own = try #require(layout.dots.first { $0.station == label.station })
-      let mine = Layout.distance(own.center, label.rect)
       for dot in layout.dots where dot.station != label.station {
         #expect(!dot.rect.insetBy(dx: -3.99, dy: -3.99).intersects(label.rect), "\(label.text) on dot \(dot.station)")
-        #expect(Layout.distance(dot.center, label.rect) > mine + 4, "\(label.text) nearer dot \(dot.station)")
+      }
+      #expect(layout.isOwn(label.rect, by: own), "\(label.text) reads as another dot's")
+      #expect(!Layout.isInKeepOut(label.rect, of: own), "\(label.text) on the target's row or column")
+    }
+  }
+
+  @Test(arguments: maps.indices)
+  func aPlaceStaysInsideTheSquareAndClearOfDots(_ index: Int) {
+    let layout = Self.layout(Self.maps[index])
+    for place in layout.labels where place.isPlace {
+      #expect(Layout.frame.insetBy(dx: 2, dy: 2).contains(place.rect), "\(place.text) leaves the square")
+      #expect(!layout.dots.contains { $0.rect.insetBy(dx: -5.99, dy: -5.99).intersects(place.rect) }, "\(place.text) on a dot")
+    }
+  }
+
+  /// The label revision's results on real payloads, the same names the web places with the same rules and sizes.
+  @Test func realPayloadsGetTheWebsNames() {
+    func names(_ map: TransitMap) -> (neighbours: Set<String>, places: Set<String>) {
+      let labels = Self.layout(map).labels
+      return (Set(labels.filter { !$0.isPlace }.map(\.text)), Set(labels.filter(\.isPlace).map(\.text)))
+    }
+    let chatelet = names(chatelet), republique = names(republique), grandsBoulevards = names(grandsBoulevards)
+    #expect(chatelet.neighbours == ["Hôtel de Ville", "Pont Neuf", "Cité", "Les Halles", "Pont Marie", "Pyramides"])
+    #expect(chatelet.places == ["SAINTE-CHAPELLE", "LOUVRE"])
+    #expect(republique.neighbours == ["Temple", "Oberkampf", "Filles du Calvaire", "Goncourt", "Parmentier"])
+    #expect(republique.places == ["POMPIDOU CENTRE"])
+    #expect(grandsBoulevards.neighbours.isEmpty)
+    #expect(grandsBoulevards.places == ["LOUVRE"])
+  }
+
+  @Test func aRoundelSitsOnItsStrokeWhereItBends() {
+    for map in Self.maps {
+      let layout = Self.layout(map)
+      for roundel in layout.roundels {
+        let center = CGPoint(x: roundel.rect.midX, y: roundel.rect.midY)
+        let onStroke = layout.strokes.filter { $0.line.line == roundel.line.line }.contains { stroke in
+          zip(stroke.points, stroke.points.dropFirst()).contains { Self.distance(center, $0, $1) < 0.01 }
+        }
+        #expect(onStroke, "line \(roundel.line.line) roundel off its stroke")
       }
     }
   }
@@ -76,6 +121,17 @@ struct StationMapLayoutTests {
     let layout = Self.layout(laDefense)
     #expect(layout.roundels.map(\.line.line) == ["1"])
     #expect(Set(Self.layout(chatelet).roundels.map(\.line.line)).isSubset(of: chatelet.lines.map(\.line)))
+  }
+
+  @Test func aLabelCrossedByAnotherLineIsCrossedOnlyThroughItsMiddle() {
+    let rect = CGRect(x: 100, y: 100, width: 60, height: 16)
+    func segment(_ from: CGPoint, _ to: CGPoint) -> Layout.Segment { Layout.Segment(from: from, to: to, ends: [1, 2]) }
+    let steep = segment(CGPoint(x: 130, y: 80), CGPoint(x: 132, y: 140))
+    let along = segment(CGPoint(x: 90, y: 108), CGPoint(x: 170, y: 108))
+    #expect(Layout.cover([steep], rect) <= Theme.Station.mapLabelCrossing * rect.height)
+    #expect(Layout.cover([along], rect) > Theme.Station.mapLabelCrossing * rect.height)
+    #expect(!Layout.crosses(steep, CGRect(x: 98, y: 98, width: 10, height: 20)))
+    #expect(Layout.crosses(steep, rect))
   }
 
   // MARK: AC 23
