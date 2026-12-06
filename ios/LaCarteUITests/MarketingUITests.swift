@@ -63,7 +63,7 @@ final class MarketingUITests: XCTestCase {
     snapshot("v07-person-back", appearance: .light)
     next(app)
 
-    // Double-tap the card: the menu, then "Ask about this card" (copy only on the simulator).
+    // Long-press the card: the menu, then "Ask about this card" (copy only on the simulator).
     reveal(app, "Capital of Australia?", "Canberra")
     openMenu(app)
     snapshot("v08-menu", appearance: .light)
@@ -591,11 +591,11 @@ final class MarketingUITests: XCTestCase {
     settle(0.8)
   }
 
-  /// Double-taps the revealed card clear of its text (spec 015b) and waits for the menu.
+  /// Long-presses the revealed card clear of its text (spec 015b, 046) and waits for the menu.
   @MainActor
   private func openMenu(_ app: XCUIApplication) {
-    el(app, "study.card").coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08)).doubleTap()
-    XCTAssertTrue(menuButton(app, "ask", "Ask about this card").waitFor(timeout: 5), "no menu after double-tap")
+    el(app, "study.card").coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08)).press(forDuration: 1.0)
+    XCTAssertTrue(menuButton(app, "ask", "Ask about this card").waitFor(timeout: 5), "no menu after long press")
     settle(0.8)
   }
 

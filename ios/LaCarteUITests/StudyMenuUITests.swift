@@ -18,12 +18,11 @@ final class StudyMenuUITests: XCTestCase {
     continueAfterFailure = false
   }
 
-  // MARK: - #6, #13: revealed card, full menu
+  // MARK: - #6: revealed card, full menu
 
   /// #6 (light, dark): a long press on the revealed card's empty area opens Ask, "Report a problem…", then Settings,
   /// Connect an AI App, Send Feedback, top to bottom, all below the answer; "Report a problem…" shows the five
-  /// reasons in order; the card stays revealed after the menu is dismissed.
-  /// #13: a double-tap on the same area opens the same five rows; a double-tap on a hidden card only reveals.
+  /// reasons in order; the card stays revealed after the menu is dismissed. (#13, the double tap: below.)
   @MainActor
   func testStudyMenu_revealedLongPress() {
     for appearance in [XCUIDevice.Appearance.light, .dark] {
@@ -56,24 +55,144 @@ final class StudyMenuUITests: XCTestCase {
       waitForAbsence(el(app, Self.reasonRows[0]), "reasons menu still shown after a tap outside")
       dismissMenu(app)
       waitForLabel(el(app, "study.back"), Self.back)
-
-      // #13: the double-tap opens the same menu.
-      Thread.sleep(forTimeInterval: 0.6)
-      emptyCardPoint(app).doubleTap()
-      assertMenu(app, rows: Self.reportRows + Self.appRows, "double-tap, revealed (\(appearance))")
-      dismissMenu(app)
-      waitForLabel(el(app, "study.back"), Self.back)
       app.terminate()
     }
-    // #13: a double-tap on the hidden card only reveals.
+  }
+
+  // MARK: - Owner 2026-12-06: the menu opens while the finger is held (#6, #7 amended)
+
+  /// #6, #7 (amended; light, dark): a 3 s hold, still, on the hidden card's and on the revealed card's empty area shows
+  /// the menu while the finger is still down: `study.menu.settings` is seen before 2.6 s (lift at 3.0 s). The touch is
+  /// synthesized on a background queue while the main thread polls the screen.
+  @MainActor
+  func testStudyMenu_holdOpensWhileDown() {
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = launch(api: .mock)
+      waitForLabel(el(app, "study.front"), Self.front)
+      Thread.sleep(forTimeInterval: 1)
+      let hidden = timeHold(app, at: emptyCardPoint(app), "hidden")
+      XCTAssertNotNil(hidden, "hidden (\(appearance)): no menu during a 3 s hold")
+      XCTAssertLessThan(hidden ?? 99, 2.6, "hidden (\(appearance)): the menu opened only at the lift")
+      assertMenu(app, rows: Self.appRows, "3 s hold, hidden (\(appearance))")
+      XCTAssertFalse(el(app, "study.back").exists, "the 3 s hold revealed the hidden card")
+      dismissMenu(app)
+      Thread.sleep(forTimeInterval: 0.6)
+      XCTAssertFalse(el(app, "study.back").exists, "hidden card revealed after the hold + dismiss")
+
+      reveal(app)
+      Thread.sleep(forTimeInterval: 1)
+      let revealed = timeHold(app, at: emptyCardPoint(app), "revealed")
+      XCTAssertNotNil(revealed, "revealed (\(appearance)): no menu during a 3 s hold")
+      XCTAssertLessThan(revealed ?? 99, 2.6, "revealed (\(appearance)): the menu opened only at the lift")
+      assertMenu(app, rows: Self.reportRows + Self.appRows, "3 s hold, revealed (\(appearance))")
+      dismissMenu(app)
+      waitForLabel(el(app, "study.back"), Self.back)
+      waitForLabel(el(app, "study.front"), Self.front)
+      app.terminate()
+    }
+  }
+
+  /// #4 decision (amended): hold still 1 s, then slide 120 pt and lift. The menu opened during the hold, so it is shown
+  /// afterwards, and the slide rated nothing (revealed: same card, same counter) and revealed nothing (hidden).
+  @MainActor
+  func testStudyMenu_holdThenSlide() {
     XCUIDevice.shared.appearance = .light
     let app = launch(api: .mock)
     waitForLabel(el(app, "study.front"), Self.front)
-    emptyCardPoint(app).doubleTap()
-    waitForLabel(el(app, "study.back"), Self.back)
+    let counter = el(app, "study.remaining").label
     Thread.sleep(forTimeInterval: 1)
-    XCTAssertFalse(el(app, "study.menu.settings").exists, "double-tap on a hidden card opened the menu")
-    XCTAssertFalse(el(app, "study.report.ask").exists, "double-tap on a hidden card opened the menu")
+    holdThenSlide(emptyCardPoint(app))
+    assertMenu(app, rows: Self.appRows, "hold 1 s + slide, hidden")
+    XCTAssertFalse(el(app, "study.back").exists, "hold + slide revealed the hidden card")
+    snapshot("study-menu-hold-slide-hidden", appearance: .light)
+    dismissMenu(app)
+
+    reveal(app)
+    Thread.sleep(forTimeInterval: 1)
+    holdThenSlide(emptyCardPoint(app))
+    assertMenu(app, rows: Self.reportRows + Self.appRows, "hold 1 s + slide, revealed")
+    snapshot("study-menu-hold-slide-revealed", appearance: .light)
+    dismissMenu(app)
+    Thread.sleep(forTimeInterval: 1)
+    XCTAssertEqual(el(app, "study.front").label, Self.front, "hold + slide rated the card")
+    waitForLabel(el(app, "study.back"), Self.back)
+    XCTAssertEqual(el(app, "study.remaining").label, counter, "hold + slide changed the counter")
+  }
+
+  // MARK: - #13 (amended 2026-12-06): a double tap never opens the menu
+
+  /// #13 (light, dark): on the revealed card a double tap on the empty area, `study.back` and `study.front` opens no
+  /// menu within 2 s; the empty area keeps the card revealed with no field; `study.back` ends in `study.backField`.
+  /// Person card (`mock-notes`): a double tap on `study.photo` (and `study.front` when shown) opens no menu.
+  /// Hidden card: a double tap only reveals. Each target gets a fresh launch.
+  @MainActor
+  func testStudyMenu_doubleTapNeverOpens() {
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      for target in ["empty", "study.back", "study.front"] {
+        let app = launch(api: .mock)
+        reveal(app)
+        Thread.sleep(forTimeInterval: 0.8)
+        if target == "empty" { emptyCardPoint(app).doubleTap() } else { el(app, target).doubleTap() }
+        assertNoMenuWithin2s(app, "double tap on \(target), revealed (\(appearance))")
+        switch target {
+        case "empty":
+          XCTAssertFalse(el(app, "study.backField").exists || el(app, "study.frontField").exists,
+                         "double tap on the empty area opened a field (\(appearance))")
+          XCTAssertEqual(el(app, "study.back").label, Self.back, "double tap on the empty area hid the answer")
+          XCTAssertTrue(el(app, "study.rate.good").exists, "double tap on the empty area hid the ratings")
+          snapshot("study-menu-doubletap-empty", appearance: appearance)
+        case "study.back":
+          XCTAssertTrue(el(app, "study.backField").exists, "double tap on study.back did not end in study.backField")
+          snapshot("study-menu-doubletap-back", appearance: appearance)
+        default:
+          XCTAssertFalse(el(app, "study.backField").exists, "double tap on study.front opened study.backField")
+        }
+        app.terminate()
+      }
+
+      let person = launch(api: .mockNotes)
+      XCTAssertTrue(el(person, "study.photo").waitFor(timeout: 10), "first mock-notes card has no study.photo")
+      el(person, "study.reveal").tap()
+      XCTAssertTrue(el(person, "study.back").waitFor(timeout: 5), "person card not revealed")
+      Thread.sleep(forTimeInterval: 0.8)
+      for target in ["study.photo", "study.front"] where el(person, target).exists {
+        el(person, target).doubleTap()
+        assertNoMenuWithin2s(person, "double tap on the person card's \(target) (\(appearance))")
+        XCTAssertTrue(el(person, "study.back").exists, "double tap on \(target) hid the person answer")
+      }
+      snapshot("study-menu-doubletap-person", appearance: appearance)
+      person.terminate()
+
+      let hidden = launch(api: .mock)
+      waitForLabel(el(hidden, "study.front"), Self.front)
+      Thread.sleep(forTimeInterval: 0.5)
+      emptyCardPoint(hidden).doubleTap()
+      waitForLabel(el(hidden, "study.back"), Self.back)
+      assertNoMenuWithin2s(hidden, "double tap on the hidden card (\(appearance))")
+      hidden.terminate()
+    }
+  }
+
+  /// Decision 4: a quick tap on the hidden card's empty area still reveals at once, with no menu.
+  @MainActor
+  func testStudyMenu_quickTapReveals() {
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = launch(api: .mock)
+      waitForLabel(el(app, "study.front"), Self.front)
+      Thread.sleep(forTimeInterval: 1)
+      let point = emptyCardPoint(app)
+      let start = Date()
+      point.tap()
+      XCTAssertTrue(el(app, "study.back").waitFor(timeout: 3), "quick tap did not reveal (\(appearance))")
+      print(String(format: "046 quick tap (\(appearance == .dark ? "dark" : "light")): study.back seen %.2f s after the tap call", Date().timeIntervalSince(start)))
+      assertNoMenuWithin2s(app, "quick tap on the hidden card (\(appearance))")
+      waitForLabel(el(app, "study.back"), Self.back)
+      snapshot("study-menu-quicktap-revealed", appearance: appearance)
+      app.terminate()
+    }
   }
 
   // MARK: - #7: hidden card
@@ -446,6 +565,55 @@ final class StudyMenuUITests: XCTestCase {
     for id in Self.appRows + ["study.report.ask"] {
       XCTAssertFalse(el(app, id).exists, "\(context) opened the menu (\(id))", file: file, line: line)
     }
+  }
+
+  /// No Study menu row appears for 2 s.
+  @MainActor
+  private func assertNoMenuWithin2s(_ app: XCUIApplication, _ context: String,
+                                    file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertFalse(el(app, "study.menu.settings").waitFor(timeout: 2), "\(context) opened the menu", file: file, line: line)
+    XCTAssertFalse(el(app, "study.report.ask").exists, "\(context) opened the menu (study.report.ask)", file: file, line: line)
+  }
+
+  /// One touch at the window point of `coordinate`: still for 1.0 s, then 120 pt right over 0.3 s, lift at 1.5 s.
+  @MainActor
+  private func holdThenSlide(_ coordinate: XCUICoordinate) {
+    let p = coordinate.screenPoint
+    let path = TouchPath(p)
+    path.move(to: p, at: 0.5)
+    path.move(to: p, at: 1.0)
+    for i in 1...10 { path.move(to: CGPoint(x: p.x + CGFloat(i) * 12, y: p.y), at: 1.0 + Double(i) * 0.03) }
+    path.lift(at: 1.5)
+    XCTAssertTrue(path.perform(), "hold + slide not synthesized")
+  }
+
+  /// Holds still 3.0 s at `coordinate` (touch synthesized on a background queue) while the main thread polls for
+  /// `study.menu.settings` every 0.1 s. Returns when it was first seen (s after the touch began), nil if never within
+  /// 6 s; snapshots the screen at that moment (finger still down when < 3 s).
+  @MainActor
+  private func timeHold(_ app: XCUIApplication, at coordinate: XCUICoordinate, _ label: String) -> Double? {
+    let p = coordinate.screenPoint
+    let path = TouchPath(p)
+    path.move(to: p, at: 1.5)
+    path.move(to: p, at: 3.0)
+    path.lift(at: 3.0)
+    nonisolated(unsafe) let background = path
+    let done = DispatchSemaphore(value: 0)
+    let start = Date()
+    DispatchQueue.global().async { _ = background.perform(); done.signal() }
+    var seen: Double?
+    while seen == nil, Date().timeIntervalSince(start) < 6 {
+      if el(app, "study.menu.settings").exists { seen = Date().timeIntervalSince(start) } else {
+        Thread.sleep(forTimeInterval: 0.1)
+      }
+    }
+    if seen != nil { snapshot("study-menu-held-\(label)", appearance: XCUIDevice.shared.appearance) }
+    let shotAt = Date().timeIntervalSince(start)
+    done.wait()
+    let look = XCUIDevice.shared.appearance == .dark ? "dark" : "light"
+    print(String(format: "046 hold \(label) \(look): menu first seen at %@ s, held snapshot at %.2f s, perform returned %.2f s (lift at 3.0 s)",
+                 seen.map { String(format: "%.2f", $0) } ?? "never", shotAt, Date().timeIntervalSince(start)))
+    return seen
   }
 
   /// Taps the dimmed screen above the sheet.

@@ -1,7 +1,7 @@
 import XCTest
 
 /// Spec 044: a single tap on the revealed basic card's question or answer edits it in place; drags, edge swipes, the
-/// reveal tap and the card's double-tap menu keep working. Mock = `LA_CARTE_API=mock` (serendipity, la carte,
+/// reveal tap and the card's long-press menu keep working (a double tap opens no menu since 2026-12-06, 046 #13). Mock = `LA_CARTE_API=mock` (serendipity, la carte,
 /// ephemeral), `mock-notes` for the person card. Stub = `StubAPIServer` + `StubDeck` to see the review POST.
 /// Edits themselves (commit, PATCH, layout) are covered by StudyEditUITests (010, now opened with a tap).
 final class TapEditUITests: XCTestCase {
@@ -270,8 +270,9 @@ final class TapEditUITests: XCTestCase {
 
   // MARK: - #9
 
-  /// #9 (light, dark): a double-tap on the revealed card's empty area opens the report menu (015 #1); a double-tap on
-  /// `study.back` ends with `study.backField` and no menu (015 #2).
+  /// #9 (amended 2026-12-06; light, dark): a double-tap on the revealed card's empty area opens no menu and changes
+  /// nothing (no field, still revealed), a long press there does; a double-tap on `study.back` ends with
+  /// `study.backField` and no menu (015 #2).
   @MainActor
   func testTapEdit_doubleTapAreaMenuTextEdits() {
     for appearance in [XCUIDevice.Appearance.light, .dark] {
@@ -280,11 +281,19 @@ final class TapEditUITests: XCTestCase {
       reveal(app)
       Thread.sleep(forTimeInterval: 0.6)
       cardArea(app).coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08)).doubleTap()
+      XCTAssertFalse(menuButton(app, "ask", "Ask about this card").waitFor(timeout: 2),
+                     "double-tap on the empty card area opened the menu")
+      assertNoEditNoMenu(app, "double-tap on the empty card area")
+      XCTAssertEqual(el(app, "study.back").label, Self.back, "double-tap on the empty card area changed the reveal")
+      XCTAssertTrue(el(app, "study.rate.good").exists, "double-tap on the empty card area hid the ratings")
+      snapshot("study-tap-doubletap-area-none", appearance: appearance)
+
+      // The same spot's long press opens the menu (046 #6).
+      cardArea(app).coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08)).press(forDuration: 1.0)
       XCTAssertTrue(menuButton(app, "ask", "Ask about this card").waitFor(timeout: 5),
-                    "double-tap on the empty card area opened no menu")
-      XCTAssertFalse(el(app, "study.backField").exists || el(app, "study.frontField").exists, "menu double-tap opened a field")
+                    "long press on the empty card area opened no menu")
       Thread.sleep(forTimeInterval: 0.6)
-      snapshot("study-tap-doubletap-area-menu", appearance: appearance)
+      snapshot("study-tap-longpress-area-menu", appearance: appearance)
       cancelMenu(app)
       waitForAbsence(menuButton(app, "ask", "Ask about this card"), "menu still shown after cancel")
       waitForLabel(el(app, "study.back"), Self.back)
@@ -303,8 +312,9 @@ final class TapEditUITests: XCTestCase {
 
   // MARK: - #10
 
-  /// #10 (light, dark; mock-notes): on the revealed person card a tap on `study.photo` does nothing, a double-tap on it
-  /// opens the report menu, and taps on the name and the description open no field.
+  /// #10 (amended 2026-12-06; light, dark; mock-notes): on the revealed person card a tap or a double-tap on
+  /// `study.photo` does nothing, a long press on it opens the report menu, and taps on the name and the description
+  /// open no field.
   @MainActor
   func testTapEdit_personCardNotEditable() {
     for appearance in [XCUIDevice.Appearance.light, .dark] {
@@ -322,8 +332,14 @@ final class TapEditUITests: XCTestCase {
       XCTAssertTrue(el(app, "study.back").exists, "tap on the photo hid the answer")
 
       photo.doubleTap()
+      XCTAssertFalse(menuButton(app, "ask", "Ask about this card").waitFor(timeout: 2),
+                     "double-tap on the person photo opened the menu")
+      assertNoEditNoMenu(app, "double-tap on the person photo")
+      XCTAssertTrue(el(app, "study.back").exists, "double-tap on the photo hid the answer")
+
+      photo.press(forDuration: 1.0)
       XCTAssertTrue(menuButton(app, "ask", "Ask about this card").waitFor(timeout: 5),
-                    "double-tap on the person photo opened no menu")
+                    "long press on the person photo opened no menu")
       Thread.sleep(forTimeInterval: 0.6)
       snapshot("study-tap-person-photo-menu", appearance: appearance)
       cancelMenu(app)
