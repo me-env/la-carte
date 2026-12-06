@@ -1,10 +1,11 @@
 import XCTest
 
-/// Spec 035: memory curves behind the caught-up logo. `study.logo` becomes a button once today's curves are loaded;
-/// tapping it morphs the mark into `curves.chart`; `curves.showAll` toggles "Show all" / "Show today". The maths
-/// (retrievability, sawtooth, window) and the fetch/clear rules are unit-tested in LaCarteKit (`CurvesFeature`);
-/// here only what needs the screen: the chart appears, its frame and colours, the toggle, and the states reached
-/// through the stub API (all-only, no reviews, failure, leaving caught-up).
+/// Spec 035 (amended 2026-12-06): memory curves behind the caught-up logo. `study.logo` becomes a button once today's
+/// curves are loaded; tapping it morphs the mark into `curves.chart` and swaps "All caught up" / the next-due line for
+/// `curves.title` / `curves.caption`; tapping the chart plays the morph back to the still logo, with no refetch. The
+/// maths (retrievability, sawtooth, window) and the fetch/clear rules are unit-tested in LaCarteKit (`CurvesFeature`);
+/// here only what needs the screen: the chart appears and closes, its frame and colours, the texts, and the states
+/// reached through the stub API (all-only, no reviews, failure, leaving caught-up).
 final class CurvesUITests: XCTestCase {
   override func setUp() {
     continueAfterFailure = false
@@ -12,11 +13,12 @@ final class CurvesUITests: XCTestCase {
 
   // MARK: - Mock deck (light + dark)
 
-  /// AC 10, 12, 13, 15 on the mock deck: rate its 3 cards → caught up (unchanged at rest) → the logo becomes a
+  /// AC 10, 12, 13 on the mock deck: rate its 3 cards → caught up (unchanged at rest) → the logo becomes a
   /// "Memory curves" button → tap → `curves.chart` ("Memory curves, 3 cards") replaces the mark, full width at 4:3,
-  /// the lead line the only pink on screen → "Show all" ↔ "Show today".
+  /// centred, the lead line the only pink on screen, "Forgetting curves" + the one-line caption below → tap the chart →
+  /// back to the still 64 pt logo, "All caught up" and the next-due line → tap the logo → the chart again.
   @MainActor
-  func testCurves_mockTodayAndShowAll() {
+  func testCurves_mockOpenAndClose() {
     for appearance in [XCUIDevice.Appearance.light, .dark] {
       XCUIDevice.shared.appearance = appearance
       let app = launch(api: .mock)
@@ -27,49 +29,33 @@ final class CurvesUITests: XCTestCase {
       settle(1.5)  // launch mark draw-in
       XCTAssertEqual(logo.frame.width, 64, accuracy: 1, "study.logo not 64 pt at rest: \(logo.frame)")
       XCTAssertFalse(el(app, "curves.chart").exists, "curves.chart shown before the tap")
-      XCTAssertFalse(el(app, "curves.showAll").exists, "curves.showAll shown before the tap")
+      XCTAssertFalse(el(app, "curves.title").exists, "curves.title shown before the tap")
+      XCTAssertFalse(el(app, "curves.caption").exists, "curves.caption shown before the tap")
+      let rest = restingState(app)
       snapshot("study-caughtUp", appearance: appearance)
 
       assertLogoIsButton(logo, "mock \(appearance)")
       openChart(app, logo: logo, frames: "study-curves-morph", appearance: appearance)
       let chart = el(app, "curves.chart")
       XCTAssertEqual(chart.label, "Memory curves, 3 cards", "chart label")
+      assertChartTexts(app, rest)
       assertChartLayout(app, chart)
       assertAccentOnlyInChart(app, chart, appearance: appearance, "today \(appearance)")
       snapshot("study-curves-today", appearance: appearance)
 
-      let toggle = el(app, "curves.showAll")
-      XCTAssertTrue(toggle.waitFor(timeout: 3), "curves.showAll missing")
-      XCTAssertEqual(toggle.label, "Show all")
-      XCTAssertGreaterThanOrEqual(toggle.frame.minY, el(app, "study.nextDue").frame.maxY - 1,
-                                  "curves.showAll not below study.nextDue")
-      toggle.tap()
-      waitForLabel(toggle, "Show today")
-      settle(0.6)
-      XCTAssertTrue(chart.exists, "curves.chart gone after Show all")
-      XCTAssertEqual(chart.label, "Memory curves, 3 cards", "chart label (all)")
-      assertAccentOnlyInChart(app, chart, appearance: appearance, "all \(appearance)")
-      snapshot("study-curves-all", appearance: appearance)
+      closeChart(app, rest, frames: "study-curves-close", appearance: appearance, "mock \(appearance)")
+      snapshot("study-curves-closed", appearance: appearance)
 
-      toggle.tap()
-      waitForLabel(toggle, "Show all")
-      settle(0.6)
-      XCTAssertTrue(chart.exists, "curves.chart gone after Show today")
-      snapshot("study-curves-today-again", appearance: appearance)
-
-      // Spec layout: the toggle is `frame(minHeight: 44)`; its text is ~20 pt tall, so a tap 8 pt above the text
-      // (inside the 44 pt row) must still toggle.
-      let text = toggle.frame
-      XCTContext.runActivity(named: "curves.showAll frame \(text)") { _ in }
-      app.coordinate(withNormalizedOffset: .zero)
-        .withOffset(CGVector(dx: text.midX, dy: text.minY - 8)).tap()
-      XCTAssertTrue(poll(timeout: 2) { toggle.label == "Show today" },
-                    "tap 8 pt above the 'Show all' text (inside its 44 pt row) didn't toggle: frame \(text)")
+      assertLogoIsButton(logo, "mock reopen \(appearance)")
+      openChart(app, logo: logo)
+      XCTAssertEqual(chart.label, "Memory curves, 3 cards", "chart label after reopening")
+      assertChartTexts(app, rest)
+      snapshot("study-curves-reopened", appearance: appearance)
       app.terminate()
     }
   }
 
-  /// AC 12 in forest (`-theme forest`): same chart, forest tokens; the lead line the only pink.
+  /// AC 12 in forest (`-theme forest`): same chart, forest tokens; the lead line the only pink; closes back.
   @MainActor
   func testCurves_mockForest() {
     XCUIDevice.shared.appearance = .light
@@ -78,25 +64,24 @@ final class CurvesUITests: XCTestCase {
     let logo = el(app, "study.logo")
     XCTAssertTrue(logo.waitFor(timeout: 10), "study.logo missing")
     settle(1.5)
+    let rest = restingState(app)
     snapshot("study-caughtUp-forest", appearance: .light)
     assertLogoIsButton(logo, "forest")
     openChart(app, logo: logo)
     let chart = el(app, "curves.chart")
     assertAccentOnlyInChart(app, chart, accent: RGB(237, 110, 140), "forest")
+    assertChartTexts(app, rest)
     snapshot("study-curves-today-forest", appearance: .light)
-    el(app, "curves.showAll").tap()
-    waitForLabel(el(app, "curves.showAll"), "Show today")
-    settle(0.6)
-    snapshot("study-curves-all-forest", appearance: .light)
+    closeChart(app, rest, "forest")
+    snapshot("study-curves-closed-forest", appearance: .light)
   }
 
   // MARK: - Stub API
 
-  /// Show all with older cards (stub: 2 cards today, 60 older): the older layer fades in (frames sampled right after
-  /// the tap, `study-curves-toggle-t<ms>`), the label flips, the count reads all cards; Show today returns without a
-  /// new request (cached).
+  /// AC 13, no refetch: today's chart (stub: 2 cards today, 60 older) closes and reopens on the same 2 cards with no
+  /// new `/cards/curves` request (only the prefetch of today's, `since` present).
   @MainActor
-  func testCurves_showAllOlderCards() throws {
+  func testCurves_closeReopenNoRefetch() throws {
     for appearance in [XCUIDevice.Appearance.light, .dark] {
       XCUIDevice.shared.appearance = appearance
       let curves = StubCurves(today: 2, older: 60)
@@ -104,47 +89,25 @@ final class CurvesUITests: XCTestCase {
       defer { server.stop() }
       let logo = el(app, "study.logo")
       XCTAssertTrue(logo.waitFor(timeout: 10), "study.logo missing")
+      settle(1.5)
+      let rest = restingState(app)
       assertLogoIsButton(logo, "stub \(appearance)")
       openChart(app, logo: logo)
       let chart = el(app, "curves.chart")
       XCTAssertEqual(chart.label, "Memory curves, 2 cards", "today chart label")
+      assertChartTexts(app, rest)
       snapshot("study-curves-stub-today", appearance: appearance)
-      let todayShot = XCUIScreen.main.screenshot().image.cgImage!
+      let fetched = server.requests.filter { StubDeck.route($0.path) == "/cards/curves" }.count
 
-      let toggle = el(app, "curves.showAll")
-      XCTAssertEqual(toggle.label, "Show all")
-      let rect = chart.frame
-      toggle.tap()
-      let frames = sampleFrames(seconds: 1.2)
-      settle(0.5)
-      let allShot = XCUIScreen.main.screenshot().image.cgImage!
-      waitForLabel(toggle, "Show today")
-      XCTAssertEqual(chart.label, "Memory curves, 62 cards", "all chart label")
-      snapshot("study-curves-stub-all", appearance: appearance)
-      let total = changedPoints(todayShot, allShot, in: rect)
-      XCTAssertGreaterThan(total, 50, "Show all changed nothing in the chart (\(total) points)")
-      let progress = frames.map { (ms: $0.ms, toToday: changedPoints(todayShot, $0.image, in: rect),
-                                   toAll: changedPoints($0.image, allShot, in: rect)) }
-      XCTContext.runActivity(named: "toggle frames (\(appearance)): "
-                             + progress.map { "\($0.ms)ms today+\($0.toToday)/all-\($0.toAll)" }.joined(separator: " ")) { _ in }
-      let suffix = appearance == .dark ? "dark" : "light"
-      for (frame, p) in zip(frames, progress) where p.toToday > 0 && p.toAll > 0 {
-        attach(frame.image, "study-curves-toggle-t\(String(format: "%04d", frame.ms))-\(suffix)")
-      }
-      let allRequests = server.requests.filter { StubDeck.route($0.path) == "/cards/curves" }.count
-
-      toggle.tap()
-      waitForLabel(toggle, "Show all")
-      settle(0.6)
-      XCTAssertEqual(chart.label, "Memory curves, 2 cards", "label after Show today")
-      XCTAssertEqual(server.requests.filter { StubDeck.route($0.path) == "/cards/curves" }.count, allRequests,
-                     "Show today refetched")
-      toggle.tap()
-      waitForLabel(toggle, "Show today")
-      settle(0.6)
-      XCTAssertEqual(server.requests.filter { StubDeck.route($0.path) == "/cards/curves" }.count, allRequests,
-                     "second Show all refetched (not cached)")
-      XCTAssertEqual(curves.requests.map(\.since), [true, false], "curves requests (since present?)")
+      closeChart(app, rest, "stub \(appearance)")
+      snapshot("study-curves-stub-closed", appearance: appearance)
+      assertLogoIsButton(logo, "stub reopen \(appearance)")
+      openChart(app, logo: logo)
+      XCTAssertEqual(chart.label, "Memory curves, 2 cards", "chart label after reopening")
+      XCTAssertEqual(server.requests.filter { StubDeck.route($0.path) == "/cards/curves" }.count, fetched,
+                     "close + reopen refetched the curves")
+      XCTAssertEqual(curves.requests.map(\.since), [true], "curves requests (since present?)")
+      snapshot("study-curves-stub-reopened", appearance: appearance)
       app.terminate()
     }
   }
@@ -167,76 +130,11 @@ final class CurvesUITests: XCTestCase {
     }
   }
 
-  /// AC 13 from the recording (`--record`): three cold launches in light, each opening the chart and toggling
-  /// Show all (uncached, fetched on the tap) → Show today → Show all (cached), 1.5 s apart, with no screenshots taken
-  /// meanwhile (so the animation runs undisturbed). Each step is a `runActivity` note, so `<test>.activities.tsv`
-  /// gives its video time for `image-ops.py track/strip`. Per-frame consistency of lines vs axes is judged there.
+  /// AC 11 + 13 with Reduce Motion (set in the Settings app, set back off in teardown): the logo fades out and the
+  /// chart fades in, and back on the tap; no morph, no slide. The frames sampled after each tap are attached
+  /// (`study-curves-reduceMotion-open-…`, `…-close-…`) and judged by eye; the end states are checked as usual.
   @MainActor
-  func testCurves_toggleColdRuns() throws {
-    XCUIDevice.shared.appearance = .light
-    for run in 1...3 {
-      let (server, app) = try launchStub(StubCurves(today: 2, older: 60))
-      defer { server.stop() }
-      let logo = el(app, "study.logo")
-      XCTAssertTrue(logo.waitFor(timeout: 10), "study.logo missing (run \(run))")
-      assertLogoIsButton(logo, "cold run \(run)")
-      openChart(app, logo: logo)
-      let toggle = el(app, "curves.showAll")
-      XCTAssertEqual(toggle.label, "Show all")
-      for (step, next) in [("showAll-uncached", "Show today"), ("showToday", "Show all"), ("showAll-cached", "Show today")] {
-        XCTContext.runActivity(named: "QA035 run \(run) tap \(step)") { _ in }
-        toggle.tap()
-        settle(1.5)
-        XCTAssertEqual(toggle.label, next, "run \(run) \(step)")
-      }
-      if run == 1 { snapshot("study-curves-coldRun-all", appearance: .light) }
-      app.terminate()
-    }
-  }
-
-  /// AC 13, start label: today's cards are first seen today (now at ~0 % of the window: no start date), Show all adds
-  /// cards last reviewed up to 20 days ago (now ~40 % in: the start date shows). Across that 25 % threshold the start
-  /// date must fade with the toggle, not pop: sampled frames attached as `study-curves-threshold-<dir>-t<ms>`, and the
-  /// start-label region's ink per frame noted (`QA035 threshold …`). Recording: judged with `image-ops.py track`.
-  @MainActor
-  func testCurves_startLabelAcrossThreshold() throws {
-    for appearance in [XCUIDevice.Appearance.light, .dark] {
-      XCUIDevice.shared.appearance = appearance
-      let (server, app) = try launchStub(StubCurves(today: 2, older: 30, firstSeenToday: true))
-      defer { server.stop() }
-      let logo = el(app, "study.logo")
-      XCTAssertTrue(logo.waitFor(timeout: 10), "study.logo missing")
-      assertLogoIsButton(logo, "threshold \(appearance)")
-      openChart(app, logo: logo)
-      snapshot("study-curves-threshold-today", appearance: appearance)
-      let toggle = el(app, "curves.showAll")
-      let suffix = appearance == .dark ? "dark" : "light"
-      // Warm the cache first, so the measured fades aren't delayed by the fetch.
-      toggle.tap()
-      waitForLabel(toggle, "Show today")
-      settle(1.2)
-      snapshot("study-curves-threshold-all", appearance: appearance)
-      toggle.tap()
-      waitForLabel(toggle, "Show all")
-      settle(1.2)
-      for (dir, next) in [("toAll", "Show today"), ("toToday", "Show all")] {
-        XCTContext.runActivity(named: "QA035 threshold \(suffix) tap \(dir)") { _ in }
-        toggle.tap()
-        for frame in sampleFrames(seconds: 0.7) {
-          attach(frame.image, "study-curves-threshold-\(dir)-t\(String(format: "%04d", frame.ms))-\(suffix)")
-        }
-        settle(0.6)
-        XCTAssertEqual(toggle.label, next, "threshold \(dir)")
-      }
-      app.terminate()
-    }
-  }
-
-  /// AC 13 (Reduce Motion): the Show all / Show today toggle is instant. Frames are sampled right after each tap
-  /// (cached, so no fetch delay); none may sit between the before and after screens. Reduce Motion is set in the
-  /// Settings app and set back off in teardown.
-  @MainActor
-  func testCurves_reduceMotionToggleInstant() throws {
+  func testCurves_reduceMotionOpenClose() throws {
     setReduceMotion(true)
     addTeardownBlock { @MainActor in self.setReduceMotion(false) }
     XCUIDevice.shared.appearance = .light
@@ -244,41 +142,30 @@ final class CurvesUITests: XCTestCase {
     defer { server.stop() }
     let logo = el(app, "study.logo")
     XCTAssertTrue(logo.waitFor(timeout: 10), "study.logo missing")
+    settle(1.5)
+    let rest = restingState(app)
     assertLogoIsButton(logo, "reduce motion")
     openChart(app, logo: logo, frames: "study-curves-reduceMotion-open")
+    XCTAssertEqual(el(app, "curves.chart").label, "Memory curves, 2 cards")
+    assertChartTexts(app, rest)
     snapshot("study-curves-reduceMotion-today", appearance: .light)
-    let chart = el(app, "curves.chart")
-    let rect = chart.frame
-    let toggle = el(app, "curves.showAll")
-    toggle.tap()
-    waitForLabel(toggle, "Show today")
-    settle(1.0)
-    snapshot("study-curves-reduceMotion-all", appearance: .light)
-    toggle.tap()
-    waitForLabel(toggle, "Show all")
-    settle(1.0)
-    for (dir, next) in [("toAll", "Show today"), ("toToday", "Show all")] {
-      let before = XCUIScreen.main.screenshot().image.cgImage!
-      toggle.tap()
-      let frames = sampleFrames(seconds: 0.8)
-      settle(0.5)
-      XCTAssertEqual(toggle.label, next)
-      let after = XCUIScreen.main.screenshot().image.cgImage!
-      let total = changedPoints(before, after, in: rect)
-      let progress = frames.map { (ms: $0.ms, image: $0.image, toBefore: changedPoints(before, $0.image, in: rect),
-                                   toAfter: changedPoints($0.image, after, in: rect)) }
-      XCTContext.runActivity(named: "QA035 reduceMotion \(dir) total \(total): "
-                             + progress.map { "\($0.ms)ms b+\($0.toBefore)/a-\($0.toAfter)" }.joined(separator: " ")) { _ in }
-      // In between = differs from both ends by more than 10 % of the whole change.
-      let between = progress.filter { $0.toBefore > total / 10 && $0.toAfter > total / 10 }
-      for frame in between { attach(frame.image, "study-curves-reduceMotion-\(dir)-between-t\(String(format: "%04d", frame.ms))") }
-      XCTAssertGreaterThan(total, 50, "toggle changed nothing (\(dir))")
-      XCTAssertTrue(between.isEmpty, "Reduce Motion \(dir): \(between.count) in-between frames (animated, not instant)")
-    }
+    let frames = closeChart(app, rest, frames: "study-curves-reduceMotion-close", "reduce motion")
+    snapshot("study-curves-reduceMotion-closed", appearance: .light)
+    // No slide or jump: the logo fades in where it rests. Its card ink (sampled at rest) must never show in the 58 pt
+    // just above that place (where a logo laid out in the lifted chart layout would sit) in any frame of the close.
+    let card = ColorProbe(at3x: rest.shot)
+      .colors(in: CGRect(x: rest.logo.midX + 16, y: rest.logo.maxY - 6, width: 1, height: 1), step: 1)[0]
+    let above = CGRect(x: rest.logo.minX, y: rest.logo.minY - 64, width: rest.logo.width, height: 58)
+    let inkAbove = frames.map { (ms: $0.ms, n: ColorProbe(at3x: $0.image).colors(in: above, step: 1)
+      .filter { $0.isClose(to: card, tolerance: 40) }.count) }
+    XCTContext.runActivity(named: "QA035 reduceMotion close: card ink \(card) above the rest place "
+                           + inkAbove.map { "\($0.ms)ms \($0.n)" }.joined(separator: " ")) { _ in }
+    XCTAssertTrue(inkAbove.allSatisfy { $0.n < 5 },
+                  "Reduce Motion close: the logo shows above its rest place, then jumps down: \(inkAbove.filter { $0.n >= 5 })")
     app.terminate()
   }
 
-  /// AC 9: nothing reviewed today but older reviews exist → the chart opens in Show all mode, no `curves.showAll`.
+  /// AC 9: nothing reviewed today but older reviews exist → the chart opens on every reviewed card.
   @MainActor
   func testCurves_allOnly() throws {
     for appearance in [XCUIDevice.Appearance.light, .dark] {
@@ -292,8 +179,6 @@ final class CurvesUITests: XCTestCase {
       openChart(app, logo: logo)
       let chart = el(app, "curves.chart")
       XCTAssertEqual(chart.label, "Memory curves, 12 cards", "all-only chart label")
-      settle(0.5)
-      XCTAssertFalse(el(app, "curves.showAll").exists, "curves.showAll shown in all-only mode")
       assertAccentOnlyInChart(app, chart, appearance: appearance, "all-only \(appearance)")
       snapshot("study-curves-allOnly", appearance: appearance)
       app.terminate()
@@ -323,7 +208,7 @@ final class CurvesUITests: XCTestCase {
         logo.tap()
         settle(1.2)
         XCTAssertFalse(el(app, "curves.chart").exists, "chart opened with no curves (\(name))")
-        XCTAssertFalse(el(app, "curves.showAll").exists, "curves.showAll shown (\(name))")
+        XCTAssertFalse(el(app, "curves.title").exists, "curves.title shown (\(name))")
         let after = XCUIScreen.main.screenshot().image.cgImage!
         let window = app.windows.firstMatch.frame
         let body = CGRect(x: 0, y: 120, width: window.width, height: window.height - 240)
@@ -411,17 +296,15 @@ final class CurvesUITests: XCTestCase {
     let logo = el(app, "study.logo")
     XCTAssertTrue(logo.waitFor(timeout: 10), "study.logo missing")
     settle(1.5)
+    let rest = restingState(app)
     snapshot("study-curves-live-caughtUp", appearance: .light)
     assertLogoIsButton(logo, "live")
     openChart(app, logo: logo)
     XCTAssertEqual(el(app, "curves.chart").label, "Memory curves, \(count) cards", "live chart label")
+    assertChartTexts(app, rest)
     snapshot("study-curves-live-today", appearance: .light)
-    let toggle = el(app, "curves.showAll")
-    XCTAssertTrue(toggle.waitFor(timeout: 3), "curves.showAll missing")
-    toggle.tap()
-    waitForLabel(toggle, "Show today")
-    settle(0.6)
-    snapshot("study-curves-live-all", appearance: .light)
+    closeChart(app, rest, "live")
+    snapshot("study-curves-live-closed", appearance: .light)
   }
 
   // MARK: - Helpers
@@ -464,20 +347,87 @@ final class CurvesUITests: XCTestCase {
     settle(1.2)
   }
 
-  /// Spec layout: chart full width minus 2 × 24, 4:3 (± the axis labels' slack), above "All caught up".
+  /// Spec layout: chart full width minus 2 × 24, 4:3 (± the axis labels' slack), above "Forgetting curves".
   @MainActor
   private func assertChartLayout(_ app: XCUIApplication, _ chart: XCUIElement,
                                  file: StaticString = #filePath, line: UInt = #line) {
     let window = app.windows.firstMatch.frame
     let rect = chart.frame
-    let message = el(app, "study.message").frame
-    XCTContext.runActivity(named: "chart frame \(rect), message \(message), window \(window)") { _ in }
+    let title = el(app, "curves.title").frame
+    XCTContext.runActivity(named: "chart frame \(rect), title \(title), window \(window)") { _ in }
     XCTAssertEqual(rect.width, window.width - 48, accuracy: 2, "chart width: \(rect)", file: file, line: line)
     XCTAssertEqual(rect.height, rect.width * 3 / 4, accuracy: 3, "chart not 4:3: \(rect)", file: file, line: line)
     XCTAssertEqual(rect.midX, window.midX, accuracy: 1, "chart not centred: \(rect)", file: file, line: line)
-    XCTAssertLessThanOrEqual(rect.maxY, message.minY, "chart overlaps study.message", file: file, line: line)
+    XCTAssertLessThanOrEqual(rect.maxY, title.minY, "chart overlaps curves.title", file: file, line: line)
     // Lifted to the optical centre: the group's middle sits above the screen's middle.
     XCTAssertLessThan(rect.midY, window.midY, "chart not lifted above the centre: \(rect)", file: file, line: line)
+  }
+
+  /// The caught-up screen at rest, before the chart opens: the screen, the logo's frame and one `.meta` line's height
+  /// (`study.nextDue`), which the caption must not exceed.
+  struct Rest { var shot: CGImage; var logo: CGRect; var lineHeight: CGFloat }
+
+  @MainActor
+  private func restingState(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) -> Rest {
+    let nextDue = el(app, "study.nextDue")
+    XCTAssertTrue(nextDue.waitFor(timeout: 5), "study.nextDue missing at rest", file: file, line: line)
+    return Rest(shot: XCUIScreen.main.screenshot().image.cgImage!, logo: el(app, "study.logo").frame,
+                lineHeight: nextDue.frame.height)
+  }
+
+  /// AC 13 (amended): while the chart shows, "Forgetting curves" and the caption replace "All caught up" and the
+  /// next-due line; the caption is one line (no taller than the next-due line was) within the screen's margins.
+  @MainActor
+  private func assertChartTexts(_ app: XCUIApplication, _ rest: Rest,
+                                file: StaticString = #filePath, line: UInt = #line) {
+    let title = el(app, "curves.title"), caption = el(app, "curves.caption")
+    waitForLabel(title, "Forgetting curves", file: file, line: line)
+    waitForLabel(caption, "The chance you recall each card, fading over time.", file: file, line: line)
+    XCTAssertFalse(el(app, "study.message").exists, "study.message still there with the chart", file: file, line: line)
+    XCTAssertFalse(el(app, "study.nextDue").exists, "study.nextDue still there with the chart", file: file, line: line)
+    let window = app.windows.firstMatch.frame
+    XCTContext.runActivity(named: "QA035 caption \(caption.frame), one line \(rest.lineHeight), window \(window)") { _ in }
+    XCTAssertLessThan(caption.frame.height, rest.lineHeight * 1.5, "caption wraps: \(caption.frame)", file: file, line: line)
+    XCTAssertGreaterThanOrEqual(caption.frame.minX, 16, "caption past the margin: \(caption.frame)", file: file, line: line)
+    XCTAssertLessThanOrEqual(caption.frame.maxX, window.width - 16, "caption past the margin: \(caption.frame)",
+                             file: file, line: line)
+    XCTAssertGreaterThan(caption.frame.minY, title.frame.maxY - 1, "caption not below the title", file: file, line: line)
+  }
+
+  /// AC 13 (amended): tap the chart → back to the 64 pt "Memory curves" button, "All caught up" and the next-due line,
+  /// the chart texts gone. No draw-in replay: from 1.4 s after the tap (morph 1.0 s) the logo region doesn't change any
+  /// more and equals the resting screen's. With `frames`, attaches the screens sampled during the first 1.4 s.
+  @MainActor @discardableResult
+  private func closeChart(_ app: XCUIApplication, _ rest: Rest, frames name: String? = nil,
+                          appearance: XCUIDevice.Appearance = .light, _ context: String,
+                          file: StaticString = #filePath, line: UInt = #line) -> [(ms: Int, image: CGImage)] {
+    el(app, "curves.chart").tap()
+    let shots = sampleFrames(seconds: 3.2)
+    let final = XCUIScreen.main.screenshot().image.cgImage!
+    let region = rest.logo.insetBy(dx: -6, dy: -6)
+    let diffs = shots.map { (ms: $0.ms, toFinal: changedPoints($0.image, final, in: region)) }
+    XCTContext.runActivity(named: "QA035 close \(context): logo region vs final "
+                           + diffs.map { "\($0.ms)ms \($0.toFinal)" }.joined(separator: " ")) { _ in }
+    if let name {
+      let suffix = appearance == .dark ? "dark" : "light"
+      for frame in shots where frame.ms < 1400 {
+        attach(frame.image, "\(name)-t\(String(format: "%04d", frame.ms))-\(suffix)")
+      }
+    }
+    let late = diffs.filter { $0.ms >= 1400 && $0.toFinal > 2 }
+    XCTAssertTrue(late.isEmpty, "logo still changing after the close (\(context)): \(late)", file: file, line: line)
+    let toRest = changedPoints(rest.shot, final, in: region)
+    XCTAssertLessThanOrEqual(toRest, 2, "closed logo differs from the resting one (\(context)): \(toRest) points",
+                             file: file, line: line)
+    let logo = el(app, "study.logo")
+    XCTAssertEqual(logo.frame.width, 64, accuracy: 1, "not back to the 64 pt logo: \(logo.frame)", file: file, line: line)
+    XCTAssertEqual(logo.frame.midY, rest.logo.midY, accuracy: 1, "logo not back in place: \(logo.frame)", file: file, line: line)
+    XCTAssertFalse(el(app, "curves.chart").exists, "curves.chart still there after closing", file: file, line: line)
+    waitForLabel(el(app, "study.message"), "All caught up", file: file, line: line)
+    XCTAssertTrue(el(app, "study.nextDue").exists, "study.nextDue not back", file: file, line: line)
+    XCTAssertFalse(el(app, "curves.title").exists, "curves.title still there after closing", file: file, line: line)
+    XCTAssertFalse(el(app, "curves.caption").exists, "curves.caption still there after closing", file: file, line: line)
+    return shots
   }
 
   /// AC 12 / accent rule 6: the lead line draws pink inside the chart and nothing else on screen is pink.
@@ -492,7 +442,8 @@ final class CurvesUITests: XCTestCase {
     XCTAssertGreaterThan(inside, 20, "no pink lead line in the chart (\(context)): \(inside)", file: file, line: line)
     let window = app.windows.firstMatch.frame
     // Below the status bar and the top bar, outside the chart.
-    let regions = [CGRect(x: 0, y: 110, width: window.width, height: max(0, rect.minY - 110)),
+    // 2 pt clear of the frame on both sides: the lead line's round cap at 100 % reaches ~1 pt above it (iPhone SE).
+    let regions = [CGRect(x: 0, y: 110, width: window.width, height: max(0, rect.minY - 2 - 110)),
                    CGRect(x: 0, y: rect.maxY + 2, width: window.width, height: window.height - rect.maxY - 2)]
     let outside = regions.map { probe.colors(in: $0, step: 1).filter { $0.isClose(to: pink, tolerance: 40) }.count }
       .reduce(0, +)
