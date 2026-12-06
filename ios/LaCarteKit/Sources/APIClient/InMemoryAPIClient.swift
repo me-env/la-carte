@@ -292,7 +292,7 @@ extension APIClient {
 }
 
 /// No FSRS here (spec 035): a rated card's stability is its interval (FSRS sets it so recall is 90 % when due), at
-/// least 2.5 days, so older cards keep their longer memories in Show all; the deck's first card also gets two earlier
+/// least 2.5 days, so older cards keep their longer memories in the all-cards chart; the deck's first card also gets two earlier
 /// reviews, so its line shows the sawtooth. Ordered as the API: last review descending, then id.
 private func cannedCurves(_ cards: [Card], since: Date?, from: Date) -> Curves {
   let day: TimeInterval = 86_400

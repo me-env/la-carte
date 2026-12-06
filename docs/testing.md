@@ -8,7 +8,7 @@
 | UI end-to-end (mock) | `ios/LaCarteUITests/` | XCUITest, `LA_CARTE_API=mock` (3 basic cards) or `mock-notes` (notes with several directions + a person, spec 014b) | **qa-validator** | `scripts/ios-ui-test.sh <run>` |
 | Full-stack E2E | same, `*_liveAPI` tests | XCUITest against a fresh seeded API | **qa-validator** | `scripts/e2e.sh <run>` |
 
-**One test.** A Swift Testing test id ends in `()`: `scripts/ios-test.sh --render -only-testing:ScreenColorTests/StudyRenders/curvesToggle()`
+**One test.** A Swift Testing test id ends in `()`: `scripts/ios-test.sh --render -only-testing:ScreenColorTests/StudyRenders/curvesMorph()`
 (without it 0 tests match, exit 66, and the script prints that hint).
 
 **Logo renders.** `scripts/ios-test.sh --render -only-testing:DesignSystemTests/RenderTests` (about 15 s) writes

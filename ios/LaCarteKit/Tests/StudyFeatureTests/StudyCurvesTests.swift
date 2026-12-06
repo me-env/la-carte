@@ -43,8 +43,8 @@ struct StudyCurvesTests {
     let curves = Curves(
       decay: 0.1542, cards: [CardCurve(id: card.id, stability: 2.5, lastReview: now - 60, reviews: [])]
     )
-    await store.send(.curves(.curvesResponse(.success(curves), .today))) {
-      $0.curves?.today = MemoryPlot(curves, history: [self.card.id], now: self.now)
+    await store.send(.curves(.todayResponse(.success(curves)))) {
+      $0.curves?.plot = MemoryPlot(curves, history: [self.card.id], now: self.now)
     }
     await store.send(.curves(.logoTapped)) {
       $0.curves?.isChartShown = true
