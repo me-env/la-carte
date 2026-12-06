@@ -130,11 +130,12 @@ struct StudyRenders {
       for progress in [0, 0.25, 0.5, 0.75, 1] {
         let morph = CurvesMorph(
           progress: progress, plot: state.plot, canOpen: true, reduceMotion: reduceMotion,
-          // As in the app: the texts swap as soon as the chart starts to open.
-          message: VStack(spacing: Theme.Spacing.s) {
-            Text(progress > 0 ? "Forgetting curves" : "All caught up").font(.cardFace).foregroundStyle(Theme.ink)
-            Text(progress > 0 ? "The chance you recall each card, fading over time." : "Next card in 3 hours")
-              .font(.meta).foregroundStyle(Theme.secondaryInk)
+          message: { isChartShown in
+            VStack(spacing: Theme.Spacing.s) {
+              Text(isChartShown ? "Forgetting curves" : "All caught up").font(.cardFace).foregroundStyle(Theme.ink)
+              Text(isChartShown ? "The chance you recall each card, fading over time." : "Next card in 3 hours")
+                .font(.meta).foregroundStyle(Theme.secondaryInk)
+            }
           }
         )
         let view = morph

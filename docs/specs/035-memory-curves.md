@@ -22,7 +22,8 @@ Vyst (it has no chart).
 4. **The texts below the chart explain it.** While the chart shows, "All caught up" (`study.message`) becomes
    "Forgetting curves" (`curves.title`) and the next-due line (`study.nextDue`) becomes "The chance you recall each
    card, fading over time." (`curves.caption`, `.meta` `secondaryInk`, one line on an iPhone SE width at default
-   size). Closing the chart brings both back. The swap is a cross-fade in the chart's own animation.
+   size). Closing the chart brings both back. Within the morph the old texts fade out in its first half and the new
+   ones fade in during the second, so the two never overlap (QA 2026-12-06).
 
 The ACs, screens, design notes and TCA shape below are updated to match; superseded design text is marked.
 
@@ -102,9 +103,9 @@ S 3, t 3 → 0.900000; S 3, t 10 → 0.799507; S 0.5, t 30 → 0.532120; S 20, t
 | 8 | When Study enters caught-up, `curves` state is created and fetches `GET /cards/curves?since=<start of local day>&from=<now − 30 d>` (dates from `\.date` and `\.calendar`). Leaving caught-up (phase `studying`, `empty`, `offline`, …) clears it; the next caught-up starts again from the logo. A caught-up → caught-up refresh (new `nextDue`) keeps it. | unit |
 | 9 | If today's response is empty, the feature fetches all (`from` only) and the chart opens on every reviewed card (amended 2026-12-06: there is no toggle in any mode). If that is empty too, or a fetch fails, `study.logo` stays as it is today: not a button, no message. | unit |
 | 10 | Once curves are loaded, `study.logo` is a button (`.isButton`, label "Memory curves"). Tapping it: the logo's card leaves, its pink curve morphs into the first line (the most recently reviewed card) at its place in `curves.chart`, then the other lines and the axes fade in. Total ≤ 1.0 s, ease-in-out, nothing bounces. Before curves load, a tap does nothing. | unit (state) + UI (`curves.chart` appears) + render frames (morph) |
-| 11 | With Reduce Motion on: no morph; the logo fades out and the whole chart fades in (`Theme.Motion.standard`). | render |
+| 11 | With Reduce Motion on: no morph; the logo and texts fade out, the layout jumps to the chart's while nothing shows, then the whole chart and its texts fade in (`Theme.Motion.standard`). Closing is the same in reverse: nothing moves on screen (amended 2026-12-06, QA). | render + UI |
 | 12 | The chart (design notes below): y from the lowest plotted value of the lines shown to 100 % (user, 2026-12-01), x the window of decision 4; the lead line and today's lines as in "A card's line", in the all-cards chart (AC 9) the older cards only their last segment (from `last_review`); the part after now is the same line at 55 % opacity; a "Now" hairline. No gridlines, no legend, no plot background, no dashes, no y-axis labels (amended 2026-12-06), at most 3 x labels in `.meta` `secondaryInk`. Tokens only (`Theme.Chart`), correct in light, dark and forest. | render + UI screenshots |
-| 13 | (Amended 2026-12-06; was the Show all / Show today toggle, now removed.) Tapping `curves.chart` closes it: the reverse of AC 10's morph (Reduce Motion: of AC 11's fades), ending on the still logo (no draw-in replay); `study.logo` is again the "Memory curves" button and a tap reopens the chart with no refetch. While the chart shows, `study.message` / `study.nextDue` are replaced by `curves.title` "Forgetting curves" and `curves.caption` "The chance you recall each card, fading over time."; closing brings both back, cross-fading in the same animation. | unit (state) + UI |
+| 13 | (Amended 2026-12-06; was the Show all / Show today toggle, now removed.) Tapping `curves.chart` closes it: the reverse of AC 10's morph (Reduce Motion: of AC 11's fades), ending on the still logo (no draw-in replay); `study.logo` is again the "Memory curves" button and a tap reopens the chart with no refetch. While the chart shows, `study.message` / `study.nextDue` are replaced by `curves.title` "Forgetting curves" and `curves.caption` "The chance you recall each card, fading over time."; closing brings both back; old texts fade out in the first half of the animation, new ones in during the second. | unit (state) + UI |
 | 14 | All cards at scale (AC 9): a 2,000-card fixture (10 reviews each, all in the window) draws its first chart frame in under 500 ms on the iPhone 17 Pro simulator, and the morph/fades in today mode stay smooth with 200 cards. As built: ~0.1 s (fastest of 3). | render (timed) |
 | 15 | Accessibility: `curves.chart` reads "Memory curves, N cards" (N the lines shown); it is a button with the hint "Shows the logo again", and activating it closes the chart (amended 2026-12-06). Dynamic Type doesn't clip the axis labels or the button (no AX-size test runs until release). | UI |
 
@@ -218,8 +219,9 @@ background for the all-cards chart's older lines):
    same animation, so "All caught up" and the next-due line slide down once, smoothly; the logo stays centred in the
    growing frame while it releases. At p = 1 the overlay is removed and the chart's own lead line shows (same points,
    width, colour: no jump). Nothing bounces, nothing overshoots.
-- Reduce Motion (AC 11): no release, no morph, no slide: the logo fades out and the whole chart (with the lifted
-  layout) fades in, `Motion.standard`.
+- Reduce Motion (AC 11): no release, no morph, no slide: the logo and texts fade out (p 0–0.5), the layout jumps
+  to the lifted one at p 0.5 while nothing shows, then the whole chart and its texts fade in, `Motion.standard`.
+  Closing runs it backwards (amended 2026-12-06: the jump used to sit at p 0, so a close snapped at its end).
 - Render frames (`StudyRenders/curvesMorph()` in `ScreenColorTests`, p 0, 0.25, 0.5, 0.75, 1, normal + Reduce Motion): they need the driver
   to be a value the view takes (e.g. `CurvesView`'s morph progress as an `Animatable` parameter), not hidden view
   state, so a render can draw any frame. Same approach as `LaCarteLaunchMark.frame(at:)`.

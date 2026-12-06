@@ -4,7 +4,7 @@ import DesignSystem
 import SwiftUI
 
 /// The caught-up mark, and once tapped the memory chart in its place (spec 035), around Study's caught-up `message`,
-/// which gets whether the chart shows so its texts change in the same animation. The store is nil until Study creates
+/// which gets whether the chart shows so its texts change within the morph. The store is nil until Study creates
 /// the curves state: the mark then shows as it always did.
 public struct CurvesView<Message: View>: View {
   let store: StoreOf<CurvesFeature>?
@@ -26,7 +26,7 @@ public struct CurvesView<Message: View>: View {
       canOpen: store?.canOpen == true,
       drawsMarkIn: !hasOpened,
       reduceMotion: reduceMotion,
-      message: message(store?.isChartShown == true),
+      message: message,
       logoTapped: {
         if store?.canOpen == true { hasOpened = true }
         withAnimation(morph) { _ = store?.send(.logoTapped) }
@@ -46,8 +46,9 @@ public struct CurvesView<Message: View>: View {
 
 /// One frame of the mark becoming the chart, a pure function of `progress` (0 = the mark, 1 = the chart), so renders
 /// can draw any frame and closing plays it backwards. Normal motion: release (0–0.3), morph (0.3–0.75), reveal
-/// (0.65–1), with the frame growing and the group lifting until the morph ends. Reduce Motion: the layout jumps to the
-/// chart's at once, the mark fades out, then the chart fades in.
+/// (0.65–1), with the frame growing and the group lifting until the morph ends. Reduce Motion: the mark fades out, the
+/// layout jumps to the chart's while nothing shows, then the chart fades in. The texts fade out in the first half and
+/// back in, swapped, in the second, so the two never overlap.
 struct CurvesMorph<Message: View>: View, Animatable {
   nonisolated var progress: Double
   let plot: MemoryPlot?
@@ -55,7 +56,7 @@ struct CurvesMorph<Message: View>: View, Animatable {
   /// The mark at rest draws itself in (as on launch) until the chart has opened once.
   var drawsMarkIn = true
   let reduceMotion: Bool
-  let message: Message
+  let message: (_ isChartShown: Bool) -> Message
   var logoTapped: () -> Void = {}
   var chartTapped: () -> Void = {}
 
@@ -73,8 +74,9 @@ struct CurvesMorph<Message: View>: View, Animatable {
 
   var body: some View {
     let progress = min(max(progress, 0), 1)
-    let layout = reduceMotion ? (progress > 0 ? 1 : 0) : Self.phase(progress, 0...Self.morph.upperBound)
+    let layout = reduceMotion ? (progress > 0.5 ? 1 : 0) : Self.phase(progress, 0...Self.morph.upperBound)
     let chart = Self.phase(progress, reduceMotion ? Self.chartFade : Self.reveal)
+    let texts = progress < 0.5 ? 1 - Self.phase(progress, 0...0.5) : Self.phase(progress, 0.5...1)
     VStack(spacing: Theme.Spacing.s) {
       MorphFrame(progress: layout) {
         if let plot, progress > 0 {
@@ -104,7 +106,8 @@ struct CurvesMorph<Message: View>: View, Animatable {
       .clipShape(OpenAbove())
       .padding(.horizontal, Theme.Spacing.s)
       .padding(.bottom, Theme.Spacing.m)
-      message
+      message(progress >= 0.5)
+        .opacity(texts)
     }
     .multilineTextAlignment(.center)
     .padding(.bottom, Theme.Chart.liftAbove * layout)
