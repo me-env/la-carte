@@ -92,3 +92,58 @@ Notes:
 ## Tooling request
 - None blocking. `TouchPath` lives in `MarketingUITests.swift`. It is now shared by `StudyMenuUITests`, so it should
   move to `Support.swift`; that is a tidy-up for QA in a later pass.
+
+## Re-validation (2026-12-06, after fix 1a48b9d and review fix 45aa70e)
+
+Verdict: **PASS** on `fix/menu-hold` at **45aa70e** (bug 1 fixed; no regressions in the affected classes)
+Simulator: iPhone 17 Pro / iOS 27. Runs: `qa/screenshots/046-menu-hold-r3-{logo,excl,mock,new}/` (45aa70e),
+`qa/screenshots/046-menu-hold-r2-{logo,excl,mock}/` (1a48b9d).
+
+### Iteration counts
+| Run | 1a48b9d | 45aa70e |
+|---|---|---|
+| `testStudyMenu_caughtUp` (logo long press: no menu) `-test-iterations 20` | ✅ 20/20 | ✅ 20/20 |
+| `testStudyMenu_excludedTargets` (`study.deck`, `study.add`, `study.rate.good`, `study.back`, `study.front`) `-test-iterations 10` | ✅ 10/10 | ✅ 10/10 |
+| `--split` StudyMenu + TapEdit + Report + Transit + Curves (whole classes) | ✅ 46 passed, 4 skipped (`_liveAPI`) | ✅ 48 passed, 4 skipped, 1 failed: the old `holdThenLiftKeepsOwnAction`, a wrong premise, replaced (see below) |
+| New: `holdOnTextThenDragRates`, `holdOnTextThenScrolls`, `holdThenLiftNoMenu` `-test-iterations 5` | ❌ drag and scroll (see below) | ✅ 5/5 each |
+
+Before the fix (5b06b17), the logo opened the menu in 3 of 8 runs. On 45aa70e it opened it in 0 of 21 (20 iterations plus the split run).
+
+### Hold timing (`testStudyMenu_holdOpensWhileDown`, lift at 3.0 s: menu first seen)
+| Build | hidden light | hidden dark | revealed light | revealed dark |
+|---|---|---|---|---|
+| 1a48b9d | 0.70 s | 0.72 s | 0.68 s | 0.73 s |
+| 45aa70e | 0.74 s | 0.71 s | 0.64 s | 0.66 s |
+
+The menu still opens while the finger is down, at about 0.7 s, as before the fix.
+
+### New tests (ios/LaCarteUITests/StudyMenuUITests.swift, `study-menu` shard, about +50 s)
+- `testStudyMenu_holdOnTextThenDragRates`: a still 0.6 s hold on editable `study.back`, then on the revealed
+  `study.front` (fresh launch each), then a drag of 0.3 × card width to the right and lift. Expected: the next card
+  shows, the counter reads "2 new", no menu and no field. On 1a48b9d it was not rated. On 45aa70e it passes 6 of 6
+  (`study-menu-hold-text-drag-rated-light.png`).
+- `testStudyMenu_holdOnTextThenScrolls`: on a stub card of about 1,000 characters (basic, so editable), a still 0.6 s
+  hold on `study.front`, then a drag 300 pt up. Expected: the card scrolls, stays the same card, and shows no menu
+  and no field. `study.front` minY went from 122 to 122 on 1a48b9d, and from 122 to −60.7 on 45aa70e, 6 of 6 times
+  (`study-menu-hold-text-scrolled-light.png`).
+- `testStudyMenu_holdThenLiftNoMenu`: a 1 s hold then lift on `study.logo` (caught up), on `study.back` and on
+  `study.front` opens no menu. ✅ 5/5.
+- Baseline check, both on `main` (fd8a5d4) and on 5b06b17, using a throwaway control test outside the repo.
+  - The same synthesized drag rates the card with no hold and with a 0.3 s hold. With a 0.6 s hold it does not rate.
+  - The same scroll moves the card with no hold and with a 0.3 s hold. With a 0.6 s hold it does not move.
+  - So hold-then-drag and hold-then-scroll were blocked on `main` too. 45aa70e fixes behaviour that was older than
+    this branch, and the test now guards it.
+
+### Side effect: lifting after a hold on editable text starts no edit
+Acceptable. On `main` (fd8a5d4) a 1 s `press` on `study.back` / `study.front` then lift opens no field either
+(control run: `backField=false`, `frontField=false`). So this is not a change from 1a48b9d or 45aa70e. Spec 044 defines the edit as a
+**tap** (decisions 2–4: a touch that isn't a tap starts no edit), and 046 decision 3 says lifting after a long
+press on editable text "is 044's business and isn't asserted here". The same applies to the logo. Spec 035 opens the
+curves on a **tap**, and a 1 s hold then lift does not open them, on `main` either. The test asserts only that no
+menu opens. The coordinator's first brief expected an edit or the curves on lift; that premise was wrong, so the
+test was narrowed.
+
+### Visual check (full screens)
+`study-menu-logo-none-light.png` (caught up, no sheet), `study-menu-hold-text-drag-rated-light.png` (next card
+"la carte", "2 new", no sheet), `study-menu-hold-text-scrolled-light.png` (end of the answer above the ratings,
+chrome in place, no sheet or field). All are edge to edge with nothing stray. Dynamic Type: deferred.

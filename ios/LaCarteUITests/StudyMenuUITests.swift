@@ -120,6 +120,96 @@ final class StudyMenuUITests: XCTestCase {
     XCTAssertEqual(el(app, "study.remaining").label, counter, "hold + slide changed the counter")
   }
 
+  // MARK: - #9, #10 + 019 / 044 / 035: a hold on a claimed target keeps that target's own gestures
+
+  /// 019 + 046 #10: hold 0.6 s still on editable `study.back`, then drag right past the rating threshold (0.3 × card
+  /// width) and lift: the card is rated (next card shown), no menu, no field. Same on `study.front` of a revealed
+  /// card. Each target gets a fresh launch.
+  @MainActor
+  func testStudyMenu_holdOnTextThenDragRates() {
+    XCUIDevice.shared.appearance = .light
+    for target in ["study.back", "study.front"] {
+      let app = launch(api: .mock)
+      reveal(app)
+      Thread.sleep(forTimeInterval: 0.8)
+      let text = el(app, target).frame
+      holdThenDrag(from: CGPoint(x: text.midX, y: text.midY), by: CGVector(dx: el(app, "study.card").frame.width * 0.3, dy: 0))
+      waitForLabel(el(app, "study.front"), StudyUITests.fixtures[1].front)
+      XCTAssertFalse(el(app, "study.menu.settings").exists, "hold on \(target) + drag opened the menu")
+      XCTAssertFalse(el(app, "study.backField").exists || el(app, "study.frontField").exists,
+                     "hold on \(target) + drag opened a field")
+      waitForCounter(app, "2 new")
+      if target == "study.back" { snapshot("study-menu-hold-text-drag-rated", appearance: .light) }
+      app.terminate()
+    }
+  }
+
+  /// 044 #4 + 046 #10: on an overflowing card (stub, ~1,000 characters, editable basic card), hold 0.6 s on
+  /// `study.front`, then drag up 300 pt and lift: the card scrolls (front moves up > 50 pt), stays the same card,
+  /// opens no menu and no field.
+  @MainActor
+  func testStudyMenu_holdOnTextThenScrolls() throws {
+    XCUIDevice.shared.appearance = .light
+    let paragraph = String(repeating: "Spaced repetition schedules each review just before you would forget. ", count: 14)
+      .trimmingCharacters(in: .whitespaces)
+    let base = Date(timeIntervalSince1970: 1_767_225_600)
+    let (server, _) = try stub([
+      .init(id: "DDDDDDDD-0000-0000-0000-0000000000E1", front: paragraph, back: "The end of this answer.", due: base,
+            createdAt: base),
+    ])
+    let app = launch(api: .live(server.url))
+    let front = el(app, "study.front")
+    waitForLabel(front, paragraph)
+    el(app, "study.reveal").tap()
+    XCTAssertTrue(el(app, "study.back").waitFor(timeout: 5), "long card not revealed")
+    Thread.sleep(forTimeInterval: 0.8)
+    let topBefore = front.frame.minY
+    let window = app.windows.firstMatch.frame
+    let start = CGPoint(x: window.midX, y: min(max(front.frame.midY, window.height * 0.45), window.height * 0.65))
+    holdThenDrag(from: start, by: CGVector(dx: 0, dy: -300))
+    Thread.sleep(forTimeInterval: 0.8)
+    print(String(format: "046 hold+scroll: front minY %.1f -> %.1f", topBefore, front.frame.minY))
+    XCTAssertEqual(front.label, paragraph, "hold + scroll changed the card (rated it?)")
+    XCTAssertLessThan(front.frame.minY, topBefore - 50, "hold + scroll didn't scroll: front \(front.frame), was \(topBefore)")
+    XCTAssertFalse(el(app, "study.menu.settings").exists, "hold + scroll opened the menu")
+    XCTAssertFalse(el(app, "study.backField").exists || el(app, "study.frontField").exists, "hold + scroll opened a field")
+    snapshot("study-menu-hold-text-scrolled", appearance: .light)
+    app.terminate()
+    server.stop()
+  }
+
+  /// 046 #9, #10: a 1 s hold on the caught-up `study.logo`, then lift, opens no menu; same on editable `study.back`
+  /// and `study.front` of a revealed card. (Hold + lift opens neither the curves nor an edit, on main too: the
+  /// SwiftUI tap doesn't fire after a 1 s hold; that is not asserted.)
+  @MainActor
+  func testStudyMenu_holdThenLiftNoMenu() {
+    XCUIDevice.shared.appearance = .light
+    var app = launch(api: .mock)
+    for fixture in StudyUITests.fixtures {
+      waitForLabel(el(app, "study.front"), fixture.front)
+      el(app, "study.reveal").tap()
+      XCTAssertTrue(el(app, "study.rate.good").waitFor(timeout: 5), "study.rate.good missing")
+      el(app, "study.rate.good").tap()
+    }
+    waitForLabel(el(app, "study.message"), "All caught up")
+    Thread.sleep(forTimeInterval: 1.5)
+    let logo = el(app, "study.logo")
+    XCTAssertTrue(logo.waitFor(timeout: 5), "study.logo missing on All caught up")
+    logo.press(forDuration: 1.0)
+    assertNoMenu(app, "hold + lift on study.logo")
+    app.terminate()
+
+    for target in ["study.back", "study.front"] {
+      app = launch(api: .mock)
+      reveal(app)
+      Thread.sleep(forTimeInterval: 0.8)
+      el(app, target).press(forDuration: 1.0)
+      assertNoMenu(app, "hold + lift on \(target)")
+      if target == "study.back" { snapshot("study-menu-hold-text-lift", appearance: .light) }
+      app.terminate()
+    }
+  }
+
   // MARK: - #13 (amended 2026-12-06): a double tap never opens the menu
 
   /// #13 (light, dark): on the revealed card a double tap on the empty area, `study.back` and `study.front` opens no
@@ -585,6 +675,20 @@ final class StudyMenuUITests: XCTestCase {
     for i in 1...10 { path.move(to: CGPoint(x: p.x + CGFloat(i) * 12, y: p.y), at: 1.0 + Double(i) * 0.03) }
     path.lift(at: 1.5)
     XCTAssertTrue(path.perform(), "hold + slide not synthesized")
+  }
+
+  /// One touch at window point `start`: still for 0.6 s, then moves by `offset` over 0.3 s (15 steps), lift at 1.0 s.
+  @MainActor
+  private func holdThenDrag(from start: CGPoint, by offset: CGVector) {
+    let path = TouchPath(start)
+    path.move(to: start, at: 0.3)
+    path.move(to: start, at: 0.6)
+    for i in 1...15 {
+      let f = CGFloat(i) / 15
+      path.move(to: CGPoint(x: start.x + offset.dx * f, y: start.y + offset.dy * f), at: 0.6 + Double(i) * 0.02)
+    }
+    path.lift(at: 1.0)
+    XCTAssertTrue(path.perform(), "hold + drag not synthesized")
   }
 
   /// Holds still 3.0 s at `coordinate` (touch synthesized on a background queue) while the main thread polls for
