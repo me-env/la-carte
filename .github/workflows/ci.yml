@@ -546,7 +546,7 @@ jobs:
       # The runner's Spotlight indexes the unpacked build and the simulator's files (mds_stores ≈ 250 MB, plus disk I/O)
       - name: Stop Spotlight indexing on the runner
         run: sudo mdutil -a -i off >/dev/null || true
-      - name: Boot simulator (background, lean: no system services the app doesn't use)
+      - name: Boot simulator (background, lean - no system services the app does not use)
         env:
           SIM_LEAN: "1"  # ci/boot-simulator.sh, docs/ci-cd.md → E2E host load
         run: ci/boot-simulator.sh --start
