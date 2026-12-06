@@ -27,18 +27,20 @@ struct StreakGridViewTests {
   }
 
   /// Today is the last mark (row 3, column 6); returns the pixel at its centre and 3 pt right of it (still inside the mark).
+  /// Drawn by Core Graphics into our own bitmap, not `ImageRenderer.cgImage`: that rasterizes on the GPU, and CI's
+  /// virtual GPU sometimes leaves regions unwritten (alpha 0), as in `StudyViewTests`.
   func todayPixels(_ mode: WidgetRenderingMode) throws -> (centre: Pixel, edge: Pixel) {
     #expect(grid.marks.last?.status == .todayStudied)
+    let (width, height) = (7 * Int(StreakGridView.pitch), 4 * Int(StreakGridView.pitch))
     let renderer = ImageRenderer(content: StreakGridView(grid: grid).environment(\.widgetRenderingMode, mode))
-    renderer.scale = 1
-    let image = try #require(renderer.cgImage)
-    let (width, height) = (image.width, image.height)
     var pixels = [UInt8](repeating: 0, count: width * height * 4)
-    let context = try #require(CGContext(
-      data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-    ))
-    context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+    try pixels.withUnsafeMutableBytes { buffer in
+      let context = try #require(CGContext(
+        data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+      ))
+      renderer.render { _, draw in draw(context) }
+    }
     let (x, y) = (Int(6.5 * StreakGridView.pitch), Int(3.5 * StreakGridView.pitch))
     func pixel(_ x: Int, _ y: Int) -> Pixel {
       let i = (y * width + x) * 4
@@ -49,9 +51,9 @@ struct StreakGridViewTests {
 
   func expectPlainRunMark(_ mode: WidgetRenderingMode) throws {
     let pixels = try todayPixels(mode)
-    #expect(pixels.centre.alpha > 200)
-    #expect(pixels.edge.alpha > 200)
-    #expect(pixels.centre.colorDistance(to: pixels.edge) < 30)
+    #expect(pixels.centre.alpha > 200, "\(pixels)")
+    #expect(pixels.edge.alpha > 200, "\(pixels)")
+    #expect(pixels.centre.colorDistance(to: pixels.edge) < 30, "\(pixels)")
   }
 
   @Test func fullColorHasNoAccentDot() throws { try expectPlainRunMark(.fullColor) }
