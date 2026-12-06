@@ -146,10 +146,7 @@ struct StudyCardView: View {
         }
       }
       .contentShape(.rect)
-      // Before the single tap, so it waits for a second tap; only on when revealed, so revealing isn't delayed.
-      // Editable text claims its own double tap (044), so this one never fires there.
-      .gesture(TapGesture(count: 2).onEnded { store.send(.cardDoubleTapped) }, isEnabled: canReport)
-      // Before the single tap, which then lands only if the press ends before 0.5 s. Editable text claims its own.
+      // The menu's only trigger; editable text claims its own long press.
       .modifier(MenuLongPress(isEnabled: store.canOpenMenu) { store.send(.longPressed) })
       .gesture(
         TapGesture().onEnded { sendAnimated(.cardTapped) },
@@ -173,7 +170,7 @@ struct StudyCardView: View {
       .onGeometryChange(for: CGSize.self, of: \.size) { cardSize = $0 }
       .accessibilityActions {
         if canReport {
-          Button("Report") { store.send(.cardDoubleTapped) }
+          Button("Report") { store.send(.reportActionTapped) }
         }
         cardActions
       }
@@ -238,7 +235,7 @@ struct StudyCardView: View {
   private func side(_ field: StudyFeature.State.Field, text: String, font: CardFont, color: ThemeColor) -> some View {
     let lineSpacing = font.lineSpacing(cardStyle)
     let name = field == .front ? "front" : "back"
-    // Without a tap of their own, person and station texts keep the card's double tap (report menu).
+    // Without a tap of their own, person and station texts keep the card's long press (menu).
     let canEdit = !isPast && isRevealed && editing == nil && store.canEditInline
     if editing == field {
       // The draft as text sizes the slot and the field draws over it from the same first baseline: a multi-line
@@ -279,11 +276,8 @@ struct StudyCardView: View {
       .allowsHitTesting(editing == nil)
       // A pan (rating, edge swipe) that begins makes the tap fail: UIKit recognizers are exclusive by default.
       .gesture(TapGesture().onEnded { store.send(.textTapped(field)) }, isEnabled: canEdit)
-      // A double-tap on the text is the text's too, so the card's double-tap (report menu) never claims it. Alongside
-      // the single tap, not before it, so that one doesn't wait (spec 044 decisions 2, 3).
-      .simultaneousGesture(TapGesture(count: 2).onEnded { store.send(.textTapped(field)) }, isEnabled: canEdit)
       // Its long press too, so the card's (the menu) never claims editable text (spec 046 decision 3).
-      .simultaneousGesture(LongPressGesture(), isEnabled: canEdit)
+      .gesture(LongPressClaim(isEnabled: canEdit))
       .accessibilityActions {
         if canEdit {
           Button("Edit") { store.send(.textTapped(field)) }

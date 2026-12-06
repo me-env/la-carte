@@ -145,7 +145,7 @@ final class TransitUITests: XCTestCase {
   // MARK: - AC 23
 
   /// AC 23: on a revealed station card, a double-tap on the revealed name opens no inline editor (no field, no
-  /// keyboard); a double-tap on the card opens the report menu.
+  /// keyboard) and, since 2026-12-06 (046 #13), no menu; a long press on the card opens the report menu.
   @MainActor
   func testTransit_noInlineEditReportMenu() {
     XCUIDevice.shared.appearance = .light
@@ -159,10 +159,13 @@ final class TransitUITests: XCTestCase {
     XCTAssertFalse(el(app, "study.frontField").exists, "front editor opened on a station card")
     XCTAssertFalse(el(app, "study.backField").exists, "back editor opened on a station card")
     XCTAssertFalse(app.keyboards.firstMatch.exists, "keyboard up on a station card")
-    // Whatever the name's double-tap did, close a menu it may have opened, then open it from the card.
-    if menuButton(app, "ask", "Ask about this card").exists { cancelMenu(app); Thread.sleep(forTimeInterval: 0.8) }
-    el(app, "study.card").coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08)).doubleTap()
-    XCTAssertTrue(menuButton(app, "ask", "Ask about this card").waitFor(timeout: 5), "no report menu on a station card")
+    XCTAssertFalse(menuButton(app, "ask", "Ask about this card").exists, "double-tap on the station name opened the menu")
+    let corner = el(app, "study.card").coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08))
+    corner.doubleTap()
+    XCTAssertFalse(menuButton(app, "ask", "Ask about this card").waitFor(timeout: 2), "double-tap on the station card opened the menu")
+    Thread.sleep(forTimeInterval: 0.6)
+    corner.press(forDuration: 1.0)
+    XCTAssertTrue(menuButton(app, "ask", "Ask about this card").waitFor(timeout: 5), "long press on a station card opened no menu")
     for (id, title) in [("wrong", "Wrong"), ("drop", "Drop this card")] {
       note("report menu \(id): \(menuButton(app, id, title).exists)")
     }

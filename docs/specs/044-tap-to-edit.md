@@ -6,6 +6,11 @@ Amends: 010 (inline edit: the double-tap becomes a single tap), 015 #2 (regressi
 (unchanged: still basic cards only). Depends on: 010, 015, 019 (rating drag), 038 (edge swipes), 034 (web app).
 Design reference: docs/design/reference/02-editor-light.jpg (Vyst edits its text in place on a plain tap).
 
+> **Amended 2026-12-06 (owner, iOS).** The Study menu opens **only** on a long press held still for 0.5 s that isn't a drag (046 decision 4). It opens on the question side and on the answer side, while the finger is still down. A double tap on the card never opens it. The VoiceOver "Report" action on the revealed card still opens it (action `reportActionTapped`, was `cardDoubleTapped`).
+> Web is pending: the owner hasn't ruled yet, so the web double-click menu (044 #18, 046 #25) stays as written.
+> In this spec that changes decision 2's last sentence, decision 3 (no card double-tap left to wait for), #9 and #10;
+> the text's own double-tap gesture is gone too (two taps on text = the edit, then a tap in the field).
+
 ## Goal
 On the revealed card, a plain tap (no movement) on the question or the answer makes it editable in place, as in
 Vyst and Notes. The double-tap was hard to discover and felt slow; the single tap after reveal did nothing, so it is
@@ -25,7 +30,8 @@ free. Drags keep rating, the edge swipe keeps going back, and the tap that revea
    `TapGesture(count: 2)`. A double-tap on revealed text still ends in the edit with no extra code: the first tap
    starts it, the second lands in the field (caret placement). So a double-tap on editable text still never opens
    the report menu (015 #2 holds). The card-level double-tap (report menu, 015/016) is unchanged on everything
-   that isn't editable text: empty card area, photo, person and station text.
+   that isn't editable text: empty card area, photo, person and station text. *Superseded 2026-12-06: there is
+   no card-level double-tap; the menu opens on a long press only (046).*
 3. **No delay.** The text's tap must not wait for a double-tap recognizer (child gesture beats the card's
    `TapGesture(count: 2)`; don't add `count: 2` anywhere on the text). Before reveal the text has no gesture at all,
    so the card's single tap reveals at once, as today.
@@ -64,8 +70,8 @@ against the fresh API. "Tap" = `element.tap()`; "drag" = `press(forDuration: 0.0
 | 6 | On the revealed card, a short drag starting on `study.back` and released in the dead zone (019) leaves the card in place, unrated, with no field | UI |
 | 7 | On the revealed card (after one rating, so there is a past card), a left-edge swipe from x = 0 to 70 % of the width across the text shows the past card (038 #13) and no field exists on either card | UI |
 | 8 | On the revealed card, a tap on empty card area (below the answer, away from text and buttons) does nothing: no field, no reveal change, no menu | UI |
-| 9 | On the revealed card, a double-tap on empty card area still opens the report menu (015 #1); a double-tap on `study.back` ends with `study.backField` shown and no report menu (015 #2) | UI (regression) |
-| 10 | Person card (`mock-notes`), revealed: a tap on `study.photo` does nothing (as today) and a double-tap on it opens the report menu (as today); a tap on the name or description opens no field | UI |
+| 9 | *Amended 2026-12-06.* On the revealed card, a double-tap on empty card area opens no menu and changes nothing (no field, no reveal change); a double-tap on `study.back` ends with `study.backField` shown and no menu (015 #2) | UI (regression) |
+| 10 | *Amended 2026-12-06.* Person card (`mock-notes`), revealed: a tap or a double-tap on `study.photo` does nothing (no menu); a long press on it opens the menu (046 #11); a tap on the name or description opens no field | UI |
 | 11 | Station card (039), revealed: a tap on its text opens no field | unit (`canEditInline` false → `textTapped` no-op) |
 | 12 | A past card (038): a tap on its `study.front` / `study.back` opens no field | UI |
 | 13 | While a save is in flight or an edit is open, `textTapped` changes nothing (010 #11) | unit |
@@ -73,7 +79,7 @@ against the fresh API. "Tap" = `element.tap()`; "drag" = `press(forDuration: 0.0
 | 15 | Web: a click on the revealed `study.back` shows `study.backField`, focused, caret at the end; Enter saves (`PATCH` sent), Escape cancels (as today) | vitest + Playwright |
 | 16 | Web: a click on `study.front` before reveal only reveals (no `study.frontField`); a double-click on the hidden card reveals and opens neither field nor menu | Playwright |
 | 17 | Web: a mouse drag over the revealed `study.back` that selects text (> 6 px) opens no field and leaves the selection | Playwright |
-| 18 | Web: a double-click on the revealed card outside the text opens the report menu; on `study.back` it shows `study.backField` and no menu | Playwright (regression) |
+| 18 | *Web pending (2026-12-06): iOS dropped the double-tap menu; the owner hasn't ruled on web, so this stands.* Web: a double-click on the revealed card outside the text opens the report menu; on `study.back` it shows `study.backField` and no menu | Playwright (regression) |
 | 19 | Web: pressing `E` still starts an edit exactly as before (back when revealed, front when hidden); revealed editable text has `cursor: text`, a person or station card's text does not | vitest + Playwright |
 | 20 | Live API (`scripts/e2e.sh`, 010 #16 updated): reveal `bonjour`, **tap** the back, append "!", Done → `GET /cards` shows the new back; the test restores it | UI (`_liveAPI`) |
 
@@ -115,7 +121,7 @@ Unchanged: `study.front`, `study.back`, `study.frontField`, `study.backField`, `
 ## Notes for QA
 - Existing tests that `doubleTap()` `study.front`/`study.back` to edit (StudyEditUITests, CardFontUITests,
   StudyAnswerAlignUITests, StudyLengthsUITests, MarketingUITests and others found by grep) switch to `tap()`;
-  ReportUITests keeps its card double-taps. Web: `study.spec.ts`, `card-font.spec.ts` `dblclick` → `click` where
+  ReportUITests keeps its card double-taps (*since 2026-12-06: long presses, 046*). Web: `study.spec.ts`, `card-font.spec.ts` `dblclick` → `click` where
   they edit. Run only the affected classes locally.
 - #7 needs a past card: rate the first card, then edge-swipe on the next revealed card.
 

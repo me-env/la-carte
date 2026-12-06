@@ -21,10 +21,10 @@ struct StudyStationTests {
     }
   }
 
-  @Test func doubleTappingARevealedStationCardOpensTheReportMenu() async {
+  @Test func theReportActionOnARevealedStationCardOpensTheReportMenu() async {
     let store = TestStore(initialState: revealed(strip)) { StudyFeature() }
 
-    await store.send(.cardDoubleTapped) {
+    await store.send(.reportActionTapped) {
       $0.isReportMenuShown = true
     }
   }
