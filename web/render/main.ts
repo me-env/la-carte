@@ -10,7 +10,7 @@
 // deck-empty, deck-offline, editor-new-basic, editor-new-person, editor-edit-person, editor-invalid, editor-discard,
 // editor-notfound; station cards (spec 039): study-strip-front, study-strip-revealed, study-strip-terminus,
 // study-strip-longnames, study-strip-bis, study-lines-front, study-lines-revealed, deck-stations, editor-station;
-// station maps (spec 049): study-map-front, study-map-revealed, study-map-terminus, study-map-shared,
+// station maps (spec 049): study-map-front, study-map-revealed, study-map-terminus, study-map-shared, study-map-republique,
 // study-linesmap-front, study-linesmap-revealed, study-map-menu, editor-station-map;
 // settings, settings-forest, settings-delete, settings-error, tokens-list, tokens-empty, tokens-revoke, tokens-create,
 // tokens-created.
@@ -42,6 +42,7 @@ import chateletMap from "../tests/fixtures/station-map/chatelet-map.json";
 import grandsBoulevardsMap from "../tests/fixtures/station-map/grands-boulevards-map.json";
 import laDefenseMap from "../tests/fixtures/station-map/la-defense-map.json";
 import noteStationMap from "../tests/fixtures/station-map/note-station-map.json";
+import republiqueMap from "../tests/fixtures/station-map/republique-map.json";
 import portrait from "./portrait.svg";
 
 const [screen = "", ...options] = location.hash.slice(1).replace(/\/$/, "").split(".");
@@ -411,6 +412,7 @@ const screens: Record<string, () => unknown> = {
   "study-map-revealed": () => study(store([mapCard(chateletMap)]), (s) => s.reveal()),
   "study-map-terminus": () => study(store([mapCard(laDefenseMap)])),
   "study-map-shared": () => study(store([mapCard(grandsBoulevardsMap)])),
+  "study-map-republique": () => study(store([mapCard(republiqueMap)])),
   "study-linesmap-front": () => study(store([mapCard(chateletLinesMap)])),
   "study-linesmap-revealed": () => study(store([mapCard(chateletLinesMap)]), (s) => s.reveal()),
   "study-map-menu": () =>

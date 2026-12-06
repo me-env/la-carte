@@ -21,6 +21,7 @@ import chateletLines from "./fixtures/station-map/chatelet-lines.json";
 import chateletMap from "./fixtures/station-map/chatelet-map.json";
 import grandsBoulevards from "./fixtures/station-map/grands-boulevards-map.json";
 import laDefense from "./fixtures/station-map/la-defense-map.json";
+import republique from "./fixtures/station-map/republique-map.json";
 import { textBox } from "./textBox";
 
 const mapOf = (card: unknown) => (card as Card).transit!.map!;
@@ -29,6 +30,7 @@ const fixtures: [string, TransitMap][] = [
   ["Châtelet lines", mapOf(chateletLines)],
   ["La Défense", mapOf(laDefense)],
   ["Grands Boulevards", mapOf(grandsBoulevards)],
+  ["République", mapOf(republique)],
 ];
 
 const { side, fade } = mapMetrics;
@@ -77,7 +79,6 @@ function toPolyline(p: Point, points: Point[]): number {
 describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
   const layout = layoutMap(map, textBox);
   const frame = { x: 2, y: 2, width: side - 4, height: side - 4 };
-  const inner = { x: fade, y: fade, width: side - 2 * fade, height: side - 2 * fade };
   const neighbours = layout.labels.filter((l) => l.kind === "station");
   const places = layout.labels.filter((l) => l.kind === "place");
 
@@ -93,9 +94,9 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
     expect(layout.labels.map((l) => l.text)).not.toContain(map.stations[0]!.name);
   });
 
-  it("keeps labels and roundels in the square, places in the unfaded window, the credit in the corner", () => {
+  it("keeps labels and roundels in the square, places 4 px inside it (the fade band allowed), the credit in the corner", () => {
     for (const label of neighbours) expect(within(frame, label.rect)).toBe(true);
-    for (const label of places) expect(within(inner, label.rect)).toBe(true);
+    for (const label of places) expect(within(grow(frame, -2), label.rect)).toBe(true);
     for (const roundel of layout.roundels) expect(within(frame, roundelRect(roundel))).toBe(true);
     const credit = textBox(map.credit, "credit");
     expect(layout.credit).toEqual({ x: side - 2 - credit.width, y: side - 2 - credit.height, ...credit });
@@ -113,19 +114,52 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
     });
   });
 
-  it("covers no dot but its own, and each neighbour label is nearest its own dot", () => {
+  it("covers no dot but its own, and each neighbour label is clearly its own dot's (anchor, ring, row, target ring)", () => {
     const all = dots(map);
     for (const label of neighbours) {
       const own = all.find((d) => d.name === label.text)!;
-      const mine = distance(own.c, label.rect);
+      const rect = label.rect;
+      const mine = distance(own.c, rect);
+      const ownRing = mine - own.rect.width / 2;
+      const anchor = {
+        x: Math.min(Math.max(own.c.x, rect.x), rect.x + rect.width),
+        y: Math.min(Math.max(own.c.y, rect.y), rect.y + rect.height),
+      };
       for (const dot of all.filter((d) => d !== own)) {
-        expect(overlap(grow(dot.rect, 4), label.rect)).toBe(false);
-        expect(distance(dot.c, label.rect)).toBeGreaterThan(mine + (dot.index === 0 ? 12 : 4));
+        expect(overlap(grow(dot.rect, 4), rect)).toBe(false);
+        const ring = distance(dot.c, rect) - dot.rect.width / 2;
+        if (dot.index === 0) {
+          expect(ring).toBeGreaterThanOrEqual(ownRing + 12);
+          continue;
+        }
+        const far = Math.hypot(dot.c.x - anchor.x, dot.c.y - anchor.y);
+        expect(far).toBeGreaterThan(mine + 4);
+        expect(far).toBeGreaterThanOrEqual(2 * mine);
+        expect(ring).toBeGreaterThan(ownRing + 1);
+        if (dot.c.y > rect.y && dot.c.y < rect.y + rect.height) {
+          const reach = 12 + dot.rect.width / 2;
+          expect(dot.c.x < rect.x - reach || dot.c.x > rect.x + rect.width + reach).toBe(true);
+        }
       }
     }
-    for (const label of places) for (const dot of all) expect(overlap(grow(dot.rect, 2), label.rect)).toBe(false);
+    for (const label of places) for (const dot of all) expect(overlap(grow(dot.rect, 6), label.rect)).toBe(false);
     for (const roundel of layout.roundels) {
       for (const dot of all) expect(overlap(grow(dot.rect, 4), roundelRect(roundel))).toBe(false);
+    }
+  });
+
+  it("keeps neighbour labels off the target's row and column, unless their own dot sits between", () => {
+    const target = point(0, 0);
+    const band = mapMetrics.target / 2 + mapMetrics.labelClearance;
+    const row = { x: target.x - 75, y: target.y - band, width: 150, height: 2 * band };
+    const column = { x: target.x - band, y: target.y - 40, width: 2 * band, height: 80 };
+    for (const label of neighbours) {
+      const own = dots(map).find((d) => d.name === label.text)!;
+      const [r, { c }] = [label.rect, own];
+      const radius = own.rect.width / 2;
+      const beyondX = c.x > target.x ? r.x >= c.x + radius : r.x + r.width <= c.x - radius;
+      const beyondY = c.y > target.y ? r.y >= c.y + radius : r.y + r.height <= c.y - radius;
+      if (overlap(r, row) || overlap(r, column)) expect(beyondX || beyondY).toBe(true);
     }
   });
 
@@ -144,6 +178,37 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
       expect(toEdge).toBeGreaterThanOrEqual(-10.5);
       expect(toEdge).toBeLessThanOrEqual(36.5);
     }
+  });
+});
+
+describe("busy stations keep their names (the label revision, real tracks)", () => {
+  const named = (card: unknown) =>
+    layoutMap(mapOf(card), textBox)
+      .labels.filter((l) => l.kind === "station")
+      .map((l) => l.text);
+
+  it("Châtelet names Hôtel de Ville and Les Halles among its neighbours", () => {
+    expect(named(chateletMap)).toEqual(
+      expect.arrayContaining(["Hôtel de Ville", "Les Halles", "Pont Neuf", "Cité", "Pont Marie", "Pyramides"]),
+    );
+  });
+
+  it("République names six of its eight neighbours, Temple off the target's row", () => {
+    expect(named(republique)).toEqual(
+      expect.arrayContaining([
+        "Temple",
+        "Arts et Métiers",
+        "Filles du Calvaire",
+        "Goncourt",
+        "Parmentier",
+        "Oberkampf",
+      ]),
+    );
+  });
+
+  it("Grands Boulevards names Bonne Nouvelle and the Louvre", () => {
+    const layout = layoutMap(mapOf(grandsBoulevards), textBox);
+    expect(layout.labels.map((l) => l.text)).toEqual(expect.arrayContaining(["Bonne Nouvelle", "LOUVRE"]));
   });
 });
 
