@@ -1,7 +1,10 @@
 import SwiftUI
+import UIKit
 
-/// The long press that opens the Study menu (spec 046), with the light tap a system long-press menu gives. The system
-/// defaults (0.5 s, 10 pt): a touch that moves first is a drag, a scroll or an edge swipe.
+/// The long press that opens the Study menu (spec 046), with the light tap a system long-press menu gives. UIKit's,
+/// firing on `.began`, so the menu opens while the finger is still down, as a system context menu does. System
+/// defaults (0.5 s, 10 pt): a touch that moves first is a drag, a scroll or an edge swipe. Once it begins, UIKit fails
+/// the card's tap and rating pan, so lifting doesn't reveal and moving doesn't rate.
 struct MenuLongPress: ViewModifier {
   let isEnabled: Bool
   let action: () -> Void
@@ -10,12 +13,30 @@ struct MenuLongPress: ViewModifier {
   func body(content: Content) -> some View {
     content
       .gesture(
-        LongPressGesture().onEnded { _ in
+        Recognizer(isEnabled: isEnabled) {
           presses += 1
           action()
-        },
-        isEnabled: isEnabled
+        }
       )
       .sensoryFeedback(.impact(weight: .light), trigger: presses)
+  }
+
+  struct Recognizer: UIGestureRecognizerRepresentable {
+    var isEnabled: Bool
+    var onBegan: () -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+      let press = UILongPressGestureRecognizer()
+      press.isEnabled = isEnabled
+      return press
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+      recognizer.isEnabled = isEnabled
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+      if recognizer.state == .began { onBegan() }
+    }
   }
 }

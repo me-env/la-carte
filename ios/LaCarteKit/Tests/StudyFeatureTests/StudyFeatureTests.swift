@@ -656,8 +656,8 @@ struct StudyFeatureTests {
     }
   }
 
-  /// A double-tap on the text sends its single tap and then its double tap; the card's double tap, should it still
-  /// fire, finds the edit open and opens no menu (spec 044 decision 2, 015 #2).
+  /// A double-tap on the text is two single taps: the first starts the edit, the second changes nothing (spec 044
+  /// decision 2). No double tap opens the menu.
   @Test func aDoubleTapOnTheTextEditsAndOpensNoMenu() async {
     let store = TestStore(initialState: revealed(cards)) { StudyFeature() }
 
@@ -666,7 +666,6 @@ struct StudyFeatureTests {
       $0.draft = "finding something good without looking for it"
     }
     await store.send(.textTapped(.back))
-    await store.send(.cardDoubleTapped)
   }
 
   @Test func aTextTapRightAfterTheRevealIsTheRevealsSecondTap() async {

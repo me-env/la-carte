@@ -170,7 +170,7 @@ struct StudyActivityTests {
       $0.continuousClock = clock
     }
 
-    await store.send(.cardDoubleTapped) {
+    await store.send(.reportActionTapped) {
       $0.isReportMenuShown = true
     }
     await store.send(.reportReasonTapped(.wrong)) {
