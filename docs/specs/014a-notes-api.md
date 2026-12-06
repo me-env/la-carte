@@ -51,7 +51,9 @@ Messages are written for an LLM reader and name the offending field or direction
   future. So a card rated `again` frees its siblings as soon as it is due again; a card with an interval longer than
   6 h holds them 6 h. The reviewed card itself is not buried by its own review (a relearning step due in 10 min is
   still served). A card in `learning` / `relearning` state is **never buried** (user decision 2026-11-22): a card
-  the user failed comes back at its own due even if a sibling was answered since.
+  the user failed comes back at its own due even if a sibling was answered since. *Amended by
+  [048](048-near-due-learning.md): a (re)learning card is servable 15 s before its due (`deck.LEARNING_LEAD`), and
+  `next_due` for it is `due − 15 s`.*
 - The servable queue is: due cards (`due <= now`), not buried, most overdue first, **at most one card per note**
   (a `learning` / `relearning` card wins, then the most overdue). So the app's local queue never holds two
   siblings.
