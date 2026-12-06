@@ -196,10 +196,13 @@
         </text>
       {/each}
       <text
-        class={[textClass.credit, "fill-ink-secondary"]}
+        class={[textClass.credit, halo, "fill-ink-secondary"]}
         x={layout.credit.x}
         y={layout.credit.y + layout.credit.height / 2}
         dominant-baseline="central"
+        paint-order="stroke"
+        stroke-width={2 * m.halo}
+        stroke-linejoin="round"
         data-testid="study.map.credit"
       >
         {map.credit}

@@ -3,6 +3,7 @@
 // so these check the rules, not iOS's exact pixels.
 import { describe, expect, it } from "vitest";
 import {
+  clip,
   dotDiameter,
   edgePolyline,
   layoutMap,
@@ -88,11 +89,11 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
     expect(layoutMap(map, textBox)).toEqual(layout);
   });
 
-  it("names every labelled neighbour or lists it as dropped, never the asked station", () => {
+  it("names only the payload's named neighbours, each once, never the asked station", () => {
     const named = map.stations.slice(1).flatMap((s) => (s.inside && s.name ? [s.name] : []));
-    expect([...neighbours.map((l) => l.text), ...layout.dropped.filter((d) => named.includes(d))].sort()).toEqual(
-      [...named].sort(),
-    );
+    const texts = neighbours.map((l) => l.text);
+    expect(new Set(texts).size).toBe(texts.length);
+    for (const text of texts) expect(named).toContain(text);
     expect(layout.labels.map((l) => l.text)).not.toContain(map.stations[0]!.name);
   });
 
@@ -169,8 +170,9 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
     expect(places.length).toBeLessThanOrEqual(mapMetrics.placeLimit);
   });
 
-  it("puts each roundel on its line's stroke, at the window's edge or at most 36 px inside it", () => {
+  it("puts each roundel on its line's stroke; another line's at the window's edge or at most 36 px inside it", () => {
     const strokes = mapStrokes(map);
+    const asked = stationLines(map).map((l) => l.line);
     expect(new Set(layout.roundels.map((r) => r.line.line)).size).toBe(layout.roundels.length);
     for (const roundel of layout.roundels) {
       const own = strokes.filter((s) => s.line.line === roundel.line.line);
@@ -178,8 +180,13 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
       const { x, y } = roundel.center;
       const toEdge = Math.min(x - fade, y - fade, side - fade - x, side - fade - y);
       expect(toEdge).toBeGreaterThanOrEqual(-10.5);
-      expect(toEdge).toBeLessThanOrEqual(36.5);
+      if (!asked.includes(roundel.line.line)) expect(toEdge).toBeLessThanOrEqual(36.5);
     }
+  });
+
+  it("never drops a roundel of the asked station's lines", () => {
+    const drawn = layout.roundels.map((r) => r.line.line);
+    for (const line of stationLines(map)) expect(drawn).toContain(line.line);
   });
 });
 
@@ -219,8 +226,49 @@ describe("busy stations keep their names (the label revision, real tracks)", () 
     expect(named(sentier, "place")).toEqual(["LOUVRE"]);
   });
 
-  it("La Défense names both its neighbours", () => {
-    expect(named(laDefense, "station")).toHaveLength(2);
+  it("La Défense names Pont de Neuilly, never Esplanade de La Défense (it gives the answer away)", () => {
+    expect(named(laDefense, "station")).toEqual(["Pont de Neuilly"]);
+  });
+});
+
+describe("the asked station's roundels (critic: République lost 8 and 9, Châtelet 11)", () => {
+  const roundels = (card: unknown) => layoutMap(mapOf(card), textBox).roundels;
+
+  it("République: 3, 5, 8, 9 and 11 all get a roundel, placed before every other line's", () => {
+    const lines = roundels(republique).map((r) => r.line.line);
+    expect(lines.slice(0, 5)).toEqual(["3", "5", "8", "9", "11"]);
+  });
+
+  it("Châtelet: 1, 4, 7, 11 and 14 all get a roundel, on the station map and the lines map", () => {
+    expect(
+      roundels(chateletMap)
+        .map((r) => r.line.line)
+        .slice(0, 5),
+    ).toEqual(["1", "4", "7", "11", "14"]);
+    expect(roundels(chateletLines).map((r) => r.line.line)).toEqual(["1", "4", "7", "11", "14"]);
+  });
+
+  it("République's 8 slides past its blocked crossings along the line, through its dots, onto a later edge", () => {
+    const map = mapOf(republique);
+    const eight = roundels(republique).find((r) => r.line.line === "8")!;
+    const on = mapStrokes(map).filter((s) => s.line.line === "8" && toPolyline(eight.center, s.points) < 0.5);
+    // On an edge between two dots: none of its crossings, which all lie on an edge to an outside station.
+    expect(on.map((s) => map.edges[s.edge]!).every((e) => map.stations[e.a]!.inside && map.stations[e.b]!.inside)).toBe(
+      true,
+    );
+    expect(on.length).toBeGreaterThan(0);
+  });
+
+  it("on a shared 8/9 track each line's roundel sits on its own stroke, not between both", () => {
+    const map = mapOf(grandsBoulevards);
+    const strokes = mapStrokes(map);
+    for (const roundel of roundels(grandsBoulevards).filter((r) => ["8", "9"].includes(r.line.line))) {
+      const near = (line: string) =>
+        Math.min(...strokes.filter((s) => s.line.line === line).map((s) => toPolyline(roundel.center, s.points)));
+      const other = roundel.line.line === "8" ? "9" : "8";
+      expect(near(roundel.line.line)).toBeLessThan(0.5);
+      expect(near(other)).toBeGreaterThan(near(roundel.line.line));
+    }
   });
 });
 
@@ -240,6 +288,28 @@ describe("the station map's geometry", () => {
     });
     const single = mapStrokes(map).find((s) => map.edges[s.edge]!.lines.length === 1)!;
     expect(single.shared).toBe(false);
+  });
+
+  it("finds where a segment enters and leaves a rect (Liang–Barsky, as iOS)", () => {
+    const rect = { x: 20, y: 20, width: 300, height: 300 };
+    expect(clip({ x: 0, y: 170 }, { x: 170, y: 170 }, rect)).toEqual([20 / 170, 1]);
+    expect(clip({ x: 170, y: 170 }, { x: 170, y: 400 }, rect)).toEqual([0, 150 / 230]);
+    expect(clip({ x: 0, y: 0 }, { x: 10, y: 400 }, rect)).toBeNull();
+    expect(clip({ x: 0, y: 10 }, { x: 400, y: 10 }, rect)).toBeNull();
+  });
+
+  it("continues an outside end past the square only when it lies in the 340 px square (Châtelet's line 7 smear)", () => {
+    const map = mapOf(chateletMap);
+    const limit = 1 + fade / ((side - 2 * fade) / 2);
+    for (const edge of map.edges) {
+      const points = edgePolyline(map, edge);
+      const ends = [map.stations[edge.a]!, map.stations[edge.b]!];
+      const inSquare = ends.filter((s) => !s.inside && Math.max(Math.abs(s.x), Math.abs(s.y)) <= limit).length;
+      expect(points.length).toBe(2 + edge.points.length / 2 + inSquare);
+    }
+    // Line 7 toward Jussieu: its outside end lies beyond the square, so no continuation runs back along the bottom.
+    const jussieu = map.edges.find((e) => e.lines.includes("7") && !map.stations[e.b]!.inside)!;
+    expect(edgePolyline(map, jussieu)).toHaveLength(2 + jussieu.points.length / 2);
   });
 
   it("runs an edge to an outside station on past the square", () => {
@@ -287,8 +357,6 @@ describe("the map's accessibility label", () => {
   });
 
   it("leaves out an empty 'Near'", () => {
-    expect(mapLabel(mapOf(laDefense), true)).toBe(
-      "Map around La Défense. Lines 1. Next to: Esplanade de La Défense, Pont de Neuilly",
-    );
+    expect(mapLabel(mapOf(laDefense), true)).toBe("Map around La Défense. Lines 1. Next to: Pont de Neuilly");
   });
 });
