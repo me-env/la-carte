@@ -432,12 +432,29 @@ final class StudyMenuUITests: XCTestCase {
                           file: StaticString = #filePath, line: UInt = #line) {
     XCTAssertTrue(el(app, rows.last!).waitFor(timeout: 5), "no menu (\(rows.last!)) after \(context)", file: file, line: line)
     Thread.sleep(forTimeInterval: 0.6)  // presentation settled
-    for id in rows { XCTAssertTrue(el(app, id).exists, "\(id) missing (\(context))", file: file, line: line) }
+    // One snapshot of the tree, not one query per row: on a loaded CI runner each query got slower until one timed
+    // out (CI 47593239036: 2 s, 4 s, 16 s, 31 s, then "Timed out while evaluating UI query" in round 3).
+    let shown = menuFrames(app)
+    for id in rows { XCTAssertNotNil(shown[id], "\(id) missing (\(context))", file: file, line: line) }
     for id in Self.reportRows + Self.reasonRows + Self.appRows where !rows.contains(id) {
-      XCTAssertFalse(el(app, id).exists, "\(id) shown (\(context))", file: file, line: line)
+      XCTAssertNil(shown[id], "\(id) shown (\(context))", file: file, line: line)
     }
-    let ys = rows.map { el(app, $0).frame.midY }
+    let ys = rows.map { shown[$0]?.midY ?? -1 }
     XCTAssertEqual(ys, ys.sorted(), "menu order (\(context)): \(zip(rows, ys).map { "\($0)=\($1)" })", file: file, line: line)
+  }
+
+  /// Frames of the menu rows in the tree, from a single snapshot.
+  @MainActor
+  private func menuFrames(_ app: XCUIApplication) -> [String: CGRect] {
+    let ids = Set(Self.reportRows + Self.reasonRows + Self.appRows)
+    guard let root = try? app.snapshot() else { return [:] }
+    var found: [String: CGRect] = [:]
+    func walk(_ node: XCUIElementSnapshot) {
+      if ids.contains(node.identifier), found[node.identifier] == nil { found[node.identifier] = node.frame }
+      node.children.forEach(walk)
+    }
+    walk(root)
+    return found
   }
 
   @MainActor
