@@ -90,6 +90,10 @@ _DAY = timedelta(days=1)
 # that card's own next due (user decision 2026-11-22: a weak note comes back sooner).
 SIBLING_BURY = timedelta(hours=6)
 LEARNING = (CardState.learning, CardState.relearning)  # never buried; wins within its note
+# Spec 048: a (re)learning card is servable this long before its due, so Study never makes the user
+# wait out a step's last seconds. FSRS counts whole days, so a learning step reviewed this early is
+# scheduled the same way. Review cards keep their exact due.
+LEARNING_LEAD = timedelta(seconds=15)
 
 # Spec 038: a card's latest review can be replaced while at most this old; over REST the caller
 # names it by its time, matched within REVIEW_MATCH.
@@ -891,7 +895,8 @@ def _candidates(
     A sibling's latest review at `t` buries a card until `min(t + SIBLING_BURY, sibling.due)`:
     never longer than until that sibling is due again (its own reviews don't bury it). The
     sibling's current `due` is the one set by that latest review. A (re)learning card is never
-    buried: a card the user failed comes back at its own due. Order: a (re)learning card, then
+    buried, and is ready `LEARNING_LEAD` before its due (spec 048): a card the user failed comes
+    back without a last-seconds wait. Order: a (re)learning card, then
     the review most at risk of being forgotten, then the oldest new card.
     Held cards (an active report, spec 015) are left out entirely: they don't bury siblings.
     `_queue` (Study) and `_next_cards` (`Note.next`, spec 028) both read this list."""
@@ -921,7 +926,7 @@ def _candidates(
 
     def ready_at(card: Card) -> datetime:
         if card.state in LEARNING:
-            return card.due
+            return card.due - LEARNING_LEAD
         return max([card.due, *(t for cid, t in holds.get(card.note_id, []) if cid != card.id)])
 
     def order(row: tuple[Card, Note]) -> tuple:
@@ -951,7 +956,8 @@ def _queue(
 ) -> tuple[list[tuple[Card, Note]], datetime | None]:
     """The servable queue and the next time a card not servable now becomes servable.
 
-    Servable = ready (see `_candidates`), at most one card per note: its first in queue order.
+    Servable = ready (see `_candidates`; a (re)learning card `LEARNING_LEAD` before its due), at
+    most one card per note: its first in queue order.
     The queue keeps that same order."""
     servable: list[tuple[Card, Note]] = []
     served_notes: set[UUID] = set()
