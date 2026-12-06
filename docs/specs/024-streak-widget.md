@@ -33,7 +33,7 @@ marks, see recent gaps and older runs in grey, and watch a long streak level up 
 years.
 
 ## User stories
-- As the user, I see three dark dots ending in a pink one and know I have a 3-day streak and studied today.
+- As the user, I see three dark dots ending at today and know I have a 3-day streak and studied today.
 - As the user, I see a pink ring in the corner and know today is still to do.
 - As the user, I see last week's pattern: one day alone, a gap, then my 3-day streak.
 - As the user, I missed one day last week and my streak survived: that day is a hollow ring, not a gap.
@@ -79,7 +79,7 @@ years.
    current.
 7. **Families: systemSmall and systemMedium**, one widget kind (`DeckWidget`). Lock Screen stays backlog #14.
 8. **Pink = today (default, user didn't object).** Today's mark is the widget's only accent: a ring while today is
-   still to do, filled once studied. The streak number is `ink`. A run of pink marks would be a pink fill, which
+   still to do; once studied it is a plain run mark (no accent at all). The streak number is `ink`. A run of pink marks would be a pink fill, which
    the accent rule forbids. This replaces accent rule 3 in `docs/design-system.md`.
 9. **The count (#46; default: the small widget keeps it on top).** Since 021 v2, `stats.due` includes every new card,
    so "300 to review" is possible. The widget shows reviews plus new cards to the next milestone (021 v2's counter;
@@ -150,14 +150,12 @@ and 76 pt tall.
 | `frozenRun` (day only) | the circle hollow, 1.5 pt inside stroke, `ink` |
 | `frozenOlder` (day only) | the same, `secondaryInk` at 60% |
 | `todayPending` | a 2 pt `accent` ring over a `secondaryInk` 35% fill |
-| `todayStudied` | the `run` circle (`ink`, solid) with a 3 pt `accent` dot in its centre; in StandBy (`.vibrant`) the dot is punched out as a hole instead |
+| `todayStudied` | a plain `run` circle (`ink`, solid), like any studied day: no centre dot, no hole in StandBy (owner, 2026-12-06) |
 
 Tinted and clear Home Screens (`widgetRenderingMode != .fullColor`):
-- only today's accent is `.widgetAccentable()`: the `todayPending` ring, the `todayStudied` centre dot;
+- only today's accent is `.widgetAccentable()`: the `todayPending` ring;
 - `ink` becomes `.primary`, and `secondaryInk` (35% and 60% included) becomes `.secondary`;
 - frozen and today stay distinct by stroke (a 1.5 pt hollow circle vs a 2 pt ring over a fill);
-- in `.vibrant` (StandBy, and the iPad Lock Screen) every shape is one ink, so `todayStudied`'s centre dot is cut
-  out of the circle (`.blendMode(.destinationOut)` in a `.compositingGroup()`) and reads as a 3 pt hole.
 
 ## Screens & states
 **systemSmall** (system content margins, leading-aligned, `Theme.background` via `containerBackground`):
@@ -236,7 +234,7 @@ Screenshots (QA, gallery, light + dark + `-theme forest`):
 | 12 | Grid invariants, checked over random histories (seeded): always 28 marks; kinds are non-increasing in size from oldest to newest (years, months, weeks, days); `D ≥ 7`; the last mark is today; the periods are contiguous and end today; the first period starts on or before the run's first day | unit |
 | 13 | The grid's "today" is the last day of `history`: a cached stats rendered on a later day shows the same grid as when fetched | unit |
 | 14 | Small widget: status line (`toReview` / "All caught up" / "No cards yet"), grid, label, as in Screens & states. Medium: left block + right grid. `.supportedFamilies([.systemSmall, .systemMedium])`; description "Your streak and cards to review." | render (#16) + review |
-| 15 | Pink: in full colour, exactly one accent element per widget, today's mark (a ring when pending, filled when studied). The label is `ink` / `secondaryInk` only | render (#16, `screen-sample.py` on today's mark and the label) |
+| 15 | Pink: in full colour, at most one accent element per widget: today's ring while pending; none once studied (a plain run mark). The label is `ink` / `secondaryInk` only | render (#16, `screen-sample.py` on today's mark and the label) |
 | 16 | Render suite `ScreenColorTests/WidgetRenders` (enabled only with `LA_CARTE_RENDER_DIR`, like `StudyRenders`) draws the real `DeckWidgetView` for every scenario × small/medium × light/dark/forest, plus `unavailable` and one `.accented` rendering per family, as `widget-<family>-<id>-<theme>.png` (170 × 170 / 364 × 170 pt at 3×, `Theme.background`, radius 22) | render run, attached to the QA report |
 | 17 | Gallery (`LA_CARTE_SCREEN=widget`, 007 AC 23) shows every scenario in both families with the accessibility ids below | UI (light, dark, forest) |
 | 18 | VoiceOver label as in Screens & states, from a pure helper (`accessibilityText(stats:)`), unit-tested for `zero`, `nine`, `three` | unit |
@@ -289,7 +287,7 @@ Docs to update in the implementing changes:
 - `docs/architecture.md`: the `/stats` row and the MCP `deck_stats` line.
 - `docs/design-system.md` (design-lead):
   - the Widget section: both families, the two mark tables, the 4 × 7 grid at a 19 pt pitch;
-  - accent rule 3 → "The widget's today mark (spec 024): a 2 pt ring while today's study is still to do, filled once
+  - accent rule 3 → "The widget's today mark (spec 024): a 2 pt ring while today's study is still to do, a plain run mark once
     studied. The rest of the grid and the streak number are ink or grey."
 - `docs/testing.md`: the `WidgetRenders` line.
 

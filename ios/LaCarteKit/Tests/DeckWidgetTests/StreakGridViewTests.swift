@@ -7,8 +7,7 @@ import WidgetKit
 
 @testable import DeckWidget
 
-/// The studied-today mark keeps its centre dot readable in every rendering mode: an accent dot in full colour, a hole
-/// in vibrant (StandBy), where every shape is drawn in one ink.
+/// Once studied, today's mark is a plain run mark in every rendering mode: no accent centre dot, no hole in StandBy.
 @MainActor
 struct StreakGridViewTests {
   let grid: StreakGrid = {
@@ -27,8 +26,8 @@ struct StreakGridViewTests {
     }
   }
 
-  /// Today is the last mark (row 3, column 6); returns the pixel at its centre and 3 pt right of it (inside the ring).
-  func todayPixels(_ mode: WidgetRenderingMode) throws -> (centre: Pixel, ring: Pixel) {
+  /// Today is the last mark (row 3, column 6); returns the pixel at its centre and 3 pt right of it (still inside the mark).
+  func todayPixels(_ mode: WidgetRenderingMode) throws -> (centre: Pixel, edge: Pixel) {
     #expect(grid.marks.last?.status == .todayStudied)
     let renderer = ImageRenderer(content: StreakGridView(grid: grid).environment(\.widgetRenderingMode, mode))
     renderer.scale = 1
@@ -48,16 +47,14 @@ struct StreakGridViewTests {
     return (pixel(x, y), pixel(x + 3, y))
   }
 
-  @Test func vibrantPunchesTheDotOut() throws {
-    let pixels = try todayPixels(.vibrant)
-    #expect(pixels.centre.alpha < 40)
-    #expect(pixels.ring.alpha > 200)
+  func expectPlainRunMark(_ mode: WidgetRenderingMode) throws {
+    let pixels = try todayPixels(mode)
+    #expect(pixels.centre.alpha > 200)
+    #expect(pixels.edge.alpha > 200)
+    #expect(pixels.centre.colorDistance(to: pixels.edge) < 30)
   }
 
-  @Test func fullColorFillsTheDotWithTheAccent() throws {
-    let pixels = try todayPixels(.fullColor)
-    #expect(pixels.centre.alpha > 200)
-    #expect(pixels.ring.alpha > 200)
-    #expect(pixels.centre.colorDistance(to: pixels.ring) > 120)
-  }
+  @Test func fullColorHasNoAccentDot() throws { try expectPlainRunMark(.fullColor) }
+
+  @Test func vibrantHasNoHole() throws { try expectPlainRunMark(.vibrant) }
 }
