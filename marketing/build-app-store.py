@@ -7,13 +7,14 @@
     uv run marketing/build-app-store.py [shots_dir] [out_dir]   # screenshots + App Preview
     uv run marketing/build-app-store.py --check-listing         # field lengths of docs/marketing/app-store-listing.md
 
-Inputs (MarketingUITests on the iPhone 17 Pro Max simulator, light):
-- <shots_dir>/appstore/         testMarketing_5_appStore stills (store-N-<what>-light.png, 1320 x 2868)
-- <shots_dir>/appstore-motion/  the --record run of testMotion_1…4 (recordings + clip-<name>-start/end shots)
-shots_dir defaults to qa/screenshots; out_dir to marketing/app-store.
+Inputs (MarketingUITests on the iPhone 17 Pro Max simulator, dark):
+- <shots_dir>/appstore/         testMarketing_5_appStore stills (store-N-<what>-dark.png, 1320 x 2868)
+- <shots_dir>/appstore-preview/ the --record run of testAppStorePreview (its recording + hold-<name> shots)
+shots_dir defaults to qa/screenshots; out_dir to marketing/app-store (git-ignored: keep the PNGs out of git).
 
-Outputs: <out_dir>/iphone-6.9-N-<what>.png (1320 x 2868, RGB, no alpha, status bar painted over) and
-<out_dir>/app-preview-6.9.mp4 (886 x 1920, 30 fps, H.264 High, silent stereo AAC 256 kbps 48 kHz, 15–30 s).
+Outputs: <out_dir>/iphone-6.9-N-<what>.png (1320 x 2868, RGB, no alpha): the screen, status bar painted over,
+rounded with a hairline edge on the dark `background`, a one-line caption above (one word in the accent pink);
+<out_dir>/app-preview-6.9.mp4 (886 x 1920, 30 fps, H.264 High, silent stereo AAC 256 kbps 48 kHz, exactly 15.0 s).
 """
 
 import importlib.util
@@ -38,15 +39,45 @@ OUT = Path(ARGS[1]) if len(ARGS) > 1 else ROOT / "marketing/app-store"
 
 SCREEN = (1320, 2868)  # 6.9" iPhone portrait
 BAR = 165  # px @3x: the status bar band, painted over (no simctl status-bar override)
-# Screenshot order on the product page: (test still, file name). The first three show in search results.
-STILLS = [("store-1-reveal", "1-study"), ("store-2-person", "2-person"), ("store-4-deck", "3-deck"),
-          ("store-5-widget", "4-widget"), ("store-3-menu", "5-menu"), ("store-7-signin", "6-sign-in")]
+SCHEME = "dark"  # the App Store set is dark: the app in dark mode on the dark `background`
+EDGE_COLOR = (74, 74, 74)  # visible at search-result size (the README hairline #343434 vanished)
+PINK = (237, 110, 140)  # accent on dark (#ED6E8C): at most one word per caption (docs/design/brand.md)
+HOME = 2815  # px @3x: from here down, the home indicator band, painted over (it shows on some screens only)
+DECK_END = 2600  # px @3x: the gap above the deck's last, half-hidden row (stub deck): the list ends there
+# Screenshot order on the product page: (test still, file name, caption, the caption's pink word[, bottom paint y]).
+# The first three show in search results. Captions: one line, at most 6 words, sentence case, no period.
+STILLS = [
+    ("store-1-reveal", "1-study", "Remember what you learn", "Remember"),
+    ("store-2-person", "2-person", "Put names to faces", "faces"),
+    ("store-8-strip", "3-metro", "Learn the metro, stop by stop", "metro"),
+    ("store-9-strip-revealed", "4-metro-revealed", "Tap, and the station appears", "station"),
+    ("store-11-lines-revealed", "5-interchange", "Know which lines stop where", "lines"),
+    ("store-3-menu", "6-menu", "Flag it, your AI fixes it", "fixes"),
+    ("store-4-deck", "7-deck", "One deck, nothing to sort", "deck", DECK_END),
+]
+CAPTION_SIZE = 84  # px, SF Pro medium
+CAPTION_Y = 220  # px: the caption's centre line
+PHONE_TOP, PHONE_BOTTOM = 390, 80  # px: the screen's top edge, margin under it
+EDGE = 5  # px edge around the rounded screen (dark screen on a dark ground: no shadow would show)
 
 PREVIEW = (886, 1920)  # App Preview, 6.9" iPhone portrait
 PRE_H = round(SCREEN[1] * PREVIEW[0] / SCREEN[0])  # 1925: the screen scaled to 886 wide, then cropped to 1920
 FPS = demo.MOTION_FPS  # 30
-END_HOLD = 3.0  # s on the sign-in screen (discloses that an account is needed)
-POSTER = 1.0  # s: the poster frame time (the first card, at rest)
+POSTER = 0.3  # s: the poster frame time (the first card, at rest)
+# The App Preview is one recorded session (testAppStorePreview), cut to exactly PREVIEW_S (App Store: 15–30 s).
+# HOLDS: the rests kept, in the order of the test's hold-<name> marks (s; each prompt and answer readable at a
+# glance). Every other pause (XCUITest's waits, a photo loading) is trimmed to PAUSE. The sign-in screen (Apple asks
+# previews to disclose a login requirement) gets what is left, at least MIN_SIGN_IN.
+PREVIEW_S = 15.0
+HOLDS = [("word", 1.0), ("word-answer", 1.4), ("person", 1.0), ("person-answer", 1.8),
+         ("station", 1.4), ("station-answer", 1.1), ("done", 1.3)]
+PAUSE = 0.2  # s
+MIN_SIGN_IN = 2.5  # s
+
+
+def shown(path: Path) -> Path:
+    """Repo-relative when inside the repo (out_dir may be a scratch folder)."""
+    return path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
 
 
 def painted(im: Image.Image, bar: int) -> Image.Image:
@@ -56,17 +87,60 @@ def painted(im: Image.Image, bar: int) -> Image.Image:
     return im
 
 
+def still(src: str, bottom: int = HOME) -> Image.Image:
+    """A test still at 1320 x 2868, status bar and the band from `bottom` down painted over."""
+    im = painted(Image.open(SHOTS / "appstore" / f"{src}-{SCHEME}.png"), BAR)
+    ImageDraw.Draw(im).rectangle([0, bottom, im.width, im.height], fill=im.getpixel((8, bottom)))
+    if im.size != SCREEN:  # an iPhone 17 Pro run (1206 x 2622, same aspect within 0.1%): scaled up
+        assert abs(im.width / im.height - SCREEN[0] / SCREEN[1]) < 0.002, f"{src}: {im.size} is not a 6.3/6.9 screen"
+        print(f"{src}: {im.width}x{im.height} scaled to {SCREEN[0]}x{SCREEN[1]} (not a Pro Max run)")
+        im = im.resize(SCREEN, Image.LANCZOS)
+    return im
+
+
+def rounded(im: Image.Image, height: int) -> Image.Image:
+    """The screen scaled to `height`, corners rounded at 12% of its width, inside a hairline edge (RGBA)."""
+    w = round(im.width * height / im.height)
+    im = im.resize((w, height), Image.LANCZOS)
+    r, ss = round(w * 0.12), 4  # supersampled masks for smooth corners
+
+    def mask(mw: int, mh: int, radius: int) -> Image.Image:
+        m = Image.new("L", (mw * ss, mh * ss), 0)
+        ImageDraw.Draw(m).rounded_rectangle([0, 0, mw * ss - 1, mh * ss - 1], radius * ss, fill=255)
+        return m.resize((mw, mh), Image.LANCZOS)
+
+    out = Image.new("RGBA", (w + 2 * EDGE, height + 2 * EDGE), (0, 0, 0, 0))
+    out.paste(EDGE_COLOR, (0, 0), mask(w + 2 * EDGE, height + 2 * EDGE, r + EDGE))
+    out.paste(im, (EDGE, EDGE), mask(w, height, r))
+    return out
+
+
+def caption(draw: ImageDraw.ImageDraw, text: str, pink: str) -> None:
+    """One centred line in `ink`, the word `pink` in the accent."""
+    f = demo.font(CAPTION_SIZE)
+    assert len(text.split()) <= 6 and pink in re.findall(r"\w+", text), f"caption: {text!r} / {pink!r}"
+    x = (SCREEN[0] - draw.textlength(text, font=f)) / 2
+    assert x >= 90, f"caption too wide: {text}"
+    head, tail = text.split(pink, 1)
+    for part, fill in ((head, demo.INK[SCHEME]), (pink, PINK), (tail, demo.INK[SCHEME])):
+        draw.text((x, CAPTION_Y), part, font=f, fill=fill, anchor="lm")
+        x += draw.textlength(part, font=f)
+
+
+def framed(src: str, text: str, pink: str, bottom: int = HOME) -> Image.Image:
+    canvas = Image.new("RGB", SCREEN, demo.BG[SCHEME])
+    phone = rounded(still(src, bottom), SCREEN[1] - PHONE_TOP - PHONE_BOTTOM)
+    canvas.paste(phone, ((SCREEN[0] - phone.width) // 2, PHONE_TOP - EDGE), phone)
+    caption(ImageDraw.Draw(canvas), text, pink)
+    return canvas
+
+
 def screenshots() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    for src, name in STILLS:
-        im = painted(Image.open(SHOTS / "appstore" / f"{src}-light.png"), BAR)
-        if im.size != SCREEN:  # an iPhone 17 Pro run (1206 x 2622, same aspect within 0.1%): scaled up
-            assert abs(im.width / im.height - SCREEN[0] / SCREEN[1]) < 0.002, f"{src}: {im.size} is not a 6.3/6.9 screen"
-            print(f"{src}: {im.width}x{im.height} scaled to {SCREEN[0]}x{SCREEN[1]} (not a Pro Max run)")
-            im = im.resize(SCREEN, Image.LANCZOS)
+    for src, name, *look in STILLS:
         path = OUT / f"iphone-6.9-{name}.png"
-        im.save(path, optimize=True)
-        print(f"{path.relative_to(ROOT)}: {SCREEN[0]}x{SCREEN[1]}, {path.stat().st_size / 1e6:.2f} MB")
+        framed(src, *look).save(path, optimize=True)
+        print(f"{shown(path)}: {SCREEN[0]}x{SCREEN[1]}, {path.stat().st_size / 1e6:.2f} MB")
 
 
 def fit(im: Image.Image) -> Image.Image:
@@ -77,47 +151,73 @@ def fit(im: Image.Image) -> Image.Image:
     return im.crop((0, top, PREVIEW[0], top + PREVIEW[1]))
 
 
-def cut(name: str, test: str) -> list[Image.Image]:
-    """Same cut as the README clip (build-demo.clips_webp), full screen."""
-    shots = SHOTS / "appstore-motion"
-    frames = demo.recording_frames(shots / "recordings" / f"{test}.mp4")
-    load = lambda what: Image.open(shots / f"clip-{name}-{what}.png").convert("RGB").resize(
+def is_still(a: Image.Image, b: Image.Image) -> bool:
+    """No visible change between two consecutive frames (status bar ignored)."""
+    small = lambda im: im.crop((0, 60, im.width, im.height)).convert("L").resize((111, 240)).tobytes()
+    x, y = small(a), small(b)
+    return sum(abs(p - q) > 16 for p, q in zip(x, y)) <= 2
+
+
+def trimmed(frames: list[Image.Image]) -> list[Image.Image]:
+    """Motion between two rests, with every still run longer than PAUSE cut to PAUSE."""
+    out, run, limit = [], 0, round(PAUSE * FPS)
+    for i, f in enumerate(frames):
+        run = run + 1 if i and is_still(frames[i - 1], f) else 0
+        if run < limit:
+            out.append(f)
+    return out
+
+
+def session() -> tuple[list[Image.Image], list[tuple[str, float, float]]]:
+    """The recorded session cut at preview size: each HOLDS rest for its time, the motion between, pauses trimmed.
+    Also returns the timeline: (rest, start s, length s)."""
+    shots = SHOTS / "appstore-preview"
+    frames = demo.recording_frames(shots / "recordings" / "testAppStorePreview.mp4")
+    load = lambda name: Image.open(shots / f"hold-{name}.png").convert("RGB").resize(
         (demo.CLIP_W, demo.CLIP_H), Image.LANCZOS)
-    s0, s1 = demo.still_run(frames, load("start"))
-    e0, e1 = demo.still_run(frames, load("end"), after=s1)
-    start = max(s0, s1 - round(demo.LEAD_IN * FPS))
-    end = min(e1, e0 + round(demo.TAIL.get(name, 1.8) * FPS))
-    return [fit(f) for f in frames[start:end + 1]]
+    out: list[Image.Image] = []
+    timeline, after = [], 0
+    for name, hold in HOLDS:
+        s0, s1 = demo.still_run(frames, load(name), after=after)
+        if after:
+            out += [fit(f) for f in trimmed(frames[after:s0])]
+        n = round(hold * FPS)
+        assert s1 - s0 + 1 >= n, f"hold-{name}: the recording rests {(s1 - s0 + 1) / FPS:.2f} s, under {hold} s"
+        timeline.append((name, len(out) / FPS, n / FPS))
+        out += [fit(f) for f in frames[s0:s0 + n]]
+        after = s1 + 1
+    return out, timeline
 
 
 def preview() -> None:
-    # Cut at preview size: build-demo's helpers read its module-level clip size.
-    demo.CLIP_W, demo.CLIP_H = PREVIEW[0], PRE_H
-    cuts = [cut(name, test) for name, test in demo.CLIPS]  # reveal, tap, drag, finish
-    cuts.append([fit(Image.open(SHOTS / "appstore" / "store-7-signin-light.png"))] * round(END_HOLD * FPS))
-    blank = Image.new("RGB", PREVIEW, demo.BG["light"])
-    frames: list[Image.Image] = []
-    for i, c in enumerate(cuts):
-        frames += c
-        if i + 1 < len(cuts):
-            frames += demo.seam(c[-1], cuts[i + 1][0], blank)
+    demo.CLIP_W, demo.CLIP_H = PREVIEW[0], PRE_H  # build-demo's helpers read its module-level clip size
+    cut, timeline = session()
+    blank = Image.new("RGB", PREVIEW, demo.BG[SCHEME])
+    sign_in = fit(Image.open(SHOTS / "appstore" / f"store-7-signin-{SCHEME}.png"))
+    frames = cut + demo.seam(cut[-1], sign_in, blank)
+    rest = round(PREVIEW_S * FPS) - len(frames)
+    assert rest >= MIN_SIGN_IN * FPS, f"sign-in would get {rest / FPS:.2f} s: shorten HOLDS"
+    timeline.append(("sign-in", len(frames) / FPS, rest / FPS))
+    frames += [sign_in] * rest
     seconds = len(frames) / FPS
-    assert 15 <= seconds <= 30, f"preview is {seconds:.1f} s, App Store wants 15–30 s"
+    assert seconds == PREVIEW_S, f"preview is {seconds:.2f} s, not {PREVIEW_S}"
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / "app-preview-6.9.mp4"
     w, h = PREVIEW
     cmd = [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error",
            "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(FPS), "-i", "-",
            "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000",
-           "-map", "0:v", "-map", "1:a", "-shortest",
+           "-map", "0:v", "-map", "1:a", "-t", f"{PREVIEW_S:.3f}",
            "-c:v", "libx264", "-profile:v", "high", "-level", "4.0", "-pix_fmt", "yuv420p", "-r", str(FPS),
            "-b:v", "10M", "-maxrate", "12M", "-bufsize", "24M",
            "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", str(path)]
     subprocess.run(cmd, input=b"".join(f.tobytes() for f in frames), check=True)
     poster = OUT / "app-preview-6.9-poster.png"
     frames[round(POSTER * FPS)].save(poster, optimize=True)
-    print(f"{path.relative_to(ROOT)}: {w}x{h}, {seconds:.1f} s, {path.stat().st_size / 1e6:.1f} MB; "
+    print(f"{shown(path)}: {w}x{h}, {seconds:.2f} s ({len(frames)} frames), {path.stat().st_size / 1e6:.1f} MB; "
           f"poster frame {POSTER:.2f} s")
+    for name, start, length in timeline:
+        print(f"  {start:5.2f} s  {name:<15} rest {length:.2f} s")
 
 
 def check_listing() -> None:
@@ -144,7 +244,7 @@ if __name__ == "__main__":
     if "--check-listing" in sys.argv:
         check_listing()
     screenshots()
-    if (SHOTS / "appstore-motion").is_dir():
+    if (SHOTS / "appstore-preview").is_dir():
         preview()
     else:
-        print(f"preview skipped: no {SHOTS / 'appstore-motion'}")
+        print(f"preview skipped: no {SHOTS / 'appstore-preview'}")

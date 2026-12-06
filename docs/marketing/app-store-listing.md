@@ -45,6 +45,9 @@ Scheduling uses FSRS, a modern open-source spaced repetition algorithm. Tap or d
 YOUR AI AGENT MAKES THE CARDS
 Making cards is the chore that stops most people. The server speaks MCP, the open protocol AI assistants use to connect to apps. Connect any assistant that supports MCP, then say "add these words to my deck", and the cards are on your phone the next time you look. An agent can add, find, edit and delete cards, quiz you (its reviews count toward the same schedule) and fix the cards you reported. AI assistants are separate apps and services, not part of Alfred la Carte.
 
+METRO LINES
+Ask your agent to add a metro network, then learn it station by station: the line around a station with its name hidden, or which lines stop there. Paris, Lyon, Marseille, Lille, Toulouse and Rennes are built in; for another city your agent builds the cards from the transit authority's open data.
+
 FIX IN PLACE
 Double-tap a card to edit it, report it as wrong, or ask your AI app about it: the card is copied and the AI app you chose (or its website) opens.
 
@@ -60,6 +63,8 @@ Sign in with Apple or Google. No password. Your deck is stored on our server, en
 Alfred la Carte is open source.
 
 Alfred la Carte is not affiliated with Alfred, the Mac productivity app.
+
+Metro data: contains data from Île-de-France Mobilités (ODbL, Licence Ouverte 2.0), SYTRAL Mobilités / data.grandlyon.com, Métropole Aix-Marseille-Provence / RTM, Métropole Européenne de Lille / Ilévia (Licence Ouverte 2.0), Tisséo and STAR / Rennes Métropole (ODbL). Each station shows its source in the app.
 ```
 
 ## Keywords (≤ 100, comma-separated, no spaces)

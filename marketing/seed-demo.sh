@@ -2,7 +2,8 @@
 # Seed the demo deck (marketing/demo-deck.json) into a LOCAL, throwaway la-carte API over REST.
 #
 #   TMP=$(mktemp -d)
-#   LA_CARTE_DATABASE_URL="sqlite:///$TMP/demo.db" LA_CARTE_API_TOKEN=demo-token scripts/api-dev.sh &
+#   LA_CARTE_DATABASE_URL="sqlite:///$TMP/demo.db" LA_CARTE_API_TOKEN=demo-token LA_CARTE_OWNER_EMAIL=demo@example.com \
+#     scripts/api-dev.sh &
 #   marketing/seed-demo.sh
 #
 # Never point this at a real deck: it refuses any host but 127.0.0.1/localhost and any non-empty deck.
@@ -32,6 +33,11 @@ jq -c '.cards[]' "$DECK" | while read -r card; do
   if [ -n "$rating" ]; then
     api -X POST "$URL/cards/$id/review" -d "{\"rating\":\"$rating\"}" >/dev/null
   fi
+done
+
+# Bundled metro networks (spec 039), after the cards: their new cards come after the due ones.
+jq -c '.networks[]?' "$DECK" | while read -r network; do
+  api -X POST "$URL/networks" -d "$network" | jq -c '{notes_added, cards_added}'
 done
 
 api "$URL/stats" | jq -c '{total, due, new, reviewed_today}'

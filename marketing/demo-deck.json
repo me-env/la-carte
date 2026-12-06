@@ -19,6 +19,9 @@
     { "front": "sanguine", "back": "hopeful", "review": "easy" },
     { "front": "equanimity", "back": "calm under stress", "review": "easy" }
   ],
+  "networks": [
+    { "network": "Paris metro", "angles": ["neighbours", "lines"], "lines": ["1", "11"] }
+  ],
   "typed_in_video_a": { "front": "verdant", "back": "green with plants" },
   "agent_adds": [
     { "front": "aurora", "back": "dawn light" },

@@ -63,3 +63,6 @@ docs/design/brand/explorations/*/contact-sheet*.png
 
 # SQLite backups the migrations write next to the deck (user data)
 *.db.*
+
+# App Store PNGs/preview: built by marketing/build-app-store.py, uploaded by hand, not tracked (docs/marketing/app-store-media.md)
+marketing/app-store/

@@ -166,6 +166,208 @@ final class MarketingUITests: XCTestCase {
     }
   }
 
+  // MARK: - App Store screenshots (dark; run on iPhone 17 Pro Max for 1320×2868, `marketing/build-app-store.py`)
+
+  @MainActor
+  func testMarketing_5_appStore() throws {
+    let look = XCUIDevice.Appearance.dark
+    XCUIDevice.shared.appearance = look
+    // No wrong fact on the store; Ada Lovelace is a person row in the deck list.
+    let (server, _) = try demoDeck(planetBack: "Jupiter", person: .ebbinghaus, listed: .lovelace)
+    let app = launch(api: .live(server.url), arguments: ["-aiApp", "copyOnly"])
+    reveal(app, "petrichor", "the smell of rain on dry earth")
+    snapshot("store-1-reveal", appearance: look)
+    next(app)
+    next(app, reveal: "halcyon")
+    waitForPhoto(el(app, "study.photo"))
+    el(app, "study.reveal").tap()
+    XCTAssertTrue(app.staticTexts[DemoPerson.ebbinghaus.name].waitFor(timeout: 5), "person answer missing")
+    settle()
+    waitForPhoto(el(app, "study.photo"))
+    snapshot("store-2-person", appearance: look)
+    next(app)
+    reveal(app, "Capital of Australia?", "Canberra")
+    openMenu(app)
+    el(app, "study.report.reasons").tap()  // 046: the reasons sit behind "Report a problem…"
+    XCTAssertTrue(menuButton(app, "wrong", "This is wrong").waitFor(timeout: 3), "no reasons menu")
+    settle(0.8)
+    snapshot("store-3-menu", appearance: look)
+    app.terminate()
+
+    let deckApp = launch(api: .live(server.url))
+    XCTAssertTrue(el(deckApp, "study.front").waitFor(timeout: 10), "no study card")  // next due card, not petrichor
+    el(deckApp, "study.deck").tap()
+    waitForDeckTitle(deckApp)
+    waitForPhoto(deckApp.descendants(matching: .any).matching(NSPredicate(format: "identifier ENDSWITH '.photo'"))
+      .firstMatch)
+    settle(1)
+    snapshot("store-4-deck", appearance: look)
+    deckApp.terminate()
+    server.stop()
+
+    let signIn = launch(api: .stored, environment: ["LA_CARTE_AUTH": "signed-out"])
+    XCTAssertTrue(el(signIn, "signIn.google").waitFor(timeout: 10), "no sign-in screen")
+    settle(1.5)  // let the launch mark finish drawing
+    snapshot("store-7-signin", appearance: look)  // the App Preview's last 3 s (login disclosure)
+    signIn.terminate()
+
+    try appStoreTransit(look)
+  }
+
+  /// Spec 039 station cards from `LA_CARTE_API=mock-transit` (Paris metro data from the bundle): Châtelet on line 1
+  /// hidden then revealed, then République's `lines` card (5 interchange roundels), revealed.
+  @MainActor
+  private func appStoreTransit(_ look: XCUIDevice.Appearance) throws {
+    let app = launch(api: .mockTransit)
+    let hidden = el(app, "study.strip.hidden")
+    waitForLabel(hidden, "?")
+    settle()
+    snapshot("store-8-strip", appearance: look)
+    el(app, "study.card").tap()
+    waitForLabel(hidden, "Châtelet")
+    settle()
+    snapshot("store-9-strip-revealed", appearance: look)
+    // La Défense, Les Agnettes, Pelleport, then République (Châtelet's own lines card is held back as a sibling).
+    for _ in 0..<5 where !el(app, "study.lines.station").exists {
+      if !el(app, "study.rate.good").exists { el(app, "study.card").tap() }
+      XCTAssertTrue(el(app, "study.rate.good").waitFor(timeout: 5), "no rating row")
+      el(app, "study.rate.good").tap()
+      settle(1)
+    }
+    waitForLabel(el(app, "study.lines.station"), "République")
+    el(app, "study.card").tap()
+    let roundels = app.descendants(matching: .any).matching(identifier: "study.lines.roundel")
+    XCTAssertTrue(poll(timeout: 5) { roundels.allElementsBoundByIndex.map(\.label) == ["3", "5", "8", "9", "11"] },
+                  "République roundels not revealed")
+    settle()
+    snapshot("store-11-lines-revealed", appearance: look)
+    app.terminate()
+  }
+
+  // MARK: - App Preview (recorded with `--record`; `marketing/build-app-store.py` cuts it to 15 s)
+
+  /// One card of each type in one session, dark, so the counter runs on: a word (swiped to Got it), Ada Lovelace
+  /// (swiped), Châtelet on line 1 (Got it button), then "All caught up". Each rest is marked `hold-<name>`: the cut
+  /// keeps a set time of each mark's still run and trims every other pause (XCUITest's own waits).
+  @MainActor
+  func testAppStorePreview() throws {
+    XCUIDevice.shared.appearance = .dark
+    let server = StubAPIServer()
+    try server.start()
+    let at = { (i: Double) in Self.base.addingTimeInterval(i * 60) }
+    let word = StubDeck.Card(id: UUID().uuidString.lowercased(), front: "petrichor",
+                             back: "the smell of rain on dry earth", due: at(0), createdAt: at(0))
+    let station = StubDeck.Note(type: "station", fields: ["name": "Châtelet", "network": "Paris metro"],
+                                cards: [.init(prompt: ["neighbours", "1"], answer: [], due: at(2))], createdAt: at(2))
+    let deck = StubDeck([word], notes: [DemoPerson.lovelace.note(server, at: at(1)), station])
+    server.handler = DemoPerson.serving(Self.withChatelet(deck.handle))
+    let app = launch(api: .live(server.url))
+
+    waitForLabel(el(app, "study.front"), "petrichor")
+    holdMark("word")
+    el(app, "study.reveal").tap()
+    waitForLabel(el(app, "study.back"), "the smell of rain on dry earth")
+    holdMark("word-answer")
+    thumbSwipe(app, variant: 0)
+
+    waitForPhoto(el(app, "study.photo"))
+    holdMark("person")
+    el(app, "study.reveal").tap()
+    XCTAssertTrue(app.staticTexts[DemoPerson.lovelace.name].waitFor(timeout: 5), "person answer missing")
+    waitForPhoto(el(app, "study.photo"))
+    holdMark("person-answer")
+    thumbSwipe(app, variant: 1)
+
+    let hidden = el(app, "study.strip.hidden")
+    waitForLabel(hidden, "?")
+    holdMark("station")
+    el(app, "study.card").tap()
+    waitForLabel(hidden, "Châtelet")
+    holdMark("station-answer")
+    el(app, "study.rate.good").tap()
+    XCTAssertTrue(el(app, "study.logo").waitFor(timeout: 10), "no study.logo on All caught up")
+    waitForLabel(el(app, "study.message"), "All caught up")
+    holdMark("done", settle: 3.0)  // the logo lays itself flat
+
+    let ratings = server.reviewPosts.map(\.body)
+    XCTAssertEqual(ratings.count, 3, "reviews: \(ratings)")
+    XCTAssertTrue(ratings.allSatisfy { $0.contains("\"good\"") }, "a swipe missed Got it: \(ratings)")
+    app.terminate()
+    server.stop()
+  }
+
+  /// `handler`, with the station note's card given the `transit` drawing data `/cards/due` carries (spec 039):
+  /// Châtelet on line 1, as in `[Card].transitFixtures`. `StubDeck` has no station support of its own.
+  private static func withChatelet(_ handler: @escaping StubAPIServer.Handler) -> StubAPIServer.Handler {
+    { request in
+      var response = handler(request)
+      guard response.data == nil, let json = try? JSONSerialization.jsonObject(with: Data(response.body.utf8)) else {
+        return response
+      }
+      let patched: Any = (json as? [Any]).map { $0.map(chatelet) } ?? chatelet(json)
+      response.body = String(decoding: try! JSONSerialization.data(withJSONObject: patched), as: UTF8.self)
+      return response
+    }
+  }
+
+  /// A station card's JSON object with Châtelet's line 1 strip; anything else unchanged.
+  private static func chatelet(_ object: Any) -> Any {
+    guard var card = object as? [String: Any], card["type"] as? String == "station" else { return object }
+    card["transit"] = [
+      "angle": "neighbours", "network": "Paris metro",
+      "line": ["line": "1", "color": "#FFBE00", "text_color": "#000000"],
+      "stops": ["Palais Royal–Musée du Louvre", "Louvre–Rivoli", "Châtelet", "Hôtel de Ville", "Saint-Paul"],
+      "hidden": 2, "from": "La Défense", "to": "Château de Vincennes", "lines": [] as [Any],
+    ] as [String: Any]
+    card["front"] = "Line 1: Louvre–Rivoli · ? · Hôtel de Ville"
+    card["back"] = "Châtelet"
+    return card
+  }
+
+  /// A rest in the App Preview: lets the screen settle (longer than the cut keeps), then attaches `hold-<name>`, the
+  /// cut's marker.
+  @MainActor
+  private func holdMark(_ name: String, settle seconds: TimeInterval = 2.0) {
+    settle(seconds)
+    let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+    attachment.name = "hold-\(name)"
+    attachment.lifetime = .keepAlways
+    add(attachment)
+  }
+
+  /// A right thumb's "Got it" swipe: touch down low on the card's right half (a different spot per `variant`), a
+  /// short press, then an eased move (slow start, faster middle, soft stop) along a slight arc, to the right and a
+  /// little up, a short hold on "Got it" so the dial reads, lift. One synthesized touch path (`TouchPath`), so the
+  /// move is not the straight constant-speed line of `press(forDuration:thenDragTo:)`.
+  @MainActor
+  private func thumbSwipe(_ app: XCUIApplication, variant: Int) {
+    let card = el(app, "study.card").frame, w = card.width
+    // (start x, y in card fractions; move dx, dy and the arc's lift in card widths). Swipe fraction dx − dy ≈ 0.18:
+    // mid "Got it" band (0.075…0.235, `StudyFeature.ease(forSwipe:)` + `RatingBands`).
+    let spots: [(x: Double, y: Double, dx: Double, dy: Double, arc: Double)] = [
+      (0.66, 0.78, 0.15, -0.03, 0.025),
+      (0.60, 0.71, 0.14, -0.045, 0.02),
+    ]
+    let s = spots[variant % spots.count]
+    let start = CGPoint(x: card.minX + s.x * w, y: card.minY + s.y * card.height)
+    let end = CGPoint(x: start.x + s.dx * w, y: start.y + s.dy * w)
+    // Quadratic Bézier: the control point lifted off the chord (a thumb pivots around the phone's lower corner).
+    let control = CGPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 - s.arc * w)
+    let point = { (u: Double) -> CGPoint in
+      let a = (1 - u) * (1 - u), b = 2 * (1 - u) * u, c = u * u
+      return CGPoint(x: a * start.x + b * control.x + c * end.x, y: a * start.y + b * control.y + c * end.y)
+    }
+    let press = 0.14, move = 0.5, hold = 0.45, steps = 30
+    let path = TouchPath(start)
+    for i in 1...steps {
+      let t = Double(i) / Double(steps)
+      let u = t < 0.5 ? 2 * t * t : 1 - pow(-2 * t + 2, 2) / 2  // ease in-out (quadratic)
+      path.move(to: point(u), at: press + t * move)
+    }
+    path.lift(at: press + move + hold)
+    XCTAssertTrue(path.perform(), "thumb swipe not synthesized")
+  }
+
   // MARK: - README motion clips (recorded with `--record`; `marketing/build-demo.py --clips` cuts them)
   //
   // `testMotion_*` record light (README clips, web demo); `testMotionDark_*` the same clips in dark (web demo,
@@ -186,11 +388,12 @@ final class MarketingUITests: XCTestCase {
     waitForLabel(el(app, "study.back"), "the smell of rain on dry earth")
     settle(1.6)
     el(app, "study.rate.good").tap()
-    waitForLabel(el(app, "study.photo"), "Photo")
-    settle(1.8)
+    waitForPhoto(el(app, "study.photo"))  // + 0.5 s settle
+    settle(1.3)
     el(app, "study.reveal").tap()
-    XCTAssertTrue(app.staticTexts["Nora Vale"].waitFor(timeout: 5), "person answer missing")
-    settle(1.6)
+    XCTAssertTrue(app.staticTexts[DemoPerson.nora.name].waitFor(timeout: 5), "person answer missing")
+    waitForPhoto(el(app, "study.photo"))
+    settle(1.1)
     clipMark("reveal-end")
     app.terminate()
     server.stop()
@@ -279,15 +482,13 @@ final class MarketingUITests: XCTestCase {
     for (i, front) in fronts.enumerated() {
       let at = Self.base.addingTimeInterval(Double(i) * 60)
       if front == "person" {
-        notes.append(.init(type: "person", fields: [
-          "photo": server.url + "/photos/nora.png", "name": "Nora Vale", "description": "runs the corner bakery"],
-          cards: [.init(prompt: ["photo"], answer: ["name", "description"], due: at)], createdAt: at))
+        notes.append(DemoPerson.nora.note(server, at: at))
       } else {
         cards.append(.init(id: UUID().uuidString.lowercased(), front: front, back: backs[front] ?? "", due: at, createdAt: at))
       }
     }
     let deck = StubDeck(cards, notes: notes)
-    server.handler = deck.handle
+    server.handler = DemoPerson.serving(deck.handle)
     let app = launch(api: .live(server.url))
     return (server, app)
   }
@@ -315,12 +516,15 @@ final class MarketingUITests: XCTestCase {
 
   /// Due cards in this order: petrichor, halcyon, the person, Capital of Australia?, Largest planet? (deliberately
   /// wrong: "Saturn", to be reported), luminous, Au, mellifluous = "8 to review". The rest are reviewed, due later.
-  private func demoDeck(halcyonBack: String = "calm and peaceful") throws -> (StubAPIServer, StubDeck) {
+  /// `planetBack: "Jupiter"` for stills that show the deck list without the report context (App Store).
+  /// `listed`: one more person, reviewed and due later, added last so it heads the deck list.
+  private func demoDeck(halcyonBack: String = "calm and peaceful", planetBack: String = "Saturn",
+                        person: DemoPerson = .nora, listed: DemoPerson? = nil) throws -> (StubAPIServer, StubDeck) {
     let server = StubAPIServer()
     try server.start()  // first: the photo URL needs its port
     let due: [(String, String)] = [
       ("petrichor", "the smell of rain on dry earth"), ("halcyon", halcyonBack), ("", ""),
-      ("Capital of Australia?", "Canberra"), ("Largest planet?", "Saturn"), ("luminous", "full of light"),
+      ("Capital of Australia?", "Canberra"), ("Largest planet?", planetBack), ("luminous", "full of light"),
       ("Au", "gold"), ("mellifluous", "sweet-sounding"),
     ]
     var cards: [StubDeck.Card] = []
@@ -328,9 +532,7 @@ final class MarketingUITests: XCTestCase {
     for (i, (front, back)) in due.enumerated() {
       let at = Self.base.addingTimeInterval(Double(i) * 60)
       if front.isEmpty {
-        notes.append(.init(type: "person", fields: [
-          "photo": server.url + "/photos/nora.png", "name": "Nora Vale", "description": "runs the corner bakery"],
-          cards: [.init(prompt: ["photo"], answer: ["name", "description"], due: at)], createdAt: at))
+        notes.append(person.note(server, at: at))
       } else {
         cards.append(.init(id: UUID().uuidString.lowercased(), front: front, back: back, due: at, createdAt: at))
       }
@@ -344,12 +546,25 @@ final class MarketingUITests: XCTestCase {
                          due: Date().addingTimeInterval(days * 86_400),
                          createdAt: Self.base.addingTimeInterval(Double(i) * 30)))
     }
+    if let listed {
+      notes.append(listed.note(server, at: Self.base.addingTimeInterval(Double(due.count) * 60), state: "review",
+                               due: Date().addingTimeInterval(6 * 86_400)))
+    }
     let deck = StubDeck(cards, notes: notes)
-    server.handler = deck.handle
+    server.handler = DemoPerson.serving(deck.handle)
     return (server, deck)
   }
 
   // MARK: - Helpers
+
+  /// Waits until `photo` shows the picture, not the flat loading fill (its label is "Photo" either way).
+  @MainActor
+  private func waitForPhoto(_ photo: XCUIElement) {
+    XCTAssertTrue(photo.waitFor(timeout: 10), "no photo")
+    XCTAssertTrue(poll(timeout: 10) { NotesUITests.lumaSpread(photo.screenshot().image) > 20 },
+                  "photo not drawn (luma spread \(NotesUITests.lumaSpread(photo.screenshot().image)))")
+    settle(0.5)  // the fade-in
+  }
 
   /// Lets animations finish so the frame is at rest.
   private func settle(_ seconds: TimeInterval = 0.6) { Thread.sleep(forTimeInterval: seconds) }
@@ -388,5 +603,82 @@ final class MarketingUITests: XCTestCase {
   private func menuButton(_ app: XCUIApplication, _ id: String, _ title: String) -> XCUIElement {
     let byID = el(app, "study.report.\(id)")
     return byID.exists ? byID : app.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
+  }
+}
+
+/// The person card of the demo decks. `nora`: made up, the stub's generated silhouette (README, videos).
+/// `ebbinghaus`, `lovelace`: the App Store set, public-domain portraits (Wikimedia Commons, see
+/// docs/marketing/app-store-media.md) kept in `marketing/assets/` and served by the stub: demo data only.
+struct DemoPerson {
+  let photo: String  // path on the stub server
+  let name: String
+  let description: String
+
+  static let nora = DemoPerson(photo: "/photos/nora.png", name: "Nora Vale", description: "runs the corner bakery")
+  static let ebbinghaus = DemoPerson(photo: "/assets/hermann-ebbinghaus.jpg", name: "Hermann Ebbinghaus",
+                                     description: "Discovered the forgetting curve")
+  static let lovelace = DemoPerson(photo: "/assets/ada-lovelace-chalon.jpg", name: "Ada Lovelace",
+                                   description: "Mathematician, first programmer")
+
+  func note(_ server: StubAPIServer, at: Date, state: String = "new", due: Date? = nil) -> StubDeck.Note {
+    .init(type: "person", fields: ["photo": server.url + photo, "name": name, "description": description],
+          cards: [.init(prompt: ["photo"], answer: ["name", "description"], state: state, due: due ?? at)],
+          createdAt: at)
+  }
+
+  /// `handler`, plus `GET /assets/<file>` answered from `marketing/assets/` (the simulator reads the host's files).
+  static func serving(_ handler: @escaping StubAPIServer.Handler) -> StubAPIServer.Handler {
+    { request in
+      guard request.method == "GET", request.path.hasPrefix("/assets/") else { return handler(request) }
+      let assets = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .appendingPathComponent("../../marketing/assets").standardized
+      guard let data = try? Data(contentsOf: assets.appendingPathComponent(String(request.path.dropFirst(8)))) else {
+        return .init(status: 404)
+      }
+      return .init(data: data, contentType: "image/jpeg")
+    }
+  }
+}
+
+/// One finger's touch path, synthesized in a single event (marketing video only): XCTest's `XCPointerEventPath` /
+/// `XCSynthesizedEventRecord`, reached through the Objective-C runtime because XCUITest's public drag only draws a
+/// straight line at constant speed. Points are in screen points (portrait); offsets in seconds from touch-down.
+final class TouchPath {
+  private let path: NSObject
+
+  init(_ start: CGPoint) {
+    typealias Init = @convention(c) (AnyObject, Selector, CGPoint, Double) -> Unmanaged<NSObject>
+    let type: AnyObject = NSClassFromString("XCPointerEventPath")!
+    let alloc = (type as! NSObject.Type).perform(NSSelectorFromString("alloc"))!.takeUnretainedValue() as! NSObject
+    let sel = NSSelectorFromString("initForTouchAtPoint:offset:")
+    path = unsafeBitCast(alloc.method(for: sel), to: Init.self)(alloc, sel, start, 0).takeRetainedValue()
+  }
+
+  func move(to point: CGPoint, at offset: Double) {
+    typealias Move = @convention(c) (NSObject, Selector, CGPoint, Double) -> Void
+    let sel = NSSelectorFromString("moveToPoint:atOffset:")
+    unsafeBitCast(path.method(for: sel), to: Move.self)(path, sel, point, offset)
+  }
+
+  func lift(at offset: Double) {
+    typealias Lift = @convention(c) (NSObject, Selector, Double) -> Void
+    let sel = NSSelectorFromString("liftUpAtOffset:")
+    unsafeBitCast(path.method(for: sel), to: Lift.self)(path, sel, offset)
+  }
+
+  /// Plays the path on the device; false when the event could not be synthesized.
+  func perform() -> Bool {
+    typealias Init = @convention(c) (AnyObject, Selector, NSString, Int) -> Unmanaged<NSObject>
+    typealias Add = @convention(c) (NSObject, Selector, NSObject) -> Void
+    typealias Synthesize = @convention(c) (NSObject, Selector, UnsafeMutablePointer<NSError?>?) -> Bool
+    let type: AnyObject = NSClassFromString("XCSynthesizedEventRecord")!
+    let alloc = (type as! NSObject.Type).perform(NSSelectorFromString("alloc"))!.takeUnretainedValue() as! NSObject
+    let initSel = NSSelectorFromString("initWithName:interfaceOrientation:")
+    let record = unsafeBitCast(alloc.method(for: initSel), to: Init.self)(
+      alloc, initSel, "thumb swipe", 1).takeRetainedValue()  // 1: UIInterfaceOrientationPortrait
+    let addSel = NSSelectorFromString("addPointerEventPath:")
+    unsafeBitCast(record.method(for: addSel), to: Add.self)(record, addSel, path)
+    let synthSel = NSSelectorFromString("synthesizeWithError:")
+    return unsafeBitCast(record.method(for: synthSel), to: Synthesize.self)(record, synthSel, nil)
   }
 }
