@@ -166,6 +166,35 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
     }
   });
 
+  it("runs no line through a label's first or last letter: another line's stroke stays out of either end, its own out of the letters' body", () => {
+    // QA 049: line 7 ran flush through the final "i" of Louvre–Rivoli, its centre just past the box. A line is its
+    // stroke: each end (`labelEnd` × the height) is widened by half a stroke either side; the label's own lines only
+    // count inside the body (without the top and bottom `labelEndInset` × the height). Exact (Liang–Barsky), unsampled.
+    const strokes = mapStrokes(map);
+    for (const label of neighbours) {
+      const own = dots(map).find((d) => d.name === label.text)!.index;
+      const { x, y, width, height } = label.rect;
+      const end = mapMetrics.labelEnd * height;
+      const zones = (trim: number) =>
+        [x, x + width - end].map((left) => ({
+          x: left - mapMetrics.stroke / 2,
+          y: y + trim,
+          width: end + mapMetrics.stroke,
+          height: height - 2 * trim,
+        }));
+      for (const stroke of strokes) {
+        const edge = map.edges[stroke.edge]!;
+        const mine = edge.a === own || edge.b === own;
+        for (const zone of zones(mine ? mapMetrics.labelEndInset * height : 0)) {
+          for (let i = 1; i < stroke.points.length; i++) {
+            const through = clip(stroke.points[i - 1]!, stroke.points[i]!, zone) !== null;
+            expect(through, `line ${stroke.line.line} through an end of ${label.text}`).toBe(false);
+          }
+        }
+      }
+    }
+  });
+
   it("shows at most 3 places", () => {
     expect(places.length).toBeLessThanOrEqual(mapMetrics.placeLimit);
   });
@@ -196,15 +225,16 @@ describe("busy stations keep their names (the label revision, real tracks)", () 
       .labels.filter((l) => l.kind === kind)
       .map((l) => l.text);
 
-  it("Châtelet names all seven neighbours, and Sainte-Chapelle", () => {
+  // Louvre–Rivoli has no slot left: line 7 runs between it and its dot, through its last letter (QA 049).
+  it("Châtelet names six of its seven neighbours, all but Louvre–Rivoli, and Sainte-Chapelle and the Louvre", () => {
     expect(named(chateletMap, "station").sort()).toEqual(
-      ["Cité", "Hôtel de Ville", "Les Halles", "Louvre–Rivoli", "Pont Marie", "Pont Neuf", "Pyramides"].sort(),
+      ["Cité", "Hôtel de Ville", "Les Halles", "Pont Marie", "Pont Neuf", "Pyramides"].sort(),
     );
-    expect(named(chateletMap, "place")).toContain("SAINTE-CHAPELLE");
+    expect(named(chateletMap, "place")).toEqual(expect.arrayContaining(["SAINTE-CHAPELLE", "LOUVRE"]));
   });
 
-  it("Châtelet's lines map names all seven neighbours", () => {
-    expect(named(chateletLines, "station")).toHaveLength(7);
+  it("Châtelet's lines map names the same six neighbours", () => {
+    expect(named(chateletLines, "station").sort()).toEqual(named(chateletMap, "station").sort());
   });
 
   it("République names six of its eight neighbours, Temple off the target's row, and Pompidou Centre", () => {

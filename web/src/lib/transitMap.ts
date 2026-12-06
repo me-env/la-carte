@@ -437,13 +437,18 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
       return kp[0]! - kq[0]! || kp[1]! - kq[1]! || kp[2]! - kq[2]!;
     });
     // No line through a first or last letter: another line stays out of the glyph box's ends (the halo cuts the
-    // rest), its own lines out of the letters' body (the ends without the top and bottom `labelEndInset`).
+    // rest), its own lines out of the letters' body (the ends without the top and bottom `labelEndInset`). A line is
+    // its stroke, not its centre: each end is widened by half a stroke on both sides.
     const end = m.labelEnd * size.height;
     const body = m.labelEndInset * size.height;
-    const endsClear = (rect: Rect) =>
-      [rect.x, rect.x + rect.width - end].every(
-        (x) => !crossesStroke({ x, y: rect.y + body, width: end, height: rect.height - 2 * body }),
-      );
+    const ends = (rect: Rect, trim: number) =>
+      [rect.x, rect.x + rect.width - end].map((x) => ({
+        x: x - m.stroke / 2,
+        y: rect.y + trim,
+        width: end + m.stroke,
+        height: rect.height - 2 * trim,
+      }));
+    const endsClear = (rect: Rect) => ends(rect, body).every((zone) => !crossesStroke(zone));
     // The stroke tests are the costly part: each runs only when a tier asks for it, once.
     const candidates: {
       rect: Rect;
@@ -507,8 +512,7 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
           crossing: once(
             () =>
               strokeCover(rect, index) <= m.labelCrossing * rect.height &&
-              !crossesStroke({ ...rect, width: end }, index) &&
-              !crossesStroke({ ...rect, x: rect.x + rect.width - end, width: end }, index) &&
+              ends(rect, 0).every((zone) => !crossesStroke(zone, index)) &&
               endsClear(rect),
           ),
         });
