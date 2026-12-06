@@ -97,6 +97,29 @@ a simulator preference, outside the repo scripts); the dial around the finger sh
 **Poster frame: 00:00.3** (the first card at rest; `app-preview-6.9-poster.png`). The old 28 s cut stays as
 `app-preview-6.9-old-30s.mp4` / `app-preview-6.9-poster-old-30s.png` in the SSD folder until the user approves.
 
+## Creative assets: "Header and Search Results" (iOS 27)
+
+Status (2026-12-06): two directions, waiting for the owner's choice. Built by `marketing/build-creative.py` from the
+approved dark set above (its framed devices, unchanged), flat `background` `#1A1A1A`, RGB PNG (no alpha), not tracked
+in git: `<ssd>/la-carte/marketing/app-store-dark/creative/`.
+
+| Direction | Key art | Text |
+|---|---|---|
+| `hero` | the dark logo (brand kit SVG, unmodified), the phrase beside it (stacked in a tall safe box) | "**Remember** what you learn" (the set's first caption) |
+| `triptych` | three real screens: petrichor, Hermann Ebbinghaus, the metro strip with the station hidden; the rest of the set 85% dimmed beside them, whole devices only | none |
+
+Each direction in both of App Store Connect's options: A, `<direction>-universal.png` 5244 × 2950 (safe box
+1402 × 962 at x 1921, y 660; Apple crops it to 21:9 and 3:2, previews `-crop-21x9` / `-crop-3x2`, centred, safe
+box outlined); B, `<direction>-header.png` 3840 × 1646 (safe 1646 × 661 at x 1097, y 493) and
+`<direction>-search.png` 3840 × 2560 (safe 2168 × 1030 at x 836, y 765). `compare.png` puts them side by side.
+design-critic (2026-12-06, SHIP TO OWNER after one iteration): prefer B (A's safe box is 27% of the width: its key
+art reads small in both crops); hero for both slots, triptych if the owner wants the real app in search results
+(Apple's search guidance: "show the real app experience").
+
+```bash
+uv run marketing/build-creative.py <set_dir>   # <set_dir>: the screenshot set's out_dir; writes <set_dir>/creative/
+```
+
 ## Reproduce
 
 ```bash

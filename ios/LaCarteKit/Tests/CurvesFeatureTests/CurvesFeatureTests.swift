@@ -5,7 +5,7 @@ import Testing
 
 @testable import CurvesFeature
 
-/// Spec 035 #8–#10, #13: prefetching today's curves, opening the chart, Show all / Show today.
+/// Spec 035 #8–#10, #13: prefetching today's curves, all cards when none today, opening and closing the chart.
 @MainActor
 struct CurvesFeatureTests {
   let now = Date(timeIntervalSince1970: 1_796_000_000)  // 2026-11-30T00:53:20Z
@@ -51,8 +51,8 @@ struct CurvesFeatureTests {
 
     await store.send(.logoTapped)
     await store.send(.task)
-    await store.receive(\.curvesResponse) {
-      $0.today = MemoryPlot(self.today, history: Set(self.today.cards.map(\.id)), now: self.now)
+    await store.receive(\.todayResponse) {
+      $0.plot = MemoryPlot(self.today, history: Set(self.today.cards.map(\.id)), now: self.now)
     }
     // 00:53 UTC is 01:53 in Paris: the local day started at 23:00 UTC the evening before.
     #expect(requests.value == [now - 53 * 60 - 20 - 3600])
@@ -77,31 +77,25 @@ struct CurvesFeatureTests {
 
     await store.send(.task)
     await store.send(.task)
-    await store.receive(\.curvesResponse) {
-      $0.today = MemoryPlot(self.today, history: Set(self.today.cards.map(\.id)), now: self.now)
+    await store.receive(\.todayResponse) {
+      $0.plot = MemoryPlot(self.today, history: Set(self.today.cards.map(\.id)), now: self.now)
     }
     #expect(calls.value == 2)
   }
 
-  @Test func nothingReviewedTodayOpensOnAllCardsWithoutTheToggle() async {
+  @Test func nothingReviewedTodayOpensOnAllCards() async {
     let requests = LockIsolated<[Date?]>([])
     let store = store(requests: requests) { [all] since in
       since == nil ? Curves(decay: 0.1542, cards: [all.cards[2]]) : Curves(decay: 0.1542, cards: [])
     }
 
     await store.send(.task)
-    await store.receive(\.curvesResponse) {
-      $0.mode = .all
-      $0.isShowAllAvailable = false
-      $0.isLoadingAll = true
-    }
-    await store.receive(\.curvesResponse) {
-      $0.isLoadingAll = false
-      $0.all = MemoryPlot(Curves(decay: 0.1542, cards: [self.all.cards[2]]), history: [], now: self.now)
+    await store.receive(\.todayResponse)
+    await store.receive(\.allResponse) {
+      $0.plot = MemoryPlot(Curves(decay: 0.1542, cards: [self.all.cards[2]]), history: [], now: self.now)
     }
     #expect(requests.value.count == 2)
     #expect(requests.value[1] == nil)
-    await store.send(.showAllTapped)
     await store.send(.logoTapped) {
       $0.isChartShown = true
     }
@@ -111,14 +105,8 @@ struct CurvesFeatureTests {
     let store = store { _ in Curves(decay: 0.1542, cards: []) }
 
     await store.send(.task)
-    await store.receive(\.curvesResponse) {
-      $0.mode = .all
-      $0.isShowAllAvailable = false
-      $0.isLoadingAll = true
-    }
-    await store.receive(\.curvesResponse) {
-      $0.isLoadingAll = false
-    }
+    await store.receive(\.todayResponse)
+    await store.receive(\.allResponse)
     await store.send(.logoTapped)
   }
 
@@ -126,48 +114,24 @@ struct CurvesFeatureTests {
     let store = store { _ in throw Offline() }
 
     await store.send(.task)
-    await store.receive(\.curvesResponse)
+    await store.receive(\.todayResponse)
     await store.send(.logoTapped)
   }
 
-  @Test func showAllFetchesOnceThenTogglesFromTheCache() async {
+  @Test func tappingTheChartClosesItBackToTheLogoAndKeepsTheCurves() async {
     let requests = LockIsolated<[Date?]>([])
     var state = CurvesFeature.State()
-    state.today = MemoryPlot(today, history: Set(today.cards.map(\.id)), now: now)
+    state.plot = MemoryPlot(today, history: Set(today.cards.map(\.id)), now: now)
     state.isChartShown = true
-    let store = store(state, requests: requests) { [all] _ in all }
+    let store = store(state, requests: requests) { [today] _ in today }
 
-    await store.send(.showAllTapped) {
-      $0.isLoadingAll = true
+    await store.send(.chartTapped) {
+      $0.isChartShown = false
     }
-    await store.receive(\.curvesResponse) {
-      $0.isLoadingAll = false
-      $0.all = MemoryPlot(self.all, history: Set(self.today.cards.map(\.id)), now: self.now)
-      $0.mode = .all
+    await store.send(.task)
+    await store.send(.logoTapped) {
+      $0.isChartShown = true
     }
-    #expect(store.state.all?.today.count == 1)
-    #expect(store.state.all?.older.count == 1)
-    await store.send(.todayTapped) {
-      $0.mode = .today
-    }
-    await store.send(.showAllTapped) {
-      $0.mode = .all
-    }
-    #expect(requests.value == [nil])
-  }
-
-  @Test func showAllFailureKeepsTodaysLines() async {
-    var state = CurvesFeature.State()
-    state.today = MemoryPlot(today, history: Set(today.cards.map(\.id)), now: now)
-    state.isChartShown = true
-    let store = store(state) { _ in throw Offline() }
-
-    await store.send(.showAllTapped) {
-      $0.isLoadingAll = true
-    }
-    await store.receive(\.curvesResponse) {
-      $0.isLoadingAll = false
-    }
-    #expect(store.state.mode == .today)
+    #expect(requests.value.isEmpty)
   }
 }

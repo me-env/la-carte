@@ -53,7 +53,7 @@ extension CardCurve {
 
   static let columns = 120
 
-  /// Show all's older line: only the decay from `lastReview` to the window's end, entering at its value at the
+  /// An older card's line (all-cards chart): only the decay from `lastReview` to the window's end, entering at its value at the
   /// window's start if the review is earlier. `count` samples crowd toward the review (quadratic spacing), where the
   /// curve bends most, so short memories curve with few points.
   func decayPoints(in window: ClosedRange<Date>, decay: Double, samples count: Int) -> [CurvePoint] {
@@ -81,7 +81,7 @@ public struct MemoryPlot: Equatable, Sendable {
   var lead: Line
   /// Cards reviewed today (besides the lead), drawn with their history.
   var today: [Line]
-  /// Show all's other cards: only their current decay.
+  /// Other cards (all-cards chart, nothing reviewed today): only their current decay.
   var older: [Line]
   /// The lead's last tooth and what precedes it, for the morph.
   var tooth: Tooth
@@ -108,9 +108,6 @@ public struct MemoryPlot: Equatable, Sendable {
 
   /// Every card, drawn or not.
   var count: Int
-  /// The cards drawn with their history: the lead and today's.
-  var historyIDs: Set<Card.ID> { Set([lead.id] + today.map(\.id)) }
-
   /// The first card leads; cards in `history` (and the lead) keep their reviews, the others draw only their current
   /// decay, at most `olderLimit` of them. Nil without cards. x runs from the earliest plotted review (at most 30 days
   /// back) to 30 days ahead.

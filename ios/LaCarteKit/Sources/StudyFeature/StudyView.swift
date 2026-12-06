@@ -432,14 +432,28 @@ public struct StudyView: View {
 
   private func caughtUp(nextDue: Date?) -> some View {
     centeredMessage {
-      CurvesView(store: store.scope(\.curves, action: \.curves)) {
-        Text("All caught up")
-          .font(.cardFace)
-          .balancedLines()
-          .foregroundStyle(Theme.ink)
-          .accessibilityIdentifier("study.message")
-        if let nextDue {
-          nextDueLine(nextDue)
+      CurvesView(store: store.scope(\.curves, action: \.curves)) { isChartShown in
+        // Spec 035 amendment: while the chart shows, the texts say what it draws.
+        if isChartShown {
+          Text("Forgetting curves")
+            .font(.cardFace)
+            .balancedLines()
+            .foregroundStyle(Theme.ink)
+            .accessibilityIdentifier("curves.title")
+          Text("The chance you recall each card, fading over time.")
+            .font(.meta)
+            .balancedLines()
+            .foregroundStyle(Theme.secondaryInk)
+            .accessibilityIdentifier("curves.caption")
+        } else {
+          Text("All caught up")
+            .font(.cardFace)
+            .balancedLines()
+            .foregroundStyle(Theme.ink)
+            .accessibilityIdentifier("study.message")
+          if let nextDue {
+            nextDueLine(nextDue)
+          }
         }
       }
     }

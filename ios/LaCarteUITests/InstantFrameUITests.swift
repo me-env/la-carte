@@ -205,6 +205,121 @@ final class InstantFrameUITests: XCTestCase {
     snapshot("study-live-resumed-reconciled", appearance: .light)
   }
 
+  // MARK: - Spec 048: a (re)learning card due within 15 s is shown now (AC 11–13)
+
+  /// AC 11: every card is `relearning`, due 10 s after the mock clock starts (`LA_CARTE_RELEARN_IN=10`), so it is
+  /// servable already (15 s lead): Study shows the card at once and "All caught up" never appears, before the card
+  /// nor while it stays on screen past its due.
+  @MainActor
+  func testNearDue_relearningShownAtOnce() {
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = launch(api: .mock, environment: ["LA_CARTE_RELEARN_IN": "10"])
+      var sawCaughtUp = false
+      let shown = poll(timeout: 15) {
+        if el(app, "study.message").exists { sawCaughtUp = true }
+        return el(app, "study.front").exists
+      }
+      XCTAssertTrue(shown, "study.front never showed")
+      XCTAssertEqual(el(app, "study.front").label, Self.fronts[0])
+      // Watch past the cards' due (≤ 10 s after launch on the mock clock): the card stays, no caught-up frame.
+      let watchUntil = Date().addingTimeInterval(11)
+      while Date() < watchUntil {
+        if el(app, "study.message").exists { sawCaughtUp = true }
+        Thread.sleep(forTimeInterval: 0.1)
+      }
+      XCTAssertFalse(sawCaughtUp, "\"All caught up\" (study.message) appeared with a relearning card due in 10 s")
+      XCTAssertFalse(el(app, "study.nextDue").exists, "study.nextDue shown with the card")
+      XCTAssertEqual(el(app, "study.front").label, Self.fronts[0], "the card changed")
+      snapshot("study-neardue-card", appearance: appearance)
+      app.terminate()
+    }
+  }
+
+  /// AC 12: every card `relearning`, due 25 s after the mock clock starts (`LA_CARTE_RELEARN_IN=25`): caught up, the
+  /// countdown reads ≤ 10 s (it targets due − 15 s), and the card replaces it at the countdown's end, before its
+  /// due. The mock has no request log, so timing is judged against the app's own countdown: read at `read` with `n`
+  /// seconds left, the card's due is ≥ `read + n − 1 + 15`; the card must be seen (end of the query that saw it)
+  /// before `read + n + 14`, and not before `read + n − 1` (the countdown's end).
+  @MainActor
+  func testNearDue_relearningCountdownThenCard() {
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = launch(api: .mock, environment: ["LA_CARTE_RELEARN_IN": "25"])
+      waitForLabel(el(app, "study.message"), "All caught up", timeout: 15)
+      let (read, label, left) = readCountdown(app)
+      XCTAssertTrue(label.hasPrefix("Next card in"), "study.nextDue: \(label)")
+      XCTAssertLessThanOrEqual(left, 10, "countdown \(label): it should target the card's due − 15 s")
+      XCTAssertFalse(el(app, "study.front").exists, "card shown while caught up")
+      snapshot("study-neardue-countdown", appearance: appearance)
+
+      let seen = firstSeen(el(app, "study.front"), timeout: Double(left) + 14)
+      let seenText = seen.map { String(format: "%.1f s", $0.timeIntervalSince(read)) } ?? "never"
+      XCTContext.runActivity(named: "AC 12: countdown '\(label)' read, card seen \(seenText) later") { _ in }
+      guard let at = seen else { return XCTFail("the card never replaced the countdown") }
+      XCTAssertGreaterThanOrEqual(at.timeIntervalSince(read), Double(left) - 1, "card shown before the countdown ended")
+      XCTAssertLessThan(at.timeIntervalSince(read), Double(left) + 14, "card shown only at (or after) its due")
+      XCTAssertEqual(el(app, "study.front").label, Self.fronts[0])
+      waitForAbsence(el(app, "study.message"), timeout: 2, "\"All caught up\" still shown with the card")
+      Thread.sleep(forTimeInterval: 0.5)  // the cross-fade is over
+      snapshot("study-neardue-switched", appearance: appearance)
+      app.terminate()
+    }
+  }
+
+  /// AC 13: every card a `review` due 10 s after the mock clock starts (`LA_CARTE_DUE_IN=10`): reviews are not
+  /// pulled early, so Study is caught up with the countdown and the card shows only once the countdown (its due)
+  /// has passed.
+  @MainActor
+  func testNearDue_reviewKeepsExactDue() {
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = launch(api: .mock, environment: ["LA_CARTE_DUE_IN": "10"])
+      waitForLabel(el(app, "study.message"), "All caught up", timeout: 15)
+      let (read, label, left) = readCountdown(app)
+      XCTAssertTrue(label.hasPrefix("Next card in"), "study.nextDue: \(label)")
+      XCTAssertGreaterThan(left, 0, "countdown \(label)")
+      XCTAssertFalse(el(app, "study.front").exists, "review card shown before its due")
+      snapshot("study-neardue-review-countdown", appearance: appearance)
+
+      let seen = firstSeen(el(app, "study.front"), timeout: Double(left) + 12)
+      let seenText = seen.map { String(format: "%.1f s", $0.timeIntervalSince(read)) } ?? "never"
+      XCTContext.runActivity(named: "AC 13: countdown '\(label)' read, card seen \(seenText) later") { _ in }
+      guard let at = seen else { return XCTFail("the review card never showed after its due") }
+      XCTAssertGreaterThanOrEqual(at.timeIntervalSince(read), Double(left) - 1,
+                                  "review card shown before its due (pulled early)")
+      XCTAssertEqual(el(app, "study.front").label, Self.fronts[0])
+      Thread.sleep(forTimeInterval: 0.5)
+      snapshot("study-neardue-review-due", appearance: appearance)
+      app.terminate()
+    }
+  }
+
+  /// Reads `study.nextDue` once: when the query started, its label, and the whole seconds it says are left.
+  @MainActor
+  private func readCountdown(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line)
+    -> (Date, String, Int) {
+    let nextDue = el(app, "study.nextDue")
+    XCTAssertTrue(nextDue.waitFor(timeout: 5), "study.nextDue missing while caught up", file: file, line: line)
+    let read = Date()
+    let label = nextDue.label
+    let digits = label.split(whereSeparator: { !$0.isNumber }).first.flatMap { Int($0) }
+    XCTAssertNotNil(digits, "no seconds in study.nextDue '\(label)'", file: file, line: line)
+    XCTAssertTrue(label.contains("sec"), "study.nextDue '\(label)' is not in seconds", file: file, line: line)
+    return (read, label, digits ?? 0)
+  }
+
+  /// When the query that first saw `element` ended (the latest moment it can have been on screen first), or nil.
+  @MainActor
+  private func firstSeen(_ element: XCUIElement, timeout: TimeInterval) -> Date? {
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      if element.exists { return Date() }
+      Thread.sleep(forTimeInterval: 0.1)
+    }
+    return nil
+  }
+
   // MARK: - Helpers
 
   /// After `activate()`: samples the tree every ~0.05 s for 2.5 s. `study.card` must exist ≤ 2 s after `activate()`
@@ -212,12 +327,15 @@ final class InstantFrameUITests: XCTestCase {
   /// (the 0.25 s cross-fade keeps both in the tree meanwhile). AC 15's literal "not in the tree at the first query"
   /// can't be asserted: `activate()` returns before iOS has even started the zoom (recording: first zoom frame
   /// ~0.06 s after it returned), i.e. before the app is told it is coming back, so the first query still reads the
-  /// backgrounded tree. It is logged.
+  /// backgrounded tree.
+  /// Until the card shows, only `study.card` is queried: `study.message` before the card counts for nothing, and on a
+  /// loaded runner each query takes ~1 s, so an interleaved message query doubled the sampling step (CI 47593239036:
+  /// card query 0 s → false, message query 1.06 s, next card query at 2.07 s → true, failed at "2.07 s").
   @MainActor
   private func assertResumedAtOnce(_ app: XCUIApplication, _ label: String,
                                    file: StaticString = #filePath, line: UInt = #line) {
     let activated = Date()
-    var firstQueryCaughtUp: Bool?
+    var messageWithCard: Bool?
     var cardAt: TimeInterval?
     var messageLastSeen: TimeInterval?
     var cardQueryTook: TimeInterval = 0
@@ -225,17 +343,21 @@ final class InstantFrameUITests: XCTestCase {
     // (CI: 1–3 s per query seen) is not app time. The card is checked first, the activity logs the query's duration.
     while Date().timeIntervalSince(activated) < 2.5 {
       let t = Date().timeIntervalSince(activated)
-      let card = el(app, "study.card").exists
-      let took = Date().timeIntervalSince(activated) - t
-      let message = el(app, "study.message").exists
-      if firstQueryCaughtUp == nil { firstQueryCaughtUp = message }
-      if card, cardAt == nil { cardAt = t; cardQueryTook = took }
-      if message { messageLastSeen = t }
+      if cardAt == nil {
+        let card = el(app, "study.card").exists
+        if card { cardAt = t; cardQueryTook = Date().timeIntervalSince(activated) - t }
+      }
+      if cardAt != nil {
+        let m = Date().timeIntervalSince(activated)
+        let message = el(app, "study.message").exists
+        if messageWithCard == nil { messageWithCard = message }
+        if message { messageLastSeen = m }
+      }
       if let cardAt, Date().timeIntervalSince(activated) > cardAt + 0.6 { break }
       Thread.sleep(forTimeInterval: 0.05)
     }
     func fmt(_ t: TimeInterval?) -> String { t.map { String(format: "%.2f s", $0) } ?? "never" }
-    XCTContext.runActivity(named: "\(label): study.message at first query = \(firstQueryCaughtUp ?? false), "
+    XCTContext.runActivity(named: "\(label): study.message at the first query after the card = \(messageWithCard ?? false), "
                            + "study.card after \(fmt(cardAt)) (query took \(fmt(cardQueryTook))), "
                            + "study.message last seen \(fmt(messageLastSeen))") { _ in }
     guard let cardAt else {

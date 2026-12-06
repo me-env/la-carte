@@ -7,14 +7,15 @@ import Testing
 struct InMemoryAPIClientTests {
   let now = Date(timeIntervalSince1970: 1_795_000_000)
 
-  @Test func nextDueIsTheEarliestCardNotYetDue() async throws {
+  /// A relearning card is ready `learningLead` before its due (spec 048).
+  @Test func nextDueIsTheEarliestCardNotYetReady() async throws {
     let client = APIClient.inMemory(cards: .fixtures, now: now)
     #expect(try await client.stats().nextDue == nil)
 
     let cards = [Card].fixtures
     _ = try await client.review(cards[0].id, .good)
     _ = try await client.review(cards[1].id, .again)
-    #expect(try await client.stats().nextDue == now.addingTimeInterval(600))
+    #expect(try await client.stats().nextDue == now.addingTimeInterval(600 - learningLead))
   }
 
   /// Spec 039: the mock serves one station card per note, with its strip, and finds a station by name.
@@ -81,7 +82,7 @@ struct InMemoryAPIClientTests {
     #expect(try await client.curves(nil, now - 5 * 86_400).cards[0].reviews.count == 2)
   }
 
-  /// Spec 035: a rated card's stability is its interval (at least 2.5 days), so long-known cards stay high in Show all.
+  /// Spec 035: a rated card's stability is its interval (at least 2.5 days), so long-known cards stay high in the all-cards chart.
   @Test func curvesGiveRatedCardsTheirIntervalAsStability() async throws {
     let cards = [Note].labelFixtures(now: now).map { $0.cards[0] }
     let curves = try await APIClient.inMemory(notes: .labelFixtures(now: now), now: now).curves(nil, now - 30 * 86_400)
@@ -126,9 +127,10 @@ struct InMemoryAPIClientTests {
     _ = try await client.review(laCarte.cards[0].id, .good)
     #expect(try await next(laCarte) == Note.Next(cardId: laCarte.cards[1].id, readyAt: now + siblingBury))
 
-    // Again: relearning in 10 min, which shortens the sibling's bury to the same time; the learning card goes first.
+    // Again: relearning in 10 min, which shortens the sibling's bury to that due; the learning card is ready
+    // `learningLead` before it (spec 048), so it goes first.
     _ = try await client.review(laCarte.cards[0].id, .again)
-    #expect(try await next(laCarte) == Note.Next(cardId: laCarte.cards[0].id, readyAt: now + 600))
+    #expect(try await next(laCarte) == Note.Next(cardId: laCarte.cards[0].id, readyAt: now + 600 - learningLead))
     #expect(try await client.dueCards(100).allSatisfy { $0.noteId != laCarte.id })
 
     // A held card is skipped; with every card held, there's no next.
@@ -349,5 +351,56 @@ struct InMemoryUpcomingCardsTests {
     #expect(try await later.dueCards(100).isEmpty)
     #expect(try await later.stats().nextDue == launch + 15)
     #expect(try await later.upcomingCards(launch + 15, 100).count == 3)
+  }
+}
+
+/// Spec 048: the mock serves a (re)learning card `learningLead` (15 s) before its due, as the API does; reviews stay
+/// exact.
+struct InMemoryLearningLeadTests {
+  let now = Date(timeIntervalSince1970: 1_795_000_000)
+
+  @Test func aRelearningCardDueWithinTheLeadIsServedAReviewIsNot() async throws {
+    var cards = Array([Card].fixtures.prefix(2))
+    cards[0].state = .relearning
+    cards[0].due = now + 10
+    cards[0].lastReview = now - 590
+    cards[1].state = .review
+    cards[1].due = now + 10
+    cards[1].lastReview = now - 86_400
+    let client = APIClient.inMemory(cards: cards, now: now)
+
+    #expect(learningLead == 15)
+    #expect(try await client.dueCards(100).map(\.id) == [cards[0].id])
+    #expect(try await client.stats().nextDue == now + 10)
+  }
+
+  @Test func aRelearningCardDueLaterIsReadyFifteenSecondsEarly() async throws {
+    var card = [Card].fixtures[0]
+    card.state = .relearning
+    card.due = now + 20
+    card.lastReview = now - 580
+    let client = APIClient.inMemory(cards: [card], now: now)
+
+    #expect(try await client.dueCards(100).isEmpty)
+    let nextDue = try #require(try await client.stats().nextDue)
+    #expect(nextDue == now + 5)
+    #expect(try await client.upcomingCards(nextDue, 100).map(\.id) == [card.id])
+  }
+
+  @Test func relearnInMakesEveryCardRelearningThenByTheRealClock() async throws {
+    let launch = Date()
+    let soon = APIClient.inMemory(
+      notes: [Card].fixtures.map(\.basicNote), environment: ["LA_CARTE_RELEARN_IN": "10"], now: launch
+    )
+    let due = try await soon.dueCards(100)
+    #expect(due.map(\.id) == [Card].fixtures.map(\.id))
+    #expect(due.allSatisfy { $0.state == .relearning && $0.due == launch + 10 && $0.lastReview == launch + 10 - 600 })
+
+    let later = APIClient.inMemory(
+      notes: [Card].fixtures.map(\.basicNote), environment: ["LA_CARTE_RELEARN_IN": "25"], now: launch
+    )
+    #expect(try await later.dueCards(100).isEmpty)
+    #expect(try await later.stats().nextDue == launch + 10)
+    #expect(try await later.upcomingCards(launch + 10, 100).count == 3)
   }
 }

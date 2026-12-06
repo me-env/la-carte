@@ -2,36 +2,26 @@ import APIClient
 import ComposableArchitecture
 import Foundation
 
-/// The caught-up mark that opens onto the memory chart (spec 035): today's curves are prefetched, so a tap on the
-/// logo morphs at once; "Show all" fetches every reviewed card once.
+/// The caught-up mark that opens onto the memory chart and closes back to it (spec 035): today's curves are
+/// prefetched, so a tap on the logo morphs at once; with nothing reviewed today the chart shows every reviewed card.
 @Reducer
 public struct CurvesFeature {
   @ObservableState
   public struct State: Equatable {
-    var mode: Mode = .today
-    var today: MemoryPlot?
-    var all: MemoryPlot?
-    /// False when nothing was reviewed today: the chart opens on all cards, with no toggle.
-    var isShowAllAvailable = true
+    var plot: MemoryPlot?
     var isChartShown = false
-    var isLoadingAll = false
 
-    var shown: MemoryPlot? { mode == .today ? today : all }
-    var canOpen: Bool { shown != nil }
+    var canOpen: Bool { plot != nil }
 
     public init() {}
-  }
-
-  public enum Mode: Equatable, Sendable {
-    case today, all
   }
 
   public enum Action {
     case task
     case logoTapped
-    case showAllTapped
-    case todayTapped
-    case curvesResponse(Result<Curves, any Error>, Mode)
+    case chartTapped
+    case todayResponse(Result<Curves, any Error>)
+    case allResponse(Result<Curves, any Error>)
   }
 
   @Dependency(\.apiClient) var apiClient
@@ -44,64 +34,44 @@ public struct CurvesFeature {
     Reduce { state, action in
       switch action {
       case .task:
-        guard state.today == nil, state.all == nil else { return .none }
-        return fetch(.today)
+        guard state.plot == nil else { return .none }
+        return fetch(today: true)
 
       case .logoTapped:
         guard state.canOpen else { return .none }
         state.isChartShown = true
         return .none
 
-      case .showAllTapped:
-        guard state.isShowAllAvailable, !state.isLoadingAll else { return .none }
-        guard state.all == nil else {
-          state.mode = .all
-          return .none
-        }
-        state.isLoadingAll = true
-        return fetch(.all)
-
-      case .todayTapped:
-        state.mode = .today
+      case .chartTapped:
+        state.isChartShown = false
         return .none
 
-      case let .curvesResponse(.success(curves), .today):
-        if let plot = MemoryPlot(curves, history: Set(curves.cards.map(\.id)), now: date.now) {
-          state.today = plot
-          return .none
-        }
-        state.mode = .all
-        state.isShowAllAvailable = false
-        state.isLoadingAll = true
-        return fetch(.all)
+      case let .todayResponse(.success(curves)):
+        state.plot = MemoryPlot(curves, history: Set(curves.cards.map(\.id)), now: date.now)
+        return state.plot == nil ? fetch(today: false) : .none
 
-      case let .curvesResponse(.success(curves), .all):
-        state.isLoadingAll = false
-        state.all = MemoryPlot(curves, history: state.today?.historyIDs ?? [], now: date.now)
-        if state.all != nil { state.mode = .all }
+      case let .allResponse(.success(curves)):
+        state.plot = MemoryPlot(curves, history: [], now: date.now)
         return .none
 
-      case .curvesResponse(.failure, .today):
-        return .none
-
-      case .curvesResponse(.failure, .all):
-        state.isLoadingAll = false
+      case .todayResponse(.failure), .allResponse(.failure):
         return .none
       }
     }
   }
 
-  private enum CancelID: Hashable {
-    case fetch(Mode)
+  private enum CancelID {
+    case fetch
   }
 
-  /// Today = cards reviewed since the start of the local day; all = every reviewed card. Reviews from 30 days back.
-  private func fetch(_ mode: Mode) -> Effect<Action> {
+  /// Today = cards reviewed since the start of the local day; otherwise every reviewed card. Reviews from 30 days back.
+  private func fetch(today: Bool) -> Effect<Action> {
     let now = date.now
-    let since = mode == .today ? calendar.startOfDay(for: now) : nil
+    let since = today ? calendar.startOfDay(for: now) : nil
     return .run { [apiClient] send in
-      await send(.curvesResponse(Result { try await apiClient.curves(since, now - MemoryPlot.span) }, mode))
+      let result = await Result { try await apiClient.curves(since, now - MemoryPlot.span) }
+      await send(today ? .todayResponse(result) : .allResponse(result))
     }
-    .cancellable(id: CancelID.fetch(mode), cancelInFlight: true)
+    .cancellable(id: CancelID.fetch, cancelInFlight: true)
   }
 }

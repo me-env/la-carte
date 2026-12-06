@@ -37,7 +37,7 @@ It may appear **only** in these places:
 1. The logo's line outside the card (`LaCarteLogo`, launch/loading marks, app icon, brand files): the one larger
    pink use, by the user's choice of logo.
 2. The text cursor and selection in text fields (`.tint(Theme.accent)` on the field itself, not the screen): editor, Settings, deck search (spec 009), Study inline edit (spec 010). While a field is focused on Study, the counter (rule 4) is hidden, so only one pink element shows.
-3. The widget's today mark only: the ring while today is pending, the solid mark once studied (spec 024).
+3. The widget's today mark only: the ring while today is pending; once studied it is a plain run mark, no accent (spec 024).
 4. The number in Study's counter (`study.remaining`), whatever the unit ("8 to review", "1 at risk", "15 new"):
    the number only, never the unit, the milestones popover, its bars and checkmarks, or the "… done" notices (specs 009, 021).
 5. A fifth of the `RatingDial`'s dots while a drag is held toward Forgot (spec 019 §3, user request 2026-11-22):
@@ -175,18 +175,19 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
   |---|---|
   | lead (the card just reviewed) | `accent`, 2 pt, full history in the window |
   | today's others | `ink` 35 %, 1 pt, full history |
-  | Show all's older cards | `ink`, 0.5 pt, each strand at `olderStrandOpacity` (0.35) in one layer drawn at `olderLayerOpacity(isDark:)` (0.2, 0.12 dark/forest), so overlaps cap at the layer's tone; 30 samples crowded toward the review; the layer fades in over the plot's leftmost 15 % (`olderEntryFade`); above 150 cards an evenly spaced 150 are drawn; **only their current decay** (last review → end): old teeth add noise, not meaning |
+  | older cards (all-cards chart: nothing reviewed today) | `ink`, 0.5 pt, each strand at `olderStrandOpacity` (0.35) in one layer drawn at `olderLayerOpacity(isDark:)` (0.2, 0.12 dark/forest), so overlaps cap at the layer's tone; 30 samples crowded toward the review; the layer fades in over the plot's leftmost 15 % (`olderEntryFade`); above 150 cards an evenly spaced 150 are drawn; **only their current decay** (last review → end): old teeth add noise, not meaning |
   | prediction (after now) | the same line at 55 % of its opacity, same width, solid |
   | now | `secondaryInk` 50 % hairline (0.75 pt), full plot height |
 
-  Axes: y from the **lowest plotted value** to 100 % (user, 2026-12-01), labels "100%" and the lowest value rounded
-  to a whole percent, trailing, centred on their values. The plot keeps `Chart.floorMargin` (12 pt) empty below the
-  floor line (`.plotDimension(startPadding:)`), so no line runs along the plot's bottom edge or into the low label
+  Axes: y from the **lowest plotted value** to 100 % (user, 2026-12-01), **unlabelled** (owner, 2026-12-06: labels
+  pushed the plot off centre; the chart sits centred like the mark it replaces). The plot keeps `Chart.floorMargin`
+  (12 pt) empty below the floor line (`.plotDimension(startPadding:)`), so no line runs along the plot's bottom edge
   (user, 2026-12-02). x labels: "Now" centred under its hairline (a `RuleMark` annotation, so it never drifts),
   shifted to stay whole inside the plot when now is at its edge (a first day), the window's end date flush with the
   plot's right edge, and its start date flush left only when now is more than 25 % into the window (across that
-  threshold it fades with the toggle). All labels `.meta` `secondaryInk`, one baseline. Show all / Show today eases
-  every line, the hairline and the older layer's opacity together with the axes (`Motion.standard`). Draw order:
+  threshold). All labels `.meta` `secondaryInk`, one baseline. No toggle (owner, 2026-12-06): tapping the chart
+  plays the morph back to the mark; while it shows, the caught-up texts read "Forgetting curves" / "The chance you
+  recall each card, fading over time." (spec 035 amendment). Draw order:
   older, today's, lead on top. No 90 % reference line (tried: noise without a label, a third y label with one). Size:
   content width (24 pt side margins), 4:3; while it shows, the caught-up group lifts by `Chart.liftAbove` (120 pt) to
   sit at the optical centre. Renders: `docs/design/renders/035/`.
@@ -261,14 +262,13 @@ small                        medium: left = 007's block, right = small's grid + 
 | missed | `secondaryInk` 35 %, solid |
 | frozen (day only) | hollow circle, 1.5 pt inside stroke: `ink` in the run, `secondaryInk` 60 % before it |
 | today, pending | 2 pt `accent` ring over a `secondaryInk` 35 % fill |
-| today, studied | the run circle (`ink`) with a 3 pt `accent` dot in its centre |
+| today, studied | a plain run circle (`ink`), like any studied day; no accent |
 
 Unavailable: only "Can't reach your deck" (`.meta`, `secondaryInk`). The theme comes from the App Group: System
 follows the Home Screen, Light/Dark force it, Forest = forest palette + dark. Tinted/clear Home Screens
 (`widgetRenderingMode != .fullColor`): `ink` → `.primary`, `secondaryInk` → `.secondary` (the 35 % and 60 % opacities
-kept), and only today's accent is `.widgetAccentable()` (the `todayPending` ring, the `todayStudied` centre dot);
-frozen and today stay distinct by stroke. In StandBy (`.vibrant`, every shape one ink) the studied-today dot is
-punched out of the circle as a 3 pt hole. Gallery
+kept), and only today's accent is `.widgetAccentable()` (the `todayPending` ring);
+frozen and today stay distinct by stroke. Gallery
 (`LA_CARTE_SCREEN=widget`) and renders (`ScreenColorTests/WidgetRenders`): 170 × 170 / 364 × 170 pt tiles,
 `Theme.background`, radius 22.
 

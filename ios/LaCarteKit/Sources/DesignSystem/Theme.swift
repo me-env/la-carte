@@ -17,7 +17,7 @@ public enum Theme {
     light: .black.opacity(0.08), dark: .white.opacity(0.08), forest: .white.opacity(0.08)
   )
   /// Accent pink (#ED6E8C), in **small amounts** only: the logo's line outside the card, the text
-  /// cursor/selection, the widget's today mark. Never backgrounds, large fills, body text or buttons.
+  /// cursor/selection, the widget's pending-today ring. Never backgrounds, large fills, body text or buttons.
   /// Light uses the darker #B8325A so it stays legible on paper (5.5:1 on background, AA for text).
   public static let accent = ThemeColor(light: 0xB8325A, dark: 0xED6E8C, forest: 0xED6E8C)
 
@@ -133,7 +133,7 @@ public enum Theme {
     /// Today's other lines: `ink` at `lineOpacity`.
     public static let lineWidth: CGFloat = 1
     public static let lineOpacity = 0.35
-    /// Show all's older lines (their current decay only), see `olderLayerOpacity(isDark:)`.
+    /// Older cards' lines in the all-cards chart (their current decay only), see `olderLayerOpacity(isDark:)`.
     public static let olderWidth: CGFloat = 0.5
     /// The prediction (after now) is the same line at this share of its own opacity: lighter, never dashed.
     public static let predictionOpacity = 0.55

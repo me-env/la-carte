@@ -836,7 +836,9 @@ final class NotesUITests: XCTestCase {
     dir(app, "name-photo+description").tap()
     dir(app, "description-name+photo").tap()
     el(app, "editor.save").tap()
-    waitForAbsence(editorBar(app), "editor still open after saving")
+    // A live POST, then the sheet's dismissal: on a loaded CI runner (≈ 1 s per query) 5 s wasn't enough
+    // (CI 47590676673: still open after 5 s, closed and the row shown ~3 s later).
+    waitForAbsence(editorBar(app), timeout: 15, "editor still open after saving")
 
     let notes = try liveJSON(url + "/notes?query=robin%20vale") as? [[String: Any]] ?? []
     XCTAssertEqual(notes.count, 1, "GET /notes: \(notes)")
