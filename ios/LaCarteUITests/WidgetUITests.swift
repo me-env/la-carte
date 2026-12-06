@@ -9,9 +9,17 @@ final class WidgetUITests: XCTestCase {
   static let palettes: [String: Palette] = ["light": .light, "dark": .dark, "forest": .forest]
   static let appearances: [XCUIDevice.Appearance] = [.light, .dark]
 
-  /// Spec 024 Scenarios table ids.
+  /// Spec 024 Scenarios table ids, then spec 047's ladder scenarios (gallery order).
   static let scenarios = ["zero", "three", "nine", "freezes", "broken", "lone", "sixty", "sixtyFrozen", "twoHundred",
-                          "eightHundred"]
+                          "eightHundred", "atRisk", "report", "newStep"]
+
+  /// Spec 047 #2, #9: each scenario's status line = Study's counter (decision 2 rows a–c). The tile is one element
+  /// whose label ends with the status line, lowercased (spec 024), so the label is the probe for the drawn words.
+  static let statusLines: [(id: String, status: String)] = [
+    ("zero", "no cards yet"), ("three", "all caught up"), ("nine", "8 to review"), ("sixty", "3 to review"),
+    ("twoHundred", "12 to review"), ("eightHundred", "4 to review"), ("atRisk", "8 at risk"),
+    ("report", "8 to review"), ("newStep", "6 new"),
+  ]
 
   /// Tile id suffix, snapshot name, width (spec 024 "Accessibility identifiers" and "Screenshots"): small tiles in a
   /// 2-column grid, then `unavailable` and `signedOut` (spec 030c), then the medium tiles.
@@ -36,6 +44,25 @@ final class WidgetUITests: XCTestCase {
       snapshotTiles(app, suffix: appearance == .dark ? "dark" : "light")
       app.terminate()
     }
+  }
+
+  // MARK: - 047 #9/#10 the status line is Study's counter, small and medium
+
+  @MainActor
+  func testWidget_galleryLadderStatus() {
+    XCUIDevice.shared.appearance = .light
+    let app = launch(api: .mock, screen: "widget")
+    waitForLabel(el(app, "widgetGallery.title"), "Widget")
+    for family in ["small", "medium"] {
+      for (id, status) in Self.statusLines {
+        let tile = el(app, "widgetGallery.tile.\(family).\(id)")
+        scrollFullyIntoView(app, tile)
+        XCTAssertTrue(tile.waitFor(timeout: 5), "tile \(family).\(id) missing")
+        XCTAssertTrue(tile.label.hasSuffix(", \(status)") || tile.label == status,
+                      "\(family).\(id): label \"\(tile.label)\", expected status \"\(status)\"")
+      }
+    }
+    app.terminate()
   }
 
   // MARK: - #22/#23 forest via `-theme forest`
