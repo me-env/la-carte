@@ -104,6 +104,18 @@ struct RenderTests {
     }
   }
 
+  /// Spec 049: the station map gallery, 402 pt wide (`station-map-<theme>.png`).
+  @Test func stationMaps() throws {
+    for (name, theme, scheme) in Self.themes {
+      let view = StationMapGalleryContent()
+        .frame(width: 402)
+        .background(Theme.background)
+        .environment(\.appTheme, theme)
+        .environment(\.colorScheme, scheme)
+      try write(view, scale: 3, to: "station-map-\(name).png", expectedPixels: nil)
+    }
+  }
+
   /// The positive release rewards frame by frame (spec 019 §6): `dial-release-<settle|burst>-<ms>-<theme>.png`, the
   /// dial at the study size (radius 108) on a 300 pt square, Got it released at 0.76 and Easy at 1.0.
   @Test func dialRelease() throws {

@@ -80,14 +80,22 @@ extension [Card] {
 
 extension [Note] {
   /// `[Card].transitFixtures` as the station notes `/notes` returns, each with its lines and the data's credit.
-  public static let transitFixtures: [Note] = {
-    let cards = [Card].transitFixtures
+  public static let transitFixtures = stationNotes([Card].transitFixtures)
+
+  /// `[Card].stationMapFixtures` as `/notes` returns them, one note per card.
+  public static let stationMapFixtures = stationNotes([Card].stationMapFixtures)
+
+  /// Station cards grouped into their notes, each with its lines (from its lines card, else its strips or map).
+  private static func stationNotes(_ cards: [Card]) -> [Note] {
     let noteIDs = cards.map(\.noteId).reduce(into: [Note.ID]()) { ids, id in
       if !ids.contains(id) { ids.append(id) }
     }
     return noteIDs.map { id in
       let own = cards.filter { $0.noteId == id }
-      let lines = own.first { $0.transit?.angle == .lines }?.transit?.lines ?? own.compactMap(\.transit?.line)
+      let lines =
+        own.first { !($0.transit?.lines ?? []).isEmpty }?.transit?.lines
+        ?? own.first { $0.transit?.map != nil }?.transit?.map?.stationLines
+        ?? own.compactMap(\.transit?.line)
       return Note(
         id: id,
         type: .station,
@@ -98,7 +106,7 @@ extension [Note] {
         updatedAt: own[0].updatedAt
       )
     }
-  }()
+  }
 }
 
 /// The bundled Paris network's credit line (spec 039 "Data").

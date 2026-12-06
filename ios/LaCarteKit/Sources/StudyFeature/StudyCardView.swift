@@ -54,7 +54,7 @@ struct StudyCardView: View {
           ZStack {
             Group {
               if card.type == .station {
-                if let transit = card.transit {
+                if let transit = card.transit, transit.angle != .map || transit.map != nil {
                   station(transit)
                 } else {
                   stationWithoutStrip
@@ -455,8 +455,9 @@ struct StudyCardView: View {
     var isMultiline: Bool { height > twoLines + 1 }
   }
 
-  /// A station card (spec 039): its strip or its lines, revealed in place; no inline edit (AC 23). `study.front` wraps
-  /// the whole prompt; `study.back` is the revealed stop name (strip) or the roundel row (lines), as on the web.
+  /// A station card (spec 039): its strip or its lines, or either asked on a map (spec 049), revealed in place; no
+  /// inline edit (AC 23). `study.front` wraps the whole prompt; `study.back` is the revealed name (strip, map) or the
+  /// roundel row (lines), as on the web.
   private func station(_ transit: Transit) -> some View {
     // Its own container around the strip's or the lines' one. A container whose only child is another container
     // merges into it (one element, the outer id wins), so a hidden, empty sibling keeps the two apart.
@@ -465,27 +466,72 @@ struct StudyCardView: View {
       case .neighbours:
         TransitStrip(transit: transit, revealed: isRevealed)
       case .lines:
-        VStack(spacing: Theme.Station.linesGap) {
-          // Recedes on reveal, as every card's question (spec 017 #17).
-          Text(card.fields["name"] ?? "")
-            .font(.cardFace)
-            .animation(Theme.Motion.standard) { $0.foregroundStyle(isRevealed ? Theme.recededInk : Theme.ink) }
-            .multilineTextAlignment(.center)
-            .balancedLines()
-            .accessibilityIdentifier("study.lines.station")
-          TransitLinesRow(lines: transit.lines, revealed: isRevealed, roundelIdentifier: "study.lines.roundel")
-            .frame(maxWidth: Theme.Station.maxWidth)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("study.back")
+        lines(transit)
+      case .map:
+        if let map = transit.map {
+          VStack(spacing: Theme.Spacing.l) {
+            StationMap(map: map, revealed: isRevealed)
+            switch map.ask {
+            case .station: mapAnswer
+            case .lines: lines(transit)
+            }
+          }
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("study.lines")
       }
       Color.clear.frame(width: 0, height: 0).accessibilityElement().accessibilityHidden(true)
     }
     .accessibilityElement(children: .contain)
     .accessibilityActions { cardActions }
     .accessibilityIdentifier("study.front")
+  }
+
+  /// The station's name over a "?" roundel per line, filled on reveal (spec 039).
+  private func lines(_ transit: Transit) -> some View {
+    VStack(spacing: Theme.Station.linesGap) {
+      // Recedes on reveal, as every card's question (spec 017 #17).
+      Text(card.fields["name"] ?? "")
+        .font(.cardFace)
+        .animation(Theme.Motion.standard) { $0.foregroundStyle(isRevealed ? Theme.recededInk : Theme.ink) }
+        .multilineTextAlignment(.center)
+        .balancedLines()
+        .accessibilityIdentifier("study.lines.station")
+      TransitLinesRow(lines: transit.lines, revealed: isRevealed, roundelIdentifier: "study.lines.roundel")
+        .frame(maxWidth: Theme.Station.maxWidth)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("study.back")
+    }
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("study.lines")
+  }
+
+  /// The slot under a station map: "?", then the name, cross-faded. Laid out for both, so nothing moves on reveal.
+  private var mapAnswer: some View {
+    let name = card.fields["name"] ?? ""
+    return ZStack {
+      Text("?").font(.cardFace).hidden()
+      Text(name).font(.cardFaceSmall).balancedLines().hidden()
+    }
+    .overlay {
+      if isRevealed {
+        Text(name)
+          .font(.cardFaceSmall)
+          .balancedLines()
+          .transition(.opacity)
+          .accessibilityIdentifier("study.back")
+      } else {
+        Text("?")
+          .font(.cardFace)
+          .transition(.opacity)
+      }
+    }
+    // The slot's frame is its elements' union: this one spans it, so it doesn't change on reveal either.
+    .background { Color.clear.accessibilityElement().accessibilityHidden(true) }
+    .foregroundStyle(Theme.ink)
+    .multilineTextAlignment(.center)
+    .frame(maxWidth: Theme.Station.maxWidth)
+    .animation(Theme.Motion.standard, value: isRevealed)
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("study.map.answer")
   }
 
   /// A station card the server sent no strip for: its plain-text sides, read-only. A station card has no answer

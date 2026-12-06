@@ -114,6 +114,9 @@ public struct StudyFeature {
 
     var answerHint: String? { cards.first?.answerHint }
 
+    /// The current map card's data notice: the Study menu offers it (spec 049 decision 17).
+    var mapAttribution: String? { cards.first?.transit?.map?.attribution }
+
     /// Restores the last queue, if any, so the first frame shows it (spec 040 decision 7).
     public init() {
       guard let snapshot = saved.value else { return }
@@ -204,6 +207,8 @@ public struct StudyFeature {
     case settingsTapped
     case connectTapped
     case feedbackTapped
+    /// The map-data row of the Study menu: opens OpenStreetMap's copyright page.
+    case mapCreditTapped
     case feedbackSubmitted
     case feedbackResponse(Result<Void, any Error>)
     case askTapped
@@ -231,6 +236,10 @@ public struct StudyFeature {
   @Dependency(\.askAI) var askAI
   @Dependency(\.continuousClock) var clock
   @Dependency(\.date) var date
+  @Dependency(\.openURL) var openURL
+
+  /// The ODbL notice OpenStreetMap asks a map credit to link to.
+  static let mapCopyrightURL = URL(string: "https://www.openstreetmap.org/copyright")!
 
   /// One queue load: the due cards and the stats, fetched together (spec 021 decision 7).
   public struct Queue: Sendable {
@@ -535,6 +544,12 @@ public struct StudyFeature {
       case .connectTapped:
         state.isReportMenuShown = false
         return .send(.delegate(.connectRequested))
+
+      case .mapCreditTapped:
+        state.isReportMenuShown = false
+        return .run { [openURL] _ in
+          await openURL(Self.mapCopyrightURL)
+        }
 
       case .feedbackTapped:
         state.isFeedbackShown = true
