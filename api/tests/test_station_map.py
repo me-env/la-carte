@@ -21,6 +21,7 @@ from la_carte_api.mcp_server import INSTRUCTIONS, LEARN_TRANSIT
 from la_carte_api.models import (
     Card,
     CardState,
+    MapAsk,
     NetworkData,
     NetworkImport,
     Note,
@@ -70,7 +71,7 @@ def card_of(session, station: str, prompt: list[str]):
     return deck.get_card(session, USER, card.id)
 
 
-def view(station: str, ask: str = "station"):
+def view(station: str, ask: MapAsk = "station"):
     return transit.map_view(paris(), transit.mapped_base(PARIS), station, ask)
 
 
@@ -261,11 +262,29 @@ def test_shared_pair_is_one_edge():  # AC 7: Paris 8 + 9
 
 def test_every_inside_station_is_a_dot():  # AC 7
     m = view("Châtelet")
-    inside = {s.name for s in paris().stations if max_offset("Châtelet", s.name) <= 1.2 * 0.9999}
-    assert sum(s.inside for s in m.stations) >= len(inside)
-    assert all(max(abs(s.x), abs(s.y)) <= 1 for s in m.stations if s.inside)
+    r = radius("Châtelet")
+    inside = {s.name for s in paris().stations if max_offset("Châtelet", s.name) <= r}
+    assert len(inside) > 10
+    assert {(s.x, s.y) for s in m.stations if s.inside} == {at("Châtelet", n, r) for n in inside}
+    assert sum(s.inside for s in m.stations) == len(inside)
     for e in m.edges:
         assert m.stations[e.a].inside or m.stations[e.b].inside or e.points
+
+
+def radius(station: str) -> float:
+    """The station's own window half-width, km (decision 5)."""
+    return transit.window_radius(
+        [km_from(station, s.name) for s in paris().stations if s.name != station]
+    )
+
+
+def at(origin: str, other: str, r: float) -> tuple[float, float]:
+    """`other`'s window coordinates around `origin` (x east, y down), as `map_view` rounds them."""
+    where = {s.name: s for s in paris().stations}
+    a, b = where[origin], where[other]
+    kx = 111.32 * math.cos(math.radians(a.lat))
+    x, y = (b.lon - a.lon) * kx / r, -(b.lat - a.lat) * 111.32 / r
+    return round(x, 3) + 0.0, round(y, 3) + 0.0
 
 
 def max_offset(origin: str, other: str) -> float:
@@ -279,7 +298,9 @@ def test_labels_are_the_station_and_its_neighbours_inside():  # AC 8
     for station in ("Châtelet", "La Défense", "Grands Boulevards", "République"):
         m = view(station)
         expected = {station} | {
-            n for n in transit.neighbours(paris(), station) if max_offset(station, n) <= 1.2
+            n
+            for n in transit.neighbours(paris(), station)
+            if max_offset(station, n) <= radius(station)
         }
         named = {s.name for s in m.stations if s.name}
         assert named <= expected and station in named
@@ -435,6 +456,23 @@ def test_sync_station_maps(engine, monkeypatch, caplog):  # AC 13
     assert deck_state(engine, agent) == agent_before
 
 
+def test_sync_survives_a_broken_base_map(engine, monkeypatch, caplog):  # decision 11
+    monkeypatch.setattr(transit, "MAPPED", frozenset())
+    with Session(engine) as session:
+        add(session, lines=["1"])
+    before = deck_state(engine, USER)
+    monkeypatch.setattr(transit, "MAPPED", frozenset({PARIS}))
+
+    def broken(name):
+        raise ValueError("basemap.json is not valid JSON")
+
+    monkeypatch.setattr(transit, "basemap", broken)
+    with caplog.at_level(logging.WARNING, logger="la_carte_api.deck"):
+        deck.sync_station_maps(engine)  # does not raise
+    assert "network_sync_failed" in caplog.text and "not valid JSON" in caplog.text
+    assert deck_state(engine, USER) == before
+
+
 def test_sync_runs_at_start(tmp_path, monkeypatch):  # AC 13, decision 11
     url = f"sqlite:///{tmp_path / 'deck.db'}"
     settings = Settings(database_url=url, owner_email="owner@example.com", _env_file=None)
@@ -483,6 +521,24 @@ def test_responses_are_gzipped(client):  # AC 14
     raw = client.get("/cards/due", headers={"Accept-Encoding": "identity"})
     assert "content-encoding" not in raw.headers
     assert gzip.compress(raw.content)  # the body itself is plain JSON
+
+
+@pytest.mark.anyio
+async def test_agents_get_no_map(client):  # the agent's view is unchanged
+    client.post("/networks", json={"network": PARIS, "angles": BOTH, "lines": ["1"]})
+    assert all(card["transit"]["map"] for card in client.get("/cards/due").json())  # REST: kept
+    async with mcp_client(client.app.state.engine) as client_mcp:
+        due = (await client_mcp.call_tool("due_cards", {"limit": 5})).structured_content["result"]
+        assert {card["transit"]["angle"] for card in due} == {"map"}
+        assert all(card["transit"]["map"] is None for card in due)
+        reviewed = await client_mcp.call_tool(
+            "review_card", {"card_id": due[0]["id"], "rating": "again"}
+        )
+        assert reviewed.structured_content["transit"]["map"] is None
+        history = await client_mcp.call_tool("review_history", {})
+        assert history.structured_content["result"][0]["card"]["transit"]["map"] is None
+        struggling = await client_mcp.call_tool("struggling_cards", {})
+        assert struggling.structured_content["result"][0]["card"]["transit"]["map"] is None
 
 
 # --- AC 15: agent texts -------------------------------------------------------------------------

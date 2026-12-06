@@ -626,10 +626,13 @@ class MapBase(BaseModel):
     places: list[MapPlace]  # curated landmarks, after the per-card word filter
 
 
+MapAsk = Literal["station", "lines"]  # spec 049: a map card or a lines card
+
+
 class TransitMap(BaseModel):
     """A small north-up map around the station (spec 049), cut by the server."""
 
-    ask: Literal["station", "lines"]
+    ask: MapAsk
     stations: list[MapStation]  # [0] = the asked station at (0, 0)
     edges: list[MapEdge]
     lines: list[TransitLine]  # every line in `edges`, network order

@@ -237,6 +237,14 @@ def server_icons(public_url: str | None) -> list[Icon] | None:
     ]
 
 
+def without_map(card: CardRead | None) -> CardRead | None:
+    """`card` as agents get it: a station card's `transit.map` (8-9 KB of base map, spec 049) is
+    dropped; the app draws it, an agent reads `front` / `back`."""
+    if card is None or card.transit is None or card.transit.map is None:
+        return card
+    return card.model_copy(update={"transit": card.transit.model_copy(update={"map": None})})
+
+
 def build_mcp(
     engine: Engine,
     settings: Settings | None = None,
@@ -446,7 +454,7 @@ def build_mcp(
         back and comes first within its note.
         Show the `fields` named by `prompt`, then those named by `answer`; for a `station`
         card, show `front`, then `back`."""
-        return run(deck.due_cards, limit)
+        return [without_map(card) for card in run(deck.due_cards, limit)]
 
     @mcp.tool()
     def review_card(
@@ -475,13 +483,13 @@ def build_mcp(
                 rating, previous, "mcp", analytics.elapsed_ms(start)
             )
             usage.capture(replaced, caller())
-            return card
+            return without_map(card)
         card = run(partial(deck.review_card, confidence=confidence), card_id, rating)
         rated = analytics.review_rated(
             rating, "mcp", confidence is not None, analytics.elapsed_ms(start)
         )
         usage.capture(rated, caller())
-        return card
+        return without_map(card)
 
     @mcp.tool()
     def deck_stats(tz: str = "UTC") -> DeckStats:
@@ -532,7 +540,8 @@ def build_mcp(
         study. Also "all" or one status (open, waiting_user, resolved, dismissed). Read-only.
         Handle each by its reason (see the server instructions), then `update_report`.
         `activity_log(card_id=…)` shows how the card was shown and rated."""
-        return run(deck.list_reports, status)
+        reports = run(deck.list_reports, status)
+        return [report.model_copy(update={"card": without_map(report.card)}) for report in reports]
 
     @mcp.tool()
     def update_report(report_id: UUID, outcome: ReportOutcome, note: str) -> ReportRead:
@@ -546,7 +555,8 @@ def build_mcp(
           kept); report resolved. Only for "drop", or after the user confirmed.
         A card with several active reports stays held until all are closed. Error on an unknown
         or already closed report."""
-        return run(deck.update_report, report_id, outcome, note)
+        report = run(deck.update_report, report_id, outcome, note)
+        return report.model_copy(update={"card": without_map(report.card)})
 
     # --- Feedback (spec 025) --------------------------------------------------------------------
 
@@ -626,7 +636,8 @@ def build_mcp(
         offset), `card_id`, `note_id` (its current cards), `rating`; `limit` 1-1000 (default
         100). If you get `limit` entries, narrow the window. A corrected rating shows only its new
         value. Read-only."""
-        return run(deck.review_history, since, until, card_id, note_id, rating, limit)
+        entries = run(deck.review_history, since, until, card_id, note_id, rating, limit)
+        return [entry.model_copy(update={"card": without_map(entry.card)}) for entry in entries]
 
     @mcp.tool()
     def struggling_cards(
@@ -637,7 +648,8 @@ def build_mcp(
         (all history if null), `{card, reviews, again, last_again_at}`, most `again` first, then
         highest again/reviews. `limit` 1-100 (default 20). Read-only. To help: offer to rephrase
         (`update_note`), split, or add a direction; change nothing without the user's OK."""
-        return run(deck.struggling_cards, since, limit)
+        struggling = run(deck.struggling_cards, since, limit)
+        return [item.model_copy(update={"card": without_map(item.card)}) for item in struggling]
 
     @mcp.prompt(title="Quiz me")
     def quiz_me(

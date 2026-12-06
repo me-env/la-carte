@@ -18,6 +18,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from la_carte_api.models import (
+    MapAsk,
     MapBase,
     MapEdge,
     MapPlace,
@@ -276,7 +277,7 @@ def _km(a: tuple[float, float], b: tuple[float, float]) -> float:
 
 
 def plan(
-    data: NetworkData, angles: list[str], lines: list[str] | None, mapped: bool = False
+    data: NetworkData, angles: list[str], lines: list[str] | None, mapped: bool
 ) -> list[tuple[str, list[str]]]:
     """What an import creates: (station, card prompt) pairs in teaching order (decision 8).
     Line by line (network order), each path from its first station: a station's `neighbours`
@@ -329,7 +330,7 @@ def card_view(
         transit = Transit(
             angle=MAP if base else LINES, network=network, line=None, stops=[], hidden=None,
             from_=None, to=None, lines=views,
-            map=map_view(data, base, station, LINES) if base else None,
+            map=map_view(data, base, station, "lines") if base else None,
         )  # fmt: skip
         return transit, f"{station}: which lines?", " · ".join(v.line for v in views)
     if prompt == [MAP]:
@@ -478,7 +479,7 @@ def _box(points: list[LatLon]) -> Box:
     return (min(lats), min(lons), max(lats), max(lons))
 
 
-def map_view(data: NetworkData, base: Basemap, station: str, ask: str) -> TransitMap:
+def map_view(data: NetworkData, base: Basemap, station: str, ask: MapAsk) -> TransitMap:
     """The window around `station` (decisions 5-7, 16): `ask` "station" (its map card) or
     "lines" (its lines card: same stations and labels, only its own lines' edges)."""
     where = {s.name: (s.lat, s.lon) for s in data.stations}
@@ -534,14 +535,14 @@ def map_view(data: NetworkData, base: Basemap, station: str, ask: str) -> Transi
     own = {line.line for line in station_lines(data)[station]}
     edges = []
     for a, b, lines, shape in kept:
-        shown = [line for line in lines if ask != LINES or line in own]
+        shown = [line for line in lines if ask != "lines" or line in own]
         if shown:
             inner = _simplify(shape)[1:-1]
             edges.append(MapEdge(a=index[a], b=index[b], lines=shown, points=_flat(inner)))
     used = {line for edge in edges for line in edge.lines}
     station_words = _words(station)
     return TransitMap(
-        ask="lines" if ask == LINES else "station",
+        ask=ask,
         stations=stations,
         edges=edges,
         lines=[line_view(line) for line in data.lines if line.line in used],

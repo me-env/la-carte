@@ -80,9 +80,9 @@ For the agent nothing changes: same `station` note, same `add_network` call, sam
    numbers compresses ≈ 4×. A "whole network geometry" endpoint was rejected: it would move the window rule into two
    clients.
 9. **Text versions** for agents and old clients (039 decision 9). Map card: front
-   `Map, lines 1 · 4 · 7 · 11 · 14: ? next to Louvre–Rivoli, Hôtel de Ville, Les Halles, Cité, Pont Neuf, Pont Marie, Rambuteau, Pyramides, Gare de Lyon`
+   `Map, lines 1 · 4 · 7 · 11 · 14: ? next to Louvre–Rivoli, Hôtel de Ville, Les Halles, Cité, Pont Neuf, Pont Marie, Pyramides, Gare de Lyon`
    (the station's lines, network order; all its direct neighbours, network line order then path order,
-   deduplicated); back `Châtelet`. Lines card: unchanged from 039 (`Châtelet: which lines?` / `1 · 4 · 7 · 11 · 14`)
+   deduplicated; line 11 runs Châtelet – Hôtel de Ville – Rambuteau, so Rambuteau is not one); back `Châtelet`. Lines card: unchanged from 039 (`Châtelet: which lines?` / `1 · 4 · 7 · 11 · 14`)
    on every network: the map is only its drawing.
 10. **Switching form keeps the schedule** (`neighbours` only). When an import (039 decision 6) wants a station's
     cards in the other form than it has (strip cards → `map`, or back), the station's existing card of the old form
@@ -131,7 +131,8 @@ For the agent nothing changes: same `station` note, same `add_network` call, sam
     - Size: the inner-Paris extract measured 23 KB water, 27 KB parks, 57 KB roads (lat/lon, 5 m); the whole metro
       area with tracks is estimated at ≤ 500 KB, API side only (the clients get per-card windows).
     - Licence: OSM is ODbL 1.0, the same licence as our bundle (`networks/LICENSE.md`); `SOURCES.md` gets the
-      extract date and the Overpass query.
+      extract date and the Geofabrik extract it was built from (`ile-de-france-latest.osm.pbf`, by
+      `api/scripts/build_basemap.py`).
     **Rejected: (b) MapKit + MapKit JS.** It needs the network (no offline Study), MapKit JS needs a signed JWT from
     the Apple developer account (a secret and an Apple-account change), the two renderers differ, and its labels give
     answers away: the point-of-interest filter can hide transit POIs but not street names or district labels

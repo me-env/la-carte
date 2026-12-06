@@ -928,21 +928,20 @@ def sync_station_maps(engine: Engine) -> None:
     """Spec 049 decision 11, at API start: a bundled network whose station cards are in the
     wrong form for its map data (strip cards on a mapped network, map cards on an unmapped one)
     is re-imported with its stored choice, which converts them (`_switch_form`). Idempotent. A
-    network whose import fails is logged and skipped; this never stops the start."""
+    network whose check or import fails (e.g. a broken base map file) is logged and skipped;
+    this never stops the start."""
     with Session(engine) as session:
         rows = session.exec(
             select(TransitNetwork).where(col(TransitNetwork.bundled_name).is_not(None))
         ).all()
-        todo = [
-            (row.id, row.user_id, row.name)
-            for row in rows
-            if transit.NEIGHBOURS in row.angles and _wrong_form(session, row)
-        ]
-    for network_id, user_id, name in todo:
+        todo = [(row.id, row.user_id) for row in rows if transit.NEIGHBOURS in row.angles]
+    for network_id, user_id in todo:
         with Session(engine) as session:
             row = session.get(TransitNetwork, network_id)
             try:
-                request = NetworkImport(network=name, angles=row.angles, lines=row.lines_chosen)
+                if not _wrong_form(session, row):
+                    continue
+                request = NetworkImport(network=row.name, angles=row.angles, lines=row.lines_chosen)
                 add_network(session, user_id, request)
             except Exception as error:  # noqa: BLE001 - one broken network must not stop the start
                 session.rollback()
