@@ -48,10 +48,13 @@ struct DeckWidgetEntry: TimelineEntry, Equatable, Sendable {
     streak >= 1 ? "\(streak)-day streak" : "Start a streak today"
   }
 
-  /// "N to review" / "All caught up" / "No cards yet", with Study's count (spec 024 decision 9).
+  /// Study's counter: "8 at risk" / "8 to review" / "6 new", or "All caught up" / "No cards yet" (spec 047).
   static func statusText(_ stats: DeckStats) -> String {
-    if stats.total == 0 { return "No cards yet" }
-    return stats.toReview > 0 ? "\(stats.toReview) to review" : "All caught up"
+    switch stats.status {
+    case .empty: "No cards yet"
+    case .caughtUp: "All caught up"
+    case let .count(count, unit): "\(count) \(unit)"
+    }
   }
 
   /// The widget is one VoiceOver element and the marks are decorative (spec 024): "9-day streak, today still to do,

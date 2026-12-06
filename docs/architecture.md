@@ -97,6 +97,8 @@ Rules:
     waiting; both 0 when the total is below `deck.AT_RISK_MIN` (10).
   - Reviews: `reviews_done = reviewed_today - new_today`; `reviews_total` = done + cards in the servable queue now
     whose `last_review` is before `start_of_day` (a card failed today or a learning step doesn't reopen it).
+  - On iOS, `Ladder` (in `APIClient`) is the one place the steps are computed: it drives Study's counter and popover,
+    and `DeckStats.status` turns it into the widget's status line, so both say the same "8 to review" (spec 047).
 - **`settings` table** (spec 021; keyed by `user_id` since 030a): one row per user, `new_cards_per_day` = the new-card milestone size M (default
   15, 1–200; a stored 0 reads 15). A missing row means the defaults; `deck.get_milestone` reads it,
   `deck.set_milestone` upserts it (`InvalidSetting` outside 1–200). Migration 021 creates the table on a pre-021

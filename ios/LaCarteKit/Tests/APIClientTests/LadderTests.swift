@@ -1,8 +1,6 @@
 import APIClient
 import Testing
 
-@testable import StudyFeature
-
 /// Spec 021's ladder: the mockup states (AC 14), the edge rows (AC 15) and the step notices (AC 16).
 struct LadderTests {
   /// Rows as "label done/total", or "label ✓" when done.

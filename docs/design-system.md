@@ -230,9 +230,10 @@ nothing pops in or out at the start of a draw or the end of an erase (a round ca
 Sources, SVG/PNG exports and the app icon: `docs/design/brand/` (regenerate with `uv run docs/design/brand/render.py`). Usage rules for
 everyone, marketing included: `docs/design/brand.md`. Native-feel audit: `docs/design/native-audit.md`.
 
-## Widget (`DeckWidget`, specs 007, 024)
+## Widget (`DeckWidget`, specs 007, 024, 047)
 systemSmall and systemMedium, one kind. System content margins, leading-aligned, no borders or icons,
-`Theme.background` via `containerBackground(for: .widget)`:
+`Theme.background` via `containerBackground(for: .widget)`. The status line is Study's counter ("8 at risk",
+"8 to review", "6 new", "All caught up", `DeckStats.status`); medium splits it into the hero number and its unit:
 ```
 small                        medium: left = 007's block, right = small's grid + label, both bottom-aligned
 ┌───────────────────┐        ┌──────────────────────────────────────┐

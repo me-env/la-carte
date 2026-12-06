@@ -98,8 +98,8 @@ struct DeckWidgetView: View {
 
   @ViewBuilder
   private func hero(_ stats: DeckStats) -> some View {
-    if stats.total > 0, stats.toReview > 0 {
-      Text(stats.toReview, format: .number)
+    if case let .count(count, _) = stats.status {
+      Text(count, format: .number)
         .font(.cardFace)
         .monospacedDigit()
         .foregroundStyle(renderingMode.ink)
@@ -111,9 +111,12 @@ struct DeckWidgetView: View {
   }
 
   private func detail(_ stats: DeckStats) -> String? {
-    if stats.total == 0 { return "Ask your agent to add some" }
-    if stats.toReview > 0 { return "to review" }
-    return stats.nextDue.map { DeckWidgetEntry.nextDueText($0, now: entry.date, calendar: calendar, locale: locale) }
+    switch stats.status {
+    case .empty: "Ask your agent to add some"
+    case let .count(_, unit): unit
+    case .caughtUp:
+      stats.nextDue.map { DeckWidgetEntry.nextDueText($0, now: entry.date, calendar: calendar, locale: locale) }
+    }
   }
 
   private var accessibilityText: String {
