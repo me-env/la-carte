@@ -229,15 +229,16 @@ extension StationMap {
       var isAway: Bool
       /// No stroke crosses it (halo included).
       var isClear: Bool
-      /// Only the dot's own lines cross it (halo included).
+      /// Only the dot's own lines cross it (halo included), none through its first or last letter.
       var crossesOnlyOwn: Bool
-      /// Other lines only cross its middle, steeply: under `mapLabelCrossing` × its height, none within 6 pt of an end.
+      /// Other lines only cross it between its first and last letter, steeply: under `mapLabelCrossing` × its height.
       var isCrossedSteeply: Bool
     }
 
     /// (4) Neighbour labels, nearest the target first, in one of 8 slots around their dot: the half facing away
-    /// from the target first; beside, then diagonal, then above or below (slid away from the target). Tiers, first
-    /// hit wins: no stroke crossing it; only its own lines; other lines crossing its middle steeply.
+    /// from the target first; beside, then diagonal, then above or below (slid away from the target, then toward it).
+    /// Tiers, first hit wins: no stroke crossing it; only its own lines; other lines crossing its middle steeply. No
+    /// line through its first or last letter.
     private mutating func placeNeighbours(_ map: TransitMap, measure: Measure, segments: [Segment]) {
       let order = map.stations.indices
         .filter { $0 != 0 && map.stations[$0].inside && map.stations[$0].name != nil }
@@ -253,7 +254,7 @@ extension StationMap {
         for direction in directions {
           let shifts: [(CGFloat, CGFloat)] =
             abs(sin(direction)) < 0.1 ? [(0, 0), (0, -size.height / 3), (0, size.height / 3)]
-            : abs(cos(direction)) < 0.1 ? (0...3).map { (sideways * CGFloat($0) * size.width / 6, 0) }
+            : abs(cos(direction)) < 0.1 ? [0, 1, -1, 2, -2, 3, -3].map { (sideways * CGFloat($0) * size.width / 6, 0) }
             : [(0, 0)]
           for (dx, dy) in shifts {
             let rect = Self.slot(dot, direction: direction, size: size).offsetBy(dx: dx, dy: dy)
@@ -265,17 +266,20 @@ extension StationMap {
             else { continue }
             let pad = -Theme.Station.mapHalo
             let halo = rect.insetBy(dx: pad, dy: pad)
-            let ends = [rect.minX, rect.maxX - 6].map { x in
-              CGRect(x: x, y: rect.minY, width: 6, height: rect.height).insetBy(dx: pad, dy: pad)
+            let end = Theme.Station.mapLabelEnd * size.height
+            let body = Theme.Station.mapLabelEndInset * size.height
+            let ends = [rect.minX, rect.maxX - end].map { CGRect(x: $0, y: rect.minY, width: end, height: rect.height) }
+            let endsClear = !ends.contains { end in
+              segments.contains { Self.crosses($0, end.insetBy(dx: 0, dy: body)) }
             }
             slots.append(
               Slot(
                 rect: rect,
                 isAway: Self.angle(direction, from: away) <= .pi / 2 + 0.01,
                 isClear: !segments.contains { Self.crosses($0, halo) },
-                crossesOnlyOwn: !others.contains { Self.crosses($0, halo) },
+                crossesOnlyOwn: !others.contains { Self.crosses($0, halo) } && endsClear,
                 isCrossedSteeply: Self.cover(others, rect) <= Theme.Station.mapLabelCrossing * rect.height
-                  && !ends.contains { end in others.contains { Self.crosses($0, end) } }
+                  && !ends.contains { end in others.contains { Self.crosses($0, end) } } && endsClear
               )
             )
           }
@@ -312,7 +316,8 @@ extension StationMap {
     }
 
     /// The target's row band (ring + clearance above and below, 75 pt either side) and column band (40 pt above and
-    /// below): a name there reads as the answer, unless it lies past its own dot as seen from the target.
+    /// below): a name there reads as the answer, unless its own dot sits between it and the target: the label lies
+    /// past the dot and the dot is on the label's row (row band) or in its column (column band).
     static func isInKeepOut(_ rect: CGRect, of own: Dot) -> Bool {
       let band = Theme.Station.mapTarget / 2 + Theme.Station.mapLabelClearance
       let row = CGRect(x: center.x - 75, y: center.y - band, width: 150, height: 2 * band)
@@ -320,7 +325,9 @@ extension StationMap {
       let c = own.center, radius = own.diameter / 2
       let beyondX = c.x > center.x ? rect.minX >= c.x + radius : rect.maxX <= c.x - radius
       let beyondY = c.y > center.y ? rect.minY >= c.y + radius : rect.maxY <= c.y - radius
-      return (rect.intersects(row) || rect.intersects(column)) && !beyondX && !beyondY
+      let ownRow = c.y + radius > rect.minY && c.y - radius < rect.maxY
+      let ownColumn = c.x + radius > rect.minX && c.x - radius < rect.maxX
+      return (rect.intersects(row) && !(beyondX && ownRow)) || (rect.intersects(column) && !(beyondY && ownColumn))
     }
 
     /// (5) Places, nearest the target first, at most `mapPlaceLimit`: centred on the point, else above, below, then

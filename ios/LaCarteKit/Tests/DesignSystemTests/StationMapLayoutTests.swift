@@ -5,7 +5,7 @@ import Testing
 @testable import DesignSystem
 
 /// Spec 049 AC 22–24: the map's layout, on the API's snapshots (Châtelet map and lines, La Défense, Grands Boulevards,
-/// République).
+/// République, Sentier).
 @MainActor
 struct StationMapLayoutTests {
   typealias Layout = StationMap.Layout
@@ -16,6 +16,7 @@ struct StationMapLayoutTests {
   var laDefense: TransitMap { Self.maps[2] }
   var grandsBoulevards: TransitMap { Self.maps[3] }
   var republique: TransitMap { Self.maps[4] }
+  var sentier: TransitMap { Self.maps[5] }
 
   static func layout(_ map: TransitMap) -> Layout { Layout(map, measure: .system(.large)) }
 
@@ -66,19 +67,28 @@ struct StationMapLayoutTests {
     }
   }
 
-  /// The label revision's results on real payloads, the same names the web places with the same rules and sizes.
+  /// The round 3 label rules' results on real payloads, the same names the web places with the same rules and sizes
+  /// (the node parity tool, iOS text sizes).
   @Test func realPayloadsGetTheWebsNames() {
     func names(_ map: TransitMap) -> (neighbours: Set<String>, places: Set<String>) {
       let labels = Self.layout(map).labels
       return (Set(labels.filter { !$0.isPlace }.map(\.text)), Set(labels.filter(\.isPlace).map(\.text)))
     }
-    let chatelet = names(chatelet), republique = names(republique), grandsBoulevards = names(grandsBoulevards)
-    #expect(chatelet.neighbours == ["Hôtel de Ville", "Pont Neuf", "Cité", "Les Halles", "Pont Marie", "Pyramides"])
-    #expect(chatelet.places == ["SAINTE-CHAPELLE", "LOUVRE"])
-    #expect(republique.neighbours == ["Temple", "Oberkampf", "Filles du Calvaire", "Goncourt", "Parmentier"])
-    #expect(republique.places == ["POMPIDOU CENTRE"])
-    #expect(grandsBoulevards.neighbours.isEmpty)
-    #expect(grandsBoulevards.places == ["LOUVRE"])
+    let allOfChatelet: Set = ["Hôtel de Ville", "Pont Neuf", "Cité", "Les Halles", "Louvre–Rivoli", "Pont Marie", "Pyramides"]
+    #expect(names(chatelet).neighbours == allOfChatelet)
+    #expect(names(chatelet).places == ["SAINTE-CHAPELLE"])
+    #expect(names(chateletLines).neighbours == allOfChatelet)
+    #expect(names(chateletLines).places == ["SAINTE-CHAPELLE"])
+    #expect(
+      names(republique).neighbours
+        == ["Temple", "Jacques Bonsergent", "Filles du Calvaire", "Arts et Métiers", "Goncourt", "Parmentier"]
+    )
+    #expect(names(republique).places == ["POMPIDOU CENTRE"])
+    #expect(names(grandsBoulevards).neighbours == ["Bonne Nouvelle", "Opéra"])
+    #expect(names(grandsBoulevards).places == ["LOUVRE"])
+    #expect(names(sentier).neighbours == ["Bourse", "Arts et Métiers"])
+    #expect(names(sentier).places == ["LOUVRE"])
+    #expect(names(laDefense).neighbours == ["Esplanade de La Défense", "Pont de Neuilly"])
   }
 
   @Test func aRoundelSitsOnItsStrokeWhereItBends() {
@@ -190,10 +200,11 @@ struct StationMapLayoutTests {
   @Test func theAccessibilityLabelHidesWhatTheCardAsks() {
     #expect(
       StationMap.accessibilityLabel(laDefense, revealed: false)
-        == "Map around the hidden station. Lines 1. Next to: Esplanade de La Défense"
+        == "Map around the hidden station. Lines 1. Next to: Esplanade de La Défense, Pont de Neuilly"
     )
     #expect(
-      StationMap.accessibilityLabel(laDefense, revealed: true) == "Map around La Défense. Lines 1. Next to: Esplanade de La Défense"
+      StationMap.accessibilityLabel(laDefense, revealed: true)
+        == "Map around La Défense. Lines 1. Next to: Esplanade de La Défense, Pont de Neuilly"
     )
     let front = StationMap.accessibilityLabel(chateletLines, revealed: false)
     #expect(front.hasPrefix("Map around Châtelet. Next to: "))

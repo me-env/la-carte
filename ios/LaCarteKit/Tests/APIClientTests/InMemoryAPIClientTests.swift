@@ -36,7 +36,7 @@ struct InMemoryAPIClientTests {
     let due = try await client.dueCards(20)
     #expect(due.map(\.id) == [Card].stationMapFixtures.map(\.id))
     #expect(due.map(\.transit) == [Card].stationMapFixtures.map(\.transit))
-    #expect(due.map { $0.transit?.map?.ask } == [.station, .lines, .station, .station, .station])
+    #expect(due.map { $0.transit?.map?.ask } == [.station, .lines, .station, .station, .station, .station])
   }
 
   /// Spec 039 decision 7, as on the API: a station is never added or edited as a note.

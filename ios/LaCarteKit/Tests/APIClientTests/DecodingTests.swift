@@ -469,8 +469,8 @@ struct DecodingTests {
   }
 
   @Test func theMockStationMapDeckDecodes() {
-    #expect([Card].stationMapFixtures.map(\.back) == ["Châtelet", "1 · 4 · 7 · 11 · 14", "La Défense", "Grands Boulevards", "République"])
-    #expect([Note].stationMapFixtures.map { $0.cards.map(\.prompt) } == [[["map"]], [["lines"]], [["map"]], [["map"]], [["map"]]])
+    #expect([Card].stationMapFixtures.map(\.back) == ["Châtelet", "1 · 4 · 7 · 11 · 14", "La Défense", "Grands Boulevards", "République", "Sentier"])
+    #expect([Note].stationMapFixtures.map { $0.cards.map(\.prompt) } == [[["map"]], [["lines"]], [["map"]], [["map"]], [["map"]], [["map"]]])
     #expect([Note].stationMapFixtures[0].station?.lines.map(\.line) == ["1", "4", "7", "11", "14"])
     #expect([Note].stationMapFixtures[3].station?.lines.map(\.line) == ["8", "9"])
   }

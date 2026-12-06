@@ -146,6 +146,11 @@ public enum Theme {
     public static let mapLabelClearance: CGFloat = 4
     /// How much of other lines' strokes may lie inside a neighbour label crossed through its middle, × its height.
     public static let mapLabelCrossing: CGFloat = 1.5
+    /// A label's first and last letter: this many label heights wide at either end of its glyph box.
+    public static let mapLabelEnd: CGFloat = 0.4
+    /// Its own lines may pass above or below a first or last letter: this many label heights off the box's top and
+    /// bottom.
+    public static let mapLabelEndInset: CGFloat = 0.2
     public static let mapHalo: CGFloat = 2
     /// A place label's shift above, below or beside its point.
     public static let mapPlaceShift: CGFloat = 12
