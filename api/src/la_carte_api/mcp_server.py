@@ -62,9 +62,13 @@ Note types:
   haven't said). Each direction is one more card to review.
 - station: one station of a transit network (fields name, network), made only by `add_network`,
   never by `add_notes` / `update_note` / `add_direction` (they refuse it); `delete_note` works.
-  Its cards are angles, not directions: `neighbours` (one per line serving it: the line strip
-  around it, its own name hidden; `prompt` ["neighbours", "<line>"]) and `lines` (stations with 2+
-  lines: which lines serve it; `prompt` ["lines"]). The app draws them from `transit`; `front` /
+  Its cards are angles, not directions. `neighbours` is where the station sits: on a bundled
+  network with map data (`list_networks`: `map: true`) one card per station, a small map of the
+  area with its name hidden (`prompt` ["map"]); on any other network one card per line serving
+  it, the line strip around it with its name hidden (`prompt` ["neighbours", "<line>"]). A
+  network has one form or the other, never both. `lines` (stations with 2+ lines: which lines
+  serve it; `prompt` ["lines"]): on a `map: true` network the app asks it on the same map,
+  station dots without the lines. The app draws them from `transit`; `front` /
   `back` are a text version for you. Wrong station data is fixed through the network: check the
   official source, then `add_network` again with corrected `data` (for a bundled network, also
   `send_feedback` so the bundled file gets fixed). Prompt: `learn_transit`.
@@ -197,9 +201,13 @@ LEARN_TRANSIT = """Help me learn the {network} in my la carte deck.
 1. Call `list_networks`.
 2. If it is bundled: ask me which angles I want, explaining each in one line with its card count
    (from the network's `lines[].stations`):
-   - neighbours: one card per line serving each station: the line strip with that station hidden
-     ("?") between its neighbours (as many cards as the lines' station counts added up);
-   - lines: one card per station served by 2 or more lines: which lines stop there.
+   - neighbours: where each station sits. If the network has `map: true`: one card per station,
+     a small map of the area with that station hidden ("?") among its neighbours' names (about
+     as many cards as stations on the chosen lines). Otherwise: one card per line serving each
+     station, the line strip with that station hidden ("?") between its neighbours (as many
+     cards as the lines' station counts added up).
+   - lines: one card per station served by 2 or more lines: which lines stop there. (On a
+     `map: true` network it is asked on the map, station dots without the lines.)
    Then ask which lines I ride. Don't add the whole network at once: hundreds of new cards
    overwhelm me. Suggest starting small, with the 1 or 2 lines I ride most (or only the
    "lines" angle, which keeps the big interchange stations), and growing later. Then call
@@ -211,7 +219,8 @@ LEARN_TRANSIT = """Help me learn the {network} in my la carte deck.
    start with); per line its official colour and its
    paths (a fork or a one-way loop = one more path from the shared terminus); every station once
    with its coordinates. Show me the source URL and its licence, ask which angles and lines as
-   above, then call `add_network` with `data`. On a validation error, fix the data from the source
+   above, then call `add_network` with `data`. (Networks you build from data get line strips,
+   not maps.) On a validation error, fix the data from the source
    and retry.
 4. Tell me the `warnings` (if any) and how many new cards wait (`new`).
 """
@@ -369,8 +378,10 @@ def build_mcp(
         """Transit networks you can add: every bundled one (French metros from official open data,
         ready to add) and the ones already in the deck. Each: `name`, `city`, `bundled`, `in_deck`
         (with its `id`, chosen `angles`, `lines_chosen`, `cards`), its `lines` (`line`, `color`,
-        `text_color`, `stations`: how many stations, i.e. `neighbours` cards for that line),
-        `stations`, `source`, `licence`, `attribution`. Read-only. Use it first when the user
+        `text_color`, `stations`: how many stations, i.e. strip cards for that line when `map`
+        is false), `stations`, `source`, `licence`, `attribution`, `map` (true: both angles are
+        drawn on a map of the area, and `neighbours` is one map card per station; map data is
+        ours and comes with the bundle). Read-only. Use it first when the user
         wants to learn a network ("add the Paris metro")."""
         return run(deck.list_networks)
 
@@ -383,9 +394,13 @@ def build_mcp(
     ) -> NetworkImported:
         """Add a transit network's stations to the deck, or update it: one `station` note per
         station, and cards by angle.
-        `angles` (ask the user; no default): "neighbours" = one card per (station, line): the
-        line strip around the station, its name hidden; "lines" = one card per station served by
-        2+ lines: which lines. `lines` (ask the user; null = all): only those lines' stations;
+        `angles` (ask the user; no default): "neighbours" = where each station sits: on a
+        bundled network with `map: true`, one map card per station (a small map of the area, its
+        name hidden; strip cards are then never made); otherwise one card per (station, line):
+        the line strip around the station, its name hidden. Map data comes only with the
+        bundle: `data` you pass always gives strips. "lines" = one card per station served by
+        2+ lines: which lines. On a `map: true` network the app shows it on the map, without
+        the lines. `lines` (ask the user; null = all): only those lines' stations;
         the strip still shows the real neighbours. Start small (the 1 or 2 lines the user rides
         most) rather than a whole network of hundreds of cards; grow it later.
 
@@ -403,7 +418,9 @@ def build_mcp(
         current data): kept cards keep their schedule, new ones are added, cards and stations no
         longer chosen are deleted (review history kept). Station notes or cards the user deleted
         come back. Re-importing a bundled name without `data` replaces data an agent sent
-        earlier for it with the bundle. Show `warnings` (suspiciously long hops) to the user.
+        earlier for it with the bundle. On a map network this also turns strip cards into map
+        cards (and `data` turns them back), keeping each station's schedule. Show `warnings`
+        (suspiciously long hops) to the user.
         Then tell the user how many new cards wait (`new`). Returns {network, notes_added,
         notes_removed, cards_added, cards_removed, new, warnings}."""
         request = NetworkImport(network=network, angles=angles, lines=lines, data=data)

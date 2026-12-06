@@ -89,6 +89,29 @@ Renamed from the source, checked against English Wikipedia's Paris Métro line p
 | Villejuif - Léo Lagrange | Villejuif–Léo Lagrange |
 | Villejuif Paul Vaillant-Couturier | Villejuif–Paul Vaillant-Couturier |
 
+## paris-metro.basemap (spec 049)
+
+- What: the base map and track shapes of Paris's map cards: water, parks, major roads (no names),
+  30 curated landmarks (English names written in the builder, positions from OSM) and per (line,
+  station pair) the polyline of the line's OSM track between the two stations
+- Licence: ODbL 1.0; credit "© OpenStreetMap contributors" (the app shows "© OpenStreetMap · IDFM"
+  on every map and the full notice in the Study menu)
+- Source: OpenStreetMap, Geofabrik extract `ile-de-france-261205.osm.pbf`
+  (<https://download.geofabrik.de/europe/france/ile-de-france.html>), data as of 2026-12-05
+- Built: 2026-12-06 by `api/scripts/build_basemap.py <ssd>/osm/ile-de-france-261205.osm.pbf`
+  (the extract is not committed); 391/391 station pairs matched to a track (100 %)
+
+| Layer | OSM features | Kept |
+|---|---|---|
+| water | `natural=water`, `waterway=riverbank` (areas) | ≥ 0.5 ha |
+| parks | `leisure=park`, `leisure=garden`, `landuse=cemetery` (areas) | ≥ 3 ha |
+| roads | `highway=motorway`, `trunk`, `primary` (centrelines, merged) | ≥ 100 m |
+| places | the object named as listed in the builder (`PLACES`), nearest its hint | position only |
+| tracks | ways of the `route=subway` relations whose `ref` is the line | geometry only |
+
+Everything is cut to 2.85 km around each station (the largest window plus its fade band) and
+simplified to ~5 m. No other OSM name or transit feature (stations, platforms, route names) is used.
+
 ## lyon-metro
 
 - City: Lyon; licence of the file: Licence Ouverte 2.0

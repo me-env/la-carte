@@ -568,6 +568,7 @@ class Network(BaseModel):
     angles: list[str] | None
     lines_chosen: list[str] | None
     cards: int
+    map: bool  # spec 049: both angles are drawn on a map (bundled data with our base map)
 
 
 class NetworkImported(BaseModel):
@@ -585,7 +586,7 @@ class Transit(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
 
-    angle: Literal["neighbours", "lines"]
+    angle: Literal["neighbours", "lines", "map"]
     network: str
     line: TransitLine | None  # neighbours: its line
     stops: list[str]  # neighbours: up to 2 stations each side, top = the path's first station
@@ -593,6 +594,48 @@ class Transit(BaseModel):
     from_: str | None = PydanticField(alias="from")  # the path's first terminus, unless in stops
     to: str | None  # the path's last terminus, unless in `stops`
     lines: list[TransitLine]  # lines: the station's lines, network order
+    map: "TransitMap | None" = None  # map: the window around the station (spec 049)
+
+
+class MapStation(BaseModel):
+    name: str | None  # the asked station and its direct neighbours inside the window
+    x: float  # east, the window is -1..1
+    y: float  # down (screen order)
+    inside: bool  # false: an edge's endpoint outside the window, no dot
+
+
+class MapEdge(BaseModel):
+    a: int  # index in `stations`
+    b: int
+    lines: list[str]  # the lines running this pair, network order
+    points: list[float]  # flat x, y of the track between a and b, a -> b; [] = straight chord
+
+
+class MapPlace(BaseModel):
+    name: str
+    x: float
+    y: float
+
+
+class MapBase(BaseModel):
+    """OpenStreetMap layers clipped to the window (+/-1.14), never any street or station name."""
+
+    water: list[list[list[float]]]  # polygons: rings of flat x, y (first outer), even-odd
+    parks: list[list[list[float]]]
+    roads: list[list[float]]  # polylines, flat x, y
+    places: list[MapPlace]  # curated landmarks, after the per-card word filter
+
+
+class TransitMap(BaseModel):
+    """A small north-up map around the station (spec 049), cut by the server."""
+
+    ask: Literal["station", "lines"]
+    stations: list[MapStation]  # [0] = the asked station at (0, 0)
+    edges: list[MapEdge]
+    lines: list[TransitLine]  # every line in `edges`, network order
+    base: MapBase
+    credit: str  # the short always-visible credit
+    attribution: str  # the full notice
 
 
 class Position(BaseModel):
@@ -614,6 +657,7 @@ class Station(BaseModel):
     neighbours: list[StationNeighbour]
 
 
+Transit.model_rebuild()  # `map` names TransitMap, defined after it
 CardRead.model_rebuild()  # `transit` / `station` name the classes above
 NoteRead.model_rebuild()
 
