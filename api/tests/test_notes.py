@@ -278,7 +278,9 @@ def test_a_card_rated_again_frees_its_sibling_and_wins_at_its_due(session):
     def due_at(t):
         return [c.id for c in deck.due_cards(session, USER, now=t)]
 
-    assert due_at(again - timedelta(seconds=1)) == []  # B held until A is due again
+    ready = again - deck.LEARNING_LEAD  # spec 048
+    assert due_at(ready - timedelta(seconds=1)) == []
+    assert due_at(ready) == [a.id]  # A servable; B held until A is due again
     assert due_at(again) == [a.id]  # both due, one per note: the (re)learning card wins
     deck.review_card(session, USER, a.id, Rating.easy, now=again)
     assert due_at(again) == []  # B held again: siblings never back to back
@@ -301,8 +303,9 @@ def test_a_failed_card_comes_back_at_its_due_even_after_a_sibling_was_answered(s
     assert [c.id for c in deck.due_cards(session, USER, now=again)] == [
         a.id
     ]  # B's 6 h hold skips A
-    stats = deck.stats(session, USER, now=again - timedelta(seconds=1))
-    assert (stats.due, stats.next_due) == (0, again)
+    ready = again - deck.LEARNING_LEAD  # spec 048
+    stats = deck.stats(session, USER, now=ready - timedelta(seconds=1))
+    assert (stats.due, stats.next_due) == (0, ready)
 
 
 def _three_ways(session, now):
@@ -377,7 +380,8 @@ def test_stats_next_due_is_the_failed_siblings_due_and_matches_the_queue(session
     again = deck.review_card(session, USER, a.id, Rating.again, now=now).due
 
     stats = deck.stats(session, USER, now=now + timedelta(seconds=1))
-    assert (stats.due, stats.next_due) == (0, again)  # B freed when A is due, not in 6 h
+    # A is servable LEARNING_LEAD before its due (spec 048); B is freed when A is due, not in 6 h
+    assert (stats.due, stats.next_due) == (0, again - deck.LEARNING_LEAD)
     at_due = deck.stats(session, USER, now=again)
     assert at_due.due == len(deck.due_cards(session, USER, limit=500, now=again)) == 1
 
