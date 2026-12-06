@@ -2,13 +2,13 @@
 
 Status: ready
 Owners: **016a** ios-engineer (built together with 015b, same files), then **016b** ios-engineer.
-Depends on: 015b (the double-tap menu on the revealed card), 014d (what each side shows). Backlog #35, #36.
+Depends on: 015b (the menu on the revealed card; long press since 046, 2026-12-06), 014d (what each side shows). Backlog #35, #36.
 Design reference: docs/design/reference/02-editor-light.jpg, 01-editor-dark.jpg (nothing new on screen at rest);
 the system `.confirmationDialog` from 015b; Settings → Appearance (004) for the picker row.
 
 ## Goal
 While studying, the user wants to ask an AI about a card (why is this the answer, give me an example). They
-double-tap the revealed card, tap "Ask about this card", and land in their AI app with the card already written
+long-press the revealed card (046; a double tap until 2026-12-06), tap "Ask about this card", and land in their AI app with the card already written
 out, ready to type a question. **016a** copies the text (the must-have). **016b** adds the app choice in Settings
 and opens that app.
 
@@ -85,11 +85,16 @@ literal. Newlines become `%0A`, spaces `%20`, `+` becomes `%2B`.
 ## 016a — Copy (ios-engineer, with 015b)
 
 ### Acceptance criteria (016a)
-Mock = `LA_CARTE_API=mock` (+ `mock-notes` for person cards). "Double-tap the card" as in 015b.
+Mock = `LA_CARTE_API=mock` (+ `mock-notes` for person cards). "Open the menu" as in 015b (a long press since
+2026-12-06).
+
+> **Amended 2026-12-06 (owner, iOS).** The Study menu opens **only** on a long press held still for 0.5 s that isn't a drag (046 decision 4). It opens on the question side and on the answer side, while the finger is still down. A double tap on the card never opens it. The VoiceOver "Report" action on the revealed card still opens it (action `reportActionTapped`, was `cardDoubleTapped`).
+> Web is pending: the owner hasn't ruled yet, so the web double-click menu (044 #18, 046 #25) stays as written.
+
 
 | # | Criterion (observable) | Validated by |
 |---|---|---|
-| 1 | On a revealed card, double-tapping the card opens the dialog with no title and, in this order: "Ask about this card" (`study.report.ask`), the five 015b reasons, Cancel | unit + UI (light, dark) |
+| 1 | *Amended 2026-12-06.* On a revealed card, a long press on the card (was: double-tapping) opens the dialog with no title and, in this order: "Ask about this card" (`study.report.ask`), the five 015b reasons, Cancel | unit + UI (light, dark) |
 | 2 | Tapping "Ask about this card" copies `AskText.make(for:)` of the current card (through `askAI.copy`) and shows `study.reportNotice` "Copied" in the counter slot for 2 s, then `study.remaining` comes back | unit (`TestClock`, copied string recorded) + UI (notice) |
 | 3 | `AskText.make`: basic card, reversed basic card, person `photo → name` card, person card with an empty description: the exact strings, ending in `"\n\n"` after the answer line, id lowercase | unit (Swift Testing) |
 | 4 | Asking sends no request, leaves the card revealed, the buttons enabled and `remaining` unchanged | unit + UI |

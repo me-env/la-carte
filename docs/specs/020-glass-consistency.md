@@ -16,7 +16,7 @@ offline Retry is a glass circle inside a content message, next to the quiet text
 User feedback 2026-11-22: "maybe we have a mix of Liquid Glass and not".
 
 ## User story
-- As the user, double-tapping a revealed card opens the same kind of floating glass panel as every other menu in
+- As the user, long-pressing a revealed card (046; a double tap until 2026-12-06) opens the same kind of floating glass panel as every other menu in
   iOS 26, with the card's answer still visible above it.
 
 ## Acceptance criteria
