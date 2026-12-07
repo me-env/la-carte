@@ -16,14 +16,13 @@ App Preview and screenshots, not re-recorded.
 | `app-demo-dark.mp4` | 600×1304, 13 s, 285 kB | H.264, no audio, faststart, loops: the App Preview without its sign-in tail. petrichor revealed and swiped to Got it, Ada Lovelace's portrait revealed and swiped, Châtelet on metro line 1 revealed in the strip and rated Got it, "All caught up" with the logo (2.5 s), back to petrichor through the bare background |
 | `app-demo-dark-poster.webp` | 600×1304, 5 kB | The video's first frame (petrichor, "Show answer", 3 to review) |
 | `person-dark.webp` | 600×1304, 31 kB | App Store shot 2 without its frame: Hermann Ebbinghaus revealed, "Discovered the forgetting curve", Forgot / Got it |
-| `metro-dark.webp` | 600×1304, 14 kB | App Store shot 3 without its frame: metro line 1 from La Défense to Château de Vincennes, the station between Louvre–Rivoli and Hôtel de Ville a "?". Not on the page until api-engineer adds it (see below) |
-| `app-demo.mp4`, `app-demo-poster.webp`, `person-light.webp`, `metro-light.webp` | same | Byte-identical copies of the dark files (one git blob each): the App Store set is dark only |
+| `metro-dark.webp` | 600×1304, 14 kB | App Store shot 3 without its frame: metro line 1 from La Défense to Château de Vincennes, the station between Louvre–Rivoli and Hôtel de Ville a "?". |
 | `widget-{light,dark}.webp` | 510×510, 8–9 kB each | The small widget: "8 to review", 9-day streak (2026-11-28; the App Store set has no widget) |
 
-**One scheme.** The App Store set exists in dark only, so the page shows the dark screen in both schemes: on the light
-page it reads as a phone, like Apple's own product pages. The light-named files keep the current HTML working; once
-api-engineer drops the per-scheme `<video>`/`<source>` pairs for the demo and the stills, delete them. A light
-version would need a light run of `testAppStorePreview` / `testMarketing_5_appStore` (both dark-only today).
+**One scheme.** The App Store set exists in dark only, so the page shows the dark demo and screens in both schemes,
+one file each: on the light page they read as a phone, like Apple's own product pages. Only the widget keeps a light
+and a dark file. A light version would need a light run of `testAppStorePreview` / `testMarketing_5_appStore` (both
+dark-only today).
 
 Screens are 2x for a 300 px wide phone, plain rectangles with the status bar painted over (no device frame, no
 transparency): CSS rounds them, 12% of their width per the brand kit. The App Store frame's rounded corners and edge
@@ -57,12 +56,12 @@ build-app-store's seam), so a new preview with other timings needs no edit here.
 - Screenshots (`alt`), in this order, with an optional one-line caption under each:
   1. person: "A person card, revealed: a portrait of Hermann Ebbinghaus, “Discovered the forgetting curve”, and the
      Forgot and Got it buttons"
-  2. metro (once added): "A metro card: Paris line 1 as a strip of stations, one of them hidden behind a question
+  2. metro: "A metro card: Paris line 1 as a strip of stations, one of them hidden behind a question
      mark" · caption: Learn the metro, stop by stop
   3. widget: "The small Home Screen widget: 8 to review, and a 9-day streak shown as a grid of dots" · caption: Your
      streak on the Home Screen
 - Three lines (bold lead, then the line):
-  - **One deck.** Words, facts and people, one card at a time.
+  - **One deck.** Words, facts, people and metro stations, one card at a time.
   - **Spaced repetition.** Each card comes back just before you'd forget it.
   - **Your AI agent can add cards.** Ask Claude or any MCP agent: "add these to my deck."
 - Footer: Privacy · Support · © la carte

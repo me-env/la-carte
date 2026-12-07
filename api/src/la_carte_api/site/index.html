@@ -35,26 +35,24 @@
 
 <main>
   <figure class="demo">
-    <!-- One video per scheme so the poster follows it too (CSS hides the other; hidden muted videos don't play). -->
-    <video class="screen motion light-only" src="/site/media/app-demo.mp4" poster="/site/media/app-demo-poster.webp"
+    <!-- One dark video in both schemes: the App Store set is dark only (docs/marketing/web-landing.md). -->
+    <video class="screen motion" src="/site/media/app-demo-dark.mp4" poster="/site/media/app-demo-dark-poster.webp"
            width="300" height="652" muted autoplay loop playsinline preload="metadata"
-           aria-label="la carte in use: tap a card to see its answer, rate it Forgot or Got it by tapping or dragging, until All caught up"></video>
-    <video class="screen motion dark-only" src="/site/media/app-demo-dark.mp4" poster="/site/media/app-demo-dark-poster.webp"
-           width="300" height="652" muted autoplay loop playsinline preload="metadata"
-           aria-label="la carte in use: tap a card to see its answer, rate it Forgot or Got it by tapping or dragging, until All caught up"></video>
-    <picture class="still">
-      <source srcset="/site/media/app-demo-dark-poster.webp" media="(prefers-color-scheme: dark)">
-      <img class="screen" src="/site/media/app-demo-poster.webp" width="300" height="652"
-           alt="A single word, petrichor, alone on the screen">
-    </picture>
+           aria-label="la carte in use: a word, a person and a metro station, each revealed with a tap and rated Got it, until All caught up"></video>
+    <img class="screen still" src="/site/media/app-demo-dark-poster.webp" width="300" height="652"
+         alt="A single word, petrichor, alone on the screen">
   </figure>
 
   <section class="shots" aria-label="Screenshots">
-    <picture>
-      <source srcset="/site/media/person-dark.webp" media="(prefers-color-scheme: dark)">
-      <img class="screen" src="/site/media/person-light.webp" width="300" height="652" loading="lazy"
-           alt="A person card, revealed: a silhouette portrait, the name Nora Vale, “runs the corner bakery”, and the Forgot and Got it buttons">
-    </picture>
+    <figure>
+      <img class="screen" src="/site/media/person-dark.webp" width="300" height="652" loading="lazy"
+           alt="A person card, revealed: a portrait of Hermann Ebbinghaus, “Discovered the forgetting curve”, and the Forgot and Got it buttons">
+    </figure>
+    <figure>
+      <img class="screen" src="/site/media/metro-dark.webp" width="300" height="652" loading="lazy"
+           alt="A metro card: Paris line 1 as a strip of stations, one of them hidden behind a question mark">
+      <figcaption>Learn the metro, stop by stop</figcaption>
+    </figure>
     <picture class="widget-slot">
       <source srcset="/site/media/widget-dark.webp" media="(prefers-color-scheme: dark)">
       <img class="widget" src="/site/media/widget-light.webp" width="240" height="240" loading="lazy"
@@ -63,7 +61,7 @@
   </section>
 
   <ul class="points">
-    <li><strong>One deck.</strong> Words, facts and people, one card at a time.</li>
+    <li><strong>One deck.</strong> Words, facts, people and metro stations, one card at a time.</li>
     <li><strong>Spaced repetition.</strong> Each card comes back just before you’d forget it.</li>
     <li><strong>Your AI agent can add cards.</strong> Ask Claude or any MCP agent: “add these to my deck.” <a id="connect-link" data-attr="connect_clicked" data-placement="features" href="/connect">How to connect</a></li>
   </ul>
