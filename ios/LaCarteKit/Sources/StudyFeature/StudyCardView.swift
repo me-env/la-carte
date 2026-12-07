@@ -148,12 +148,14 @@ struct StudyCardView: View {
       .contentShape(.rect)
       // The menu's only trigger; editable text claims its own long press.
       .modifier(MenuLongPress(isEnabled: store.canOpenMenu) { store.send(.longPressed) })
+      // Before the single tap: the gesture attached first takes precedence, so after it the single tap would win and
+      // the quick report never open. Off on a hidden card, so the reveal tap never waits for a second tap; editable
+      // text's own double tap wins over it.
+      .gesture(TapGesture(count: 2).onEnded { store.send(.cardDoubleTapped) }, isEnabled: canReport)
       .gesture(
         TapGesture().onEnded { sendAnimated(.cardTapped) },
         isEnabled: !isPast && editing == nil
       )
-      // Off on a hidden card, so the reveal tap never waits for a second tap; editable text's own double tap wins.
-      .gesture(TapGesture(count: 2).onEnded { store.send(.cardDoubleTapped) }, isEnabled: canReport)
       // Off unless `canRate` (so never while editing); a pan needs movement, so taps pass through.
       .gesture(
         RatingPan(isEnabled: canRate, isScrollable: isCardScrollable) { start, translation in
