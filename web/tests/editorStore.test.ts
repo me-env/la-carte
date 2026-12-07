@@ -297,6 +297,105 @@ describe("EditorStore: Revert and Save from 1024 px (AC 54)", () => {
     expect(store.fields.description).toBe("Mathematician");
   });
 
+  it("rebase after a save keeps what was typed while it ran: the editor stays dirty", async () => {
+    const { store, api, env } = setup("ada", ada);
+    env.onSaved.mockImplementation((saved: Note) => store.rebase(saved));
+    const response = Promise.withResolvers<Note>();
+    api.updateNote.mockReturnValueOnce(response.promise);
+    store.setField("description", "Mathematician");
+    store.save();
+    store.setField("description", "Mathematician, poet");
+    const saved = { ...ada, fields: { ...ada.fields, description: "Mathematician" } };
+    response.resolve(saved);
+    await settle();
+    expect(store.note).toBe(saved);
+    expect(store.fields.description).toBe("Mathematician, poet");
+    expect([store.isDirty, store.canSaveChanges]).toEqual([true, true]);
+    store.revert();
+    expect(store.fields.description).toBe("Mathematician");
+  });
+
+  it("rebase after a save with nothing typed while it ran loads the saved note: clean", async () => {
+    const { store, api, env } = setup("ada", ada);
+    env.onSaved.mockImplementation((saved: Note) => store.rebase(saved));
+    api.updateNote.mockResolvedValueOnce({ ...ada, fields: { ...ada.fields, description: "Mathematician" } });
+    store.setField("description", " Mathematician ");
+    store.save();
+    await settle();
+    expect(store.fields.description).toBe("Mathematician");
+    expect(store.isDirty).toBe(false);
+  });
+
+  it("a save asked while one runs queues one more, sent once the first lands with only what changed since", async () => {
+    const { store, api, env } = setup("ada", ada);
+    env.onSaved.mockImplementation((saved: Note) => store.rebase(saved));
+    const first = Promise.withResolvers<Note>();
+    api.updateNote.mockReturnValueOnce(first.promise);
+    store.setField("description", "Mathematician");
+    store.save();
+    store.setField("name", "Ada King");
+    store.save();
+    store.save();
+    expect(api.updateNote).toHaveBeenCalledTimes(1);
+    const saved = { ...ada, fields: { ...ada.fields, description: "Mathematician" } };
+    api.updateNote.mockResolvedValueOnce({ ...saved, fields: { ...saved.fields, name: "Ada King" } });
+    first.resolve(saved);
+    await settle();
+    expect(api.updateNote).toHaveBeenCalledTimes(2);
+    expect(api.updateNote.mock.calls[1]![1].fields).toEqual({ name: "Ada King" });
+    await settle();
+    expect([store.isSaving, store.isDirty]).toEqual([false, false]);
+  });
+
+  it("a queued save is dropped when nothing is left to save, the editor closed (no rebase) or the save failed", async () => {
+    // Nothing typed after the key: the queued save has nothing to send.
+    const clean = setup("ada", ada);
+    clean.env.onSaved.mockImplementation((saved: Note) => clean.store.rebase(saved));
+    clean.api.updateNote.mockImplementation(async () => ({
+      ...ada,
+      fields: { ...ada.fields, description: "Mathematician" },
+    }));
+    clean.store.setField("description", "Mathematician");
+    clean.store.save();
+    clean.store.save();
+    await settle();
+    expect(clean.api.updateNote).toHaveBeenCalledTimes(1);
+
+    // Phone: the editor closes on save, never rebased; a key during the save must not save again.
+    const closed = setup("ada", ada);
+    closed.store.setField("description", "Mathematician");
+    closed.store.save();
+    closed.store.setField("description", "Poet");
+    closed.store.save();
+    await settle();
+    expect(closed.api.updateNote).toHaveBeenCalledTimes(1);
+
+    // A failed save drops the queue: the error shows, nothing is retried behind the user's back.
+    const failed = setup("ada", ada);
+    failed.api.updateNote.mockRejectedValueOnce(new ApiError("offline"));
+    failed.store.setField("description", "Mathematician");
+    failed.store.save();
+    failed.store.save();
+    await settle();
+    expect(failed.api.updateNote).toHaveBeenCalledTimes(1);
+    expect(failed.store.error).not.toBeNull();
+  });
+
+  it("a new note rebased on its saved note is edited from then on: its title, and the next save is a PATCH", async () => {
+    const { store, api, env } = setup();
+    env.onSaved.mockImplementation((saved: Note) => store.rebase(saved));
+    store.setField("front", "bonjour");
+    store.setField("back", "hello");
+    api.addNote.mockResolvedValueOnce(note("new", { fields: { front: "bonjour", back: "hello" } }));
+    store.save();
+    await settle();
+    expect([store.title, store.isDirty]).toEqual(["Edit card", false]);
+    store.setField("back", "hi");
+    store.save();
+    expect(api.addNote).toHaveBeenCalledTimes(1);
+    expect(api.updateNote).toHaveBeenCalledWith("new", expect.objectContaining({ fields: { back: "hi" } }));
+  });
+
   it("a station is read-only: its title, no Save (spec 039 AC 25)", () => {
     const { store, api } = setup(station.id, station);
     expect([store.title, store.isReadOnly, store.canSave, store.isDirty]).toEqual(["Station", true, false, false]);

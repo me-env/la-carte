@@ -134,6 +134,17 @@ describe("Study", () => {
     expect(api.review).not.toHaveBeenCalled();
   });
 
+  it("keeps a held rating key when a queue reload brings back the same card (deckChanged between down and up)", async () => {
+    const { store, api } = await shown({ cards: [[basicCard("a"), basicCard("b")]] });
+    await press(" ");
+    await key("keydown", "3");
+    store.deckChanged();
+    await settle();
+    await key("keyup", "3");
+    await settle();
+    expect(api.review).toHaveBeenCalledExactlyOnceWith("a", "good");
+  });
+
   it("puts key caps under the controls, shown only with keys:sm: (AC 13)", async () => {
     await shown({ cards: [[basicCard("a")]] });
     const hint = screen.getByTestId("study.reveal").querySelector("kbd")!.parentElement!;

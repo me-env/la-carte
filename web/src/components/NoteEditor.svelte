@@ -65,7 +65,8 @@
     if (!isSaveKey(event, wide)) return;
     event.preventDefault(); // even when it can't save: ⌘S never opens the browser's Save dialog
     if (store.isDiscardShown) return;
-    if (!wide || store.canSaveChanges) store.save();
+    // While a save runs the key queues one more (the store saves again only if something is left to save).
+    if (!wide || store.canSaveChanges || store.isSaving) store.save();
   }
 
   /** Esc not taken by a field, a row or the search: on the pane's toolbar, form or nothing focused, it leaves. */

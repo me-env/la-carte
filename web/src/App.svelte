@@ -105,10 +105,12 @@
     show(parse(location.pathname) ?? { name: "study" });
   }
 
-  /** Shows a route: a new editor store when the editor opens on another note; the list reloads as Cards opens. */
+  /** Shows a route: a new editor store when the editor opens on another note (a new note saved in the pane keeps its
+   *  store, rebased on the saved note); the list reloads as Cards opens. */
   function show(next: Route) {
     if (next.name === "editor") {
-      if (route.name !== "editor" || route.noteId !== next.noteId || !editor) {
+      const sameNote = route.name === "editor" && (route.noteId === next.noteId || editor?.note?.id === next.noteId);
+      if (!sameNote || !editor) {
         const known = next.noteId === null ? undefined : deck?.notes.find((note) => note.id === next.noteId);
         editor = newEditor(next.noteId, known);
       }
@@ -148,15 +150,18 @@
   }
 
   function newEditor(noteId: string | null, known?: Note): EditorStore {
-    return new EditorStore(
+    // A new note stays new until its first save: the pane keeps the same store for the saves after it.
+    let isNew = noteId === null;
+    const store: EditorStore = new EditorStore(
       api,
       {
         onSignedOut: signedOut,
         onSaved: (note) => {
-          deck?.saved(note, noteId === null);
+          deck?.saved(note, isNew);
+          isNew = false;
           study?.deckChanged();
           pendingLeave = null;
-          if (wide) keepOpen(note);
+          if (wide) keepOpen(note, store);
           else leaveEditor();
         },
         onDeleted: (id) => {
@@ -173,13 +178,15 @@
       noteId,
       known,
     );
+    return store;
   }
 
-  /** Saved in the editor pane: the note stays selected and open, clean (a new note takes its own address). */
-  function keepOpen(note: Note) {
-    if (route.name === "editor" && route.noteId === note.id) {
-      editor?.rebase(note);
-    } else {
+  /** Saved in the editor pane: the note stays selected and open in the same store (edits made while it saved stay);
+   *  a new note takes its own address. An editor already left is not brought back. */
+  function keepOpen(note: Note, store: EditorStore) {
+    if (store !== editor) return;
+    store.rebase(note);
+    if (route.name !== "editor" || route.noteId !== note.id) {
       leaving = true;
       replace(editorPath(note.id));
     }

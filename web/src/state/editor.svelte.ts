@@ -92,6 +92,10 @@ export class EditorStore {
   /** The ids of the directions that are on. */
   on = $state<string[]>(defaultDirections.basic);
   isSaving = $state(false);
+  /** What the save in flight sent, to tell the edits made while it ran (rebase keeps them). */
+  private sent: { fields: Record<string, string>; on: string[] } | null = null;
+  /** A save was asked while one was in flight: one more runs once it lands. */
+  private saveAgain = false;
   error = $state<string | null>(null);
   /** "Discard changes?" is on screen. */
   isDiscardShown = $state(false);
@@ -142,15 +146,23 @@ export class EditorStore {
     return this.note?.type === "station";
   }
 
-  /** Saved in the pane (wide): the saved note becomes the one loaded, so the editor is clean and stays mounted. */
+  /** Saved in the pane (wide): the saved note becomes the one loaded and the editor stays mounted. It is clean,
+   *  unless something was typed or toggled while the save ran: those edits stay on screen, dirty. */
   rebase(note: Note) {
+    const fields = this.fields;
+    const on = this.on;
+    const sent = this.sent;
     this.edit(note);
+    if (sent && (JSON.stringify(fields) !== JSON.stringify(sent.fields) || on.join() !== sent.on.join())) {
+      this.fields = fields;
+      this.on = on;
+    }
   }
 
   get title(): string {
     // An existing note keeps "Edit" while it loads or can't be loaded ("Edit card": its type is unknown then).
     if (this.isReadOnly) return "Station";
-    return `${this.noteId === null ? "New" : "Edit"} ${this.type === "person" ? "person" : "card"}`;
+    return `${this.noteId === null && !this.note ? "New" : "Edit"} ${this.type === "person" ? "person" : "card"}`;
   }
 
   /** One direction per field of the type, then any other direction the note already has (e.g. from an agent). */
@@ -284,9 +296,14 @@ export class EditorStore {
 
   /** `POST /notes` for a new note; `PATCH /notes/{id}` with only the changed fields (`""` clears one). */
   save() {
+    if (this.sent) {
+      this.saveAgain = true;
+      return;
+    }
     if (!this.canSave) return;
     this.isSaving = true;
     this.error = null;
+    this.sent = { fields: { ...this.fields }, on: this.on };
     const trimmed = Object.fromEntries(noteFields[this.type].map((name) => [name, (this.fields[name] ?? "").trim()]));
     const note = this.note;
     let request: Promise<Note>;
@@ -301,9 +318,16 @@ export class EditorStore {
       (saved) => {
         this.isSaving = false;
         this.env.onSaved(saved);
+        this.sent = null;
+        // The queued save runs only in an editor that stayed open on the saved note (rebase), with edits left to save.
+        const again = this.saveAgain && this.note === saved && this.isDirty;
+        this.saveAgain = false;
+        if (again) this.save();
       },
       (error) => {
         this.isSaving = false;
+        this.sent = null;
+        this.saveAgain = false;
         if (error instanceof ApiError && error.kind === "unauthorized") return this.env.onSignedOut();
         this.error =
           error instanceof ApiError && error.kind === "invalid" && error.detail

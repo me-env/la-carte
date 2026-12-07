@@ -281,6 +281,54 @@ describe("App from 1024 px", () => {
     expect(document.activeElement).toBe(front);
   });
 
+  it("typing and ⌘S while a save runs: the text stays and one more save follows the first", async () => {
+    const app = await start("/app/cards");
+    await fireEvent.click(screen.getByTestId("deck.row.n1"));
+    await settle();
+    const first = Promise.withResolvers<Note>();
+    app.updateNote
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce(note("n1", { fields: { front: "edited again", back: "back n1" } }));
+    const front = screen.getByTestId("editor.front") as HTMLTextAreaElement;
+    await fireEvent.input(front, { target: { value: "edited" } });
+    await key("s", { metaKey: true });
+    await fireEvent.input(front, { target: { value: "edited again" } });
+    await key("s", { metaKey: true });
+    expect(app.updateNote).toHaveBeenCalledTimes(1);
+    first.resolve(note("n1", { fields: { front: "edited", back: "back n1" } }));
+    for (let i = 0; i < 3; i++) await settle();
+    expect(screen.getByTestId("editor.front")).toBe(front);
+    expect(front.value).toBe("edited again");
+    expect(app.updateNote).toHaveBeenCalledTimes(2);
+    expect(app.updateNote).toHaveBeenLastCalledWith(
+      "n1",
+      expect.objectContaining({ fields: { front: "edited again" } }),
+    );
+    expect((screen.getByTestId("editor.save") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("a new note keeps its editor through its first save: text typed meanwhile stays; the count goes up once", async () => {
+    const app = await start("/app/cards/new");
+    const added = Promise.withResolvers<Note>();
+    app.addNote.mockReturnValueOnce(added.promise);
+    const front = screen.getByTestId("editor.front") as HTMLTextAreaElement;
+    await fireEvent.input(front, { target: { value: "bonjour" } });
+    await fireEvent.input(screen.getByTestId("editor.back"), { target: { value: "hello" } });
+    await key("s", { metaKey: true });
+    await fireEvent.input(front, { target: { value: "bonjour!" } });
+    added.resolve(note("n9", { fields: { front: "bonjour", back: "hello" } }));
+    for (let i = 0; i < 3; i++) await settle();
+    expect(location.pathname).toBe("/app/cards/n9");
+    expect(screen.getByTestId("editor.front")).toBe(front);
+    expect(front.value).toBe("bonjour!");
+    expect(screen.getByTestId("nav.cards.count").textContent).toBe("4");
+    await key("s", { metaKey: true });
+    for (let i = 0; i < 3; i++) await settle();
+    expect(app.addNote).toHaveBeenCalledTimes(1);
+    expect(app.updateNote).toHaveBeenCalledWith("n9", expect.objectContaining({ fields: { front: "bonjour!" } }));
+    expect(screen.getByTestId("nav.cards.count").textContent).toBe("4");
+  });
+
   it("↓ with a dirty editor: Keep editing leaves the selection and focus on the open note's row", async () => {
     await start("/app/cards");
     await fireEvent.click(screen.getByTestId("deck.row.n1"));
