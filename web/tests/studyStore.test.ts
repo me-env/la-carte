@@ -245,6 +245,34 @@ describe("report and ask (ACs 16, 17)", () => {
     expect(store.isReportMenuShown).toBe(true);
   });
 
+  it("the double-click and R open the quick report; the right-click the full menu (spec 050 #16, #21)", async () => {
+    const { store } = await loaded({ cards: [[basicCard("a")]] });
+    store.reveal();
+    store.openReportMenu();
+    expect([store.isReportMenuShown, store.isQuickReport]).toEqual([true, true]);
+    store.closeReportMenu();
+    store.openMenu();
+    expect([store.isReportMenuShown, store.isQuickReport]).toEqual([true, false]);
+    store.closeReportMenu();
+    store.openReportMenu();
+    expect(store.isQuickReport).toBe(true);
+  });
+
+  it("the quick report doesn't open on a hidden card, while editing, or mid-review (spec 050 decision 2)", async () => {
+    const { store, queues } = await loaded({ cards: [[basicCard("a"), basicCard("b")]] });
+    store.openReportMenu();
+    expect(store.isReportMenuShown).toBe(false);
+    store.reveal();
+    store.startEdit("back");
+    store.openReportMenu();
+    expect(store.isReportMenuShown).toBe(false);
+    store.cancelEdit();
+    queues.review = [() => new Promise(() => {}) as never];
+    store.rate("good");
+    store.openReportMenu();
+    expect(store.isReportMenuShown).toBe(false);
+  });
+
   it("the menu opens on its first step, not on the reasons shown last time (046 design note)", async () => {
     const { store } = await loaded({ cards: [[basicCard("a")]] });
     store.reveal();

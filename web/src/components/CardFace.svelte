@@ -11,7 +11,7 @@
     promptTier,
     tierClass,
   } from "../lib/cardText";
-  import { clickEditsText } from "../lib/textTap";
+  import { cardDoubleClick } from "../lib/textTap";
   import type { Card } from "../lib/types";
   import { getCardStyle } from "../state/cardStyle.svelte";
   import { text, type Side, type StudyStore } from "../state/study.svelte";
@@ -20,16 +20,16 @@
   import TransitCard from "./TransitCard.svelte";
 
   // The card (spec 017; web-app.md §5): the question, and the answer in a slot reserved before reveal so the question
-  // never moves. Tier from characters, axis from rendered lines. Click reveals; on the revealed card a click on a text
-  // edits it (specs 010, 044) and a double-click elsewhere opens the report menu (spec 015). A `past` card (spec 038)
-  // shows revealed, fades in, and takes no clicks: it can't be edited or reported.
+  // never moves. Tier from characters, axis from rendered lines. Click reveals; on the revealed card a double-click on
+  // the text edits it and elsewhere opens the quick report (spec 050; a right-click on the text edits too, in Study).
+  // A `past` card (spec 038) shows revealed, fades in, and takes no clicks: it can't be edited or reported.
   let { store, past }: { store: StudyStore; past?: Card } = $props();
 
   const cardStyle = getCardStyle();
   const card = $derived(past ?? store.card!);
   const revealed = $derived(past !== undefined || store.isRevealed);
   const editing = $derived(past ? null : store.editing);
-  /** Revealed text a click edits (spec 044): it shows `cursor-text`. */
+  /** Revealed text a double-click or right-click edits (spec 050): `cursor-text` and `data-edit-side`. */
   const textEditable = $derived(!past && store.isRevealed && store.canEditInline);
   const question = $derived(text(card, "front"));
   const answer = $derived(text(card, "back"));
@@ -77,14 +77,8 @@
   });
 
   /** Whether the card was already revealed when this click sequence began: a double-click on a hidden answer is two
-   *  clicks, the first of which reveals, so it must not also open the report menu. */
+   *  clicks, the first of which reveals, so it must not also edit or report. */
   let revealedBefore = false;
-  /** Where the last pointerdown was: a click further than a tap's slop from it is a selection drag, not an edit. */
-  let down = { x: 0, y: 0 };
-
-  function onpointerdown(event: PointerEvent) {
-    down = { x: event.clientX, y: event.clientY };
-  }
 
   function onclick(event: MouseEvent) {
     if (past) return;
@@ -93,18 +87,12 @@
   }
 
   function ondblclick(event: MouseEvent) {
-    if (past || !revealedBefore || store.editing) return;
-    const target = event.target as Node;
-    const onEditableText = textEditable && [questionEl, answerEl].some((el) => el?.contains(target));
-    if (!onEditableText) store.openReportMenu();
-  }
-
-  /** Otherwise the click goes on to the card (reveal). */
-  function editText(side: Side, event: MouseEvent) {
-    const moved = Math.hypot(event.clientX - down.x, event.clientY - down.y);
-    if (!clickEditsText({ editable: textEditable, moved, clickCount: event.detail, revealedBefore })) return;
-    event.stopPropagation();
-    store.startEdit(side);
+    if (past) return;
+    const editText = (event.target as Element).closest<HTMLElement>("[data-edit-side]");
+    const onEditableText = editText !== null;
+    const action = cardDoubleClick({ revealedBefore, editing: store.editing !== null, onEditableText });
+    if (action === "edit" && editText) store.startEdit(editText.dataset.editSide as Side);
+    else if (action === "report") store.openReportMenu();
   }
 
   function onFieldKey(event: KeyboardEvent) {
@@ -145,7 +133,6 @@
     past && "motion-safe:animate-fade-in",
   ]}
   data-testid={past ? "study.pastCard" : "study.card"}
-  {onpointerdown}
   {onclick}
   {ondblclick}
 >
@@ -181,7 +168,7 @@
           bind:this={questionEl}
           class={[questionClasses, textEditable && "cursor-text"]}
           data-testid="study.front"
-          onclick={(event) => editText("front", event)}
+          data-edit-side={textEditable ? "front" : undefined}
         >
           <CardText text={question} weight="font-medium" />
         </p>
@@ -193,7 +180,7 @@
           bind:this={answerEl}
           class={[answerTextClasses, "animate-fade-in text-ink", textEditable && "cursor-text"]}
           data-testid="study.back"
-          onclick={(event) => editText("back", event)}
+          data-edit-side={textEditable ? "back" : undefined}
         >
           <CardText text={answer} weight={answerWeightClass} />
         </p>

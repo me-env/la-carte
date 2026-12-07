@@ -1,26 +1,25 @@
-// Spec 044 decisions 5, 6 (ACs 15–17): which clicks on the card's text start an edit.
+// Spec 050 decision 7 (ACs 19, 22): what a double-click on the live card does.
 import { describe, expect, it } from "vitest";
-import { clickEditsText, TAP_SLOP } from "../src/lib/textTap";
+import { cardDoubleClick } from "../src/lib/textTap";
 
-const tap = { editable: true, moved: 0, clickCount: 1, revealedBefore: true };
+const revealed = { revealedBefore: true, editing: false, onEditableText: false };
 
-describe("clickEditsText", () => {
-  it("a still click on editable text edits (AC 15)", () => {
-    expect(clickEditsText(tap)).toBe(true);
+describe("cardDoubleClick", () => {
+  it("on the revealed card outside editable text opens the quick report (AC 16)", () => {
+    expect(cardDoubleClick(revealed)).toBe("report");
   });
 
-  it("text that isn't editable (hidden, past, person, station) never edits (ACs 16, 19)", () => {
-    expect(clickEditsText({ ...tap, editable: false })).toBe(false);
+  it("on revealed editable text edits it (AC 19)", () => {
+    expect(cardDoubleClick({ ...revealed, onEditableText: true })).toBe("edit");
   });
 
-  it("up to 6 px of movement is still a tap; more is a selection drag (AC 17)", () => {
-    expect(TAP_SLOP).toBe(6);
-    expect(clickEditsText({ ...tap, moved: 6 })).toBe(true);
-    expect(clickEditsText({ ...tap, moved: 6.1 })).toBe(false);
+  it("a double-click that began on the hidden card only reveals (AC 22)", () => {
+    expect(cardDoubleClick({ ...revealed, revealedBefore: false })).toBeNull();
+    expect(cardDoubleClick({ ...revealed, revealedBefore: false, onEditableText: true })).toBeNull();
   });
 
-  it("the second click of a double-click that revealed the card doesn't edit (AC 16)", () => {
-    expect(clickEditsText({ ...tap, clickCount: 2, revealedBefore: false })).toBe(false);
-    expect(clickEditsText({ ...tap, clickCount: 2, revealedBefore: true })).toBe(true);
+  it("during an edit it is the field's own (word selection)", () => {
+    expect(cardDoubleClick({ ...revealed, editing: true })).toBeNull();
+    expect(cardDoubleClick({ ...revealed, editing: true, onEditableText: true })).toBeNull();
   });
 });
