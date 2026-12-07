@@ -67,6 +67,19 @@ Alfred la Carte is not affiliated with Alfred, the Mac productivity app.
 Metro data: contains data from Île-de-France Mobilités (ODbL, Licence Ouverte 2.0), SYTRAL Mobilités / data.grandlyon.com, Métropole Aix-Marseille-Provence / RTM, Métropole Européenne de Lille / Ilévia (Licence Ouverte 2.0), Tisséo and STAR / Rennes Métropole (ODbL). Each station shows its source in the app.
 ```
 
+## What's New (≤ 4000)
+
+Version 1.0.6 (first update after 1.0.0 on the App Store):
+
+```
+- Tap the answer to edit a card.
+- Filter your deck by card type.
+- Hold the card to open the menu.
+- Widget fixes: the count matches the app, and today's mark is plain.
+- Cards due in a few seconds show right away.
+- A simpler forgetting-curves chart: tap the logo to open it, tap again to go back.
+```
+
 ## Keywords (≤ 100, comma-separated, no spaces)
 
 ```
