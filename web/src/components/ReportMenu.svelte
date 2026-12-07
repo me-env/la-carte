@@ -8,7 +8,8 @@
   // The Study menu (specs 015, 016, 046): an action sheet. On a card that can be reported, Ask and "Report a
   // problem…", then the app section; elsewhere the app section alone. "Report a problem…" swaps the sheet's rows for
   // the five reasons and Back (the web's stand-in for iOS's native menu); "Other…" asks "What's wrong?" in an alert.
-  // "Send Feedback" asks for the message in an alert too.
+  // "Send Feedback" asks for the message in an alert too. The quick report (double-click, R; spec 050) is Ask and the
+  // five reasons alone.
   let { store, onSettings }: { store: StudyStore; onSettings: () => void } = $props();
 
   const reasons = [
@@ -19,8 +20,11 @@
     { id: "other", title: "Other…" },
   ] as const;
 
-  /** What the sheet shows: the card's rows then the app's, the reasons then Back, or the app's rows alone. */
-  const step = $derived(!store.canReport ? "app" : store.isReportReasonsShown ? "reasons" : "card");
+  /** What the sheet shows: the quick report, the card's rows then the app's, the reasons then Back, or the app's rows
+   *  alone. */
+  const step = $derived(
+    !store.canReport ? "app" : store.isQuickReport ? "quick" : store.isReportReasonsShown ? "reasons" : "card",
+  );
   /** On a station map card: the map data's full notice, a row of its own (spec 049 AC 26). */
   const mapAttribution = $derived(store.card?.transit?.map?.attribution);
 
@@ -87,6 +91,25 @@
   {/if}
 {/snippet}
 
+{#snippet reasonItems()}
+  {#each reasons as reason (reason.id)}
+    <button
+      type="button"
+      class={actionItem}
+      data-testid="study.report.{reason.id}"
+      onclick={() => store.report(reason.id)}
+    >
+      {reason.title}
+    </button>
+  {/each}
+{/snippet}
+
+{#snippet askItem()}
+  <button type="button" class={actionItem} data-testid="study.report.ask" onclick={() => store.ask()}>
+    Ask about this card
+  </button>
+{/snippet}
+
 {#snippet backItem()}
   <button
     type="button"
@@ -106,10 +129,11 @@
   more={step === "card" ? appItems : step === "reasons" ? backItem : undefined}
   onBack={step === "reasons" ? (sheet) => showReasons(false, sheet) : undefined}
 >
-  {#if step === "card"}
-    <button type="button" class={actionItem} data-testid="study.report.ask" onclick={() => store.ask()}>
-      Ask about this card
-    </button>
+  {#if step === "quick"}
+    {@render askItem()}
+    {@render reasonItems()}
+  {:else if step === "card"}
+    {@render askItem()}
     <button
       type="button"
       class={actionItem}
@@ -120,16 +144,7 @@
     </button>
     {@render mapItem()}
   {:else if step === "reasons"}
-    {#each reasons as reason (reason.id)}
-      <button
-        type="button"
-        class={actionItem}
-        data-testid="study.report.{reason.id}"
-        onclick={() => store.report(reason.id)}
-      >
-        {reason.title}
-      </button>
-    {/each}
+    {@render reasonItems()}
   {:else}
     {@render mapItem()}
     {@render appItems()}

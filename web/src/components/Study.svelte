@@ -4,7 +4,7 @@
   import { commandFor, isShortcut, RatingKeys } from "../lib/keys";
   import { hasSelection, isContextPress } from "../lib/pointer";
   import type { Rating } from "../lib/types";
-  import { noticeText, ratingTitle, type StudyStore } from "../state/study.svelte";
+  import { noticeText, ratingTitle, type Side, type StudyStore } from "../state/study.svelte";
   import CardFace from "./CardFace.svelte";
   import Counter from "./Counter.svelte";
   import IconButton from "./IconButton.svelte";
@@ -136,16 +136,20 @@
     if (!(event.target as Element).closest("input, textarea")) event.preventDefault();
   }
 
-  /** The browser's own menu stays where it is useful: a selection (Copy), a link, a button, a field, an edit. */
+  /** The browser's own menu stays where it is useful: a selection (Copy), a link, a button, a field, an edit. On the
+   *  revealed card's editable text the press edits it (spec 050 decision 7); elsewhere it opens the Study menu. */
   function oncontextmenu(event: MouseEvent) {
     const press = contextPress;
     contextPress = null;
     if (press?.selected ?? hasSelection()) return;
-    if ((event.target as Element).closest("a, button, input, textarea")) return;
+    const target = event.target as Element;
+    if (target.closest("a, button, input, textarea")) return;
     if (press?.editing || store.editing !== null) return;
     event.preventDefault();
     window.getSelection()?.removeAllRanges(); // the word the press itself selected
-    store.openMenu();
+    const text = target.closest<HTMLElement>("[data-edit-side]");
+    if (text) store.startEdit(text.dataset.editSide as Side);
+    else store.openMenu();
   }
 
   function onvisibilitychange() {

@@ -77,7 +77,7 @@ describe("a station map card", () => {
     await press(" ");
     await press("e");
     expect(store.editing).toBeNull();
-    store.openReportMenu();
+    store.openMenu();
     await settle();
     const row = screen.getByTestId("study.menu.mapCredit");
     expect(row.textContent?.trim()).toBe(mapCard.transit!.map!.attribution);
@@ -93,16 +93,25 @@ describe("a station map card", () => {
 
   it("has the map data row on the front too, before the card can be reported", async () => {
     const { store } = await shown(mapCard);
-    store.openReportMenu();
+    store.openMenu();
     await settle();
     expect(screen.queryByTestId("study.report.reasons")).toBeNull();
     expect(screen.getByTestId("study.menu.mapCredit")).toBeTruthy();
   });
 
+  it("the quick report has no map data row (spec 050 decision 1)", async () => {
+    const { store } = await shown(mapCard);
+    await press(" ");
+    store.openReportMenu();
+    await settle();
+    expect(screen.getByTestId("study.report.wrong")).toBeTruthy();
+    expect(screen.queryByTestId("study.menu.mapCredit")).toBeNull();
+  });
+
   it("a strip card's menu has no map data row", async () => {
     const { store } = await shown((cardsDueStation as Card[])[0]!);
     await press(" ");
-    store.openReportMenu();
+    store.openMenu();
     await settle();
     expect(screen.getByTestId("study.report.reasons")).toBeTruthy();
     expect(screen.queryByTestId("study.menu.mapCredit")).toBeNull();

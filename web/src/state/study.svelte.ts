@@ -90,6 +90,8 @@ export class StudyStore {
   isReportMenuShown = $state(false);
   /** The menu shows the five report reasons instead of its rows ("Report a problem…", spec 046 design note). */
   isReportReasonsShown = $state(false);
+  /** The menu shows the quick report: Ask and the five reasons, nothing else (the double-click and R, spec 050). */
+  isQuickReport = $state(false);
   isReportCommentShown = $state(false);
   reportComment = $state("");
   isFeedbackShown = $state(false);
@@ -389,18 +391,19 @@ export class StudyStore {
 
   // ---------- The Study menu: report, Ask AI, and the app section (specs 015, 016, 046) ----------
 
-  /** The double-click and R: the menu with the card's rows, so only on a card that can be reported. */
+  /** The double-click and R: the quick report (spec 050), so only on a card that can be reported. */
   openReportMenu() {
-    if (this.canReport) this.showMenu();
+    if (this.canReport) this.showMenu(true);
   }
 
   /** The right-click (spec 046): whatever Study shows, except during an edit; the card's rows only if `canReport`. */
   openMenu() {
-    if (this.editing === null) this.showMenu();
+    if (this.editing === null) this.showMenu(false);
   }
 
   /** The menu always opens on its first step, not on the reasons it showed last time. */
-  private showMenu() {
+  private showMenu(quick: boolean) {
+    this.isQuickReport = quick;
     this.isReportReasonsShown = false;
     this.isReportMenuShown = true;
   }
