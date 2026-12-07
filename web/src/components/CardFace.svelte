@@ -88,9 +88,10 @@
 
   function ondblclick(event: MouseEvent) {
     if (past) return;
-    const text = (event.target as Element).closest<HTMLElement>("[data-edit-side]");
-    const action = cardDoubleClick({ revealedBefore, editing: store.editing !== null, onEditableText: text !== null });
-    if (action === "edit") store.startEdit(text!.dataset.editSide as Side);
+    const editText = (event.target as Element).closest<HTMLElement>("[data-edit-side]");
+    const onEditableText = editText !== null;
+    const action = cardDoubleClick({ revealedBefore, editing: store.editing !== null, onEditableText });
+    if (action === "edit" && editText) store.startEdit(editText.dataset.editSide as Side);
     else if (action === "report") store.openReportMenu();
   }
 

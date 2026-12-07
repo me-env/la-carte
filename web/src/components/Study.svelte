@@ -147,8 +147,8 @@
     if (press?.editing || store.editing !== null) return;
     event.preventDefault();
     window.getSelection()?.removeAllRanges(); // the word the press itself selected
-    const text = target.closest<HTMLElement>("[data-edit-side]");
-    if (text) store.startEdit(text.dataset.editSide as Side);
+    const editText = target.closest<HTMLElement>("[data-edit-side]");
+    if (editText) store.startEdit(editText.dataset.editSide as Side);
     else store.openMenu();
   }
 
