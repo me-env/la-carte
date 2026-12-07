@@ -4,8 +4,7 @@ import UIKit
 
 /// A map card's square (spec 049): our own drawing of the server's window, the base map (water, parks, streets), the
 /// lines along their tracks, the station dots with the asked one ringed at the centre, the line roundels at the
-/// window's edge, the neighbours' and landmarks' labels, and the corner credit. A `lines` ask draws no line until
-/// revealed. Everything is placed by one `Layout`, so revealing changes what is drawn, never where.
+/// window's edge, and the neighbours' and landmarks' labels. A `lines` ask draws no line until revealed. Everything is placed by one `Layout`, so revealing changes what is drawn, never where.
 public struct StationMap: View {
   let map: TransitMap
   let revealed: Bool
@@ -22,33 +21,23 @@ public struct StationMap: View {
     let layout = cache.layout(map, textSize: textSize)
     let showsLines = map.ask == .station || revealed
     ZStack(alignment: .topLeading) {
-      ZStack(alignment: .topLeading) {
-        base.mask(fade)
-        strokes(layout).mask(fade).opacity(showsLines ? 1 : 0)
-        dots(layout.dots.filter(\.isOnLine))
-        dots(layout.dots.filter { !$0.isOnLine })
-          .opacity(map.ask == .lines && revealed ? Theme.Station.mapOffLineDot : 1)
-        drawn(layout.roundels, at: \.rect) { roundel in
-          LineRoundel(line: roundel.line, size: Theme.Station.mapRoundel, font: Theme.Station.mapRoundelFont)
-            .dynamicTypeSize(.large)
-        }
-        .opacity(showsLines ? 1 : 0)
-        drawn(layout.labels, at: \.rect, label)
-        drawn([layout.credit], at: \.self) { _ in halo(credit) }
+      base.mask(fade)
+      strokes(layout).mask(fade).opacity(showsLines ? 1 : 0)
+      dots(layout.dots.filter(\.isOnLine))
+      dots(layout.dots.filter { !$0.isOnLine })
+        .opacity(map.ask == .lines && revealed ? Theme.Station.mapOffLineDot : 1)
+      drawn(layout.roundels, at: \.rect) { roundel in
+        LineRoundel(line: roundel.line, size: Theme.Station.mapRoundel, font: Theme.Station.mapRoundelFont)
+          .dynamicTypeSize(.large)
       }
-      .frame(width: Layout.side, height: Layout.side)
-      .animation(Theme.Motion.standard, value: revealed)
-      .accessibilityElement(children: .ignore)
-      .accessibilityLabel(Self.accessibilityLabel(map, revealed: revealed))
-      .accessibilityIdentifier("study.map")
-      credit
-        .foregroundStyle(Theme.secondaryInk)
-        .lineLimit(1)
-        .fixedSize()
-        .position(x: layout.credit.midX, y: layout.credit.midY)
-        .accessibilityIdentifier("study.map.credit")
+      .opacity(showsLines ? 1 : 0)
+      drawn(layout.labels, at: \.rect, label)
     }
     .frame(width: Layout.side, height: Layout.side)
+    .animation(Theme.Motion.standard, value: revealed)
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel(Self.accessibilityLabel(map, revealed: revealed))
+    .accessibilityIdentifier("study.map")
     .dynamicTypeSize(textSize)
   }
 
@@ -118,10 +107,6 @@ public struct StationMap: View {
         context.stroke(Path(ellipseIn: rect.insetBy(dx: width / 2, dy: width / 2)), with: ring, lineWidth: width)
       }
     }
-  }
-
-  private var credit: Text {
-    Text(map.credit).font(.system(size: Theme.Station.mapCredit))
   }
 
   /// Draws each item's view centred on its rect, as pixels: a `Canvas` has no accessibility children, so the map's

@@ -138,7 +138,7 @@ public struct TransitMap: Codable, Equatable, Sendable {
   /// Every line in `edges`, network order.
   public var lines: [TransitLine]
   public var base: Base
-  /// The short always-visible credit, in the map's corner.
+  /// The short credit; the app shows `attribution` instead (Study menu, station view).
   public var credit: String
   /// The full notice (Study menu, station view).
   public var attribution: String
