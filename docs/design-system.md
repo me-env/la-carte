@@ -165,7 +165,7 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
   `background`-filled ringed dots with `.title3` `recededInk` names, the hidden stop a larger dot with "?" (`.cardFace`)
   that cross-fades to the name (`.cardFaceSmall` `ink`), termini as "↑ / ↓ name" `.subheadline` at the stroke's ends.
   Values: spec 039 "Design notes"; colours: "Content colours" above.
-- `StationMap(map:revealed:)` (spec 049, values in its "Design notes"): a 340 pt Paris map square, our own drawing
+- `StationMap(map:revealed:)` (spec 049, values in its "Design notes"): a 340 pt Paris map square (web: 340 px at most, shrinking to 200 so the answer under it fits the stage; `map-fit`, `--map-answer` / `--map-lines`, `docs/design/web-app.md` §6), our own drawing
   of bundled OpenStreetMap layers, never tiles or MapKit (their labels give stations away and don't fit the paper
   card). Rules engineers follow:
   - **Quiet base.** Water, parks, streets are flat token fills 1.13–1.29:1 against `background` in every theme, no

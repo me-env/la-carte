@@ -507,6 +507,7 @@ The class lists, exactly as the mockups use them (`gen.py`). Each is written onc
 | notice | `text-center text-subheadline text-ink-secondary` |
 | `CardFace` stage | `grid min-h-0 flex-1 items-center-safe overflow-y-auto px-6 stage-box` |
 | person photo / placeholder | `photo-fit aspect-4/5 rounded-sheet bg-hairline object-cover` (no `w-*`; §5) |
+| station map box (spec 049) | `map-fit` (station card) / `map-fit-lines` (lines card): 340 px at most, shrinks to leave `--map-answer` / `--map-lines` under it in the stage, never under 200 px (then the stage scrolls); same pattern as `photo-fit` |
 | `ReportMenu` (`<dialog>`) / group / item | `mx-auto mb-0 w-full max-w-measure animate-sheet-in p-2 pb-6 backdrop:bg-scrim motion-reduce:animate-fade-in md:mb-auto md:max-w-alert md:p-0 overflow-visible` (`overflow-visible`: a modal dialog is `overflow: auto` by the UA, which clips the groups' shadow) / `overflow-hidden rounded-alert bg-surface-raised separators-inset md:shadow-alert` (from `md` it floats over dimmed rows of
 the same surface and needs the lift), Cancel's group + `mt-2` / `flex min-h-11 w-full cursor-pointer items-center justify-center px-4 py-2.75 text-body hover:bg-ink/4 focus-ring focus-ring-inset`, Cancel + `font-semibold` |
 | `CardText` | `mx-auto flex w-full max-w-card flex-col gap-6` + `text-center *:text-balance` (1–2 lines) or `text-left *:text-pretty` (3+) |
