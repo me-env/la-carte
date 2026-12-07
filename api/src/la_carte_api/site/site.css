@@ -163,37 +163,41 @@ img, video { display: block; max-width: 100%; height: auto; }
   padding: var(--space-section) 0;
 }
 
-/* A phone screen, no device frame: rounded at 12% of its width (brand kit, "Device"),
-   a hairline so a light screen still has an edge on the light page, a soft shadow in light only. */
+/* A phone screen, no device frame: rounded at 12% of its width (brand kit, "Device"). The media are dark in both
+   schemes (the App Store set), so the fill matches them; a soft shadow on the light page, a hairline on the dark one. */
 .screen {
   width: 100%;
   aspect-ratio: 600 / 1304;
   border-radius: 12% / 5.52%;
-  background: var(--surface);
-  box-shadow: 0 0 0 1px var(--hairline), var(--shadow);
+  background: #1C1C1C;
+  box-shadow: var(--shadow);
   overflow: hidden;
   object-fit: cover;
 }
-
-.demo { width: min(340px, 78%); }
-/* The demo video comes in light and dark (each with its poster): show the page's scheme. */
-.dark-only { display: none; }
 @media (prefers-color-scheme: dark) {
-  .light-only { display: none; }
-  .dark-only { display: block; }
+  .screen { box-shadow: 0 0 0 1px var(--hairline), var(--shadow); }
 }
 
-/* A person card and the widget side by side, centred on each other. */
+.demo { width: min(340px, 78%); }
+
+/* The person and metro cards side by side, tops aligned; the widget on its own row below, centred. */
 .shots {
   width: 100%;
   display: grid;
-  gap: var(--space-xl) var(--space-xl);
+  gap: var(--space-xl);
   justify-content: center;
-  align-items: center;
-  grid-template-columns: minmax(0, 240px) minmax(0, 170px);
+  align-items: start;
+  grid-template-columns: repeat(2, minmax(0, 240px));
 }
-.shots picture { width: 100%; max-width: 240px; }
-.shots .widget-slot { max-width: 170px; justify-self: center; }  /* about its real size next to the phone */
+.shots figcaption {
+  margin-top: var(--space-s);
+  font-size: var(--text-footnote);
+  line-height: 1.25;
+  color: var(--ink-secondary);
+  text-align: center;
+  text-wrap: balance;
+}
+.shots .widget-slot { grid-column: 1 / -1; justify-self: center; width: min(170px, 100%); }  /* about its real size, the same at phone width */
 .widget {
   width: 100%;
   aspect-ratio: 1;
@@ -522,8 +526,6 @@ details.other > .other-next { margin-top: var(--space-xs); }
 
 @media (max-width: 480px) {
   :root { --space-section: 56px; --space-page: 20px; }
-  /* One screen per row: side by side they'd be 167 px wide and their text unreadable. */
-  .shots { grid-template-columns: min(300px, 78%); gap: var(--space-xl); }
-  .shots picture, .shots .widget-slot { max-width: none; }
-  .shots .widget-slot { width: 62%; justify-self: center; }
+  /* Two screens side by side, about 48% each; the widget below. */
+  .shots { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-xl) var(--space-m); }
 }
