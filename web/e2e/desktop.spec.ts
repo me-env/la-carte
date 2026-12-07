@@ -828,6 +828,12 @@ test("desktop_keys: S, D, N, /, ⌘S/Ctrl+S, ⌘/Ctrl+Enter, Esc chain; no key i
   await page.keyboard.press("ControlOrMeta+s");
   await expect.poll(async () => (await rest(user, "GET", "/notes?query=bonjour")).length).toBe(1);
   expect(await page.evaluate(() => (window as unknown as { __saveKeys: boolean[] }).__saveKeys)).toEqual([true]);
+  // The PATCH is on the server before its response settles the editor: until then a key is dropped (isSaving) and
+  // the response's rebase resets the fields. Revert gone = settled and clean.
+  const saved = async (back: string) => {
+    await expect.poll(async () => (await rest(user, "GET", `/notes/${both.id}`)).fields.back).toBe(back);
+    await expect(page.getByTestId("editor.revert")).toHaveCount(0);
+  };
   for (const combo of ["Control+s", "Meta+s"]) {
     await cold(page, user, `/app/cards/${both.id}`);
     await page.getByTestId("editor.back").fill(`hello ${combo}`);
@@ -840,13 +846,13 @@ test("desktop_keys: S, D, N, /, ⌘S/Ctrl+S, ⌘/Ctrl+Enter, Esc chain; no key i
       });
     });
     await page.keyboard.press(combo);
-    await expect.poll(async () => (await rest(user, "GET", `/notes/${both.id}`)).fields.back).toBe(`hello ${combo}`);
+    await saved(`hello ${combo}`);
     expect(await page.evaluate(() => (window as unknown as { __saveKeys: boolean[] }).__saveKeys)).toEqual([true]);
   }
   for (const combo of ["Control+Enter", "Meta+Enter"]) {
     await page.getByTestId("editor.back").fill(`hello ${combo}`);
     await page.keyboard.press(combo);
-    await expect.poll(async () => (await rest(user, "GET", `/notes/${both.id}`)).fields.back).toBe(`hello ${combo}`);
+    await saved(`hello ${combo}`);
   }
   // A clean editor: ⌘S does nothing but still never opens the browser's Save dialog.
   await expect(page.getByTestId("editor.save")).toBeDisabled();
