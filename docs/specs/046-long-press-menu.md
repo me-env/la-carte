@@ -8,6 +8,12 @@ Depends on: 044 (tap to edit; same gesture code in `StudyCardView.swift` and `Ca
 Design reference: docs/design/reference/02-editor-light.jpg, 01-editor-dark.jpg (nothing new on screen at rest;
 the menu is the existing 015 sheet with one more inset-grouped section).
 
+> **Amended by [050](050-study-gestures.md) (owner, 2026-12-07).** The long press still opens this menu everywhere 046 says,
+> except on the revealed card's editable text, where it now **starts the edit** (#10). A **double tap** outside the text
+> on the revealed card opens a second, shorter sheet: the quick report (Ask + the five reasons, no app section); #13 is
+> replaced by 050 #1/#4. Web (decision 8 settled): double-click and R = quick report, right-click = this menu, right-click
+> on editable text = edit; #25 is replaced by 050 #16.
+
 > **Amended 2026-12-06 (owner, iOS).** The Study menu opens **only** on a long press held still for 0.5 s that isn't a drag (046 decision 4). It opens on the question side and on the answer side, while the finger is still down. A double tap on the card never opens it. The VoiceOver "Report" action on the revealed card still opens it (action `reportActionTapped`, was `cardDoubleTapped`).
 > Web is pending: the owner hasn't ruled yet, so the web double-click menu (044 #18, 046 #25) stays as written.
 > In this spec that changes decision 1, decision 3's last sentence, decision 4, decision 5, #6 (wording), #13, the

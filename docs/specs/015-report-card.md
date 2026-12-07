@@ -7,6 +7,10 @@ Depends on: 014a (notes, merged). 015b also needs 010 (inline edit) and 011 (rat
 Design reference: docs/design/reference/02-editor-light.jpg, 01-editor-dark.jpg (nothing new on screen at rest);
 the menu is the system `.confirmationDialog` (Apple Mail / Photos action sheets).
 
+> **Amended by [050](050-study-gestures.md) (owner, 2026-12-07).** The double tap is back on the revealed card outside
+> editable text (and on non-editable text): it opens the "quick report" sheet (Ask + the five reasons as rows), while the
+> long press keeps opening 046's full menu.
+
 ## Goal
 Agents write most cards. When the user meets a bad one while studying, they long-press the revealed card (046; was a double tap until 2026-12-06), pick
 what's wrong, and move on. The card leaves study at once. Later an agent with MCP access works through the

@@ -6,6 +6,12 @@ Amends: 010 (inline edit: the double-tap becomes a single tap), 015 #2 (regressi
 (unchanged: still basic cards only). Depends on: 010, 015, 019 (rating drag), 038 (edge swipes), 034 (web app).
 Design reference: docs/design/reference/02-editor-light.jpg (Vyst edits its text in place on a plain tap).
 
+> **Amended by [050](050-study-gestures.md) (owner, 2026-12-07).** A single tap on the text no longer edits: on the revealed
+> card's editable text a **double tap or a long press** edits (action `textTapped` → `editRequested`); a single tap does
+> nothing. A double tap outside the text on the revealed card opens the quick report (Ask + the five reasons). Web: a
+> double-click or right-click on the text edits, a click does nothing. Superseded here: the Goal, decisions 2, 3, 5
+> (kept as the 0.5 s guard), 6, #1, #2, #9, #15, #18, #20. The gesture table in 050 is the contract.
+
 > **Amended 2026-12-06 (owner, iOS).** The Study menu opens **only** on a long press held still for 0.5 s that isn't a drag (046 decision 4). It opens on the question side and on the answer side, while the finger is still down. A double tap on the card never opens it. The VoiceOver "Report" action on the revealed card still opens it (action `reportActionTapped`, was `cardDoubleTapped`).
 > Web is pending: the owner hasn't ruled yet, so the web double-click menu (044 #18, 046 #25) stays as written.
 > In this spec that changes decision 2's last sentence, decision 3 (no card double-tap left to wait for), #9 and #10;

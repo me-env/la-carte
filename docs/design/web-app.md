@@ -325,8 +325,8 @@ so mobile Safari's bars don't hide the rating row.
 | 2 or ↓ | Hard | the rating drag's down/left end (spec 019) |
 | 3 or → | Got it | "Got it" |
 | 4 or ↑ | Easy | the rating drag's up/right end |
-| E | edit the card's text inline (Enter saves, Esc cancels) | double-tap the text (spec 010) |
-| R | the report menu | double-tap elsewhere on the card (spec 015) |
+| E | edit the card's text inline (Enter saves, Esc cancels) | double-tap or long-press the revealed text (spec 050) |
+| R | the quick report: Ask + the five reasons | double-tap the revealed card outside the text (spec 050) |
 | D | open Cards (Deck); `/` focuses search there | `list.bullet` |
 | N | new card | `plus` |
 | B | previous card: the last rated card, to change its rating (spec 038) | left-edge back swipe |
@@ -338,7 +338,8 @@ arrows keep the dial's geometry. Both always work. **Key caps:** with two button
 show ← and →; with four, 1 2 3 4. Shortcuts are single keys without modifiers only when no text field has focus,
 and never override browser keys.
 
-**Pointer:** click = tap; double-click = double-tap (edit / report, as on iOS); hover shows a hairline circle behind
+**Pointer:** click = tap; double-click = double-tap (edit on the text, quick report elsewhere, as on iOS);
+right-click = long press (the Study menu; edit on the revealed text, spec 050); hover shows a hairline circle behind
 icon buttons and a hairline fill behind text buttons. **Touch:** tap to reveal, the same quiet buttons; double-tap as
 on iOS. Below 720 px a phone browser gets Forgot / Got it (the 96-dot rating drag, spec 019, is not in v1; decision 4).
 
