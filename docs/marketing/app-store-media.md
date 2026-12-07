@@ -54,7 +54,8 @@ Home Screen render) and Settings.
 
 No living person (guideline 5.2 publicity/endorsement) and no estate licensing their likeness. Demo data only: the
 stub serves the files at `/assets/…` (`DemoPerson.ebbinghaus` / `.lovelace` in `MarketingUITests`); they never go
-into a real deck. The README and video material keep the made-up Nora Vale (`DemoPerson.nora`).
+into a real deck. The web landing page reuses this set (`web-landing.md`, `marketing/build-web-media.py`); the
+README keeps the made-up Nora Vale (`DemoPerson.nora`).
 
 **Photos fully drawn:** a person photo's accessibility label is "Photo" both while it loads and once drawn, so the
 tests wait for the pixels instead (`waitForPhoto`: luma spread of the element's screenshot, the check of

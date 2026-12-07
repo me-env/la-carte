@@ -8,37 +8,40 @@ Placeholders are the spec's (`{{support_email}}`, `{{app_store_url}}`, `{{operat
 
 ## Media (`api/src/la_carte_api/site/media/`)
 
+Since 2026-12-07 the page shows the same content as the approved App Store set (`app-store-media.md`): cut from its
+App Preview and screenshots, not re-recorded.
+
 | File | Size | What |
 |---|---|---|
-| `app-demo.mp4` | 600×1304, 33 s, 266 kB | H.264, no audio, faststart, loops cleanly: reveal petrichor and a person card, Forgot / Got it by tap, then by drag, the last card, "All caught up" with the logo |
-| `app-demo-poster.webp` | 600×1304, 6 kB | The video's first frame (petrichor, "Show answer") |
-| `app-demo-dark.mp4`, `app-demo-dark-poster.webp` | 600×1304, 35 s, 299 kB; 6 kB | The same demo recorded in dark (`testMotionDark_*`) |
-| `person-{light,dark}.webp` | 600×1304, 10 kB each | A person card revealed: Nora Vale, "runs the corner bakery", Forgot / Got it |
-| `widget-{light,dark}.webp` | 510×510, 8–9 kB each | The small widget: "8 to review", 9-day streak |
+| `app-demo-dark.mp4` | 600×1304, 13 s, 285 kB | H.264, no audio, faststart, loops: the App Preview without its sign-in tail. petrichor revealed and swiped to Got it, Ada Lovelace's portrait revealed and swiped, Châtelet on metro line 1 revealed in the strip and rated Got it, "All caught up" with the logo (2.5 s), back to petrichor through the bare background |
+| `app-demo-dark-poster.webp` | 600×1304, 5 kB | The video's first frame (petrichor, "Show answer", 3 to review) |
+| `person-dark.webp` | 600×1304, 31 kB | App Store shot 2 without its frame: Hermann Ebbinghaus revealed, "Discovered the forgetting curve", Forgot / Got it |
+| `metro-dark.webp` | 600×1304, 14 kB | App Store shot 3 without its frame: metro line 1 from La Défense to Château de Vincennes, the station between Louvre–Rivoli and Hôtel de Ville a "?". Not on the page until api-engineer adds it (see below) |
+| `app-demo.mp4`, `app-demo-poster.webp`, `person-light.webp`, `metro-light.webp` | same | Byte-identical copies of the dark files (one git blob each): the App Store set is dark only |
+| `widget-{light,dark}.webp` | 510×510, 8–9 kB each | The small widget: "8 to review", 9-day streak (2026-11-28; the App Store set has no widget) |
+
+**One scheme.** The App Store set exists in dark only, so the page shows the dark screen in both schemes: on the light
+page it reads as a phone, like Apple's own product pages. The light-named files keep the current HTML working; once
+api-engineer drops the per-scheme `<video>`/`<source>` pairs for the demo and the stills, delete them. A light
+version would need a light run of `testAppStorePreview` / `testMarketing_5_appStore` (both dark-only today).
 
 Screens are 2x for a 300 px wide phone, plain rectangles with the status bar painted over (no device frame, no
-transparency): CSS rounds them, 12% of their width per the brand kit. The widget is square; its corners are its
-own surface colour, round them like an iOS small widget (≈ 13% of its width). All media: ~0.6 MB. The page shows
-the demo in the reader's scheme: one `<video>` per scheme, each with its poster, the other hidden by CSS
-(`.light-only`/`.dark-only`), and the Reduce Motion still is a `<picture>` with a dark `<source>`.
+transparency): CSS rounds them, 12% of their width per the brand kit. The App Store frame's rounded corners and edge
+are filled with the screen's own background, so only the CSS radius shows. The widget is square; its corners are its
+own surface colour, round them like an iOS small widget (≈ 13% of its width). All media on the page: ~0.35 MB.
 
 No agent video yet: Video B (`agent-video.md`) was never recorded (it needs VHS and a demo Claude Code profile).
 Until it exists, the "any AI agent" line stands on its own, with no media.
 
-Reproduce (inputs are the `MarketingUITests` runs in `app-demo.md`; they live in the main checkout's
-`qa/screenshots/`, which git doesn't track):
+Reproduce: build the App Store set first (`app-store-media.md`, "Reproduce": its out_dir is on the external SSD or
+in a scratch folder, never in git), then:
 
 ```bash
-LACARTE_AGENT=marketing UI_WORKERS=1 scripts/ios-ui-test.sh --record marketing-motion-dark \
-  -only-testing:LaCarteUITests/MarketingUITests/testMotionDark_1_reveal -only-testing:LaCarteUITests/MarketingUITests/testMotionDark_2_tap \
-  -only-testing:LaCarteUITests/MarketingUITests/testMotionDark_3_drag -only-testing:LaCarteUITests/MarketingUITests/testMotionDark_4_finish
-LA_CARTE_MARKETING_SHOTS=<main checkout>/qa/screenshots uv run marketing/build-web-media.py
+uv run marketing/build-web-media.py <app_store_out_dir>   # reads app-preview-6.9.mp4, iphone-6.9-2-person.png, iphone-6.9-3-metro.png
 ```
 
-(The light motion run is `marketing-motion` in `app-demo.md`; a scheme whose run folder is missing is skipped.)
-The "to review" counts differ (each clip and still has its own stub deck: the video counts down from 3, the
-person still reads 6, the widget fixture 8); aligning them means re-recording the light clips and the README
-stills, so they stay.
+The video's cut is found in the preview itself (its last still run is the sign-in screen, the 0.27 s fade before it is
+build-app-store's seam), so a new preview with other timings needs no edit here.
 
 ## Landing (`/`)
 
@@ -48,13 +51,15 @@ stills, so they stay.
 - `h1`: la carte
 - Tagline: Minimalist flashcards for iPhone
 - Badge: `alt="Download on the App Store"`, links `{{app_store_url}}`. Unset: "Coming soon to the App Store"
-- Demo video `aria-label`: "la carte in use: tap a card to see its answer, rate it Forgot or Got it by tapping or
-  dragging, until All caught up"
+- Demo video `aria-label`: "la carte in use: a word, a person and a metro station, each revealed with a tap and rated
+  Got it, until All caught up"
 - Demo Reduce Motion still `alt`: "A single word, petrichor, alone on the screen"
 - Screenshots (`alt`), in this order, with an optional one-line caption under each:
-  1. person: "A person card, revealed: a silhouette portrait, the name Nora Vale, “runs the corner bakery”, and the
+  1. person: "A person card, revealed: a portrait of Hermann Ebbinghaus, “Discovered the forgetting curve”, and the
      Forgot and Got it buttons"
-  2. widget: "The small Home Screen widget: 8 to review, and a 9-day streak shown as a grid of dots" · caption: Your
+  2. metro (once added): "A metro card: Paris line 1 as a strip of stations, one of them hidden behind a question
+     mark" · caption: Learn the metro, stop by stop
+  3. widget: "The small Home Screen widget: 8 to review, and a 9-day streak shown as a grid of dots" · caption: Your
      streak on the Home Screen
 - Three lines (bold lead, then the line):
   - **One deck.** Words, facts and people, one card at a time.
