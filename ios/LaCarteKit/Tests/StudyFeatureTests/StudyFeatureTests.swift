@@ -631,7 +631,7 @@ struct StudyFeatureTests {
       $0.date = .constant(Date(timeIntervalSince1970: 1_000))
     }
 
-    await store.send(.textTapped(.front))
+    await store.send(.editRequested(.front))
     await store.send(.cardTapped) {
       $0.isRevealed = true
       $0.revealedAt = Date(timeIntervalSince1970: 1_000)
@@ -639,36 +639,35 @@ struct StudyFeatureTests {
     await store.send(.cardTapped)
   }
 
-  @Test func tappingARevealedSideEditsItOneAtATime() async {
+  @Test func editingARevealedSideEditsItOneAtATime() async {
     let store = TestStore(initialState: revealed(cards)) { StudyFeature() }
 
-    await store.send(.textTapped(.front)) {
+    await store.send(.editRequested(.front)) {
       $0.editing = .front
       $0.draft = "serendipity"
     }
-    await store.send(.textTapped(.back))
+    await store.send(.editRequested(.back))
     await store.send(.editEnded) {
       $0.editing = nil
     }
-    await store.send(.textTapped(.back)) {
+    await store.send(.editRequested(.back)) {
       $0.editing = .back
       $0.draft = "finding something good without looking for it"
     }
   }
 
-  /// A double-tap on the text is two single taps: the first starts the edit, the second changes nothing (spec 044
-  /// decision 2).
-  @Test func aSecondTextTapWhileEditingChangesNothing() async {
+  /// A tap-then-hold seen by both the double tap and the long press edits once (spec 050 decision 3).
+  @Test func aSecondEditRequestWhileEditingChangesNothing() async {
     let store = TestStore(initialState: revealed(cards)) { StudyFeature() }
 
-    await store.send(.textTapped(.back)) {
+    await store.send(.editRequested(.back)) {
       $0.editing = .back
       $0.draft = "finding something good without looking for it"
     }
-    await store.send(.textTapped(.back))
+    await store.send(.editRequested(.back))
   }
 
-  @Test func aTextTapRightAfterTheRevealIsTheRevealsSecondTap() async {
+  @Test func anEditRequestRightAfterTheRevealIsStillTheReveal() async {
     let revealedAt = Date(timeIntervalSince1970: 1_000)
     let now = LockIsolated(revealedAt)
     let store = TestStore(initialState: studying(cards)) {
@@ -682,9 +681,9 @@ struct StudyFeatureTests {
       $0.revealedAt = revealedAt
     }
     now.setValue(revealedAt.addingTimeInterval(0.4))
-    await store.send(.textTapped(.front))
+    await store.send(.editRequested(.front))
     now.setValue(revealedAt.addingTimeInterval(0.6))
-    await store.send(.textTapped(.front)) {
+    await store.send(.editRequested(.front)) {
       $0.editing = .front
       $0.draft = "serendipity"
     }
@@ -705,7 +704,7 @@ struct StudyFeatureTests {
       }
     }
 
-    await store.send(.textTapped(.back)) {
+    await store.send(.editRequested(.back)) {
       $0.editing = .back
       $0.draft = "finding something good without looking for it"
     }
@@ -826,7 +825,7 @@ struct StudyFeatureTests {
     // `updateCard` is unimplemented: calling it fails the test.
     let store = TestStore(initialState: revealed(cards)) { StudyFeature() }
 
-    await store.send(.textTapped(.front)) {
+    await store.send(.editRequested(.front)) {
       $0.editing = .front
       $0.draft = "serendipity"
     }
@@ -836,7 +835,7 @@ struct StudyFeatureTests {
     await store.send(.editEnded) {
       $0.editing = nil
     }
-    await store.send(.textTapped(.back)) {
+    await store.send(.editRequested(.back)) {
       $0.editing = .back
       $0.draft = "finding something good without looking for it"
     }
@@ -895,7 +894,7 @@ struct StudyFeatureTests {
       $0.cards[0] = self.cards[0]
       $0.editFailed = true
     }
-    await store.send(.textTapped(.front)) {
+    await store.send(.editRequested(.front)) {
       $0.editing = .front
       $0.draft = "serendipity"
       $0.editFailed = false
@@ -948,7 +947,7 @@ struct StudyFeatureTests {
     }
 
     await store.send(.scenePhaseChanged(.active))
-    await store.send(.textTapped(.back)) {
+    await store.send(.editRequested(.back)) {
       $0.editing = .back
       $0.draft = "finding something good without looking for it"
     }
@@ -974,7 +973,7 @@ struct StudyFeatureTests {
       $0.cards[0].setText("a happy accident", for: .back)
       $0.isSavingEdit = true
     }
-    await store.send(.textTapped(.front))
+    await store.send(.editRequested(.front))
     await store.send(.scenePhaseChanged(.active))
     var saved = cards[0]
     saved.setText("a happy accident", for: .back)

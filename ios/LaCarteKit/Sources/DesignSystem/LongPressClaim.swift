@@ -2,13 +2,15 @@ import SwiftUI
 import UIKit
 
 /// Marks a view that keeps its own long press: an enclosing one (Study's menu, spec 046) doesn't begin on a touch this
-/// recognizer receives. It does nothing and recognizes alongside everything, so a tap, a drag or a scroll after a hold
-/// still works.
+/// recognizer receives. It calls `onBegan` (if any) when the hold begins, and recognizes alongside everything, so a
+/// tap, a drag or a scroll after a hold still works.
 public struct LongPressClaim: UIGestureRecognizerRepresentable {
   public var isEnabled: Bool
+  public var onBegan: (() -> Void)?
 
-  public init(isEnabled: Bool = true) {
+  public init(isEnabled: Bool = true, onBegan: (() -> Void)? = nil) {
     self.isEnabled = isEnabled
+    self.onBegan = onBegan
   }
 
   public func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
@@ -22,6 +24,10 @@ public struct LongPressClaim: UIGestureRecognizerRepresentable {
 
   public func updateUIGestureRecognizer(_ recognizer: Recognizer, context: Context) {
     recognizer.isEnabled = isEnabled
+  }
+
+  public func handleUIGestureRecognizerAction(_ recognizer: Recognizer, context: Context) {
+    if recognizer.state == .began { onBegan?() }
   }
 
   public final class Coordinator: NSObject, UIGestureRecognizerDelegate {

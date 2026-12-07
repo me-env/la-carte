@@ -14,7 +14,8 @@ public struct StudyFeature {
   public struct State: Equatable {
     var cards: IdentifiedArrayOf<Card> = []
     var isRevealed = false
-    /// When the answer was shown: a text tap within 0.5 s is the reveal's second tap, not an edit (spec 044).
+    /// When the answer was shown: a double tap or a long press within 0.5 s is still the reveal, not an edit or a
+    /// quick report (specs 044, 050).
     var revealedAt: Date?
     var isReviewing = false
     var phase: Phase = .loading
@@ -27,6 +28,8 @@ public struct StudyFeature {
     /// The grade a drag released: the rating row keeps echoing it until the next card (spec 019).
     var releasedRating: Rating?
     var isReportMenuShown = false
+    /// The menu sheet shows the quick report (Ask + the reasons, a double tap) rather than the full menu (spec 050).
+    var isQuickReport = false
     /// The day's steps from the last `/stats` (spec 021); nil until the first load answers.
     var ladder: Ladder?
     var isMilestonesShown = false
@@ -168,7 +171,10 @@ public struct StudyFeature {
     case onAppear
     case revealTapped
     case cardTapped
-    case textTapped(State.Field)
+    /// A double tap on the revealed card outside its editable text: the quick report (spec 050).
+    case cardDoubleTapped
+    /// A double tap, a long press or VoiceOver's "Edit" on a side's editable text (spec 050).
+    case editRequested(State.Field)
     case editEnded
     case ratingTapped(Rating)
     case swipeChanged(fraction: Double)
@@ -361,7 +367,14 @@ public struct StudyFeature {
         state.revealedAt = date.now
         return .none
 
-      case let .textTapped(field):
+      case .cardDoubleTapped:
+        guard state.canReport, !state.isReportMenuShown else { return .none }
+        if let revealedAt = state.revealedAt, date.now < revealedAt.addingTimeInterval(0.5) { return .none }
+        state.isQuickReport = true
+        state.isReportMenuShown = true
+        return .none
+
+      case let .editRequested(field):
         guard state.isRevealed, state.editing == nil, !state.isSavingEdit, state.phase == .studying,
           state.canEditInline, let card = state.cards.first
         else { return .none }
@@ -529,11 +542,13 @@ public struct StudyFeature {
 
       case .reportActionTapped:
         guard state.canReport else { return .none }
+        state.isQuickReport = false
         state.isReportMenuShown = true
         return .none
 
       case .longPressed:
         guard state.canOpenMenu else { return .none }
+        state.isQuickReport = false
         state.isReportMenuShown = true
         return .none
 

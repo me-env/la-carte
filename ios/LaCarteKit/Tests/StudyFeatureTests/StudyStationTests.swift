@@ -16,8 +16,8 @@ struct StudyStationTests {
     for card in [strip, lines] {
       #expect(!revealed(card).canEditInline)
       let store = TestStore(initialState: revealed(card)) { StudyFeature() }
-      await store.send(.textTapped(.front))
-      await store.send(.textTapped(.back))
+      await store.send(.editRequested(.front))
+      await store.send(.editRequested(.back))
     }
   }
 
@@ -76,8 +76,8 @@ struct StudyStationTests {
     for card in maps {
       #expect(!revealed(card).canEditInline)
       let store = TestStore(initialState: revealed(card)) { StudyFeature() }
-      await store.send(.textTapped(.front))
-      await store.send(.textTapped(.back))
+      await store.send(.editRequested(.front))
+      await store.send(.editRequested(.back))
     }
   }
 

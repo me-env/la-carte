@@ -401,7 +401,7 @@ struct StudyInstantFrameTests {
 
     await store.send(.revealTapped)
     clock.withValue { $0 += 1 }
-    await store.send(.textTapped(.back))
+    await store.send(.editRequested(.back))
     await store.send(.draftChanged("lasting a moment"))
     await store.send(.editEnded)
     #expect(snapshot?.cards.first?.back == "lasting a moment")

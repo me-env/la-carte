@@ -224,7 +224,7 @@ struct StudyActivityTests {
       $0.apiClient.updateCard = { _, _, _ in saved }
     }
 
-    await store.send(.textTapped(.back)) {
+    await store.send(.editRequested(.back)) {
       $0.editing = .back
       $0.draft = "finding something good without looking for it"
     }

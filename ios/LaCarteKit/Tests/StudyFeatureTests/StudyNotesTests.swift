@@ -31,11 +31,11 @@ struct StudyNotesTests {
     #expect(!revealed(nameToDescription).canEditInline)  // a person card is never edited in place (014d #9)
   }
 
-  @Test func tappingAPersonCardsTextDoesNothing() async {
+  @Test func aPersonCardsTextIsNeverEditedInline() async {
     let store = TestStore(initialState: revealed(photoToNameAndDescription)) { StudyFeature() }
 
-    await store.send(.textTapped(.front))
-    await store.send(.textTapped(.back))
+    await store.send(.editRequested(.front))
+    await store.send(.editRequested(.back))
   }
 
   @Test func aReverseCardEditsItsShownSidesFromTheNotesFields() async {
@@ -53,7 +53,7 @@ struct StudyNotesTests {
       }
     }
 
-    await store.send(.textTapped(.front)) {
+    await store.send(.editRequested(.front)) {
       $0.editing = .front
       $0.draft = "the menu — and the map"
     }

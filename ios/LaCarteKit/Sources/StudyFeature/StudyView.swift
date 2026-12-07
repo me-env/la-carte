@@ -361,39 +361,16 @@ public struct StudyView: View {
   /// The app section is last, so the card's actions stay nearest the card (spec 046).
   private var reportMenu: some View {
     List {
-      if store.canReport {
+      // A double tap's quick report: Ask, then the reasons as plain rows (specs 015, 050).
+      if store.isQuickReport {
         Section {
           menuItem("Ask about this card", id: "study.report.ask") { store.send(.askTapped) }
-          Menu {
-            ForEach(Self.reportReasons, id: \.reason) { reason, title in
-              Button(title) { store.send(.reportReasonTapped(reason)) }
-                .accessibilityIdentifier("study.report.\(reason.rawValue)")
-            }
-          } label: {
-            Text("Report a problem…")
-              .frame(maxWidth: .infinity, alignment: .leading)
-              .contentShape(Rectangle())
+          ForEach(Self.reportReasons, id: \.reason) { reason, title in
+            menuItem(title, id: "study.report.\(reason.rawValue)") { store.send(.reportReasonTapped(reason)) }
           }
-          .menuRowStyle(id: "study.report.reasons")
         }
-      }
-      // Spec 049: a map card's data notice, linked to OpenStreetMap's copyright page.
-      if let attribution = store.mapAttribution {
-        Section {
-          Button { store.send(.mapCreditTapped) } label: {
-            Text(attribution)
-              .font(.meta)
-              .foregroundStyle(Theme.secondaryInk)
-              .padding(.vertical, Theme.Spacing.s)
-              .frame(maxWidth: .infinity, alignment: .leading)
-          }
-          .menuRowStyle(id: "study.menu.mapCredit")
-        }
-      }
-      Section {
-        menuItem("Settings", id: "study.menu.settings") { store.send(.settingsTapped) }
-        menuItem("Connect an AI App", id: "study.menu.connect") { store.send(.connectTapped) }
-        menuItem("Send Feedback", id: "study.menu.feedback") { store.send(.feedbackTapped) }
+      } else {
+        fullMenu
       }
     }
     .listSectionSpacing(.compact)
@@ -426,6 +403,45 @@ public struct StudyView: View {
     }
     .task(id: store.isFeedbackShown) {
       if store.isFeedbackShown { await Self.identifyAlertTextField("study.feedback.message") }
+    }
+  }
+
+  /// The long press's menu: the card's section (Ask, "Report a problem…"), the map credit, the app section (046).
+  @ViewBuilder
+  private var fullMenu: some View {
+    if store.canReport {
+      Section {
+        menuItem("Ask about this card", id: "study.report.ask") { store.send(.askTapped) }
+        Menu {
+          ForEach(Self.reportReasons, id: \.reason) { reason, title in
+            Button(title) { store.send(.reportReasonTapped(reason)) }
+              .accessibilityIdentifier("study.report.\(reason.rawValue)")
+          }
+        } label: {
+          Text("Report a problem…")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .menuRowStyle(id: "study.report.reasons")
+      }
+    }
+    // Spec 049: a map card's data notice, linked to OpenStreetMap's copyright page.
+    if let attribution = store.mapAttribution {
+      Section {
+        Button { store.send(.mapCreditTapped) } label: {
+          Text(attribution)
+            .font(.meta)
+            .foregroundStyle(Theme.secondaryInk)
+            .padding(.vertical, Theme.Spacing.s)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .menuRowStyle(id: "study.menu.mapCredit")
+      }
+    }
+    Section {
+      menuItem("Settings", id: "study.menu.settings") { store.send(.settingsTapped) }
+      menuItem("Connect an AI App", id: "study.menu.connect") { store.send(.connectTapped) }
+      menuItem("Send Feedback", id: "study.menu.feedback") { store.send(.feedbackTapped) }
     }
   }
 

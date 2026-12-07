@@ -152,6 +152,8 @@ struct StudyCardView: View {
         TapGesture().onEnded { sendAnimated(.cardTapped) },
         isEnabled: !isPast && editing == nil
       )
+      // Off on a hidden card, so the reveal tap never waits for a second tap; editable text's own double tap wins.
+      .gesture(TapGesture(count: 2).onEnded { store.send(.cardDoubleTapped) }, isEnabled: canReport)
       // Off unless `canRate` (so never while editing); a pan needs movement, so taps pass through.
       .gesture(
         RatingPan(isEnabled: canRate, isScrollable: isCardScrollable) { start, translation in
@@ -235,7 +237,7 @@ struct StudyCardView: View {
   private func side(_ field: StudyFeature.State.Field, text: String, font: CardFont, color: ThemeColor) -> some View {
     let lineSpacing = font.lineSpacing(cardStyle)
     let name = field == .front ? "front" : "back"
-    // Without a tap of their own, person and station texts keep the card's long press (menu).
+    // Person and station texts aren't editable: they keep the card's double tap (quick report) and long press (menu).
     let canEdit = !isPast && isRevealed && editing == nil && store.canEditInline
     if editing == field {
       // The draft as text sizes the slot and the field draws over it from the same first baseline: a multi-line
@@ -274,13 +276,14 @@ struct StudyCardView: View {
       .animation(Theme.Motion.standard) { $0.foregroundStyle(color) }
       .id(field)
       .allowsHitTesting(editing == nil)
-      // A pan (rating, edge swipe) that begins makes the tap fail: UIKit recognizers are exclusive by default.
-      .gesture(TapGesture().onEnded { store.send(.textTapped(field)) }, isEnabled: canEdit)
-      // Its long press too, so the card's (the menu) never claims editable text (spec 046 decision 3).
-      .gesture(LongPressClaim(isEnabled: canEdit))
+      // A double tap or a long press edits; a single tap does nothing (spec 050). A pan (rating, edge swipe) that
+      // begins makes the double tap fail: UIKit recognizers are exclusive by default.
+      .gesture(TapGesture(count: 2).onEnded { store.send(.editRequested(field)) }, isEnabled: canEdit)
+      // Claimed, so the card's long press (the menu) never begins on editable text (spec 046 decision 3).
+      .gesture(LongPressClaim(isEnabled: canEdit) { store.send(.editRequested(field)) })
       .accessibilityActions {
         if canEdit {
-          Button("Edit") { store.send(.textTapped(field)) }
+          Button("Edit") { store.send(.editRequested(field)) }
         }
         cardActions
       }
