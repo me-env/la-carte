@@ -69,9 +69,10 @@ Metro data: contains data from Île-de-France Mobilités (ODbL, Licence Ouverte 
 
 ## What's New (≤ 4000)
 
-Version 1.0.6 (first update after 1.0.0 on the App Store):
+Version 1.0.7 (first update after 1.0.0 on the App Store; replaces the pending 1.0.6, so its lines stay):
 
 ```
+- Paris metro stations on a real map: name the station from the area around it, or name the lines that serve it.
 - Tap the answer to edit a card.
 - Filter your deck by card type.
 - Hold the card to open the menu.
@@ -161,14 +162,14 @@ Alfred la Carte is a minimalist flashcard app: one deck, spaced repetition, and 
 ### What to Test
 
 ```
-Thanks for testing! This build adds accounts.
+Thanks for testing! This build puts Paris metro stations on a map.
 
-- Sign in with Apple or Google. You start with an empty deck.
-- Add a few cards (list button, then +), or connect your AI assistant over MCP and ask it to add some.
-- Study: tap to see the answer, then Forgot or Got it. Try dragging too.
-- Tap a revealed answer to edit it; hold the card to report or ask about it.
-- Add the widget to your Home Screen.
-- Settings: theme, Ask AI app, access tokens, sign out, delete account.
+- Ask your AI assistant (over MCP) to add the Paris metro to your deck. A station card shows a real map of the area around the station: name it. On a "lines" card, name the lines that serve it.
+- Tap a revealed answer to edit it; hold the card to open the menu.
+- Filter your deck by card type.
+- Add the widget to your Home Screen: its count should match the app.
+- Cards due in a few seconds show right away.
+- Tap the logo for the forgetting-curves chart, tap again to go back.
 
 Anything confusing, slow or broken? Send feedback from TestFlight (take a screenshot) and say what you expected.
 ```
