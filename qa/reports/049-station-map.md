@@ -1,8 +1,27 @@
 # QA: 049 Station map (Paris map cards)
 
-Verdict: **FAIL** (re-validation 2026-12-07: QA bug 1 and the critic fixes pass on both clients; **QA bug 2, the iOS
-accessibility tree, is still open**)
+Verdict: **PASS** (final re-validation 2026-12-07 after 77753be / merge 36f0d92: the last open bug, iOS map labels in
+the accessibility tree, is fixed; every criterion passes on iOS and web)
 Date: 2026-12-07 (first run 2026-12-06, commit 81a0d27) · Simulator: iPhone 17 Pro / iOS 27 · Branch `feat/049` (worktree `la-carte-wt/feat-049`)
+
+## Final re-validation, 2026-12-07 (after 36f0d92: labels, roundels, credit halo drawn in a Canvas)
+Runs (iOS only; web is unchanged since its PASS below):
+- `scripts/ios-ui-test.sh --split 049-mock -only-testing:…/StationMapUITests -only-testing:…/TransitUITests` ✅
+  9 passed, 0 failed, 2 `_liveAPI` skipped (2.5 min, 3 shards). This includes `testStationMap_study` with the strict
+  `assertMapOneElement` (no `XCTExpectFailure`) on all 6 map states × light/dark: 0 unidentified static texts inside
+  `study.map` (was 18 to 145), `study.map.credit` still found and contained, and the gallery (light + dark).
+  `qa/screenshots/049-mock/`.
+- `scripts/e2e.sh 049-e2e -only-testing:…/testStationMap_importedMap_liveAPI -only-testing:…/testTransit_importedStrip_liveAPI`
+  ✅ 2 passed. `qa/screenshots/049-e2e/` (La Défense: "Pont de Neuilly", roundel 1, credit, as before).
+
+Canvas drawing unchanged: every study screenshot of the pre-fix run (`049-mock-study/`, 24 files) was pixel-diffed against
+the new `049-mock/` (threshold 24/255, status bar excluded). Differences sit only on label and roundel glyph edges
+(1.6k to 8k px per 2.6 Mpx screen); side-by-side zooms (Châtelet front light, La Défense) show the same names, positions,
+halos (Pyramides over line 7, Hôtel de Ville over line 5, Pont de Neuilly over the Seine) and roundels: sub-pixel
+antialiasing only. The credit area differs by at most 27 px. Gallery screens (`gallery-station-map-{1..6}-{light,dark}`)
+were checked by eye: names, places, roundels, halos and credit as in the drawn-names table below, no clipped halo.
+
+Bugs: none open. Former bug 1 (map labels 17× in the tree) is **closed**. Bug 3 below was closed by the spec amendment.
 
 ## Re-validation, 2026-12-07 (after 346c049)
 Runs:
@@ -29,7 +48,7 @@ Fixes checked:
 | Band-only lines dropped | PASS | No 7bis on République (both clients) |
 | Credit halo | PASS | Credit readable over strokes in the corner (Châtelet line 5, République line 5) |
 | Châtelet bottom smear | PASS | Clean bottom edge on `study-map-front-*` and the web |
-| Bug 2: one accessibility element for the map | **FAIL** | See bug 1 below |
+| Bug 2: one accessibility element for the map | FAIL then, **PASS** after 36f0d92 | See the final re-validation above |
 | Bug 3: footer constant | Closed | Spec decision 17 amended (manager, 2026-12-06) |
 | Sampled crossing (2 pt) | Accepted | Manager decision; no visible crossing found on any fixture |
 
@@ -64,8 +83,8 @@ Test changes in this round (QA-owned):
   - The expected sets above are now exact, labels and places, with a WebKit override.
   - The leak check is a substring, not only an exact match.
 
-## Bugs (open)
-1. **iOS: map labels and map roundels are still in the accessibility tree, 17 times per label** (was bug 2). The fix
+## Bugs (closed in the final re-validation)
+1. **Closed (36f0d92).** **iOS: map labels and map roundels are still in the accessibility tree, 17 times per label** (was bug 2). The fix
    in 90aa42d (`.accessibilityHidden(true)` on the labels' `ForEach` and on the halo `ZStack`, in
    `DesignSystem/StationMap.swift`) does not change what XCUITest sees. The count is identical to before the fix.
    - Repro: `scripts/ios-ui-test.sh <run> -only-testing:LaCarteUITests/StationMapUITests/testStationMap_study`.
@@ -105,12 +124,12 @@ The screenshot folders cited below were overwritten by the 2026-12-07 runs (same
 | # | Result | Evidence |
 |---|---|---|
 | 1–18 | PASS (unit) | `scripts/api-test.sh` green, `api/tests/test_station_map.py`. Live check of decisions 10, 11 and 14 below |
-| 19 | PASS | `049-mock-study/study-map-front-{light,dark}.png`, `049-web/web/chromium/web-study-map-front-{390,1440}-{light,dark}.png`. 340 pt square centred; base map; strokes along tracks, fading at the edge; ringed centre; roundels at the edge crossings; credit bottom-trailing (≤ 6 pt from both edges, asserted); "?" under the map; the name absent from the tree before reveal |
+| 19 | PASS | `049-mock/study-map-front-{light,dark}.png` (final run; pre-fix `049-mock-study/`), `049-web/web/chromium/web-study-map-front-{390,1440}-{light,dark}.png`. 340 pt square centred; base map; strokes along tracks, fading at the edge; ringed centre; roundels at the edge crossings; credit bottom-trailing (≤ 6 pt from both edges, asserted); "?" under the map; the name absent from the tree before reveal |
 | 20 | PASS | `study-map-revealed-*`: name replaces "?"; map, credit and slot frames unchanged (±0.5 pt); **0 changed pixels** in the map square across the reveal (`changedPoints`, logged); rating row only after reveal. Web: Space, boxes ±0.5 px |
 | 21 | PASS | `study-linesmap-front-{light,dark}.png`, `web-study-linesmap-front-*`: no stroke, no map roundel, no line colour; every non-centre dot the same grey ring; "Châtelet" + five "?" roundels; the map label names no line |
 | 22 | PASS | `study-linesmap-revealed-*`, `study-linesmap-forest-revealed-light.png`: strokes and map roundels of 1 4 7 11 14 only; row filled `1 4 7 11 14`; off-line dots receded (visibly dimmer; web `opacity-30`); labels, dots, name and roundel row don't move (frames asserted). Labels identical on both faces (compared front/revealed shots) |
 | 23 | PASS | `study-map-shared-*`, `web-study-map-shared-*`: 8 + 9 drawn side by side along the shared track (web: two `study.map.stroke` paths, butt caps) |
-| 24 | **FAIL** | Names drawn as expected, iOS = web: Châtelet 7/7 + Sainte-Chapelle; République 6/8 + Pompidou Centre; Grands Boulevards Bonne Nouvelle, Opéra + Louvre; Sentier Bourse, Arts et Métiers + Louvre; La Défense Esplanade de La Défense, Pont de Neuilly. No wrapped label; no overlap (web `getBBox()`). **But bug 1**: line 7 runs through the last letter of "Louvre–Rivoli" (Châtelet, both cards, both clients) |
+| 24 | PASS (FAIL in the first run, fixed 2026-12-07; current drawn names in the re-validation table) | First run: names drawn as expected, iOS = web: Châtelet 7/7 + Sainte-Chapelle; République 6/8 + Pompidou Centre; Grands Boulevards Bonne Nouvelle, Opéra + Louvre; Sentier Bourse, Arts et Métiers + Louvre; La Défense Esplanade de La Défense, Pont de Neuilly. No wrapped label; no overlap (web `getBBox()`). **But bug 1**: line 7 runs through the last letter of "Louvre–Rivoli" (Châtelet, both cards, both clients) |
 | 25 | PASS | Light / dark / forest: `study-map-front-{light,dark}`, `study-map-forest-light`, `study-linesmap-forest{,-revealed}-light`. Base layers and dots use tokens; line colours unchanged (web: data colours as attributes) |
 | 26 | PASS | `study-map-menu-{light,dark}.png`, `web-study-map-menu-390-*`: the map-data row shows the full `map.attribution`. iOS: tapping it brought Safari to the foreground (`study-map-menu-safari-light.png` is black: Safari was still drawing). The URL is from the unit test. Web: `href` https://www.openstreetmap.org/copyright, `_blank`, `noopener`. A double tap on the revealed name opens no editor and no keyboard |
 | 27 | PASS (see bug 3) | iOS `editor-station-map-{light,dark}.png`: "Map", the IDFM attribution, then `editor.station.mapCredit` "Map data © OpenStreetMap contributors (ODbL)" under it. The mock's map note holds only the map card; "Map next to Lines" is a unit test. Web `web-editor-station-map-390-*`: "Map", "Lines" (one note through the real API) |
@@ -142,7 +161,7 @@ The screenshot folders cited below were overwritten by the 2026-12-07 runs (same
 - [x] The hold menu on a map card shows the data row.
 - Dynamic Type / VoiceOver: deferred (docs/testing.md). Bug 2 is recorded because it breaks the spec's one-element contract, not as a VoiceOver test.
 
-## Bugs (first run; 1 and 3 closed on 2026-12-07, 2 open as bug 1 above)
+## Bugs (first run; all closed: 1 and 3 on 2026-12-07, 2 after 36f0d92)
 1. **Another station's line runs through the last letter of "Louvre–Rivoli"** (design notes, Neighbour rejects, tiers c–f:
    no other line in a label's first or last letter; AC 24). Both clients, the same shared layout.
    - Repro iOS: `LA_CARTE_API=mock-station-map`, first card (Châtelet map); also the Châtelet lines card.
