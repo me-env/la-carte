@@ -138,7 +138,7 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright:v${{ needs.changes.outputs.playwright }}-noble
       options: --ipc=host  # Playwright's recommendation for Chromium in Docker
-    timeout-minutes: 20  # tests ≈ 6 min (2 workers, Chromium + WebKit) + image pull ≈ 1–2
+    timeout-minutes: 30  # tests ≈ 18–19 min since spec 049 (2 workers, Chromium + WebKit) + image pull ≈ 1–2
     defaults:
       run:
         shell: bash -eo pipefail {0}  # the container's default shell is sh; tee never hides the exit code
