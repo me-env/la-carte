@@ -161,6 +161,28 @@ Two ways to sign, chosen by `auth_flags` in `ci/_env.sh`:
 CI never falls back to the Xcode account: if `CI` is set and the secret is missing, the job fails.
 With a key, xcodebuild uses the key's role and ignores the local certificate.
 
+### Certificates
+
+Only the export signs with a real certificate (the cloud-managed Apple Distribution one with the key, or the
+Mac's Apple Distribution certificate without). `ci/archive.sh` uses no certificate, profile or account: it builds
+with `CODE_SIGNING_ALLOWED=NO`, then ad hoc signs (`codesign -s -`) the widget and the app with their
+entitlements files, `$(LA_CARTE_APP_GROUP)` expanded from the target's build settings. Xcode refuses an ad hoc
+identity itself for targets with an App Group or Sign in with Apple ("requires a provisioning profile"), hence
+the separate `codesign`. `ci/verify-ipa.sh` checks that the exported signature still carries both entitlements.
+
+Why: until 2026-12-07 the archive used automatic signing, which signs archives with an **Apple Development**
+certificate. A CI runner starts with an empty keychain, so `-allowProvisioningUpdates` created a new
+"Apple Development: Created via API" certificate through the key on **every** run (one per run from 2026-11-29,
+creation times match each Archive step). Their private keys died with the runners. After 11 of them the team hit
+Apple's certificate limit and the v1.0.6 TestFlight archive failed ("Choose a certificate to revoke",
+[run 47730327076](https://github.com/me-env/la-carte/actions/runs/47730327076)). Revoking those certificates is
+harmless (nothing can sign with them); developer.apple.com → Certificates.
+
+Verified 2026-12-07 on the Mac (Xcode 27.2): the archive is ad hoc signed, `codesign --verify --deep --strict`
+passes, and the app carries the App Group and `applesignin`, the widget the App Group. The export from such an
+archive is not verified yet: the first Ad Hoc or TestFlight run with this change is the check (verify-ipa fails
+loudly if an entitlement is lost).
+
 `CI` (`.github/workflows/ci.yml`) runs on every PR and push to main: API tests, the API Docker image build (`docs/deploy.md`), iOS unit tests, UI tests
 (mock deck), and live E2E. Before the UI tests, `ci/boot-simulator.sh` boots the simulator and switches its
 appearance once with `simctl ui` (otherwise `XCUIDevice.shared.appearance` had no effect on the macos-26 runner and
