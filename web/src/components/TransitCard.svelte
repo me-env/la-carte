@@ -97,7 +97,9 @@
   {#if transit.angle === "map" && transit.map}
     <!-- A station map (spec 049): the map, then at 24 px the answer slot ("?", then the name) or the lines block. -->
     <div class="flex flex-col items-center gap-6">
-      <div class="w-full max-w-strip">
+      <!-- The map shrinks to leave the answer its room in a short stage (a 600 px desktop column), so the "?" and the
+           name are drawn whole, in the same place on both faces. -->
+      <div class={transit.map.ask === "lines" ? "map-fit-lines" : "map-fit"}>
         <StationMap map={transit.map} {revealed} />
       </div>
       {#if transit.map.ask === "lines"}

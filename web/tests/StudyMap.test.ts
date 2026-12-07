@@ -170,4 +170,17 @@ describe("a lines map card", () => {
     // Dots on none of the drawn lines recede.
     expect(screen.getByTestId("study.map").querySelectorAll("circle.opacity-30").length).toBeGreaterThan(0);
   });
+
+  // A 600 px desktop column leaves the stage ~390 px: a fixed 340 px map pushed the answer out of it (QA 049, 1440).
+  // The map's box is sized from the stage's height minus the answer's room (app.css map-fit), the same on both faces.
+  it.each([
+    ["the name", mapCard, "map-fit"],
+    ["the lines", linesCard, "map-fit-lines"],
+  ])("leaves room under the map for %s, before and after reveal", async (_, card, fit) => {
+    await shown(card);
+    const box = () => screen.getByTestId("study.map").parentElement!;
+    expect(box().className).toBe(fit);
+    await press(" ");
+    expect(box().className).toBe(fit);
+  });
 });
