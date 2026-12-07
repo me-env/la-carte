@@ -28,24 +28,23 @@ public struct StationMap: View {
         dots(layout.dots.filter(\.isOnLine))
         dots(layout.dots.filter { !$0.isOnLine })
           .opacity(map.ask == .lines && revealed ? Theme.Station.mapOffLineDot : 1)
-        ForEach(layout.roundels, id: \.line.line) { roundel in
+        drawn(layout.roundels, at: \.rect) { roundel in
           LineRoundel(line: roundel.line, size: Theme.Station.mapRoundel, font: Theme.Station.mapRoundelFont)
             .dynamicTypeSize(.large)
-            .position(x: roundel.rect.midX, y: roundel.rect.midY)
         }
         .opacity(showsLines ? 1 : 0)
-        ForEach(layout.labels.indices, id: \.self) { index in
-          label(layout.labels[index])
-        }
-        // Spoken in the map's one label: never their own elements (QA saw each name 17 times in the tree).
-        .accessibilityHidden(true)
+        drawn(layout.labels, at: \.rect, label)
+        drawn([layout.credit], at: \.self) { _ in halo(credit) }
       }
       .frame(width: Layout.side, height: Layout.side)
       .animation(Theme.Motion.standard, value: revealed)
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(Self.accessibilityLabel(map, revealed: revealed))
       .accessibilityIdentifier("study.map")
-      haloed(Text(map.credit).font(.system(size: Theme.Station.mapCredit)), Theme.secondaryInk)
+      credit
+        .foregroundStyle(Theme.secondaryInk)
+        .lineLimit(1)
+        .fixedSize()
         .position(x: layout.credit.midX, y: layout.credit.midY)
         .accessibilityIdentifier("study.map.credit")
     }
@@ -121,34 +120,52 @@ public struct StationMap: View {
     }
   }
 
+  private var credit: Text {
+    Text(map.credit).font(.system(size: Theme.Station.mapCredit))
+  }
+
+  /// Draws each item's view centred on its rect, as pixels: a `Canvas` has no accessibility children, so the map's
+  /// texts and their halo copies stay out of the tree (XCUITest still saw them under `accessibilityHidden`).
+  private func drawn<Item, Content: View>(
+    _ items: [Item], at rect: @escaping (Item) -> CGRect, @ViewBuilder _ content: @escaping (Item) -> Content
+  ) -> some View {
+    Canvas { context, _ in
+      for index in items.indices {
+        guard let symbol = context.resolveSymbol(id: index) else { continue }
+        let rect = rect(items[index])
+        context.draw(symbol, at: CGPoint(x: rect.midX, y: rect.midY))
+      }
+    } symbols: {
+      ForEach(items.indices, id: \.self) { index in
+        content(items[index]).tag(index)
+      }
+    }
+  }
+
   private func label(_ label: Layout.Label) -> some View {
     let text =
       label.isPlace
       ? Text(label.text).font(Theme.Station.mapPlaceFont).kerning(Theme.Station.mapPlaceTracking)
       : Text(label.text).font(Theme.Station.mapLabelFont)
-    return haloed(text, label.isPlace ? Theme.recededInk : Theme.ink)
-      .position(x: label.rect.midX, y: label.rect.midY)
-  }
-
-  /// One line of text over a `background` halo: the text drawn 16 times on a circle under itself.
-  private func haloed(_ text: Text, _ ink: some ShapeStyle) -> some View {
-    text
-      .foregroundStyle(ink)
+    return text
+      .foregroundStyle(label.isPlace ? Theme.recededInk : Theme.ink)
       .lineLimit(1)
       .fixedSize()
-      .background {
-        ZStack {
-          ForEach(0..<16, id: \.self) { step in
-            let angle = Double(step) * .pi / 8
-            text
-              .foregroundStyle(Theme.background)
-              .lineLimit(1)
-              .fixedSize()
-              .offset(x: Theme.Station.mapHalo * cos(angle), y: Theme.Station.mapHalo * sin(angle))
-          }
-        }
-        .accessibilityHidden(true)
+      .background { halo(text) }
+  }
+
+  /// A `background` halo for one line of text: the text drawn 16 times on a circle, to go under it.
+  private func halo(_ text: Text) -> some View {
+    ZStack {
+      ForEach(0..<16, id: \.self) { step in
+        let angle = Double(step) * .pi / 8
+        text
+          .foregroundStyle(Theme.background)
+          .lineLimit(1)
+          .fixedSize()
+          .offset(x: Theme.Station.mapHalo * cos(angle), y: Theme.Station.mapHalo * sin(angle))
       }
+    }
   }
 
   /// Fades its content to clear over the outer `mapFade` of the square.
