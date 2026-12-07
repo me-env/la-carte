@@ -93,7 +93,7 @@ export interface TransitMap {
   edges: MapEdge[];
   lines: TransitLine[];
   base: MapBase;
-  /** The short credit in the map's corner; `attribution` is the full notice (Study menu). */
+  /** A short credit, not drawn on the map; `attribution` is the full notice (Study menu). */
   credit: string;
   attribution: string;
 }

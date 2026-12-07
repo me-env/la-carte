@@ -142,7 +142,7 @@ public enum Theme {
     public static let mapFade: CGFloat = 20
     /// Between a dot's ring and its label.
     public static let mapLabelGap: CGFloat = 4
-    /// What a label keeps clear of other dots, roundels, labels and the credit.
+    /// What a label keeps clear of other dots, roundels and labels.
     public static let mapLabelClearance: CGFloat = 4
     /// How much of other lines' strokes may lie inside a neighbour label crossed through its middle, × its height.
     public static let mapLabelCrossing: CGFloat = 1.5
@@ -159,8 +159,6 @@ public enum Theme {
     /// A lines card's revealed dot on none of the drawn lines.
     public static let mapOffLineDot = 0.3
     public static let mapRoad: CGFloat = 3
-    /// The corner credit's size; it never scales.
-    public static let mapCredit: CGFloat = 9
     /// Station names to read.
     public static let mapLabelFont = Font.footnote
     /// Landmarks: map furniture, uppercased and tracked.

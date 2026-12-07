@@ -5,7 +5,7 @@ import UIKit
 extension StationMap {
   /// Where everything on a map goes (spec 049 "Design notes"), computed from the payload and the label sizes alone,
   /// so both faces of a card share it. Placed in priority order, a later item never moving an earlier one: the
-  /// credit's box, the target, roundels, neighbour labels (nearest the target first), then at most
+  /// target, roundels, neighbour labels (nearest the target first), then at most
   /// `mapPlaceLimit` places. A label that fits nowhere is dropped, never squeezed. Points are in the 340 pt square.
   struct Layout: Equatable {
     var casings: [Casing] = []
@@ -13,7 +13,6 @@ extension StationMap {
     var dots: [Dot] = []
     var roundels: [Roundel] = []
     var labels: [Label] = []
-    var credit: CGRect = .zero
 
     struct Casing: Equatable {
       var points: [CGPoint]
@@ -63,7 +62,6 @@ extension StationMap {
     struct Measure {
       var label: (String) -> CGSize
       var place: (String) -> CGSize
-      var credit: (String) -> CGSize
 
       /// The fonts the view draws with, at a text size.
       static func system(_ category: UIContentSizeCategory) -> Measure {
@@ -71,11 +69,9 @@ extension StationMap {
         let label = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: traits)
         let caption = UIFont.preferredFont(forTextStyle: .caption2, compatibleWith: traits)
         let place = UIFont.systemFont(ofSize: caption.pointSize, weight: .semibold)
-        let credit = UIFont.systemFont(ofSize: Theme.Station.mapCredit)
         return Measure(
           label: { size($0, label, kern: 0) },
-          place: { size($0, place, kern: Theme.Station.mapPlaceTracking) },
-          credit: { size($0, credit, kern: 0) }
+          place: { size($0, place, kern: Theme.Station.mapPlaceTracking) }
         )
       }
 
@@ -157,12 +153,6 @@ extension StationMap {
         )
       }
 
-      // (1) The credit's box, bottom-trailing, 2 pt in.
-      let creditSize = measure.credit(map.credit)
-      credit = CGRect(
-        x: Self.side - 2 - creditSize.width, y: Self.side - 2 - creditSize.height,
-        width: creditSize.width, height: creditSize.height
-      )
       placeRoundels(map, strokes: strokes, own: linesAt[0] ?? [])
       placeNeighbours(map, measure: measure, segments: segments)
       placePlaces(map, measure: measure, segments: segments)
@@ -170,7 +160,7 @@ extension StationMap {
 
     // MARK: Placement
 
-    private var taken: [CGRect] { [credit] + roundels.map(\.rect) + labels.map(\.rect) }
+    private var taken: [CGRect] { roundels.map(\.rect) + labels.map(\.rect) }
 
     private func hitsDot(_ rect: CGRect, except station: Int? = nil, padding: CGFloat) -> Bool {
       dots.contains { $0.station != station && $0.rect.insetBy(dx: -padding, dy: -padding).intersects(rect) }

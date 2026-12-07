@@ -18,11 +18,11 @@
   import type { TransitMap } from "../lib/types";
 
   // A station map (spec 049 "Design notes"): one inline 340 px SVG square. Bottom up: parks, water, roads, the lines'
-  // casing then their strokes (all faded over the outer 20 px by one mask), dots, roundels, neighbour labels, places,
-  // the corner credit. `ask` lines: no strokes or roundels on the front, every dot the same neutral ring; on reveal
-  // they fade in and dots on none of the lines recede. Labels come from one layout per payload (`layoutMap`), measured
-  // here with `getBBox()`, so both faces have the same labels in the same places. Line colours are SVG attributes
-  // (data); everything else is a token class.
+  // casing then their strokes (all faded over the outer 20 px by one mask), dots, roundels, neighbour labels, places;
+  // no corner credit (the Study menu and the station view carry it). `ask` lines: no strokes or roundels on the front,
+  // every dot the same neutral ring; on reveal they fade in and dots on none of the lines recede. Labels come from one
+  // layout per payload (`layoutMap`), measured here with `getBBox()`, so both faces have the same labels in the same
+  // places. Line colours are SVG attributes (data); everything else is a token class.
   let { map, revealed }: { map: TransitMap; revealed: boolean } = $props();
 
   const id = $props.id();
@@ -33,7 +33,6 @@
 
   /** Every text the layout measures, drawn invisibly once to read its box. */
   const texts = $derived<{ kind: TextKind; text: string }[]>([
-    { kind: "credit", text: map.credit },
     ...map.stations.flatMap((s, i) =>
       i > 0 && s.inside && s.name !== null ? [{ kind: "station" as const, text: s.name }] : [],
     ),
@@ -42,7 +41,6 @@
   const textClass: Record<TextKind, string> = {
     station: "text-footnote",
     place: "text-caption2 font-semibold tracking-map-place",
-    credit: "text-map-credit",
   };
   const halo = "stroke-background";
 
@@ -195,18 +193,6 @@
           {label.text}
         </text>
       {/each}
-      <text
-        class={[textClass.credit, halo, "fill-ink-secondary"]}
-        x={layout.credit.x}
-        y={layout.credit.y + layout.credit.height / 2}
-        dominant-baseline="central"
-        paint-order="stroke"
-        stroke-width={2 * m.halo}
-        stroke-linejoin="round"
-        data-testid="study.map.credit"
-      >
-        {map.credit}
-      </text>
     {/if}
 
     <!-- Each text once, invisible, for its box. -->

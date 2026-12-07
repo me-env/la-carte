@@ -26,8 +26,7 @@ Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
 
 // No text layout: an SVG text's box from its length and font class (the station map measures its labels, spec 049).
 if (!("getBBox" in SVGElement.prototype)) {
-  const kindOf = (el: Element) =>
-    el.classList.contains("text-map-credit") ? "credit" : el.classList.contains("text-caption2") ? "place" : "station";
+  const kindOf = (el: Element) => (el.classList.contains("text-caption2") ? "place" : "station");
   Object.defineProperty(SVGElement.prototype, "getBBox", {
     value(this: SVGElement) {
       const { width, height } = textBox(this.textContent ?? "", kindOf(this));

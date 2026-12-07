@@ -34,9 +34,9 @@ struct StationMapLayoutTests {
   }
 
   @Test(arguments: maps.indices)
-  func noTwoLabelsRoundelsOrTheCreditComeWithin4Points(_ index: Int) {
+  func noTwoLabelsOrRoundelsComeWithin4Points(_ index: Int) {
     let layout = Self.layout(Self.maps[index])
-    let boxes = [layout.credit] + layout.roundels.map(\.rect) + layout.labels.map(\.rect)
+    let boxes = layout.roundels.map(\.rect) + layout.labels.map(\.rect)
     for i in boxes.indices {
       #expect(Layout.frame.contains(boxes[i]), "\(boxes[i]) leaves the square")
       for j in boxes.indices where j > i {
@@ -188,7 +188,6 @@ struct StationMapLayoutTests {
     let measure = Layout.Measure.system(.large)
     #expect(measure.label("Cité").height == 16)
     #expect(measure.place("LOUVRE").height == 14)
-    #expect(measure.credit("© OpenStreetMap").height == 11)
   }
 
   @Test func everyLineGetsOneRoundelInsideTheSquare() {

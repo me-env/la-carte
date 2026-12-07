@@ -61,8 +61,8 @@ export interface Size {
   height: number;
 }
 
-/** What a text measures: a neighbour's name, a place (already uppercased) or the corner credit. */
-export type TextKind = "station" | "place" | "credit";
+/** What a text measures: a neighbour's name or a place (already uppercased). */
+export type TextKind = "station" | "place";
 export type Measure = (text: string, kind: TextKind) => Size;
 
 /** A window coordinate in the square's px. */
@@ -166,7 +166,6 @@ export interface MapRoundel {
 export interface MapLayout {
   roundels: MapRoundel[];
   labels: MapLabel[];
-  credit: Rect;
 }
 
 // Rect helpers, with CGRect's semantics so the rules read as on iOS.
@@ -274,19 +273,12 @@ function slot(c: Point, r: number, d: number, size: Size): Rect {
 }
 
 /** Places a map's roundels, neighbour labels and places, in priority order (design notes "Label priority"): the
- *  corner credit's box, the target, roundels, neighbours nearest the target first, then at most `placeLimit` places,
+ *  target, roundels, neighbours nearest the target first, then at most `placeLimit` places,
  *  nearest first. A later item never moves an earlier one; one that fits nowhere is dropped (AC 24). */
 export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
   const m = mapMetrics;
   const frame = inset({ x: 0, y: 0, width: side, height: side }, 2);
   const inner = { x: fade, y: fade, width: side - 2 * fade, height: side - 2 * fade };
-  const creditSize = measure(map.credit, "credit");
-  const credit = {
-    x: side - 2 - creditSize.width,
-    y: side - 2 - creditSize.height,
-    width: creditSize.width,
-    height: creditSize.height,
-  };
   const linesAt = linesAtStations(map);
 
   // Dots by station index, so a label can ignore its own.
@@ -297,7 +289,7 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
     const c = point(station.x, station.y);
     dots.set(index, { x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r });
   });
-  const taken: Rect[] = [credit];
+  const taken: Rect[] = [];
   const segments: { a: Point; b: Point; from: number; to: number }[] = [];
   const strokes = mapStrokes(map);
   for (const stroke of strokes) {
@@ -588,7 +580,7 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
     }
   }
 
-  return { roundels, labels, credit };
+  return { roundels, labels };
 }
 
 /** A place as drawn: uppercased in the string itself, so `getBBox()` measures what is drawn. */

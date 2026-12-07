@@ -25,15 +25,15 @@ const press = async (key: string) => {
   await fireEvent(window, new KeyboardEvent("keyup", { key, bubbles: true }));
 };
 const testids = (id: string) => screen.queryAllByTestId(id);
-/** Where every label, place and the credit sit: the same on both faces (AC 22). */
+/** Where every label and place sits: the same on both faces (AC 22). */
 const placement = () =>
-  ["study.map.label", "study.map.place", "study.map.credit"].flatMap((id) =>
+  ["study.map.label", "study.map.place"].flatMap((id) =>
     testids(id).map((el) => [el.textContent?.trim(), el.getAttribute("x"), el.getAttribute("y")]),
   );
 const lineColours = (card: Card) => card.transit!.map!.lines.map((line) => line.color);
 
 describe("a station map card", () => {
-  it("shows the map with lines, roundels, neighbour labels, places and the credit, '?' under it (AC 19)", async () => {
+  it("shows the map with lines, roundels, neighbour labels and places, no corner credit, '?' under it (AC 19)", async () => {
     await shown(mapCard);
     const map = screen.getByTestId("study.map");
     expect(screen.getByTestId("study.front").contains(map)).toBe(true);
@@ -42,12 +42,12 @@ describe("a station map card", () => {
     expect(testids("study.map.roundel").length).toBeGreaterThan(0);
     expect(testids("study.map.label").map((el) => el.textContent?.trim())).toContain("Pont Neuf");
     expect(testids("study.map.place").every((el) => el.textContent === el.textContent?.toUpperCase())).toBe(true);
-    expect(screen.getByTestId("study.map.credit").textContent?.trim()).toBe("© OpenStreetMap · IDFM");
-    // The credit has the labels' 2 px background halo.
-    for (const el of [screen.getByTestId("study.map.credit"), testids("study.map.label")[0]!]) {
-      expect([el.getAttribute("paint-order"), el.getAttribute("stroke-width")]).toEqual(["stroke", "4"]);
-      expect(el.getAttribute("class")).toContain("stroke-background");
-    }
+    // The credit lives in the Study menu and the station view only (owner, 2026-12-07).
+    expect(screen.queryByTestId("study.map.credit")).toBeNull();
+    // Labels have a 2 px background halo.
+    const label = testids("study.map.label")[0]!;
+    expect([label.getAttribute("paint-order"), label.getAttribute("stroke-width")]).toEqual(["stroke", "4"]);
+    expect(label.getAttribute("class")).toContain("stroke-background");
     // Line colours are data, drawn as attributes, unaltered.
     const strokes = new Set(testids("study.map.stroke").map((el) => el.getAttribute("stroke")));
     expect([...strokes].every((colour) => lineColours(mapCard).includes(colour!))).toBe(true);
