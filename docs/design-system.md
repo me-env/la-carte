@@ -174,7 +174,7 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
     sentence case. Places (landmarks): `.caption2` semibold, uppercased, tracking 0.6, `recededInk`. Both one line,
     2 pt `background` halo. Never italics, never a third style.
   - **One line, or nothing.** A map label never wraps, truncates or shrinks; one that fits nowhere is dropped (a
-    neighbour stays in the accessibility label). Priority: credit box, target, roundels, neighbours (nearest the
+    neighbour stays in the accessibility label). Priority: target, roundels, neighbours (nearest the
     target first), then at most 3 places (nearest first). A later label never moves an earlier one.
   - **A label belongs to its dot.** 4 pt off the ring, beside before diagonal before above/below (above/below may
     slide sideways, away from the target before toward it), away from the target first; never on or within 4 pt of another
