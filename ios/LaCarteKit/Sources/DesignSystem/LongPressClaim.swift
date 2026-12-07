@@ -2,8 +2,9 @@ import SwiftUI
 import UIKit
 
 /// Marks a view that keeps its own long press: an enclosing one (Study's menu, spec 046) doesn't begin on a touch this
-/// recognizer receives. It calls `onBegan` (if any) when the hold begins, and recognizes alongside everything, so a
-/// tap, a drag or a scroll after a hold still works.
+/// recognizer receives. It calls `onBegan` (if any) when the hold begins, and recognizes alongside everything, so
+/// without `onBegan` a tap, a drag or a scroll after a hold still works; with it, the hold's own action decides (Study's
+/// text starts an edit, which turns the rating drag off).
 public struct LongPressClaim: UIGestureRecognizerRepresentable {
   public var isEnabled: Bool
   public var onBegan: (() -> Void)?
