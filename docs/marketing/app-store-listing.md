@@ -69,13 +69,14 @@ Metro data: contains data from Île-de-France Mobilités (ODbL, Licence Ouverte 
 
 ## What's New (≤ 4000)
 
-Version 1.0.7 (first update after 1.0.0 on the App Store; replaces the pending 1.0.6, so its lines stay):
+Version 1.0.8 (first update after 1.0.0 on the App Store; replaces the pending 1.0.7, so its lines stay):
 
 ```
 - Paris metro stations on a real map: name the station from the area around it, or name the lines that serve it.
-- Tap the answer to edit a card.
+- Double-tap or hold a card's text to edit it.
+- Double-tap beside the answer to report a card or ask about it.
+- Hold the card to open the menu; the map credit now lives there.
 - Filter your deck by card type.
-- Hold the card to open the menu.
 - Widget fixes: the count matches the app, and today's mark is plain.
 - Cards due in a few seconds show right away.
 - A simpler forgetting-curves chart: tap the logo to open it, tap again to go back.
@@ -165,7 +166,7 @@ Alfred la Carte is a minimalist flashcard app: one deck, spaced repetition, and 
 Thanks for testing! This build puts Paris metro stations on a map.
 
 - Ask your AI assistant (over MCP) to add the Paris metro to your deck. A station card shows a real map of the area around the station: name it. On a "lines" card, name the lines that serve it.
-- Tap a revealed answer to edit it; hold the card to open the menu.
+- Double-tap or hold a card's text to edit it. Double-tap beside the revealed answer for quick report options. Hold beside the text to open the full menu. A single tap on the text does nothing.
 - Filter your deck by card type.
 - Add the widget to your Home Screen: its count should match the app.
 - Cards due in a few seconds show right away.
