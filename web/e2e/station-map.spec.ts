@@ -18,6 +18,7 @@ const MAC_FONTS = process.platform === "darwin";
 type TransitMap = { stations: { name: string | null }[]; base: { places: { name: string }[] } };
 
 const PARIS = { network: "Paris metro", angles: ["neighbours", "lines"], lines: ["1", "4", "8", "9"] };
+/** The short credit the card used to draw in its corner; decision 17 (2026-12-07) removed it: asserted absent. */
 const CREDIT = "© OpenStreetMap · IDFM";
 const ATTRIBUTION =
   "Map data © OpenStreetMap contributors (ODbL). Stations and lines: Île-de-France Mobilités (ODbL, Licence Ouverte 2.0)";
@@ -83,7 +84,7 @@ async function texts(locator: Locator): Promise<string[]> {
 /** Every drawn label, place and roundel, keyed by kind + text (order kept for roundels). */
 async function mapItems(page: Page): Promise<Record<string, Box>> {
   const out: Record<string, Box> = { map: (await id(page, "study.map").boundingBox())! };
-  for (const kind of ["study.map.label", "study.map.place", "study.map.credit"]) {
+  for (const kind of ["study.map.label", "study.map.place"]) {
     for (const el of await id(page, kind).all())
       out[`${kind}:${(await el.textContent())!.trim()}`] = (await el.boundingBox())!;
   }
@@ -104,14 +105,14 @@ function expectSame(before: Record<string, Box>, after: Record<string, Box>, wha
   }
 }
 
-/** Labels, places, roundels and the credit: inside the square, no two overlapping; the credit bottom-trailing. */
+/** Labels, places and roundels: inside the square, no two overlapping; no credit on the card (decision 17). */
 async function expectCleanLayout(page: Page, what: string) {
   const map = (await id(page, "study.map").boundingBox())!;
   expect.soft(Math.abs(map.width - 340), `${what}: map ${map.width} wide`).toBeLessThanOrEqual(0.5);
   expect.soft(Math.abs(map.height - 340), `${what}: map ${map.height} tall`).toBeLessThanOrEqual(0.5);
   // Overlaps on the drawn glyph boxes (SVG getBBox, in map px = CSS px), as the layout measures them (AC 24: 4 px).
   const items: [string, Box][] = [];
-  for (const kind of ["study.map.label", "study.map.place", "study.map.roundel", "study.map.credit"]) {
+  for (const kind of ["study.map.label", "study.map.place", "study.map.roundel"]) {
     for (const el of await id(page, kind).all()) {
       const b = await el.evaluate((n) => {
         const r = (n as SVGGraphicsElement).getBBox();
@@ -143,11 +144,9 @@ async function expectCleanLayout(page: Page, what: string) {
   for (const [name, b] of items.filter(([n]) => n.startsWith("study.map.label"))) {
     expect.soft(b.height, `${what}: ${name} taller than one line`).toBeLessThan(24);
   }
-  const credit = id(page, "study.map.credit");
-  await expect(credit).toHaveText(CREDIT);
-  const c = (await credit.boundingBox())!;
-  expect.soft(map.x + map.width - (c.x + c.width), `${what}: credit not at the trailing edge`).toBeLessThanOrEqual(6);
-  expect.soft(map.y + map.height - (c.y + c.height), `${what}: credit not at the bottom`).toBeLessThanOrEqual(6);
+  // AC 19/21: no credit drawn on the card (it lives in the Study menu row and the station view footer).
+  await expect(id(page, "study.map.credit"), `${what}: study.map.credit on the card`).toHaveCount(0);
+  await expect(id(page, "study.card").getByText(CREDIT), `${what}: '${CREDIT}' on the card`).toHaveCount(0);
 }
 
 /** The answer slot's visible text (its spacer spans are `invisible` and aria-hidden, so `innerText` skips them). */

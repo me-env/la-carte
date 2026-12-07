@@ -4,12 +4,13 @@ import XCTest
 /// (`[Card].stationMapFixtures`), served in this order: Châtelet map, Châtelet lines map (a separate note in the mock),
 /// La Défense, Grands Boulevards, République, Sentier. The map square is one accessibility element (`study.map`), so
 /// which names are drawn is judged on the screenshots (and asserted per label on the web, `web/e2e/station-map.spec.ts`);
-/// here: structure, the reveal (nothing moves, the map's pixels don't change), the credit, the menu row, the station
-/// view. Pure layout (label placement, shared layout on both faces) is in the engineer's unit tests; Dynamic Type and
+/// here: structure, the reveal (nothing moves, the map's pixels don't change), no credit on the card (decision 17: it
+/// lives only in the menu row and the station view footer), the menu row, the station view. Pure layout (label placement, shared layout on both faces) is in the engineer's unit tests; Dynamic Type and
 /// VoiceOver are deferred (docs/testing.md). `_liveAPI` imports Paris line 1 into the empty e2e API (net zero).
 final class StationMapUITests: XCTestCase {
   static let ratings = ["again", "good"]
   static let chateletNote = "00000000-0000-4049-8000-000000000100".uppercased()
+  /// The short credit the card used to draw in its corner (removed by decision 17): asserted absent.
   static let credit = "© OpenStreetMap · IDFM"
   static let attribution =
     "Map data © OpenStreetMap contributors (ODbL). Stations and lines: Île-de-France Mobilités (ODbL, Licence Ouverte 2.0)"
@@ -30,7 +31,7 @@ final class StationMapUITests: XCTestCase {
       XCUIDevice.shared.appearance = appearance
       let app = launch(api: .mockStationMap)
 
-      // AC 19: Châtelet's map, "?" under it, the corner credit; no strip, no rating row, the name nowhere.
+      // AC 19: Châtelet's map, "?" under it, no credit on the card; no strip, no rating row, the name nowhere.
       waitForAnswer(app, "?")
       assertMapBlock(app, "Châtelet front")
       XCTAssertFalse(el(app, "study.strip").exists, "a strip on a map card")
@@ -205,7 +206,7 @@ final class StationMapUITests: XCTestCase {
 
   // MARK: - gallery
 
-  /// The 8 maps of `LA_CARTE_SCREEN=station-map`, light + dark, for the visual checks (labels, credit, off-line dots).
+  /// The 8 maps of `LA_CARTE_SCREEN=station-map`, light + dark, for the visual checks (labels, no credit, off-line dots).
   @MainActor
   func testStationMap_gallery() {
     for appearance in [XCUIDevice.Appearance.light, .dark] {
@@ -213,6 +214,8 @@ final class StationMapUITests: XCTestCase {
       let app = launch(api: .mock, screen: "station-map")
       let maps = app.descendants(matching: .any).matching(identifier: "study.map")
       XCTAssertTrue(maps.firstMatch.waitFor(timeout: 10), "no map in the gallery")
+      XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "study.map.credit").count, 0,
+                     "a corner credit in the gallery (decision 17)")
       Thread.sleep(forTimeInterval: 0.5)
       for page in 1...6 {
         snapshot("gallery-station-map-\(page)", appearance: appearance)
@@ -287,26 +290,23 @@ final class StationMapUITests: XCTestCase {
     snapshot("\(shot)-revealed", appearance: appearance)
   }
 
-  /// The 340 pt map square centred in the card, the credit in its bottom-trailing corner, the answer block under it.
+  /// The 340 pt map square centred in the card, no credit drawn on it (AC 19/21, decision 17), the answer block under it.
   @MainActor
   private func assertMapBlock(_ app: XCUIApplication, _ what: String, answer: String = "study.map.answer",
                               file: StaticString = #filePath, line: UInt = #line) {
-    let map = el(app, "study.map"), credit = el(app, "study.map.credit")
+    let map = el(app, "study.map")
     XCTAssertTrue(map.waitFor(timeout: 5), "\(what): study.map missing", file: file, line: line)
     XCTAssertTrue(el(app, "study.front").exists, "\(what): study.front missing", file: file, line: line)
     let m = map.frame, card = el(app, "study.card").frame
-    note("\(what): map \(m), card \(card), credit \(credit.frame), answer \(el(app, answer).frame)")
+    note("\(what): map \(m), card \(card), answer \(el(app, answer).frame)")
     XCTAssertEqual(m.width, 340, accuracy: 0.5, "\(what): map not 340 pt wide", file: file, line: line)
     XCTAssertEqual(m.height, 340, accuracy: 0.5, "\(what): map not square", file: file, line: line)
     XCTAssertEqual(m.midX, card.midX, accuracy: 1, "\(what): map not centred in the card", file: file, line: line)
-    XCTAssertTrue(credit.exists, "\(what): study.map.credit missing", file: file, line: line)
-    XCTAssertEqual(credit.label, Self.credit, "\(what): credit text", file: file, line: line)
-    let c = credit.frame
-    // 0.5 pt: the credit's maxY lands ~2e-5 pt past the map's (float rounding).
-    XCTAssertTrue(m.insetBy(dx: -0.5, dy: -0.5).contains(c), "\(what): credit \(c) outside the map \(m)",
+    XCTAssertFalse(el(app, "study.map.credit").exists, "\(what): study.map.credit on the card", file: file, line: line)
+    let shown = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "label CONTAINS %@", Self.credit)).allElementsBoundByIndex.filter(\.exists)
+    XCTAssertTrue(shown.isEmpty, "\(what): '\(Self.credit)' shown on the card: \(shown.map(\.identifier))",
                   file: file, line: line)
-    XCTAssertLessThanOrEqual(m.maxX - c.maxX, 6, "\(what): credit not at the trailing edge", file: file, line: line)
-    XCTAssertLessThanOrEqual(m.maxY - c.maxY, 6, "\(what): credit not at the bottom edge", file: file, line: line)
     let block = el(app, answer)
     XCTAssertTrue(block.exists, "\(what): \(answer) missing", file: file, line: line)
     XCTAssertGreaterThanOrEqual(block.frame.minY, m.maxY + 8, "\(what): \(answer) not under the map", file: file, line: line)
@@ -334,11 +334,10 @@ final class StationMapUITests: XCTestCase {
                   "study.map.answer: expected '\(text)', got '\(answerText(app) ?? "nil")'", file: file, line: line)
   }
 
-  /// Frames of the map, its credit, the answer block (slot or lines block) and the lines roundels.
+  /// Frames of the map, the answer block (slot or lines block) and the lines roundels.
   @MainActor
   private func frames(_ app: XCUIApplication, answer: String = "study.map.answer") -> [String: CGRect] {
-    var result = ["map": el(app, "study.map").frame, "credit": el(app, "study.map.credit").frame,
-                  "answer": el(app, answer).frame]
+    var result = ["map": el(app, "study.map").frame, "answer": el(app, answer).frame]
     if el(app, "study.lines.station").exists { result["station"] = el(app, "study.lines.station").frame }
     for (i, r) in lineRoundels(app).enumerated() { result["roundel\(i)"] = r.frame }
     return result
