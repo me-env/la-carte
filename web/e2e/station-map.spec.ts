@@ -105,11 +105,37 @@ function expectSame(before: Record<string, Box>, after: Record<string, Box>, wha
   }
 }
 
-/** Labels, places and roundels: inside the square, no two overlapping; no credit on the card (decision 17). */
+/**
+ * Labels, places and roundels: inside the square, no two overlapping; no credit on the card (decision 17). The map is
+ * square, 200…340 px (it shrinks in a short stage, like photo-fit; exactly 340 at 390 wide), and the answer under it
+ * (the "?"/name slot, or the lines card's name + roundels) lies whole inside the card stage's visible box (QA 049:
+ * at 1440 the answer was cut in half at the rating row).
+ */
 async function expectCleanLayout(page: Page, what: string) {
   const map = (await id(page, "study.map").boundingBox())!;
-  expect.soft(Math.abs(map.width - 340), `${what}: map ${map.width} wide`).toBeLessThanOrEqual(0.5);
-  expect.soft(Math.abs(map.height - 340), `${what}: map ${map.height} tall`).toBeLessThanOrEqual(0.5);
+  expect
+    .soft(Math.abs(map.width - map.height), `${what}: map ${map.width}×${map.height} not square`)
+    .toBeLessThanOrEqual(0.5);
+  expect.soft(map.width, `${what}: map ${map.width} wide`).toBeLessThanOrEqual(340.5);
+  expect.soft(map.width, `${what}: map ${map.width} wide`).toBeGreaterThanOrEqual(199.5);
+  if (page.viewportSize()!.width === 390)
+    expect.soft(Math.abs(map.width - 340), `${what}: map ${map.width} wide at 390`).toBeLessThanOrEqual(0.5);
+  const stage = (await id(page, "study.card").boundingBox())!;
+  const answer = (await id(page, "study.lines").count())
+    ? [id(page, "study.lines.station"), id(page, "study.lines.roundel")]
+    : [id(page, "study.map.answer")];
+  for (const locator of answer) {
+    for (const [i, b] of (await boxes(locator)).entries()) {
+      const inside =
+        b.x >= stage.x - 0.5 &&
+        b.y >= stage.y - 0.5 &&
+        b.x + b.width <= stage.x + stage.width + 0.5 &&
+        b.y + b.height <= stage.y + stage.height + 0.5;
+      expect
+        .soft(inside, `${what}: ${locator} #${i} ${JSON.stringify(b)} not inside the stage ${JSON.stringify(stage)}`)
+        .toBe(true);
+    }
+  }
   // Overlaps on the drawn glyph boxes (SVG getBBox, in map px = CSS px), as the layout measures them (AC 24: 4 px).
   const items: [string, Box][] = [];
   for (const kind of ["study.map.label", "study.map.place", "study.map.roundel"]) {
@@ -256,6 +282,7 @@ for (const size of sizes) {
         await expect(id(page, "study.rate.good")).toBeVisible();
         await page.waitForTimeout(500);
         expectSame(before, await mapItems(page), "Châtelet reveal");
+        await expectCleanLayout(page, "Châtelet revealed");
         expect(await texts(id(page, "study.map.label"))).toEqual(labels);
         await expect(id(page, "study.map")).toHaveAttribute("aria-label", /^Map around Châtelet\./);
         await capture("study-map-revealed");
