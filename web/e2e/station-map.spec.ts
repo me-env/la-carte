@@ -7,6 +7,15 @@ import { expect, expectedSignedOut401, newUser, rest, shot, signIn, test, type U
 // before it over REST (a fresh user per test). Light + dark at 390 × 844 and 1440 × 900 (2×) in Chromium, WebKit at
 // 390 light. Names: web-<screen>-<state>-<width>-<scheme>.png. Labels are the drawn SVG <text>s (study.map.label /
 // study.map.place); the expected sets are the spec's measured counts (design notes, round 3), the same as iOS.
+//
+// Which names fit depends on the label widths, so on the font: the app draws them in `system-ui` (SF on macOS, a
+// Linux font in CI's Playwright image, where a different subset fits). The exact sets are checked on macOS only;
+// elsewhere every drawn name must be one the card offers, with at least one label where the Mac draws some. The
+// layout invariants (inside the square, no overlap, no answer leak) hold everywhere.
+const MAC_FONTS = process.platform === "darwin";
+
+/** The part of a card's `transit.map` (spec 049 API) that names things: neighbours (`stations[1…]`) and places. */
+type TransitMap = { stations: { name: string | null }[]; base: { places: { name: string }[] } };
 
 const PARIS = { network: "Paris metro", angles: ["neighbours", "lines"], lines: ["1", "4", "8", "9"] };
 const CREDIT = "© OpenStreetMap · IDFM";
@@ -146,23 +155,33 @@ async function expectAnswer(page: Page, text: string) {
   await expect.poll(async () => (await id(page, "study.map.answer").innerText()).trim()).toBe(text);
 }
 
-async function expectNames(page: Page, station: string, browser: string) {
+async function expectNames(page: Page, station: string, browser: string, map: TransitMap) {
   const want = (browser === "webkit" && EXPECTED_WEBKIT[station]) || EXPECTED[station]!;
   const labels = await texts(id(page, "study.map.label"));
   const places = await texts(id(page, "study.map.place"));
-  expect.soft([...labels].sort(), `${station} labels`).toEqual([...want.labels].sort());
-  expect.soft([...places].sort(), `${station} places`).toEqual([...want.places].sort());
+  if (MAC_FONTS) {
+    expect.soft([...labels].sort(), `${station} labels`).toEqual([...want.labels].sort());
+    expect.soft([...places].sort(), `${station} places`).toEqual([...want.places].sort());
+  } else {
+    const offered = map.stations.slice(1).flatMap((s) => (s.name ? [s.name] : []));
+    const offeredPlaces = map.base.places.map((p) => p.name.toUpperCase());
+    for (const l of labels) expect.soft(offered, `${station}: label '${l}' not offered`).toContain(l);
+    for (const p of places) expect.soft(offeredPlaces, `${station}: place '${p}' not offered`).toContain(p);
+    if (want.labels.length) expect.soft(labels.length, `${station}: no label drawn`).toBeGreaterThan(0);
+  }
   const leaks = [...labels, ...places].filter((l) => l.toLowerCase().includes(station.toLowerCase()));
   expect.soft(leaks, `${station}: the asked station's name drawn on the map`).toEqual([]);
   return { labels, places };
 }
 
+/** Serves `name`'s card first and opens it; returns its map payload. */
 async function cardFor(page: Page, user: User, name: string, ask: "station" | "lines" = "station") {
-  await serveFirst(user, name, ask);
+  const card = await serveFirst(user, name, ask);
   await page.reload();
   await expect(id(page, "study.map")).toBeVisible();
   await page.mouse.move(0, 0);
   await page.waitForTimeout(400);
+  return card.transit.map as TransitMap;
 }
 
 const webkitShot = {
@@ -199,25 +218,27 @@ for (const size of sizes) {
         const user = await importParis();
 
         // La Défense first (teaching order, AC 5): terminus window, line 1 leaving the edge.
+        const [first] = await rest(user, "GET", "/cards/due?limit=1");
+        expect(first.back).toBe("La Défense");
         await signIn(page, user);
         await expect(id(page, "study.map")).toBeVisible();
         await expectAnswer(page, "?");
         await page.mouse.move(0, 0);
         await page.waitForTimeout(400);
         await expect(id(page, "study.map")).toHaveAttribute("aria-label", /^Map around the hidden station\. Lines 1\b/);
-        await expectNames(page, "La Défense", browserName);
+        await expectNames(page, "La Défense", browserName, first.transit.map);
         await expectCleanLayout(page, "La Défense");
         await expect(id(page, "study.map.roundel")).toHaveCount(1);
         await capture("study-map-terminus");
 
         // Châtelet (AC 19, 20).
-        await cardFor(page, user, "Châtelet");
+        const chatelet = await cardFor(page, user, "Châtelet");
         await expect(id(page, "study.strip")).toHaveCount(0);
         await expect(id(page, "study.front")).toBeVisible();
         await expectAnswer(page, "?");
         await expect(id(page, "study.back")).toHaveCount(0);
         await expect(id(page, "study.rate.good")).toHaveCount(0);
-        const { labels } = await expectNames(page, "Châtelet", browserName);
+        const { labels } = await expectNames(page, "Châtelet", browserName, chatelet);
         await expectCleanLayout(page, "Châtelet front");
         expect(await id(page, "study.map.stroke").count()).toBeGreaterThan(5);
         expect(await id(page, "study.map.roundel").count(), "no roundel where lines leave the window").toBeGreaterThan(
@@ -241,8 +262,8 @@ for (const size of sizes) {
         await capture("study-map-revealed");
 
         // Grands Boulevards: lines 8 + 9 side by side (AC 23), butt caps on the shared edge.
-        await cardFor(page, user, "Grands Boulevards");
-        await expectNames(page, "Grands Boulevards", browserName);
+        const boulevards = await cardFor(page, user, "Grands Boulevards");
+        await expectNames(page, "Grands Boulevards", browserName, boulevards);
         await expectCleanLayout(page, "Grands Boulevards");
         const shared = await page
           .locator('[data-testid="study.map.stroke"][stroke-linecap="butt"]')
@@ -252,20 +273,20 @@ for (const size of sizes) {
         await capture("study-map-shared");
 
         // République: the busiest labels (5 of 8 offered).
-        await cardFor(page, user, "République");
-        await expectNames(page, "République", browserName);
+        const republique = await cardFor(page, user, "République");
+        await expectNames(page, "République", browserName, republique);
         await expectCleanLayout(page, "République");
         await capture("study-map-republique");
 
         // Sentier (line 3, a thin window) needs line 3: its own user.
         const sentier = await importParis({ network: "Paris metro", angles: ["neighbours"], lines: ["3"] });
-        await serveFirst(sentier, "Sentier");
+        const sentierCard = await serveFirst(sentier, "Sentier");
         await page.context().clearCookies();
         await signIn(page, sentier);
         await expect(id(page, "study.map")).toBeVisible();
         await page.mouse.move(0, 0);
         await page.waitForTimeout(400);
-        await expectNames(page, "Sentier", browserName);
+        await expectNames(page, "Sentier", browserName, sentierCard.transit.map);
         await expectCleanLayout(page, "Sentier");
         await capture("study-map-sentier");
       });
@@ -278,7 +299,7 @@ for (const size of sizes) {
         test.setTimeout(120_000);
         const capture = (state: string) => shot(page, browserName, `web-${state}-${size.width}-${scheme}`);
         const user = await importParis({ network: "Paris metro", angles: ["lines"], lines: ["1"] });
-        await serveFirst(user, "Châtelet", "lines");
+        const linesCard = await serveFirst(user, "Châtelet", "lines");
         await signIn(page, user);
         const svg = id(page, "study.map");
         await expect(svg).toBeVisible();
@@ -298,7 +319,7 @@ for (const size of sizes) {
           .locator("circle")
           .evaluateAll((els) => els.slice(1).map((e) => e.getAttribute("class")));
         expect(new Set(dotClasses).size, `non-centre dots not all alike: ${[...new Set(dotClasses)]}`).toBe(1);
-        const { labels } = await expectNames(page, "Châtelet", browserName);
+        const { labels } = await expectNames(page, "Châtelet", browserName, linesCard.transit.map);
         await expectCleanLayout(page, "Châtelet lines front");
         await expect(svg).toHaveAttribute("aria-label", /^Map around Châtelet\. Next to:/);
         const before = await mapItems(page);
