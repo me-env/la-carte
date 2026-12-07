@@ -12,13 +12,12 @@ Input: the out_dir of `marketing/build-app-store.py` (docs/marketing/app-store-m
 - iphone-6.9-3-metro.png       Châtelet on line 1, the station a "?" → metro still
 
 Outputs (600 x 1304, 2x of a 300 px wide phone): the H.264 MP4 demo (no audio, faststart) and its WebP poster, the
-WebP stills. The App Store set is dark only, so each light-named file (app-demo*, *-light) is a copy of its dark
-twin: the page shows the dark screen in both schemes. Screens are plain rectangles (status bar already painted over):
+WebP stills. The App Store set is dark only, so there is one file each: the page shows the dark screen in both
+schemes. Screens are plain rectangles (status bar already painted over):
 the page's CSS rounds them at 12% of the width. widget-{light,dark}.webp are not in the App Store set: kept as they are.
 """
 
 import importlib.util
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -46,17 +45,10 @@ SCREEN_TOP, SCREEN_H = 390, 2868 - 390 - 80
 STILLS = [("iphone-6.9-2-person.png", "person"), ("iphone-6.9-3-metro.png", "metro")]
 
 
-def save(im: Image.Image, name: str, quality: int = 86) -> Path:
+def save(im: Image.Image, name: str, quality: int = 86) -> None:
     path = OUT / name
     im.save(path, quality=quality, method=6)
     print(f"{name}: {im.width}x{im.height}, {path.stat().st_size / 1000:.0f} kB")
-    return path
-
-
-def twin(path: Path, name: str) -> None:
-    """The light-named copy of a dark file (the App Store set has no light scheme)."""
-    shutil.copyfile(path, OUT / name)
-    print(f"{name}: copy of {path.name}")
 
 
 def unframed(path: Path) -> Image.Image:
@@ -74,7 +66,7 @@ def unframed(path: Path) -> Image.Image:
 
 def stills() -> None:
     for src, name in STILLS:
-        twin(save(unframed(SET / src), f"{name}-dark.webp"), f"{name}-light.webp")
+        save(unframed(SET / src), f"{name}-dark.webp")
 
 
 def video() -> None:
@@ -86,7 +78,7 @@ def video() -> None:
     assert demo.matches(frames[done], frames[done - FPS]), "no 1 s 'All caught up' rest before the sign-in fade"
     cut = frames[:done + 1] + [frames[done]] * round((DONE_HOLD - PREVIEW_DONE) * FPS)
     frames = cut + demo.seam(cut[-1], cut[0], Image.new("RGB", (W, H), BG))
-    twin(save(frames[0], "app-demo-dark-poster.webp", quality=80), "app-demo-poster.webp")
+    save(frames[0], "app-demo-dark-poster.webp", quality=80)
     path = OUT / "app-demo-dark.mp4"
     cmd = [imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
            "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-an", "-c:v", "libx264", "-preset", "veryslow",
@@ -94,7 +86,6 @@ def video() -> None:
            str(path)]
     subprocess.run(cmd, input=b"".join(f.tobytes() for f in frames), check=True)
     print(f"{path.name}: {W}x{H}, {len(frames) / FPS:.1f} s, {path.stat().st_size / 1000:.0f} kB")
-    twin(path, "app-demo.mp4")
 
 
 if __name__ == "__main__":
