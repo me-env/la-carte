@@ -307,6 +307,25 @@ describe("App from 1024 px", () => {
     expect((screen.getByTestId("editor.save") as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("a save landing after the editor was left changes nothing: the route and the open editor stay", async () => {
+    const app = await start("/app/cards");
+    await fireEvent.click(screen.getByTestId("deck.row.n1"));
+    await settle();
+    const first = Promise.withResolvers<Note>();
+    app.updateNote.mockReturnValueOnce(first.promise);
+    await fireEvent.input(screen.getByTestId("editor.front"), { target: { value: "edited" } });
+    await key("s", { metaKey: true });
+    await fireEvent.click(screen.getByTestId("deck.row.n2"));
+    await fireEvent.click(screen.getByTestId("editor.discard"));
+    for (let i = 0; i < 3; i++) await settle();
+    expect(location.pathname).toBe("/app/cards/n2");
+    first.resolve(note("n1", { fields: { front: "edited", back: "back n1" } }));
+    for (let i = 0; i < 3; i++) await settle();
+    expect(location.pathname).toBe("/app/cards/n2");
+    expect((screen.getByTestId("editor.front") as HTMLTextAreaElement).value).toBe("front n2");
+    expect(screen.getByTestId("deck.row.n2").getAttribute("aria-current")).toBe("true");
+  });
+
   it("a new note keeps its editor through its first save: text typed meanwhile stays; the count goes up once", async () => {
     const app = await start("/app/cards/new");
     const added = Promise.withResolvers<Note>();

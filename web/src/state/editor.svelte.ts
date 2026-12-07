@@ -277,9 +277,10 @@ export class EditorStore {
     this.error = null;
   }
 
-  /** Basic | Person, new notes only: the type's empty fields and default directions. */
+  /** Basic | Person, new notes only: the type's empty fields and default directions. Not while the note saves: the
+   *  saved note's type is the one sent. */
   setType(type: NoteType) {
-    if (this.note || type === this.type) return;
+    if (this.note || this.isSaving || type === this.type) return;
     this.type = type;
     this.fields = emptyFields(type);
     this.on = defaultDirections[type];

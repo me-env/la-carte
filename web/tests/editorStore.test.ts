@@ -372,6 +372,7 @@ describe("EditorStore: Revert and Save from 1024 px (AC 54)", () => {
 
     // A failed save drops the queue: the error shows, nothing is retried behind the user's back.
     const failed = setup("ada", ada);
+    failed.env.onSaved.mockImplementation((saved: Note) => failed.store.rebase(saved));
     failed.api.updateNote.mockRejectedValueOnce(new ApiError("offline"));
     failed.store.setField("description", "Mathematician");
     failed.store.save();
@@ -379,6 +380,32 @@ describe("EditorStore: Revert and Save from 1024 px (AC 54)", () => {
     await settle();
     expect(failed.api.updateNote).toHaveBeenCalledTimes(1);
     expect(failed.store.error).not.toBeNull();
+    // The next save lands with an edit typed meanwhile: no key was pressed during it, so no third call.
+    const retry = Promise.withResolvers<Note>();
+    failed.api.updateNote.mockReturnValueOnce(retry.promise);
+    failed.store.save();
+    failed.store.setField("description", "Poet");
+    retry.resolve({ ...ada, fields: { ...ada.fields, description: "Mathematician" } });
+    await settle();
+    expect(failed.api.updateNote).toHaveBeenCalledTimes(2);
+    expect([failed.store.fields.description, failed.store.isDirty]).toEqual(["Poet", true]);
+  });
+
+  it("a new note's type can't change while it saves: the saved note's type and fields stay consistent", async () => {
+    const { store, api, env } = setup();
+    env.onSaved.mockImplementation((saved: Note) => store.rebase(saved));
+    const added = Promise.withResolvers<Note>();
+    api.addNote.mockReturnValueOnce(added.promise);
+    store.setField("front", "bonjour");
+    store.setField("back", "hello");
+    store.save();
+    store.setType("person");
+    expect(store.type).toBe("basic");
+    added.resolve(note("new", { fields: { front: "bonjour", back: "hello" } }));
+    await settle();
+    expect(store.type).toBe("basic");
+    expect(store.fields).toEqual({ front: "bonjour", back: "hello" });
+    expect(store.isDirty).toBe(false);
   });
 
   it("a new note rebased on its saved note is edited from then on: its title, and the next save is a PATCH", async () => {
