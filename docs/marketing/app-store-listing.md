@@ -46,7 +46,7 @@ YOUR AI AGENT MAKES THE CARDS
 Making cards is the chore that stops most people. The server speaks MCP, the open protocol AI assistants use to connect to apps. Connect any assistant that supports MCP, then say "add these words to my deck", and the cards are on your phone the next time you look. An agent can add, find, edit and delete cards, quiz you (its reviews count toward the same schedule) and fix the cards you reported. AI assistants are separate apps and services, not part of Alfred la Carte.
 
 METRO LINES
-Ask your agent to add a metro network, then learn it station by station: the line around a station with its name hidden, or which lines stop there. Paris, Lyon, Marseille, Lille, Toulouse and Rennes are built in; for another city your agent builds the cards from the transit authority's open data.
+Ask your agent to add a metro network, then learn it station by station: in Paris, a map of the streets around a station with its name hidden; elsewhere, the line around it. Or name the lines that stop there. Paris, Lyon, Marseille, Lille, Toulouse and Rennes are built in; for another city your agent builds the cards from the transit authority's open data.
 
 FIX IN PLACE
 Tap a revealed answer to edit it. Hold a card to report it as wrong or ask your AI app about it: the card is copied and the AI app you chose (or its website) opens.
