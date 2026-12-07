@@ -1,9 +1,11 @@
 import XCTest
 
-/// Spec 044: a single tap on the revealed basic card's question or answer edits it in place; drags, edge swipes, the
-/// reveal tap and the card's long-press menu keep working (a double tap opens no menu since 2026-12-06, 046 #13). Mock = `LA_CARTE_API=mock` (serendipity, la carte,
-/// ephemeral), `mock-notes` for the person card. Stub = `StubAPIServer` + `StubDeck` to see the review POST.
-/// Edits themselves (commit, PATCH, layout) are covered by StudyEditUITests (010, now opened with a tap).
+/// Spec 050 (amends 044): on the revealed basic card's question or answer a single tap does nothing, a double tap or a
+/// long press edits it in place; a double tap elsewhere on the revealed card opens the quick report (ReportUITests).
+/// Drags, edge swipes, the reveal tap and the card's long-press menu keep working (044 #3, #5, #7 → 050 #13).
+/// Mock = `LA_CARTE_API=mock` (serendipity, la carte, ephemeral), `mock-notes` for the person card. Stub =
+/// `StubAPIServer` + `StubDeck` to see the review POST. Edits themselves (commit, PATCH, layout) are covered by
+/// StudyEditUITests (010, opened with a double tap).
 final class TapEditUITests: XCTestCase {
   static let front = "serendipity"
   static let back = "finding something good without looking for it"
@@ -16,31 +18,53 @@ final class TapEditUITests: XCTestCase {
     continueAfterFailure = false
   }
 
-  // MARK: - #1, #2 screenshots
+  // MARK: - 050 #5, #6, #7
 
-  /// #1 (light, dark): one tap on the revealed back → `study.backField`, focused, with the back; no rating buttons.
-  /// #2 (light): one tap on the revealed front → `study.frontField` "serendipity", focused; the back stays visible.
+  /// 050 #5 (light, dark): one tap on the revealed `study.back`, then on `study.front`, opens no field, no keyboard, no
+  /// sheet and changes nothing; the rating buttons stay.
   @MainActor
-  func testTapEdit_tapEditsBackAndFront() {
+  func testTapEdit_singleTapOnTextDoesNothing() {
     for appearance in [XCUIDevice.Appearance.light, .dark] {
       XCUIDevice.shared.appearance = appearance
       let app = launch(api: .mock)
       reveal(app)
-      let field = tapToEdit(app, "back")
+      Thread.sleep(forTimeInterval: 0.6)
+      for side in ["back", "front"] {
+        el(app, "study.\(side)").tap()
+        Thread.sleep(forTimeInterval: 1.2)
+        assertNoEditNoMenu(app, "one tap on the revealed study.\(side)")
+        waitForLabel(el(app, "study.front"), Self.front)
+        waitForLabel(el(app, "study.back"), Self.back)
+        assertRatingsShown(app)
+      }
+      snapshot("study-tap-text-nothing", appearance: appearance)
+      app.terminate()
+    }
+  }
+
+  /// 050 #6 (light, dark): a double tap on the revealed back → `study.backField`, focused, with the back; no sheet, no
+  /// rating buttons. (light) Same on the front → `study.frontField` "serendipity"; the back stays visible.
+  @MainActor
+  func testTapEdit_doubleTapEditsBackAndFront() {
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = launch(api: .mock)
+      reveal(app)
+      let field = startEdit(app, "back") { $0.doubleTap() }
       XCTAssertEqual(field.value as? String, Self.back, "backField content")
       for rating in ["again", "good"] {
         XCTAssertFalse(el(app, "study.rate.\(rating)").exists, "study.rate.\(rating) shown while editing")
       }
-      snapshot("study-tap-editing-back", appearance: appearance)
+      snapshot("study-doubletap-editing-back", appearance: appearance)
       tapDone(app)
       waitForAbsence(field, "backField still shown after Done")
       assertRatingsShown(app)
 
       if appearance == .light {
-        let front = tapToEdit(app, "front")
+        let front = startEdit(app, "front") { $0.doubleTap() }
         XCTAssertEqual(front.value as? String, Self.front, "frontField content")
         waitForLabel(el(app, "study.back"), Self.back)
-        snapshot("study-tap-editing-front", appearance: appearance)
+        snapshot("study-doubletap-editing-front", appearance: appearance)
         tapDone(app)
         waitForAbsence(front, "frontField still shown after Done")
       }
@@ -48,9 +72,57 @@ final class TapEditUITests: XCTestCase {
     }
   }
 
+  /// 050 #7 (light): a long press (`press(forDuration: 1.0)`) on the revealed back → `study.backField`, focused, no
+  /// menu; same on the front. The field shows while the finger is still down: a 3 s hold on the back, synthesized in
+  /// the background while the main thread polls, sees `study.backField` before the lift.
+  @MainActor
+  func testTapEdit_longPressEditsBackAndFront() {
+    XCUIDevice.shared.appearance = .light
+    let app = launch(api: .mock)
+    reveal(app)
+    let field = startEdit(app, "back") { $0.press(forDuration: 1.0) }
+    XCTAssertEqual(field.value as? String, Self.back, "backField content")
+    XCTAssertFalse(el(app, "study.menu.settings").exists, "long press on study.back opened the Study menu")
+    snapshot("study-longpress-editing-back", appearance: .light)
+    tapDone(app)
+    waitForAbsence(field, "backField still shown after Done")
+    assertRatingsShown(app)
+
+    let front = startEdit(app, "front") { $0.press(forDuration: 1.0) }
+    XCTAssertEqual(front.value as? String, Self.front, "frontField content")
+    XCTAssertFalse(el(app, "study.menu.settings").exists, "long press on study.front opened the Study menu")
+    tapDone(app)
+    waitForAbsence(front, "frontField still shown after Done")
+    Thread.sleep(forTimeInterval: 0.6)
+
+    // While held: 3 s still on the back, the field must appear before 2.6 s.
+    let p = el(app, "study.back").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).screenPoint
+    let path = TouchPath(p)
+    path.move(to: p, at: 1.5)
+    path.move(to: p, at: 3.0)
+    path.lift(at: 3.0)
+    nonisolated(unsafe) let background = path
+    let done = DispatchSemaphore(value: 0)
+    let start = Date()
+    DispatchQueue.global().async { _ = background.perform(); done.signal() }
+    var seen: Double?
+    while seen == nil, Date().timeIntervalSince(start) < 6 {
+      if el(app, "study.backField").exists { seen = Date().timeIntervalSince(start) } else {
+        Thread.sleep(forTimeInterval: 0.1)
+      }
+    }
+    if seen != nil { snapshot("study-longpress-editing-back-held", appearance: .light) }
+    done.wait()
+    note(String(format: "QA050 #7: backField first seen %@ s after the touch began (lift at 3.0 s)",
+                seen.map { String(format: "%.2f", $0) } ?? "never"))
+    XCTAssertLessThan(seen ?? 99, 2.6, "the long press edit started only at the lift (or never)")
+    XCTAssertFalse(el(app, "study.menu.settings").exists, "the 3 s hold on study.back opened the Study menu")
+    app.terminate()
+  }
+
   // MARK: - #3
 
-  /// #3: before reveal, one tap on `study.front` reveals (no field) at once: no double-tap wait on the text. 3 front and
+  /// 044 #3 / 050 #13: before reveal, one tap on `study.front` reveals (no field) at once: no double-tap wait on the text. 3 front and
   /// 3 card-area taps, alternating, over the three mock cards and a relaunch.
   ///
   /// "At once" is checked by order, not by wall clock (CI 47570263474: front [1.20, 1.08, 3.27] s vs area [0.78, 1.47,
@@ -97,7 +169,8 @@ final class TapEditUITests: XCTestCase {
 
   // MARK: - #4
 
-  /// #4 (light, dark): a quick double-tap on the hidden card's front reveals it and opens no field and no menu.
+  /// 044 #4 / 050 #4 (light, dark): a quick double-tap on the hidden card's front reveals it and opens no field and no
+  /// sheet (the second tap lands within 0.5 s of the reveal).
   @MainActor
   func testTapEdit_doubleTapHiddenFrontOnlyReveals() {
     for appearance in [XCUIDevice.Appearance.light, .dark] {
@@ -268,30 +341,30 @@ final class TapEditUITests: XCTestCase {
     }
   }
 
-  // MARK: - #9
+  // MARK: - #9 (050)
 
-  /// #9 (amended 2026-12-06; light, dark): a double-tap on the revealed card's empty area opens no menu and changes
-  /// nothing (no field, still revealed), a long press there does; a double-tap on `study.back` ends with
-  /// `study.backField` and no menu (015 #2).
+  /// 050 table (light, dark): on the revealed card a double tap on the empty area opens the quick report (Ask + the
+  /// reasons, no "Report a problem…"), a long press there opens the full menu, a double tap on `study.back` ends with
+  /// `study.backField` and no sheet.
   @MainActor
-  func testTapEdit_doubleTapAreaMenuTextEdits() {
+  func testTapEdit_doubleTapAreaReportsTextEdits() {
     for appearance in [XCUIDevice.Appearance.light, .dark] {
       XCUIDevice.shared.appearance = appearance
       let app = launch(api: .mock)
       reveal(app)
       Thread.sleep(forTimeInterval: 0.6)
       cardArea(app).coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08)).doubleTap()
-      XCTAssertFalse(menuButton(app, "ask", "Ask about this card").waitFor(timeout: 2),
-                     "double-tap on the empty card area opened the menu")
-      assertNoEditNoMenu(app, "double-tap on the empty card area")
-      XCTAssertEqual(el(app, "study.back").label, Self.back, "double-tap on the empty card area changed the reveal")
-      XCTAssertTrue(el(app, "study.rate.good").exists, "double-tap on the empty card area hid the ratings")
-      snapshot("study-tap-doubletap-area-none", appearance: appearance)
+      XCTAssertTrue(el(app, "study.report.wrong").waitFor(timeout: 5), "double-tap on the empty card area opened no quick report")
+      XCTAssertFalse(el(app, "study.report.reasons").exists, "the quick report shows Report a problem…")
+      XCTAssertFalse(el(app, "study.backField").exists || el(app, "study.frontField").exists, "double-tap on the area opened a field")
+      cancelMenu(app)
+      waitForAbsence(el(app, "study.report.wrong"), "quick report still shown after a tap above it")
+      XCTAssertEqual(el(app, "study.back").label, Self.back, "the double tap changed the reveal")
+      Thread.sleep(forTimeInterval: 0.6)
 
-      // The same spot's long press opens the menu (046 #6).
+      // The same spot's long press opens the full menu (046 #6, 050 #8).
       cardArea(app).coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08)).press(forDuration: 1.0)
-      XCTAssertTrue(menuButton(app, "ask", "Ask about this card").waitFor(timeout: 5),
-                    "long press on the empty card area opened no menu")
+      XCTAssertTrue(el(app, "study.report.reasons").waitFor(timeout: 5), "long press on the empty card area opened no full menu")
       Thread.sleep(forTimeInterval: 0.6)
       snapshot("study-tap-longpress-area-menu", appearance: appearance)
       cancelMenu(app)
@@ -304,17 +377,16 @@ final class TapEditUITests: XCTestCase {
       XCTAssertTrue(field.waitFor(timeout: 5), "double-tap on study.back opened no field")
       Thread.sleep(forTimeInterval: 1.2)
       XCTAssertTrue(field.exists, "backField gone after the double-tap settled")
-      XCTAssertFalse(menuButton(app, "ask", "Ask about this card").exists, "double-tap on the text opened the menu")
-      snapshot("study-tap-doubletap-text-edits", appearance: appearance)
+      XCTAssertFalse(menuButton(app, "ask", "Ask about this card").exists, "double-tap on the text opened a sheet")
       app.terminate()
     }
   }
 
   // MARK: - #10
 
-  /// #10 (amended 2026-12-06; light, dark; mock-notes): on the revealed person card a tap or a double-tap on
-  /// `study.photo` does nothing, a long press on it opens the report menu, and taps on the name and the description
-  /// open no field.
+  /// #10 (amended by 050; light, dark; mock-notes): on the revealed person card a tap on `study.photo` does nothing,
+  /// a long press on it opens the report menu, and taps on the name and the description open no field. (Its double
+  /// tap opens the quick report: ReportUITests, 050 #3.)
   @MainActor
   func testTapEdit_personCardNotEditable() {
     for appearance in [XCUIDevice.Appearance.light, .dark] {
@@ -330,12 +402,6 @@ final class TapEditUITests: XCTestCase {
       Thread.sleep(forTimeInterval: 1.2)
       assertNoEditNoMenu(app, "tap on the person photo")
       XCTAssertTrue(el(app, "study.back").exists, "tap on the photo hid the answer")
-
-      photo.doubleTap()
-      XCTAssertFalse(menuButton(app, "ask", "Ask about this card").waitFor(timeout: 2),
-                     "double-tap on the person photo opened the menu")
-      assertNoEditNoMenu(app, "double-tap on the person photo")
-      XCTAssertTrue(el(app, "study.back").exists, "double-tap on the photo hid the answer")
 
       photo.press(forDuration: 1.0)
       XCTAssertTrue(menuButton(app, "ask", "Ask about this card").waitFor(timeout: 5),
@@ -360,17 +426,19 @@ final class TapEditUITests: XCTestCase {
 
   // MARK: - Helpers
 
-  /// Spec 044 #4: a text tap within 0.5 s of the reveal is ignored, so wait past it.
+  /// Spec 050 decision 2: an edit gesture within 0.5 s of the reveal is ignored, so wait past it, then `gesture` the
+  /// text and return its field, checked focused with the keyboard up.
   @MainActor
-  private func tapToEdit(_ app: XCUIApplication, _ side: String, file: StaticString = #filePath, line: UInt = #line)
-    -> XCUIElement {
+  private func startEdit(_ app: XCUIApplication, _ side: String, file: StaticString = #filePath, line: UInt = #line,
+                         _ gesture: (XCUIElement) -> Void) -> XCUIElement {
     Thread.sleep(forTimeInterval: 0.6)
-    el(app, "study.\(side)").tap()
+    gesture(el(app, "study.\(side)"))
     let field = el(app, "study.\(side)Field")
-    XCTAssertTrue(field.waitFor(timeout: 5), "study.\(side)Field missing after one tap", file: file, line: line)
-    XCTAssertTrue(app.keyboards.firstMatch.waitFor(timeout: 5), "no keyboard after one tap", file: file, line: line)
+    XCTAssertTrue(field.waitFor(timeout: 5), "study.\(side)Field missing after the gesture", file: file, line: line)
+    XCTAssertTrue(app.keyboards.firstMatch.waitFor(timeout: 5), "no keyboard after the gesture", file: file, line: line)
     XCTAssertTrue(hasFocus(field), "study.\(side)Field not focused", file: file, line: line)
     XCTAssertFalse(el(app, "study.\(side)").exists, "study.\(side) still shown next to its field", file: file, line: line)
+    XCTAssertFalse(menuButton(app, "ask", "Ask about this card").exists, "the edit gesture opened a sheet", file: file, line: line)
     Thread.sleep(forTimeInterval: 0.6)
     return field
   }

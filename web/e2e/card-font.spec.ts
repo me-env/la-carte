@@ -405,7 +405,7 @@ for (const size of sizes) {
           if (label === "typewriter") {
             // AC 10: the inline field uses the same face and spacing, and the text doesn't jump in or out.
             const text = await textStyle(back(page));
-            await back(page).click();
+            await back(page).dblclick();
             const field = page.getByTestId("study.backField");
             await expect(field).toBeFocused();
             const f = await field.evaluate((e) => {

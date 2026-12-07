@@ -120,13 +120,13 @@ final class StudyMenuUITests: XCTestCase {
     XCTAssertEqual(el(app, "study.remaining").label, counter, "hold + slide changed the counter")
   }
 
-  // MARK: - #9, #10 + 019 / 044 / 035: a hold on a claimed target keeps that target's own gestures
+  // MARK: - 050 #7 (was 046 #10): a hold on editable text edits it
 
-  /// 019 + 046 #10: hold 0.6 s still on editable `study.back`, then drag right past the rating threshold (0.3 × card
-  /// width) and lift: the card is rated (next card shown), no menu, no field. Same on `study.front` of a revealed
-  /// card. Each target gets a fresh launch.
+  /// 050 #7 (replaces 046 #10's hold + drag): hold 0.6 s still on editable `study.back`, then drag right past the
+  /// rating threshold (0.3 × card width) and lift: the hold started the edit (field shown), so the drag rates nothing
+  /// (same card, same counter) and no menu opens. Same on `study.front`. Each target gets a fresh launch.
   @MainActor
-  func testStudyMenu_holdOnTextThenDragRates() {
+  func testStudyMenu_holdOnTextThenDragEdits() {
     XCUIDevice.shared.appearance = .light
     for target in ["study.back", "study.front"] {
       let app = launch(api: .mock)
@@ -134,21 +134,26 @@ final class StudyMenuUITests: XCTestCase {
       Thread.sleep(forTimeInterval: 0.8)
       let text = el(app, target).frame
       holdThenDrag(from: CGPoint(x: text.midX, y: text.midY), by: CGVector(dx: el(app, "study.card").frame.width * 0.3, dy: 0))
-      waitForLabel(el(app, "study.front"), StudyUITests.fixtures[1].front)
+      Thread.sleep(forTimeInterval: 1)
+      XCTAssertTrue(el(app, "\(target)Field").waitFor(timeout: 3), "hold on \(target) + drag: no \(target)Field")
       XCTAssertFalse(el(app, "study.menu.settings").exists, "hold on \(target) + drag opened the menu")
-      XCTAssertFalse(el(app, "study.backField").exists || el(app, "study.frontField").exists,
-                     "hold on \(target) + drag opened a field")
-      waitForCounter(app, "2 new")
-      if target == "study.back" { snapshot("study-menu-hold-text-drag-rated", appearance: .light) }
+      XCTAssertFalse(el(app, "study.report.ask").exists, "hold on \(target) + drag opened a sheet")
+      let field = el(app, "\(target)Field")
+      XCTAssertEqual(field.value as? String, target == "study.back" ? Self.back : Self.front,
+                     "hold on \(target) + drag: the field holds another card (rated?)")
+      if target == "study.back" { snapshot("study-menu-hold-text-drag-edits", appearance: .light) }
+      field.typeText("\n")  // Return commits (010); the counter is hidden while editing
+      waitForAbsence(field, "\(target)Field still shown after Return")
+      waitForCounter(app, "3 new")
+      XCTAssertEqual(el(app, "study.front").label, Self.front, "hold on \(target) + drag rated the card")
       app.terminate()
     }
   }
 
-  /// 044 #4 + 046 #10: on an overflowing card (stub, ~1,000 characters, editable basic card), hold 0.6 s on
-  /// `study.front`, then drag up 300 pt and lift: the card scrolls (front moves up > 50 pt), stays the same card,
-  /// opens no menu and no field.
+  /// 050 #7 on an overflowing card (stub, ~1,000 characters, editable basic card): hold 0.6 s on `study.front`, then
+  /// drag up 300 pt and lift: the edit starts (`study.frontField`), the card stays the same, no menu opens.
   @MainActor
-  func testStudyMenu_holdOnTextThenScrolls() throws {
+  func testStudyMenu_holdOnLongTextThenDragEdits() throws {
     XCUIDevice.shared.appearance = .light
     let paragraph = String(repeating: "Spaced repetition schedules each review just before you would forget. ", count: 14)
       .trimmingCharacters(in: .whitespaces)
@@ -163,24 +168,21 @@ final class StudyMenuUITests: XCTestCase {
     el(app, "study.reveal").tap()
     XCTAssertTrue(el(app, "study.back").waitFor(timeout: 5), "long card not revealed")
     Thread.sleep(forTimeInterval: 0.8)
-    let topBefore = front.frame.minY
     let window = app.windows.firstMatch.frame
     let start = CGPoint(x: window.midX, y: min(max(front.frame.midY, window.height * 0.45), window.height * 0.65))
     holdThenDrag(from: start, by: CGVector(dx: 0, dy: -300))
     Thread.sleep(forTimeInterval: 0.8)
-    print(String(format: "046 hold+scroll: front minY %.1f -> %.1f", topBefore, front.frame.minY))
-    XCTAssertEqual(front.label, paragraph, "hold + scroll changed the card (rated it?)")
-    XCTAssertLessThan(front.frame.minY, topBefore - 50, "hold + scroll didn't scroll: front \(front.frame), was \(topBefore)")
-    XCTAssertFalse(el(app, "study.menu.settings").exists, "hold + scroll opened the menu")
-    XCTAssertFalse(el(app, "study.backField").exists || el(app, "study.frontField").exists, "hold + scroll opened a field")
-    snapshot("study-menu-hold-text-scrolled", appearance: .light)
+    let field = el(app, "study.frontField")
+    XCTAssertTrue(field.waitFor(timeout: 3), "hold on the long front + drag: no study.frontField")
+    XCTAssertEqual(field.value as? String, paragraph, "hold + drag changed the card (rated it?)")
+    XCTAssertFalse(el(app, "study.menu.settings").exists, "hold + drag opened the menu")
+    snapshot("study-menu-hold-longtext-edits", appearance: .light)
     app.terminate()
     server.stop()
   }
 
-  /// 046 #9, #10: a 1 s hold on the caught-up `study.logo`, then lift, opens no menu; same on editable `study.back`
-  /// and `study.front` of a revealed card. (Hold + lift opens neither the curves nor an edit, on main too: the
-  /// SwiftUI tap doesn't fire after a 1 s hold; that is not asserted.)
+  /// 046 #9: a 1 s hold on the caught-up `study.logo`, then lift, opens no menu. 050 #7: on editable `study.back`
+  /// and `study.front` of a revealed card it opens no menu and starts the edit.
   @MainActor
   func testStudyMenu_holdThenLiftNoMenu() {
     XCUIDevice.shared.appearance = .light
@@ -205,19 +207,19 @@ final class StudyMenuUITests: XCTestCase {
       Thread.sleep(forTimeInterval: 0.8)
       el(app, target).press(forDuration: 1.0)
       assertNoMenu(app, "hold + lift on \(target)")
+      XCTAssertTrue(el(app, "\(target)Field").exists, "hold + lift on \(target) opened no field (050 #7)")
       if target == "study.back" { snapshot("study-menu-hold-text-lift", appearance: .light) }
       app.terminate()
     }
   }
 
-  // MARK: - #13 (amended 2026-12-06): a double tap never opens the menu
+  // MARK: - #13 (amended by 050): a double tap never opens the full menu
 
-  /// #13 (light, dark): on the revealed card a double tap on the empty area, `study.back` and `study.front` opens no
-  /// menu within 2 s; the empty area keeps the card revealed with no field; `study.back` ends in `study.backField`.
-  /// Person card (`mock-notes`): a double tap on `study.photo` (and `study.front` when shown) opens no menu.
-  /// Hidden card: a double tap only reveals. Each target gets a fresh launch.
+  /// 050 table (light, dark): on the revealed card a double tap on the empty area opens the quick report (no app rows,
+  /// no "Report a problem…"), on `study.back` / `study.front` the matching field and no sheet. Hidden card: a double
+  /// tap only reveals. Each target gets a fresh launch. (Person card: ReportUITests, 050 #3.)
   @MainActor
-  func testStudyMenu_doubleTapNeverOpens() {
+  func testStudyMenu_doubleTapNeverOpensFullMenu() {
     for appearance in [XCUIDevice.Appearance.light, .dark] {
       XCUIDevice.shared.appearance = appearance
       for target in ["empty", "study.back", "study.front"] {
@@ -225,35 +227,19 @@ final class StudyMenuUITests: XCTestCase {
         reveal(app)
         Thread.sleep(forTimeInterval: 0.8)
         if target == "empty" { emptyCardPoint(app).doubleTap() } else { el(app, target).doubleTap() }
-        assertNoMenuWithin2s(app, "double tap on \(target), revealed (\(appearance))")
-        switch target {
-        case "empty":
+        if target == "empty" {
+          XCTAssertTrue(el(app, "study.report.wrong").waitFor(timeout: 5), "double tap on the empty area: no quick report")
+          assertNoMenuWithin2s(app, "double tap on the empty area (\(appearance))", quickReport: true)
           XCTAssertFalse(el(app, "study.backField").exists || el(app, "study.frontField").exists,
                          "double tap on the empty area opened a field (\(appearance))")
-          XCTAssertEqual(el(app, "study.back").label, Self.back, "double tap on the empty area hid the answer")
-          XCTAssertTrue(el(app, "study.rate.good").exists, "double tap on the empty area hid the ratings")
           snapshot("study-menu-doubletap-empty", appearance: appearance)
-        case "study.back":
-          XCTAssertTrue(el(app, "study.backField").exists, "double tap on study.back did not end in study.backField")
-          snapshot("study-menu-doubletap-back", appearance: appearance)
-        default:
-          XCTAssertFalse(el(app, "study.backField").exists, "double tap on study.front opened study.backField")
+        } else {
+          assertNoMenuWithin2s(app, "double tap on \(target), revealed (\(appearance))")
+          XCTAssertTrue(el(app, "\(target)Field").exists, "double tap on \(target) did not end in \(target)Field")
+          if target == "study.back" { snapshot("study-menu-doubletap-back", appearance: appearance) }
         }
         app.terminate()
       }
-
-      let person = launch(api: .mockNotes)
-      XCTAssertTrue(el(person, "study.photo").waitFor(timeout: 10), "first mock-notes card has no study.photo")
-      el(person, "study.reveal").tap()
-      XCTAssertTrue(el(person, "study.back").waitFor(timeout: 5), "person card not revealed")
-      Thread.sleep(forTimeInterval: 0.8)
-      for target in ["study.photo", "study.front"] where el(person, target).exists {
-        el(person, target).doubleTap()
-        assertNoMenuWithin2s(person, "double tap on the person card's \(target) (\(appearance))")
-        XCTAssertTrue(el(person, "study.back").exists, "double tap on \(target) hid the person answer")
-      }
-      snapshot("study-menu-doubletap-person", appearance: appearance)
-      person.terminate()
 
       let hidden = launch(api: .mock)
       waitForLabel(el(hidden, "study.front"), Self.front)
@@ -262,6 +248,54 @@ final class StudyMenuUITests: XCTestCase {
       waitForLabel(el(hidden, "study.back"), Self.back)
       assertNoMenuWithin2s(hidden, "double tap on the hidden card (\(appearance))")
       hidden.terminate()
+    }
+  }
+
+  // MARK: - 050 #14: past card
+
+  /// 050 #14 (light, dark): on the past card (038, left-edge swipe after one rating) a double tap on the card area and
+  /// on its text opens nothing; a long press on its text opens the app-section menu only, with no field.
+  @MainActor
+  func testStudyMenu_pastCardGestures() {
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = launch(api: .mock)
+      reveal(app)
+      el(app, "study.rate.good").tap()
+      waitForLabel(el(app, "study.front"), StudyUITests.fixtures[1].front)
+      el(app, "study.reveal").tap()
+      XCTAssertTrue(el(app, "study.back").waitFor(timeout: 5), "second card not revealed")
+      Thread.sleep(forTimeInterval: 0.6)
+      let window = app.windows.firstMatch.frame, y = el(app, "study.back").frame.midY
+      let origin = app.coordinate(withNormalizedOffset: .zero)
+      origin.withOffset(CGVector(dx: 0, dy: y))
+        .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: window.width * 0.7, dy: y)))
+      XCTAssertTrue(el(app, "study.pastCard").waitFor(timeout: 5), "left-edge swipe did not show the past card")
+      waitForLabel(el(app, "study.front"), Self.front)
+      Thread.sleep(forTimeInterval: 0.8)
+
+      for target in ["area", "study.back", "study.front"] {
+        if target == "area" {
+          el(app, "study.pastCard").coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08)).doubleTap()
+        } else {
+          el(app, target).doubleTap()
+        }
+        assertNoMenuWithin2s(app, "double tap on the past card's \(target) (\(appearance))")
+        XCTAssertFalse(el(app, "study.report.wrong").exists, "double tap on the past card's \(target) opened the quick report")
+        XCTAssertFalse(el(app, "study.backField").exists || el(app, "study.frontField").exists,
+                       "double tap on the past card's \(target) opened a field")
+        XCTAssertTrue(el(app, "study.pastCard").exists, "double tap on the past card's \(target) left it")
+      }
+      snapshot("study-menu-pastcard-doubletap", appearance: appearance)
+
+      el(app, "study.back").press(forDuration: 1.0)
+      assertMenu(app, rows: Self.appRows, "long press on the past card's study.back (\(appearance))")
+      XCTAssertFalse(el(app, "study.backField").exists || el(app, "study.frontField").exists,
+                     "long press on the past card's text opened a field")
+      snapshot("study-menu-pastcard-longpress", appearance: appearance)
+      dismissMenu(app)
+      XCTAssertTrue(el(app, "study.pastCard").exists, "the menu on the past card left it")
+      app.terminate()
     }
   }
 
@@ -382,8 +416,8 @@ final class StudyMenuUITests: XCTestCase {
 
   // MARK: - #9, #10, #11: excluded targets, photo
 
-  /// #9: a long press on `study.deck`, `study.add`, `study.rate.good` (revealed) opens no menu. #10: on `study.back`
-  /// (editable) neither. Each target gets a fresh launch: the button's own action may run on lift.
+  /// #9: a long press on `study.deck`, `study.add`, `study.rate.good` (revealed) opens no menu. #10 / 050 #7: on
+  /// `study.back` / `study.front` (editable) neither (it edits). Each target gets a fresh launch: the button's own action may run on lift.
   @MainActor
   func testStudyMenu_excludedTargets() {
     XCUIDevice.shared.appearance = .light
@@ -674,12 +708,16 @@ final class StudyMenuUITests: XCTestCase {
     }
   }
 
-  /// No Study menu row appears for 2 s.
+  /// No Study menu row appears for 2 s (with `quickReport`, the quick report's own rows are expected: only the
+  /// long-press menu's rows must stay away).
   @MainActor
-  private func assertNoMenuWithin2s(_ app: XCUIApplication, _ context: String,
+  private func assertNoMenuWithin2s(_ app: XCUIApplication, _ context: String, quickReport: Bool = false,
                                     file: StaticString = #filePath, line: UInt = #line) {
     XCTAssertFalse(el(app, "study.menu.settings").waitFor(timeout: 2), "\(context) opened the menu", file: file, line: line)
-    XCTAssertFalse(el(app, "study.report.ask").exists, "\(context) opened the menu (study.report.ask)", file: file, line: line)
+    XCTAssertFalse(el(app, "study.report.reasons").exists, "\(context) opened the menu (study.report.reasons)", file: file, line: line)
+    if !quickReport {
+      XCTAssertFalse(el(app, "study.report.ask").exists, "\(context) opened a sheet (study.report.ask)", file: file, line: line)
+    }
   }
 
   /// One touch at the window point of `coordinate`: still for 1.0 s, then 120 pt right over 0.3 s, lift at 1.5 s.

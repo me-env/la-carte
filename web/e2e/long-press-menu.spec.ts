@@ -37,6 +37,8 @@ const reasonsMenu = [...reasonRows, "study.report.back", "study.report.cancel"];
 const appRows = ["study.menu.settings", "study.menu.connect", "study.menu.feedback"];
 const fullMenu = [...cardRows, ...appRows, "study.report.cancel"];
 const appMenu = [...appRows, "study.report.cancel"];
+/** Spec 050: the quick report (double-click outside the text, R): Ask, the five reasons, Cancel. */
+const quickMenu = ["study.report.ask", ...reasonRows, "study.report.cancel"];
 
 test.use({
   allowConsole: {
@@ -405,6 +407,8 @@ test.describe(() => {
     // And right on the selected text.
     await back(page).click({ button: "right", position: { x: box.width / 2, y: box.height / 2 } });
     await noSheet("selection, on the text");
+    // 050 #20: with a selection at pointer-down, the right-click on editable text opens no field either.
+    await expect(page.getByTestId("study.backField"), "selection, on the text: no field").toHaveCount(0);
     await page.evaluate(() => window.getSelection()?.removeAllRanges());
 
     // Buttons: top bar and rating row.
@@ -426,8 +430,8 @@ test.describe(() => {
     await noSheet("link");
     await page.getByTestId("qa.link").evaluate((node) => node.remove());
 
-    // The open edit field (044), and the card around it while editing.
-    await back(page).click();
+    // The open edit field (044, opened by a double-click since 050), and the card around it while editing.
+    await back(page).dblclick();
     const field = page.getByTestId("study.backField");
     await expect(field).toBeFocused();
     await field.click({ button: "right" });
@@ -454,7 +458,7 @@ test.describe(() => {
   });
 });
 
-test("menu_doubleClick: on the revealed card outside text, the full menu; on a hidden card only the reveal (AC 25, 044 #16/#18)", async ({
+test("menu_doubleClick: on the revealed card outside text, the quick report; on a hidden card only the reveal (050 #16, #22)", async ({
   page,
   browserName,
 }) => {
@@ -466,7 +470,9 @@ test("menu_doubleClick: on the revealed card outside text, the full menu; on a h
   const box = (await card(page).boundingBox())!;
   await card(page).dblclick({ position: { x: 8, y: box.height - 8 } });
   await expect(sheet(page)).toBeVisible();
-  expect(await rows(page)).toEqual(fullMenu);
+  expect(await rows(page)).toEqual(quickMenu);
+  await expect(back(page)).toHaveText("hello");
+  await expect(page.getByTestId("study.backField")).toHaveCount(0);
   await shot(page, browserName, "web-study-menu-dblclick");
   await closeSheet(page);
   await page.getByTestId("study.rate.good").click();
@@ -479,12 +485,12 @@ test("menu_doubleClick: on the revealed card outside text, the full menu; on a h
   await expect(sheet(page)).toBeHidden();
 });
 
-test("menu_tapEditStillWorks: a click on the revealed answer edits it, Enter saves (044 regression)", async ({
+test("menu_dblclickEditStillWorks: a double-click on the revealed answer edits it, Enter saves (050 #19)", async ({
   page,
 }) => {
   await studyDeck(page, [["greeting", "hello"]]);
   await reveal(page, "hello");
-  await back(page).click();
+  await back(page).dblclick();
   const field = page.getByTestId("study.backField");
   await expect(field).toBeFocused();
   await expect(sheet(page)).toBeHidden();
@@ -616,12 +622,14 @@ for (const [width, height] of [
       await card(page).dblclick({ position: { x: 8, y: box.height - 8 } });
       await expect(sheet(page)).toBeVisible();
       await page.waitForTimeout(300);
+      expect(await rows(page), "double-click: the quick report (050 #16)").toEqual(quickMenu);
       expect(await ringOn(page, "study.report.ask"), "double-click open: no ring").toBe(false);
       await closeSheet(page);
 
       await page.keyboard.press("r");
       await expect(sheet(page)).toBeVisible();
       await page.waitForTimeout(300);
+      expect(await rows(page), "R: the quick report (050 #16)").toEqual(quickMenu);
       expect(await ringOn(page, "study.report.ask"), "R: the ring is on the first row").toBe(true);
       await shot(page, browserName, `web-study-menu-key-focus-${width}-${scheme}`);
       // Keyboard still works from the pointer-opened sheet: Esc closes it (checked above), Tab reaches a row.
@@ -717,16 +725,12 @@ test.describe(() => {
     await closeSheet(page);
     await expect(back(page)).toHaveText("hello"); // closing the menu doesn't change the card
 
-    // Key-opened (R), same.
+    // R opens the quick report (050): one step, so Esc closes it.
     await page.keyboard.press("r");
     await expect(sheet(page)).toBeVisible();
-    await page.getByTestId("study.report.reasons").click();
-    expect(await rows(page)).toEqual(reasonsMenu);
-    await page.keyboard.press("Escape");
-    await page.waitForTimeout(300);
-    await expect(sheet(page)).toBeVisible();
-    expect(await rows(page)).toEqual(fullMenu);
+    expect(await rows(page)).toEqual(quickMenu);
     await closeSheet(page);
+    await expect(back(page)).toHaveText("hello");
   });
 
   test("menu_reasonsReopenFirstStep: closed on the reasons (Cancel, backdrop), the menu reopens on its first step", async ({
@@ -748,7 +752,7 @@ test.describe(() => {
     await page.mouse.click(195, 30); // backdrop, above the sheet
     await expect(sheet(page)).toBeHidden();
     await page.waitForTimeout(150);
-    await page.keyboard.press("r");
+    await rightClickCard(page);
     await expect(sheet(page)).toBeVisible();
     expect(await rows(page), "after a backdrop click on the reasons").toEqual(fullMenu);
     await closeSheet(page);
@@ -772,18 +776,28 @@ test.describe(() => {
     await expect(front(page)).toHaveText("gratitude");
   });
 
-  test("menu_reasonsFocusKeyboard: by key, focus (with ring) lands on the first reason, and back on Report a problem…", async ({
+  test("menu_reasonsFocusKeyboard: by key, R lands (with ring) on Ask then the first reason; in the full menu, Enter on Report a problem… lands on the first reason, Esc back on it", async ({
     page,
     browserName,
   }) => {
     const tab = browserName === "webkit" ? "Alt+Tab" : "Tab"; // Safari: Tab skips buttons by default
     await studyDeck(page, [["greeting", "hello"]]);
     await reveal(page, "hello");
+    // R: the quick report (050 #16), ring on Ask, Tab to the first reason.
     await page.keyboard.press("r");
     await expect(sheet(page)).toBeVisible();
     await page.waitForTimeout(300);
+    expect(await rows(page)).toEqual(quickMenu);
     expect(await activeId(page)).toEqual({ id: "study.report.ask", ring: true });
     await page.keyboard.press(tab);
+    expect(await activeId(page)).toEqual({ id: "study.report.wrong", ring: true });
+    await shot(page, browserName, "web-study-quickreport-key-focus-390-light");
+    await closeSheet(page);
+
+    // The full menu (right-click), then by key: Tab to Report a problem…, Enter.
+    await rightClickCard(page);
+    await expect(sheet(page)).toBeVisible();
+    for (let i = 0; i < 4 && (await activeId(page)).id !== "study.report.reasons"; i++) await page.keyboard.press(tab);
     expect(await activeId(page)).toEqual({ id: "study.report.reasons", ring: true });
     await page.keyboard.press("Enter");
     await page.waitForTimeout(200);

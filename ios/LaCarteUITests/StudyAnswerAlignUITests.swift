@@ -85,7 +85,7 @@ final class StudyAnswerAlignUITests: XCTestCase {
     XCTAssertEqual(r.a.height, questionLine, accuracy: 2,
                    "(a) 1-line answer \(r.a.height) pt high, question line \(questionLine): not .cardFaceSmall")
     // (g) Edit: the revealed leading question's field starts at 16 pt, spans the column, in recededInk.
-    front.tap()
+    front.doubleTap()  // 050: double tap edits
     let field = el(app, "study.frontField")
     XCTAssertTrue(field.waitFor(timeout: 5), "(g) study.frontField missing")
     Thread.sleep(forTimeInterval: 0.8)
@@ -112,7 +112,7 @@ final class StudyAnswerAlignUITests: XCTestCase {
     assertColour(r.qAfter, receded, "(d) mitochondria after reveal")
     assertColour(r.aColour, palette.ink, "(d) mitochondria answer")
     // (g) #17: the revealed answer's field is ink.
-    back.tap()
+    back.doubleTap()  // 050: double tap edits
     let backField = el(app, "study.backField")
     XCTAssertTrue(backField.waitFor(timeout: 5), "(g) study.backField missing")
     Thread.sleep(forTimeInterval: 0.8)

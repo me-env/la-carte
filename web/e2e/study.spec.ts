@@ -167,9 +167,10 @@ test("study_doubleClickBeforeReveal: reveals, never opens the report menu (regre
   await expect(back(page)).toHaveText("hello");
   await page.waitForTimeout(400);
   await expect(page.getByTestId("study.report.reasons")).toBeHidden();
-  // Once revealed, the same double-click opens it (AC 16).
+  // Once revealed, the same double-click opens the quick report (050 #16): the reasons themselves, no "Report a problem…".
   await card.dblclick({ position: { x: 8, y: box.height - 8 } });
-  await expect(page.getByTestId("study.report.reasons")).toBeVisible();
+  await expect(page.getByTestId("study.report.wrong")).toBeVisible();
+  await expect(page.getByTestId("study.report.reasons")).toHaveCount(0);
 });
 
 for (const width of [390, 1440]) {
@@ -341,7 +342,7 @@ test("study_milestones: the counter opens the 021 rows; Esc and an outside click
   await expect(back(page)).toHaveCount(0);
 });
 
-test("study_report: R opens the menu; Drop posts it, the card leaves, 'Reported'; Other needs a comment (AC 16)", async ({
+test("study_report: R opens the quick report (050 #16); Drop posts it, the card leaves, 'Reported'; Other needs a comment (050 #17)", async ({
   page,
 }) => {
   const user = await studyDeck(page, [
@@ -349,22 +350,21 @@ test("study_report: R opens the menu; Drop posts it, the card leaves, 'Reported'
     ["gratitude", "thank you"],
   ]);
   await page.keyboard.press("r");
-  await expect(page.getByTestId("study.report.reasons")).toBeHidden(); // before reveal: nothing
+  await expect(page.getByTestId("study.report.ask")).toBeHidden(); // before reveal: nothing
   await page.keyboard.press("Space");
   await page.keyboard.press("r");
-  await expect(page.getByTestId("study.report.ask")).toHaveText("Ask about this card");
-  await expect(page.getByTestId("study.report.reasons")).toHaveText("Report a problem…");
-  await page.getByTestId("study.report.reasons").click();
   for (const [id, title] of [
+    ["ask", "Ask about this card"],
     ["wrong", "This is wrong"],
     ["drop", "I don't want this card"],
     ["doubt", "I doubt this is correct"],
     ["rephrase", "I want it phrased differently"],
     ["other", "Other…"],
-    ["back", "Back"],
     ["cancel", "Cancel"],
   ])
     await expect(page.getByTestId(`study.report.${id}`)).toHaveText(title!);
+  await expect(page.getByTestId("study.report.reasons")).toHaveCount(0);
+  await expect(page.getByTestId("study.report.back")).toHaveCount(0);
   await page.getByTestId("study.report.drop").click();
   await expect(page.getByTestId("study.reportNotice")).toHaveText("Reported");
   await expect(front(page)).toHaveText("gratitude");
@@ -373,7 +373,6 @@ test("study_report: R opens the menu; Drop posts it, the card leaves, 'Reported'
 
   await page.keyboard.press("Space");
   await page.keyboard.press("r");
-  await page.getByTestId("study.report.reasons").click();
   await page.getByTestId("study.report.other").click();
   const comment = page.getByTestId("study.report.comment");
   await expect(comment).toBeFocused();
@@ -405,9 +404,10 @@ test("study_inlineEdit: E edits the question in place, Enter saves, Esc cancels 
   expect((await saved).ok()).toBe(true);
   const due = await rest(user, "GET", "/cards/due");
   expect(due[0].front).toBe("greetings");
-  // After reveal, E edits the answer; a click on the answer too (spec 044).
+  // After reveal, E edits the answer; a double-click on the answer too (spec 050).
   await page.keyboard.press("Space");
-  await back(page).click();
+  await page.waitForTimeout(300);
+  await back(page).dblclick();
   await expect(page.getByTestId("study.backField")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(back(page)).toHaveText("hello");

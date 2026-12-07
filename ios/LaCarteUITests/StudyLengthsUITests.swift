@@ -158,7 +158,7 @@ final class StudyLengthsUITests: XCTestCase {
     waitForLabel(front, Self.short.0)
     reveal(app, Self.short.1)
     Thread.sleep(forTimeInterval: 0.6)  // spec 044 #4: a text tap within 0.5 s of the reveal is ignored
-    front.tap()
+    front.doubleTap()  // 050: double tap edits
     XCTAssertTrue(field.waitFor(timeout: 5), "frontField missing on la mer")
     waitForEditKeyboard(app, field, "la mer")
     let shortLine = field.frame.height
@@ -168,10 +168,10 @@ final class StudyLengthsUITests: XCTestCase {
 
     reveal(app, Self.long.1)
     let back = el(app, "study.back")
-    Thread.sleep(forTimeInterval: 0.4)
+    Thread.sleep(forTimeInterval: 0.6)  // 050 decision 2: an edit within 0.5 s of the reveal is ignored
     let text = front.frame, answer = back.frame
     snapshot("study-lengths-long-revealed", appearance: .light)
-    front.tap()
+    front.doubleTap()  // 050: double tap edits
     XCTAssertTrue(field.waitFor(timeout: 5), "frontField missing after the tap on the long front")
     waitForEditKeyboard(app, field, "long front")
     XCTAssertEqual(field.frame.minX, text.minX, accuracy: 1, "frontField leading edge \(field.frame) vs text \(text)")
@@ -244,11 +244,11 @@ final class StudyLengthsUITests: XCTestCase {
     let front = el(app, "study.front"), back = el(app, "study.back"), field = el(app, "study.frontField")
     XCTAssertTrue(poll(timeout: 10) { front.label.hasSuffix("Westphalia") }, "stub card not shown: '\(front.label)'")
     reveal(app, "1648")
-    Thread.sleep(forTimeInterval: 0.4)
+    Thread.sleep(forTimeInterval: 0.6)  // 050 decision 2: an edit within 0.5 s of the reveal is ignored
     let text = front.frame, answer = back.frame
     snapshot("study-lengths-newline-revealed", appearance: .light)
 
-    front.tap()
+    front.doubleTap()  // 050: double tap edits
     XCTAssertTrue(field.waitFor(timeout: 5), "frontField missing after the tap")
     waitForEditKeyboard(app, field, "two-line card")
     XCTAssertEqual(back.frame.minY - field.frame.minY, answer.minY - text.minY, accuracy: 0.5,
@@ -458,7 +458,7 @@ final class StudyLengthsUITests: XCTestCase {
         // q.minX + (q.width - drawnWidth) / 2, while the revealed answer above is a block centred on that line.
         let shot = ColorProbe(at3x: XCUIScreen.main.screenshot().image.cgImage!)
         let drawnLeft = q.minX + (q.width - (inkMaxX(shot, q) - inkMinX(shot, q))) / 2
-        back.tap()
+        back.doubleTap()  // 050: double tap edits
         let field = el(app, "study.backField")
         XCTAssertTrue(field.waitFor(timeout: 5), "backField missing")
         Thread.sleep(forTimeInterval: 0.6)
@@ -476,7 +476,7 @@ final class StudyLengthsUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.4)
       }
       if names[i] == "2line-widerAnswer" {  // AC 10: a centred answer's field spans the column
-        back.tap()
+        back.doubleTap()  // 050: double tap edits
         let field = el(app, "study.backField")
         XCTAssertTrue(field.waitFor(timeout: 5), "backField missing")
         Thread.sleep(forTimeInterval: 0.6)

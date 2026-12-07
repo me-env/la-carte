@@ -360,10 +360,9 @@ test("desktop_study: column centred in the content area, card top unchanged, 96 
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("study.milestones")).toBeHidden();
   // The report menu stays centred.
-  await page.keyboard.press("r");
-  await expect(page.getByTestId("study.report.reasons")).toBeVisible();
-  await page.getByTestId("study.report.reasons").click();
+  await page.keyboard.press("r"); // the quick report (050 #16): the reasons at once
   await expect(page.getByTestId("study.report.wrong")).toBeVisible();
+  await expect(page.getByTestId("study.report.reasons")).toHaveCount(0);
   await page.getByTestId("study.report.cancel").click();
   await expect(page.getByTestId("study.report.wrong")).toBeHidden();
 });

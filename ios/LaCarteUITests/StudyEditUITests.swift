@@ -1,6 +1,6 @@
 import XCTest
 
-/// Spec 010 (044: single tap): inline edit of the revealed card (tap front/back → field in place → commit on Done / focus loss).
+/// Spec 010 (050: double tap): inline edit of the revealed card (double-tap front/back → field in place → commit on Done / focus loss).
 /// Mock deck = `LA_CARTE_API=mock` (serendipity first). "Stub" = `StubAPIServer` + `StubDeck`, to see the PATCH and
 /// make it fail.
 final class StudyEditUITests: XCTestCase {
@@ -303,7 +303,7 @@ final class StudyEditUITests: XCTestCase {
 
   // MARK: - #16 live API
 
-  /// #16: live API (scripts/e2e.sh seeds `greeting`/`hello`): reveal, tap the back (044 #20), append "!", Done →
+  /// #16 / 050 #15: live API (scripts/e2e.sh seeds `greeting`/`hello`): reveal, double-tap the back, append "!", Done →
   /// `GET /cards` shows "hello!"; then restore "hello" via PATCH (deck-neutral).
   @MainActor
   func testStudyEdit_appendToBack_liveAPI() throws {
@@ -457,10 +457,11 @@ final class StudyEditUITests: XCTestCase {
     let (server, _) = try startStub()
     let app = launch(api: .live(server.url))
     reveal(app)
+    Thread.sleep(forTimeInterval: 0.6)  // 050 decision 2: an edit gesture within 0.5 s of the reveal is ignored
     var failures: [String] = []
     for (side, delay) in [(Side.back, 0.0), (.back, 0.15), (.back, 0.3), (.front, 0.0), (.front, 0.15), (.back, 0.6)] {
       let start = Date()
-      el(app, "study.\(side.rawValue)").tap()
+      el(app, "study.\(side.rawValue)").doubleTap()  // 050: the opening gesture
       let field = el(app, "study.\(side.rawValue)Field")
       XCTAssertTrue(field.waitFor(timeout: 5), "\(side)Field missing")
       if delay > 0 { Thread.sleep(forTimeInterval: delay) }
@@ -491,7 +492,7 @@ final class StudyEditUITests: XCTestCase {
     for side in [Side.back, .front, .back] {
       let text = el(app, "study.\(side.rawValue)").frame
       let start = Date()
-      el(app, "study.\(side.rawValue)").tap()
+      el(app, "study.\(side.rawValue)").doubleTap()  // 050: the opening gesture
       let tapAt = Date().timeIntervalSince(start)
       origin.withOffset(CGVector(dx: text.midX, dy: text.midY)).tap()
       let field = el(app, "study.\(side.rawValue)Field")
@@ -549,12 +550,12 @@ final class StudyEditUITests: XCTestCase {
     assertRatingsShown(app, file: file, line: line)
   }
 
-  /// Taps the text (spec 044) and returns its field, checked focused with the keyboard up.
+  /// Double-taps the text (spec 050) and returns its field, checked focused with the keyboard up.
   @MainActor
   private func startEditing(_ app: XCUIApplication, _ side: Side,
                             file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
     Thread.sleep(forTimeInterval: 0.6)  // spec 044 #4: a text tap within 0.5 s of the reveal is ignored
-    el(app, "study.\(side.rawValue)").tap()
+    el(app, "study.\(side.rawValue)").doubleTap()  // 050: double tap (or long press) edits
     let field = el(app, "study.\(side.rawValue)Field")
     XCTAssertTrue(field.waitFor(timeout: 5), "study.\(side.rawValue)Field missing after the tap",
                   file: file, line: line)
@@ -576,6 +577,8 @@ final class StudyEditUITests: XCTestCase {
   /// The keyboard's Done (return) key: system keyboard keys have no identifier, so match its label.
   @MainActor
   private func tapDone(_ app: XCUIApplication) {
+    // A fresh simulator's keyboard tip ("Speed up your typing…", Continue) covers the keys (QA 050 rerun).
+    if app.buttons["Continue"].exists { app.buttons["Continue"].tap() }
     let done = app.keyboards.buttons.matching(NSPredicate(format: "label ==[c] 'done'")).firstMatch
     XCTAssertTrue(done.waitFor(timeout: 3), "keyboard has no Done key (submitLabel(.done) missing?)")
     done.tap()

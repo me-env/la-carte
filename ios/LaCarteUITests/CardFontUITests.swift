@@ -176,7 +176,7 @@ final class CardFontUITests: XCTestCase {
     // text doesn't move against the question when editing starts or ends (the card may scroll above the keyboard).
     let backText = back.frame, frontText = front.frame
     let beforeEdit = XCUIScreen.main.screenshot().image.cgImage
-    back.tap()
+    back.doubleTap()  // 050: double tap edits
     let field = el(app, "study.backField")
     XCTAssertTrue(field.waitFor(timeout: 5), "study.backField missing after the tap")
     XCTAssertTrue(app.keyboards.firstMatch.waitFor(timeout: 5), "no keyboard after the tap")

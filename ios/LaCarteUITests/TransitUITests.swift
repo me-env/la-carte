@@ -145,7 +145,7 @@ final class TransitUITests: XCTestCase {
   // MARK: - AC 23
 
   /// AC 23: on a revealed station card, a double-tap on the revealed name opens no inline editor (no field, no
-  /// keyboard) and, since 2026-12-06 (046 #13), no menu; a long press on the card opens the report menu.
+  /// keyboard) but, since 050, the quick report; a long press on the card opens the report menu.
   @MainActor
   func testTransit_noInlineEditReportMenu() {
     XCUIDevice.shared.appearance = .light
@@ -159,13 +159,23 @@ final class TransitUITests: XCTestCase {
     XCTAssertFalse(el(app, "study.frontField").exists, "front editor opened on a station card")
     XCTAssertFalse(el(app, "study.backField").exists, "back editor opened on a station card")
     XCTAssertFalse(app.keyboards.firstMatch.exists, "keyboard up on a station card")
-    XCTAssertFalse(menuButton(app, "ask", "Ask about this card").exists, "double-tap on the station name opened the menu")
+    // 050 #3 / table: station text is not editable text, so a double tap on it (or the card) opens the quick report.
+    XCTAssertTrue(el(app, "study.report.wrong").waitFor(timeout: 5), "double-tap on the station name opened no quick report")
+    XCTAssertFalse(el(app, "study.report.reasons").exists, "double-tap on the station name opened the full menu")
+    Thread.sleep(forTimeInterval: 0.6)
+    snapshot("study-strip-quickreport", appearance: .light)
+    cancelMenu(app)
+    waitForAbsence(el(app, "study.report.wrong"), "quick report still shown after a tap above it")
+    Thread.sleep(forTimeInterval: 0.6)
     let corner = el(app, "study.card").coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08))
     corner.doubleTap()
-    XCTAssertFalse(menuButton(app, "ask", "Ask about this card").waitFor(timeout: 2), "double-tap on the station card opened the menu")
+    XCTAssertTrue(el(app, "study.report.wrong").waitFor(timeout: 5), "double-tap on the station card opened no quick report")
+    cancelMenu(app)
+    waitForAbsence(el(app, "study.report.wrong"), "quick report still shown after a tap above it")
     Thread.sleep(forTimeInterval: 0.6)
     corner.press(forDuration: 1.0)
     XCTAssertTrue(menuButton(app, "ask", "Ask about this card").waitFor(timeout: 5), "long press on a station card opened no menu")
+    XCTAssertTrue(el(app, "study.report.reasons").waitFor(timeout: 3), "long press on a station card opened no full menu (050 #8)")
     for (id, title) in [("wrong", "Wrong"), ("drop", "Drop this card")] {
       note("report menu \(id): \(menuButton(app, id, title).exists)")
     }

@@ -410,7 +410,7 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(id(page, "study.back")).toHaveText("Châtelet");
       await page.waitForTimeout(400);
 
-      // AC 26: a double-click on the revealed name opens no editor (on web it opens the Study menu: 046 #25, pending).
+      // AC 26: a double-click on the revealed name opens no editor; it opens the quick report (050 #22).
       const answerBox = (await id(page, "study.back").boundingBox())!;
       await page.mouse.dblclick(answerBox.x + answerBox.width / 2, answerBox.y + answerBox.height / 2);
       await page.waitForTimeout(500);
@@ -418,11 +418,14 @@ for (const scheme of ["light", "dark"] as const) {
         0,
       );
       await expect(page.locator("[contenteditable='true']")).toHaveCount(0);
-      const row = id(page, "study.menu.mapCredit");
-      await expect(row, "double-click: the web Study menu (046 #25)").toBeVisible();
+      const quick = id(page, "study.report.wrong");
+      await expect(quick, "double-click on the station name: the quick report (050 #22)").toBeVisible();
+      await expect(id(page, "study.menu.mapCredit"), "quick report: no map credit row (050 decision 1)").toHaveCount(0);
+      await expect(id(page, "study.report.reasons")).toHaveCount(0);
       await page.keyboard.press("Escape");
-      await expect(row).toBeHidden();
+      await expect(quick).toBeHidden();
       await page.waitForTimeout(300);
+      const row = id(page, "study.menu.mapCredit");
 
       // The Study menu on a map card has the map-data row: right-click on the map (inside the card).
       await id(page, "study.map").click({ button: "right" });

@@ -93,11 +93,15 @@ for (const size of sizes) {
         await capture(page, "study-revealed");
         if (!full) return;
 
-        await page.keyboard.press("r");
+        // The full Study menu by right-click outside the text (046), then the quick report by R (050 #16).
+        const cardBox = (await page.getByTestId("study.card").boundingBox())!;
+        await page.getByTestId("study.card").click({ button: "right", position: { x: 8, y: cardBox.height - 8 } });
         await expect(page.getByTestId("study.report.reasons")).toBeVisible();
         await capture(page, "study-menu");
-        await page.getByTestId("study.report.reasons").click();
+        await escape(page, page.getByTestId("study.report.reasons"));
+        await page.keyboard.press("r");
         await expect(page.getByTestId("study.report.other")).toBeVisible();
+        await expect(page.getByTestId("study.report.reasons")).toHaveCount(0);
         await capture(page, "study-report");
         await page.getByTestId("study.report.other").click();
         await expect(page.getByTestId("study.report.comment")).toBeVisible();

@@ -125,7 +125,8 @@ final class StationMapUITests: XCTestCase {
 
   // MARK: - AC 26
 
-  /// AC 26: no inline edit on a map card (double-tap on the name: no field, no keyboard); a long press opens the Study
+  /// AC 26: no inline edit on a map card (double-tap on the name: no field, no keyboard; 050: the quick report opens);
+  /// a long press opens the Study
   /// menu with the map-data row (`map.attribution`); choosing it opens openstreetmap.org/copyright in Safari.
   @MainActor
   func testStationMap_menuNoEdit() {
@@ -141,7 +142,15 @@ final class StationMapUITests: XCTestCase {
       XCTAssertFalse(el(app, "study.frontField").exists, "front editor opened on a map card")
       XCTAssertFalse(el(app, "study.backField").exists, "back editor opened on a map card")
       XCTAssertFalse(app.keyboards.firstMatch.exists, "keyboard up on a map card")
-      XCTAssertFalse(el(app, "study.menu.mapCredit").exists, "double-tap opened the menu")
+      // 050 #3 (map card text is not editable text): the double tap opens the quick report, without the map credit.
+      XCTAssertTrue(el(app, "study.report.wrong").waitFor(timeout: 5), "double-tap on the map card opened no quick report")
+      XCTAssertFalse(el(app, "study.menu.mapCredit").exists, "the quick report shows the map credit row")
+      XCTAssertFalse(el(app, "study.report.reasons").exists, "the quick report shows Report a problem…")
+      Thread.sleep(forTimeInterval: 0.6)
+      if appearance == .light { snapshot("study-map-quickreport", appearance: appearance) }
+      app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
+      waitForAbsence(el(app, "study.report.wrong"), "quick report still shown after a tap above it")
+      Thread.sleep(forTimeInterval: 0.6)
 
       emptyCardPoint(app).press(forDuration: 1.0)
       let row = el(app, "study.menu.mapCredit")

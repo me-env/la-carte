@@ -211,7 +211,7 @@ final class RatingsUITests: XCTestCase {
     waitForLabel(el(app, "study.front"), "dog")
     revealCard(app, back: "chien")
     Thread.sleep(forTimeInterval: 0.6)  // spec 044 #4: a text tap within 0.5 s of the reveal is ignored
-    el(app, "study.back").tap()
+    el(app, "study.back").doubleTap()  // 050: double tap edits
     XCTAssertTrue(el(app, "study.backField").waitFor(timeout: 3), "the tap did not open study.backField")
     for f in [0.22, -0.22] {
       drag(app, f)

@@ -1,9 +1,9 @@
 import XCTest
 
-/// Specs 015b (report a card from the double-tap menu, broken_photo auto-report) and 016a (ask about this card:
+/// Specs 050 (double tap outside the text = quick report: Ask + the five reasons), 015b (report a card from the menu, broken_photo auto-report) and 016a (ask about this card:
 /// copy the card as text, "Copied" notice). Mock = `LA_CARTE_API=mock` (serendipity first). Stub = `StubAPIServer` +
 /// `StubDeck`, which records each `POST /cards/{id}/report` and then holds that card out of `/cards/due`.
-/// "Double-tap the card" = on `study.card` at normalized (0.08, 0.08), clear of the text (spec 015b).
+/// "Double-tap the card" = on `study.card` at normalized (0.08, 0.08), clear of the text (spec 015b, 050).
 final class ReportUITests: XCTestCase {
   static let appearances: [XCUIDevice.Appearance] = [.light, .dark]
   static let front = "serendipity"
@@ -88,36 +88,205 @@ final class ReportUITests: XCTestCase {
     }
   }
 
-  // MARK: - Gestures (015b #2)
+  // MARK: - Quick report (050 #1, #3, #4, #12)
 
-  /// 015b #2 (regression of 010 #1, #3): an unrevealed card's double tap only reveals; a double tap on the revealed
-  /// back text opens the inline editor, not the dialog. 015b #1 (amended 2026-12-06): a double tap on the revealed
-  /// card's corner opens nothing; a long press there opens the dialog.
+  /// The quick report's rows (050 decision 1): Ask, then the five reasons, in one section.
+  static let quickRows = ["study.report.ask"] + reasons.map { "study.report.\($0.id)" }
+  /// Rows that belong only to the long-press menu (046), absent from the quick report.
+  static let fullOnlyRows = ["study.report.reasons", "study.menu.settings", "study.menu.connect", "study.menu.feedback",
+                             "study.menu.mapCredit"]
+
+  /// 050 #1 (light, dark): a double tap outside the text of the revealed basic card opens the quick report: exactly
+  /// Ask + the five reasons in order, no "Report a problem…", no app rows, no map credit, the first row below the
+  /// answer (spec risk: minY > `study.back` maxY). Rows the same height, titles as 015. The card stays revealed.
+  @MainActor
+  func testReport_quickReportRows() {
+    for appearance in Self.appearances {
+      XCUIDevice.shared.appearance = appearance
+      let app = launch(api: .mock)
+      reveal(app)
+      openQuickReport(app)
+      let shown = rowFrames(app, Self.quickRows + Self.fullOnlyRows)
+      for id in Self.quickRows { XCTAssertNotNil(shown[id], "\(id) missing from the quick report (\(appearance))") }
+      for id in Self.fullOnlyRows { XCTAssertNil(shown[id], "\(id) shown in the quick report (\(appearance))") }
+      let ys = Self.quickRows.map { shown[$0]?.midY ?? -1 }
+      XCTAssertEqual(ys, ys.sorted(), "quick report order: \(zip(Self.quickRows, ys).map { "\($0)=\($1)" })")
+      let heights = Self.quickRows.compactMap { shown[$0]?.height }
+      XCTAssertEqual((heights.max() ?? 0) - (heights.min() ?? 0), 0, accuracy: 1, "quick report rows differ in height: \(heights)")
+      for item in [(id: "ask", title: "Ask about this card")] + Self.reasons {
+        XCTAssertEqual(el(app, "study.report.\(item.id)").label, item.title, "study.report.\(item.id) title")
+      }
+      let answer = el(app, "study.back").frame, first = shown[Self.quickRows[0]] ?? .null
+      note("QA050 #1 (\(appearance == .dark ? "dark" : "light")): first row \(first), last row "
+           + "\(shown[Self.quickRows.last!] ?? .null), study.back \(answer), window \(app.windows.firstMatch.frame)")
+      XCTAssertGreaterThan(first.minY, answer.maxY, "the quick report covers the answer (first row \(first), answer \(answer))")
+      XCTAssertFalse(el(app, "study.backField").exists || el(app, "study.frontField").exists, "the double tap opened a field")
+      snapshot("study-quickreport-revealed", appearance: appearance)
+      cancelMenu(app)
+      waitForAbsence(el(app, "study.report.wrong"), "quick report still shown after a tap above it")
+      waitForLabel(el(app, "study.back"), Self.back)
+      assertRatingsEnabled(app)
+
+      // 050 #8 / #11: a long press after a quick report opens the full menu again.
+      openMenu(app)
+      XCTAssertTrue(el(app, "study.report.reasons").exists, "long press after a quick report: no Report a problem…")
+      XCTAssertTrue(el(app, "study.menu.settings").exists, "long press after a quick report: no app section")
+      XCTAssertFalse(el(app, "study.report.wrong").exists, "long press after a quick report shows the reasons inline")
+      app.terminate()
+    }
+  }
+
+  /// 050 #3 (light; mock-notes): on the revealed person card a double tap on `study.photo` and on the name text opens
+  /// the quick report of #1 (neither is editable text); no field opens.
+  @MainActor
+  func testReport_quickReportPerson() {
+    XCUIDevice.shared.appearance = .light
+    let app = launch(api: .mockNotes)
+    let photo = el(app, "study.photo")
+    XCTAssertTrue(photo.waitFor(timeout: 10), "first mock-notes card has no study.photo")
+    el(app, "study.reveal").tap()
+    XCTAssertTrue(el(app, "study.back").waitFor(timeout: 5), "person card not revealed")
+    Thread.sleep(forTimeInterval: 0.8)
+    let targets: [(String, XCUICoordinate)] = [
+      ("study.photo", photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))),
+      ("the name", el(app, "study.back").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))),
+    ]
+    for (what, point) in targets {
+      point.doubleTap()
+      XCTAssertTrue(el(app, "study.report.wrong").waitFor(timeout: 5), "double tap on \(what) opened no quick report")
+      Thread.sleep(forTimeInterval: 0.6)
+      let shown = rowFrames(app, Self.quickRows + Self.fullOnlyRows)
+      for id in Self.quickRows { XCTAssertNotNil(shown[id], "\(id) missing (double tap on \(what))") }
+      for id in Self.fullOnlyRows { XCTAssertNil(shown[id], "\(id) shown (double tap on \(what))") }
+      XCTAssertEqual(app.textViews.count + app.textFields.count, 0, "a text input appeared after a double tap on \(what)")
+      if what == "study.photo" { snapshot("study-quickreport-person", appearance: .light) }
+      cancelMenu(app)
+      waitForAbsence(el(app, "study.report.wrong"), "quick report still shown after a tap above it")
+      Thread.sleep(forTimeInterval: 0.6)
+    }
+    app.terminate()
+  }
+
+  /// 050 #4 (light, dark): on the hidden card a double tap on the empty card area, and one on `study.front`, reveals
+  /// it and opens no sheet and no field.
+  @MainActor
+  func testReport_doubleTapHiddenOnlyReveals() {
+    for appearance in Self.appearances {
+      XCUIDevice.shared.appearance = appearance
+      for target in ["area", "study.front"] {
+        let app = launch(api: .mock)
+        waitForLabel(el(app, "study.front"), Self.front)
+        XCTAssertFalse(el(app, "study.back").exists, "back visible before the reveal")
+        Thread.sleep(forTimeInterval: 0.8)
+        if target == "area" {
+          el(app, "study.card").coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08)).doubleTap()
+        } else {
+          el(app, "study.front").doubleTap()
+        }
+        waitForLabel(el(app, "study.back"), Self.back)
+        XCTAssertFalse(el(app, "study.report.ask").waitFor(timeout: 2), "double tap on the hidden \(target) opened a sheet")
+        XCTAssertFalse(menuButton(app, "ask", "Ask about this card").exists, "double tap on the hidden \(target) opened a sheet")
+        XCTAssertFalse(el(app, "study.backField").exists || el(app, "study.frontField").exists,
+                       "double tap on the hidden \(target) opened a field")
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "keyboard after a double tap on the hidden \(target)")
+        assertRatingsEnabled(app)
+        if target == "area" { snapshot("study-quickreport-hidden-doubletap", appearance: appearance) }
+        app.terminate()
+      }
+    }
+  }
+
+  /// 050 #12 (light; stub): a double tap outside the text never rates: after the quick report is swiped down, the same
+  /// card is still shown, revealed, and no review was sent.
+  @MainActor
+  func testReport_doubleTapNeverRates() throws {
+    XCUIDevice.shared.appearance = .light
+    let (server, deck) = try stub([
+      .init(id: "aaaaaaaa-0000-0000-0000-000000000001", front: Self.front, back: Self.back, due: Self.base),
+      .init(id: "aaaaaaaa-0000-0000-0000-000000000002", front: "la carte", back: "the menu",
+            due: Self.base.addingTimeInterval(60)),
+    ])
+    let app = launch(api: .live(server.url))
+    reveal(app)
+    waitForCounter(app, "2 to review")
+    openQuickReport(app)
+    let first = el(app, "study.report.ask").frame
+    let window = app.windows.firstMatch
+    window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: first.midX, dy: first.minY - 8))
+      .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)),
+             withVelocity: .fast, thenHoldForDuration: 0)
+    waitForAbsence(el(app, "study.report.wrong"), "quick report still shown after the swipe down")
+    Thread.sleep(forTimeInterval: 1)
+    waitForLabel(el(app, "study.front"), Self.front)
+    waitForLabel(el(app, "study.back"), Self.back)
+    assertRatingsEnabled(app)
+    waitForCounter(app, "2 to review")
+    XCTAssertEqual(server.reviewPosts.count, 0, "a double tap sent a review: \(server.reviewPosts.map(\.path))")
+    XCTAssertTrue(deck.reports.isEmpty, "dismissing the quick report sent a report: \(deck.reports)")
+    snapshot("study-quickreport-dismissed", appearance: .light)
+    app.terminate()
+    server.stop()
+  }
+
+  /// 050 #2 (light; stub): from the quick report, "This is wrong" sends `wrong` (no comment), the next card shows and
+  /// "Reported" takes the counter slot; "Other…" opens "What's wrong?" (`study.report.comment`, `study.report.send`)
+  /// and sends the trimmed comment.
+  @MainActor
+  func testReport_quickReportSends() throws {
+    XCUIDevice.shared.appearance = .light
+    let cards = ["alpha", "bravo", "charlie"].enumerated().map { i, w in
+      StubDeck.Card(id: "aaaaaaaa-0000-0000-0000-00000000005\(i + 1)", front: w, back: "\(w) back",
+                    due: Self.base.addingTimeInterval(Double(i) * 60))
+    }
+    let (server, deck) = try stub(cards)
+    let app = launch(api: .live(server.url), arguments: Self.longNotices)
+    reveal(app, front: "alpha", back: "alpha back")
+    openQuickReport(app)
+    el(app, "study.report.wrong").tap()
+    waitForLabel(el(app, "study.reportNotice"), "Reported", timeout: 5)
+    waitForLabel(el(app, "study.front"), "bravo")
+    XCTAssertFalse(el(app, "study.back").exists, "next card shown revealed after a quick report")
+    XCTAssertTrue(poll(timeout: 5) { deck.reports.count == 1 }, "reports: \(deck.reports)")
+    let wrong = try XCTUnwrap(deck.reports.first)
+    XCTAssertEqual(wrong.cardID, cards[0].id, "reported the wrong card")
+    XCTAssertEqual(wrong.reason, "wrong")
+    XCTAssertFalse(wrong.hasCommentKey, "wrong body has a comment key")
+    Thread.sleep(forTimeInterval: 0.5)
+    snapshot("study-quickreport-reported", appearance: .light)
+
+    reveal(app, front: "bravo", back: "bravo back")
+    openQuickReport(app)
+    el(app, "study.report.other").tap()
+    XCTAssertTrue(app.alerts["What's wrong?"].waitFor(timeout: 5), "no \"What's wrong?\" alert after Other…")
+    let comment = el(app, "study.report.comment"), send = el(app, "study.report.send")
+    XCTAssertTrue(comment.waitFor(timeout: 3), "no study.report.comment in the alert")
+    XCTAssertTrue(send.exists, "no study.report.send in the alert")
+    XCTAssertFalse(send.isEnabled, "Report enabled with an empty comment")
+    comment.tap()
+    comment.typeText(" answer is outdated ")
+    snapshot("study-quickreport-other", appearance: .light)
+    send.tap()
+    XCTAssertTrue(poll(timeout: 5) { deck.reports.count == 2 }, "no report for Other…")
+    let other = try XCTUnwrap(deck.reports.last)
+    XCTAssertEqual(other.cardID, cards[1].id)
+    XCTAssertEqual(other.reason, "other")
+    XCTAssertEqual(other.comment, "answer is outdated")
+    waitForLabel(el(app, "study.front"), "charlie")
+    app.terminate()
+    server.stop()
+  }
+
+  /// 015b #2 / 050 #6: a double tap on the revealed back text opens the inline editor, not a sheet.
   @MainActor
   func testReport_doubleTapTextStillEdits() {
     XCUIDevice.shared.appearance = .light
     let app = launch(api: .mock)
-    waitForLabel(el(app, "study.front"), Self.front)
-    let corner = el(app, "study.card").coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08))
-    corner.doubleTap()
-    waitForLabel(el(app, "study.back"), Self.back)
-    Thread.sleep(forTimeInterval: 1)
-    XCTAssertFalse(menuButton(app, "ask", "Ask about this card").exists, "double tap on an unrevealed card opened the menu")
-
-    // Revealed: the same corner's double tap opens nothing (owner 2026-12-06); its long press opens the dialog.
-    corner.doubleTap()
-    Thread.sleep(forTimeInterval: 2)
-    XCTAssertFalse(menuButton(app, "ask", "Ask about this card").exists, "double tap on the revealed card opened the menu")
-    XCTAssertFalse(el(app, "study.backField").exists || el(app, "study.frontField").exists, "double tap on the corner opened a field")
-    openMenu(app)
-    cancelMenu(app)
-    waitForAbsence(menuButton(app, "ask", "Ask about this card"), "menu still shown after cancel")
+    reveal(app)
     Thread.sleep(forTimeInterval: 0.6)
-
     el(app, "study.back").doubleTap()
     XCTAssertTrue(el(app, "study.backField").waitFor(timeout: 5), "double tap on study.back opened no editor")
     Thread.sleep(forTimeInterval: 1)
-    XCTAssertFalse(menuButton(app, "ask", "Ask about this card").exists, "double tap on the text opened the menu")
+    XCTAssertFalse(menuButton(app, "ask", "Ask about this card").exists, "double tap on the text opened a sheet")
     snapshot("study-report-doubletap-text", appearance: .light)
     app.terminate()
   }
@@ -516,6 +685,35 @@ final class ReportUITests: XCTestCase {
     XCTAssertTrue(menuButton(app, "ask", "Ask about this card").waitFor(timeout: 5),
                   "long press on the revealed card opened no menu", file: file, line: line)
     Thread.sleep(forTimeInterval: 0.6)  // presentation animation
+  }
+
+  /// Double-taps the revealed card clear of its text (050 #1) and waits for the quick report.
+  @MainActor
+  private func openQuickReport(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+    Thread.sleep(forTimeInterval: 0.6)  // 050 decision 2: a double tap within 0.5 s of the reveal does nothing
+    el(app, "study.card").coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.08)).doubleTap()
+    XCTAssertTrue(el(app, "study.report.wrong").waitFor(timeout: 5),
+                  "double tap on the revealed card opened no quick report", file: file, line: line)
+    Thread.sleep(forTimeInterval: 0.6)  // presentation animation
+  }
+
+  /// Frames of `ids` present in the tree, from one snapshot.
+  @MainActor
+  private func rowFrames(_ app: XCUIApplication, _ ids: [String]) -> [String: CGRect] {
+    let wanted = Set(ids)
+    guard let root = try? app.snapshot() else { return [:] }
+    var found: [String: CGRect] = [:]
+    func walk(_ node: XCUIElementSnapshot) {
+      if wanted.contains(node.identifier), found[node.identifier] == nil { found[node.identifier] = node.frame }
+      node.children.forEach(walk)
+    }
+    walk(root)
+    return found
+  }
+
+  private func note(_ line: String) {
+    print(line)
+    XCTContext.runActivity(named: line) { _ in }
   }
 
   /// Opens "Report a problem…" and returns one of its reasons.
