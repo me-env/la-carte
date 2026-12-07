@@ -3,8 +3,8 @@
 // The station map tests measure with it (spec 049 AC 24): the rules are checked, not the exact pixels.
 import type { Size, TextKind } from "../src/lib/transitMap";
 
-/** The map's font sizes in px: neighbour labels (footnote), places (caption2, 0.6 px tracking), the credit. */
-export const fontSize: Record<TextKind, number> = { station: 13, place: 11, credit: 9 };
+/** The map's font sizes in px: neighbour labels (footnote), places (caption2, 0.6 px tracking). */
+export const fontSize: Record<TextKind, number> = { station: 13, place: 11 };
 
 export function textBox(text: string, kind: TextKind): Size {
   const size = fontSize[kind];

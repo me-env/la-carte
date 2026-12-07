@@ -97,23 +97,21 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
     expect(layout.labels.map((l) => l.text)).not.toContain(map.stations[0]!.name);
   });
 
-  it("keeps labels and roundels in the square, places 4 px inside it (the fade band allowed), the credit in the corner", () => {
+  it("keeps labels and roundels in the square, places 4 px inside it (the fade band allowed)", () => {
     for (const label of neighbours) expect(within(frame, label.rect)).toBe(true);
     for (const label of places) expect(within(grow(frame, -2), label.rect)).toBe(true);
     for (const roundel of layout.roundels) expect(within(frame, roundelRect(roundel))).toBe(true);
-    const credit = textBox(map.credit, "credit");
-    expect(layout.credit).toEqual({ x: side - 2 - credit.width, y: side - 2 - credit.height, ...credit });
   });
 
-  it("overlaps nothing: labels 4 px apart, roundels 6 px from each other and the credit", () => {
+  it("overlaps nothing: labels 4 px apart, roundels 6 px from each other", () => {
     const labels = layout.labels.map((l) => l.rect);
     const roundels = layout.roundels.map(roundelRect);
     labels.forEach((r, i) => {
-      for (const other of [...labels.slice(i + 1), layout.credit]) expect(overlap(grow(r, 4), other)).toBe(false);
+      for (const other of labels.slice(i + 1)) expect(overlap(grow(r, 4), other)).toBe(false);
       for (const roundel of roundels) expect(overlap(grow(r, 4), roundel)).toBe(false);
     });
     roundels.forEach((r, i) => {
-      for (const other of [...roundels.slice(i + 1), layout.credit]) expect(overlap(grow(r, 6), other)).toBe(false);
+      for (const other of roundels.slice(i + 1)) expect(overlap(grow(r, 6), other)).toBe(false);
     });
   });
 
