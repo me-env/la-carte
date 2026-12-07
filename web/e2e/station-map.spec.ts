@@ -16,13 +16,27 @@ const ATTRIBUTION =
 /** Drawn names per station (spec 049 design notes, round 3): station labels, then places. */
 const EXPECTED: Record<string, { labels: string[]; places: string[] }> = {
   Châtelet: {
-    labels: ["Hôtel de Ville", "Pont Neuf", "Cité", "Les Halles", "Louvre–Rivoli", "Pont Marie", "Pyramides"],
-    places: ["SAINTE-CHAPELLE"],
+    // Louvre–Rivoli is offered but dropped: line 7 would cross its end letters (QA 049 bug 1).
+    labels: ["Hôtel de Ville", "Pont Neuf", "Cité", "Les Halles", "Pont Marie", "Pyramides"],
+    places: ["SAINTE-CHAPELLE", "LOUVRE"],
   },
-  République: { labels: [], places: ["POMPIDOU CENTRE"] }, // 6 of 8 offered: checked by count below
+  République: { labels: ["Temple", "Filles du Calvaire", "Arts et Métiers", "Goncourt", "Parmentier"], places: [] },
   "Grands Boulevards": { labels: ["Bonne Nouvelle", "Opéra"], places: ["LOUVRE"] },
+  Sentier: { labels: ["Bourse"], places: ["LOUVRE"] },
+  // Esplanade de La Défense shares a word with the asked station: not offered (no answer leak).
+  "La Défense": { labels: ["Pont de Neuilly"], places: [] },
+};
+
+/**
+ * WebKit measures label text differently from Chromium and iOS: one more label fits on these two maps (QA 049
+ * re-validation, 2026-12-07: both checked clean on the screenshots, line 11 crossing "Arts et Métiers" mid-label).
+ */
+const EXPECTED_WEBKIT: Record<string, { labels: string[]; places: string[] }> = {
+  République: {
+    labels: ["Temple", "Jacques Bonsergent", "Filles du Calvaire", "Arts et Métiers", "Goncourt", "Parmentier"],
+    places: ["POMPIDOU CENTRE"],
+  },
   Sentier: { labels: ["Bourse", "Arts et Métiers"], places: ["LOUVRE"] },
-  "La Défense": { labels: ["Esplanade de La Défense", "Pont de Neuilly"], places: [] },
 };
 
 const id = (page: Page, testid: string) => page.getByTestId(testid);
@@ -132,17 +146,14 @@ async function expectAnswer(page: Page, text: string) {
   await expect.poll(async () => (await id(page, "study.map.answer").innerText()).trim()).toBe(text);
 }
 
-async function expectNames(page: Page, station: string) {
-  const want = EXPECTED[station]!;
+async function expectNames(page: Page, station: string, browser: string) {
+  const want = (browser === "webkit" && EXPECTED_WEBKIT[station]) || EXPECTED[station]!;
   const labels = await texts(id(page, "study.map.label"));
   const places = await texts(id(page, "study.map.place"));
-  if (station === "République") {
-    expect.soft(labels.length, `République labels ${JSON.stringify(labels)}`).toBe(6);
-  } else {
-    expect.soft([...labels].sort(), `${station} labels`).toEqual([...want.labels].sort());
-  }
-  for (const p of want.places) expect.soft(places, `${station} places`).toContain(p);
-  expect.soft(labels, `${station}: the asked station named on the map`).not.toContain(station);
+  expect.soft([...labels].sort(), `${station} labels`).toEqual([...want.labels].sort());
+  expect.soft([...places].sort(), `${station} places`).toEqual([...want.places].sort());
+  const leaks = [...labels, ...places].filter((l) => l.toLowerCase().includes(station.toLowerCase()));
+  expect.soft(leaks, `${station}: the asked station's name drawn on the map`).toEqual([]);
   return { labels, places };
 }
 
@@ -194,7 +205,7 @@ for (const size of sizes) {
         await page.mouse.move(0, 0);
         await page.waitForTimeout(400);
         await expect(id(page, "study.map")).toHaveAttribute("aria-label", /^Map around the hidden station\. Lines 1\b/);
-        await expectNames(page, "La Défense");
+        await expectNames(page, "La Défense", browserName);
         await expectCleanLayout(page, "La Défense");
         await expect(id(page, "study.map.roundel")).toHaveCount(1);
         await capture("study-map-terminus");
@@ -206,7 +217,7 @@ for (const size of sizes) {
         await expectAnswer(page, "?");
         await expect(id(page, "study.back")).toHaveCount(0);
         await expect(id(page, "study.rate.good")).toHaveCount(0);
-        const { labels } = await expectNames(page, "Châtelet");
+        const { labels } = await expectNames(page, "Châtelet", browserName);
         await expectCleanLayout(page, "Châtelet front");
         expect(await id(page, "study.map.stroke").count()).toBeGreaterThan(5);
         expect(await id(page, "study.map.roundel").count(), "no roundel where lines leave the window").toBeGreaterThan(
@@ -231,7 +242,7 @@ for (const size of sizes) {
 
         // Grands Boulevards: lines 8 + 9 side by side (AC 23), butt caps on the shared edge.
         await cardFor(page, user, "Grands Boulevards");
-        await expectNames(page, "Grands Boulevards");
+        await expectNames(page, "Grands Boulevards", browserName);
         await expectCleanLayout(page, "Grands Boulevards");
         const shared = await page
           .locator('[data-testid="study.map.stroke"][stroke-linecap="butt"]')
@@ -240,9 +251,9 @@ for (const size of sizes) {
         expect(shared).toContain("#D2D200");
         await capture("study-map-shared");
 
-        // République: the busiest labels (6 of 8 offered).
+        // République: the busiest labels (5 of 8 offered).
         await cardFor(page, user, "République");
-        await expectNames(page, "République");
+        await expectNames(page, "République", browserName);
         await expectCleanLayout(page, "République");
         await capture("study-map-republique");
 
@@ -254,7 +265,7 @@ for (const size of sizes) {
         await expect(id(page, "study.map")).toBeVisible();
         await page.mouse.move(0, 0);
         await page.waitForTimeout(400);
-        await expectNames(page, "Sentier");
+        await expectNames(page, "Sentier", browserName);
         await expectCleanLayout(page, "Sentier");
         await capture("study-map-sentier");
       });
@@ -287,7 +298,7 @@ for (const size of sizes) {
           .locator("circle")
           .evaluateAll((els) => els.slice(1).map((e) => e.getAttribute("class")));
         expect(new Set(dotClasses).size, `non-centre dots not all alike: ${[...new Set(dotClasses)]}`).toBe(1);
-        const { labels } = await expectNames(page, "Châtelet");
+        const { labels } = await expectNames(page, "Châtelet", browserName);
         await expectCleanLayout(page, "Châtelet lines front");
         await expect(svg).toHaveAttribute("aria-label", /^Map around Châtelet\. Next to:/);
         const before = await mapItems(page);

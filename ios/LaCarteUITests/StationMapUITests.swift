@@ -13,6 +13,8 @@ final class StationMapUITests: XCTestCase {
   static let credit = "© OpenStreetMap · IDFM"
   static let attribution =
     "Map data © OpenStreetMap contributors (ODbL). Stations and lines: Île-de-France Mobilités (ODbL, Licence Ouverte 2.0)"
+  /// Offered names: the map's label speaks every labelled neighbour, drawn or dropped (Louvre–Rivoli is dropped on the
+  /// map since the end-letter fix; which names are drawn is judged on the screenshots and asserted on the web).
   static let chateletNames = ["Hôtel de Ville", "Pont Neuf", "Cité", "Les Halles", "Louvre–Rivoli", "Pont Marie", "Pyramides"]
 
   override func setUp() {
@@ -70,6 +72,7 @@ final class StationMapUITests: XCTestCase {
       note("châtelet lines map label: \(linesLabel)")
       XCTAssertTrue(linesLabel.hasPrefix("Map around Châtelet. Next to: "), "lines front label names lines: \(linesLabel)")
       for r in Self.ratings { XCTAssertFalse(el(app, "study.rate.\(r)").exists, "rating shown before reveal") }
+      assertMapOneElement(app)
       let linesBefore = frames(app, answer: "study.lines")
       snapshot("study-linesmap-front", appearance: appearance)
 
@@ -84,7 +87,8 @@ final class StationMapUITests: XCTestCase {
       snapshot("study-linesmap-revealed", appearance: appearance)
 
       // La Défense: the terminus, r = 2.5 km, line 1 leaving the edge.
-      nextMap(app, revealed: "La Défense", names: ["Esplanade de La Défense", "Pont de Neuilly"],
+      // Esplanade de La Défense shares a word with the asked station: not offered (no answer leak).
+      nextMap(app, revealed: "La Défense", names: ["Pont de Neuilly"], absent: ["Esplanade", "Défense"],
               shot: "study-map-terminus", appearance: appearance)
       // AC 23: Grands Boulevards, 8 + 9 side by side.
       nextMap(app, revealed: "Grands Boulevards", names: ["Bonne Nouvelle", "Opéra"],
@@ -244,7 +248,7 @@ final class StationMapUITests: XCTestCase {
     XCTAssertFalse(el(app, "study.strip").exists, "a strip for Paris (mapped)")
     let label = el(app, "study.map").label
     note("live map label: \(label)")
-    XCTAssertTrue(label.contains("Esplanade de La Défense") && label.contains("Pont de Neuilly"), "live label: \(label)")
+    XCTAssertTrue(label.contains("Pont de Neuilly") && !label.contains("Esplanade"), "live label: \(label)")
     let before = frames(app)
     snapshot("study-map-live-front", appearance: .light)
     el(app, "study.card").tap()
@@ -260,7 +264,7 @@ final class StationMapUITests: XCTestCase {
 
   /// Reveals the current map card, checks its names in the label, snapshots front + revealed, rates Good first.
   @MainActor
-  private func nextMap(_ app: XCUIApplication, revealed name: String, names: [String], shot: String,
+  private func nextMap(_ app: XCUIApplication, revealed name: String, names: [String], absent: [String] = [], shot: String,
                        appearance: XCUIDevice.Appearance, file: StaticString = #filePath, line: UInt = #line) {
     el(app, "study.rate.good").tap()
     XCTAssertTrue(poll(timeout: 10) { !self.el(app, "study.back").exists && self.answerText(app) == "?" },
@@ -271,6 +275,8 @@ final class StationMapUITests: XCTestCase {
     let label = el(app, "study.map").label
     note("\(name) map label: \(label)")
     for n in names { XCTAssertTrue(label.contains(n), "'\(n)' not in \(name)'s map label", file: file, line: line) }
+    for n in absent { XCTAssertFalse(label.contains(n), "'\(n)' in \(name)'s map label: \(label)", file: file, line: line) }
+    assertMapOneElement(app, file: file, line: line)
     snapshot(shot, appearance: appearance)
     let before = frames(app)
     el(app, "study.card").tap()
@@ -296,7 +302,9 @@ final class StationMapUITests: XCTestCase {
     XCTAssertTrue(credit.exists, "\(what): study.map.credit missing", file: file, line: line)
     XCTAssertEqual(credit.label, Self.credit, "\(what): credit text", file: file, line: line)
     let c = credit.frame
-    XCTAssertTrue(m.contains(c), "\(what): credit \(c) outside the map \(m)", file: file, line: line)
+    // 0.5 pt: the credit's maxY lands ~2e-5 pt past the map's (float rounding).
+    XCTAssertTrue(m.insetBy(dx: -0.5, dy: -0.5).contains(c), "\(what): credit \(c) outside the map \(m)",
+                  file: file, line: line)
     XCTAssertLessThanOrEqual(m.maxX - c.maxX, 6, "\(what): credit not at the trailing edge", file: file, line: line)
     XCTAssertLessThanOrEqual(m.maxY - c.maxY, 6, "\(what): credit not at the bottom edge", file: file, line: line)
     let block = el(app, answer)
@@ -384,28 +392,26 @@ final class StationMapUITests: XCTestCase {
   }
 
   /// The spec's `study.map` is one accessibility element: no map label (or its 16 halo copies) as its own static
-  /// text. Known open bug (qa/reports/049-station-map.md, bug 1): recorded as an expected failure, not strict, so the
-  /// run stays green and this turns into a pass once fixed.
+  /// text inside the square. Strict since the fix of QA bug 2 (qa/reports/049-station-map.md).
   @MainActor
-  private func assertMapOneElement(_ app: XCUIApplication) {
+  private func assertMapOneElement(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
     let map = el(app, "study.map").frame
     var inside: [String] = []
     func walk(_ node: XCUIElementSnapshot) {
       if node.elementType == .staticText, node.identifier.isEmpty, map.contains(node.frame) { inside.append(node.label) }
       node.children.forEach(walk)
     }
-    if let root = try? app.snapshot() { walk(root) }
-    let options = XCTExpectedFailure.Options()
-    options.isStrict = false
+    guard let root = try? app.snapshot() else { return XCTFail("no accessibility snapshot", file: file, line: line) }
+    walk(root)
+    // Recorded without stopping the test: the later map states still get checked and snapshotted.
     let stopOnFailure = continueAfterFailure
-    continueAfterFailure = true  // an expected failure would still end the test otherwise
-    XCTExpectFailure("049 bug 1: map labels exposed as separate accessibility texts", options: options) {
-      XCTAssertTrue(inside.isEmpty, "\(inside.count) map label texts in the accessibility tree (study.map is one element)")
-    }
+    continueAfterFailure = true
+    XCTAssertTrue(inside.isEmpty, "\(inside.count) map label texts in the accessibility tree (study.map is one element): "
+                  + "\(Set(inside).sorted())", file: file, line: line)
     continueAfterFailure = stopOnFailure
   }
 
-  /// `assertTextsReadable` without the map square's own texts (bug 1: the labels and halo copies stack there).
+  /// `assertTextsReadable` without the map square's own texts (it holds the drawn labels and their halo copies).
   @MainActor
   private func assertReadableOutsideMap(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
     let map = el(app, "study.map")

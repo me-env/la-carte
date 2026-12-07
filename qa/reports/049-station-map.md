@@ -1,20 +1,88 @@
 # QA: 049 Station map (Paris map cards)
 
-Verdict: **FAIL** (1 visual rule broken on both clients; everything else passes)
-Date: 2026-12-06 · Simulator: iPhone 17 Pro / iOS 27 · Branch `feat/049` (worktree `la-carte-wt/feat-049`)
+Verdict: **FAIL** (re-validation 2026-12-07: QA bug 1 and the critic fixes pass on both clients; **QA bug 2, the iOS
+accessibility tree, is still open**)
+Date: 2026-12-07 (first run 2026-12-06, commit 81a0d27) · Simulator: iPhone 17 Pro / iOS 27 · Branch `feat/049` (worktree `la-carte-wt/feat-049`)
+
+## Re-validation, 2026-12-07 (after 346c049)
 Runs:
-- iOS mock: `qa/screenshots/049-mock/` (all 11 tests of `StationMapUITests` + `TransitUITests`), `qa/screenshots/049-mock-study/`
-  (`testStationMap_study` rerun after a test fix), `qa/screenshots/049-mock-gallery/` (`LA_CARTE_SCREEN=station-map`, 8 maps)
-- iOS live: `qa/screenshots/049-e2e/` (map), `qa/screenshots/049-e2e-transit/` (039 strip, Lyon)
-- Web: `qa/screenshots/049-web/web/{chromium,webkit}/`
-Commands:
-- `scripts/ios-ui-test.sh --split 049-mock -only-testing:LaCarteUITests/StationMapUITests -only-testing:LaCarteUITests/TransitUITests` ✅
-  (8 passed + `testStationMap_study` passed in its rerun `049-mock-study`; 2 `_liveAPI` skipped)
-- `scripts/e2e.sh 049-e2e -only-testing:…/StationMapUITests/testStationMap_importedMap_liveAPI` ✅ and
-  `scripts/e2e.sh 049-e2e-transit -only-testing:…/TransitUITests/testTransit_importedStrip_liveAPI` ✅
-- `scripts/web-e2e.sh 049-web` ✅ full web suite, 507 passed, 0 failed, 49 skipped (WebKit runs 390 light only)
-- `scripts/api-test.sh` ✅ 1182 passed, 1 skipped (AC 1–18 and 28 are unit criteria; MCP agents get no map: `test_agents_get_no_map`)
-- Full UI suite: not run locally (CI's job, per the brief). Only the affected classes ran.
+- `scripts/ios-ui-test.sh --split 049-mock -only-testing:…/StationMapUITests -only-testing:…/TransitUITests`:
+  8 passed, **1 failed** (`testStationMap_study`, the strict one-element check, bug 2), 2 `_liveAPI` skipped.
+  `qa/screenshots/049-mock/` (gallery, forest, menu, editor, Transit).
+- `scripts/ios-ui-test.sh 049-mock-study -only-testing:…/StationMapUITests/testStationMap_study` (rerun once the
+  one-element check stopped ending the test, so every later state still runs): **1 failed**, only on the 12 one-element
+  checks (6 states × light/dark). Every other assertion of the walk passed: names in the label, reveal frames unchanged,
+  0 changed map pixels, credit, roundels. `qa/screenshots/049-mock-study/` (all study states, light + dark).
+- `scripts/e2e.sh 049-e2e -only-testing:…/testStationMap_importedMap_liveAPI -only-testing:…/testTransit_importedStrip_liveAPI`
+  ✅ 2 passed. `qa/screenshots/049-e2e/`.
+- `scripts/web-e2e.sh 049-web station-map.spec.ts transit.spec.ts` ✅ 26 passed, 14 skipped (WebKit 390 light only).
+  `qa/screenshots/049-web/web/{chromium,webkit}/`. (A previous attempt sat 2.5 h in the Chromium 390 tests while the
+  Mac stalled, a shell `ls` took over 2 min, and those 4 tests then failed on "element not found". The rerun right after was
+  green in 52 s. Treated as host load, not a product failure.)
+
+Fixes checked:
+| Item | Result | Evidence |
+|---|---|---|
+| Bug 1: no line through a label's first or last letter | PASS | Châtelet now draws 6/7 (Louvre–Rivoli dropped), iOS `049-mock-study/study-map-front-{light,dark}.png`, web `chromium/web-study-map-front-390-light.png`. République's "Jacques Bonsergent" is dropped on iOS and Chromium. WebKit keeps it, and line 5 clears the "J" at 5× zoom. Zoomed checks: Les Halles, Pyramides, Opéra, Arts et Métiers (line 11 crosses mid-label at "r/t" or "s et", tier e), Hôtel de Ville ("V", mid-label) |
+| Target roundels never dropped | PASS | République 3 5 8 9 11 present (`study-map-republique-*`, `web-study-map-republique-*`), Châtelet 1 4 7 11 14 present (11 at the top right) |
+| No answer leak at La Défense | PASS | Only "Pont de Neuilly" (`study-map-terminus-*`, `049-e2e/study-map-live-front-light.png`, `web-study-map-terminus-*`). The iOS label no longer holds "Esplanade" (asserted, mock + live). Web asserts that no drawn label or place contains the station name |
+| Band-only lines dropped | PASS | No 7bis on République (both clients) |
+| Credit halo | PASS | Credit readable over strokes in the corner (Châtelet line 5, République line 5) |
+| Châtelet bottom smear | PASS | Clean bottom edge on `study-map-front-*` and the web |
+| Bug 2: one accessibility element for the map | **FAIL** | See bug 1 below |
+| Bug 3: footer constant | Closed | Spec decision 17 amended (manager, 2026-12-06) |
+| Sampled crossing (2 pt) | Accepted | Manager decision; no visible crossing found on any fixture |
+
+Drawn names (screenshots + web `getBBox` texts):
+| Station | iOS | Chromium | WebKit |
+|---|---|---|---|
+| Châtelet | Hôtel de Ville, Pont Neuf, Cité, Les Halles, Pont Marie, Pyramides + LOUVRE, SAINTE-CHAPELLE | same | same |
+| République | Temple, Filles du Calvaire, Arts et Métiers, Goncourt, Parmentier; no place | same | + Jacques Bonsergent, + POMPIDOU CENTRE |
+| Sentier | Bourse + LOUVRE | same | + Arts et Métiers |
+| Grands Boulevards | Bonne Nouvelle, Opéra + LOUVRE | same | same |
+| La Défense | Pont de Neuilly | same | same |
+
+WebKit measures label text differently, so one more label fits on République and Sentier. Both maps were checked
+clean at zoom (`webkit/web-study-map-{republique,sentier}-390-light.png`). The web test pins these WebKit sets
+separately (`EXPECTED_WEBKIT`). Observation only: Safari users see one more name than iPhone and Chrome users.
+
+CI shard `transit-maps` (Transit + StationMap): confirmed. It is named in `.github/workflows/ci.yml` and both classes
+are `-skip-testing`'d in `rest`, so there is no double run. No other shard names either class. `docs/ci-cd.md` has the row
+and "15 shards" (main: 14). Pre-existing, from main, for cicd-lead: the docs table still lists DeckFilter under `widget`,
+although 5d1f04c moved it to `curves-lines`.
+
+Test changes in this round (QA-owned):
+- `StationMapUITests`:
+  - `assertMapOneElement` is strict (no `XCTExpectFailure`). It runs on every map state and is recorded without ending the
+    test.
+  - The credit containment allows 0.5 pt (float rounding, 2e-5 pt).
+  - La Défense expects "Pont de Neuilly" and no "Esplanade"/"Défense" (mock + live).
+  - `chateletNames` and the Sentier list are kept: the label speaks every *offered* name, drawn or dropped
+    (`StationMap.accessibilityLabel`), and Louvre–Rivoli and Arts et Métiers are still offered. Drawn names are judged
+    on the screenshots.
+- `web/e2e/station-map.spec.ts`:
+  - The expected sets above are now exact, labels and places, with a WebKit override.
+  - The leak check is a substring, not only an exact match.
+
+## Bugs (open)
+1. **iOS: map labels and map roundels are still in the accessibility tree, 17 times per label** (was bug 2). The fix
+   in 90aa42d (`.accessibilityHidden(true)` on the labels' `ForEach` and on the halo `ZStack`, in
+   `DesignSystem/StationMap.swift`) does not change what XCUITest sees. The count is identical to before the fix.
+   - Repro: `scripts/ios-ui-test.sh <run> -only-testing:LaCarteUITests/StationMapUITests/testStationMap_study`.
+   - The failure lists every unidentified static text inside `study.map`'s frame:
+     - Châtelet front: 145 (each of the 6 names and 2 places × 17, plus the 9 map roundel numbers);
+     - Châtelet lines card: 141;
+     - La Défense: 18 ("Pont de Neuilly" × 17 + roundel "1");
+     - Grands Boulevards: 59; République: 95; Sentier: 42.
+   - Tree dump: `qa/screenshots/049-mock-study/logs/StationMapUITests_testStationMap_study.txt`, "static texts, per label".
+   - Expected: `study.map` is one element (spec), so no static text inside it apart from `study.map.credit`.
+   - The map's roundel numbers (`LineRoundel`) leak too; they were never hidden.
+   - Verify the fix with this test, which is now strict and fails until it is fixed. Don't rely on the modifiers alone.
+
+# First run, 2026-12-06 (commit 81a0d27, kept for history)
+
+The screenshot folders cited below were overwritten by the 2026-12-07 runs (same names; `049-mock-gallery` and
+`049-e2e-transit` are from the first run).
 
 ## Tests added or changed (QA-owned)
 - `ios/LaCarteUITests/StationMapUITests.swift` (new): `testStationMap_study` (light + dark: Châtelet map front/revealed, Châtelet
@@ -74,7 +142,7 @@ Commands:
 - [x] The hold menu on a map card shows the data row.
 - Dynamic Type / VoiceOver: deferred (docs/testing.md). Bug 2 is recorded because it breaks the spec's one-element contract, not as a VoiceOver test.
 
-## Bugs
+## Bugs (first run; 1 and 3 closed on 2026-12-07, 2 open as bug 1 above)
 1. **Another station's line runs through the last letter of "Louvre–Rivoli"** (design notes, Neighbour rejects, tiers c–f:
    no other line in a label's first or last letter; AC 24). Both clients, the same shared layout.
    - Repro iOS: `LA_CARTE_API=mock-station-map`, first card (Châtelet map); also the Châtelet lines card.
