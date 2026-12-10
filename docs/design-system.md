@@ -337,7 +337,15 @@ app-only). Rules:
   dark stills through `<picture>`; videos are `muted autoplay loop playsinline` with a poster, and under
   `prefers-reduced-motion` the poster replaces the video (`.motion` / `.still`).
 - **App icon:** `icon.svg` with the iOS icon mask (`border-radius: 22.37%`) and a 1 px `--hairline` ring, never a
-  bare square; the consent page does the same.
+  bare square; the consent page does the same. Centre the icon's box geometrically, never with a page-level nudge or
+  a heavier edge (both lost blind A/Bs, 2026-12-10): the mark's black card sits right of the tile's centre, so on the
+  cream page the icon can read a little right of a centred title; that is the icon art's balance, fixed in the art
+  if at all (brand decision), not in CSS.
+- **Grid tracks:** never a percentage track (`grid-template-columns: 100%`) on a grid item sized by a percentage of
+  its area: Chromium collapses it to 0 (the widget vanished at phone width, 2026-12-10); use `minmax(0, 1fr)`. Check
+  layout changes in WebKit and Chromium at phone widths.
+- **Diagrams:** a label sits on the outer side of its arrow, never between two arrows where it pairs with the
+  other arrow's label (landing "How it works", 2026-12-10).
 - **Third-party artwork** (since 2026-11-29): official files only, committed byte-for-byte with their SHA-256 pinned
   in a test, used as their owner's guidelines say: Apple's App Store badge (only when the URL is set) and Sign in
   with Apple logo, Google's "G". Never redraw, recolour or re-export them; CSS may scale (aspect kept) and crop.
