@@ -13,6 +13,8 @@
   --screen-ring: var(--hairline);    /* the ring around a phone screen or the widget */
   --accent: #B8325A;                 /* not used on the pages: the icon carries the one pink */
   --shadow: 0 8px 24px rgb(0 0 0 / 0.06);
+  --icon-ring: rgb(0 0 0 / 0.12);    /* the landing hero icon's edge: the cream tile must read on the cream page */
+  --icon-shadow: 0 2px 8px rgb(0 0 0 / 0.06), 0 8px 24px rgb(0 0 0 / 0.06);
 
   /* Theme.Spacing + two web steps for sections */
   --space-xs: 4px;
@@ -59,12 +61,15 @@
     --screen-ring: rgb(255 255 255 / 0.2); /* the dark screens would vanish into the page at 0.08 */
     --accent: #ED6E8C;
     --shadow: 0 0 0 transparent;
+    --icon-ring: var(--hairline);
+    --icon-shadow: 0 0 0 transparent;
   }
 }
 
 @media (prefers-contrast: more) {
   :root { --ink-secondary: var(--ink); --ink-secondary-on-surface: var(--ink); --hairline: color-mix(in srgb, var(--ink) 40%, transparent);
-    --screen-ring: color-mix(in srgb, var(--ink) 40%, transparent); }
+    --screen-ring: color-mix(in srgb, var(--ink) 40%, transparent);
+    --icon-ring: color-mix(in srgb, var(--ink) 40%, transparent); }
 }
 
 /* ---------- Base ---------- */
@@ -141,7 +146,7 @@ img, video { display: block; max-width: 100%; height: auto; }
 }
 .hero-copy, .hero-actions { display: flex; flex-direction: column; align-items: center; }
 .hero-copy { align-self: stretch; }
-.hero .app-icon { width: 96px; height: 96px; }
+.hero .app-icon { width: 96px; height: 96px; box-shadow: 0 0 0 1px var(--icon-ring), var(--icon-shadow); }
 .hero h1 {
   margin-top: var(--space-l);
   font-size: var(--text-large-title);
@@ -220,8 +225,8 @@ img, video { display: block; max-width: 100%; height: auto; }
 /* OSM licence (ODbL): the metro still is a map. A footnote under its caption. */
 .shots .credit { margin-top: var(--space-xs); font-size: var(--text-caption2); line-height: 1.3; }
 .shots .widget-slot { grid-column: 1 / -1; justify-self: center; width: min(170px, 100%);  /* about its real size, the same at phone width */
-  margin-top: var(--space-xl); grid-template-columns: 100%; }
-/* Its caption may be wider than the 170 px widget (the fixed track above keeps the widget 170): one line, centred on it. */
+  margin-top: var(--space-xl); grid-template-columns: minmax(0, 1fr); }  /* not 100%: Chromium collapses it to 0 */
+/* Its caption may be wider than the 170 px widget (the track above keeps the widget 170): one line, centred on it. */
 .shots .widget-slot figcaption { justify-self: center; width: max-content; max-width: calc(100vw - 2 * var(--space-page)); }
 .widget-slot picture { display: block; align-self: end; }
 .widget {

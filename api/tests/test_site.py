@@ -134,6 +134,13 @@ def test_css_loads_nothing_external():
         assert url.strip("'\"").startswith("/"), url
 
 
+def test_css_has_no_percentage_grid_track():
+    """Chromium collapses a % track in a grid item sized by a % of its area (widget vanished)."""
+    css = (SITE / "site.css").read_text()
+    for value in re.findall(r"grid-template-columns:\s*([^;}]*)", css):
+        assert "%" not in value, value
+
+
 # AC 3
 
 
