@@ -324,7 +324,13 @@ app-only). Rules:
   Dynamic Type through `-apple-system-body`), the iOS text styles in rem (`--text-large-title` 34 … `--text-footnote`
   13). Weights: 600 for headings and bold leads, 700 only for a text page's `h1`.
 - **Layout:** one column, 640 px max, side margin 24 (20 at phone width) plus the safe areas; 72 px between
-  sections (56 on a phone). Text pages are left-aligned; the landing is centred.
+  sections (56 on a phone). Text pages are left-aligned; the landing is centred. **Landing from 960 px** (owner:
+  "doesn't use the space on PC", 2026-12-10): one 960 px frame (`--measure-wide`) in three equal columns that every
+  section shares, 120 px between sections; the hero is two columns (copy left, title at `--text-display` 60 px, the
+  demo phone right, 320 wide) so the first 1280×900 screen shows the product and the action. The TestFlight link is
+  the site's one filled pill (`.primary`'s look) at every width. Phone screens and the widget get `--screen-ring`
+  (a stronger ring in dark, where a dark screen meets a dark page). Rules per width: `docs/marketing/web-landing.md`,
+  "Layout". Like Apple's product pages: wider, not busier; no new colours or elements.
 - **Media:** phone screens are frameless, rounded at 12% of their width (`border-radius: 12% / 5.52%`), with a
   hairline ring and, in light only, a soft shadow (black 6%, blur 24). The widget is rounded at 13% (an iOS small widget). Light and
   dark stills through `<picture>`; videos are `muted autoplay loop playsinline` with a poster, and under

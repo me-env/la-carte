@@ -48,8 +48,8 @@ build-web-media's `unframed()` + `save()`, both imported from a scratch script (
 shoots the map, the plain command above replaces this.
 
 **Map credit.** The landing shows the map as a static image with no menu, so the app's long-press credit (049
-decision 17) is not reachable from it: the page must carry "Map data © OpenStreetMap contributors" next to the metro
-screenshot, linking `https://www.openstreetmap.org/copyright` (ODbL 4.3; OSMF attribution guidelines: in the vicinity,
+decision 17) is not reachable from it: the page carries "© OpenStreetMap contributors" (the short form the OSMF guidelines accept) under the metro
+screenshot's caption, linking `https://www.openstreetmap.org/copyright` (ODbL 4.3; OSMF attribution guidelines: in the vicinity,
 no interaction needed).
 
 The video's cut is found in the preview itself (its last still run is the sign-in screen, the 0.27 s fade before it is
@@ -70,10 +70,10 @@ build-app-store's seam), so a new preview with other timings needs no edit here.
   Got it, until All caught up"
 - Demo Reduce Motion still `alt`: "A single word, petrichor, alone on the screen"
 - Screenshots (`alt`), in this order, with an optional one-line caption under each:
-  1. person: "A person card, revealed: a portrait of Hermann Ebbinghaus, “Discovered the forgetting curve”, and the
+  1. person (caption: Put names to faces): "A person card, revealed: a portrait of Hermann Ebbinghaus, “Discovered the forgetting curve”, and the
      Forgot and Got it buttons"
   2. metro: "A metro card: a small map of central Paris with its metro lines and nearby stations, the station at
-     the centre left unnamed, a question mark under the map" · caption: Learn the metro, stop by stop
+     the centre left unnamed, a question mark under the map" · caption: Learn the metro · credit: © OpenStreetMap contributors
   3. widget: "The small Home Screen widget: 8 to review, and a 9-day streak shown as a grid of dots" · caption: Your
      streak on the Home Screen
 - Three lines (bold lead, then the line):
@@ -81,6 +81,23 @@ build-app-store's seam), so a new preview with other timings needs no edit here.
   - **Spaced repetition.** Each card comes back just before you'd forget it.
   - **Your AI agent can add cards.** Ask Claude or any MCP agent: "add these to my deck."
 - Footer: Privacy · Support · © la carte
+
+### Layout (design-lead, 2026-12-10)
+
+The look is design-lead's (`docs/design-system.md`, "Web"); these are the rules the copy and media must fit.
+
+| Width | Layout |
+|---|---|
+| ≤ 480 (390 reference) | One centred column: icon, title, tagline, the TestFlight link as a filled pill (centred, auto width) with "Or use it in your browser" under it, then the demo phone (78% wide, 340 max); person and metro side by side, the widget under them (its caption may be wider than it, one line); the three lines stacked, centred; "How it works"; footer |
+| 481–959 (768) | The same column, 640 max |
+| ≥ 960 (1280, 1440+) | One 960 px frame, centred, cut into three equal columns (56 px gaps) that every section below the hero shares. **Hero:** two columns, copy left (icon 80, title 60 px, tagline 22, then one action row: the TestFlight pill, or the App Store badge, with "Or use it in your browser" beside it), the demo phone right (320 wide, right edge on the frame), the copy centred vertically on the phone, the hero inside a 900 px tall first screen. **Shots:** person and metro fill columns 1 and 2, their captions on one baseline; the widget fills column 3, centred vertically on the phones, its caption under it. **Lines:** one per column, the bold lead on its own line, left-aligned. **How it works:** the heading in column 1, the diagram (420 max) flush with the frame's right edge. 120 px between sections |
+
+- The first screen at 1280×900 must show the product (the demo phone) and the action: nothing goes above the hero.
+- Captions: one short line each (person "Put names to faces", metro "Learn the metro", widget "Your streak on the Home
+  Screen"). The metro shot is a map, so it always carries the credit under its caption, one small line:
+  "© OpenStreetMap contributors", linking the OSM copyright page (ODbL: a static image, so the credit must be visible
+  without any interaction).
+- A fourth feature line or a fourth shot breaks the three-up rows: ask design-lead first.
 
 ## Support (`/support`)
 
