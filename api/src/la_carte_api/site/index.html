@@ -17,27 +17,28 @@
 <div class="page">
 
 <header class="hero">
-  <img class="app-icon" src="/icon.svg" width="96" height="96" alt="">
-  <h1>la carte</h1>
-  <p class="tagline">Minimalist flashcards for iPhone</p>
-  <!-- if app_store_url -->
-  <a class="store" id="app-store-link" data-attr="app_store_clicked" href="{{app_store_url}}">
-    <picture>
-      <source srcset="/site/media/app-store-badge-white.svg" media="(prefers-color-scheme: dark)">
-      <img src="/site/media/app-store-badge-black.svg" width="120" height="40" alt="Download on the App Store">
-    </picture>
-  </a>
-  <!-- end -->
-  <!-- if testflight_url -->
-  <p class="store-beta"><a id="testflight-link" data-attr="testflight_clicked" href="{{testflight_url}}">Join the beta on TestFlight</a></p>
-  <!-- end -->
-  <!-- if store_soon -->
-  <p class="store-soon">Coming soon to the App Store</p>
-  <!-- end -->
-  <p class="store-soon"><a id="web-app-link" data-attr="web_app_opened" href="/app/">Or use it in your browser</a></p>
-</header>
-
-<main>
+  <div class="hero-copy">
+    <img class="app-icon" src="/icon.svg" width="96" height="96" alt="">
+    <h1>la carte</h1>
+    <p class="tagline">Minimalist flashcards for iPhone</p>
+    <div class="hero-actions">
+      <!-- if app_store_url -->
+      <a class="store" id="app-store-link" data-attr="app_store_clicked" href="{{app_store_url}}">
+        <picture>
+          <source srcset="/site/media/app-store-badge-white.svg" media="(prefers-color-scheme: dark)">
+          <img src="/site/media/app-store-badge-black.svg" width="120" height="40" alt="Download on the App Store">
+        </picture>
+      </a>
+      <!-- end -->
+      <!-- if testflight_url -->
+      <p class="store-beta"><a id="testflight-link" data-attr="testflight_clicked" href="{{testflight_url}}">Join the beta on TestFlight</a></p>
+      <!-- end -->
+      <!-- if store_soon -->
+      <p class="store-soon">Coming soon to the App Store</p>
+      <!-- end -->
+      <p class="store-soon"><a id="web-app-link" data-attr="web_app_opened" href="/app/">Or use it in your browser</a></p>
+    </div>
+  </div>
   <figure class="demo">
     <!-- One dark video in both schemes: the App Store set is dark only (docs/marketing/web-landing.md). -->
     <video class="screen motion" src="/site/media/app-demo-dark.mp4" poster="/site/media/app-demo-dark-poster.webp"
@@ -46,7 +47,9 @@
     <img class="screen still" src="/site/media/app-demo-dark-poster.webp" width="300" height="652"
          alt="A single word, petrichor, alone on the screen">
   </figure>
+</header>
 
+<main>
   <section class="shots" aria-label="Screenshots">
     <figure>
       <img class="screen" src="/site/media/person-dark.webp" width="300" height="652" loading="lazy"
@@ -57,11 +60,14 @@
            alt="A metro card: Paris line 1 as a strip of stations, one of them hidden behind a question mark">
       <figcaption>Learn the metro, stop by stop</figcaption>
     </figure>
-    <picture class="widget-slot">
-      <source srcset="/site/media/widget-dark.webp" media="(prefers-color-scheme: dark)">
-      <img class="widget" src="/site/media/widget-light.webp" width="240" height="240" loading="lazy"
-           alt="The small Home Screen widget: 8 to review, and a 9-day streak shown as a grid of dots">
-    </picture>
+    <figure class="widget-slot">
+      <picture>
+        <source srcset="/site/media/widget-dark.webp" media="(prefers-color-scheme: dark)">
+        <img class="widget" src="/site/media/widget-light.webp" width="240" height="240" loading="lazy"
+             alt="The small Home Screen widget: 8 to review, and a 9-day streak shown as a grid of dots">
+      </picture>
+      <figcaption>Your streak on the Home Screen</figcaption>
+    </figure>
   </section>
 
   <ul class="points">

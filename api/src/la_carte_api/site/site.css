@@ -23,6 +23,7 @@
   --space-page: 24px;                /* side margin, like the app's 16–24 */
 
   --measure: 640px;
+  --measure-wide: 1120px;            /* the landing from 960 px wide */
   --radius-row: 12px;
 
   /* /connect: app tiles and the one filled button */
@@ -33,6 +34,7 @@
   --button-padding-y: 14px;          /* 24 px line + 2 x 14 = a 52 px button */
 
   /* iOS text styles at their default sizes, in rem over a 17 px body */
+  --text-display: 3.5rem;            /* 60: the landing's hero title from 960 px wide */
   --text-large-title: 2rem;          /* 34 */
   --text-title: 1.647rem;            /* 28 */
   --text-title2: 1.294rem;           /* 22 */
@@ -128,8 +130,11 @@ img, video { display: block; max-width: 100%; height: auto; }
   flex-direction: column;
   align-items: center;
   text-align: center;
+  gap: var(--space-section);         /* the copy, then the demo phone */
   padding-top: var(--space-section);
 }
+.hero-copy, .hero-actions { display: flex; flex-direction: column; align-items: center; }
+.hero-copy { align-self: stretch; }
 .hero .app-icon { width: 96px; height: 96px; }
 .hero h1 {
   margin-top: var(--space-l);
@@ -260,6 +265,73 @@ img, video { display: block; max-width: 100%; height: auto; }
 @media (prefers-reduced-motion: reduce) {
   .motion { display: none; }
   .still { display: block; }
+}
+
+/* Wide (960 px and up): the hero in two columns (copy | demo phone), the shots and points in one row each. */
+@media (min-width: 960px) {
+  .landing { --space-section: 104px; }
+  .landing .page { max-width: var(--measure-wide); }
+
+  .landing .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 460px) 320px;
+    justify-content: center;
+    align-items: center;
+    column-gap: 128px;
+    text-align: left;
+    padding-top: 64px;
+  }
+  .landing .hero-copy { align-self: center; align-items: flex-start; }
+  .landing .demo { width: 320px; }
+  .landing .hero .app-icon { width: 80px; height: 80px; }
+  .landing .hero h1 {
+    margin-top: var(--space-l);
+    font-size: var(--text-display);
+    letter-spacing: -0.02em;
+    line-height: 1.05;
+  }
+  .landing .tagline { font-size: var(--text-title2); max-width: 20em; }
+
+  /* The actions on one row: the beta link as the filled pill (or the App Store badge), the browser link beside it. */
+  .landing .hero-actions {
+    align-self: stretch;             /* a wrapping row's max-content is its widest item: give it the column */
+    margin-top: var(--space-xl);
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-m) var(--space-l);
+  }
+  .landing .hero-actions > * { margin-top: 0; }
+  .landing .hero-actions .store-soon:last-child { font-size: var(--text-body); }
+  .landing .store-beta a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 52px;
+    padding: var(--button-padding-y) var(--space-m);  /* .primary's; with --space-l the row outgrows the 460 column */
+    line-height: 24px;
+    border-radius: var(--radius-button);
+    background: var(--ink);
+    color: var(--background);
+    font-size: var(--text-body);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .landing .store-beta a:hover { opacity: 0.85; }
+  .landing .store-beta a:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: var(--radius-button); }
+
+  .landing .shots { grid-template-columns: 260px 260px 200px; column-gap: 72px; }
+  .landing .shots .widget-slot { grid-column: auto; align-self: center; width: 200px; }
+
+  .landing .points {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 56px;
+    max-width: none;
+    width: 100%;
+    text-align: left;
+  }
+  .landing .points strong { display: block; margin-bottom: var(--space-xs); }
+
+  .landing .diagram { max-width: 420px; }
 }
 
 /* ---------- Text pages (privacy, support) ---------- */
