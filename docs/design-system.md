@@ -326,8 +326,9 @@ app-only). Rules:
 - **Layout:** one column, 640 px max, side margin 24 (20 at phone width) plus the safe areas; 72 px between
   sections (56 on a phone). Text pages are left-aligned; the landing is centred. **Landing from 960 px** (owner:
   "doesn't use the space on PC", 2026-12-10): one 960 px frame (`--measure-wide`) in three equal columns that every
-  section shares, 120 px between sections; the hero is two columns (copy left, title at `--text-display` 60 px, the
-  demo phone right, 320 wide) so the first 1280×900 screen shows the product and the action. The TestFlight link is
+  section shares, 120 px between sections; the hero's copy spans columns 1–2 (title at `--text-display` 60 px) and the demo
+  phone fills column 3, so the first 1280×900 screen shows the product and the action; feature lines one step up
+  (20 px), shot captions 15. The TestFlight link is
   the site's one filled pill (`.primary`'s look) at every width. Phone screens and the widget get `--screen-ring`
   (a stronger ring in dark, where a dark screen meets a dark page). Rules per width: `docs/marketing/web-landing.md`,
   "Layout". Like Apple's product pages: wider, not busier; no new colours or elements.
