@@ -13,8 +13,6 @@
   --screen-ring: var(--hairline);    /* the ring around a phone screen or the widget */
   --accent: #B8325A;                 /* not used on the pages: the icon carries the one pink */
   --shadow: 0 8px 24px rgb(0 0 0 / 0.06);
-  --icon-ring: rgb(0 0 0 / 0.12);    /* the landing hero icon's edge: the cream tile must read on the cream page */
-  --icon-shadow: 0 2px 8px rgb(0 0 0 / 0.06), 0 8px 24px rgb(0 0 0 / 0.06);
 
   /* Theme.Spacing + two web steps for sections */
   --space-xs: 4px;
@@ -61,15 +59,12 @@
     --screen-ring: rgb(255 255 255 / 0.2); /* the dark screens would vanish into the page at 0.08 */
     --accent: #ED6E8C;
     --shadow: 0 0 0 transparent;
-    --icon-ring: var(--hairline);
-    --icon-shadow: 0 0 0 transparent;
   }
 }
 
 @media (prefers-contrast: more) {
   :root { --ink-secondary: var(--ink); --ink-secondary-on-surface: var(--ink); --hairline: color-mix(in srgb, var(--ink) 40%, transparent);
-    --screen-ring: color-mix(in srgb, var(--ink) 40%, transparent);
-    --icon-ring: color-mix(in srgb, var(--ink) 40%, transparent); }
+    --screen-ring: color-mix(in srgb, var(--ink) 40%, transparent); }
 }
 
 /* ---------- Base ---------- */
@@ -146,7 +141,7 @@ img, video { display: block; max-width: 100%; height: auto; }
 }
 .hero-copy, .hero-actions { display: flex; flex-direction: column; align-items: center; }
 .hero-copy { align-self: stretch; }
-.hero .app-icon { width: 96px; height: 96px; box-shadow: 0 0 0 1px var(--icon-ring), var(--icon-shadow); }
+.hero .app-icon { width: 96px; height: 96px; }
 .hero h1 {
   margin-top: var(--space-l);
   font-size: var(--text-large-title);
@@ -248,6 +243,7 @@ img, video { display: block; max-width: 100%; height: auto; }
   color: var(--ink-secondary);
   text-wrap: pretty;
 }
+#connect-link { white-space: nowrap; }
 .points strong {
   color: var(--ink);
   font-weight: 600;
