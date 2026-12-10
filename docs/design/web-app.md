@@ -306,10 +306,10 @@ height comes from a 44 px slot instead (§6 `StudyBar`). Added by design-lead af
 |---|---|---|
 | (none) | 0, designed at **390** | the iOS screens: Study bar 16 px from the edges, card text in the full width (24 px margins), rating row at the bottom with **Forgot · Got it**; sheets fill the window; no key hints |
 | `sm` | 600 | key hints may show (`keys:sm:`): only with a keyboard and a fine pointer |
-| `md` | 720 | **four rating buttons, Forgot · Hard · Got it · Easy** (pointer and touch alike; user, 2026-11-30); Study becomes a centred 640 × 600 column (vertically centred in taller windows, bottom padding 24 instead of 48); sheets float: 640 wide, 760 tall at most, radius 20, 40 px from the window's edges, over a dimmed Study (an iPad form sheet; as wide as Study's column, so it covers its bar and its close button sits over the Deck button) |
+| `md` | 720 | **four rating buttons, Forgot · Hard · Got it · Easy** (pointer and touch alike; user, 2026-11-30); Study becomes a centred column 640 wide and 600–720 tall (§15; vertically centred, bottom padding 24 instead of 48, 64 px kept above the row); sheets float: 640 wide, 760 tall at most, radius 20, 40 px from the window's edges, over a dimmed Study (an iPad form sheet; as wide as Study's column, so it covers its bar and its close button sits over the Deck button) |
 | `lg` | 1024 | **the desktop layout (§14)**: sidebar + content panes, no sheets for Cards / editor / Settings; card text × 1.25 (`--card-scale`: a laptop is read from about 1.5× a phone's distance; only card text scales, chrome stays its size); Study bar inset 24 px top and bottom |
 
-Past 1024 the layout is §14's; Study's 640 px column and its 1.25 type stay as they are (an `xl:` step would only
+Past 1024 the layout is §14's; Study's 640 px column (600–720 tall, §15) and its 1.25 type stay as they are (an `xl:` step would only
 spread the card to the corners). Breakpoints are in rem (16 px in media queries
 whatever the root size). Safe areas through `safe-area` (`env(safe-area-inset-*)`, `viewport-fit=cover`); `h-dvh`
 so mobile Safari's bars don't hide the rating row.
@@ -989,3 +989,84 @@ New Playwright screens at 1440×900 and 1280×800 (light, dark): Study front and
 with a basic and a person note, the dirty editor, new card, the row menu, Settings, Access Tokens. Phone and 768
 renders must be byte-identical to before. Tests that run at desktop width and use `study.deck`, `study.add`,
 `deck.close` or `settings.back` must use the `nav.*` ids there.
+
+## 15. Large screens: the study screen (2026-12-10)
+
+Owner feedback: "the buttons like Show answer are too close to the actual question" on the website.
+
+### 15.1 Rules adopted (sources)
+| Rule | Source |
+|---|---|
+| Card and its rating row are **one centred group**, separated from everything else by space; the gap *between* card and row must be clearly larger than the gaps *inside* the card (24 px), or the row reads as part of the answer | NN/g, [Proximity](https://www.nngroup.com/articles/gestalt-proximity/) ("varying amounts of whitespace to either unite or separate"); HIG [Layout](https://developer.apple.com/design/human-interface-guidelines/layout) ("use negative space … to show which elements are related") |
+| Leave room around buttons so they are distinct from content; hit regions ≥ 44 pt; same-size buttons for a set of choices | HIG [Buttons](https://developer.apple.com/design/human-interface-guidelines/buttons) |
+| **Don't dock the row to the window's bottom edge** on a desktop: macOS windows get dragged below the screen, and Fitts says the target should stay near where the eye and pointer already are | HIG [Layout](https://developer.apple.com/design/human-interface-guidelines/layout), macOS ("Avoid placing controls … at the bottom of a window"); NN/g [Fitts's law](https://www.nngroup.com/articles/fitts-law/) |
+| Don't stretch: fixed-width buttons, a capped text column (~60 characters), content scaled modestly, critical content in one viewport | M3 adaptive guidance ([codelab](https://developer.android.com/codelabs/adaptive-material-guidance): "max line length of 60 characters", buttons "fixed to a certain width"); NN/g [Content dispersion](https://www.nngroup.com/articles/content-dispersion/); Baymard [line length](https://baymard.com/blog/line-length-readability) 50–75 |
+| A 1280–1920 window minus the sidebar is M3 *expanded* to *extra-large*: it needs its own proportions, not the phone column scaled | M3 [window size classes](https://developer.android.com/develop/ui/compose/layouts/adaptive/use-window-size-classes) |
+| Keyboard first on desktop: keep the Space / 1–4 caps | HIG [Designing for macOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos) |
+
+### 15.2 What was wrong (renders of `3b4e480`, CSS px, ink to ink)
+The Study column was a fixed **640 × 600** box from `md` up, centred in the pane. In 800–1080 px tall windows it used
+55–75 % of the height and left 100–240 px empty above and below, while the stage inside it (≈ 392 px) was too short for
+a picture: the photo and the map fill it and sit on the row.
+
+| Card, revealed | 1280×800 | 1440×900 | 1920×1080 | 768×1024 | 390×844 |
+|---|---|---|---|---|---|
+| basic (answer → row) | 168 | 168 | 168 | 183 | 315 |
+| person (description → row) | **42** | **42** | **42** | **34** | 161 |
+| station map (name → row) | **46** | **46** | **46** | **41** | — |
+| front: question → "Show answer" | 220 | 220 | 220 | 230 | 362 |
+| column height / window | 75 % | 67 % | 56 % | 59 % | 100 % |
+
+Map 292 px and photo ≈ 185 × 230 at 1440×900, in a 2880 × 1800 render with ≈ 600 px of it empty. The report dialog
+(centred 300 px action sheet over the scrim) is fine and stays.
+
+### 15.3 The fix (from `md`, 720 px; phones unchanged)
+- **A taller column, never docked:** `--spacing-study` becomes `clamp(600px, 100dvh - 120px, 720px)` (was 600px):
+  800 → 680, 900 and taller → 720. Still centred and `max-w-measure` (640) wide, so the rating row stays 140 px or more
+  above the window's bottom edge at 900 (HIG: no controls at a macOS window's bottom). A first proposal let it grow to
+  840 and lost the blind A/B (§15.4): the row read as docked to the bottom.
+- **A fixed gap between card and row:** the stage's own bottom padding is `md:pb-16 lg:pb-24` (64 / 96 px). The photo
+  and map fits read the stage's content box, so pictures shrink to keep it. Measured from card ink to the row's
+  labels, the gap is at least 2× the largest gap inside the card. The row keeps its fixed place in the column, so it
+  doesn't move on reveal or between cards (iOS parity, muscle memory).
+- **Pictures use the room (`lg` only):** the photo cap goes from 240 to **280 px** (`--photo-max`) and the station map
+  cap from 340 to **380 px** (`--map-max`). The neighbours line strip stays at 340. Both still give way to the text.
+- **Action sheet centred on the content pane** at `lg` (`pane-center`: translate by half the sidebar), not on the
+  window. This covers the report menu and the Cards menus.
+- Unchanged: the bar, `--card-scale` 1.25, the text column (578 px), the rating row (four 96 px columns, 1–4 caps,
+  "Show answer" with a Space cap), and every phone class (390 renders are byte-identical).
+
+### 15.4 Measured after (`fcf16ce`, CSS px, card ink → row labels)
+| Card | 1280×800 | 1440×900 | 1920×1080 | 390×844 |
+|---|---|---|---|---|
+| basic revealed (answer → row) | 168 → ~240 | 168 → 276 | 168 → ~276 | 315 (same) |
+| front (question → "Show answer") | 220 → ~290 | 220 → 329 | 220 → ~329 | 362 (same) |
+| person revealed | 42 → 138.5 | 42 → 138.5 | 42 → ~140 | 161 (same) |
+| station map revealed | 46 → 142.5 | 46 → 142.5 | 46 → ~143 | — |
+| lines map revealed | 22 → 118 | 22 → 118 | 22 → ~118 | 119 (same) |
+| row → window bottom | 150 → 110 | 200 → 140 | 290 → 230 | — |
+
+Map 292 → 315 px and photo 244 → 268 px tall at 1440×900. Every picture card clears 2× its largest inner gap (58 px).
+The 390 renders are byte-identical to `3b4e480`.
+
+### 15.5 Blind A/B (design-critic, 2026-12-10; key revealed after each verdict)
+| Round | Proposal | Current | Proposal | Verdict |
+|---|---|---|---|---|
+| 1 | column up to 840 tall, 64 px pad, photo 320 / map 440 | 6.5 | 5 | lost: row read as docked to the bottom; text cards spread out |
+| 2 | column 600–720, 64 px pad, photo 280 / map 380, sheet on the pane | 4 | 7 | won; asked for 2× the inner gap on pictures |
+| 3 | round 2 + `lg:pb-24` (96 px) | 5 | **8** | won clearly; "good enough to show the owner" |
+
+Declined after round 3: pulling text cards closer to the row (the critic found 276–329 px "loose"). The owner asked for
+more separation, not less, and the row must not move between cards. Revisit only if the owner says text cards now feel
+disconnected.
+
+### 15.6 For QA
+- `web/e2e/station-map.spec.ts` `expectCleanLayout`: the map is up to **380** px from `lg` (340 below). Line 119
+  (`<= 340.5`) and line 153 (labels inside a 340 square) must use the viewport's cap (or the map's own width).
+- Desktop screenshots in `desktop-screens.spec.ts`, `screens.spec.ts`, `station-map.spec.ts` and `person-lines.spec.ts`
+  at 1280/1440 change (taller column, bigger pictures). 390 and phone screenshots must stay byte-identical.
+- `study.spec.ts` "photo box after reveal" (line ~428) and "Forgot → Hard moves nothing" must still pass. The row
+  doesn't move on reveal.
+- Check the report menu and the Cards row/filter sheets at 1280/1440: centred on the content pane (x = 232 + pane/2).
+- `person-lines.spec.ts` stage overflow at 1280×720: the column is 600 there, with 96 px of padding from `lg`. Check that
+  a long person caption still fits without scrolling, or note it as expected scrolling.
