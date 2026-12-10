@@ -129,7 +129,7 @@
 <main
   id="study-stage"
   class={[
-    "stage-box grid min-h-0 flex-1 grid-cols-1 items-center-safe overflow-y-auto px-6",
+    "stage-box grid min-h-0 flex-1 grid-cols-1 items-center-safe overflow-y-auto px-6 md:pb-16",
     past && "motion-safe:animate-fade-in",
   ]}
   data-testid={past ? "study.pastCard" : "study.card"}

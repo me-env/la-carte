@@ -25,7 +25,7 @@
   /* Spacing: one 4 px step. Design-system steps: 1 xs 4 · 2 s 8 · 4 m 16 · 6 l 24 · 10 xl 40; 11 = the 44 px control. */
   --spacing: 4px;
   /* Named layout sizes (h-*, max-h-*, min-h-* …): the only non-step lengths. */
-  --spacing-study: 600px;   /* Study's column height from md */
+  --spacing-study: clamp(600px, 100dvh - 96px, 840px);   /* Study's column height from md: follows the window (§15) */
   --spacing-sheet: 760px;   /* a floating sheet's height from md */
   --spacing-dock: 116px;    /* the rating row's reserved height */
   --spacing-sheet-max: calc(100dvh - 80px);  /* a floating <dialog> sheet: 40 px from the window's edges (§6 note) */
@@ -129,6 +129,9 @@
        also holds the "?"), or the lines block (one line of card-1, its 28 px gap, the 44 px roundels). */
     --map-answer: calc(1.5rem + 3.4rem * var(--card-scale));
     --map-lines: calc(1.5rem + 1.75rem + 44px + 2.3rem * var(--card-scale));
+    /* Picture caps (§15): a person photo's width and a station map's side; larger from lg. */
+    --photo-max: 240px;
+    --map-max: var(--container-strip);
   }
   :root[data-theme="light"] { color-scheme: light; }
   :root[data-theme="dark"] { color-scheme: dark; }
@@ -139,7 +142,8 @@
     --map-water: #112828; --map-park: #132A1C; --map-road: #1A2A21;
   }
   @media (prefers-contrast: more) { :root, :root[data-theme] { --ink-secondary: var(--ink); } }  /* receded stays: 4.5:1, carries 017 #17 */
-  @media (min-width: 64rem) { :root { --card-scale: 1.25; } }               /* a laptop is read from ~1.5x a phone's distance */
+  /* A laptop is read from ~1.5x a phone's distance; its pictures scale with the room (§15). */
+  @media (min-width: 64rem) { :root { --card-scale: 1.25; --photo-max: 320px; --map-max: 440px; } }
 
   html { font-size: 106.25%; line-height: 1.5; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   @supports (font: -apple-system-body) and (-webkit-touch-callout: none) {
@@ -195,13 +199,14 @@
 }
 /* Study's stage measures its own height, so a person photo can fit it (§5 "Person cards"). */
 @utility stage-box { container-type: size; }
-/* A person photo: 240 px wide at most, smaller when the stage can't also hold the name and description under it
-   (never under 120 px: below that the stage scrolls). Height from aspect-4/5. */
-@utility photo-fit { width: clamp(120px, (100cqh - var(--person-text)) * 0.8, 240px); }
-/* A station map: 340 px square at most, smaller when the stage can't also hold the answer under it (never under 200 px:
-   below that the stage scrolls), and never wider than the column. */
-@utility map-fit { width: min(100%, clamp(200px, 100cqh - var(--map-answer), var(--container-strip))); }
-@utility map-fit-lines { width: min(100%, clamp(200px, 100cqh - var(--map-lines), var(--container-strip))); }
+/* A person photo: --photo-max wide at most (240 px, 320 from lg), smaller when the stage can't also hold the name and
+   description under it (never under 120 px: below that the stage scrolls). Height from aspect-4/5. The stage's content
+   box is what 100cqh reads, so its md:pb-16 (64 px above the rating row, §15) shrinks the photo too. */
+@utility photo-fit { width: clamp(120px, (100cqh - var(--person-text)) * 0.8, var(--photo-max)); }
+/* A station map: --map-max square at most (340 px, 440 from lg), smaller when the stage can't also hold the answer under
+   it (never under 200 px: below that the stage scrolls), and never wider than the column. */
+@utility map-fit { width: min(100%, clamp(200px, 100cqh - var(--map-answer), var(--map-max))); }
+@utility map-fit-lines { width: min(100%, clamp(200px, 100cqh - var(--map-lines), var(--map-max))); }
 /* Card text: a word of 10+ letters may hyphenate (4+ letters each side); a longer one still breaks, never clips.
    Safari before 27.3 ignores hyphenate-limit-chars: its own longhands keep the 4 + 4 (no "short-est"). */
 @utility card-wrap {
