@@ -13,6 +13,8 @@
 #           it are intercepted by the tests; the server's own sends fail on the .invalid name, which is fine)
 # main and analytics get a fake LA_CARTE_APP_STORE_URL (spec 043): their landing shows the App Store badge; analytics
 # also a placeholder LA_CARTE_SUPPORT_EMAIL, so /privacy and /support render their mailto links (043's no-email check).
+#   beta    the landing's TestFlight state: LA_CARTE_TESTFLIGHT_URL (a fake join code) and the analytics key/host, no
+#           App Store URL (landing-layout.spec.ts; `empty` is its "neither" state)
 #   scripts/web-e2e.sh --baseline <ref> <run> [playwright args…]
 #       Regressions vs tests that already failed: runs the same tests on a temp worktree of <ref> (→ <run>-base/),
 #       then on this tree (→ <run>/), and diffs both logs/results.jsonl. Exit 1 only on regressions, 2 when the
@@ -105,9 +107,9 @@ else
 fi || { tail -20 "$LOG/playwright-install.log" >&2; exit 1; }
 
 TMP="$(mktemp -d)"
-API_PID="" EMPTY_PID="" DENIED_PID="" ANALYTICS_PID=""
+API_PID="" EMPTY_PID="" DENIED_PID="" ANALYTICS_PID="" BETA_PID=""
 # `|| true`: under set -e a killed server's `wait` status (143) would otherwise become the script's exit code.
-trap 'kill $API_PID $EMPTY_PID $DENIED_PID $ANALYTICS_PID 2>/dev/null; wait $API_PID $EMPTY_PID $DENIED_PID $ANALYTICS_PID 2>/dev/null || true; rm -rf "$TMP"' EXIT
+trap 'kill $API_PID $EMPTY_PID $DENIED_PID $ANALYTICS_PID $BETA_PID 2>/dev/null; wait $API_PID $EMPTY_PID $DENIED_PID $ANALYTICS_PID $BETA_PID 2>/dev/null || true; rm -rf "$TMP"' EXIT
 
 # Our own build in a private folder: never web/dist, which a web-engineer's dev loop may be rewriting.
 echo "web-e2e: vite build"
@@ -126,9 +128,10 @@ wait_healthy() {
   echo "web-e2e: API at $1 did not start" >&2; return 1
 }
 
-PORT="$(free_port)" EMPTY_PORT="$(free_port)" DENIED_PORT="$(free_port)" ANALYTICS_PORT="$(free_port)"
+PORT="$(free_port)" EMPTY_PORT="$(free_port)" DENIED_PORT="$(free_port)" ANALYTICS_PORT="$(free_port)" BETA_PORT="$(free_port)"
 export E2E_BASE_URL="http://127.0.0.1:$PORT" E2E_EMPTY_URL="http://127.0.0.1:$EMPTY_PORT"
 export E2E_DENIED_URL="http://127.0.0.1:$DENIED_PORT" E2E_ANALYTICS_URL="http://127.0.0.1:$ANALYTICS_PORT"
+export E2E_BETA_URL="http://127.0.0.1:$BETA_PORT"
 echo "web-e2e: APIs on $E2E_BASE_URL (main), $E2E_EMPTY_URL (empty), $E2E_DENIED_URL (denied), $E2E_ANALYTICS_URL (analytics)"
 APP_STORE=LA_CARTE_APP_STORE_URL=https://example.invalid/app-store  # fake, never apps.apple.com: macOS would open the App Store app
 start_api main "$PORT" "$APP_STORE"; API_PID=$!
@@ -137,10 +140,14 @@ start_api denied "$DENIED_PORT" LA_CARTE_SIGNUP=allowlist LA_CARTE_FAKE_EMAIL=st
 start_api analytics "$ANALYTICS_PORT" LA_CARTE_POSTHOG_KEY=phc_test LA_CARTE_POSTHOG_HOST=https://posthog.invalid \
   "$APP_STORE" LA_CARTE_SUPPORT_EMAIL=help@example.com
 ANALYTICS_PID=$!
+start_api beta "$BETA_PORT" LA_CARTE_POSTHOG_KEY=phc_test LA_CARTE_POSTHOG_HOST=https://posthog.invalid \
+  LA_CARTE_TESTFLIGHT_URL=https://testflight.apple.com/join/TEST1234
+BETA_PID=$!
 wait_healthy "$E2E_BASE_URL" || { tail -20 "$LOG/api-main.log" >&2; exit 1; }
 wait_healthy "$E2E_EMPTY_URL" || { tail -20 "$LOG/api-empty.log" >&2; exit 1; }
 wait_healthy "$E2E_DENIED_URL" || { tail -20 "$LOG/api-denied.log" >&2; exit 1; }
 wait_healthy "$E2E_ANALYTICS_URL" || { tail -20 "$LOG/api-analytics.log" >&2; exit 1; }
+wait_healthy "$E2E_BETA_URL" || { tail -20 "$LOG/api-beta.log" >&2; exit 1; }
 
 # The owner's deck, seeded as e2e.sh's (creation order = due order).
 E2E_TOKEN="$("$ROOT/scripts/api-fake-signin.sh" "$E2E_BASE_URL")"
