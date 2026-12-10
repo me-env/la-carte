@@ -25,7 +25,7 @@
   /* Spacing: one 4 px step. Design-system steps: 1 xs 4 · 2 s 8 · 4 m 16 · 6 l 24 · 10 xl 40; 11 = the 44 px control. */
   --spacing: 4px;
   /* Named layout sizes (h-*, max-h-*, min-h-* …): the only non-step lengths. */
-  --spacing-study: clamp(600px, 100dvh - 96px, 840px);   /* Study's column height from md: follows the window (§15) */
+  --spacing-study: clamp(600px, 100dvh - 120px, 720px);   /* Study's column height from md: follows the window (§15) */
   --spacing-sheet: 760px;   /* a floating sheet's height from md */
   --spacing-dock: 116px;    /* the rating row's reserved height */
   --spacing-sheet-max: calc(100dvh - 80px);  /* a floating <dialog> sheet: 40 px from the window's edges (§6 note) */
@@ -143,7 +143,7 @@
   }
   @media (prefers-contrast: more) { :root, :root[data-theme] { --ink-secondary: var(--ink); } }  /* receded stays: 4.5:1, carries 017 #17 */
   /* A laptop is read from ~1.5x a phone's distance; its pictures scale with the room (§15). */
-  @media (min-width: 64rem) { :root { --card-scale: 1.25; --photo-max: 320px; --map-max: 440px; } }
+  @media (min-width: 64rem) { :root { --card-scale: 1.25; --photo-max: 280px; --map-max: 380px; } }
 
   html { font-size: 106.25%; line-height: 1.5; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   @supports (font: -apple-system-body) and (-webkit-touch-callout: none) {
@@ -199,11 +199,11 @@
 }
 /* Study's stage measures its own height, so a person photo can fit it (§5 "Person cards"). */
 @utility stage-box { container-type: size; }
-/* A person photo: --photo-max wide at most (240 px, 320 from lg), smaller when the stage can't also hold the name and
+/* A person photo: --photo-max wide at most (240 px, 280 from lg), smaller when the stage can't also hold the name and
    description under it (never under 120 px: below that the stage scrolls). Height from aspect-4/5. The stage's content
    box is what 100cqh reads, so its md:pb-16 (64 px above the rating row, §15) shrinks the photo too. */
 @utility photo-fit { width: clamp(120px, (100cqh - var(--person-text)) * 0.8, var(--photo-max)); }
-/* A station map: --map-max square at most (340 px, 440 from lg), smaller when the stage can't also hold the answer under
+/* A station map: --map-max square at most (340 px, 380 from lg), smaller when the stage can't also hold the answer under
    it (never under 200 px: below that the stage scrolls), and never wider than the column. */
 @utility map-fit { width: min(100%, clamp(200px, 100cqh - var(--map-answer), var(--map-max))); }
 @utility map-fit-lines { width: min(100%, clamp(200px, 100cqh - var(--map-lines), var(--map-max))); }
@@ -239,4 +239,6 @@
 
 /* Desktop (web-app.md §14): the sidebar's column, and the Cards list pane's beside the editor pane. */
 @utility shell-sidebar { grid-template-columns: var(--container-sidebar) minmax(0, 1fr); }
+/* A modal centred on the desktop shell's content pane, not the window (the sidebar takes the left). */
+@utility pane-center { translate: calc(var(--container-sidebar) / 2) 0; }
 @utility split-list { grid-template-columns: var(--container-list) minmax(0, 1fr); }
