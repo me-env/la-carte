@@ -16,7 +16,7 @@ App Preview and screenshots, not re-recorded.
 | `app-demo-dark.mp4` | 600×1304, 13 s, 285 kB | H.264, no audio, faststart, loops: the App Preview without its sign-in tail. petrichor revealed and swiped to Got it, Ada Lovelace's portrait revealed and swiped, Châtelet on metro line 1 revealed in the strip and rated Got it, "All caught up" with the logo (2.5 s), back to petrichor through the bare background |
 | `app-demo-dark-poster.webp` | 600×1304, 5 kB | The video's first frame (petrichor, "Show answer", 3 to review) |
 | `person-dark.webp` | 600×1304, 31 kB | App Store shot 2 without its frame: Hermann Ebbinghaus revealed, "Discovered the forgetting curve", Forgot / Got it |
-| `metro-dark.webp` | 600×1304, 14 kB | App Store shot 3 without its frame: metro line 1 from La Défense to Château de Vincennes, the station between Louvre–Rivoli and Hôtel de Ville a "?". |
+| `metro-dark.webp` | 600×1304, 32 kB | Spec 049 map card, framed and unframed like App Store shot 3 (2026-12-10): a small map of central Paris around Châtelet (lines 1, 4, 7, 11, 14 and their neighbours, the Seine, Louvre, Sainte-Chapelle), the centre station a large ring with no name, "?" under the map, "Show answer". No credit on the card (049 decision 17); see "Map credit" below |
 | `widget-{light,dark}.webp` | 510×510, 8–9 kB each | The small widget: "8 to review", 9-day streak (2026-11-28; the App Store set has no widget) |
 
 **One scheme.** The App Store set exists in dark only, so the page shows the dark demo and screens in both schemes,
@@ -39,6 +39,19 @@ in a scratch folder, never in git), then:
 uv run marketing/build-web-media.py <app_store_out_dir>   # reads app-preview-6.9.mp4, iphone-6.9-2-person.png, iphone-6.9-3-metro.png
 ```
 
+**Metro still, until the App Store set has a map shot.** The set on the SSD (2026-12-05) predates spec 049 and
+`testMarketing_5_appStore` still shoots the strip (`mock-transit` has no map card), so `metro-dark.webp` comes from
+the dark `study-map-front` of `StationMapUITests/testStationMap_study` (`mock-station-map`), run on the iPhone 17 Pro
+Max (`SIMULATOR="iPhone 17 Pro Max" scripts/ios-ui-test.sh <run> -only-testing:LaCarteUITests/StationMapUITests/testStationMap_study`):
+that PNG goes through build-app-store's `framed()` as shot 3 ("Learn the metro, stop by stop"), then
+build-web-media's `unframed()` + `save()`, both imported from a scratch script (not in git). Once the marketing test
+shoots the map, the plain command above replaces this.
+
+**Map credit.** The landing shows the map as a static image with no menu, so the app's long-press credit (049
+decision 17) is not reachable from it: the page must carry "Map data © OpenStreetMap contributors" next to the metro
+screenshot, linking `https://www.openstreetmap.org/copyright` (ODbL 4.3; OSMF attribution guidelines: in the vicinity,
+no interaction needed).
+
 The video's cut is found in the preview itself (its last still run is the sign-in screen, the 0.27 s fade before it is
 build-app-store's seam), so a new preview with other timings needs no edit here.
 
@@ -59,8 +72,8 @@ build-app-store's seam), so a new preview with other timings needs no edit here.
 - Screenshots (`alt`), in this order, with an optional one-line caption under each:
   1. person: "A person card, revealed: a portrait of Hermann Ebbinghaus, “Discovered the forgetting curve”, and the
      Forgot and Got it buttons"
-  2. metro: "A metro card: Paris line 1 as a strip of stations, one of them hidden behind a question
-     mark" · caption: Learn the metro, stop by stop
+  2. metro: "A metro card: a small map of central Paris with its metro lines and nearby stations, the station at
+     the centre left unnamed, a question mark under the map" · caption: Learn the metro, stop by stop
   3. widget: "The small Home Screen widget: 8 to review, and a 9-day streak shown as a grid of dots" · caption: Your
      streak on the Home Screen
 - Three lines (bold lead, then the line):
