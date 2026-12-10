@@ -25,6 +25,8 @@
 
   --measure: 640px;
   --measure-wide: 960px;             /* the landing from 960 px wide: one frame every section spans */
+  --grid-gap-wide: 56px;             /* its three equal columns, this far apart */
+  --hero-top-wide: 64px;             /* extra room above the wide hero */
   --radius-row: 12px;
 
   /* /connect: app tiles and the one filled button */
@@ -158,23 +160,11 @@ img, video { display: block; max-width: 100%; height: auto; }
 .store { margin-top: var(--space-l); display: block; line-height: 0; }
 /* Apple's badge, unmodified: 40 px is Apple's onscreen minimum; keep >= 10 px (1/4 height) clear around it. */
 .store img { height: 40px; width: auto; }
-/* Before the App Store: the TestFlight link, the hero's one filled pill (.primary's look) at every width. */
+/* Before the App Store: the TestFlight link, the hero's one filled pill: .primary, sized to its label. */
 .store-beta { margin-top: var(--space-l); }
-.store-beta a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 52px;
-  padding: var(--button-padding-y) var(--space-m);
-  line-height: 24px;
-  border-radius: var(--radius-button);
-  background: var(--ink);
-  color: var(--background);
-  font-size: var(--text-body);
-  font-weight: 600;
-  text-decoration: none;
-}
-.store-beta a:hover { opacity: 0.85; }
-.store-beta a:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: var(--radius-button); }
+.store-beta .primary { display: inline-flex; align-items: center; width: auto;
+  line-height: 24px; }  /* .primary's own line-height is reset by its later `font: inherit` */
+.store-beta .primary:hover { opacity: 0.85; }
 .store-soon {
   margin-top: var(--space-l);
   font-size: var(--text-subheadline);
@@ -229,8 +219,8 @@ img, video { display: block; max-width: 100%; height: auto; }
 .shots .caption { margin-top: var(--space-s); }
 /* OSM licence (ODbL): the metro still is a map. A footnote under its caption. */
 .shots .credit { margin-top: var(--space-xs); font-size: var(--text-caption2); line-height: 1.3; }
-.shots .widget-slot { grid-column: 1 / -1; justify-self: center; width: min(170px, 100%); margin-top: var(--space-xl);
-  grid-template-columns: 100%; }  /* about its real size, the same at phone width */
+.shots .widget-slot { grid-column: 1 / -1; justify-self: center; width: min(170px, 100%);  /* about its real size, the same at phone width */
+  margin-top: var(--space-xl); grid-template-columns: 100%; }
 /* Its caption may be wider than the 170 px widget (the fixed track above keeps the widget 170): one line, centred on it. */
 .shots .widget-slot figcaption { justify-self: center; width: max-content; max-width: calc(100vw - 2 * var(--space-page)); }
 .widget-slot picture { display: block; align-self: end; }
@@ -306,10 +296,10 @@ img, video { display: block; max-width: 100%; height: auto; }
   .landing .hero {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    column-gap: 56px;
+    column-gap: var(--grid-gap-wide);
     align-items: center;               /* the copy centred on the phone */
     text-align: left;
-    padding-top: 64px;
+    padding-top: var(--hero-top-wide);
   }
   .landing .hero-copy { grid-column: 1 / 3; align-self: center; align-items: flex-start; }
   .landing .demo { grid-column: 3; width: 100%; }
@@ -335,7 +325,7 @@ img, video { display: block; max-width: 100%; height: auto; }
   .landing .hero-actions .store-soon:last-child { font-size: var(--text-body); }
 
   /* The gallery: the widget fills column 3, at the bottom of the phones' media row; the three captions on one row. */
-  .landing .shots { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 56px; }
+  .landing .shots { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: var(--grid-gap-wide); }
   .landing .shots .widget-slot { grid-column: 3; grid-row: 1 / span 3; justify-self: stretch; width: auto;
     margin-top: 0; }
   .landing .shots .widget-slot figcaption { justify-self: stretch; width: auto; max-width: none; }
@@ -343,7 +333,7 @@ img, video { display: block; max-width: 100%; height: auto; }
 
   .landing .points {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    column-gap: 56px;
+    column-gap: var(--grid-gap-wide);
     max-width: none;
     width: 100%;
     text-align: left;
@@ -356,7 +346,7 @@ img, video { display: block; max-width: 100%; height: auto; }
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     grid-template-rows: auto 1fr;
-    gap: 0 56px;
+    gap: 0 var(--grid-gap-wide);
     align-items: start;
   }
   .landing .how h2 { grid-column: 1; grid-row: 1; text-align: left; }
@@ -469,7 +459,7 @@ img, video { display: block; max-width: 100%; height: auto; }
 .app-head h1 { font-size: var(--text-title); line-height: 1.2; }
 .app-head .subtitle { margin-top: 2px; font-size: var(--text-subheadline); color: var(--ink-secondary); }
 .act { margin-top: var(--space-xl); }
-/* The only filled control of the site. */
+/* The filled control: /connect's actions and the landing's TestFlight pill. */
 /* A block, not flex: the label's spans and the app's name stay one line of text, spaces kept. */
 .primary {
   display: block;

@@ -208,13 +208,22 @@ def test_landing_shows_testflight_without_a_store_url():
     with make_client(testflight_url=TESTFLIGHT) as client:
         landing = client.get("/").text
     link = (
-        f'<a id="testflight-link" data-attr="testflight_clicked" href="{TESTFLIGHT}">'
+        '<a class="primary" id="testflight-link" data-attr="testflight_clicked" '
+        f'href="{TESTFLIGHT}">'
         "Join the beta on TestFlight</a>"
     )
     assert link in landing
     assert "app-store-link" not in landing
     assert "Coming soon to the App Store" not in landing
     assert landing.index('id="testflight-link"') < landing.index('id="web-app-link"')
+
+
+def test_landing_credits_openstreetmap(unset):
+    landing = unset.get("/").text
+    assert (
+        '<a id="osm-credit-link" href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+        " contributors"
+    ) in landing
 
 
 @pytest.mark.parametrize(
