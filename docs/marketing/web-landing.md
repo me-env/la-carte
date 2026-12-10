@@ -49,7 +49,10 @@ build-app-store's seam), so a new preview with other timings needs no edit here.
 - Icon `alt`: (empty: the name follows it) `alt=""`
 - `h1`: la carte
 - Tagline: Minimalist flashcards for iPhone
-- Badge: `alt="Download on the App Store"`, links `{{app_store_url}}`. Unset: "Coming soon to the App Store"
+- Badge: `alt="Download on the App Store"`, links `{{app_store_url}}`. Unset: the text link "Join the beta on
+  TestFlight" (`#testflight-link`, `data-attr="testflight_clicked"`) to `{{testflight_url}}`
+  (`LA_CARTE_TESTFLIGHT_URL`, only an `https://testflight.apple.com/join/<code>` link); neither: "Coming soon to
+  the App Store"
 - Demo video `aria-label`: "la carte in use: a word, a person and a metro station, each revealed with a tap and rated
   Got it, until All caught up"
 - Demo Reduce Motion still `alt`: "A single word, petrichor, alone on the screen"

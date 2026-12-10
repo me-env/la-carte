@@ -125,9 +125,14 @@ def page_values(settings: Settings) -> dict[str, str]:
     which falls back to DEFAULT_OPERATOR. `mcp_url` is the MCP resource clients type (030b)."""
     mcp_url = settings.base_url + "/mcp"
     vscode = vscode_link(mcp_url)
+    app_store = settings.app_store_url or ""
+    testflight = "" if app_store else settings.testflight_url or ""
     return {
         "support_email": settings.support_email or "",
-        "app_store_url": settings.app_store_url or "",
+        # The landing shows one: the App Store badge, else the TestFlight link, else "Coming soon".
+        "app_store_url": app_store,
+        "testflight_url": testflight,
+        "store_soon": "" if app_store or testflight else "yes",
         "operator": settings.operator_name or DEFAULT_OPERATOR,
         "source_url": settings.source_url or "",
         "mcp_url": mcp_url,

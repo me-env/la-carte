@@ -44,10 +44,11 @@ class Settings(BaseSettings):
     db_key_new: SecretStr | None = None
     # Web pages (spec 030h), all optional: the support address (support and privacy pages), who runs
     # the service (privacy page; unset -> "the developer of la carte"), the App Store link (landing;
-    # unset -> "Coming soon to the App Store").
+    # unset -> the TestFlight join link; neither -> "Coming soon to the App Store").
     support_email: str | None = None
     operator_name: str | None = None
     app_store_url: str | None = None
+    testflight_url: str | None = None
     # The public source code (spec 033d): /connect's privacy note links to it; unset -> no link.
     source_url: str | None = None
     host: str = "127.0.0.1"
@@ -103,6 +104,14 @@ class Settings(BaseSettings):
         if url and not SOURCE_URL.fullmatch(url):
             raise ValueError("LA_CARTE_SOURCE_URL: an https:// URL")
         return url
+
+    @field_validator("testflight_url")
+    @classmethod
+    def _testflight_or_none(cls, url: str | None) -> str | None:
+        """A public TestFlight join link (https://testflight.apple.com/join/<code>); anything else
+        is treated as unset (the landing then says "Coming soon")."""
+        url = (url or "").strip()
+        return url if TESTFLIGHT_URL.fullmatch(url) else None
 
     @field_validator("posthog_key")
     @classmethod
@@ -165,6 +174,7 @@ PUBLIC_URL = re.compile(
     r"https?://(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(?::[0-9]{1,5})?(?:/[A-Za-z0-9._~%/-]*)?"
 )
 SOURCE_URL = re.compile(r"https://[A-Za-z0-9._~%:/?#\[\]@!$&()*+,;=-]+")
+TESTFLIGHT_URL = re.compile(r"https://testflight\.apple\.com/join/[A-Za-z0-9]+")
 HEX_KEY = re.compile(r"[0-9a-fA-F]{64}")
 DB_KEY_HELP = "Set LA_CARTE_DB_KEY: 64 hex characters, e.g. openssl rand -hex 32"
 

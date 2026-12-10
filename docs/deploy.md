@@ -22,6 +22,7 @@ docker-compose.yml (repo root)
              LA_CARTE_SIGNUP (default open)  → `open`, or `allowlist`: only LA_CARTE_ALLOWED_EMAILS + the owner
              LA_CARTE_ALLOWED_EMAILS (allowlist only) → comma-separated emails
              LA_CARTE_SUPPORT_EMAIL, LA_CARTE_OPERATOR_NAME, LA_CARTE_APP_STORE_URL (optional) → web pages (030h)
+             LA_CARTE_TESTFLIGHT_URL (optional) → landing's beta link while LA_CARTE_APP_STORE_URL is unset
              LA_CARTE_SOURCE_URL (optional) → /connect's privacy note links to the source code (033d)
              LA_CARTE_POSTHOG_KEY (optional) → PostHog project key (phc_…): usage events, server logs, web page
              views (spec 036); unset = all off. LA_CARTE_POSTHOG_HOST (default https://eu.i.posthog.com)
@@ -67,7 +68,8 @@ docker-compose.yml (repo root)
    LA_CARTE_ALLOWED_EMAILS=<a@example.com,b@example.com>            # allowlist only
    LA_CARTE_SUPPORT_EMAIL=<contact email>                           # web pages (spec 030h)
    LA_CARTE_OPERATOR_NAME=<who runs the service>
-   LA_CARTE_APP_STORE_URL=<App Store link>                          # optional; unset: "Coming soon"
+   LA_CARTE_APP_STORE_URL=<App Store link>                          # optional; unset: TestFlight or "Coming soon"
+   LA_CARTE_TESTFLIGHT_URL=<https://testflight.apple.com/join/...>  # optional; other values count as unset
    LA_CARTE_SOURCE_URL=<public repository URL>                      # optional; unset: no source link (033d)
    LA_CARTE_POSTHOG_KEY=<the "la-carte" project's phc_ key>         # optional; unset: no analytics (036)
    LA_CARTE_POSTHOG_HOST=<only if not https://eu.i.posthog.com>
@@ -264,8 +266,9 @@ The env list is in step 4 above (the full list with notes: spec 030 "Secrets and
 from: its "What the user provides"). Secrets only in Dokploy, never in the repo.
 - The landing page is `<PUBLIC>/`, the privacy policy `<PUBLIC>/privacy`, support `<PUBLIC>/support`, served
   by the same container and filled at startup from `LA_CARTE_SUPPORT_EMAIL` (unset: no contact line),
-  `LA_CARTE_OPERATOR_NAME` (unset: "the developer of la carte") and `LA_CARTE_APP_STORE_URL` (unset: "Coming
-  soon to the App Store"): restart after a change. `/connect` (spec 033d) also links its privacy note to
+  `LA_CARTE_OPERATOR_NAME` (unset: "the developer of la carte"), `LA_CARTE_APP_STORE_URL` (unset: the
+  `LA_CARTE_TESTFLIGHT_URL` link "Join the beta on TestFlight", only an `https://testflight.apple.com/join/...` URL)
+  and neither: "Coming soon to the App Store": restart after a change. `/connect` (spec 033d) also links its privacy note to
   `LA_CARTE_SOURCE_URL` (the public repository; unset: no link).
 - The privacy policy's "Last updated" is written in `api/src/la_carte_api/site/privacy.html`: change it with the text.
 - Volume backups: keep **30 days or less** (the privacy policy promises it).

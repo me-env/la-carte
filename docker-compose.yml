@@ -40,10 +40,12 @@ services:
       # to `open` here: an empty value is not a valid mode and would stop the API from starting.
       LA_CARTE_SIGNUP: ${LA_CARTE_SIGNUP:-open}
       LA_CARTE_ALLOWED_EMAILS: ${LA_CARTE_ALLOWED_EMAILS:-}  # comma-separated
-      # Optional: the web pages' support email, operator name and App Store link (spec 030h).
+      # Optional: the web pages' support email, operator name, App Store link (spec 030h) and, until the
+      # App Store link is set, the public TestFlight link (https://testflight.apple.com/join/...).
       LA_CARTE_SUPPORT_EMAIL: ${LA_CARTE_SUPPORT_EMAIL:-}
       LA_CARTE_OPERATOR_NAME: ${LA_CARTE_OPERATOR_NAME:-}
       LA_CARTE_APP_STORE_URL: ${LA_CARTE_APP_STORE_URL:-}
+      LA_CARTE_TESTFLIGHT_URL: ${LA_CARTE_TESTFLIGHT_URL:-}
       # Optional: the public source code, linked from /connect's privacy note (spec 033d).
       LA_CARTE_SOURCE_URL: ${LA_CARTE_SOURCE_URL:-}
       # Optional (spec 036): the PostHog project key (phc_...) switches on anonymized usage events, server

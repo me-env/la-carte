@@ -149,6 +149,8 @@ img, video { display: block; max-width: 100%; height: auto; }
 .store { margin-top: var(--space-l); display: block; line-height: 0; }
 /* Apple's badge, unmodified: 40 px is Apple's onscreen minimum; keep >= 10 px (1/4 height) clear around it. */
 .store img { height: 40px; width: auto; }
+/* Before the App Store: the TestFlight link, the hero's first action. */
+.store-beta { margin-top: var(--space-l); font-size: var(--text-body); font-weight: 600; }
 .store-soon {
   margin-top: var(--space-l);
   font-size: var(--text-subheadline);

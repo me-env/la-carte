@@ -7,7 +7,7 @@
   if (!script || !posthog) return;
   const { key, host } = script.dataset;
   const kept = new Set([
-    "$pageview", "$autocapture", "app_store_clicked", "web_app_opened", "connect_clicked",
+    "$pageview", "$autocapture", "app_store_clicked", "testflight_clicked", "web_app_opened", "connect_clicked",
     "connect_client_chosen", "connector_copied", "connector_opened", "connect_page_shared",
   ]);
   const props = ["client", "what", "setup", "placement"];

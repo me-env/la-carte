@@ -188,6 +188,42 @@ def test_empty_env_values_count_as_unset():
         assert "the developer of la carte" in client.get("/privacy").text
 
 
+TESTFLIGHT = "https://testflight.apple.com/join/TEST1234"
+
+
+def test_landing_shows_the_app_store_badge_over_testflight():
+    with make_client(app_store_url=SET["app_store_url"], testflight_url=TESTFLIGHT) as client:
+        landing = client.get("/").text
+    assert 'id="app-store-link"' in landing
+    assert "testflight" not in landing.lower()
+    assert "Coming soon to the App Store" not in landing
+
+
+def test_landing_shows_testflight_without_a_store_url():
+    with make_client(testflight_url=TESTFLIGHT) as client:
+        landing = client.get("/").text
+    link = (
+        f'<a id="testflight-link" data-attr="testflight_clicked" href="{TESTFLIGHT}">'
+        "Join the beta on TestFlight</a>"
+    )
+    assert link in landing
+    assert "app-store-link" not in landing
+    assert "Coming soon to the App Store" not in landing
+    assert landing.index('id="testflight-link"') < landing.index('id="web-app-link"')
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["", "http://testflight.apple.com/join/TEST1234", "https://example.com/join/TEST1234",
+     "https://testflight.apple.com/join/", "https://testflight.apple.com/join/A1?x=1"],
+)  # fmt: skip
+def test_landing_says_coming_soon_without_a_valid_testflight_url(url):
+    with make_client(testflight_url=url) as client:
+        landing = client.get("/").text
+    assert "Coming soon to the App Store" in landing
+    assert "testflight" not in landing.lower()
+
+
 def test_fill_blocks_inside_a_sentence():
     template = (
         "A<!-- if x --> [{{x}}]<!-- else --> none<!-- end -->, B<!-- if y --> {{y}}<!-- end -->."
@@ -1852,8 +1888,8 @@ REPO = SITE.parents[3]
 FUNNEL_PAGES = ["/", "/privacy", "/support", "/connect", "/connect/claude"]
 EVERY_PAGE = ["/", "/privacy", "/support", *CONNECT_PAGES]
 STEPS = {
-    "app_store_clicked", "web_app_opened", "connect_clicked", "connect_client_chosen",
-    "connector_copied", "connector_opened", "connect_page_shared",
+    "app_store_clicked", "testflight_clicked", "web_app_opened", "connect_clicked",
+    "connect_client_chosen", "connector_copied", "connector_opened", "connect_page_shared",
 }  # fmt: skip
 OPENED = {  # decision 5: links that open the app without copying
     "claude": ["claude-add-link-phone", "claude-browser-link-phone", "claude-add-link"],
