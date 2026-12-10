@@ -45,7 +45,7 @@ services:
       LA_CARTE_SUPPORT_EMAIL: ${LA_CARTE_SUPPORT_EMAIL:-}
       LA_CARTE_OPERATOR_NAME: ${LA_CARTE_OPERATOR_NAME:-}
       LA_CARTE_APP_STORE_URL: ${LA_CARTE_APP_STORE_URL:-}
-      LA_CARTE_TESTFLIGHT_URL: ${LA_CARTE_TESTFLIGHT_URL:-https://testflight.apple.com/join/1X1mmF9U}  # the public beta link; set it empty in Dokploy to hide it
+      LA_CARTE_TESTFLIGHT_URL: ${LA_CARTE_TESTFLIGHT_URL:-https://testflight.apple.com/join/1X1mmF9U}  # the public beta link; LA_CARTE_TESTFLIGHT_URL=off in Dokploy hides it
       # Optional: the public source code, linked from /connect's privacy note (spec 033d).
       LA_CARTE_SOURCE_URL: ${LA_CARTE_SOURCE_URL:-}
       # Optional (spec 036): the PostHog project key (phc_...) switches on anonymized usage events, server
