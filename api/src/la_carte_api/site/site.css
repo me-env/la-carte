@@ -23,7 +23,7 @@
   --space-page: 24px;                /* side margin, like the app's 16–24 */
 
   --measure: 640px;
-  --measure-wide: 1120px;            /* the landing from 960 px wide */
+  --measure-wide: 960px;             /* the landing from 960 px wide: one frame every section spans */
   --radius-row: 12px;
 
   /* /connect: app tiles and the one filled button */
@@ -204,6 +204,7 @@ img, video { display: block; max-width: 100%; height: auto; }
   text-align: center;
   text-wrap: balance;
 }
+.shots .credit { display: block; margin-top: var(--space-xs); }  /* OSM licence (ODbL): the metro still is a map */
 .shots .widget-slot { grid-column: 1 / -1; justify-self: center; width: min(170px, 100%); }  /* about its real size, the same at phone width */
 .widget {
   width: 100%;
@@ -274,10 +275,10 @@ img, video { display: block; max-width: 100%; height: auto; }
 
   .landing .hero {
     display: grid;
-    grid-template-columns: minmax(0, 460px) 320px;
-    justify-content: center;
+    grid-template-columns: minmax(0, 1fr) 320px;   /* copy from the frame's left edge, phone to its right edge */
+    justify-content: stretch;
     align-items: center;
-    column-gap: 128px;
+    column-gap: 96px;
     text-align: left;
     padding-top: 64px;
   }
@@ -307,7 +308,7 @@ img, video { display: block; max-width: 100%; height: auto; }
     display: inline-flex;
     align-items: center;
     min-height: 52px;
-    padding: var(--button-padding-y) var(--space-m);  /* .primary's; with --space-l the row outgrows the 460 column */
+    padding: var(--button-padding-y) var(--space-m);  /* .primary's */
     line-height: 24px;
     border-radius: var(--radius-button);
     background: var(--ink);
@@ -319,7 +320,7 @@ img, video { display: block; max-width: 100%; height: auto; }
   .landing .store-beta a:hover { opacity: 0.85; }
   .landing .store-beta a:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: var(--radius-button); }
 
-  .landing .shots { grid-template-columns: 260px 260px 200px; column-gap: 72px; }
+  .landing .shots { grid-template-columns: 260px 260px 200px; justify-content: space-between; width: 100%; }
   .landing .shots .widget-slot { grid-column: auto; align-self: center; width: 200px; }
 
   .landing .points {

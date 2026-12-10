@@ -111,6 +111,10 @@ def test_rest_mcp_and_icons_unchanged(unset):
 # AC 2
 
 
+# The landing's metro still is an OpenStreetMap map: ODbL asks for this credit link (spec 049).
+OSM_COPYRIGHT = "https://www.openstreetmap.org/copyright"
+
+
 @pytest.mark.parametrize("path", PAGES)
 def test_pages_load_nothing_external(configured, path):
     page = configured.get(path).text
@@ -119,7 +123,8 @@ def test_pages_load_nothing_external(configured, path):
         assert src.startswith("/") and not src.startswith("//"), src
     for href in re.findall(r'href="([^"]*)"', page):
         ok = href.startswith("/") and not href.startswith("//")
-        assert ok or href.startswith("mailto:") or href == SET["app_store_url"], href
+        allowed = {SET["app_store_url"]} | ({OSM_COPYRIGHT} if path == "/" else set())
+        assert ok or href.startswith("mailto:") or href in allowed, href
 
 
 def test_css_loads_nothing_external():
@@ -269,6 +274,8 @@ def test_committed_site_text_has_no_urls_or_emails():
             continue
         # The SVG namespace is an XML identifier, not a link (Apple badge files keep it).
         text = path.read_text().replace('xmlns="http://www.w3.org/2000/svg"', "")
+        if path.name == "index.html":
+            text = text.replace(f'href="{OSM_COPYRIGHT}"', "", 1)
         assert not re.search(r"https?://", text), path
         assert not re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", text), path
 
