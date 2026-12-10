@@ -10,6 +10,7 @@
   --ink: #1C1C1C;
   --ink-secondary: #6B6B69;          /* web only: secondaryInk darkened to 5.1:1 for paragraphs */
   --hairline: rgb(0 0 0 / 0.08);
+  --screen-ring: var(--hairline);    /* the ring around a phone screen or the widget */
   --accent: #B8325A;                 /* not used on the pages: the icon carries the one pink */
   --shadow: 0 8px 24px rgb(0 0 0 / 0.06);
 
@@ -42,6 +43,7 @@
   --text-body: 1rem;                 /* 17 */
   --text-subheadline: 0.882rem;      /* 15 */
   --text-footnote: 0.765rem;         /* 13 */
+  --text-caption2: 0.647rem;         /* 11 */
 }
 
 @media (prefers-color-scheme: dark) {
@@ -52,13 +54,15 @@
     --ink-secondary: #8A8A88;        /* Theme.secondaryInk dark, 5.0:1 */
     --ink-secondary-on-surface: #8E8E8C; /* web only: the same grey a step lighter, 4.7:1 on --surface (13 px diagram captions) */
     --hairline: rgb(255 255 255 / 0.08);
+    --screen-ring: rgb(255 255 255 / 0.16); /* the dark screens would vanish into the page at 0.08 */
     --accent: #ED6E8C;
     --shadow: 0 0 0 transparent;
   }
 }
 
 @media (prefers-contrast: more) {
-  :root { --ink-secondary: var(--ink); --ink-secondary-on-surface: var(--ink); --hairline: color-mix(in srgb, var(--ink) 40%, transparent); }
+  :root { --ink-secondary: var(--ink); --ink-secondary-on-surface: var(--ink); --hairline: color-mix(in srgb, var(--ink) 40%, transparent);
+    --screen-ring: color-mix(in srgb, var(--ink) 40%, transparent); }
 }
 
 /* ---------- Base ---------- */
@@ -154,8 +158,23 @@ img, video { display: block; max-width: 100%; height: auto; }
 .store { margin-top: var(--space-l); display: block; line-height: 0; }
 /* Apple's badge, unmodified: 40 px is Apple's onscreen minimum; keep >= 10 px (1/4 height) clear around it. */
 .store img { height: 40px; width: auto; }
-/* Before the App Store: the TestFlight link, the hero's first action. */
-.store-beta { margin-top: var(--space-l); font-size: var(--text-body); font-weight: 600; }
+/* Before the App Store: the TestFlight link, the hero's one filled pill (.primary's look) at every width. */
+.store-beta { margin-top: var(--space-l); }
+.store-beta a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 52px;
+  padding: var(--button-padding-y) var(--space-m);
+  line-height: 24px;
+  border-radius: var(--radius-button);
+  background: var(--ink);
+  color: var(--background);
+  font-size: var(--text-body);
+  font-weight: 600;
+  text-decoration: none;
+}
+.store-beta a:hover { opacity: 0.85; }
+.store-beta a:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: var(--radius-button); }
 .store-soon {
   margin-top: var(--space-l);
   font-size: var(--text-subheadline);
@@ -182,35 +201,41 @@ img, video { display: block; max-width: 100%; height: auto; }
   object-fit: cover;
 }
 @media (prefers-color-scheme: dark) {
-  .screen { box-shadow: 0 0 0 1px var(--hairline), var(--shadow); }
+  .screen { box-shadow: 0 0 0 1px var(--screen-ring), var(--shadow); }
 }
 
 .demo { width: min(340px, 78%); }
 
-/* The person and metro cards side by side, tops aligned; the widget on its own row below, centred. */
+/* The person and metro cards side by side, tops aligned; the widget on its own row below, centred. Every figure
+   shares the grid's rows (subgrid): [media] [caption] [credit], so the captions of one row sit on one line, whatever
+   the media's height. The widget sits at the bottom of its media row. */
 .shots {
   width: 100%;
   display: grid;
-  gap: var(--space-xl);
+  column-gap: var(--space-xl);
   justify-content: center;
-  align-items: start;
   grid-template-columns: repeat(2, minmax(0, 240px));
 }
+.shots figure, .shots figcaption { display: grid; grid-template-rows: subgrid; row-gap: 0; }
+.shots figure { grid-row: span 3; }
 .shots figcaption {
-  margin-top: var(--space-s);
+  grid-row: span 2;
   font-size: var(--text-footnote);
   line-height: 1.25;
   color: var(--ink-secondary);
   text-align: center;
   text-wrap: balance;
 }
-.shots .credit { display: block; margin-top: var(--space-xs); }  /* OSM licence (ODbL): the metro still is a map */
-.shots .widget-slot { grid-column: 1 / -1; justify-self: center; width: min(170px, 100%); }  /* about its real size, the same at phone width */
+.shots .caption { margin-top: var(--space-s); }
+/* OSM licence (ODbL): the metro still is a map. A footnote under its caption. */
+.shots .credit { margin-top: var(--space-xs); font-size: var(--text-caption2); line-height: 1.3; }
+.shots .widget-slot { grid-column: 1 / -1; justify-self: center; width: min(170px, 100%); margin-top: var(--space-xl); }  /* about its real size, the same at phone width */
+.widget-slot picture { display: block; align-self: end; }
 .widget {
   width: 100%;
   aspect-ratio: 1;
   border-radius: 13%;              /* an iOS small widget: ~22 pt on 170 */
-  box-shadow: 0 0 0 1px var(--hairline), var(--shadow);
+  box-shadow: 0 0 0 1px var(--screen-ring), var(--shadow);
 }
 
 .points {
@@ -281,6 +306,7 @@ img, video { display: block; max-width: 100%; height: auto; }
     column-gap: 96px;
     text-align: left;
     padding-top: 64px;
+    padding-bottom: 48px;            /* less than the 104 to the gallery: the hero ends before the page goes on */
   }
   .landing .hero-copy { align-self: center; align-items: flex-start; }
   .landing .demo { width: 320px; }
@@ -293,7 +319,7 @@ img, video { display: block; max-width: 100%; height: auto; }
   }
   .landing .tagline { font-size: var(--text-title2); max-width: 20em; }
 
-  /* The actions on one row: the beta link as the filled pill (or the App Store badge), the browser link beside it. */
+  /* The actions on one row: the beta pill (or the App Store badge), the browser link beside it. */
   .landing .hero-actions {
     align-self: stretch;             /* a wrapping row's max-content is its widest item: give it the column */
     margin-top: var(--space-xl);
@@ -304,24 +330,10 @@ img, video { display: block; max-width: 100%; height: auto; }
   }
   .landing .hero-actions > * { margin-top: 0; }
   .landing .hero-actions .store-soon:last-child { font-size: var(--text-body); }
-  .landing .store-beta a {
-    display: inline-flex;
-    align-items: center;
-    min-height: 52px;
-    padding: var(--button-padding-y) var(--space-m);  /* .primary's */
-    line-height: 24px;
-    border-radius: var(--radius-button);
-    background: var(--ink);
-    color: var(--background);
-    font-size: var(--text-body);
-    font-weight: 600;
-    text-decoration: none;
-  }
-  .landing .store-beta a:hover { opacity: 0.85; }
-  .landing .store-beta a:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: var(--radius-button); }
 
-  .landing .shots { grid-template-columns: 260px 260px 200px; justify-content: space-between; width: 100%; }
-  .landing .shots .widget-slot { grid-column: auto; align-self: center; width: 200px; }
+  /* The gallery, the feature lines and "How it works" share one grid: three equal columns, 56 apart. */
+  .landing .shots { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 56px; }
+  .landing .shots .widget-slot { grid-column: auto; justify-self: start; width: 200px; margin-top: 0; }
 
   .landing .points {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -332,7 +344,14 @@ img, video { display: block; max-width: 100%; height: auto; }
   }
   .landing .points strong { display: block; margin-bottom: var(--space-xs); }
 
-  .landing .diagram { max-width: 420px; }
+  .landing .how {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 56px;
+    align-items: start;
+  }
+  .landing .how h2 { grid-column: 1; text-align: left; }
+  .landing .diagram { grid-column: 2 / 4; justify-self: start; max-width: 420px; }
 }
 
 /* ---------- Text pages (privacy, support) ---------- */
@@ -602,5 +621,5 @@ details.other > .other-next { margin-top: var(--space-xs); }
 @media (max-width: 480px) {
   :root { --space-section: 56px; --space-page: 20px; }
   /* Two screens side by side, about 48% each; the widget below. */
-  .shots { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-xl) var(--space-m); }
+  .shots { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-m); }
 }
