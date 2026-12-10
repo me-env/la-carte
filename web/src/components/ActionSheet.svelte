@@ -10,8 +10,9 @@
   import { closeOnBackdrop, modal } from "./modal";
 
   // A confirmation dialog's action sheet (web-app.md §5 "Report", §6 `ReportMenu`): from the bottom on a phone,
-  // centred and 300 px wide from 720 px, never anchored; the items' group, then Cancel in its own. From 720 px the
-  // groups get the alert's shadow: on a dimmed dark list the scrim alone doesn't lift them (§12).
+  // centred and 300 px wide from 720 px (from lg on the content pane, beside the sidebar), never anchored; the
+  // items' group, then Cancel in its own. From 720 px the groups get the alert's shadow: on a dimmed dark list the
+  // scrim alone doesn't lift them (§12).
   let {
     open,
     label,
@@ -54,7 +55,7 @@
 </script>
 
 <dialog
-  class="mx-auto mb-0 w-full max-w-measure animate-sheet-in overflow-visible p-2 pb-6 outline-none backdrop:bg-scrim motion-reduce:animate-fade-in md:mb-auto md:max-w-alert md:p-0"
+  class="mx-auto mb-0 w-full max-w-measure animate-sheet-in overflow-visible p-2 pb-6 outline-none backdrop:bg-scrim motion-reduce:animate-fade-in md:mb-auto md:max-w-alert md:p-0 lg:pane-center"
   aria-label={label}
   tabindex="-1"
   {@attach modal(open)}

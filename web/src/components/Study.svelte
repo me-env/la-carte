@@ -14,7 +14,8 @@
   import Shortcuts from "./Shortcuts.svelte";
 
   // Study (web-app.md §5): the bar (Deck, the counter or a notice, Add), the card, the rating row, in the phone's
-  // composition, moved into a centred 640 × 600 column from 720 px. Deck and Add (and D, N) open the sheets' routes.
+  // composition, moved into a centred 640 px column from 720 px, 600–720 tall as the window allows (§15). Deck and Add
+  // (and D, N) open the sheets' routes.
   // From 1024 px the sidebar has Cards and New card: App passes neither, and the bar keeps only its middle slot.
   // Back (and B) shows the cards rated this session, newest first; Esc returns to the live card (spec 038). Its id is
   // `study.previous`: `study.back` is the answer's. A right-click on the card or the centred message opens the Study
@@ -227,7 +228,7 @@
       {:else if store.phase.kind === "studying" && store.card}
         <CardFace {store} />
       {:else}
-        <main id="study-stage" class="grid min-h-0 flex-1 place-items-center overflow-y-auto px-6">
+        <main id="study-stage" class="grid min-h-0 flex-1 place-items-center overflow-y-auto px-6 md:pb-16 lg:pb-24">
           <div class="mb-12 grid justify-items-center gap-6 text-center">
             {#if store.phase.kind === "caughtUp"}
               <div data-testid="study.logo"><Logo variant="launch" class="size-16" /></div>

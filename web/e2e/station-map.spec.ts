@@ -107,7 +107,7 @@ function expectSame(before: Record<string, Box>, after: Record<string, Box>, wha
 
 /**
  * Labels, places and roundels: inside the square, no two overlapping; no credit on the card (decision 17). The map is
- * square, 200…340 px (it shrinks in a short stage, like photo-fit; exactly 340 at 390 wide), and the answer under it
+ * square, 200…340 px, 380 from lg (it shrinks in a short stage, like photo-fit; exactly 340 at 390 wide), and the answer under it
  * (the "?"/name slot, or the lines card's name + roundels) lies whole inside the card stage's visible box (QA 049:
  * at 1440 the answer was cut in half at the rating row).
  */
@@ -116,7 +116,9 @@ async function expectCleanLayout(page: Page, what: string) {
   expect
     .soft(Math.abs(map.width - map.height), `${what}: map ${map.width}×${map.height} not square`)
     .toBeLessThanOrEqual(0.5);
-  expect.soft(map.width, `${what}: map ${map.width} wide`).toBeLessThanOrEqual(340.5);
+  // The cap is 340 px, 380 from lg (1024 px, web-app.md §15.3); the label square below is the SVG's 340 viewBox.
+  const cap = page.viewportSize()!.width >= 1024 ? 380 : 340;
+  expect.soft(map.width, `${what}: map ${map.width} wide (cap ${cap})`).toBeLessThanOrEqual(cap + 0.5);
   expect.soft(map.width, `${what}: map ${map.width} wide`).toBeGreaterThanOrEqual(199.5);
   if (page.viewportSize()!.width === 390)
     expect.soft(Math.abs(map.width - 340), `${what}: map ${map.width} wide at 390`).toBeLessThanOrEqual(0.5);

@@ -15,7 +15,9 @@
 // settings, settings-forest, settings-delete, settings-error, tokens-list, tokens-empty, tokens-revoke, tokens-create,
 // tokens-created.
 // The whole app at a route (the desktop shell from 1024 px, web-app.md §14): app-study, app-revealed, app-cards,
-// app-basic, app-person, app-dirty, app-new, app-menu, app-settings, app-tokens.
+// app-basic, app-person, app-dirty, app-new, app-menu, app-settings, app-tokens; each card type in the shell (§15):
+// app-study-person, app-study-person-revealed, app-study-map, app-study-map-revealed, app-study-linesmap-revealed,
+// app-study-long-revealed, app-study-report.
 import { mount, tick } from "svelte";
 import "../src/app.css";
 import App from "../src/App.svelte";
@@ -328,11 +330,12 @@ async function tokens(list: PersonalToken[], then?: (s: TokensStore) => void | P
 
 // ---------- The whole app (phase 4: the desktop shell) ----------
 
-/** `select`: a row's note, opened as a click does (from the loaded list, as the harness's ids aren't UUIDs). */
-async function app(path: string, then?: () => void, select?: string) {
+/** `select`: a row's note, opened as a click does (from the loaded list, as the harness's ids aren't UUIDs).
+ *  `due`: the cards Study shows. */
+async function app(path: string, then?: () => void, select?: string, due: Card[] = [short]) {
   history.replaceState(null, "", path);
   const api = {
-    dueCards: async () => [short],
+    dueCards: async () => due,
     stats: async () => ladder,
     notes: async () => notes,
     note: async (id: string) => notes.find((n) => n.id === id) ?? Promise.reject(new ApiError("notFound")),
@@ -360,9 +363,24 @@ const typeInto = (testid: string, text: string) => {
   field.dispatchEvent(new Event("input", { bubbles: true }));
 };
 
+const press = (key: string) => void window.dispatchEvent(new KeyboardEvent("keydown", { key }));
+/** Study in the desktop shell with `due` first, revealed by Space as a reader does. */
+const appStudy = (due: Card, reveal = false) => app("/app/", reveal ? () => press(" ") : undefined, undefined, [due]);
+
 const screens: Record<string, () => unknown> = {
   "app-study": () => app("/app/"),
-  "app-revealed": () => app("/app/", () => window.dispatchEvent(new KeyboardEvent("keydown", { key: " " }))),
+  "app-revealed": () => app("/app/", () => press(" ")),
+  "app-study-person": () => appStudy(person(["photo"])),
+  "app-study-person-revealed": () => appStudy(person(["photo"]), true),
+  "app-study-map": () => appStudy(mapCard(chateletMap)),
+  "app-study-map-revealed": () => appStudy(mapCard(chateletMap), true),
+  "app-study-linesmap-revealed": () => appStudy(mapCard(chateletLinesMap), true),
+  "app-study-long-revealed": () => appStudy(longAnswer, true),
+  "app-study-report": () =>
+    app("/app/", () => {
+      press(" ");
+      press("r");
+    }),
   "app-cards": () => app("/app/cards"),
   "app-basic": () => app("/app/cards", undefined, "n1"),
   "app-person": () => app("/app/cards", undefined, "ada"),
