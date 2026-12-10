@@ -201,7 +201,7 @@
 @utility stage-box { container-type: size; }
 /* A person photo: --photo-max wide at most (240 px, 280 from lg), smaller when the stage can't also hold the name and
    description under it (never under 120 px: below that the stage scrolls). Height from aspect-4/5. The stage's content
-   box is what 100cqh reads, so its md:pb-16 (64 px above the rating row, §15) shrinks the photo too. */
+   box is what 100cqh reads, so its md:pb-16 lg:pb-24 (64 px above the rating row, 96 from lg, §15) shrinks the photo too. */
 @utility photo-fit { width: clamp(120px, (100cqh - var(--person-text)) * 0.8, var(--photo-max)); }
 /* A station map: --map-max square at most (340 px, 380 from lg), smaller when the stage can't also hold the answer under
    it (never under 200 px: below that the stage scrolls), and never wider than the column. */

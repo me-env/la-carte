@@ -228,7 +228,7 @@
       {:else if store.phase.kind === "studying" && store.card}
         <CardFace {store} />
       {:else}
-        <main id="study-stage" class="grid min-h-0 flex-1 place-items-center overflow-y-auto px-6 md:pb-16">
+        <main id="study-stage" class="grid min-h-0 flex-1 place-items-center overflow-y-auto px-6 md:pb-16 lg:pb-24">
           <div class="mb-12 grid justify-items-center gap-6 text-center">
             {#if store.phase.kind === "caughtUp"}
               <div data-testid="study.logo"><Logo variant="launch" class="size-16" /></div>
