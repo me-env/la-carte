@@ -21,8 +21,8 @@
   // casing then their strokes (all faded over the outer 20 px by one mask), dots, roundels, neighbour labels, places;
   // no corner credit (the Study menu and the station view carry it). `ask` lines: no strokes or roundels on the front,
   // every dot the same neutral ring; on reveal they fade in and dots on none of the lines recede. Labels come from one
-  // layout per payload (`layoutMap`), measured here with `getBBox()`, so both faces have the same labels in the same
-  // places. Line colours are SVG attributes (data); everything else is a token class.
+  // layout per payload (`layoutMap`), measured here with `getBBox()` at 340 px whatever the drawn size, so both faces
+  // (and every width) have the same labels in the same places. Line colours are SVG attributes (data); everything else is a token class.
   let { map, revealed }: { map: TransitMap; revealed: boolean } = $props();
 
   const id = $props.id();
@@ -194,12 +194,16 @@
         </text>
       {/each}
     {/if}
+  </g>
+</svg>
 
-    <!-- Each text once, invisible, for its box. -->
-    <g class="invisible" bind:this={measurer}>
-      {#each texts as { kind, text }, i (i)}
-        <text class={textClass[kind]} dominant-baseline="central">{text}</text>
-      {/each}
-    </g>
+<!-- Each text once, invisible, for its box: in its own unscaled SVG (1 unit = 1 px, as the map at 340 px), not in the
+     map, where the browser hints the text at the drawn size and the box (viewBox units) drifts with the map's width,
+     the ceil'd sizes and the labels with it (QA: République lost Temple at 380 px). -->
+<svg class="invisible absolute" width="0" height="0" aria-hidden="true">
+  <g bind:this={measurer}>
+    {#each texts as { kind, text }, i (i)}
+      <text class={textClass[kind]} dominant-baseline="central">{text}</text>
+    {/each}
   </g>
 </svg>

@@ -32,5 +32,6 @@ if (!("getBBox" in SVGElement.prototype)) {
       const { width, height } = textBox(this.textContent ?? "", kindOf(this));
       return { x: 0, y: -height / 2, width, height };
     },
+    configurable: true, // a test can stand in for the browser's hinting (StudyMap.test.ts)
   });
 }

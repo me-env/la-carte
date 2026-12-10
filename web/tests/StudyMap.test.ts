@@ -1,8 +1,8 @@
 // Station map cards in Study (spec 049 ACs 19–22, 26): the map with "?" under it, the lines card on the map, both
 // revealed in place with the same layout, no inline edit, and the map data's notice in the Study menu. Driven through
 // the real store and a fake api, on 049a's Châtelet payloads.
-import { fireEvent, render, screen } from "@testing-library/svelte";
-import { describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { describe, expect, it, vi } from "vitest";
 import Study from "../src/components/Study.svelte";
 import type { Card } from "../src/lib/types";
 import { settle, studyStore } from "./fakes";
@@ -191,5 +191,31 @@ describe("a lines map card", () => {
     expect(box().className).toBe(fit);
     await press(" ");
     expect(box().className).toBe(fit);
+  });
+});
+
+// QA (large screens): at 380 px the browser hinted the measured texts at the drawn scale, their boxes drifted by a
+// fraction of a pixel, rounded up into other sizes and République lost Temple. The texts are now measured outside the
+// map, unscaled, so the layout is the same at any drawn width. Here a text in the map measures as the browser's did.
+describe("the station map's labels at another drawn size", () => {
+  async function placementAt(scale: number) {
+    const proto = SVGElement.prototype as SVGGraphicsElement; // where setup.ts measures, for want of jsdom layout
+    const { getBBox } = proto;
+    const spy = vi.spyOn(proto, "getBBox").mockImplementation(function (this: SVGGraphicsElement) {
+      const box = getBBox.call(this);
+      const hinted = this.closest("[data-testid='study.map']") !== null;
+      return { ...box, width: hinted ? box.width * (1 + (scale - 1) / 100) : box.width } as DOMRect;
+    });
+    await shown(mapCard);
+    const result = placement();
+    spy.mockRestore();
+    cleanup();
+    return result;
+  }
+
+  it("places the same labels in the same places at 340 and 380 px", async () => {
+    const at340 = await placementAt(1);
+    expect(at340.length).toBeGreaterThan(0);
+    expect(await placementAt(380 / 340)).toEqual(at340);
   });
 });
