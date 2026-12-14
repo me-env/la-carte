@@ -143,6 +143,11 @@ Rules:
   major roads, curated landmark labels from OpenStreetMap, never station or street names), plus the short `credit`
   and full `attribution`. Agent data never gets maps. Switching form keeps one card's schedule per station;
   `deck.sync_station_maps` converts decks at API start. Responses are gzip-compressed (`GZipMiddleware`).
+- **Place angle (spec 051)**: `place`, mapped networks only (refused elsewhere and with `data`; no default): one
+  `["place"]` card per station; the card's `transit.place` = `{network_id, version, station, hidden_places}` and
+  the app answers it on the whole network's map, fetched once per `version` from `GET /networks/{id}/map`
+  (`NetworkMap`: every station with name and normalised position, 049 edges/tracks, lines, base map, `km_per_unit`).
+  The clients hold the pan/zoom viewport and the pick (display only); the rating stays the user's.
 - Reads: `Card.transit` (what the strip shows, built server-side) and `Note.station` (attribution, lines, position, neighbours);
   `front` / `back` carry a text version for agents.
 
@@ -291,6 +296,7 @@ Chromium + WebKit, fake identity provider): `scripts/web-e2e.sh`.
 | GET | `/networks` | — | `[Network]`: bundled networks and the user's (spec 039; `map` flag spec 049) |
 | POST | `/networks` | `{network, angles, lines?, data?}` | `{network, notes_added, notes_removed, cards_added, cards_removed, new, warnings}` (201 created / 200 updated; invalid data → 422) — spec 039 |
 | DELETE | `/networks/{id}` | — | 204 (the network, its station notes and cards; history kept) |
+| GET | `/networks/{id}/map` | — | `NetworkMap`: the whole mapped network for `place` cards (404 unknown / other user / not mapped) — spec 051 |
 
 `Note` = `{id, type, fields, cards: [{id, prompt, answer, state, due, last_review}], next: {card_id, ready_at} | null, station, created_at, updated_at}`
 (`station`: `{network, attribution, lines, position, neighbours}` for a `station` note, else `null` — spec 039).
