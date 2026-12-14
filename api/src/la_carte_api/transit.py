@@ -681,9 +681,10 @@ def window_radius(distances: list[float]) -> float:
 
 PLACE_MARGIN = 1.05  # the unit is half the stations' box's longer side x this (decision 5)
 PLACE_DIGITS = 4  # 0.0001 unit, about 1.3 m in Paris
+PLACE_EASE = 3  # a track joins its station over 3x the station's distance from it (no spur)
 PLACE_CUT = Cut(
-    band=1.1,
-    simplify=0.0005,  # about 6 m in Paris, under a point at the clients' max zoom
+    band=1.6,  # a fitted 342x480 (or 1.6:1 desktop) frame shows up to 1.4 (1.6) units
+    simplify=0.0005,  # about 6 m in Paris, 1.4 pt at 16x in a 342 pt frame
     road_simplify=0.0005,
     min_road=0.002,
     min_area=0.00002,
@@ -721,8 +722,9 @@ def network_map(bundled: str) -> NetworkMap:
                     entry[2].append(line.line)
     edges = []
     for a, b, lines in pairs.values():
-        track = [norm(p) for p in _track(base, lines, a, b)]
-        shape = _simplify([norm(where[a]), *track, norm(where[b])], PLACE_CUT.simplify)
+        ends = norm(where[a]), norm(where[b])
+        track = _ease(ends, [norm(p) for p in _track(base, lines, a, b)])
+        shape = _simplify([ends[0], *track, ends[1]], PLACE_CUT.simplify)
         points = _flat(shape[1:-1], PLACE_DIGITS)
         edges.append(MapEdge(a=index[a], b=index[b], lines=lines, points=points))
     centre = (lat0, lon0)
@@ -761,6 +763,41 @@ def _track(base: Basemap, lines: list[str], a: str, b: str) -> list[LatLon]:
         if (line, b, a) in base.tracks:
             return base.tracks[line, b, a][::-1]
     return []
+
+
+def _ease(ends: tuple[XY, XY], track: list[XY]) -> list[XY]:
+    """A track's inner points eased into both stations: a station off its track (a station's
+    position is the whole complex's, the track a platform's) would otherwise hang on a spur at
+    right angles. Near each end, the points within `PLACE_EASE` x the station's distance from the
+    track (at most half the chord) are replaced by the point where the track leaves that
+    circle, so the line runs into the dot instead."""
+    a, b = ends
+    cap = math.dist(a, b) / 2
+    track = _ease_start(a, track, cap)
+    return _ease_start(b, track[::-1], cap)[::-1]
+
+
+def _ease_start(station: XY, track: list[XY], cap: float) -> list[XY]:
+    if not track:
+        return track
+    gap = min(
+        [math.dist(station, track[0]), *(_to_segment(station, p, q) for p, q in _pairs(track))]
+    )
+    radius = min(PLACE_EASE * gap, cap)
+    inside = 0
+    while inside < len(track) and math.dist(station, track[inside]) <= radius:
+        inside += 1
+    if inside == 0 or inside == len(track):
+        return track[inside:]
+    return [_exit(station, radius, track[inside - 1], track[inside]), *track[inside:]]
+
+
+def _exit(c: XY, radius: float, p: XY, q: XY) -> XY:
+    """Where segment p -> q (p inside, q outside) crosses the circle around c."""
+    dx, dy, ex, ey = q[0] - p[0], q[1] - p[1], p[0] - c[0], p[1] - c[1]
+    a, half_b, cc = dx * dx + dy * dy, ex * dx + ey * dy, ex * ex + ey * ey - radius * radius
+    t = (-half_b + math.sqrt(half_b * half_b - a * cc)) / a
+    return (p[0] + t * dx, p[1] + t * dy)
 
 
 def _words(name: str) -> set[str]:

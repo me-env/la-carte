@@ -53,10 +53,17 @@ our map data (`map: true`, Paris today).
 5. **Frame and coordinates.** Equirectangular projection at the centre of the stations' bounding box (049's
    formula). Unit = half the box's longer side × 1.05, centred on the box, so every station lies within −1…1 on
    both axes (5 % margin on the longer one); `x` east, `y` down, rounded to 4 decimals (Paris: 1 unit ≈ 12.7 km,
-   so 0.0001 ≈ 1.3 m). Base layers clipped to ±1.1, simplified to 0.0005 units (≈ 6 m), polygons smaller than
-   0.00002 square units and roads shorter than 0.002 units dropped (tuned for the max zoom, decision 6).
-   `km_per_unit` lets the client say how far a wrong pick is. Measured on the current files: the base map source
-   is 280 KB of lat/lon at 5 decimals and covers the network's box with margin; AC 6 caps the response.
+   so 0.0001 ≈ 1.3 m). Base layers clipped to ±1.6 on both axes (a fitted view shows −1…1 on the frame's shorter
+   axis and up to 1.4 units on a 342×480 phone frame's longer one, 1.6 on a 1.6:1 desktop frame), simplified to
+   0.0005 units (≈ 6 m), polygons smaller than 0.00002 square units and roads shorter than 0.002 units dropped
+   (tuned for the max zoom, decision 6). Edge tracks are eased into their stations: a station's point is the whole
+   complex's, its line's track can pass up to ~150 m away, so near each end the track points within 3× the
+   station's distance from the track (at most half the chord) give way to where the track leaves that circle; the
+   line runs into the dot instead of hanging on a spur. `km_per_unit` lets the client say how far a wrong pick is.
+   The base map source (`build_basemap.py`) covers every station's 049 window and a cross of ±1.7 × ±1.1 units
+   over the box centre; parts away from every window are simplified to 10 m, water under 2 ha, parks under 10 ha
+   and roads under 300 m dropped there. Measured: source 440 KB of lat/lon at 5 decimals; response 343 KB raw,
+   113 KB gzipped; AC 6 caps the response.
 6. **Viewport (both clients, one pure model, shared fixtures).** Initial view = the fitted view: unit point
    `(x, y)` is drawn at `(midX + x·s, midY + y·s)` with `s = min(width, height) / 2` of the map's frame. Zoom
    `z` ∈ [1, `placeMaxZoom`] (default 16, design-lead tunes; Paris at 16 ≈ 250 pt per km); pan clamped like a scroll view so

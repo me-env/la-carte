@@ -30,7 +30,15 @@ from pathlib import Path
 
 import osmium
 import shapely
-from shapely.geometry import LineString, MultiLineString, MultiPolygon, Point, Polygon, box
+from shapely.geometry import (
+    LineString,
+    MultiLineString,
+    MultiPoint,
+    MultiPolygon,
+    Point,
+    Polygon,
+    box,
+)
 from shapely.ops import linemerge, unary_union
 
 OUT_DIR = Path(__file__).resolve().parents[1] / "src" / "la_carte_api" / "networks"
@@ -41,6 +49,12 @@ LAT0, LON0 = 48.8566, 2.3522
 KX, KY = 111.32 * math.cos(math.radians(LAT0)), 111.32
 
 AOI_KM = 2.5 * 1.14  # the largest window (r max) plus its fade band, around every station
+# Spec 051's network frame (unit = half the stations' box's longer side x 1.05): a fitted view
+# shows -1..1 on its shorter axis and up to 1.6 units on its longer one (a tall phone or a wide
+# desktop frame), so the area also holds a cross over the box centre, with margin.
+PLACE_MARGIN, PLACE_LONG, PLACE_SHORT = 1.05, 1.7, 1.1
+# Away from every station window (only in that frame): coarser, fewer small shapes.
+FAR_SIMPLIFY_KM, FAR_WATER_MIN_HA, FAR_PARK_MIN_HA, FAR_ROAD_KM = 0.01, 2.0, 10.0, 0.3
 SIMPLIFY_KM = 0.005  # ~5 m
 WATER_MIN_HA = 0.5
 PARK_MIN_HA = 3.0
@@ -217,27 +231,43 @@ def _read_way(way, found: dict, names: set[str], aoi_box: Polygon) -> None:
 # --- Layers ------------------------------------------------------------------------------------
 
 
-def area_of_interest(stations: Iterable[Km]) -> Polygon:
+def windows(stations: Iterable[Km]) -> Polygon:
+    """Every station's window (spec 049) with its fade band."""
     return unary_union([box(x - AOI_KM, y - AOI_KM, x + AOI_KM, y + AOI_KM) for x, y in stations])
 
 
-def polygons(shapes: list, aoi: Polygon) -> list[list[list[float]]]:
-    """Unioned, clipped to the area, simplified; each polygon as rings of flat lat, lon."""
+def frame(stations: Iterable[Km]) -> Polygon:
+    """The network frame's fitted views (spec 051): a cross over the stations' box centre."""
+    x0, y0, x1, y1 = MultiPoint(list(stations)).bounds
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    unit = max(x1 - x0, y1 - y0) / 2 * PLACE_MARGIN
+    long, short = PLACE_LONG * unit, PLACE_SHORT * unit
+    return box(cx - long, cy - short, cx + long, cy + short).union(
+        box(cx - short, cy - long, cx + short, cy + long)
+    )
+
+
+def polygons(shapes: list, aoi: Polygon, near: Polygon, far_min_ha: float) -> list:
+    """Unioned, clipped to the area, simplified; each polygon as rings of flat lat, lon. Parts
+    away from every station window (`near`) only show in the whole-network frame (spec 051):
+    coarser and bigger, to keep the file small."""
     merged = unary_union(shapes).intersection(aoi).simplify(SIMPLIFY_KM)
     parts = [g for g in getattr(merged, "geoms", [merged]) if g.geom_type == "Polygon"]
+    parts = [p if p.intersects(near) else p.simplify(FAR_SIMPLIFY_KM) for p in parts]
     out = []
     for poly in sorted(parts, key=lambda p: (-p.area, p.bounds)):
-        if poly.area * 100 < WATER_MIN_HA:
+        if poly.area * 100 < (WATER_MIN_HA if poly.intersects(near) else far_min_ha):
             continue
         rings = [poly.exterior, *poly.interiors]
         out.append([_flat(ring.coords) for ring in rings if len(ring.coords) >= 4])
     return out
 
 
-def roads(lines: list[LineString], aoi: Polygon) -> list[list[float]]:
+def roads(lines: list[LineString], aoi: Polygon, near: Polygon) -> list[list[float]]:
     merged = linemerge(MultiLineString(lines)).intersection(aoi).simplify(SIMPLIFY_KM)
     parts = [g for g in getattr(merged, "geoms", [merged]) if g.geom_type == "LineString"]
-    kept = [g for g in parts if g.length >= ROAD_MIN_KM]
+    parts = [g if g.intersects(near) else g.simplify(FAR_SIMPLIFY_KM) for g in parts]
+    kept = [g for g in parts if g.length >= (ROAD_MIN_KM if g.intersects(near) else FAR_ROAD_KM)]
     return [_flat(g.coords) for g in sorted(kept, key=lambda g: (-g.length, g.bounds))]
 
 
@@ -368,7 +398,8 @@ def tracks(network: dict, ways: dict[str, list[list[Km]]], where: dict[str, Km])
 def build(extract: str) -> tuple[dict, list[str], int, list[str]]:
     network = json.loads((OUT_DIR / f"{SLUG}.json").read_text())
     where = {s["name"]: km(s["lat"], s["lon"]) for s in network["stations"]}
-    aoi = area_of_interest(where.values())
+    near = windows(where.values())
+    aoi = near.union(frame(where.values()))
     labels = {line["line"] for line in network["lines"]}
     found = read_extract(extract, labels, aoi)
     track_list, unmatched, total = tracks(network, found["tracks"], where)
@@ -382,9 +413,9 @@ def build(extract: str) -> tuple[dict, list[str], int, list[str]]:
         "Île-de-France Mobilités (ODbL, Licence Ouverte 2.0)",
         "credit": "© OpenStreetMap · IDFM",
         "extracted": stamp[:10],
-        "water": polygons(found["water"], aoi),
-        "parks": polygons(found["parks"], aoi),
-        "roads": roads(found["roads"], aoi),
+        "water": polygons(found["water"], aoi, near, FAR_WATER_MIN_HA),
+        "parks": polygons(found["parks"], aoi, near, FAR_PARK_MIN_HA),
+        "roads": roads(found["roads"], aoi, near),
         "places": place_list,
         "tracks": track_list,
     }
