@@ -188,7 +188,7 @@ describe("the reveal (AC 17, 18, 22)", () => {
 
 describe("drawing", () => {
   it("sizes follow the zoom: 1× → min, 4× → halfway, 16× → max", () => {
-    expect([1, 4, 16].map((zoom) => placeSize(PLACE_DOT, zoom))).toEqual([5, 8.5, 12]);
+    expect([1, 4, 16].map((zoom) => placeSize(PLACE_DOT, zoom))).toEqual([3, 7.5, 12]);
     expect([1, 4, 16].map((zoom) => placeSize(PLACE_STROKE, zoom))).toEqual([2, 3.5, 5]);
   });
 
@@ -220,5 +220,18 @@ describe("drawing", () => {
     for (const [i, r] of rects.entries())
       for (const s of rects.slice(i + 1))
         expect(r.x < s.x + s.width && s.x < r.x + r.width && r.y < s.y + s.height && s.y < r.y + r.height).toBe(false);
+  });
+
+  it("a landmark off the frame never hides a visible one near the edge", () => {
+    const measure = () => ({ width: 80, height: 12 });
+    const view = { zoom: 3, center: { x: 0, y: 0 } };
+    const off = toUnit(view, frame, { x: -50, y: 240 }); // label spans x -90…-10: off the frame
+    const edge = toUnit(view, frame, { x: 10, y: 240 }); // label spans x -30…50: overlaps `off`'s, partly visible
+    const places = [
+      { name: "Off", ...off },
+      { name: "Edge", ...edge },
+    ];
+    const edgeMap = { ...map, base: { ...map.base, places } };
+    expect(visiblePlaces(edgeMap, [], view, frame, measure).map((place) => place.name)).toEqual(["Edge"]);
   });
 });

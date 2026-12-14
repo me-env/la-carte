@@ -14,7 +14,7 @@ import Testing
 /// `screen-study-<state>-<theme>-<scheme>.png` (docs/testing.md). To add a state, add a line to `catalogue`.
 ///
 /// Uses only `cards`, `phase`, `isRevealed`, `swipeEase`, `editing`, `draft`, `ladder`, `notice`, `history` and
-/// `revisiting`, so feature branches merge cheaply.
+/// `revisiting` (and `placePick`, `networkMaps` for spec 051), so feature branches merge cheaply.
 /// Not here: the next card's fade-in (spec 017) is view animation, not store state, so it has no state to render.
 @MainActor
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["LA_CARTE_RENDER_DIR"] != nil), .serialized)
@@ -40,6 +40,17 @@ struct StudyRenders {
     for (name, card) in zip(stations, [Card].transitFixtures) {
       shots.append(("station-\(name)-q", studying(card), false))
       shots.append(("station-\(name)-rev", studying(card, revealed: true), false))
+    }
+    // Spec 051: Châtelet's place card on the Paris map: question, a dot selected (the tint), right, wrong, gave up.
+    let place = [Card].placeFixtures[1]
+    for (name, pick, revealed) in [
+      ("q", nil, false), ("selected", "Les Halles", false), ("right", "Châtelet", true), ("wrong", "Les Halles", true),
+      ("gaveup", nil, true),
+    ] as [(String, String?, Bool)] {
+      var state = studying(place, revealed: revealed)
+      state.placePick = pick
+      state.networkMaps = [NetworkMap.parisFixture.version: .parisFixture]
+      shots.append(("place-\(name)", state, false))
     }
     // A held rating drag (spec 019): the dial is centred, since the touch point is view state. The store holds the
     // projected value only, so an "up" drag renders as the "right" one of the same length (UI tests hold it with

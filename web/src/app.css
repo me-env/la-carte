@@ -129,7 +129,7 @@
     --map-water:     light-dark(#D5E3EB, #22303A);  /* station map base (spec 049), iOS mapWater / mapPark / mapRoadColor */
     --map-park:      light-dark(#E3EBD9, #202A20);
     --map-road:      light-dark(#ECECE6, #2A2A2A);
-    --place-tint:    light-dark(#EEF0E8, #252525);  /* a selected place card: one step deeper than the paper (1.09 / 1.14:1) */
+    --place-tint:    light-dark(#E8EBE1, #252525);  /* a selected place card: one step deeper than the paper (1.15 / 1.14:1) */
     --card-scale: 1;
     --person-text: calc(7rem * var(--card-scale));  /* room a person card keeps under its photo: name + description */
     /* Room a station map card keeps under its map (spec 049): the 24 px gap, then two lines of card-3 (the name, which
