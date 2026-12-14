@@ -258,17 +258,38 @@ export function casingWidth(edge: MapEdge, zoom: number): number {
 //    only if its box lies fully inside the frame inset by `PLACE_LABEL_INSET`, clears every station dot's box grown by
 //    `PLACE_DOT_CLEARANCE`, and, grown by `PLACE_LABEL_CLEARANCE`, clears every mark drawn (selected; answer, pick) and
 //    every landmark kept before it.
-// 2. Revealed names, the answer's then the pick's. Sides in order: the answer's right, left, above, below; the pick's
-//    the side opposite the answer's first, then the others in that order. A side's box is `labelRect`. Take the first
-//    side whose box is inside the frame, clears the other marks and (the pick) the answer's name, all grown by
-//    `PLACE_LABEL_CLEARANCE`, and clears every line stroke (an edge's track grown by half its casing width) and every
-//    landmark of step 1 grown by `PLACE_LABEL_CLEARANCE`; else the first inside the frame that clears the marks and
-//    the answer's name; else the first inside the frame; else the first side.
+// 2. Revealed names, the answer's then the pick's. Sides in order: the answer's right, left, above, below, then the
+//    diagonals upper-right, upper-left, lower-right, lower-left; the pick's the side opposite the answer's first
+//    (upper-right ↔ lower-left), then the others in that order. A side's box is `labelRect`. A name is "clear" when
+//    its box is inside the frame and clears the other marks and (the pick) the answer's name, all grown by
+//    `PLACE_LABEL_CLEARANCE`. Take the first clear side that also clears every line stroke (an edge's track grown by
+//    half its casing width) and every landmark of step 1 grown by `PLACE_LABEL_CLEARANCE`; else the clear side with
+//    the least track length under its box (each segment clipped to the box grown by its half casing width), the first
+//    on ties; else the first inside the frame; else the first side.
 // 3. A landmark of step 1 whose box, grown by `PLACE_LABEL_CLEARANCE`, overlaps a name of step 2 is dropped.
 
-export type LabelSide = "right" | "left" | "above" | "below";
-const sides: LabelSide[] = ["right", "left", "above", "below"];
-const opposite: Record<LabelSide, LabelSide> = { right: "left", left: "right", above: "below", below: "above" };
+export type LabelSide =
+  "right" | "left" | "above" | "below" | "upper-right" | "upper-left" | "lower-right" | "lower-left";
+const sides: LabelSide[] = [
+  "right",
+  "left",
+  "above",
+  "below",
+  "upper-right",
+  "upper-left",
+  "lower-right",
+  "lower-left",
+];
+const opposite: Record<LabelSide, LabelSide> = {
+  right: "left",
+  left: "right",
+  above: "below",
+  below: "above",
+  "upper-right": "lower-left",
+  "upper-left": "lower-right",
+  "lower-right": "upper-left",
+  "lower-left": "upper-right",
+};
 
 /** Landmarks keep this far inside the frame's edges. */
 export const PLACE_LABEL_INSET = 8;
@@ -313,8 +334,8 @@ export function markRect({ c, diameter }: PlaceMark): Rect {
   return { x: c.x - diameter / 2, y: c.y - diameter / 2, width: diameter, height: diameter };
 }
 
-/** Whether the segment `a`–`b` crosses or touches the box (Liang–Barsky clipping). */
-export function segmentHitsRect(a: Point, b: Point, r: Rect): boolean {
+/** The part of the segment `a`–`b` inside the box, as `[t0, t1]` along it, or null (Liang–Barsky clipping). */
+function clip(a: Point, b: Point, r: Rect): [number, number] | null {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   let t0 = 0;
@@ -327,19 +348,34 @@ export function segmentHitsRect(a: Point, b: Point, r: Rect): boolean {
   ];
   for (const [p, q] of edges) {
     if (p === 0) {
-      if (q < 0) return false;
+      if (q < 0) return null;
       continue;
     }
     const t = q / p;
     if (p < 0) {
-      if (t > t1) return false;
+      if (t > t1) return null;
       t0 = Math.max(t0, t);
     } else {
-      if (t < t0) return false;
+      if (t < t0) return null;
       t1 = Math.min(t1, t);
     }
   }
-  return true;
+  return [t0, t1];
+}
+
+/** Whether the segment `a`–`b` crosses or touches the box. */
+export function segmentHitsRect(a: Point, b: Point, r: Rect): boolean {
+  return clip(a, b, r) !== null;
+}
+
+/** The total track length under a label's box, each segment clipped to the box grown by its half width. */
+export function trackUnder(r: Rect, strokes: TrackSegment[]): number {
+  let length = 0;
+  for (const s of strokes) {
+    const t = clip(s.a, s.b, grow(r, s.halfWidth));
+    if (t) length += (t[1] - t[0]) * Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y);
+  }
+  return length;
 }
 
 /** Every edge's track as frame px segments, with half the edge's casing width (its lines and their casing). */
@@ -353,22 +389,35 @@ export function trackSegments(map: NetworkMap, viewport: Viewport, frame: Size):
   return segments;
 }
 
-/** A label's box on one side of a mark: `PLACE_LABEL_GAP` from the mark's outer edge, centred on the other axis. */
+/** A label's box on one side of a mark: `PLACE_LABEL_GAP` from the mark's outer edge, centred on the other axis; a
+ * diagonal's box is that far beyond the edge on both axes (its near corner towards the mark). */
 export function labelRect(c: Point, diameter: number, size: Size, side: LabelSide): Rect {
   const d = diameter / 2 + PLACE_LABEL_GAP;
+  const toRight = c.x + d;
+  const toLeft = c.x - d - size.width;
+  const toAbove = c.y - d - size.height;
+  const toBelow = c.y + d;
   switch (side) {
     case "right":
-      return { x: c.x + d, y: c.y - size.height / 2, ...size };
+      return { x: toRight, y: c.y - size.height / 2, ...size };
     case "left":
-      return { x: c.x - d - size.width, y: c.y - size.height / 2, ...size };
+      return { x: toLeft, y: c.y - size.height / 2, ...size };
     case "above":
-      return { x: c.x - size.width / 2, y: c.y - d - size.height, ...size };
+      return { x: c.x - size.width / 2, y: toAbove, ...size };
     case "below":
-      return { x: c.x - size.width / 2, y: c.y + d, ...size };
+      return { x: c.x - size.width / 2, y: toBelow, ...size };
+    case "upper-right":
+      return { x: toRight, y: toAbove, ...size };
+    case "upper-left":
+      return { x: toLeft, y: toAbove, ...size };
+    case "lower-right":
+      return { x: toRight, y: toBelow, ...size };
+    case "lower-left":
+      return { x: toLeft, y: toBelow, ...size };
   }
 }
 
-/** Step 2 for one name: the first side by the tiers above. */
+/** Step 2 for one name: a side by the tiers above. */
 function chooseSide(
   mark: NamedMark,
   order: LabelSide[],
@@ -380,10 +429,18 @@ function chooseSide(
   const options = order.map((side) => ({ side, rect: labelRect(mark.c, mark.diameter, mark.size, side) }));
   const fits = options.filter((o) => inside(o.rect, frame));
   const clear = fits.filter((o) => clearOf(o.rect, avoid));
-  const open = clear.filter(
+  const open = clear.find(
     (o) => clearOf(o.rect, landmarks) && strokes.every((s) => !segmentHitsRect(s.a, s.b, grow(o.rect, s.halfWidth))),
   );
-  return open[0] ?? clear[0] ?? fits[0] ?? options[0]!;
+  if (open) return open;
+  // The least track under the box, the first on ties.
+  let least = clear[0];
+  let fewest = Infinity;
+  for (const o of clear) {
+    const under = trackUnder(o.rect, strokes);
+    if (under < fewest) [least, fewest] = [o, under];
+  }
+  return least ?? fits[0] ?? options[0]!;
 }
 
 /** Step 2: the revealed names (the answer's, and a wrong pick's), each beside its mark. */

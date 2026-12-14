@@ -216,7 +216,7 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
     answer the user can't see, so the dense centre shows few landmarks below 6×: the river and parks orient there.
   - **Web desktop height.** A place card's stage keeps `md:pb-8` instead of `md:pb-16 lg:pb-24`: 48 px from the
     result line to the rating labels is exactly the 2× rule (ink to rating labels ≥ 2× the card's largest inner
-    gap, 24 px here), and the map gets the rest (276 px at 1280×800, 316 at 1440×900). The only card with it.
+    gap, 24 px here), and the map gets the rest (about 272 px at 1280×800, 312 at 1440×900). The only card with it.
   - **Gallery:** the `PlaceMap` #Preview (fitted, zoomed, selected, right, wrong); full-screen renders
     `screen-study-place-*` (`ScreenColorTests/StudyRenders`) and the web harness `study-place-*` / `app-study-place*`.
 - Multi-select rows (note directions, spec 014c): checkmark rows (ink `checkmark`, `.isSelected` trait), not `Toggle` switches, so no green or low-contrast track.
