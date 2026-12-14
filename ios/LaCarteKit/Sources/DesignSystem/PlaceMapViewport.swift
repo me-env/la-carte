@@ -101,9 +101,10 @@ extension PlaceMap {
   // 1. Landmarks (from `placeMinPlaceZoom`, minus the card's hidden ones), in server order, each centred on its point:
   //    kept only if its box lies inside the frame inset by `placeLabelInset`, clears every station dot's box grown by
   //    `placeDotClearance`, and, grown by `placeLabelClearance`, clears every drawn mark and every landmark kept before.
-  // 2. Revealed names, the answer's then the pick's, on the first side that is inside the frame and clear of the other
-  //    marks (and, the pick, the answer's name), of the tracks and of the landmarks; else inside and clear of the marks;
-  //    else inside; else the first side.
+  // 2. Revealed names, the answer's then the pick's, on the first side (right, left, above, below, then the diagonals)
+  //    that is inside the frame and clear of the other marks (and, the pick, the answer's name), of the tracks and of
+  //    the landmarks; else inside, clear of the marks and with the least track length under it (first on ties); else
+  //    inside; else the first side.
   // 3. A landmark whose box, grown by `placeLabelClearance`, overlaps a name is dropped.
 
   /// A revealed mark whose name is placed beside it: its centre and drawn diameter, and the name's size, in points.
@@ -116,7 +117,7 @@ extension PlaceMap {
   }
 
   enum LabelSide: CaseIterable {
-    case right, left, above, below
+    case right, left, above, below, upperRight, upperLeft, lowerRight, lowerLeft
 
     var opposite: LabelSide {
       switch self {
@@ -124,6 +125,10 @@ extension PlaceMap {
       case .left: .right
       case .above: .below
       case .below: .above
+      case .upperRight: .lowerLeft
+      case .upperLeft: .lowerRight
+      case .lowerRight: .upperLeft
+      case .lowerLeft: .upperRight
       }
     }
   }
@@ -145,7 +150,8 @@ extension PlaceMap {
     CGRect(x: center.x - diameter / 2, y: center.y - diameter / 2, width: diameter, height: diameter)
   }
 
-  /// A name's box on one side of its mark: `placeLabelGap` from the mark's outer edge, centred on the other axis.
+  /// A name's box on one side of its mark: `placeLabelGap` from the mark's outer edge, centred on the other axis; on a
+  /// diagonal, that gap from the outer edge on both axes.
   nonisolated static func labelRect(_ mark: LabelMark, _ side: LabelSide) -> CGRect {
     let gap = mark.diameter / 2 + Theme.Station.placeLabelGap
     let (c, size) = (mark.center, mark.size)
@@ -155,29 +161,44 @@ extension PlaceMap {
       case .left: CGPoint(x: c.x - gap - size.width, y: c.y - size.height / 2)
       case .above: CGPoint(x: c.x - size.width / 2, y: c.y - gap - size.height)
       case .below: CGPoint(x: c.x - size.width / 2, y: c.y + gap)
+      case .upperRight: CGPoint(x: c.x + gap, y: c.y - gap - size.height)
+      case .upperLeft: CGPoint(x: c.x - gap - size.width, y: c.y - gap - size.height)
+      case .lowerRight: CGPoint(x: c.x + gap, y: c.y + gap)
+      case .lowerLeft: CGPoint(x: c.x - gap - size.width, y: c.y + gap)
       }
     return CGRect(origin: origin, size: size)
   }
 
-  /// Whether the segment `a`–`b` crosses or touches the box (Liang–Barsky clipping).
+  /// Whether the segment `a`–`b` crosses or touches the box.
   nonisolated static func segmentHitsRect(_ a: CGPoint, _ b: CGPoint, _ r: CGRect) -> Bool {
+    clip(a, b, r) != nil
+  }
+
+  /// The length of the segment `a`–`b` inside the box (0 when it only touches or misses it).
+  nonisolated static func lengthInRect(_ a: CGPoint, _ b: CGPoint, _ r: CGRect) -> CGFloat {
+    guard let (t0, t1) = clip(a, b, r) else { return 0 }
+    return (t1 - t0) * hypot(b.x - a.x, b.y - a.y)
+  }
+
+  /// The part of the segment `a`–`b` inside the box, as its start and end fractions (Liang–Barsky clipping).
+  private nonisolated static func clip(_ a: CGPoint, _ b: CGPoint, _ r: CGRect) -> (CGFloat, CGFloat)? {
     let dx = b.x - a.x, dy = b.y - a.y
     var t0: CGFloat = 0, t1: CGFloat = 1
     for (p, q) in [(-dx, a.x - r.minX), (dx, r.maxX - a.x), (-dy, a.y - r.minY), (dy, r.maxY - a.y)] {
       if p == 0 {
-        if q < 0 { return false }
+        if q < 0 { return nil }
         continue
       }
       let t = q / p
       if p < 0 {
-        if t > t1 { return false }
+        if t > t1 { return nil }
         t0 = max(t0, t)
       } else {
-        if t < t0 { return false }
+        if t < t0 { return nil }
         t1 = min(t1, t)
       }
     }
-    return true
+    return (t0, t1)
   }
 
   /// Every edge's track as frame point segments, with half the edge's casing width (its lines and their casing).
@@ -254,7 +275,16 @@ extension PlaceMap {
       isClear(option.box, of: landmarks)
         && !tracks.contains { segmentHitsRect($0.a, $0.b, option.box.insetBy(dx: -$0.halfWidth, dy: -$0.halfWidth)) }
     }
-    return open.first ?? clear.first ?? fits.first ?? options[0]
+    func trackUnder(_ box: CGRect) -> CGFloat {
+      tracks.reduce(0) { $0 + lengthInRect($1.a, $1.b, box.insetBy(dx: -$1.halfWidth, dy: -$1.halfWidth)) }
+    }
+    // Lengths within a thousandth of a point tie (clipping rounds differently per box): the first side in order wins.
+    var least: (option: (side: LabelSide, box: CGRect), length: CGFloat)?
+    for option in clear {
+      let length = trackUnder(option.box)
+      if length < (least?.length ?? .infinity) - 0.001 { least = (option, length) }
+    }
+    return open.first ?? least?.option ?? fits.first ?? options[0]
   }
 
   /// Strict overlap: boxes that only touch don't overlap.

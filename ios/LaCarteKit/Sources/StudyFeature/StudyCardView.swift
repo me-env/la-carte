@@ -513,7 +513,8 @@ struct StudyCardView: View {
   /// result line, its row reserved on both faces so nothing moves on reveal. Out of the card's scroll view: the map
   /// pans. `study.front` wraps the name, roundels and map; `study.back` is the result line.
   private func placeCard(_ transit: Transit, _ place: TransitPlace) -> some View {
-    VStack(spacing: Theme.Spacing.s) {
+    // 12 pt plus the result line's leading above its capitals: 16 pt from the map's frame to the text.
+    VStack(spacing: Theme.Spacing.s + Theme.Spacing.xs) {
       VStack(spacing: Theme.Spacing.l) {
         VStack(spacing: Theme.Station.linesGap) {
           // Recedes on reveal, as every card's question (spec 017 #17).

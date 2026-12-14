@@ -165,9 +165,45 @@ struct PlaceMapViewportTests {
     #expect(
       PlaceMap.revealLabels(frame: Self.size, answer: answer, pick: nil, landmarks: [landmark]).answer == Self.rect(23, 193, size)
     )
-    // Tracks on every side: the first side inside the frame, the right.
+    // A cross through the mark: every straight side is on a track, the first diagonal (upper-right) is clear.
     let cross = track + [segment(CGPoint(x: 100, y: 0), CGPoint(x: 100, y: 480))]
-    #expect(PlaceMap.revealLabels(frame: Self.size, answer: answer, pick: nil, tracks: cross).answer.minX == 117)
+    #expect(
+      PlaceMap.revealLabels(frame: Self.size, answer: answer, pick: nil, tracks: cross).answer == Self.rect(117, 169, size)
+    )
+  }
+
+  @Test func whenNoSideClearsTheTracksTheNameTakesTheLeastTrackUnderIt() {
+    let size = CGSize(width: 60, height: 14)
+    let answer = PlaceMap.LabelMark(center: CGPoint(x: 100, y: 200), diameter: 26, size: size)
+    func segment(_ a: CGPoint, _ b: CGPoint) -> PlaceMap.TrackSegment { PlaceMap.TrackSegment(a: a, b: b, halfWidth: 0) }
+    // Two horizontal tracks cover every side (y 176 the upper row, 200 the middle, 224 the lower), and a vertical one
+    // the middle column; short stubs add more under the right (10 pt) and the left (6 pt). Every side's base: the
+    // horizontal track through its box. Straight sides: right 60 + 10, left 60 + 6, above 60 + 14, below 60 + 14;
+    // diagonals 60 each: the first of them in order, upper-right, wins the tie.
+    let tracks = [
+      segment(CGPoint(x: 0, y: 176), CGPoint(x: 342, y: 176)),
+      segment(CGPoint(x: 0, y: 200), CGPoint(x: 342, y: 200)),
+      segment(CGPoint(x: 0, y: 224), CGPoint(x: 342, y: 224)),
+      segment(CGPoint(x: 100, y: 0), CGPoint(x: 100, y: 480)),
+      segment(CGPoint(x: 150, y: 195), CGPoint(x: 150, y: 205)),
+      segment(CGPoint(x: 50, y: 195), CGPoint(x: 50, y: 201)),
+    ]
+    #expect(
+      PlaceMap.revealLabels(frame: Self.size, answer: answer, pick: nil, tracks: tracks).answer == Self.rect(117, 169, size)
+    )
+    // 10 pt more under the upper-right: the least is now the upper-left's 60, first in order of the remaining ties.
+    let busier = tracks + [segment(CGPoint(x: 160, y: 170), CGPoint(x: 160, y: 180))]
+    #expect(
+      PlaceMap.revealLabels(frame: Self.size, answer: answer, pick: nil, tracks: busier).answer == Self.rect(23, 169, size)
+    )
+  }
+
+  @Test func theLengthUnderABoxIsTheClippedSegment() {
+    let box = CGRect(x: 10, y: 10, width: 20, height: 10)
+    #expect(PlaceMap.lengthInRect(CGPoint(x: 0, y: 15), CGPoint(x: 40, y: 15), box) == 20)
+    #expect(abs(PlaceMap.lengthInRect(CGPoint(x: 15, y: 0), CGPoint(x: 15, y: 12), box) - 2) < 1e-9)
+    #expect(PlaceMap.lengthInRect(CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 10), box) == 0)
+    #expect(PlaceMap.lengthInRect(CGPoint(x: 0, y: 0), CGPoint(x: 40, y: 0), box) == 0)
   }
 
   @Test func aSegmentIsClippedAgainstABoxTouchingCounts() {
@@ -275,7 +311,50 @@ struct PlaceMapViewportTests {
     #expect(c.places == [] && c.answer == nil && c.pick == nil)
   }
 
-  /// On the real tracks at 16× (Châtelet, picked Les Halles): both names to the right.
+  /// Châtelet's revealed name, answered at 16× (centred on it) in a frame, and its view's tracks.
+  static func chateletName(
+    _ frame: CGSize
+  ) -> (answer: PlaceMap.LabelMark, name: CGRect?, tracks: [PlaceMap.TrackSegment]) {
+    let chatelet = station("Châtelet")
+    let viewport = Viewport(size: frame, zoom: 16).framing(answer: chatelet, pick: nil)
+    let measure = StationMap.Layout.Measure.system(.large)
+    let answer = PlaceMap.LabelMark(
+      center: viewport.point(chatelet.x, chatelet.y), diameter: Theme.Station.mapTarget, size: measure.label("Châtelet")
+    )
+    let labels = PlaceMap.placeLabels(
+      map, hidden: [], viewport: viewport, measure: { measure.place($0.uppercased()) }, selected: nil, answer: answer,
+      pick: nil
+    )
+    return (answer, labels.answer, PlaceMap.trackSegments(map, viewport))
+  }
+
+  /// The length of track (each segment within the box grown by its half casing) under a box.
+  static func trackUnder(_ box: CGRect, _ tracks: [PlaceMap.TrackSegment]) -> CGFloat {
+    tracks.reduce(0) { $0 + PlaceMap.lengthInRect($1.a, $1.b, box.insetBy(dx: -$1.halfWidth, dy: -$1.halfWidth)) }
+  }
+
+  /// In the phone frame (342×480) every straight side crosses a track: the name goes upper-right, on none.
+  @Test func atAHubInThePhoneFrameTheAnswersNameTakesTheUpperRightClearOfTheTracks() {
+    let (answer, name, tracks) = Self.chateletName(CGSize(width: 342, height: 480))
+    #expect([.right, .left, .above, .below].allSatisfy { Self.trackUnder(PlaceMap.labelRect(answer, $0), tracks) > 0 })
+    #expect(name == PlaceMap.labelRect(answer, .upperRight))
+    let touches = name.map { box in
+      tracks.contains { PlaceMap.segmentHitsRect($0.a, $0.b, box.insetBy(dx: -$0.halfWidth, dy: -$0.halfWidth)) }
+    }
+    #expect(touches == false)
+  }
+
+  /// In a desktop-like frame (590×277, less space per unit at 16×) every side crosses a track: the name takes the side
+  /// with the least track under it, lower-left (≈ 11.8 pt, the upper-right ≈ 14.1 pt).
+  @Test func atAHubInADesktopFrameTheAnswersNameTakesTheLeastTrack() {
+    let (answer, name, tracks) = Self.chateletName(CGSize(width: 590, height: 277))
+    let under = PlaceMap.LabelSide.allCases.map { Self.trackUnder(PlaceMap.labelRect(answer, $0), tracks) }
+    #expect(under.allSatisfy { $0 > 0 })
+    #expect(name == PlaceMap.labelRect(answer, .lowerLeft))
+    #expect(name.map { Self.trackUnder($0, tracks) } == under.min())
+  }
+
+  /// On the real tracks at 16× (Châtelet, picked Les Halles): Châtelet's name upper-right, Les Halles' to the right.
   @Test func onTheRealTracksThePicksNameTakesItsFirstClearSide() {
     let viewport = Self.fitted.framing(answer: Self.station("Châtelet"), pick: Self.station("Les Halles"))
     let tracks = PlaceMap.trackSegments(Self.map, viewport)
@@ -290,11 +369,11 @@ struct PlaceMapViewportTests {
     func onTrack(_ box: CGRect) -> Bool {
       tracks.contains { PlaceMap.segmentHitsRect($0.a, $0.b, box.insetBy(dx: -$0.halfWidth, dy: -$0.halfWidth)) }
     }
-    // Châtelet is a five-line hub: every side crosses a track, so its name takes the first side inside the frame.
-    #expect(PlaceMap.LabelSide.allCases.allSatisfy { onTrack(PlaceMap.labelRect(answer, $0)) })
-    #expect(labels.answer == PlaceMap.labelRect(answer, .right))
-    // Les Halles: left (away from the answer's name) crosses a track, right is clear.
-    #expect(onTrack(PlaceMap.labelRect(pick, .left)))
+    // Châtelet is a five-line hub: every straight side crosses a track, the upper-right is clear.
+    #expect(labels.answer == PlaceMap.labelRect(answer, .upperRight))
+    #expect(!onTrack(labels.answer))
+    // Les Halles: lower-left (away from the answer's name) and the straight sides before right cross a track.
+    #expect(onTrack(PlaceMap.labelRect(pick, .lowerLeft)))
     #expect(labels.pick == PlaceMap.labelRect(pick, .right))
     #expect(labels.pick.map(onTrack) == false)
   }
