@@ -1,6 +1,6 @@
 # QA: 051 Place a station on a zoomable network map
 
-Verdict: **FAIL** (one open design must-fix: the revealed name at a hub lies across the tracks; everything else passes)
+Verdict: **PASS** (re-validated at `41509d6` after the fix for bug 1; first run's FAIL kept below for the record)
 Date: 2026-12-14 · Simulator: iPhone 17 Pro / iOS 27 · Web: Chromium + WebKit (Playwright)
 Branch `feat/051-place` at `3bba2db` (design commits `366016a`, `3bba2db` landed during the run; the final runs below
 were made after them).
@@ -18,6 +18,25 @@ Updated: `StationMapUITests` steps past the mock's two new place cards (`skipPla
 readability check ignores the station view roundels' hidden "?" face (XCUITest lists it as a text over the line
 number; not drawn). `scripts/e2e.sh` runs the new live test by default.
 
+## Re-validation 2026-12-14 at `41509d6` (fix for bug 1: diagonal sides, least-overlap fallback, result gap +4)
+Runs: `qa/screenshots/051b-mock/` (iOS mock, light + dark + forest), `qa/screenshots/051b-web/web/{chromium,webkit}/`
+- `LACARTE_AGENT=qa-051b scripts/ios-ui-test.sh --split 051b-mock -only-testing:LaCarteUITests/PlaceMapUITests` ✅ `TESTS: 5 passed, 0 failed, 1 skipped` (the skip is `_liveAPI`)
+- `scripts/web-e2e.sh 051b-web e2e/place.spec.ts` ✅ `20 passed, 2 skipped` (Chromium-only tests, by design)
+
+Revealed-name placement, every reveal opened full screen:
+| Screen | Label side | Touches a track? |
+|---|---|---|
+| iOS wrong, light/dark (`051b-mock/study-place-wrong-{light,dark}.png`) | "Châtelet" upper-right of the ring | No: between line 4 (left) and line 11 (right), above line 1 |
+| Web 390 wrong, light/dark, Chromium + WebKit (`web-study-place-wrong-390-*.png`) | upper-right | No (4x zoom of the label region: clear of line 4 and line 11) |
+| Web 1280 wrong, light/dark (`web-study-place-wrong-1280-*.png`) | lower-left | No: under line 7, over the river only (river and roads are not tracks) |
+| iOS gave-up, light/dark (`study-place-gaveup-*.png`) | "La Défense" above | No |
+| Web 390 / 1280 gave-up, light/dark (`web-study-place-gaveup-*.png`) | above (390), left (1280) | No |
+
+Note for the manager: at the real 1280×800 frame the client found a fully clear diagonal (lower-left), so the
+accepted least-overlap fallback (upper-right, ~6 px of line 11) is not used there. That meets the spec better than
+the accepted fallback; not a bug. The result line sits visibly lower under the map (gap +4) on all frames, still on
+one line, nothing clipped.
+
 ## Acceptance criteria (UI side; ACs 1-10, 21, 22, 25 are API/unit and were not re-judged here)
 | # | Result | Evidence |
 |---|---|---|
@@ -27,7 +46,7 @@ number; not drawn). `scripts/e2e.sh` runs the new live test by default.
 | 14 | PASS | Tapping another dot moves the selection; an empty spot (no dot within 130 pt) and a tap on the station name change nothing; a drag and two pinches keep the selection (iOS) / select nothing (web). |
 | 15 | PASS | `doubleTap()` on Esplanade de La Défense: selected there, still hidden (iOS); web double-click / two touch taps: same. The same dot ≥ 0.3 s later confirms. |
 | 16 | PASS | Right: answer ring at La Défense's dot (2 pt), named, "Right", no pick, normal paper (`#F9FAF5`), ratings: `study-place-right-ladefense-{light,dark}.png`, web `web-study-place-right-ladefense-*`. Frozen: pinch, `+`, wheel and taps change neither the zoom nor the answer's position, and make no pick. |
-| 17 | PASS (layout: see bug 1) | Les Halles confirmed on Châtelet: answer "Châtelet" and pick "Your pick: Les Halles", both inside the map frame, framed at `Zoom 1600%` (iOS) and 103 pt apart, "You picked Les Halles · 0.4 km away" (fixture: 0.443 km): `051-mock/study-place-wrong-{light,dark}.png`, web `web-study-place-wrong-{390,1280}-{light,dark}.png`. |
+| 17 | PASS (bug 1 fixed, see re-validation) | Les Halles confirmed on Châtelet: answer "Châtelet" and pick "Your pick: Les Halles", both inside the map frame, framed at `Zoom 1600%` (iOS) and 103 pt apart, "You picked Les Halles · 0.4 km away" (fixture: 0.443 km): `051-mock/study-place-wrong-{light,dark}.png`, web `web-study-place-wrong-{390,1280}-{light,dark}.png`. |
 | 18 | PASS | Show answer / Space without a selection: answer named, no pick, no result text (`study-place-gaveup-{light,dark}.png`, web `web-study-place-gaveup-*`); with a selection it confirms (iOS Show answer, web Enter → "You picked …"). Web keeps an empty `study.place.result` element on a give-up (no visible text); iOS has none. |
 | 19 | PASS | Got it / Forgot buttons and the rating drag (iOS: a drag starting on the frozen map) move to the next card, which starts unselected at `Zoom 100%`. Live: Got it posts La Défense's review (`last_review` set over REST, iOS and web). |
 | 20 | PASS | Hidden card: tap off the map reveals nothing; long press on the map (iOS) / right-click (web) opens the app section (Settings, Connect, Send Feedback, plus 049's map-data row), no card rows, selects nothing (`study-place-hidden-menu-{light,dark}.png`). Revealed: double tap → quick report (`study-place-quickreport-*.png`), long press / right-click → full menu with Report a problem (`study-place-revealed-menu-*.png`); left-edge swipe (iOS) / `b` (web) → past card, revealed, answer only, no pick (`study-place-past-*.png`). |
@@ -41,7 +60,7 @@ number; not drawn). `scripts/e2e.sh` runs the new live test by default.
 - [x] nothing competes with the centred name; no default blue tint (Try again is ink on a bordered button)
 - [x] circle buttons aligned, 44 pt (unchanged chrome)
 - [x] texts fit: "You picked Les Halles · 0.4 km away" on one line at 390 and 1280
-- [ ] **revealed name clear of the tracks** — fails at Châtelet (bug 1)
+- [x] revealed name clear of the tracks (re-validation: upper-right on phones, lower-left at 1280, all clear)
 - deferred: Dynamic Type and VoiceOver (owner rule)
 
 Observations (not bugs):
@@ -53,7 +72,8 @@ Observations (not bugs):
   repeated pinches.
 
 ## Bugs
-1. **Revealed answer name laid across the tracks at a hub (design must-fix, spec "Revealed names: diagonal sides",
+None open. Fixed in `41509d6` (re-validated above):
+1. ~~**Revealed answer name laid across the tracks at a hub (design must-fix, spec "Revealed names: diagonal sides",
    second pass 2026-12-14, not implemented).** Steps: mock deck, Châtelet card, select Les Halles, confirm. Expected:
    "Châtelet" placed on the first side clear of every track, trying the four diagonals after right/left/above/below
    (expected upper-right at 16× on the 390 and 1280 frames). Actual: "Châtelet" sits to the right of the ring,
@@ -62,4 +82,4 @@ Observations (not bugs):
    `ios/LaCarteKit/Sources/DesignSystem/PlaceMapViewport.swift:119` (`LabelSide` has only right/left/above/below)
    and `:149`/`:250` (`labelRect`, side choice); web `web/src/lib/placeMap.ts:269-271` (`LabelSide`, `sides`,
    `opposite`), `:357` (`labelRect`), `:398-401` (side choice). Re-check renders after the fix: the wrong and
-   gave-up reveals, iOS and web 390 / 1280.
+   gave-up reveals, iOS and web 390 / 1280.~~
