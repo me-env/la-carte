@@ -69,17 +69,10 @@ Metro data: contains data from Île-de-France Mobilités (ODbL, Licence Ouverte 
 
 ## What's New (≤ 4000)
 
-Version 1.0.8 (first update after 1.0.0 on the App Store; replaces the pending 1.0.7, so its lines stay):
+Version 1.0.9 (1.0.8 is on the App Store, so only the new line):
 
 ```
-- Paris metro stations on a real map: name the station from the area around it, or name the lines that serve it.
-- Double-tap or hold a card's text to edit it.
-- Double-tap beside the answer to report a card or ask about it.
-- Hold the card to open the menu; the map credit now lives there.
-- Filter your deck by card type.
-- Widget fixes: the count matches the app, and today's mark is plain.
-- Cards due in a few seconds show right away.
-- A simpler forgetting-curves chart: tap the logo to open it, tap again to go back.
+- Place stations on the Paris metro map: zoom and pan, tap a station to pick it, tap again to confirm.
 ```
 
 ## Keywords (≤ 100, comma-separated, no spaces)
