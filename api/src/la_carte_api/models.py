@@ -535,7 +535,9 @@ class NetworkImport(BaseModel):
     """`POST /networks` / MCP `add_network`: add a network or make the deck match it again."""
 
     network: str = PydanticField(description='The network\'s name, e.g. "Paris metro".')
-    angles: list[str] = PydanticField(description="Any of neighbours, lines (ask the user).")
+    angles: list[str] = PydanticField(
+        description="Any of neighbours, lines, place (ask the user; place only where map is true)."
+    )
     lines: list[str] | None = PydanticField(
         default=None, description="Only these lines (ask the user); null = every line."
     )
@@ -586,7 +588,7 @@ class Transit(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
 
-    angle: Literal["neighbours", "lines", "map"]
+    angle: Literal["neighbours", "lines", "map", "place"]
     network: str
     line: TransitLine | None  # neighbours: its line
     stops: list[str]  # neighbours: up to 2 stations each side, top = the path's first station
@@ -595,6 +597,16 @@ class Transit(BaseModel):
     to: str | None  # the path's last terminus, unless in `stops`
     lines: list[TransitLine]  # lines: the station's lines, network order
     map: "TransitMap | None" = None  # map: the window around the station (spec 049)
+    place: "TransitPlace | None" = None  # place: which station to find on the network's map (051)
+
+
+class TransitPlace(BaseModel):
+    """A place card (spec 051): find `station` on the network's map (`GET /networks/{id}/map`)."""
+
+    network_id: UUID
+    version: str  # the `NetworkMap.version` to use (clients cache maps by it)
+    station: str
+    hidden_places: list[str]  # places not drawn on this card: they share a word with `station`
 
 
 class MapStation(BaseModel):
@@ -639,6 +651,25 @@ class TransitMap(BaseModel):
     base: MapBase
     credit: str  # the short always-visible credit
     attribution: str  # the full notice
+
+
+class NetworkMapStation(BaseModel):
+    name: str
+    x: float  # east, every station within -1..1
+    y: float  # down (screen order)
+
+
+class NetworkMap(BaseModel):
+    """The whole mapped network in one frame (spec 051), the same for every place card."""
+
+    version: str  # content hash: equal versions are equal maps
+    network: str
+    km_per_unit: float  # one unit of x / y in km
+    stations: list[NetworkMapStation]  # every station, data order
+    edges: list[MapEdge]  # a / b index `stations`
+    lines: list[TransitLine]  # every line, network order
+    base: MapBase  # clipped to +/-1.1
+    attribution: str
 
 
 class Position(BaseModel):

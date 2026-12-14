@@ -280,6 +280,7 @@ def _rest_cases(a: dict, b_card: str) -> dict:
         ("GET", "/networks"): ("/networks", None, none_of_a),
         ("POST", "/networks"): ("/networks", NETWORK, none_of_a),
         ("DELETE", "/networks/{network_id}"): (f"/networks/{a['network']}", None, not_found),
+        ("GET", "/networks/{network_id}/map"): (f"/networks/{a['network']}/map", None, not_found),
         ("POST", "/activity"): (
             "/activity", {"events": [_event(UUID(b_card), UUID(a["event"]))]}, rejected
         ),

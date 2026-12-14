@@ -265,7 +265,7 @@ def test_transit_json_shape(client):  # AC 5, contract
         "angle": "neighbours", "network": TINY,
         "line": {"line": "1", "color": "#FFCD00", "text_color": "#000000"},
         "stops": ["A", "B", "C", "D", "E"], "hidden": 2, "from": None, "to": "F", "lines": [],
-        "map": None,
+        "map": None, "place": None,
     }  # fmt: skip
     basic = client.post("/cards", json={"front": "chat", "back": "cat"}).json()
     assert basic["transit"] is None
@@ -396,7 +396,7 @@ def test_validation_rules(session, rule):  # AC 9
             ["map"],
             None,
             "Unknown angle 'map': use neighbours (drawn as a map on networks with map data), "
-            "lines.",
+            "lines, place (networks with map data only).",
         ),
         ([], None, "Choose at least one angle"),
         (BOTH, ["9"], f"Line '9' isn't in {TINY}."),

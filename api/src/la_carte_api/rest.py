@@ -34,6 +34,7 @@ from la_carte_api.models import (
     Network,
     NetworkImport,
     NetworkImported,
+    NetworkMap,
     NoteCreate,
     NoteRead,
     NoteType,
@@ -127,6 +128,12 @@ def add_network(session: SessionDep, user: CurrentUser, body: NetworkImport, res
     if not created:
         response.status_code = status.HTTP_200_OK
     return imported
+
+
+@router.get("/networks/{network_id}/map", response_model=NetworkMap)
+def network_map(session: SessionDep, user: CurrentUser, network_id: UUID):
+    """The whole network's map for its `place` cards (spec 051): 404 unless mapped."""
+    return _call(deck.network_map, session, user, network_id)
 
 
 @router.delete("/networks/{network_id}", status_code=status.HTTP_204_NO_CONTENT)

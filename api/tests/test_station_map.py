@@ -85,7 +85,14 @@ def km_from(origin: str, other: str) -> float:
 
 def empty_base() -> transit.Basemap:
     return transit.Basemap(
-        credit=CREDIT, attribution=ATTRIBUTION, water=[], parks=[], roads=[], places=[], tracks={}
+        bundle=PARIS,
+        credit=CREDIT,
+        attribution=ATTRIBUTION,
+        water=[],
+        parks=[],
+        roads=[],
+        places=[],
+        tracks={},
     )
 
 
@@ -165,7 +172,8 @@ def test_unmapped_bundle_is_unchanged(session):  # AC 3
 
 def test_map_angle_is_refused(session, client):  # AC 4
     message = (
-        "Unknown angle 'map': use neighbours (drawn as a map on networks with map data), lines."
+        "Unknown angle 'map': use neighbours (drawn as a map on networks with map data), lines, "
+        "place (networks with map data only)."
     )
     with pytest.raises(transit.InvalidNetwork) as error:
         add(session, angles=["map"])
@@ -666,7 +674,8 @@ async def test_agent_texts(engine):  # AC 15
         listed = tools["list_networks"]
         assert (
             "`map` (true: both angles are drawn on a map of the area, and `neighbours` is one map "
-            "card per station; map data is ours and comes with the bundle)"
+            "card per station; map data is ours and comes with the bundle; the `place` angle "
+            "needs it)"
         ) in listed
         assert (
             "`stations`: how many stations, i.e. strip cards for that line when `map` is false"

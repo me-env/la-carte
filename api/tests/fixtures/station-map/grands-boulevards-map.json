@@ -1250,6 +1250,7 @@
    },
    "credit": "© OpenStreetMap · IDFM",
    "attribution": "Map data © OpenStreetMap contributors (ODbL). Stations and lines: Île-de-France Mobilités (ODbL, Licence Ouverte 2.0)"
-  }
+  },
+  "place": null
  }
 }

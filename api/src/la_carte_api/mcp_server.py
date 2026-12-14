@@ -68,7 +68,9 @@ Note types:
   it, the line strip around it with its name hidden (`prompt` ["neighbours", "<line>"]). A
   network has one form or the other, never both. `lines` (stations with 2+ lines: which lines
   serve it; `prompt` ["lines"]): on a `map: true` network the app asks it on the same map,
-  station dots without the lines. The app draws them from `transit`; `front` /
+  station dots without the lines. `place` (only on networks with `map: true`): one card per
+  station; the app shows its name and lines and the user taps it on a zoomable map of the whole
+  network (`prompt` ["place"]). The app draws them from `transit`; `front` /
   `back` are a text version for you. Wrong station data is fixed through the network: check the
   official source, then `add_network` again with corrected `data` (for a bundled network, also
   `send_feedback` so the bundled file gets fixed). Prompt: `learn_transit`.
@@ -208,6 +210,8 @@ LEARN_TRANSIT = """Help me learn the {network} in my la carte deck.
      cards as the lines' station counts added up).
    - lines: one card per station served by 2 or more lines: which lines stop there. (On a
      `map: true` network it is asked on the map, station dots without the lines.)
+   - place (only if the network has `map: true`): find each station on a zoomable map of the
+     whole network, tap it, tap again to confirm (one card per station on the chosen lines).
    Then ask which lines I ride. Don't add the whole network at once: hundreds of new cards
    overwhelm me. Suggest starting small, with the 1 or 2 lines I ride most (or only the
    "lines" angle, which keeps the big interchange stations), and growing later. Then call
@@ -389,8 +393,8 @@ def build_mcp(
         `text_color`, `stations`: how many stations, i.e. strip cards for that line when `map`
         is false), `stations`, `source`, `licence`, `attribution`, `map` (true: both angles are
         drawn on a map of the area, and `neighbours` is one map card per station; map data is
-        ours and comes with the bundle). Read-only. Use it first when the user
-        wants to learn a network ("add the Paris metro")."""
+        ours and comes with the bundle; the `place` angle needs it). Read-only. Use it first
+        when the user wants to learn a network ("add the Paris metro")."""
         return run(deck.list_networks)
 
     @mcp.tool()
@@ -408,7 +412,9 @@ def build_mcp(
         the line strip around the station, its name hidden. Map data comes only with the
         bundle: `data` you pass always gives strips. "lines" = one card per station served by
         2+ lines: which lines. On a `map: true` network the app shows it on the map, without
-        the lines. `lines` (ask the user; null = all): only those lines' stations;
+        the lines. "place" = one card per station on the chosen lines: find it on a zoomable map
+        of the whole network and tap it. Only on `map: true` networks, never with `data`
+        (refused otherwise). `lines` (ask the user; null = all): only those lines' stations;
         the strip still shows the real neighbours. Start small (the 1 or 2 lines the user rides
         most) rather than a whole network of hundreds of cards; grow it later.
 

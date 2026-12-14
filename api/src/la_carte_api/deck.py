@@ -61,6 +61,7 @@ from la_carte_api.models import (
     NetworkImport,
     NetworkImported,
     NetworkLine,
+    NetworkMap,
     Note,
     NoteCreate,
     NoteNext,
@@ -407,11 +408,12 @@ def _note_reads(
     return reads
 
 
-def _networks_of(
-    session: Session, user_id: UUID, notes: Iterable[Note]
-) -> dict[str, tuple[NetworkData, transit.Basemap | None]]:
+Networks = dict[str, tuple[NetworkData, transit.Basemap | None, UUID]]
+
+
+def _networks_of(session: Session, user_id: UUID, notes: Iterable[Note]) -> Networks:
     """The networks the station notes among `notes` belong to, by name, with their base map
-    when mapped (spec 049)."""
+    when mapped (spec 049) and their id (spec 051's place cards point at the network's map)."""
     names = {note.fields.get("network") for note in notes if note.type == NoteType.station}
     if not names:
         return {}
@@ -421,7 +423,11 @@ def _networks_of(
         )
     )
     return {
-        row.name: (NetworkData.model_validate(row.data), transit.mapped_base(row.bundled_name))
+        row.name: (
+            NetworkData.model_validate(row.data),
+            transit.mapped_base(row.bundled_name),
+            row.id,
+        )
         for row in rows
     }
 
@@ -432,15 +438,13 @@ def _card_reads(session: Session, user_id: UUID, rows: list[tuple[Card, Note]]) 
     return [_card_read(card, note, networks) for card, note in rows]
 
 
-def _card_read(
-    card: Card, note: Note, networks: dict[str, tuple[NetworkData, transit.Basemap | None]]
-) -> CardRead:
+def _card_read(card: Card, note: Note, networks: Networks) -> CardRead:
     read = CardRead.of(card, note)
     if note.type != NoteType.station:
         return read
     name, network = note.fields.get("name", ""), note.fields.get("network", "")
     found = networks.get(network)
-    view = found and transit.card_view(network, found[0], name, card.prompt, found[1])
+    view = found and transit.card_view(network, found[0], name, card.prompt, found[1], found[2])
     if not view:
         return read.model_copy(update={"front": name, "back": ""})
     shown, front, back = view
@@ -794,7 +798,8 @@ def add_network(
     Data used: `request.data`, else the current bundle when the name is bundled, else the data
     stored with the deck's network. One `station` note per station with a card; per station a
     `neighbours` card per chosen line (on a mapped network, spec 049: one `map` card instead)
-    and a `lines` card when 2+ lines serve it. Kept cards keep their id and schedule, also when
+    and a `lines` card when 2+ lines serve it, and a `place` card (spec 051, mapped networks
+    only). Kept cards keep their id and schedule, also when
     a station's cards switch between strips and map (`_switch_form`); new ones are due now,
     created 1 ms apart in teaching order (decision 8); notes and cards no longer chosen are
     deleted (review history stays). Nothing is saved when the data or the choice breaks a rule
@@ -813,9 +818,12 @@ def add_network(
         raise _not_bundled(name)
     name = row.name if row else (bundled or name)
     data, warnings = transit.validate(data)
-    lines = transit.check_choice(name, data, request.angles, request.lines)
+    mapped = transit.mapped_base(source) is not None
+    lines = transit.check_choice(
+        name, data, request.angles, request.lines, mapped, sent_data=request.data is not None
+    )
     angles = [angle for angle in transit.ANGLES if angle in request.angles]
-    wanted = transit.plan(data, angles, lines, mapped=transit.mapped_base(source) is not None)
+    wanted = transit.plan(data, angles, lines, mapped=mapped)
 
     notes = {note.fields["name"]: note for note in _station_notes(session, user_id, name)}
     cards: dict[UUID, dict[tuple[str, ...], Card]] = {note.id: {} for note in notes.values()}
@@ -954,6 +962,15 @@ def _wrong_form(session: Session, row: TransitNetwork) -> bool:
     prompts = session.exec(select(Card.prompt).where(col(Card.note_id).in_(notes)))
     wrong = [transit.NEIGHBOURS] if mapped else [transit.MAP]
     return any(prompt[: len(wrong)] == wrong for prompt in prompts)
+
+
+def network_map(session: Session, user_id: UUID, network_id: UUID) -> NetworkMap:
+    """The whole map of the user's network (spec 051), the one every `place` card points at.
+    `NetworkNotFound` for an unknown id, another user's network, or one without our map data."""
+    row = session.get(TransitNetwork, network_id)
+    if row is None or row.user_id != user_id or transit.mapped_base(row.bundled_name) is None:
+        raise NetworkNotFound(network_id)
+    return transit.network_map(row.bundled_name)
 
 
 def remove_network(session: Session, user_id: UUID, network: UUID | str) -> None:
