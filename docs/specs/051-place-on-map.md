@@ -9,7 +9,8 @@ Touches: `api/src/la_carte_api/{transit.py,deck.py,models.py,rest.py,mcp_server.
 `docs/architecture.md` (done in this change), `docs/design-system.md` (design-lead adds the "Place map" entry with 051b).
 Depends on: 039, 049 (the Paris base map, tracks, `transit.MAPPED`), 050 (study gestures), all merged.
 Design reference: the 049 map look, `docs/design/renders/049/final-map-chatelet-{front,revealed}-{light,dark,forest}.png`
-(base layers, line strokes, dots, target ring). Nothing new at rest beyond the map filling the card and the selection tint.
+(base layers, line strokes, dots, target ring). Nothing new at rest beyond the map filling the card and the selection tint;
+sizes and tokens in "Design notes".
 
 ## Goal
 A third way to learn a metro: the card names a station (and shows its lines); the user finds it on a map of the
@@ -274,19 +275,39 @@ UI tests tap a station at 1× from the fixture with decision 6's formula on `stu
 Pont de Sèvres are clear of other dots at 1×); zoom with `pinch(withScale:velocity:)` / Playwright wheel and read
 the value. No VoiceOver or text-size tests (owner rule until release).
 
-## Design notes (design-lead, placeholders to fill before 051b/051c finish)
-Start from 049's tokens and look; the place map is the same paper map at network scale.
-| Part | Proposal (design-lead decides) |
-|---|---|
-| Layout | Name + filled roundels at the top (039 lines block), the map filling the width between the card's side margins (edge swipes stay outside it) and the height down to the reveal / rating row; same frame on both faces, nothing moves on reveal. Web: like 049's `map-fit`, from the stage |
-| Frame | No border; a subtle edge so the user sees the pannable area? (decide) Fade at the edges as 049 or a hard clip (decide: a hard clip reads as "move me") |
-| Dots | Constant size in pt at every zoom: `placeDot` ≈ 6 pt at 1×, growing to 12 pt (049 `mapDot`) by `placeMaxZoom`? (decide; must stay legible in the dense centre). One neutral style: `background` fill, `secondaryInk` ring. Hit target is always the 22 pt radius (decision 7), whatever the drawn size |
-| Strokes | 049 colours and casing; width ≈ 2 pt at 1×, 5 pt at high zoom (decide the curve) |
-| Selected | `placeSelected`: the dot enlarged with an `ink` ring (≈ 20 pt), plus `placeTint` on the card background: a slight shift of `background` (light, dark, forest values), visible but not alarming; selection haptic (`.selection`) on select, none on confirm? |
-| Revealed | Answer: 049 target (26 pt, 4 pt `ink` ring) + name (`.footnote`, halo). Pick (wrong): a distinct mark (e.g. `secondaryInk` ring with a cross, not red) + name. Result line `.cardFaceSmall` / `.callout` under the map |
-| Zoom | `placeMaxZoom` 16 (≈ 250 pt/km in Paris; Châtelet/Les Halles ≈ 100 pt apart); `placeMinPlaceZoom` ≈ 3 for landmark labels (049 place style), dropped on collision in server order |
-| Motion | Reveal framing `Motion.standard`; Reduce Motion: jump |
-| Web | Same numbers in px; cursor `grab` / `grabbing` on the map, `pointer` over a dot within reach |
+## Design notes (design-lead, decided 2026-12-14)
+The same paper map as 049 at network scale, with Apple Maps' manners: sizes constant in points while zooming,
+pinch at the fingers, momentum, rubber-banding. Same as 049: base layer colours (`mapWater`, `mapPark`,
+`mapRoadColor`), line colours, the paper casing, the answer target, the label font and halo, the place style.
+Different: stroke and dot sizes follow the zoom (below), every dot neutral and alike, no roundels on the map, and a
+hard rounded clip instead of 049's fade (a fade hides what the user can pan to; a clean edge reads as "move me").
+Decision 6's "constant in points" holds: sizes never scale with the geometry's transform; they step with the zoom
+level along the curve below, as Maps thickens roads when you zoom in.
+
+**Size curve.** Every zoom-dependent size is `lerp(min, max, t)` with `t = log2(z) / log2(placeMaxZoom)` (0 at 1×,
+1 at 16×, so 4× is halfway). One helper: iOS `Theme.Station.placeSize(_ range: ClosedRange<CGFloat>, zoom:)`,
+web `placeSize(range, zoom)` in `lib/placeMap.ts` (unit-tested with the viewport, AC 22: 1× → min, 4× → mid,
+16× → max).
+
+| Part | Decision | iOS token (`Theme.Station`) | Web |
+|---|---|---|---|
+| Layout | Name + filled roundels at the top (039 lines block), then the map filling the width between the card's side margins (edge swipes stay outside it) and the height down to the result line; the result line's row (one line, `Spacing.s` above it) is reserved on both faces, so nothing moves on reveal. Web: the map takes the stage's remaining height (`flex-1 min-h-0`), not 049's square `map-fit` | | `flex-1 min-h-0` |
+| Frame | Hard clip, continuous rounded rect, `Radius.photo` (20), with a 1 pt `hairline` stroke on top: the pannable area is visible without a border competing with the lines. No fade. The map's paper is the card's paper (transparent), so the tint shows through it | `placeFrameRadius = Radius.photo` | `rounded-sheet` + `border border-hairline`, `overflow-hidden` |
+| Zoom | 1× … 16× (Paris ≈ 14 pt/km at 1× on a 390 pt phone, ≈ 220 pt/km at 16×: the closest stations, ≈ 0.2 km, are then ≥ 44 pt apart, so every station becomes tappable on its own). iOS rubber-bands to 0.85× and 18× and settles back. Landmarks from 3× | `placeMaxZoom: CGFloat = 16`, `placeMinPlaceZoom: CGFloat = 3` | `PLACE_MAX_ZOOM = 16`, `PLACE_MIN_PLACE_ZOOM = 3` |
+| Strokes | Line width 2 → 5 pt (`mapStroke` at 16×); a shared edge's lines sit one width apart, centre to centre (049 rule); paper casing 1 → 1.5 pt on each side; roads 0.75 → 3 pt in `mapRoadColor` (at 1× they are texture, not detail); water, parks as 049 | `placeStroke: ClosedRange<CGFloat> = 2...5`, `placeCasing = 1...1.5`, `placeRoad = 0.75...3` | same names in `placeMap.ts`, `vector-effect="non-scaling-stroke"` with the width set per zoom |
+| Dots | Diameter 5 → 12 pt (`mapDot` at 16×; 5 pt at 1× so the centre reads as a cluster, not a blot). Fill = the current paper (`background`, `placeTint` while selected), ring `secondaryInk` 1 → 2.5 pt (`mapNeutralRing`). All alike: no interchange size, no colour. Drawn above every stroke. Hit target always the 22 pt radius (decision 7), whatever the drawn size | `placeDot = 5...12`, `placeDotRing = 1...2.5` | `PLACE_DOT`, `PLACE_DOT_RING`; `fill="var(--color-place-paper)"` |
+| Selected | A solid `ink` dot, 16 pt, with a 3 pt paper halo (so it lifts off the lines under it), fixed size at every zoom. Appears with a scale 0.6 → 1 + fade (`Motion.standard`; Reduce Motion: fade only). Moving the selection: the old mark fades out, the new one comes in the same way. Haptic: `.sensoryFeedback(.selection, trigger: placePick)` on select and move; none on confirm (the reveal is feedback enough) | `placeSelected: CGFloat = 16`, `placeSelectedHalo: CGFloat = 3` | `PLACE_SELECTED`, `PLACE_SELECTED_HALO` |
+| Tint | While a dot is selected (`isPlacePending`), the whole card background, map paper included, cross-fades to `placeTint` (`Motion.standard`; a fade is already Reduce Motion safe). One step deeper than the paper, never a hue (pink stays small-amounts-only): light `#EEF0E8` (1.09:1 on `#F9FAF5`), dark `#252525` (= `surface`, 1.14:1 on `#1A1A1A`), forest `#16241B` (= forest `surface`, 1.12:1 on `#0E1913`). Light goes deeper rather than whiter because white is 1.02:1 on the paper. Casings, dot fills and halos use the same paper, so no stripes. Back to `background` on reveal. Not the only signal: the solid selected dot carries it under Increase Contrast | `placeTint = ThemeColor(light: 0xEEF0E8, dark: 0x252525, forest: 0x16241B)` | `--place-tint: light-dark(#EEF0E8, #252525)`, forest `#16241B`; `--color-place-tint`; the stage sets `--place-paper` to it while pending (`--color-place-paper: var(--place-paper, var(--background))`) |
+| Answer | 049 target: 26 pt, 4 pt `ink` ring, paper fill; name in `mapLabelFont` (`.footnote`), `ink`, `mapHalo` 2 pt paper halo, beside the dot (right, else left, else above / below, inside the frame) | reuse `mapTarget`, `mapTargetRing`, `mapLabelFont`, `mapHalo` | `text-footnote`, same sizes |
+| Pick (wrong) | The selected mark kept, receded: a solid `recededInk` dot, 16 pt, with a paper × (7 pt, 1.5 pt round caps) and the 3 pt halo; name `.footnote` in `secondaryInk`, same halo, placed on the side away from the answer's label. Never red: the rating is the user's judgement, not a verdict | `placePickCross: CGFloat = 7`, `placePickCrossWidth: CGFloat = 1.5` | same, `--color-ink-receded` |
+| Result line | Centred under the map, `.subheadline`, `ink` for "Right", `secondaryInk` for "You picked Les Halles · 0.4 km away"; empty (row still reserved) when there was no pick | `placeResultFont = Font.subheadline` | `text-subheadline` |
+| Landmarks | 049 place style (`mapPlaceFont`, uppercase, tracked, `secondaryInk`) from 3×, dropped on collision in server order, minus `hidden_places` | reuse `mapPlaceFont`, `mapPlaceTracking` | reuse `tracking-map-place` |
+| Loading / error | Native `ProgressView` centred in the map's frame (the frame and hairline already drawn, so nothing jumps); error: `.footnote` `secondaryInk` "Couldn't load the map." + a bordered "Try again" button (`study.place.retry`) centred | | the app's spinner; `text-footnote` + the secondary button |
+| Motion | Reveal framing: `Motion.standard` on the viewport; Reduce Motion: jump to the framing. Pan/zoom physics are the system's (`UIScrollView` deceleration) | | `prefers-reduced-motion`: no transition |
+| Web | Same numbers in px. Cursor `grab` / `grabbing` on the map, `pointer` when a dot is within 22 px of the pointer; no hover styling on dots (nothing to give away) | | |
+
+`docs/design-system.md` gets a "Place map" entry from this table with 051b (design-lead), plus the gallery entries
+(fitted, zoomed, selected, right, wrong) in light, dark and forest.
 
 ## Out of scope
 - `place` on networks without our base map, or on agent `data` (backlog 134 for other cities).
