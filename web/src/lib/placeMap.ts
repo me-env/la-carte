@@ -299,7 +299,7 @@ export function revealLabels(
 }
 
 /** The landmarks drawn at this view (decision 10, design notes): from `PLACE_MIN_PLACE_ZOOM`, minus the card's
- *  `hidden_places`, centred on their point, a later one dropped where it would overlap an earlier (server order). */
+ *  `hidden_places`, centred on their point, off the frame skipped, a later one dropped where it would overlap an earlier (server order). */
 export function visiblePlaces(
   map: NetworkMap,
   hidden: string[],
@@ -314,6 +314,7 @@ export function visiblePlaces(
     const c = toScreen(viewport, frame, place);
     const size = measure(place.name);
     const rect = { x: c.x - size.width / 2, y: c.y - size.height / 2, ...size };
+    if (!intersects(rect, { x: 0, y: 0, ...frame })) continue;
     if (kept.every((k) => !intersects(k.rect, rect))) kept.push({ name: place.name, rect });
   }
   return kept;
