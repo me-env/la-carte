@@ -132,7 +132,10 @@
 <main
   id="study-stage"
   class={[
-    "stage-box grid min-h-0 flex-1 grid-cols-1 items-center-safe overflow-y-auto px-6 md:pb-16 lg:pb-24",
+    "stage-box grid min-h-0 flex-1 grid-cols-1 items-center-safe overflow-y-auto px-6",
+    // §15: the gap from the card's ink to the rating row's labels is at least 2× the card's largest inner gap. A place
+    // card's map takes the rest of the stage, so it keeps just that: 32 + the row's 16 = 2 × its 24 px gap.
+    isPlace ? "md:pb-8" : "md:pb-16 lg:pb-24",
     past && "motion-safe:animate-fade-in",
   ]}
   data-testid={past ? "study.pastCard" : "study.card"}

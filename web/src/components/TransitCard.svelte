@@ -125,7 +125,10 @@
     {@const result = map && revealed ? resultText(map, transit.place.station, place.pick) : ""}
     <div class="flex flex-col items-center gap-4">
       <p
-        class="text-center text-card-1 font-medium tracking-title text-balance card-wrap text-ink"
+        class={[
+          "text-center text-card-1 font-medium tracking-title text-balance card-wrap transition-colors",
+          revealed ? "text-ink-receded" : "text-ink",
+        ]}
         data-testid="study.place.station"
       >
         {name}

@@ -13,18 +13,23 @@ import {
   PLACE_MAX_ZOOM,
   PLACE_STROKE,
   placeSize,
+  labelRect,
+  placeLabels,
   placeStrokes,
   resultText,
   revealLabels,
+  segmentHitsRect,
   stationNamed,
   toScreen,
   toUnit,
+  trackSegments,
   visiblePlaces,
   wheelZoom,
   zoomAt,
   zoomText,
   type Viewport,
 } from "../src/lib/placeMap";
+import type { Rect } from "../src/lib/transitMap";
 import type { NetworkMap } from "../src/lib/types";
 import parisNetworkMap from "./fixtures/place/paris-network-map.json";
 
@@ -174,15 +179,48 @@ describe("the reveal (AC 17, 18, 22)", () => {
   it("puts the answer's name right of its target, the pick's away from it, inside the frame", () => {
     const size = { width: 60, height: 14 };
     const answer = { c: { x: 100, y: 200 }, diameter: 26, size };
-    const pick = { c: { x: 140, y: 160 }, diameter: 16, size };
+    const pick = { c: { x: 140, y: 160 }, diameter: 22, size };
     const labels = revealLabels(frame, answer, pick);
     expect(labels.answer).toEqual({ x: 117, y: 193, ...size });
-    // The answer's name is on the right: the pick's goes left, clear of it and of the target.
-    expect(labels.pick).toEqual({ x: 68, y: 153, ...size });
-    // Left and right would cover the answer's name: the next side that is clear, above the pick.
-    expect(revealLabels(frame, answer, { ...pick, c: { x: 140, y: 195 } }).pick).toEqual({ x: 110, y: 169, ...size });
+    // The answer's name is on the right: the pick's goes left (15 px from its centre), clear of it and of the target.
+    expect(labels.pick).toEqual({ x: 65, y: 153, ...size });
+    // A pick level with the answer, 40 px right: the answer's name would cover its mark, so it goes left; the pick's
+    // then goes right, away from it.
+    expect(revealLabels(frame, answer, { ...pick, c: { x: 140, y: 195 } })).toEqual({
+      answer: { x: 23, y: 193, ...size },
+      pick: { x: 155, y: 188, ...size },
+    });
     // Near the right edge the answer's name goes left.
     expect(revealLabels(frame, { ...answer, c: { x: 330, y: 200 } }, null).answer.x).toBe(330 - 17 - 60);
+    // The answer's name keeps 4 px from the pick's mark: a pick just right of it sends the name left.
+    expect(revealLabels(frame, answer, { ...pick, c: { x: 150, y: 200 } }).answer.x).toBe(100 - 17 - 60);
+  });
+
+  it("a name takes the first side clear of line strokes and landmarks, else the first clear of the marks", () => {
+    const size = { width: 60, height: 14 };
+    const answer = { c: { x: 100, y: 200 }, diameter: 26, size };
+    // A horizontal track through the answer (2 px half width): right and left are on it, above is clear.
+    const track = [{ a: { x: 0, y: 200 }, b: { x: 342, y: 200 }, halfWidth: 2 }];
+    expect(revealLabels(frame, answer, null, track).answer).toEqual({ x: 70, y: 169, ...size });
+    // The track 4 px below the label's box (half width 2 + nothing between): still clear on the right.
+    const below = [{ a: { x: 0, y: 211 }, b: { x: 342, y: 211 }, halfWidth: 2 }];
+    expect(revealLabels(frame, answer, null, below).answer.x).toBe(117);
+    // A landmark 3 px right of the right-side box: too close (4 px), so left.
+    const landmark = { x: 180, y: 190, width: 50, height: 12 };
+    expect(revealLabels(frame, answer, null, [], [landmark]).answer.x).toBe(100 - 17 - 60);
+    // Strokes on every side: the first side inside the frame, the right.
+    const cross = [...track, { a: { x: 100, y: 0 }, b: { x: 100, y: 480 }, halfWidth: 2 }];
+    expect(revealLabels(frame, answer, null, cross).answer.x).toBe(117);
+  });
+
+  it("clips a segment against a box (touching counts)", () => {
+    const box = { x: 10, y: 10, width: 20, height: 10 };
+    expect(segmentHitsRect({ x: 0, y: 15 }, { x: 40, y: 15 }, box)).toBe(true);
+    expect(segmentHitsRect({ x: 0, y: 0 }, { x: 40, y: 0 }, box)).toBe(false);
+    expect(segmentHitsRect({ x: 0, y: 0 }, { x: 9, y: 9 }, box)).toBe(false);
+    expect(segmentHitsRect({ x: 0, y: 0 }, { x: 10, y: 10 }, box)).toBe(true);
+    expect(segmentHitsRect({ x: 15, y: 12 }, { x: 16, y: 13 }, box)).toBe(true);
+    expect(segmentHitsRect({ x: 0, y: 40 }, { x: 40, y: 0 }, box)).toBe(true);
   });
 });
 
@@ -208,30 +246,99 @@ describe("drawing", () => {
     }
   });
 
-  it("landmarks from 3×, minus the card's hidden ones, the later dropped on overlap", () => {
-    const measure = () => ({ width: 80, height: 12 });
-    expect(visiblePlaces(map, [], { zoom: 2.9, center: { x: 0, y: 0 } }, frame, measure)).toEqual([]);
-    const view = { zoom: 3, center: at("Châtelet") };
-    const shown = visiblePlaces(map, [], view, frame, measure).map((place) => place.name);
-    expect(shown.length).toBeGreaterThan(0);
-    expect(shown).toContain("Louvre");
-    expect(visiblePlaces(map, ["Louvre"], view, frame, measure).map((place) => place.name)).not.toContain("Louvre");
-    const rects = visiblePlaces(map, [], view, frame, measure).map((place) => place.rect);
-    for (const [i, r] of rects.entries())
-      for (const s of rects.slice(i + 1))
-        expect(r.x < s.x + s.width && s.x < r.x + r.width && r.y < s.y + s.height && s.y < r.y + r.height).toBe(false);
+  /** A map of `stations` and `places` given in frame px at `view`, no edges. */
+  const view = { zoom: 3, center: { x: 0, y: 0 } };
+  const tiny = (places: Record<string, { x: number; y: number }>, stations: { x: number; y: number }[] = []) => ({
+    ...map,
+    stations: stations.map((p, i) => ({ name: `S${i}`, ...toUnit(view, frame, p) })),
+    edges: [],
+    base: { ...map.base, places: Object.entries(places).map(([name, p]) => ({ name, ...toUnit(view, frame, p) })) },
+  });
+  const measure = () => ({ width: 80, height: 12 });
+  const names = (places: { name: string }[]) => places.map((place) => place.name);
+
+  it("landmarks from 3×, minus the card's hidden ones", () => {
+    const m = tiny({ A: { x: 100, y: 100 }, B: { x: 100, y: 200 } });
+    expect(visiblePlaces(m, [], { ...view, zoom: 2.9 }, frame, measure)).toEqual([]);
+    expect(names(visiblePlaces(m, [], view, frame, measure))).toEqual(["A", "B"]);
+    expect(names(visiblePlaces(m, ["A"], view, frame, measure))).toEqual(["B"]);
   });
 
-  it("a landmark off the frame never hides a visible one near the edge", () => {
-    const measure = () => ({ width: 80, height: 12 });
-    const view = { zoom: 3, center: { x: 0, y: 0 } };
-    const off = toUnit(view, frame, { x: -50, y: 240 }); // label spans x -90…-10: off the frame
-    const edge = toUnit(view, frame, { x: 10, y: 240 }); // label spans x -30…50: overlaps `off`'s, partly visible
-    const places = [
-      { name: "Off", ...off },
-      { name: "Edge", ...edge },
-    ];
-    const edgeMap = { ...map, base: { ...map.base, places } };
-    expect(visiblePlaces(edgeMap, [], view, frame, measure).map((place) => place.name)).toEqual(["Edge"]);
+  it("a landmark lies fully inside the frame inset by 8 px", () => {
+    // 80 × 12 boxes: x from 8 is in, from 7 out; the same at the far edges.
+    const m = tiny({ In: { x: 48, y: 100 }, Out: { x: 47, y: 200 }, Top: { x: 200, y: 14 }, High: { x: 200, y: 13 } });
+    expect(names(visiblePlaces(m, [], view, frame, measure))).toEqual(["In", "Top"]);
+    const far = tiny({ In: { x: 342 - 48, y: 100 }, Out: { x: 342 - 47, y: 200 }, Low: { x: 200, y: 480 - 13 } });
+    expect(names(visiblePlaces(far, [], view, frame, measure))).toEqual(["In"]);
+  });
+
+  it("a landmark clears station dots by 2 px, marks and earlier landmarks by 4 px", () => {
+    // At 3× a dot is placeSize(PLACE_DOT, 3) px across; its box grown by 2 px.
+    const r = placeSize(PLACE_DOT, 3) / 2 + 2;
+    const label = { x: 100, y: 100 }; // box x 60…140, y 94…106
+    expect(names(visiblePlaces(tiny({ A: label }, [{ x: 140 + r - 0.01, y: 100 }]), [], view, frame, measure))).toEqual(
+      [],
+    );
+    expect(names(visiblePlaces(tiny({ A: label }, [{ x: 140 + r + 0.01, y: 100 }]), [], view, frame, measure))).toEqual(
+      ["A"],
+    );
+    // A 22 px mark: its edge 4 px from the box is too close, 4.01 is clear.
+    const mark = (x: number) => [{ c: { x, y: 100 }, diameter: 22 }];
+    expect(visiblePlaces(tiny({ A: label }), [], view, frame, measure, mark(140 + 11 + 3.99))).toEqual([]);
+    expect(names(visiblePlaces(tiny({ A: label }), [], view, frame, measure, mark(140 + 11 + 4.01)))).toEqual(["A"]);
+    // Two landmarks: the later is dropped within 4 px (server order wins).
+    expect(names(visiblePlaces(tiny({ A: label, B: { x: 100, y: 115.99 } }), [], view, frame, measure))).toEqual(["A"]);
+    expect(names(visiblePlaces(tiny({ A: label, B: { x: 100, y: 116.01 } }), [], view, frame, measure))).toEqual([
+      "A",
+      "B",
+    ]);
+  });
+
+  it("revealed: names avoid the landmarks they can, and a landmark under a name is dropped", () => {
+    const size = { width: 60, height: 14 };
+    const answer = { c: { x: 200, y: 200 }, diameter: 26, size };
+    // A landmark where the answer's right-side name would go: the name goes left, the landmark stays.
+    const right = tiny({ R: { x: 260, y: 200 } });
+    const a = placeLabels(right, [], view, frame, measure, { selected: null, answer, pick: null });
+    expect(a.answer!.x).toBe(200 - 17 - 60);
+    expect(names(a.places)).toEqual(["R"]);
+    // Landmarks on every side: the name keeps the right, and the landmark there is dropped.
+    const all = tiny({ R: { x: 260, y: 200 }, L: { x: 140, y: 200 }, U: { x: 200, y: 175 }, D: { x: 200, y: 225 } });
+    const b = placeLabels(all, [], view, frame, measure, { selected: null, answer, pick: null });
+    expect(b.answer!.x).toBe(217);
+    expect(names(b.places)).toEqual(["L", "U", "D"]);
+    // Hidden: no names, landmarks clear the selected mark.
+    const c = placeLabels(right, [], view, frame, measure, {
+      selected: { c: { x: 260, y: 200 }, diameter: 22 },
+      answer: null,
+      pick: null,
+    });
+    expect(c).toEqual({ places: [], answer: null, pick: null });
+  });
+
+  it("on the real tracks at 16× (Châtelet, picked Les Halles): the pick's name on its first clear side", () => {
+    const viewport = framing(fittedViewport, frame, at("Châtelet"), at("Les Halles"));
+    const strokes = trackSegments(map, viewport, frame);
+    const size = { width: 60, height: 14 };
+    const answer = { c: toScreen(viewport, frame, at("Châtelet")), diameter: 26, size };
+    const pick = { c: toScreen(viewport, frame, at("Les Halles")), diameter: 22, size };
+    const labels = revealLabels(frame, answer, pick, strokes);
+    const onTrack = (box: Rect) =>
+      strokes.some((s) =>
+        segmentHitsRect(s.a, s.b, {
+          x: box.x - s.halfWidth,
+          y: box.y - s.halfWidth,
+          width: box.width + 2 * s.halfWidth,
+          height: box.height + 2 * s.halfWidth,
+        }),
+      );
+    // Châtelet is a five-line hub: every side crosses a track, so its name takes the first side inside the frame.
+    for (const side of ["right", "left", "above", "below"] as const)
+      expect(onTrack(labelRect(answer.c, 26, size, side))).toBe(true);
+    expect(labels.answer).toEqual(labelRect(answer.c, 26, size, "right"));
+    // Les Halles: left (away from the answer's name) crosses a track, right is clear.
+    expect(onTrack(labelRect(pick.c, 22, size, "left"))).toBe(true);
+    expect(labels.pick).toEqual(labelRect(pick.c, 22, size, "right"));
+    expect(onTrack(labels.pick!)).toBe(false);
   });
 });

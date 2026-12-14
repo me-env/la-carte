@@ -54,6 +54,10 @@ import parisNetworkMap from "../tests/fixtures/place/paris-network-map.json";
 import portrait from "./portrait.svg";
 
 const [screen = "", ...options] = location.hash.slice(1).replace(/\/$/, "").split(".");
+// The renderer captures two frames after load: a script-driven animation (the place map's reveal framing, 250 ms) would
+// be caught at its start. Scripts see Reduce Motion, so it jumps to its end; CSS keeps the renderer's own setting.
+const realMatchMedia = window.matchMedia.bind(window);
+window.matchMedia = (query: string) => realMatchMedia(/prefers-reduced-motion:\s*reduce/.test(query) ? "all" : query); // "all" always matches
 if (options.includes("forest")) document.documentElement.dataset.theme = "forest";
 const cardOptions = new Map<string, string>([
   ["cardFont", options.includes("typewriter") ? "americanTypewriter" : "system"],
