@@ -13,7 +13,7 @@ extension [Card] {
         "due":"2025-12-31T00:00:00Z","last_review":null,"created_at":"2025-12-31T00:00:00Z",
         "updated_at":"2025-12-31T00:00:00Z","transit":{"angle":"place","network":"Paris metro","line":null,"stops":[],
         "hidden":null,"from":null,"to":null,"lines":[{"line":"1","color":"#FFBE00","text_color":"#000000"}],"map":null,
-        "place":{"network_id":"00000000-0000-4051-8000-000000000000","version":"4540716ed56d","station":"La Défense",
+        "place":{"network_id":"00000000-0000-4051-8000-000000000000","version":"1ed318636b85","station":"La Défense",
         "hidden_places":[]}}},
         {"id":"00000000-0000-4051-8000-000000000000","note_id":"00000000-0000-4051-8000-000000000100","type":"station",
         "prompt":["place"],"answer":[],"fields":{"name":"Châtelet","network":"Paris metro"},
@@ -24,7 +24,7 @@ extension [Card] {
         "stops":[],"hidden":null,"from":null,"to":null,"lines":[{"line":"1","color":"#FFBE00","text_color":"#000000"},
         {"line":"4","color":"#A0006E","text_color":"#FFFFFF"},{"line":"7","color":"#FF82B4","text_color":"#000000"},
         {"line":"11","color":"#6E491E","text_color":"#FFFFFF"},{"line":"14","color":"#640082","text_color":"#FFFFFF"}],
-        "map":null,"place":{"network_id":"00000000-0000-4051-8000-000000000000","version":"4540716ed56d",
+        "map":null,"place":{"network_id":"00000000-0000-4051-8000-000000000000","version":"1ed318636b85",
         "station":"Châtelet","hidden_places":[]}}}
       ]
       """#

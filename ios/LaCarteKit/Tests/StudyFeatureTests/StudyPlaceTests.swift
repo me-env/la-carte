@@ -11,7 +11,7 @@ struct StudyPlaceTests {
   let laDefense = [Card].placeFixtures[0]
   let chatelet = [Card].placeFixtures[1]
   let map = NetworkMap.parisFixture
-  let version = "4540716ed56d"
+  let version = "1ed318636b85"
   let now = LockIsolated(Date(timeIntervalSince1970: 1_000))
 
   /// AC 13: the first tap selects (the card takes the tint); nothing is revealed and nothing is sent.

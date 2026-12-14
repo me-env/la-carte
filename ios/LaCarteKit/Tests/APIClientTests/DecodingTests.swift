@@ -486,7 +486,7 @@ struct DecodingTests {
     #expect(
       card.transit?.place
         == TransitPlace(
-          networkId: UUID(uuidString: "00000000-0000-4051-8000-000000000000")!, version: "4540716ed56d",
+          networkId: UUID(uuidString: "00000000-0000-4051-8000-000000000000")!, version: "1ed318636b85",
           station: "Châtelet", hiddenPlaces: []
         )
     )
@@ -500,15 +500,15 @@ struct DecodingTests {
     let data = try Data(contentsOf: Self.apiFixtures.appending(path: "paris-network-map.json"))
     let map = try JSONDecoder.api.decode(NetworkMap.self, from: data)
     #expect(map == NetworkMap.parisFixture)
-    #expect(map.version == "4540716ed56d")
+    #expect(map.version == "1ed318636b85")
     #expect(map.network == "Paris metro")
     #expect(map.kmPerUnit == 12.7283)
     #expect(map.stations.count == 321)
     #expect(map.stations[0] == NetworkMapStation(name: "Abbesses", x: -0.0954, y: -0.4164))
-    #expect(map.edges[0] == TransitMap.Edge(a: 133, b: 91, lines: ["1"], points: [-0.6772, -0.4812, -0.6567, -0.4714, -0.6411, -0.4658]))
+    #expect(map.edges[0] == TransitMap.Edge(a: 133, b: 91, lines: ["1"], points: [-0.6723, -0.4788, -0.6567, -0.4714, -0.6411, -0.4658]))
     #expect(map.lines.count == 16)
     #expect(map.lines[0] == TransitLine(line: "1", color: "#FFBE00", textColor: "#000000"))
-    #expect(map.base.water.count == 62)
+    #expect(map.base.water.count == 117)
     #expect(map.base.places.first?.name == "Eiffel Tower")
     #expect(map.attribution.hasPrefix("Map data © OpenStreetMap contributors (ODbL)"))
   }

@@ -295,7 +295,7 @@ struct LiveAPIClientTests {
 
   /// `GET /networks/{id}/map` → 200, cut to one station.
   private let networkMapJSON = """
-    {"version":"4540716ed56d","network":"Paris metro","km_per_unit":12.7283,
+    {"version":"1ed318636b85","network":"Paris metro","km_per_unit":12.7283,
      "stations":[{"name":"Abbesses","x":-0.0954,"y":-0.4164}],"edges":[],
      "lines":[{"line":"12","color":"#007852","text_color":"#FFFFFF"}],
      "base":{"water":[],"parks":[],"roads":[],"places":[]},"attribution":"Map data © OpenStreetMap contributors (ODbL)"}
