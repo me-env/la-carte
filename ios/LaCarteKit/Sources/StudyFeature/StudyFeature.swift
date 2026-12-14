@@ -388,7 +388,7 @@ public struct StudyFeature {
 
       case let .placeStationTapped(name):
         guard state.phase == .studying, !state.isRevealed, state.editing == nil, !state.isReviewing,
-          state.revisiting == nil, state.cards.first?.transit?.place != nil
+          state.revisiting == nil, !state.isReportMenuShown, state.cards.first?.transit?.place != nil
         else { return .none }
         guard name == state.placePick, let pickedAt = state.placePickedAt else {
           state.placePick = name

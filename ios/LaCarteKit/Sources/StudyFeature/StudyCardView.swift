@@ -57,7 +57,7 @@ struct StudyCardView: View {
       .gesture(TapGesture(count: 2).onEnded { store.send(.cardDoubleTapped) }, isEnabled: canReport)
       .gesture(
         TapGesture().onEnded { sendAnimated(.cardTapped) },
-        isEnabled: !isPast && editing == nil && card.transit?.place == nil
+        isEnabled: !isPast && editing == nil
       )
       // Off unless `canRate` (so never while editing); a pan needs movement, so taps pass through.
       .gesture(
@@ -124,109 +124,115 @@ struct StudyCardView: View {
     if let transit = card.transit, let place = transit.place {
       placeCard(transit, place)
     } else {
-        ScrollViewReader { proxy in
-          ScrollView {
-            // Without a container, the card's id change as the scroll view's direct content never runs its
-            // transition, so the next card popped in.
-            ZStack {
-              Group {
-                if card.type == .station {
-                  // A place card with its payload never gets here (`cardContent`): without one it is text only.
-                if let transit = card.transit, transit.angle == .map ? transit.map != nil : transit.angle != .place {
-                    station(transit)
-                  } else {
-                    stationWithoutStrip
-                  }
-                } else if card.type == .person {
-                  person(card)
+      ScrollViewReader { proxy in
+        ScrollView {
+          // Without a container, the card's id change as the scroll view's direct content never runs its
+          // transition, so the next card popped in.
+          ZStack {
+            Group {
+              if card.type == .station {
+                // A place card with its payload never gets here (`cardContent`): without one it is text only.
+                if drawsStation, let transit = card.transit {
+                  station(transit)
                 } else {
-                  VStack(spacing: Theme.Spacing.m) {
-                    // A leading question starts at the column's edge, so every paragraph shares one left edge (#16).
-                    prompt(card).placed(promptAlignment, asBlock: false, balance: Self.balances(card.text(.front)))
-                      .onGeometryChange(for: CGFloat.self, of: \.size.height) { questionHeight = $0 }
-                    answer(card)
-                      .animation(Theme.Motion.standard) { $0.opacity(isRevealed ? 1 : 0) }
-                      .accessibilityHidden(!isRevealed)
-                      .placed(answerAlignment, asBlock: answerIsBlock, width: answerWidth, balance: Self.balances(card.text(.back)))
-                      // Layout D: a leading answer's column is the question's widest line as drawn, at that line's place.
-                      .frame(
-                        width: answerWidth == nil ? nil : frontMeasure.width,
-                        alignment: Alignment(horizontal: promptAlignment.horizontal, vertical: .center)
-                      )
-                      .offset(x: answerSnap)
-                  }
-                  .onGeometryChange(for: CGFloat.self, of: \.size.height) { pairHeight = $0 }
-                  .offset(y: isRevealed ? 0 : lift)
+                  stationWithoutStrip
+                }
+              } else if card.type == .person {
+                person(card)
+              } else {
+                VStack(spacing: Theme.Spacing.m) {
+                  // A leading question starts at the column's edge, so every paragraph shares one left edge (#16).
+                  prompt(card).placed(promptAlignment, asBlock: false, balance: Self.balances(card.text(.front)))
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { questionHeight = $0 }
+                  answer(card)
+                    .animation(Theme.Motion.standard) { $0.opacity(isRevealed ? 1 : 0) }
+                    .accessibilityHidden(!isRevealed)
+                    .placed(answerAlignment, asBlock: answerIsBlock, width: answerWidth, balance: Self.balances(card.text(.back)))
+                    // Layout D: a leading answer's column is the question's widest line as drawn, at that line's place.
+                    .frame(
+                      width: answerWidth == nil ? nil : frontMeasure.width,
+                      alignment: Alignment(horizontal: promptAlignment.horizontal, vertical: .center)
+                    )
+                    .offset(x: answerSnap)
+                }
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { pairHeight = $0 }
+                .offset(y: isRevealed ? 0 : lift)
+              }
+            }
+            .frame(maxWidth: .infinity)
+            .background(alignment: .top) {
+              VStack {
+                probe(card.promptText, font: card.promptFont, into: $frontMeasure)
+                // A person card measures its description as revealed, in body, whichever row is the prompt.
+                if card.type == .person {
+                  probe(card.fields[Card.descriptionField] ?? "", font: .body, into: $backMeasure)
+                } else {
+                  probe(card.answerText, font: answerFont(card), into: $backMeasure)
                 }
               }
-              .frame(maxWidth: .infinity)
-              .background(alignment: .top) {
-                VStack {
-                  probe(card.promptText, font: card.promptFont, into: $frontMeasure)
-                  // A person card measures its description as revealed, in body, whichever row is the prompt.
-                  if card.type == .person {
-                    probe(card.fields[Card.descriptionField] ?? "", font: .body, into: $backMeasure)
-                  } else {
-                    probe(card.answerText, font: answerFont(card), into: $backMeasure)
-                  }
-                }
-              }
-              // A person card centres itself, not through the scroll view's alignment (kept for basic cards): that one
-              // shifted the whole content at once on reveal, so whatever faded out was drawn away from what moved (014d).
-              .frame(minHeight: card.type == .person ? cardHeight : nil)
-              .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-              // Fades under the dial while a drag is held; animated only as the drag starts and ends.
-              .opacity(cardTextOpacity)
-              .animation(Theme.Motion.standard, value: swipeEase == nil)
-              .onAppear {
-                if !isPast { store.send(.cardAppeared(card.id)) }
-              }
-              // The next card fades in from the top; the outgoing one leaves at once so its answer never lingers.
-              // The animation rides on the transition alone, so the scroll view's size and offset don't glide.
-              .id(card.id)
-              .transition(
-                .asymmetric(insertion: AnyTransition.opacity.animation(Theme.Motion.standard), removal: .identity)
-              )
             }
-          }
-          .onChange(of: card.id) { _, id in proxy.scrollTo(id, anchor: .top) }
-          // Every path that reveals a person card's text prompt or lifts a basic card's question moves it in one
-          // transaction (Reduce Motion: none, the cross-fade animates its own opacity).
-          .transaction(value: isRevealed) { transaction in
-            guard isRevealed, card.isPersonWithTextPrompt || lift > 0 else { return }
-            transaction.animation = reduceMotion ? nil : Theme.Motion.reveal
-          }
-          .onScrollGeometryChange(for: Bool.self, of: { $0.contentSize.height > $0.containerSize.height }) {
-            isCardScrollable = $1
-          }
-          .onScrollGeometryChange(for: CGFloat.self, of: \.containerSize.height) { cardHeight = $1 }
-          .defaultScrollAnchor(.center, for: .alignment)
-          // On reveal only: flashing on `isRevealed` also fired as the next card came in, where the hidden answer laid
-          // out below a short question often overflows, so a card that visibly fits showed a scroll bar.
-          .scrollIndicatorsFlash(trigger: revealCount)
-          .onChange(of: isRevealed) { _, revealed in
-            if revealed { revealCount += 1 }
-          }
-          // Not `.interactively`: on a card that fits, the keyboard never followed the drag and stayed up.
-          .scrollDismissesKeyboard(.immediately)
-          // Focus is the one source of truth for ending an edit: Done, a tap outside, a keyboard swipe, leaving
-          // the app all just drop focus, and the drop sends a single `editEnded`.
-          .onChange(of: focusedField) { _, field in
-            if let field {
-              // Not animated: an animated scroll can read as a drag and dismiss the keyboard (interactively).
-              proxy.scrollTo(field, anchor: .center)
-            } else if editing != nil {
-              store.send(.editEnded)
+            // A person card centres itself, not through the scroll view's alignment (kept for basic cards): that one
+            // shifted the whole content at once on reveal, so whatever faded out was drawn away from what moved (014d).
+            .frame(minHeight: card.type == .person ? cardHeight : nil)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            // Fades under the dial while a drag is held; animated only as the drag starts and ends.
+            .opacity(cardTextOpacity)
+            .animation(Theme.Motion.standard, value: swipeEase == nil)
+            .onAppear {
+              if !isPast { store.send(.cardAppeared(card.id)) }
             }
-          }
-          .onChange(of: editing) { _, editing in
-            if editing == nil { focusedField = nil }
+            // The next card fades in from the top; the outgoing one leaves at once so its answer never lingers.
+            // The animation rides on the transition alone, so the scroll view's size and offset don't glide.
+            .id(card.id)
+            .transition(
+              .asymmetric(insertion: AnyTransition.opacity.animation(Theme.Motion.standard), removal: .identity)
+            )
           }
         }
+        .onChange(of: card.id) { _, id in proxy.scrollTo(id, anchor: .top) }
+        // Every path that reveals a person card's text prompt or lifts a basic card's question moves it in one
+        // transaction (Reduce Motion: none, the cross-fade animates its own opacity).
+        .transaction(value: isRevealed) { transaction in
+          guard isRevealed, card.isPersonWithTextPrompt || lift > 0 else { return }
+          transaction.animation = reduceMotion ? nil : Theme.Motion.reveal
+        }
+        .onScrollGeometryChange(for: Bool.self, of: { $0.contentSize.height > $0.containerSize.height }) {
+          isCardScrollable = $1
+        }
+        .onScrollGeometryChange(for: CGFloat.self, of: \.containerSize.height) { cardHeight = $1 }
+        .defaultScrollAnchor(.center, for: .alignment)
+        // On reveal only: flashing on `isRevealed` also fired as the next card came in, where the hidden answer laid
+        // out below a short question often overflows, so a card that visibly fits showed a scroll bar.
+        .scrollIndicatorsFlash(trigger: revealCount)
+        .onChange(of: isRevealed) { _, revealed in
+          if revealed { revealCount += 1 }
+        }
+        // Not `.interactively`: on a card that fits, the keyboard never followed the drag and stayed up.
+        .scrollDismissesKeyboard(.immediately)
+        // Focus is the one source of truth for ending an edit: Done, a tap outside, a keyboard swipe, leaving
+        // the app all just drop focus, and the drop sends a single `editEnded`.
+        .onChange(of: focusedField) { _, field in
+          if let field {
+            // Not animated: an animated scroll can read as a drag and dismiss the keyboard (interactively).
+            proxy.scrollTo(field, anchor: .center)
+          } else if editing != nil {
+            store.send(.editEnded)
+          }
+        }
+        .onChange(of: editing) { _, editing in
+          if editing == nil { focusedField = nil }
+        }
+      }
     }
   }
 
   private var isPast: Bool { givenRating != nil }
+
+  /// A station card draws its strip, roundels or map only with that angle's payload; a place card never gets here.
+  private var drawsStation: Bool {
+    guard let transit = card.transit else { return false }
+    return transit.angle == .map ? transit.map != nil : transit.angle != .place
+  }
 
   /// The store's drag, echo and request in flight are this card's: the past card shown, or the live card while no
   /// past card is.

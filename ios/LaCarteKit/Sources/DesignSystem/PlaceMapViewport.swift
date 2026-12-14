@@ -60,6 +60,7 @@ extension PlaceMap {
     func clamped() -> Viewport {
       var next = self
       next.zoom = min(max(zoom, 1), Theme.Station.placeMaxZoom)
+      guard fittedScale > 0 else { return next }
       let slack = 1 - 1 / next.zoom
       let limitX = size.width / 2 / fittedScale * slack
       let limitY = size.height / 2 / fittedScale * slack
@@ -93,6 +94,57 @@ extension PlaceMap {
       next.center = middle
       return next.clamped()
     }
+  }
+
+  /// A revealed mark whose name is placed beside it: its centre and drawn diameter, and the name's size, in points.
+  struct LabelMark: Equatable {
+    var center: CGPoint
+    var diameter: CGFloat
+    var size: CGSize
+  }
+
+  enum LabelSide: CaseIterable {
+    case right, left, above, below
+
+    var opposite: LabelSide {
+      switch self {
+      case .right: .left
+      case .left: .right
+      case .above: .below
+      case .below: .above
+      }
+    }
+  }
+
+  /// A name's box on one side of its mark.
+  nonisolated static func labelRect(_ mark: LabelMark, _ side: LabelSide) -> CGRect {
+    let gap = mark.diameter / 2 + Theme.Station.mapLabelGap
+    let (c, size) = (mark.center, mark.size)
+    let origin =
+      switch side {
+      case .right: CGPoint(x: c.x + gap, y: c.y - size.height / 2)
+      case .left: CGPoint(x: c.x - gap - size.width, y: c.y - size.height / 2)
+      case .above: CGPoint(x: c.x - size.width / 2, y: c.y - gap - size.height)
+      case .below: CGPoint(x: c.x - size.width / 2, y: c.y + gap)
+      }
+    return CGRect(origin: origin, size: size)
+  }
+
+  /// The revealed names (design notes), as the web's `revealLabels`: the answer's beside its target (right, else left,
+  /// else above, below, inside the frame); the pick's on the side away from the answer's label first, clear of it and
+  /// of the target. Neither fits: the first choice.
+  nonisolated static func revealLabels(frame: CGSize, answer: LabelMark, pick: LabelMark?) -> (answer: CGRect, pick: CGRect?) {
+    let bounds = CGRect(origin: .zero, size: frame)
+    let answerSide = LabelSide.allCases.first { bounds.contains(labelRect(answer, $0)) } ?? .right
+    let answerRect = labelRect(answer, answerSide)
+    guard let pick else { return (answerRect, nil) }
+    let away = answerSide.opposite
+    let order = [away] + LabelSide.allCases.filter { $0 != away }
+    let r = answer.diameter / 2
+    let avoid = [answerRect, CGRect(x: answer.center.x - r, y: answer.center.y - r, width: 2 * r, height: 2 * r)]
+    let rects = order.map { labelRect(pick, $0) }
+    let pickRect = rects.first { rect in bounds.contains(rect) && !avoid.contains { $0.intersects(rect) } } ?? rects[0]
+    return (answerRect, pickRect)
   }
 
   /// The line under a revealed map: "Right", "You picked Les Halles · 0.4 km away" (straight-line distance, one

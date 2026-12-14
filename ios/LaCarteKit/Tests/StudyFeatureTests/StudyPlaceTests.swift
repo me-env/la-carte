@@ -79,7 +79,8 @@ struct StudyPlaceTests {
     }
   }
 
-  /// AC 20: a tap beside the map reveals nothing; a tap is ignored while a request is in flight or on another card.
+  /// AC 20: a tap beside the map reveals nothing; a tap is ignored while a request is in flight, under the report menu
+  /// or on another card.
   @Test func onlyAHiddenPlaceCardTakesTaps() async {
     let place = store(studying())
     await place.send(.cardTapped)
@@ -91,6 +92,11 @@ struct StudyPlaceTests {
     var strip = studying()
     strip.cards = [[Card].transitFixtures[0]]
     await store(strip).send(.placeStationTapped("Châtelet"))
+
+    // The report menu open: a tap under it neither selects nor confirms.
+    var menu = studying()
+    menu.isReportMenuShown = true
+    await store(menu).send(.placeStationTapped("Châtelet"))
   }
 
   /// AC 19: rating is unchanged, and the next card starts unselected.

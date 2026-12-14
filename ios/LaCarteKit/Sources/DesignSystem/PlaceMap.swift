@@ -122,8 +122,8 @@ extension PlaceMap {
         if let answer {
           let labels = labelRects(answer: answer, pick: pick)
           Group {
-            if let pick {
-              label(map.stations[pick].name, color: Theme.secondaryInk, in: labels.pick)
+            if let pick, let pickRect = labels.pick {
+              label(map.stations[pick].name, color: Theme.secondaryInk, in: pickRect)
               pickMark
                 .position(point(pick))
                 .accessibilityElement()
@@ -297,33 +297,15 @@ extension PlaceMap {
         .accessibilityHidden(true)
     }
 
-    /// The answer's name beside its dot: right, else left, else above, else below, the first inside the frame. The
-    /// pick's on the side away from the answer first, clear of the answer's name.
-    private func labelRects(answer: Int, pick: Int?) -> (answer: CGRect, pick: CGRect) {
-      let frame = CGRect(origin: .zero, size: viewport.size).insetBy(dx: 2, dy: 2)
-      func rect(_ index: Int, radius: CGFloat, leftFirst: Bool, avoiding: CGRect?) -> CGRect {
-        let size = measure.label(map.stations[index].name)
-        let center = point(index)
-        let gap = radius + Theme.Station.mapLabelGap
-        let right = CGRect(x: center.x + gap, y: center.y - size.height / 2, width: size.width, height: size.height)
-        let left = right.offsetBy(dx: -2 * gap - size.width, dy: 0)
-        let above = CGRect(
-          x: center.x - size.width / 2, y: center.y - gap - size.height, width: size.width, height: size.height
-        )
-        let below = above.offsetBy(dx: 0, dy: 2 * gap + size.height)
-        let sides = leftFirst ? [left, right, above, below] : [right, left, above, below]
-        return sides.first { frame.contains($0) && !($0.intersects(avoiding ?? .null)) } ?? sides[0]
+    private func labelRects(answer: Int, pick: Int?) -> (answer: CGRect, pick: CGRect?) {
+      func mark(_ index: Int, diameter: CGFloat) -> LabelMark {
+        LabelMark(center: point(index), diameter: diameter, size: measure.label(map.stations[index].name))
       }
-      let answerRect = rect(
-        answer, radius: Theme.Station.mapTarget / 2,
-        leftFirst: pick.map { point($0).x > point(answer).x } ?? false, avoiding: nil
+      return PlaceMap.revealLabels(
+        frame: viewport.size,
+        answer: mark(answer, diameter: Theme.Station.mapTarget),
+        pick: pick.map { mark($0, diameter: Theme.Station.placeSelected + 2 * Theme.Station.placeSelectedHalo) }
       )
-      guard let pick else { return (answerRect, .null) }
-      let pickRect = rect(
-        pick, radius: Theme.Station.placeSelected / 2 + Theme.Station.placeSelectedHalo,
-        leftFirst: point(pick).x < point(answer).x, avoiding: answerRect
-      )
-      return (answerRect, pickRect)
     }
   }
 

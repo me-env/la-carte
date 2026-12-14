@@ -114,4 +114,31 @@ struct PlaceMapViewportTests {
     #expect(PlaceMap.result(Self.map, answer: "Châtelet", pick: "La Défense") == "You picked La Défense · 8.9 km away")
     #expect(PlaceMap.result(Self.map, answer: "Châtelet", pick: nil) == nil)
   }
+
+  @Test func aZeroFrameClampsWithoutNaN() {
+    let clamped = Viewport(size: .zero, zoom: 4, center: CGPoint(x: 0.5, y: 0.5)).clamped()
+    #expect(clamped == Viewport(size: .zero, zoom: 4, center: CGPoint(x: 0.5, y: 0.5)))
+  }
+
+  /// The design notes' label rule, the web's `revealLabels` cases.
+  @Test func theAnswersNameGoesRightThePicksAwayFromIt() {
+    let size = CGSize(width: 60, height: 14)
+    let answer = PlaceMap.LabelMark(center: CGPoint(x: 100, y: 200), diameter: 26, size: size)
+    let pick = PlaceMap.LabelMark(center: CGPoint(x: 140, y: 160), diameter: 16, size: size)
+    let labels = PlaceMap.revealLabels(frame: Self.size, answer: answer, pick: pick)
+    #expect(labels.answer == CGRect(origin: CGPoint(x: 117, y: 193), size: size))
+    // The answer's name is on the right: the pick's goes left, clear of it and of the target.
+    #expect(labels.pick == CGRect(origin: CGPoint(x: 68, y: 153), size: size))
+    // Left and right would cover the answer's name: the next side that is clear, above the pick.
+    var close = pick
+    close.center = CGPoint(x: 140, y: 195)
+    #expect(
+      PlaceMap.revealLabels(frame: Self.size, answer: answer, pick: close).pick
+        == CGRect(origin: CGPoint(x: 110, y: 169), size: size)
+    )
+    // Near the right edge the answer's name goes left.
+    var edge = answer
+    edge.center = CGPoint(x: 330, y: 200)
+    #expect(PlaceMap.revealLabels(frame: Self.size, answer: edge, pick: nil).answer == CGRect(origin: CGPoint(x: 330 - 17 - 60, y: 193), size: size))
+  }
 }
