@@ -211,7 +211,8 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
     "Right", `secondaryInk` for "You picked X · 0.4 km away") has its row reserved on both faces.
   - **Labels never cover a dot.** A landmark is kept only clear of every station dot (`placeDotClearance` 1),
     the marks and earlier landmarks (`placeLabelClearance` 4) and `placeLabelInset` (8) inside the frame; a revealed
-    name tries right, left, above, below for a side clear of tracks too. A dot under a label would be a candidate
+    name tries right, left, above, below, then the diagonals, for a side clear of tracks too (else the least
+    track under it). A dot under a label would be a candidate
     answer the user can't see, so the dense centre shows few landmarks below 6×: the river and parks orient there.
   - **Web desktop height.** A place card's stage keeps `md:pb-8` instead of `md:pb-16 lg:pb-24`: 48 px from the
     result line to the rating labels is exactly the 2× rule (ink to rating labels ≥ 2× the card's largest inner

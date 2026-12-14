@@ -314,6 +314,24 @@ web `placeSize(range, zoom)` in `lib/placeMap.ts` (unit-tested with the viewport
 | Motion | Reveal framing: `Motion.standard` on the viewport; Reduce Motion: jump to the framing. Pan/zoom physics are the system's (`UIScrollView` deceleration) | | `prefers-reduced-motion`: no transition |
 | Web | Same numbers in px. Cursor `grab` / `grabbing` on the map, `pointer` when a dot is within 22 px of the pointer; no hover styling on dots (nothing to give away) | | |
 
+**Revealed names: diagonal sides (design-lead, second pass 2026-12-14, critic must-fix).** At a hub (Châtelet, 5
+lines) none of right / left / above / below clears the tracks, and the fallback "right" lays the name and its
+paper halo across line 1 (iOS) and lines 1 + 11 (web 1280), notching them. Change both clients' rule
+(`PlaceMapViewport.swift`, `lib/placeMap.ts`), keeping every value token:
+- Sides in order: right, left, above, below, then the four diagonals **upper-right, upper-left, lower-right,
+  lower-left**. A diagonal box starts `placeLabelGap` (4) beyond the mark's outer edge horizontally (right of it for
+  *-right, its trailing edge that far left for *-left), with the label's bottom edge (upper) or top edge (lower)
+  `placeLabelGap` beyond the mark's outer edge vertically. The pick keeps "the side opposite the answer's first",
+  diagonals included (upper-right ↔ lower-left).
+- Take the first side that is inside the frame, clears the marks and names (`placeLabelClearance`) and clears every
+  track; if none clears the tracks, take the side, among those inside the frame and clear of the marks and names,
+  with the **least total track length under its box** (each segment clipped to the box grown by its half casing),
+  first in order on ties. Only then the existing "first inside the frame", then "first side".
+- Unit tests on both clients: the Paris fixture, Châtelet answered at 16× in the 390 phone frame and the 1280×800
+  frame, gets a name box that touches no track (expected: upper-right); the least-overlap fallback picks the lower
+  overlap on a synthetic case.
+- Renders to re-check: the `wrong` and `gaveup` reveals on iOS and web 390 / 1280 / 1440.
+
 `docs/design-system.md` gets a "Place map" entry from this table with 051b (design-lead), plus the gallery entries
 (fitted, zoomed, selected, right, wrong) in light, dark and forest.
 
