@@ -178,7 +178,7 @@
         {/if}
       </div>
       <!-- One line, reserved on both faces, so nothing moves on reveal: "Right", "You picked …", or empty. -->
-      <p class="mt-2 grid text-center text-subheadline">
+      <p class="mt-3 grid text-center text-subheadline">
         <span class="invisible col-start-1 row-start-1" aria-hidden="true">Right</span>
         {#if revealed}
           <span

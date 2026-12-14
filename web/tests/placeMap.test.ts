@@ -24,13 +24,13 @@ import {
   toScreen,
   toUnit,
   trackSegments,
+  trackUnder,
   visiblePlaces,
   wheelZoom,
   zoomAt,
   zoomText,
   type Viewport,
 } from "../src/lib/placeMap";
-import type { Rect } from "../src/lib/transitMap";
 import type { NetworkMap } from "../src/lib/types";
 import parisNetworkMap from "./fixtures/place/paris-network-map.json";
 
@@ -209,9 +209,49 @@ describe("the reveal (AC 17, 18, 22)", () => {
     // A landmark 3 px right of the right-side box: too close (4 px), so left.
     const landmark = { x: 180, y: 190, width: 50, height: 12 };
     expect(revealLabels(frame, answer, null, [], [landmark]).answer.x).toBe(100 - 17 - 60);
-    // Strokes on every side: the first side inside the frame, the right.
+    // A cross through the answer: right, left, above and below are on it, the upper-right diagonal is clear.
     const cross = [...track, { a: { x: 100, y: 0 }, b: { x: 100, y: 480 }, halfWidth: 2 }];
-    expect(revealLabels(frame, answer, null, cross).answer.x).toBe(117);
+    expect(revealLabels(frame, answer, null, cross).answer).toEqual({ x: 117, y: 169, ...size });
+  });
+
+  it("a diagonal box is PLACE_LABEL_GAP beyond the mark's outer edge on both axes", () => {
+    const size = { width: 60, height: 14 };
+    const c = { x: 100, y: 200 };
+    // Outer edge 13 px from the centre, so 17 px with the gap.
+    expect(labelRect(c, 26, size, "upper-right")).toEqual({ x: 117, y: 169, ...size });
+    expect(labelRect(c, 26, size, "upper-left")).toEqual({ x: 23, y: 169, ...size });
+    expect(labelRect(c, 26, size, "lower-right")).toEqual({ x: 117, y: 217, ...size });
+    expect(labelRect(c, 26, size, "lower-left")).toEqual({ x: 23, y: 217, ...size });
+  });
+
+  it("the diagonals come after the four sides, and the pick's name starts opposite the answer's (diagonals too)", () => {
+    const size = { width: 60, height: 14 };
+    const answer = { c: { x: 100, y: 200 }, diameter: 26, size };
+    // Tracks at y 200 (right, left) and y 176 (above, upper-right, upper-left), and a short one at x 125 below the
+    // answer (below, lower-right): only lower-left is clear.
+    const strokes = [
+      { a: { x: 0, y: 200 }, b: { x: 342, y: 200 }, halfWidth: 2 },
+      { a: { x: 0, y: 176 }, b: { x: 342, y: 176 }, halfWidth: 2 },
+      { a: { x: 125, y: 210 }, b: { x: 125, y: 240 }, halfWidth: 2 },
+    ];
+    const pick = { c: { x: 250, y: 400 }, diameter: 22, size };
+    expect(revealLabels(frame, answer, pick, strokes)).toEqual({
+      answer: labelRect(answer.c, 26, size, "lower-left"),
+      pick: labelRect(pick.c, 22, size, "upper-right"),
+    });
+  });
+
+  it("no side clears the tracks: the least track length under the box, the first on ties", () => {
+    const size = { width: 60, height: 14 };
+    const answer = { c: { x: 171, y: 240 }, diameter: 26, size };
+    // Three full-width tracks through the side boxes' rows: every side has 64 px under it (60 + 2 × 2).
+    const rows = [216, 240, 264].map((y) => ({ a: { x: 0, y }, b: { x: 342, y }, halfWidth: 2 }));
+    expect(trackUnder(labelRect(answer.c, 26, size, "right"), rows)).toBe(64);
+    expect(revealLabels(frame, answer, null, rows).answer).toEqual(labelRect(answer.c, 26, size, "right"));
+    // A short track across the right box adds 18 px there (20 px long, clipped to the box grown by 2): left wins.
+    const more = [...rows, { a: { x: 220, y: 230 }, b: { x: 220, y: 250 }, halfWidth: 2 }];
+    expect(trackUnder(labelRect(answer.c, 26, size, "right"), more)).toBe(82);
+    expect(revealLabels(frame, answer, null, more).answer).toEqual(labelRect(answer.c, 26, size, "left"));
   });
 
   it("clips a segment against a box (touching counts)", () => {
@@ -306,7 +346,7 @@ describe("drawing", () => {
     // Landmarks on every side: the name keeps the right, and the landmark there is dropped.
     const all = tiny({ R: { x: 260, y: 200 }, L: { x: 140, y: 200 }, U: { x: 200, y: 175 }, D: { x: 200, y: 225 } });
     const b = placeLabels(all, [], view, frame, measure, { selected: null, answer, pick: null });
-    expect(b.answer!.x).toBe(217);
+    expect(b.answer).toEqual(labelRect(answer.c, 26, size, "right"));
     expect(names(b.places)).toEqual(["L", "U", "D"]);
     // Hidden: no names, landmarks clear the selected mark.
     const c = placeLabels(right, [], view, frame, measure, {
@@ -317,29 +357,59 @@ describe("drawing", () => {
     expect(c).toEqual({ places: [], answer: null, pick: null });
   });
 
-  it("on the real tracks at 16× (Châtelet, picked Les Halles): the pick's name on its first clear side", () => {
+  // Châtelet answered, Les Halles picked: the reveal frames both at 16×. "Châtelet" and "Les Halles" in the label font
+  // (13 px), measured on the 2× renders: ink 46 and 57 px wide, so getBBox boxes of about 48 × 16 and 59 × 16.
+  const chatelet = { width: 48, height: 16 };
+  const lesHalles = { width: 59, height: 16 };
+  /** The two names on the real tracks in `frame`. */
+  const reveal = (frame: { width: number; height: number }) => {
     const viewport = framing(fittedViewport, frame, at("Châtelet"), at("Les Halles"));
+    expect(viewport.zoom).toBe(16);
     const strokes = trackSegments(map, viewport, frame);
-    const size = { width: 60, height: 14 };
-    const answer = { c: toScreen(viewport, frame, at("Châtelet")), diameter: 26, size };
-    const pick = { c: toScreen(viewport, frame, at("Les Halles")), diameter: 22, size };
+    const answer = { c: toScreen(viewport, frame, at("Châtelet")), diameter: 26, size: chatelet };
+    const pick = { c: toScreen(viewport, frame, at("Les Halles")), diameter: 22, size: lesHalles };
     const labels = revealLabels(frame, answer, pick, strokes);
-    const onTrack = (box: Rect) =>
-      strokes.some((s) =>
-        segmentHitsRect(s.a, s.b, {
-          x: box.x - s.halfWidth,
-          y: box.y - s.halfWidth,
-          width: box.width + 2 * s.halfWidth,
-          height: box.height + 2 * s.halfWidth,
-        }),
-      );
-    // Châtelet is a five-line hub: every side crosses a track, so its name takes the first side inside the frame.
-    for (const side of ["right", "left", "above", "below"] as const)
-      expect(onTrack(labelRect(answer.c, 26, size, side))).toBe(true);
-    expect(labels.answer).toEqual(labelRect(answer.c, 26, size, "right"));
-    // Les Halles: left (away from the answer's name) crosses a track, right is clear.
-    expect(onTrack(labelRect(pick.c, 22, size, "left"))).toBe(true);
-    expect(labels.pick).toEqual(labelRect(pick.c, 22, size, "right"));
-    expect(onTrack(labels.pick!)).toBe(false);
+    const side = (c: { x: number; y: number }, diameter: number, size: typeof chatelet) =>
+      (["right", "left", "above", "below"] as const).map((s) => trackUnder(labelRect(c, diameter, size, s), strokes));
+    return { labels, strokes, answer, pick, side };
+  };
+
+  // The phone frames: 342 × 480 (spec 051's phone frame) and 340 × 493.9 (the SVG's box in a 390 × 844 window).
+  for (const frame of [
+    { width: 342, height: 480 },
+    { width: 340, height: 493.9 },
+  ])
+    it(`on the real tracks in ${frame.width} × ${frame.height}: Châtelet's name upper-right, clear of every track`, () => {
+      const { labels, strokes, answer, pick, side } = reveal(frame);
+      // A five-line hub: right, left, above and below all cross a track.
+      for (const under of side(answer.c, 26, chatelet)) expect(under).toBeGreaterThan(0);
+      expect(labels.answer).toEqual(labelRect(answer.c, 26, chatelet, "upper-right"));
+      expect(trackUnder(labels.answer, strokes)).toBe(0);
+      // Les Halles: lower-left (opposite) and left cross a track, right is clear.
+      expect(labels.pick).toEqual(labelRect(pick.c, 22, lesHalles, "right"));
+      expect(trackUnder(labels.pick!, strokes)).toBe(0);
+    });
+
+  it("on the real tracks in 590 × 272.2 (a 1280 × 800 window): no side clears, upper-right has the least track", () => {
+    // Desktop's map is shorter, so 16× is fewer px per unit and the tracks sit closer: line 11 grazes the upper-right
+    // box (6 px of track under it, grown by its half casing), still the least of the eight.
+    const frame = { width: 590, height: 272.2 };
+    const { labels, strokes, answer, pick } = reveal(frame);
+    const sides = [
+      "right",
+      "left",
+      "above",
+      "below",
+      "upper-right",
+      "upper-left",
+      "lower-right",
+      "lower-left",
+    ] as const;
+    const under = sides.map((s) => trackUnder(labelRect(answer.c, 26, chatelet, s), strokes));
+    for (const u of under) expect(u).toBeGreaterThan(0);
+    expect(labels.answer).toEqual(labelRect(answer.c, 26, chatelet, "upper-right"));
+    expect(trackUnder(labels.answer, strokes)).toBe(Math.min(...under));
+    expect(labels.pick).toEqual(labelRect(pick.c, 22, lesHalles, "right"));
+    expect(trackUnder(labels.pick!, strokes)).toBe(0);
   });
 });
