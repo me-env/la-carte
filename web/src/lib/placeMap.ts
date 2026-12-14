@@ -272,8 +272,9 @@ const opposite: Record<LabelSide, LabelSide> = { right: "left", left: "right", a
 
 /** Landmarks keep this far inside the frame's edges. */
 export const PLACE_LABEL_INSET = 8;
-/** The room a landmark keeps around a station dot. */
-export const PLACE_DOT_CLEARANCE = 2;
+/** The room a landmark keeps around a station dot. 1, not 2: 2 dropped the Louvre at 6× on a phone, and the label's
+ * line box already leaves air above and below its glyphs. */
+export const PLACE_DOT_CLEARANCE = 1;
 /** The room a label keeps around marks and other labels. */
 export const PLACE_LABEL_CLEARANCE = 4;
 

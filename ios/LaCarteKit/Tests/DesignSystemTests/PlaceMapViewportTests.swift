@@ -231,9 +231,9 @@ struct PlaceMapViewportTests {
     #expect(Self.names(far) == ["In"])
   }
 
-  @Test func aLandmarkClearsDotsBy2MarksAndEarlierLandmarksBy4() {
-    // At 3× a dot is placeSize(placeDot, 3) pt across; its box grown by 2 pt.
-    let r = Theme.Station.placeSize(Theme.Station.placeDot, zoom: 3) / 2 + 2
+  @Test func aLandmarkClearsDotsByTheirClearanceMarksAndEarlierLandmarksBy4() {
+    // At 3× a dot is placeSize(placeDot, 3) pt across; its box grown by placeDotClearance.
+    let r = Theme.Station.placeSize(Theme.Station.placeDot, zoom: 3) / 2 + Theme.Station.placeDotClearance
     let label = CGPoint(x: 100, y: 100)  // box x 60…140, y 94…106
     #expect(Self.names(Self.tiny(["A": label], stations: [CGPoint(x: 140 + r - 0.01, y: 100)])) == [])
     #expect(Self.names(Self.tiny(["A": label], stations: [CGPoint(x: 140 + r + 0.01, y: 100)])) == ["A"])

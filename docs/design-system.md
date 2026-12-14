@@ -209,6 +209,13 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
   - **Reveal, never a verdict.** The answer is 049's target; a wrong pick keeps its mark receded (`recededInk` dot,
     paper ×) with its name in `secondaryInk`; no red, no score. The result line (`placeResultFont`, `ink` for
     "Right", `secondaryInk` for "You picked X · 0.4 km away") has its row reserved on both faces.
+  - **Labels never cover a dot.** A landmark is kept only clear of every station dot (`placeDotClearance` 1),
+    the marks and earlier landmarks (`placeLabelClearance` 4) and `placeLabelInset` (8) inside the frame; a revealed
+    name tries right, left, above, below for a side clear of tracks too. A dot under a label would be a candidate
+    answer the user can't see, so the dense centre shows few landmarks below 6×: the river and parks orient there.
+  - **Web desktop height.** A place card's stage keeps `md:pb-8` instead of `md:pb-16 lg:pb-24`: 48 px from the
+    result line to the rating labels is exactly the 2× rule (ink to rating labels ≥ 2× the card's largest inner
+    gap, 24 px here), and the map gets the rest (276 px at 1280×800, 316 at 1440×900). The only card with it.
   - **Gallery:** the `PlaceMap` #Preview (fitted, zoomed, selected, right, wrong); full-screen renders
     `screen-study-place-*` (`ScreenColorTests/StudyRenders`) and the web harness `study-place-*` / `app-study-place*`.
 - Multi-select rows (note directions, spec 014c): checkmark rows (ink `checkmark`, `.isSelected` trait), not `Toggle` switches, so no green or low-contrast track.

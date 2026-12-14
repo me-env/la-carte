@@ -191,8 +191,9 @@ public enum Theme {
     public static let placePickCrossWidth: CGFloat = 1.5
     /// Landmarks keep this far inside the frame's edges.
     public static let placeLabelInset: CGFloat = 8
-    /// The room a landmark keeps around a station dot.
-    public static let placeDotClearance: CGFloat = 2
+    /// The room a landmark keeps around a station dot. 1, not 2: 2 dropped the Louvre at 6× on a phone,
+    /// and the label's line box already leaves air above and below its glyphs.
+    public static let placeDotClearance: CGFloat = 1
     /// The room a label keeps around marks, other labels and (a revealed name) landmarks.
     public static let placeLabelClearance: CGFloat = 4
     /// Between a mark's outer edge and its revealed name.

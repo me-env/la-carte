@@ -10,6 +10,7 @@ import {
   hitTest,
   panBy,
   PLACE_DOT,
+  PLACE_DOT_CLEARANCE,
   PLACE_MAX_ZOOM,
   PLACE_STROKE,
   placeSize,
@@ -272,9 +273,9 @@ describe("drawing", () => {
     expect(names(visiblePlaces(far, [], view, frame, measure))).toEqual(["In"]);
   });
 
-  it("a landmark clears station dots by 2 px, marks and earlier landmarks by 4 px", () => {
-    // At 3× a dot is placeSize(PLACE_DOT, 3) px across; its box grown by 2 px.
-    const r = placeSize(PLACE_DOT, 3) / 2 + 2;
+  it("a landmark clears station dots by PLACE_DOT_CLEARANCE, marks and earlier landmarks by 4 px", () => {
+    // At 3× a dot is placeSize(PLACE_DOT, 3) px across; its box grown by PLACE_DOT_CLEARANCE.
+    const r = placeSize(PLACE_DOT, 3) / 2 + PLACE_DOT_CLEARANCE;
     const label = { x: 100, y: 100 }; // box x 60…140, y 94…106
     expect(names(visiblePlaces(tiny({ A: label }, [{ x: 140 + r - 0.01, y: 100 }]), [], view, frame, measure))).toEqual(
       [],
