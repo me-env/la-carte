@@ -25,14 +25,14 @@ struct PlaceMapViewportTests {
   }
 
   @Test func sizesFollowTheZoomCurve() {
-    #expect(Theme.Station.placeSize(Theme.Station.placeDot, zoom: 1) == 5)
-    #expect(Theme.Station.placeSize(Theme.Station.placeDot, zoom: 4) == 8.5)
+    #expect(Theme.Station.placeSize(Theme.Station.placeDot, zoom: 1) == 3)
+    #expect(Theme.Station.placeSize(Theme.Station.placeDot, zoom: 4) == 7.5)
     #expect(Theme.Station.placeSize(Theme.Station.placeDot, zoom: 16) == 12)
     #expect(Theme.Station.placeSize(Theme.Station.placeStroke, zoom: 1) == 2)
     #expect(Theme.Station.placeSize(Theme.Station.placeStroke, zoom: 4) == 3.5)
     #expect(Theme.Station.placeSize(Theme.Station.placeStroke, zoom: 16) == 5)
     // Held at the ends while a pinch rubber-bands past them.
-    #expect(Theme.Station.placeSize(Theme.Station.placeDot, zoom: 0.85) == 5)
+    #expect(Theme.Station.placeSize(Theme.Station.placeDot, zoom: 0.85) == 3)
     #expect(Theme.Station.placeSize(Theme.Station.placeDot, zoom: 18) == 12)
   }
 

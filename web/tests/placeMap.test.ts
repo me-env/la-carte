@@ -188,7 +188,7 @@ describe("the reveal (AC 17, 18, 22)", () => {
 
 describe("drawing", () => {
   it("sizes follow the zoom: 1× → min, 4× → halfway, 16× → max", () => {
-    expect([1, 4, 16].map((zoom) => placeSize(PLACE_DOT, zoom))).toEqual([5, 8.5, 12]);
+    expect([1, 4, 16].map((zoom) => placeSize(PLACE_DOT, zoom))).toEqual([3, 7.5, 12]);
     expect([1, 4, 16].map((zoom) => placeSize(PLACE_STROKE, zoom))).toEqual([2, 3.5, 5]);
   });
 

@@ -192,6 +192,25 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
     a curve.
   - **Same layout on both faces.** One layout per payload; reveal changes what is drawn (strokes, roundels, receded
     off-line dots on a lines card), never where labels are.
+- **Place map** — `PlaceMap(map:selected:pick:answer:hiddenPlaces:zoom:center:onTap:)` + `.placeMapFrame()` (spec 051,
+  values in its "Design notes"; web `PlaceMap.svelte`, numbers in `lib/placeMap.ts`): the whole network on 049's
+  paper, panned and zoomed with Apple Maps' manners (iOS a `UIScrollView`: pinch at the fingers, momentum,
+  rubber-banding; web drag, wheel, pinch). Rules engineers follow:
+  - **Sizes never scale with the geometry.** Strokes, casings, roads, dots and rings step with the zoom along one
+    curve, `placeSize(range, zoom)` (min at 1×, max at `placeMaxZoom` 16×, log-linear: 4× is halfway), as Maps
+    thickens roads. Marks (selected, pick, answer) and labels keep a fixed size.
+  - **Every dot alike and neutral** (paper fill, `secondaryInk` ring): no colour, no interchange size, no name while
+    hidden. Landmarks only from `placeMinPlaceZoom` (3×), 049's place style, dropped on collision.
+  - **A hard frame, not a fade.** `Radius.photo` continuous rect + 1 pt `hairline`: a clean edge reads as "move me".
+    The map's paper is the card's paper, so the selection tint shows through it.
+  - **Pending = tint + solid dot.** A selected dot is a 16 pt `ink` dot with a 3 pt paper halo; the whole card
+    (map included) cross-fades to `placeTint`, one step deeper than the paper, never a hue. The solid dot alone
+    carries the state under Increase Contrast.
+  - **Reveal, never a verdict.** The answer is 049's target; a wrong pick keeps its mark receded (`recededInk` dot,
+    paper ×) with its name in `secondaryInk`; no red, no score. The result line (`placeResultFont`, `ink` for
+    "Right", `secondaryInk` for "You picked X · 0.4 km away") has its row reserved on both faces.
+  - **Gallery:** the `PlaceMap` #Preview (fitted, zoomed, selected, right, wrong); full-screen renders
+    `screen-study-place-*` (`ScreenColorTests/StudyRenders`) and the web harness `study-place-*` / `app-study-place*`.
 - Multi-select rows (note directions, spec 014c): checkmark rows (ink `checkmark`, `.isSelected` trait), not `Toggle` switches, so no green or low-contrast track.
 - `ContinueWithGoogleButton(isLoading:action:)` (spec 030c) — Google's "Continue with Google" pill to their
   branding guidelines: Google Sans Medium (bundled subset), the unaltered standard-colour "G" (`Brand.xcassets`),

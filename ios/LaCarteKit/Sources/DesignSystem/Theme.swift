@@ -181,8 +181,8 @@ public enum Theme {
     public static let placeCasing: ClosedRange<CGFloat> = 1...1.5
     public static let placeRoad: ClosedRange<CGFloat> = 0.75...3
     /// Every station's dot, all alike: no size or colour singles one out before the reveal.
-    public static let placeDot: ClosedRange<CGFloat> = 5...12
-    public static let placeDotRing: ClosedRange<CGFloat> = 1...2.5
+    public static let placeDot: ClosedRange<CGFloat> = 3...12
+    public static let placeDotRing: ClosedRange<CGFloat> = 0.75...2.5
     /// The selected dot: solid `ink`, fixed at every zoom, lifted off the lines by a paper halo.
     public static let placeSelected: CGFloat = 16
     public static let placeSelectedHalo: CGFloat = 3
@@ -191,7 +191,7 @@ public enum Theme {
     public static let placePickCrossWidth: CGFloat = 1.5
     public static let placeResultFont = Font.subheadline
     /// The card's paper while a dot is selected: one step deeper than `background`, never a hue.
-    public static let placeTint = ThemeColor(light: 0xEEF0E8, dark: 0x252525, forest: 0x16241B)
+    public static let placeTint = ThemeColor(light: 0xE8EBE1, dark: 0x252525, forest: 0x16241B)
 
     /// The place map's size at `zoom`: the range's bottom at 1×, its top at `placeMaxZoom`, log-linear between (4× is
     /// halfway), held at the ends while a pinch rubber-bands past them.

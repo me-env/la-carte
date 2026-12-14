@@ -20,8 +20,8 @@ export const PLACE_STROKE: SizeRange = [2, 5];
 export const PLACE_CASING: SizeRange = [1, 1.5];
 export const PLACE_ROAD: SizeRange = [0.75, 3];
 /** A station dot's diameter, ring included, and its ring. */
-export const PLACE_DOT: SizeRange = [5, 12];
-export const PLACE_DOT_RING: SizeRange = [1, 2.5];
+export const PLACE_DOT: SizeRange = [3, 12];
+export const PLACE_DOT_RING: SizeRange = [0.75, 2.5];
 /** The selected (and the wrong pick's) mark: a solid dot with a paper halo, fixed at every zoom. */
 export const PLACE_SELECTED = 16;
 export const PLACE_SELECTED_HALO = 3;
