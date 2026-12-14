@@ -82,10 +82,12 @@ describe("labels", () => {
     expect(angleLabel({ prompt: ["neighbours", "1"] })).toBe("Neighbours · 1");
     expect(angleLabel({ prompt: ["lines"] })).toBe("Lines");
     expect(angleLabel({ prompt: ["map"] })).toBe("Map");
+    expect(angleLabel({ prompt: ["place"] })).toBe("Place"); // spec 051 AC 24
   });
 
-  it("knows a map card by its prompt (spec 049 AC 27)", () => {
-    expect([["map"], ["lines"], ["neighbours", "1"]].map((prompt) => isMapCard({ prompt }))).toEqual([
+  it("knows a card drawn on our map by its prompt (spec 049 AC 27, spec 051)", () => {
+    expect([["map"], ["place"], ["lines"], ["neighbours", "1"]].map((prompt) => isMapCard({ prompt }))).toEqual([
+      true,
       true,
       false,
       false,

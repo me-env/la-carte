@@ -22,8 +22,9 @@ export function isKnownType(type: string): type is NoteType {
 }
 
 /** The station card angles this client draws; a card of another (future) angle is skipped like an unknown type.
- *  `map`: either question drawn on a map of the area (spec 049). */
-export const transitAngles = ["neighbours", "lines", "map"] as const;
+ *  `map`: either question drawn on a map of the area (spec 049); `place`: find the station on the network's map
+ *  (spec 051). */
+export const transitAngles = ["neighbours", "lines", "map", "place"] as const;
 
 /** A card or note this client can show: a known type and, for a card with a `transit`, a known angle. */
 export function isKnown(item: { type: string; transit?: { angle: string } | null }): boolean {
@@ -51,6 +52,17 @@ export interface Transit {
   lines: TransitLine[];
   /** The window around the station, `angle` `map` only (null otherwise, absent from an older server). */
   map?: TransitMap | null;
+  /** The station to find on its network's map, `angle` `place` only (null otherwise, absent before spec 051). */
+  place?: TransitPlace | null;
+}
+
+/** A place card's question (spec 051 decision 4): the map is the network's (`GET /networks/{network_id}/map`, cached
+ *  by `version`), the same for every card; `hidden_places` are landmarks not drawn on this card. */
+export interface TransitPlace {
+  network_id: string;
+  version: string;
+  station: string;
+  hidden_places: string[];
 }
 
 /** A map window's station (spec 049 decision 6): `x` east, `y` down, the square is −1…1. `name` only on the asked
@@ -95,6 +107,26 @@ export interface TransitMap {
   base: MapBase;
   /** A short credit, not drawn on the map; `attribution` is the full notice (Study menu). */
   credit: string;
+  attribution: string;
+}
+
+/** A network map's station: `x` east, `y` down, every station within −1…1 (spec 051 decision 5). */
+export interface NetworkMapStation {
+  name: string;
+  x: number;
+  y: number;
+}
+
+/** `GET /networks/{id}/map` (spec 051): the whole network on 049's base map, one frame for every place card.
+ *  `version` is a content hash; `km_per_unit` turns a unit distance into km. */
+export interface NetworkMap {
+  version: string;
+  network: string;
+  km_per_unit: number;
+  stations: NetworkMapStation[];
+  edges: MapEdge[];
+  lines: TransitLine[];
+  base: MapBase;
   attribution: string;
 }
 

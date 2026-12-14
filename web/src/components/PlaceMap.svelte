@@ -1,0 +1,511 @@
+<script lang="ts">
+  import { untrack } from "svelte";
+  import { isShortcut, zoomFor } from "../lib/keys";
+  import {
+    between,
+    casingWidth,
+    clampZoom,
+    fittedViewport,
+    framing,
+    hitTest,
+    pinned,
+    PLACE_DOT,
+    PLACE_DOT_RING,
+    PLACE_KEY_ZOOM,
+    PLACE_PICK_CROSS,
+    PLACE_PICK_CROSS_WIDTH,
+    PLACE_ROAD,
+    PLACE_SELECTED,
+    PLACE_SELECTED_HALO,
+    PLACE_STROKE,
+    PLACE_TAP_SLOP,
+    placeSize,
+    placeStrokes,
+    revealLabels,
+    stationNamed,
+    svgTransform,
+    toScreen,
+    toUnit,
+    unitPath,
+    visiblePlaces,
+    wheelZoom,
+    zoomAt,
+    zoomText,
+    type Viewport,
+  } from "../lib/placeMap";
+  import { isContextPress } from "../lib/pointer";
+  import { mapMetrics, placeText, type Point, type Size } from "../lib/transitMap";
+  import type { NetworkMap } from "../lib/types";
+
+  // A place card's map (spec 051 "Web", "Design notes"): one inline SVG filling its frame. The network (base layers,
+  // casings, line strokes) is drawn in unit coordinates inside one transformed group, strokes with
+  // `vector-effect="non-scaling-stroke"` at the zoom's width; dots, marks and labels are placed in frame px from the
+  // viewport (`lib/placeMap.ts`), so every size stays constant while zooming. While hidden: a press that moves less than
+  // 5 px is a tap (the nearest dot within 22 px), more is a pan; two pointers pinch; the wheel and trackpad pinch zoom
+  // at the pointer; `+` / `-` zoom at the centre. Revealed: framed on the answer (and the wrong pick), then frozen, so
+  // the card's own double-click and right-click (spec 050) work on it. No station name is drawn before the reveal.
+  // The parent keys this component by card, so each card starts in the fitted view.
+  let {
+    map,
+    station,
+    hiddenPlaces,
+    pick,
+    revealed,
+    onSelect,
+  }: {
+    map: NetworkMap;
+    /** The asked station (the answer). */
+    station: string;
+    hiddenPlaces: string[];
+    /** The selected station while hidden, the confirmed one once revealed; null: none. */
+    pick: string | null;
+    revealed: boolean;
+    onSelect: (name: string) => void;
+  } = $props();
+
+  let svg: SVGSVGElement | undefined = $state();
+  let frame = $state<Size>({ width: 0, height: 0 });
+  let viewport = $state<Viewport>(fittedViewport);
+
+  const answer = $derived(stationNamed(map, station));
+  const wrongPick = $derived(pick !== null && pick !== station ? stationNamed(map, pick) : undefined);
+  const selected = $derived(pick === null || revealed ? undefined : stationNamed(map, pick));
+  const zoom = $derived(viewport.zoom);
+  /** Rebuilt when the zoom changes only (a shared edge's offsets are px). */
+  const drawn = $derived(placeStrokes(map, frame, zoom));
+  const dot = $derived(placeSize(PLACE_DOT, zoom));
+  const ring = $derived(placeSize(PLACE_DOT_RING, zoom));
+  /** The base map's path data, once per map. */
+  const parks = $derived(map.base.parks.map((rings) => unitPath(rings, true)));
+  const water = $derived(map.base.water.map((rings) => unitPath(rings, true)));
+  const roads = $derived(map.base.roads.map((road) => unitPath([road], false)));
+
+  $effect(() => {
+    if (!svg) return;
+    const el = svg;
+    const measure = () => {
+      const box = el.getBoundingClientRect();
+      frame = { width: box.width, height: box.height };
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  });
+
+  // ---------- Labels: each text measured once (as the 049 map), in its own unscaled SVG ----------
+
+  const textClass = { station: "text-footnote", place: "text-caption2 font-semibold tracking-map-place" };
+  const halo = "stroke-place-paper";
+  const placeNames = $derived(map.base.places.map((place) => placeText(place.name)));
+  const names = $derived([station, ...(pick !== null && pick !== station ? [pick] : [])]);
+  let measurer: SVGGElement | undefined = $state();
+  let sizes = $state<Record<string, Size>>({});
+  $effect(() => {
+    void [placeNames, names, revealed];
+    if (!measurer) return;
+    const boxes: Record<string, Size> = {};
+    for (const el of measurer.querySelectorAll("text")) {
+      const box = el.getBBox();
+      boxes[`${el.dataset.kind}:${el.textContent}`] = { width: Math.ceil(box.width), height: Math.ceil(box.height) };
+    }
+    sizes = boxes;
+  });
+  const sizeOf = (kind: "station" | "place", text: string): Size => sizes[`${kind}:${text}`] ?? { width: 0, height: 0 };
+
+  const places = $derived(
+    visiblePlaces(map, hiddenPlaces, viewport, frame, (name) => sizeOf("place", placeText(name))),
+  );
+  const answerAt = $derived(answer && toScreen(viewport, frame, answer));
+  const pickAt = $derived(wrongPick && toScreen(viewport, frame, wrongPick));
+  const labels = $derived(
+    revealed && answerAt
+      ? revealLabels(
+          frame,
+          { c: answerAt, diameter: mapMetrics.target, size: sizeOf("station", station) },
+          pickAt && pick ? { c: pickAt, diameter: PLACE_SELECTED, size: sizeOf("station", pick) } : null,
+        )
+      : undefined,
+  );
+
+  // ---------- The view: animated framing on reveal and on `+` / `-` ----------
+
+  let animation = 0;
+  let target: Viewport | null = null;
+
+  const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function stopAnimation() {
+    cancelAnimationFrame(animation);
+    target = null;
+  }
+
+  /** Motion "standard" (0.25 s, ease-in-out); Reduce Motion: a jump. */
+  function animateTo(to: Viewport) {
+    stopAnimation();
+    if (reducedMotion()) {
+      viewport = to;
+      return;
+    }
+    const from = viewport;
+    const start = performance.now();
+    target = to;
+    const step = (now: number) => {
+      const t = Math.min((now - start) / 250, 1);
+      const eased = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+      viewport = between(from, to, eased);
+      if (t < 1) animation = requestAnimationFrame(step);
+      else target = null;
+    };
+    animation = requestAnimationFrame(step);
+  }
+
+  $effect(() => stopAnimation);
+
+  /** Frames the answer once revealed: animated from the hidden card, at once on a card shown revealed (038). */
+  let wasHidden = false;
+  let framed = false;
+  $effect(() => {
+    if (!revealed) {
+      wasHidden = true;
+      return;
+    }
+    if (framed || !answer) return;
+    framed = true;
+    untrack(() => {
+      const to = framing(viewport, frame, answer, wrongPick ?? null);
+      if (wasHidden) animateTo(to);
+      else viewport = to;
+    });
+  });
+
+  function onkeydown(event: KeyboardEvent) {
+    const key = zoomFor(event.key);
+    if (!key || revealed || !isShortcut(event) || document.querySelector("dialog[open], :popover-open")) return;
+    event.preventDefault();
+    const factor = key === "zoomIn" ? PLACE_KEY_ZOOM : 1 / PLACE_KEY_ZOOM;
+    const from = target ?? viewport;
+    const centre = { x: frame.width / 2, y: frame.height / 2 };
+    animateTo(zoomAt(from, frame, centre, clampZoom(from.zoom * factor)));
+  }
+
+  // ---------- Pointers: tap, pan, pinch (hidden card only) ----------
+
+  /** The pointers down on the map, in frame px. */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- gesture bookkeeping, never rendered
+  const pointers = new Map<number, Point>();
+  /** The one-pointer press: a tap until it moves `PLACE_TAP_SLOP` px or turns into a long press, then a pan. */
+  let press: { id: number; start: Point; tap: boolean; panning: boolean } | null = null;
+  let pinch: { distance: number; zoom: number; unit: Point } | null = null;
+  let dragging = $state(false);
+  let overDot = $state(false);
+
+  /** A click sequence that began on the hidden map is the map's: the card's click and double-click don't see it (a
+   *  double-click there is two taps, spec 051 "Web"). */
+  let hiddenAtDown = false;
+  let sequenceHidden = false;
+
+  function local(event: { clientX: number; clientY: number }): Point {
+    const box = svg!.getBoundingClientRect();
+    return { x: event.clientX - box.left, y: event.clientY - box.top };
+  }
+
+  function twoPointers(): { distance: number; mid: Point } {
+    const [a, b] = [...pointers.values()] as [Point, Point];
+    return { distance: Math.max(Math.hypot(a.x - b.x, a.y - b.y), 1), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+  }
+
+  function onpointerdown(event: PointerEvent) {
+    hiddenAtDown = !revealed;
+    if (revealed || isContextPress(event) || event.button !== 0) return;
+    stopAnimation();
+    // A synthetic pointer (a test, the render harness) can't be captured.
+    try {
+      svg!.setPointerCapture(event.pointerId);
+    } catch {
+      /* not an active pointer */
+    }
+    const p = local(event);
+    pointers.set(event.pointerId, p);
+    if (pointers.size === 1) {
+      press = { id: event.pointerId, start: p, tap: true, panning: false };
+    } else {
+      press = null;
+      const { distance, mid } = twoPointers();
+      pinch = { distance, zoom: viewport.zoom, unit: toUnit(viewport, frame, mid) };
+    }
+  }
+
+  function onpointermove(event: PointerEvent) {
+    const p = local(event);
+    const last = pointers.get(event.pointerId);
+    if (!last) {
+      overDot = !revealed && hitTest(map.stations, viewport, frame, p) !== null;
+      return;
+    }
+    pointers.set(event.pointerId, p);
+    if (pinch && pointers.size >= 2) {
+      const { distance, mid } = twoPointers();
+      viewport = pinned(frame, pinch.unit, mid, (pinch.zoom * distance) / pinch.distance);
+      return;
+    }
+    if (!press) return;
+    if (!press.panning) {
+      if (Math.hypot(p.x - press.start.x, p.y - press.start.y) < PLACE_TAP_SLOP) return;
+      press.panning = true;
+      press.tap = false;
+      dragging = true;
+      viewport = pinned(frame, toUnit(viewport, frame, press.start), p, viewport.zoom);
+      return;
+    }
+    viewport = pinned(frame, toUnit(viewport, frame, last), p, viewport.zoom);
+  }
+
+  function release(event: PointerEvent, cancelled: boolean) {
+    if (!pointers.has(event.pointerId)) return;
+    const tap = !cancelled && press?.id === event.pointerId && press.tap && pointers.size === 1;
+    pointers.delete(event.pointerId);
+    if (pointers.size < 2) pinch = null;
+    if (pointers.size === 1) {
+      // One finger left after a pinch: it pans on, never taps.
+      const [[id, p]] = [...pointers.entries()] as [[number, Point]];
+      press = { id, start: p, tap: false, panning: true };
+    } else if (pointers.size === 0) {
+      press = null;
+      dragging = false;
+    }
+    if (tap && !revealed) {
+      const index = hitTest(map.stations, viewport, frame, local(event));
+      if (index !== null) onSelect(map.stations[index]!.name);
+    }
+  }
+
+  /** A long press opens the Study menu (Study's handler); it never selects. */
+  function oncontextmenu() {
+    if (press) press.tap = false;
+  }
+
+  function onclick(event: MouseEvent) {
+    if (event.detail <= 1) sequenceHidden = hiddenAtDown;
+    if (sequenceHidden) event.stopPropagation();
+  }
+
+  function ondblclick(event: MouseEvent) {
+    if (sequenceHidden) event.stopPropagation();
+  }
+
+  /** The wheel and a trackpad pinch (Chromium and Firefox: a wheel with `ctrlKey`; Safari: gesture events) zoom at the
+   *  pointer. Non-passive, so the page neither scrolls nor zooms. */
+  function zoomListeners(node: SVGSVGElement) {
+    type GestureEvent = Event & { scale: number; clientX: number; clientY: number };
+    let gestureZoom = 1;
+    const onwheel = (event: WheelEvent) => {
+      if (revealed) return;
+      event.preventDefault();
+      stopAnimation();
+      viewport = zoomAt(
+        viewport,
+        frame,
+        local(event),
+        wheelZoom(viewport.zoom, event.deltaY, event.deltaMode, event.ctrlKey),
+      );
+    };
+    const ongesturestart = (event: Event) => {
+      event.preventDefault();
+      gestureZoom = viewport.zoom;
+    };
+    // A touch pinch is the pointers' (iOS Safari fires both).
+    const ongesturechange = (event: Event) => {
+      event.preventDefault();
+      if (revealed || pointers.size > 0) return;
+      const gesture = event as GestureEvent;
+      viewport = zoomAt(viewport, frame, local(gesture), gestureZoom * gesture.scale);
+    };
+    node.addEventListener("wheel", onwheel, { passive: false });
+    node.addEventListener("gesturestart", ongesturestart);
+    node.addEventListener("gesturechange", ongesturechange);
+    return () => {
+      node.removeEventListener("wheel", onwheel);
+      node.removeEventListener("gesturestart", ongesturestart);
+      node.removeEventListener("gesturechange", ongesturechange);
+    };
+  }
+
+  const cursor = $derived(
+    revealed ? undefined : dragging ? "cursor-grabbing" : overDot ? "cursor-pointer" : "cursor-grab",
+  );
+  const label = $derived(
+    !revealed ? `Map of ${map.network}` : `Map of ${map.network}: ${station}${wrongPick ? `. Your pick: ${pick}` : ""}`,
+  );
+</script>
+
+<svelte:window {onkeydown} />
+
+{#snippet name(text: string, rect: { x: number; y: number; height: number }, fill: string)}
+  <text
+    class={[textClass.station, halo, fill]}
+    x={rect.x}
+    y={rect.y + rect.height / 2}
+    dominant-baseline="central"
+    paint-order="stroke"
+    stroke-width={2 * mapMetrics.halo}
+    stroke-linejoin="round"
+  >
+    {text}
+  </text>
+{/snippet}
+
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+<svg
+  bind:this={svg}
+  class={["absolute inset-0 size-full touch-none select-none", cursor]}
+  role="img"
+  aria-label={label}
+  data-testid="study.place"
+  data-value={zoomText(zoom)}
+  {onpointerdown}
+  {onpointermove}
+  onpointerup={(event) => release(event, false)}
+  onpointercancel={(event) => release(event, true)}
+  onpointerleave={() => (overDot = false)}
+  {oncontextmenu}
+  {onclick}
+  {ondblclick}
+  {@attach zoomListeners}
+>
+  <g aria-hidden="true">
+    <g transform={svgTransform(viewport, frame)}>
+      {#each parks as d, i (i)}
+        <path class="fill-map-park" fill-rule="evenodd" {d} />
+      {/each}
+      {#each water as d, i (i)}
+        <path class="fill-map-water" fill-rule="evenodd" {d} />
+      {/each}
+      {#each roads as d, i (i)}
+        <path
+          class="fill-transparent stroke-map-road"
+          vector-effect="non-scaling-stroke"
+          stroke-width={placeSize(PLACE_ROAD, zoom)}
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          {d}
+        />
+      {/each}
+      {#each drawn.casings as d, i (i)}
+        <path
+          class="fill-transparent stroke-place-paper"
+          vector-effect="non-scaling-stroke"
+          stroke-width={casingWidth(map.edges[i]!, zoom)}
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          {d}
+        />
+      {/each}
+      {#each drawn.strokes as stroke, i (i)}
+        <path
+          class="fill-transparent"
+          vector-effect="non-scaling-stroke"
+          stroke={stroke.line.color}
+          stroke-width={placeSize(PLACE_STROKE, zoom)}
+          stroke-linecap={stroke.shared ? "butt" : "round"}
+          stroke-linejoin="round"
+          d={stroke.d}
+          data-testid="study.place.stroke"
+        />
+      {/each}
+    </g>
+
+    {#each map.stations as s, i (i)}
+      {@const c = toScreen(viewport, frame, s)}
+      <circle
+        class="fill-place-paper stroke-ink-secondary"
+        cx={c.x}
+        cy={c.y}
+        r={(dot - ring) / 2}
+        stroke-width={ring}
+        data-testid="study.place.dot"
+        data-index={i}
+      />
+    {/each}
+
+    {#each places as place (place.name)}
+      <text
+        class={[textClass.place, halo, "pointer-events-none fill-ink-secondary"]}
+        x={place.rect.x}
+        y={place.rect.y + place.rect.height / 2}
+        dominant-baseline="central"
+        paint-order="stroke"
+        stroke-width={2 * mapMetrics.halo}
+        stroke-linejoin="round"
+        data-testid="study.place.landmark"
+      >
+        {placeText(place.name)}
+      </text>
+    {/each}
+  </g>
+
+  {#if selected}
+    {@const c = toScreen(viewport, frame, selected)}
+    {#key pick}
+      <g
+        class="pointer-events-none place-mark motion-safe:animate-place-mark-in motion-reduce:animate-fade-in"
+        role="img"
+        aria-label="Selected station"
+        data-testid="study.place.selected"
+      >
+        <circle class="fill-place-paper" cx={c.x} cy={c.y} r={PLACE_SELECTED / 2 + PLACE_SELECTED_HALO} />
+        <circle class="fill-ink" cx={c.x} cy={c.y} r={PLACE_SELECTED / 2} />
+      </g>
+    {/key}
+  {/if}
+
+  <!-- Marks and names let the pointer through to the dots under them (a test taps the selected dot again). -->
+  {#if revealed && answerAt}
+    {#if pickAt && pick}
+      {@const h = PLACE_PICK_CROSS / 2}
+      <g class="pointer-events-none" role="img" aria-label="Your pick: {pick}" data-testid="study.place.pick">
+        <circle class="fill-place-paper" cx={pickAt.x} cy={pickAt.y} r={PLACE_SELECTED / 2 + PLACE_SELECTED_HALO} />
+        <circle class="fill-ink-receded" cx={pickAt.x} cy={pickAt.y} r={PLACE_SELECTED / 2} />
+        <path
+          class="stroke-place-paper"
+          stroke-width={PLACE_PICK_CROSS_WIDTH}
+          stroke-linecap="round"
+          d="M{pickAt.x - h} {pickAt.y - h}L{pickAt.x + h} {pickAt.y + h}M{pickAt.x + h} {pickAt.y - h}L{pickAt.x -
+            h} {pickAt.y + h}"
+        />
+      </g>
+    {/if}
+    <g class="pointer-events-none" role="img" aria-label={station} data-testid="study.place.answer">
+      <circle
+        class="fill-place-paper stroke-ink"
+        cx={answerAt.x}
+        cy={answerAt.y}
+        r={(mapMetrics.target - mapMetrics.targetRing) / 2}
+        stroke-width={mapMetrics.targetRing}
+      />
+    </g>
+    {#if labels}
+      <g class="pointer-events-none animate-fade-in" aria-hidden="true">
+        {@render name(station, labels.answer, "fill-ink")}
+        {#if labels.pick && pick}
+          {@render name(pick, labels.pick, "fill-ink-secondary")}
+        {/if}
+      </g>
+    {/if}
+  {/if}
+</svg>
+
+<!-- Each text once, invisible, for its box (as StationMap): the places always, the names only once revealed, so no
+     station name is in the page before the reveal. -->
+<svg class="invisible absolute" width="0" height="0" aria-hidden="true">
+  <g bind:this={measurer}>
+    {#each placeNames as text, i (i)}
+      <text class={textClass.place} data-kind="place">{text}</text>
+    {/each}
+    {#if revealed}
+      {#each names as text (text)}
+        <text class={textClass.station} data-kind="station">{text}</text>
+      {/each}
+    {/if}
+  </g>
+</svg>

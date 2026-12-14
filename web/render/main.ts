@@ -12,12 +12,14 @@
 // study-strip-longnames, study-strip-bis, study-lines-front, study-lines-revealed, deck-stations, editor-station;
 // station maps (spec 049): study-map-front, study-map-revealed, study-map-terminus, study-map-shared, study-map-republique, study-map-sentier,
 // study-linesmap-front, study-linesmap-revealed, study-map-menu, editor-station-map;
+// place cards (spec 051): study-place-front, study-place-zoomed, study-place-selected, study-place-right,
+// study-place-wrong, study-place-gaveup, study-place-loading, study-place-error, editor-station-place;
 // settings, settings-forest, settings-delete, settings-error, tokens-list, tokens-empty, tokens-revoke, tokens-create,
 // tokens-created.
 // The whole app at a route (the desktop shell from 1024 px, web-app.md §14): app-study, app-revealed, app-cards,
 // app-basic, app-person, app-dirty, app-new, app-menu, app-settings, app-tokens; each card type in the shell (§15):
 // app-study-person, app-study-person-revealed, app-study-map, app-study-map-revealed, app-study-linesmap-revealed,
-// app-study-long-revealed, app-study-report.
+// app-study-long-revealed, app-study-report, app-study-place, app-study-place-selected, app-study-place-wrong.
 import { mount, tick } from "svelte";
 import "../src/app.css";
 import App from "../src/App.svelte";
@@ -30,7 +32,8 @@ import Study from "../src/components/Study.svelte";
 import { ApiError, type Api } from "../src/lib/api";
 import { navigate } from "../src/lib/router";
 import type { Session } from "../src/lib/session";
-import type { Card, DeckStats, Note, PersonalToken } from "../src/lib/types";
+import { fittedViewport, stationNamed, toScreen } from "../src/lib/placeMap";
+import type { Card, DeckStats, NetworkMap, Note, PersonalToken } from "../src/lib/types";
 import { CardStyle, cardStyleKey } from "../src/state/cardStyle.svelte";
 import { DeckStore } from "../src/state/deck.svelte";
 import { EditorStore } from "../src/state/editor.svelte";
@@ -46,6 +49,8 @@ import laDefenseMap from "../tests/fixtures/station-map/la-defense-map.json";
 import noteStationMap from "../tests/fixtures/station-map/note-station-map.json";
 import republiqueMap from "../tests/fixtures/station-map/republique-map.json";
 import sentierMap from "../tests/fixtures/station-map/sentier-map.json";
+import chateletPlace from "../tests/fixtures/place/chatelet-place.json";
+import parisNetworkMap from "../tests/fixtures/place/paris-network-map.json";
 import portrait from "./portrait.svg";
 
 const [screen = "", ...options] = location.hash.slice(1).replace(/\/$/, "").split(".");
@@ -111,6 +116,8 @@ const longAnswerLayoutD = card("bd", "Which internal tool owns the service route
 
 /** A station map card (spec 049) from 049a's fixtures. */
 const mapCard = (json: unknown) => json as Card;
+/** Châtelet's place card (spec 051), on 051a's Paris map. */
+const placeCard = chateletPlace as unknown as Card;
 
 /** A station card from the contract's fixtures (spec 039), by station name and angle. */
 function station(name: string, angle = "neighbours"): Card {
@@ -154,7 +161,7 @@ const ladder: DeckStats = {
   reviews_done: 30,
 };
 
-function store(cards: Card[] | ApiError, stats: Partial<DeckStats> = {}) {
+function store(cards: Card[] | ApiError, stats: Partial<DeckStats> = {}, networkMap: unknown = parisNetworkMap) {
   const answer = <T>(value: T | ApiError) =>
     value instanceof ApiError ? Promise.reject(value) : Promise.resolve(value);
   const api = {
@@ -163,6 +170,7 @@ function store(cards: Card[] | ApiError, stats: Partial<DeckStats> = {}) {
     review: () => answer(short),
     updateCard: () => answer(short),
     reportCard: () => answer({}),
+    networkMap: () => (networkMap === null ? new Promise(() => {}) : answer(networkMap)),
   };
   const env = { onSignedOut() {}, aiApp: () => "vibe" as const, copy: async () => {}, open() {} };
   return new StudyStore(api as never, env);
@@ -341,6 +349,7 @@ async function app(path: string, then?: () => void, select?: string, due: Card[]
     note: async (id: string) => notes.find((n) => n.id === id) ?? Promise.reject(new ApiError("notFound")),
     me: async () => ({ id: "u", email: "ada@example.com", provider: "google", created_at: "" }),
     listTokens: async () => tokenList,
+    networkMap: async () => parisNetworkMap,
   };
   const session = { refresh: async () => "ok" };
   mount(App, {
@@ -364,6 +373,16 @@ const typeInto = (testid: string, text: string) => {
 };
 
 const press = (key: string) => void window.dispatchEvent(new KeyboardEvent("keydown", { key }));
+
+/** A tap on a station's dot of the fitted place map, as a pointer does. */
+function tapStation(name: string) {
+  const map = document.querySelector<SVGSVGElement>('[data-testid="study.place"]')!;
+  const box = map.getBoundingClientRect();
+  const p = toScreen(fittedViewport, box, stationNamed(parisNetworkMap as NetworkMap, name)!);
+  const init = { pointerId: 1, button: 0, isPrimary: true, clientX: box.left + p.x, clientY: box.top + p.y };
+  map.dispatchEvent(new PointerEvent("pointerdown", { ...init, bubbles: true }));
+  map.dispatchEvent(new PointerEvent("pointerup", { ...init, bubbles: true }));
+}
 /** Study in the desktop shell with `due` first, revealed by Space as a reader does. */
 const appStudy = (due: Card, reveal = false) => app("/app/", reveal ? () => press(" ") : undefined, undefined, [due]);
 
@@ -376,6 +395,18 @@ const screens: Record<string, () => unknown> = {
   "app-study-map-revealed": () => appStudy(mapCard(chateletMap), true),
   "app-study-linesmap-revealed": () => appStudy(mapCard(chateletLinesMap), true),
   "app-study-long-revealed": () => appStudy(longAnswer, true),
+  "app-study-place": () => appStudy(placeCard),
+  "app-study-place-selected": () => app("/app/", () => tapStation("Les Halles"), undefined, [placeCard]),
+  "app-study-place-wrong": () =>
+    app(
+      "/app/",
+      () => {
+        tapStation("Les Halles");
+        press(" ");
+      },
+      undefined,
+      [placeCard],
+    ),
   "app-study-report": () =>
     app("/app/", () => {
       press(" ");
@@ -440,6 +471,35 @@ const screens: Record<string, () => unknown> = {
       s.reveal();
       s.openReportMenu();
     }),
+  "study-place-front": () => study(store([placeCard])),
+  "study-place-zoomed": () =>
+    study(store([placeCard]), () => {
+      const map = document.querySelector<SVGSVGElement>('[data-testid="study.place"]')!;
+      const box = map.getBoundingClientRect();
+      const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+      map.dispatchEvent(
+        new WheelEvent("wheel", { deltaY: -Math.log(6) / 0.003, clientX: x, clientY: y, cancelable: true }),
+      );
+    }),
+  "study-place-selected": () => study(store([placeCard]), () => tapStation("Les Halles")),
+  "study-place-right": () =>
+    study(store([placeCard]), (s) => {
+      s.selectPlace("Châtelet");
+      s.reveal();
+    }),
+  "study-place-wrong": () =>
+    study(store([placeCard]), (s) => {
+      s.selectPlace("Les Halles");
+      s.reveal();
+    }),
+  "study-place-gaveup": () => study(store([placeCard]), (s) => s.reveal()),
+  "study-place-loading": () => study(store([placeCard], {}, null)),
+  "study-place-error": () => study(store([placeCard], {}, new ApiError("offline"))),
+  "editor-station-place": () => {
+    const note = noteStationMap as unknown as Note;
+    const place = { ...note.cards[0]!, id: `${note.cards[0]!.id}-place`, prompt: ["place"] };
+    return editor(() => new EditorStore(editorApi, editorEnv, "station", { ...note, cards: [...note.cards, place] }));
+  },
   "editor-station-map": () =>
     editor(() => new EditorStore(editorApi, editorEnv, "station", noteStationMap as unknown as Note)),
   "study-milestones": () => study(store([short]), () => document.getElementById("milestones")?.showPopover()),

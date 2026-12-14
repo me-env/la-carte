@@ -1,12 +1,13 @@
 // Study (spec 001 and the specs it grew), the web port of iOS `StudyFeature`: the queue of due cards, reveal, rate,
 // the ladder (021), reports and Ask AI (015, 016), inline edit (010), broken photos (014d / 015), auto-refresh (018)
-// and going back to a rated card to change its rating (038).
+// going back to a rated card to change its rating (038), and place cards' picks and network maps (051).
 // The API decides everything about scheduling; this only shows what it serves.
 
 import { ApiError, type Api } from "../lib/api";
 import { aiLink, askNotice, askText, type AIApp } from "../lib/askAI";
 import { Ladder } from "../lib/ladder";
-import type { Card, Rating, ReportReason } from "../lib/types";
+import { PLACE_CONFIRM_DELAY } from "../lib/placeMap";
+import type { Card, NetworkMap, Rating, ReportReason } from "../lib/types";
 
 export type Phase =
   | { kind: "loading" }
@@ -102,6 +103,14 @@ export class StudyStore {
   /** The index in `history` of the past card shown; null = the live card (or caught up). */
   revisiting = $state<number | null>(null);
   isRerating = $state(false);
+  /** Network maps for place cards, by `Transit.place.version` (spec 051 decision 4): fetched once each. */
+  networkMaps = $state.raw<Record<string, NetworkMap>>({});
+  networkMapFailed = $state(false);
+
+  /** A place card's pick: the dot selected (and when), then the one the reveal confirmed; it belongs to one card. */
+  private pick = $state<{ cardId: string; name: string; at: number } | null>(null);
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, never rendered
+  private mapsInFlight = new Set<string>();
 
   /** Cards whose broken photo was reported this session: sent once, and never served again. */
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, never rendered
@@ -115,7 +124,7 @@ export class StudyStore {
   constructor(
     private readonly api: Pick<
       Api,
-      "dueCards" | "stats" | "review" | "rerate" | "updateCard" | "reportCard" | "sendFeedback"
+      "dueCards" | "stats" | "review" | "rerate" | "updateCard" | "reportCard" | "sendFeedback" | "networkMap"
     >,
     private readonly env: StudyEnvironment,
   ) {}
@@ -177,6 +186,22 @@ export class StudyStore {
     );
   }
 
+  /** The station picked on the live place card: selected while hidden, confirmed once revealed (spec 051). */
+  get placePick(): string | null {
+    return this.pick !== null && this.pick.cardId === this.card?.id ? this.pick.name : null;
+  }
+
+  /** A dot is selected and not yet confirmed: the card takes the place tint. */
+  get isPlacePending(): boolean {
+    return this.placePick !== null && !this.isRevealed && this.revisiting === null;
+  }
+
+  /** The network map a place card is drawn on, once loaded. */
+  networkMapFor(card: Card | undefined): NetworkMap | undefined {
+    const version = card?.transit?.place?.version;
+    return version === undefined ? undefined : this.networkMaps[version];
+  }
+
   /** "8 at risk", "22 to review", "6 new": the ladder's current step, else the loaded batch. */
   get counter(): { count: number; unit: string } {
     return this.ladder?.counter ?? { count: this.cards.length, unit: "to review" };
@@ -231,6 +256,7 @@ export class StudyStore {
         if (index > 0) cards.unshift(...cards.splice(index, 1));
         if (cards[0]?.id !== visible) this.isRevealed = false;
         this.cards = cards;
+        this.loadNetworkMaps();
         if (cards.length > 0) this.phase = { kind: "studying" };
         else if (stats.total === 0) this.phase = { kind: "empty" };
         else this.caughtUp(stats.next_due);
@@ -300,8 +326,59 @@ export class StudyStore {
     this.refreshTimer = undefined;
   }
 
+  // ---------- Network maps (spec 051) ----------
+
+  /** Fetches the map of the shown, live and next place card when it isn't cached or on its way (AC 21). */
+  private loadNetworkMaps() {
+    for (const card of [this.revisited?.card, this.cards[0], this.cards[1]]) {
+      const place = card?.transit?.place;
+      if (!place || place.version in this.networkMaps || this.mapsInFlight.has(place.version)) continue;
+      const version = place.version;
+      this.mapsInFlight.add(version);
+      this.networkMapFailed = false;
+      this.api.networkMap(place.network_id).then(
+        (map) => {
+          this.mapsInFlight.delete(version);
+          this.networkMaps = { ...this.networkMaps, [version]: map };
+        },
+        () => {
+          this.mapsInFlight.delete(version);
+          this.networkMapFailed = true;
+        },
+      );
+    }
+  }
+
+  /** "Try again" under a map that failed to load. */
+  retryNetworkMap() {
+    this.loadNetworkMaps();
+  }
+
   // ---------- Studying ----------
 
+  /** A tap on a place card's dot (decision 7): selects it, moves the selection, or, on the selected dot at least
+   *  `PLACE_CONFIRM_DELAY` after selecting it, confirms it (the reveal). A quick double tap only selects. */
+  selectPlace(name: string) {
+    const card = this.card;
+    if (
+      !card ||
+      card.transit?.angle !== "place" ||
+      this.phase.kind !== "studying" ||
+      this.isRevealed ||
+      this.editing ||
+      this.isReviewing ||
+      this.revisiting !== null
+    )
+      return;
+    const now = Date.now();
+    if (this.placePick === name) {
+      if (now - this.pick!.at >= PLACE_CONFIRM_DELAY) this.reveal();
+      return;
+    }
+    this.pick = { cardId: card.id, name, at: now };
+  }
+
+  /** With a place card's selection, the reveal confirms it (the pick stays for the result). */
   reveal() {
     if (this.phase.kind !== "studying" || this.editing || this.revisiting !== null) return;
     this.isRevealed = true;
@@ -321,7 +398,9 @@ export class StudyStore {
         this.isReviewing = false;
         this.remember({ card: reviewed, rating });
         this.isRevealed = false;
+        this.pick = null;
         this.cards = this.cards.filter((c) => c.id !== card.id);
+        this.loadNetworkMaps();
         if (this.cards.length === 0) this.fetchQueue(true);
         else this.fetchLadder(true);
       },
@@ -343,6 +422,7 @@ export class StudyStore {
     this.revisiting = (this.revisiting ?? this.history.length) - 1;
     this.notice = null;
     this.editFailed = false;
+    this.loadNetworkMaps();
   }
 
   /** Esc: back to the live card. */
@@ -444,7 +524,9 @@ export class StudyStore {
       () => {
         this.isReviewing = false;
         this.isRevealed = false;
+        this.pick = null;
         this.cards = this.cards.filter((c) => c.id !== card.id);
+        this.loadNetworkMaps();
         this.show({ kind: "reported" });
         // The API holds the card: the counter drops it, without a step notice.
         if (this.cards.length === 0) this.fetchQueue(false);
@@ -501,6 +583,7 @@ export class StudyStore {
     if (side === "front" && this.card?.id === cardId) {
       this.cards = this.cards.slice(1);
       this.isRevealed = false;
+      this.loadNetworkMaps();
     }
     if (this.reportedBrokenPhotos.has(cardId)) {
       if (this.cards.length === 0 && this.phase.kind === "studying") this.fetchQueue(false);

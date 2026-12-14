@@ -57,16 +57,16 @@ export function linesLabel(station: string, lines: TransitLine[], revealed: bool
     : `${station}: ${lines.length} lines`;
 }
 
-/** A station's map card (spec 049 decision 1): its network is drawn on our OpenStreetMap base map. */
+/** A station card drawn on our OpenStreetMap base map: a map card (spec 049 decision 1) or a place card (spec 051). */
 export function isMapCard(card: Pick<NoteCard, "prompt">): boolean {
-  return card.prompt[0] === "map";
+  return card.prompt[0] === "map" || card.prompt[0] === "place";
 }
 
 /** The base map's credit under a mapped station (spec 049 AC 27). `Note.station.attribution` is the network data's
  *  only; the map's full notice comes with each map card, not with the note. */
 export const mapCredit = "Map data © OpenStreetMap contributors (ODbL)";
 
-/** A station card's name in the editor (AC 25): "Neighbours · 1", "Lines", "Map". */
+/** A station card's name in the editor (AC 25): "Neighbours · 1", "Lines", "Map", "Place" (spec 051 AC 24). */
 export function angleLabel(card: Pick<NoteCard, "prompt">): string {
   const [angle = "", line] = card.prompt;
   const name = angle.charAt(0).toUpperCase() + angle.slice(1);

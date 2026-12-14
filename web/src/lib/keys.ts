@@ -33,6 +33,13 @@ const commands: Record<string, Command> = {
   Escape: "escape",
 };
 
+/** A hidden place card's map zooms with `+` (or `=`, the same key unshifted) and `-` (spec 051). */
+const zoomKeys: Record<string, "zoomIn" | "zoomOut"> = { "+": "zoomIn", "=": "zoomIn", "-": "zoomOut" };
+
+export function zoomFor(key: string): "zoomIn" | "zoomOut" | undefined {
+  return Object.hasOwn(zoomKeys, key) ? zoomKeys[key] : undefined;
+}
+
 export function ratingFor(key: string): Rating | undefined {
   return Object.hasOwn(ratingKeys, key) ? ratingKeys[key] : undefined;
 }

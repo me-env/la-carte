@@ -4,6 +4,8 @@
 // station-map/: spec 049. The four cards are 049a's committed client fixtures (api/tests/fixtures/station-map/);
 // networks-map.json and note-station-map.json are GET /networks and Châtelet's GET /notes/{id} after POST /networks
 // Paris metro, lines 1, 4, 8, 9, on the 049a API.
+// place/: spec 051, 051a's committed client fixtures (api/tests/fixtures/place/): Châtelet's and La Défense's place
+// cards and the Paris GET /networks/{id}/map.
 import { describe, expect, it } from "vitest";
 import type {
   AnalyticsConfig,
@@ -15,6 +17,8 @@ import type {
   MapStation,
   Me,
   Network,
+  NetworkMap,
+  NetworkMapStation,
   Note,
   NoteCard,
   PersonalToken,
@@ -22,6 +26,7 @@ import type {
   Station,
   Transit,
   TransitMap,
+  TransitPlace,
 } from "../src/lib/types";
 import { isKnown } from "../src/lib/types";
 import analyticsConfig from "./fixtures/analytics-config.json";
@@ -38,6 +43,9 @@ import notePerson from "./fixtures/note-person.json";
 import networks from "./fixtures/networks.json";
 import noteStation from "./fixtures/note-station.json";
 import notes from "./fixtures/notes.json";
+import chateletPlace from "./fixtures/place/chatelet-place.json";
+import laDefensePlace from "./fixtures/place/la-defense-place.json";
+import parisNetworkMap from "./fixtures/place/paris-network-map.json";
 import report from "./fixtures/report.json";
 import chateletLines from "./fixtures/station-map/chatelet-lines.json";
 import chateletMap from "./fixtures/station-map/chatelet-map.json";
@@ -141,6 +149,62 @@ describe("decoding real API responses", () => {
   it("a strip or lines card from a server before 049 has no `map` key and still decodes", () => {
     const cards = decode<Card[]>(cardsDueStation);
     expect(cards.every((card) => card.transit!.map === undefined)).toBe(true);
+  });
+
+  it("place cards (Châtelet, La Défense; spec 051 AC 25): shown, with their place", () => {
+    const transitKeys = keys<Transit>(
+      "angle",
+      "network",
+      "line",
+      "stops",
+      "hidden",
+      "from",
+      "to",
+      "lines",
+      "map",
+      "place",
+    );
+    for (const [json, station] of [
+      [chateletPlace, "Châtelet"],
+      [laDefensePlace, "La Défense"],
+    ] as const) {
+      const card = decode<Card>(json);
+      expect(sorted(card)).toEqual(cardKeys);
+      expect(sorted(card.transit!)).toEqual(transitKeys);
+      expect([card.prompt, card.answer, card.transit!.angle, card.transit!.map, isKnown(card)]).toEqual([
+        ["place"],
+        [],
+        "place",
+        null,
+        true,
+      ]);
+      const place = card.transit!.place!;
+      expect(sorted(place)).toEqual(keys<TransitPlace>("network_id", "version", "station", "hidden_places"));
+      expect([place.station, place.version]).toEqual([station, decode<NetworkMap>(parisNetworkMap).version]);
+    }
+    expect(decode<Card>(chateletPlace).transit!.lines.map((line) => line.line)).toEqual(["1", "4", "7", "11", "14"]);
+    expect(decode<Card>(chateletPlace).transit!.place!.hidden_places).toEqual([]);
+  });
+
+  it("a station card from a server before 051 has no `place` key and still decodes", () => {
+    const cards = [...decode<Card[]>(cardsDueStation), decode<Card>(chateletMap)];
+    expect(cards.every((card) => card.transit!.place === undefined)).toBe(true);
+  });
+
+  it("GET /networks/{id}/map: NetworkMap (spec 051 AC 25)", () => {
+    const map = decode<NetworkMap>(parisNetworkMap);
+    expect(sorted(map)).toEqual(
+      keys<NetworkMap>("version", "network", "km_per_unit", "stations", "edges", "lines", "base", "attribution"),
+    );
+    expect([map.network, map.stations.length, map.lines.length]).toEqual(["Paris metro", 321, 16]);
+    expect(sorted(map.stations[0]!)).toEqual(keys<NetworkMapStation>("name", "x", "y"));
+    expect(map.stations.every((s) => Math.max(Math.abs(s.x), Math.abs(s.y)) <= 1)).toBe(true);
+    expect(sorted(map.edges[0]!)).toEqual(keys<MapEdge>("a", "b", "lines", "points"));
+    expect(sorted(map.lines[0]!)).toEqual(["color", "line", "text_color"]);
+    expect(sorted(map.base)).toEqual(keys<MapBase>("water", "parks", "roads", "places"));
+    expect(sorted(map.base.places[0]!)).toEqual(keys<MapPlace>("name", "x", "y"));
+    expect(map.km_per_unit).toBeGreaterThan(0);
+    expect(map.attribution).toMatch(/^Map data © OpenStreetMap contributors \(ODbL\)/);
   });
 
   it("GET /notes/{id} of a mapped station lists its map card (spec 049)", () => {

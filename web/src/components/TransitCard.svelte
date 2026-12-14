@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { resultText } from "../lib/placeMap";
   import { linesLabel, metrics, stripLabel, stripRows } from "../lib/transit";
-  import type { Card } from "../lib/types";
+  import type { Card, NetworkMap } from "../lib/types";
   import LineRoundel from "./LineRoundel.svelte";
+  import PlaceMap from "./PlaceMap.svelte";
   import StationMap from "./StationMap.svelte";
 
   // A station card's face (spec 039 ACs 17–22, "Design notes"). `neighbours`: the line strip in a fixed 340 px column
@@ -12,8 +14,25 @@
   // classes: stop rows min-h-14 (56 px; 48 from md, so a 5-stop strip fits Study's 600 px column), termini rows
   // min-h-11 (44), the dot column w-9 (36). `map` (spec 049): either question on a small map of the area, the "?" or
   // the lines block under it; no inline edit (CardFace), the Study menu carries the map's attribution. A map card
-  // without its `map` falls back to the card's text sides.
-  let { card, revealed }: { card: Card; revealed: boolean } = $props();
+  // without its `map` falls back to the card's text sides. `place` (spec 051): the name and its filled roundels, the
+  // network's map filling the rest of the stage, the result line's row under it (reserved on both faces); while the map
+  // loads a spinner, on failure "Try again". The study stage owns the tint (`place-pending`).
+  let {
+    card,
+    revealed,
+    place,
+  }: {
+    card: Card;
+    revealed: boolean;
+    /** A place card's map and pick, from Study's store. */
+    place?: {
+      map: NetworkMap | undefined;
+      failed: boolean;
+      pick: string | null;
+      onSelect: (name: string) => void;
+      onRetry: () => void;
+    };
+  } = $props();
 
   const transit = $derived(card.transit!);
   const color = $derived(transit.line?.color);
@@ -91,10 +110,84 @@
 {/snippet}
 
 <div
-  class={["mx-auto w-full", transit.angle === "neighbours" ? "max-w-strip" : "max-w-card"]}
+  class={[
+    "mx-auto w-full",
+    transit.angle === "place" && transit.place && place
+      ? "flex flex-col self-stretch"
+      : transit.angle === "neighbours"
+        ? "max-w-strip"
+        : "max-w-card",
+  ]}
   data-testid="study.front"
 >
-  {#if transit.angle === "map" && transit.map}
+  {#if transit.angle === "place" && transit.place && place}
+    {@const map = place.map}
+    {@const result = map && revealed ? resultText(map, transit.place.station, place.pick) : ""}
+    <div class="flex flex-col items-center gap-4">
+      <p
+        class="text-center text-card-1 font-medium tracking-title text-balance card-wrap text-ink"
+        data-testid="study.place.station"
+      >
+        {name}
+      </p>
+      <div class="flex flex-wrap justify-center gap-2" role="group" aria-label="Lines">
+        {#each transit.lines as line (line.line)}
+          <LineRoundel {line} size={44} testid="study.lines.roundel" />
+        {/each}
+      </div>
+    </div>
+    <div class="mt-6 flex min-h-0 flex-1 flex-col" data-testid={revealed ? "study.back" : undefined}>
+      <!-- The frame: a hard rounded clip with a hairline, transparent, so the card's tint shows through it. -->
+      <div class="relative min-h-50 flex-1 overflow-hidden rounded-sheet border border-hairline">
+        {#if map}
+          {#key card.id}
+            <PlaceMap
+              {map}
+              station={transit.place.station}
+              hiddenPlaces={transit.place.hidden_places}
+              pick={place.pick}
+              {revealed}
+              onSelect={place.onSelect}
+            />
+          {/key}
+        {:else if place.failed}
+          <div class="absolute inset-0 grid place-content-center justify-items-center gap-3 p-4 text-center">
+            <p class="text-footnote text-ink-secondary">Couldn't load the map.</p>
+            <button
+              type="button"
+              class="min-h-11 cursor-pointer rounded-row px-4 text-subheadline ring-1 ring-ink/16 focus-ring hover:bg-hairline"
+              data-testid="study.place.retry"
+              onclick={(event) => {
+                event.stopPropagation();
+                place.onRetry();
+              }}
+            >
+              Try again
+            </button>
+          </div>
+        {:else}
+          <div class="absolute inset-0 grid place-items-center" data-testid="study.place.loading" role="status">
+            <span
+              class="size-6 animate-spin rounded-full border-2 border-ink-secondary border-t-transparent motion-reduce:animate-pulse-mark"
+              aria-label="Loading the map"
+            ></span>
+          </div>
+        {/if}
+      </div>
+      <!-- One line, reserved on both faces, so nothing moves on reveal: "Right", "You picked …", or empty. -->
+      <p class="mt-2 grid text-center text-subheadline">
+        <span class="invisible col-start-1 row-start-1" aria-hidden="true">Right</span>
+        {#if revealed}
+          <span
+            class={["col-start-1 row-start-1 animate-fade-in", result === "Right" ? "text-ink" : "text-ink-secondary"]}
+            data-testid="study.place.result"
+          >
+            {result}
+          </span>
+        {/if}
+      </p>
+    </div>
+  {:else if transit.angle === "map" && transit.map}
     <!-- A station map (spec 049): the map, then at 24 px the answer slot ("?", then the name) or the lines block. -->
     <div class="flex flex-col items-center gap-6">
       <!-- The map shrinks to leave the answer its room in a short stage (a 600 px desktop column), so the "?" and the

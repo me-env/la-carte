@@ -167,7 +167,14 @@
   {#if detail}<p class="text-subheadline text-ink-secondary">{detail}</p>{/if}
 {/snippet}
 
-<div class="h-dvh md:grid md:place-items-center">
+<!-- On a place card the screen is the card's paper: it takes the place tint while a dot is selected (spec 051). -->
+<div
+  class={[
+    "h-dvh md:grid md:place-items-center",
+    !store.revisited && store.card?.transit?.angle === "place" && "bg-place-paper transition-colors",
+    store.isPlacePending && "place-pending",
+  ]}
+>
   <div class="flex h-dvh flex-col safe-area md:h-study md:max-h-dvh md:w-full md:max-w-measure">
     <header id="study-bar" class="flex items-center justify-between gap-2 p-4 lg:py-6">
       {#if onDeck}

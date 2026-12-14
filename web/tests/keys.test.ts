@@ -1,6 +1,15 @@
 // Spec 034 AC 11: the keys, keyup commit, auto-repeat ignored, held-arrow relabel, no modifiers, not in text fields.
 import { describe, expect, it } from "vitest";
-import { commandFor, isSaveKey, isShortcut, modifierKey, navCommandFor, ratingFor, RatingKeys } from "../src/lib/keys";
+import {
+  commandFor,
+  isSaveKey,
+  isShortcut,
+  modifierKey,
+  navCommandFor,
+  ratingFor,
+  RatingKeys,
+  zoomFor,
+} from "../src/lib/keys";
 
 const event = (
   key: string,
@@ -47,6 +56,17 @@ describe("keys", () => {
       "escape",
     ]);
     expect(commandFor("x")).toBeUndefined();
+  });
+
+  it("maps + and = to zoom in, - to zoom out (spec 051 AC 12), nothing else", () => {
+    expect(["+", "=", "-", "_", "0", "toString"].map(zoomFor)).toEqual([
+      "zoomIn",
+      "zoomIn",
+      "zoomOut",
+      undefined,
+      undefined,
+      undefined,
+    ]);
   });
 
   it("ignores modified keys and keys typed in a text field", () => {
