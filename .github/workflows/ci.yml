@@ -439,6 +439,7 @@ jobs:
             tests: >-
               -only-testing:LaCarteUITests/TransitUITests
               -only-testing:LaCarteUITests/StationMapUITests
+              -only-testing:LaCarteUITests/PlaceMapUITests
           - name: rest
             tests: >-
               -only-testing:LaCarteUITests
@@ -472,6 +473,7 @@ jobs:
               -skip-testing:LaCarteUITests/MarketingUITests
               -skip-testing:LaCarteUITests/TransitUITests
               -skip-testing:LaCarteUITests/StationMapUITests
+              -skip-testing:LaCarteUITests/PlaceMapUITests
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90  # v1.7.0

@@ -1,7 +1,8 @@
 import XCTest
 
 /// Spec 049 (iOS, 049b): Paris station cards drawn on a small map. Deck = `LA_CARTE_API=mock-station-map`
-/// (`[Card].stationMapFixtures`), served in this order: Châtelet map, Châtelet lines map (a separate note in the mock),
+/// (`[Card].stationMapFixtures`), served after spec 051's two place cards (skipped here, `PlaceMapUITests`) in this
+/// order: Châtelet map, Châtelet lines map (a separate note in the mock),
 /// La Défense, Grands Boulevards, République, Sentier. The map square is one accessibility element (`study.map`), so
 /// which names are drawn is judged on the screenshots (and asserted per label on the web, `web/e2e/station-map.spec.ts`);
 /// here: structure, the reveal (nothing moves, the map's pixels don't change), no credit on the card (decision 17: it
@@ -30,6 +31,7 @@ final class StationMapUITests: XCTestCase {
     for appearance in [XCUIDevice.Appearance.light, .dark] {
       XCUIDevice.shared.appearance = appearance
       let app = launch(api: .mockStationMap)
+      skipPlaceCards(app)
 
       // AC 19: Châtelet's map, "?" under it, no credit on the card; no strip, no rating row, the name nowhere.
       waitForAnswer(app, "?")
@@ -108,6 +110,7 @@ final class StationMapUITests: XCTestCase {
   func testStationMap_forest() {
     XCUIDevice.shared.appearance = .light
     let app = launch(api: .mockStationMap, theme: "forest")
+    skipPlaceCards(app)
     waitForAnswer(app, "?")
     snapshot("study-map-forest", appearance: .light)
     el(app, "study.card").tap()
@@ -133,6 +136,7 @@ final class StationMapUITests: XCTestCase {
     for appearance in [XCUIDevice.Appearance.light, .dark] {
       XCUIDevice.shared.appearance = appearance
       let app = launch(api: .mockStationMap)
+      skipPlaceCards(app)
       waitForAnswer(app, "?")
       el(app, "study.card").tap()
       waitForLabel(el(app, "study.back"), "Châtelet")
@@ -207,7 +211,9 @@ final class StationMapUITests: XCTestCase {
       XCTAssertTrue(credit.label.contains("OpenStreetMap"), "map credit: \(credit.label)")
       XCTAssertGreaterThanOrEqual(credit.frame.minY, el(app, "editor.station.attribution").frame.maxY - 0.5,
                                   "the OSM credit not under the network's attribution")
-      assertReadableOutsideMap(app)
+      // The station view's roundels keep their "?" face at opacity 0 (TransitLinesRow); XCUITest lists it as a text on
+      // top of the line number (seen since spec 051's place notes). Not drawn: skipped here (VoiceOver is deferred).
+      assertReadableOutsideMap(app, ignoring: ["?"])
       snapshot("editor-station-map", appearance: appearance)
       app.terminate()
     }
@@ -273,6 +279,20 @@ final class StationMapUITests: XCTestCase {
   }
 
   // MARK: - helpers
+
+  /// Spec 051: the mock serves La Défense's and Châtelet's place cards first; give up on each and rate Got it.
+  @MainActor
+  private func skipPlaceCards(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+    for name in ["La Défense", "Châtelet"] {
+      waitForLabel(el(app, "study.place.station"), name, file: file, line: line)
+      XCTAssertTrue(el(app, "study.place").waitFor(timeout: 10), "\(name): no place map", file: file, line: line)
+      el(app, "study.reveal").tap()
+      XCTAssertTrue(el(app, "study.rate.good").waitFor(timeout: 5), "\(name): no rating row", file: file, line: line)
+      el(app, "study.rate.good").tap()
+    }
+    XCTAssertTrue(el(app, "study.map").waitFor(timeout: 10), "no 049 map card after the place cards", file: file, line: line)
+    Thread.sleep(forTimeInterval: 0.6)
+  }
 
   /// Reveals the current map card, checks its names in the label, snapshots front + revealed, rates Good first.
   @MainActor
@@ -421,14 +441,16 @@ final class StationMapUITests: XCTestCase {
 
   /// `assertTextsReadable` without the map square's own texts (it holds the drawn labels and their halo copies).
   @MainActor
-  private func assertReadableOutsideMap(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+  private func assertReadableOutsideMap(_ app: XCUIApplication, ignoring: Set<String> = [],
+                                        file: StaticString = #filePath, line: UInt = #line) {
     let map = el(app, "study.map")
     let square = map.exists ? map.frame : .null
     let window = app.windows.firstMatch.frame
     // One tree snapshot, not one query per text: the map's ~150 stacked texts made per-element queries take minutes.
     var texts: [(label: String, frame: CGRect)] = []
     func walk(_ node: XCUIElementSnapshot) {
-      if node.elementType == .staticText, !node.frame.isEmpty, node.frame.intersects(window), !square.contains(node.frame) {
+      if node.elementType == .staticText, !node.frame.isEmpty, node.frame.intersects(window), !square.contains(node.frame),
+         !ignoring.contains(node.label) {
         texts.append((node.label, node.frame))
       }
       node.children.forEach(walk)

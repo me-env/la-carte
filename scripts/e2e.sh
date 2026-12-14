@@ -112,6 +112,8 @@ done
 # Spec 039 imports Lyon metro line A into the EMPTY API (POST /networks; Paris is drawn as maps since spec 049),
 # studies Perrache's strip and removes the network again (DELETE /networks/{id}: net zero; Transit runs after Study).
 # Spec 049 imports Paris metro line 1 (map cards), studies La Défense's map and removes the network again (net zero).
+# Spec 051 imports Paris metro line 1 with only the place angle, taps La Défense on the network map, rates it Got it and
+# removes the network again (net zero).
 # Spec 046 #21 long-presses the EMPTY API's empty deck, sends feedback (POST /feedback), finds it with MCP
 # list_feedback and closes it (no card change).
 stage "e2e: live UI tests (ios-ui-test.sh)"
@@ -125,6 +127,7 @@ DEFAULT_ONLY=(
   "-only-testing:LaCarteUITests/NotesUITests/testNotesStudy_unreachablePhoto_liveAPI"
   "-only-testing:LaCarteUITests/RerateUITests/testRerate_rateBackRerate_liveAPI"
   "-only-testing:LaCarteUITests/ReportUITests/testReport_dropCard_liveAPI"
+  "-only-testing:LaCarteUITests/PlaceMapUITests/testPlace_importedPlace_liveAPI"
   "-only-testing:LaCarteUITests/StationMapUITests/testStationMap_importedMap_liveAPI"
   "-only-testing:LaCarteUITests/StudyEditUITests/testStudyEdit_appendToBack_liveAPI"
   "-only-testing:LaCarteUITests/StudyLatencyUITests/testStudyLatency_loggedAndForwarded_liveAPI"
