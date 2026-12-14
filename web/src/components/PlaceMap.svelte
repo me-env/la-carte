@@ -20,14 +20,13 @@
     PLACE_STROKE,
     PLACE_TAP_SLOP,
     placeSize,
+    placeLabels,
     placeStrokes,
-    revealLabels,
     stationNamed,
     svgTransform,
     toScreen,
     toUnit,
     unitPath,
-    visiblePlaces,
     wheelZoom,
     zoomAt,
     zoomText,
@@ -113,19 +112,18 @@
   });
   const sizeOf = (kind: "station" | "place", text: string): Size => sizes[`${kind}:${text}`] ?? { width: 0, height: 0 };
 
-  const places = $derived(
-    visiblePlaces(map, hiddenPlaces, viewport, frame, (name) => sizeOf("place", placeText(name))),
-  );
   const answerAt = $derived(answer && toScreen(viewport, frame, answer));
   const pickAt = $derived(wrongPick && toScreen(viewport, frame, wrongPick));
+  /** The selected and the pick's mark: the solid dot and its halo. */
+  const markSize = PLACE_SELECTED + 2 * PLACE_SELECTED_HALO;
+  /** Landmarks and the revealed names, placed by the rule in `lib/placeMap.ts`. */
   const labels = $derived(
-    revealed && answerAt
-      ? revealLabels(
-          frame,
-          { c: answerAt, diameter: mapMetrics.target, size: sizeOf("station", station) },
-          pickAt && pick ? { c: pickAt, diameter: PLACE_SELECTED, size: sizeOf("station", pick) } : null,
-        )
-      : undefined,
+    placeLabels(map, hiddenPlaces, viewport, frame, (name) => sizeOf("place", placeText(name)), {
+      selected: selected ? { c: toScreen(viewport, frame, selected), diameter: markSize } : null,
+      answer:
+        revealed && answerAt ? { c: answerAt, diameter: mapMetrics.target, size: sizeOf("station", station) } : null,
+      pick: revealed && pickAt && pick ? { c: pickAt, diameter: markSize, size: sizeOf("station", pick) } : null,
+    }),
   );
 
   // ---------- The view: animated framing on reveal and on `+` / `-` ----------
@@ -162,7 +160,8 @@
 
   $effect(() => stopAnimation);
 
-  /** Frames the answer once revealed: animated from the hidden card, at once on a card shown revealed (038). */
+  /** Frames the answer once revealed: animated from the hidden card, at once on a card shown revealed (038). Waits
+   *  for the frame's size: framing a 0 × 0 frame would keep the fitted view. */
   let wasHidden = false;
   let framed = false;
   $effect(() => {
@@ -170,7 +169,7 @@
       wasHidden = true;
       return;
     }
-    if (framed || !answer) return;
+    if (framed || !answer || frame.width === 0 || frame.height === 0) return;
     framed = true;
     untrack(() => {
       const to = framing(viewport, frame, answer, wrongPick ?? null);
@@ -428,7 +427,7 @@
       />
     {/each}
 
-    {#each places as place (place.name)}
+    {#each labels.places as place (place.name)}
       <text
         class={[textClass.place, halo, "pointer-events-none fill-ink-secondary"]}
         x={place.rect.x}
@@ -484,7 +483,7 @@
         stroke-width={mapMetrics.targetRing}
       />
     </g>
-    {#if labels}
+    {#if labels.answer}
       <g class="pointer-events-none animate-fade-in" aria-hidden="true">
         {@render name(station, labels.answer, "fill-ink")}
         {#if labels.pick && pick}
@@ -493,12 +492,10 @@
       </g>
     {/if}
   {/if}
-</svg>
 
-<!-- Each text once, invisible, for its box (as StationMap): the places always, the names only once revealed, so no
-     station name is in the page before the reveal. -->
-<svg class="invisible absolute" width="0" height="0" aria-hidden="true">
-  <g bind:this={measurer}>
+  <!-- Each text once, invisible, for its box: the places always, the names only once revealed, so no station name is
+       in the page before the reveal. Inside the map's SVG, so the frame holds one media element. -->
+  <g class="invisible" aria-hidden="true" bind:this={measurer}>
     {#each placeNames as text, i (i)}
       <text class={textClass.place} data-kind="place">{text}</text>
     {/each}

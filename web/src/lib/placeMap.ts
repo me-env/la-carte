@@ -252,17 +252,107 @@ export function casingWidth(edge: MapEdge, zoom: number): number {
 }
 
 // ---------- Labels ----------
+//
+// The rule, the same on iOS (all in frame px; a box "clears" another when they don't overlap):
+// 1. Landmarks (from `PLACE_MIN_PLACE_ZOOM`, minus `hidden_places`), in server order, each centred on its point: kept
+//    only if its box lies fully inside the frame inset by `PLACE_LABEL_INSET`, clears every station dot's box grown by
+//    `PLACE_DOT_CLEARANCE`, and, grown by `PLACE_LABEL_CLEARANCE`, clears every mark drawn (selected; answer, pick) and
+//    every landmark kept before it.
+// 2. Revealed names, the answer's then the pick's. Sides in order: the answer's right, left, above, below; the pick's
+//    the side opposite the answer's first, then the others in that order. A side's box is `labelRect`. Take the first
+//    side whose box is inside the frame, clears the other marks and (the pick) the answer's name, all grown by
+//    `PLACE_LABEL_CLEARANCE`, and clears every line stroke (an edge's track grown by half its casing width) and every
+//    landmark of step 1 grown by `PLACE_LABEL_CLEARANCE`; else the first inside the frame that clears the marks and
+//    the answer's name; else the first inside the frame; else the first side.
+// 3. A landmark of step 1 whose box, grown by `PLACE_LABEL_CLEARANCE`, overlaps a name of step 2 is dropped.
 
 export type LabelSide = "right" | "left" | "above" | "below";
 const sides: LabelSide[] = ["right", "left", "above", "below"];
 const opposite: Record<LabelSide, LabelSide> = { right: "left", left: "right", above: "below", below: "above" };
 
+/** Landmarks keep this far inside the frame's edges. */
+export const PLACE_LABEL_INSET = 8;
+/** The room a landmark keeps around a station dot. */
+export const PLACE_DOT_CLEARANCE = 2;
+/** The room a label keeps around marks and other labels. */
+export const PLACE_LABEL_CLEARANCE = 4;
+
+/** A mark drawn on the map: its centre and its outer diameter (halo or ring included). */
+export interface PlaceMark {
+  c: Point;
+  diameter: number;
+}
+
+/** A named mark: its label's size too. */
+export interface NamedMark extends PlaceMark {
+  size: Size;
+}
+
+/** One straight piece of an edge's track, in frame px, and half its casing's width. */
+export interface TrackSegment {
+  a: Point;
+  b: Point;
+  halfWidth: number;
+}
+
 const intersects = (r: Rect, s: Rect) =>
   r.x < s.x + s.width && s.x < r.x + r.width && r.y < s.y + s.height && s.y < r.y + r.height;
-const inside = (r: Rect, frame: Size) =>
-  r.x >= 0 && r.y >= 0 && r.x + r.width <= frame.width && r.y + r.height <= frame.height;
+const grow = (r: Rect, by: number): Rect => ({
+  x: r.x - by,
+  y: r.y - by,
+  width: r.width + 2 * by,
+  height: r.height + 2 * by,
+});
+const inside = (r: Rect, frame: Size, inset = 0) =>
+  r.x >= inset && r.y >= inset && r.x + r.width <= frame.width - inset && r.y + r.height <= frame.height - inset;
+/** Clear of every box, with `PLACE_LABEL_CLEARANCE` between. */
+const clearOf = (r: Rect, boxes: Rect[]) => boxes.every((box) => !intersects(grow(r, PLACE_LABEL_CLEARANCE), box));
 
-/** A label's box on one side of a mark of `diameter` px centred at `c`. */
+export function markRect({ c, diameter }: PlaceMark): Rect {
+  return { x: c.x - diameter / 2, y: c.y - diameter / 2, width: diameter, height: diameter };
+}
+
+/** Whether the segment `a`–`b` crosses or touches the box (Liang–Barsky clipping). */
+export function segmentHitsRect(a: Point, b: Point, r: Rect): boolean {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  let t0 = 0;
+  let t1 = 1;
+  const edges: [number, number][] = [
+    [-dx, a.x - r.x],
+    [dx, r.x + r.width - a.x],
+    [-dy, a.y - r.y],
+    [dy, r.y + r.height - a.y],
+  ];
+  for (const [p, q] of edges) {
+    if (p === 0) {
+      if (q < 0) return false;
+      continue;
+    }
+    const t = q / p;
+    if (p < 0) {
+      if (t > t1) return false;
+      t0 = Math.max(t0, t);
+    } else {
+      if (t < t0) return false;
+      t1 = Math.min(t1, t);
+    }
+  }
+  return true;
+}
+
+/** Every edge's track as frame px segments, with half the edge's casing width (its lines and their casing). */
+export function trackSegments(map: NetworkMap, viewport: Viewport, frame: Size): TrackSegment[] {
+  const segments: TrackSegment[] = [];
+  for (const edge of map.edges) {
+    const points = track(map, edge).map((p) => toScreen(viewport, frame, p));
+    const halfWidth = casingWidth(edge, viewport.zoom) / 2;
+    for (let i = 0; i + 1 < points.length; i++) segments.push({ a: points[i]!, b: points[i + 1]!, halfWidth });
+  }
+  return segments;
+}
+
+/** A label's box on one side of a mark: `PLACE_LABEL_GAP` from the mark's outer edge, centred on the other axis. */
 export function labelRect(c: Point, diameter: number, size: Size, side: LabelSide): Rect {
   const d = diameter / 2 + PLACE_LABEL_GAP;
   switch (side) {
@@ -277,45 +367,88 @@ export function labelRect(c: Point, diameter: number, size: Size, side: LabelSid
   }
 }
 
-/** The revealed names (design notes): the answer's beside its target (right, else left, else above, below, inside the
- *  frame); the pick's on the side away from the answer's label first, clear of it. Neither fits: the first choice. */
-export function revealLabels(
+/** Step 2 for one name: the first side by the tiers above. */
+function chooseSide(
+  mark: NamedMark,
+  order: LabelSide[],
   frame: Size,
-  answer: { c: Point; diameter: number; size: Size },
-  pick: { c: Point; diameter: number; size: Size } | null,
-): { answer: Rect; pick: Rect | null } {
-  const place = (mark: { c: Point; diameter: number; size: Size }, order: LabelSide[], avoid: Rect[]) => {
-    const rects = order.map((side) => labelRect(mark.c, mark.diameter, mark.size, side));
-    return rects.find((r) => inside(r, frame) && avoid.every((a) => !intersects(r, a))) ?? rects[0]!;
-  };
-  const answerSide = sides.find((side) => inside(labelRect(answer.c, answer.diameter, answer.size, side), frame));
-  const answerRect = labelRect(answer.c, answer.diameter, answer.size, answerSide ?? "right");
-  if (!pick) return { answer: answerRect, pick: null };
-  const away = opposite[answerSide ?? "right"];
-  const order = [away, ...sides.filter((side) => side !== away)];
-  const r = answer.diameter / 2;
-  const avoid = [answerRect, { x: answer.c.x - r, y: answer.c.y - r, width: 2 * r, height: 2 * r }];
-  return { answer: answerRect, pick: place(pick, order, avoid) };
+  avoid: Rect[],
+  strokes: TrackSegment[],
+  landmarks: Rect[],
+): { side: LabelSide; rect: Rect } {
+  const options = order.map((side) => ({ side, rect: labelRect(mark.c, mark.diameter, mark.size, side) }));
+  const fits = options.filter((o) => inside(o.rect, frame));
+  const clear = fits.filter((o) => clearOf(o.rect, avoid));
+  const open = clear.filter(
+    (o) => clearOf(o.rect, landmarks) && strokes.every((s) => !segmentHitsRect(s.a, s.b, grow(o.rect, s.halfWidth))),
+  );
+  return open[0] ?? clear[0] ?? fits[0] ?? options[0]!;
 }
 
-/** The landmarks drawn at this view (decision 10, design notes): from `PLACE_MIN_PLACE_ZOOM`, minus the card's
- *  `hidden_places`, centred on their point, off the frame skipped, a later one dropped where it would overlap an earlier (server order). */
+/** Step 2: the revealed names (the answer's, and a wrong pick's), each beside its mark. */
+export function revealLabels(
+  frame: Size,
+  answer: NamedMark,
+  pick: NamedMark | null,
+  strokes: TrackSegment[] = [],
+  landmarks: Rect[] = [],
+): { answer: Rect; pick: Rect | null } {
+  const pickMarks = pick ? [markRect(pick)] : [];
+  const a = chooseSide(answer, sides, frame, pickMarks, strokes, landmarks);
+  if (!pick) return { answer: a.rect, pick: null };
+  const away = opposite[a.side];
+  const order = [away, ...sides.filter((side) => side !== away)];
+  const p = chooseSide(pick, order, frame, [markRect(answer), a.rect], strokes, landmarks);
+  return { answer: a.rect, pick: p.rect };
+}
+
+/** Step 1: the landmarks drawn at this view (decision 10, design notes), clear of the dots and `marks`. */
 export function visiblePlaces(
   map: NetworkMap,
   hidden: string[],
   viewport: Viewport,
   frame: Size,
   measure: (name: string) => Size,
+  marks: PlaceMark[] = [],
 ): { name: string; rect: Rect }[] {
   if (viewport.zoom < PLACE_MIN_PLACE_ZOOM) return [];
+  const dot = placeSize(PLACE_DOT, viewport.zoom) + 2 * PLACE_DOT_CLEARANCE;
+  const dots = map.stations.map((s) => markRect({ c: toScreen(viewport, frame, s), diameter: dot }));
+  const markBoxes = marks.map(markRect);
   const kept: { name: string; rect: Rect }[] = [];
   for (const place of map.base.places) {
     if (hidden.includes(place.name)) continue;
     const c = toScreen(viewport, frame, place);
     const size = measure(place.name);
     const rect = { x: c.x - size.width / 2, y: c.y - size.height / 2, ...size };
-    if (!intersects(rect, { x: 0, y: 0, ...frame })) continue;
-    if (kept.every((k) => !intersects(k.rect, rect))) kept.push({ name: place.name, rect });
+    if (!inside(rect, frame, PLACE_LABEL_INSET)) continue;
+    if (dots.some((d) => intersects(rect, d))) continue;
+    if (!clearOf(rect, [...markBoxes, ...kept.map((k) => k.rect)])) continue;
+    kept.push({ name: place.name, rect });
   }
   return kept;
+}
+
+/** Steps 1–3: the landmarks and the revealed names (`answer` null while hidden). */
+export function placeLabels(
+  map: NetworkMap,
+  hidden: string[],
+  viewport: Viewport,
+  frame: Size,
+  measure: (name: string) => Size,
+  marks: { selected: PlaceMark | null; answer: NamedMark | null; pick: NamedMark | null },
+): { places: { name: string; rect: Rect }[]; answer: Rect | null; pick: Rect | null } {
+  const drawn = [marks.selected, marks.answer, marks.pick].filter((m) => m !== null);
+  const candidates = visiblePlaces(map, hidden, viewport, frame, measure, drawn);
+  if (!marks.answer) return { places: candidates, answer: null, pick: null };
+  const strokes = trackSegments(map, viewport, frame);
+  const names = revealLabels(
+    frame,
+    marks.answer,
+    marks.pick,
+    strokes,
+    candidates.map((p) => p.rect),
+  );
+  const nameBoxes = [names.answer, ...(names.pick ? [names.pick] : [])];
+  return { places: candidates.filter((p) => clearOf(p.rect, nameBoxes)), ...names };
 }

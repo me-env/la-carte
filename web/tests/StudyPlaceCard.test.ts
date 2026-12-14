@@ -213,6 +213,10 @@ describe("revealed (ACs 16–19)", () => {
     expect(screen.getByTestId("study.back").contains(screen.getByTestId("study.place.result"))).toBe(true);
     expect(drawnTexts()).toContain("Châtelet");
     expect(tinted()).toBe(false);
+    // The asked name recedes, as every question does once revealed.
+    expect(screen.getByTestId("study.place.station").classList).toContain("text-ink-receded");
+    // The map's frame holds one SVG: the labels are measured inside it.
+    expect(place().parentElement!.querySelectorAll(":scope > svg")).toHaveLength(1);
     // Framed on the answer at the current zoom, clamped like a pan: at 1× the fitted view stays, Châtelet where it was.
     const target = () => answer.querySelector("circle")!;
     const chateletAt = dotAt("Châtelet");
@@ -254,6 +258,46 @@ describe("revealed (ACs 16–19)", () => {
     // Zoomed in from the fitted view to the zoom that fits both (the width is the tighter side here).
     expect(place().getAttribute("data-value")).not.toBe("Zoom 100%");
     expect(place().getAttribute("aria-label")).toBe("Map of Paris metro: Châtelet. Your pick: La Défense");
+  });
+
+  it("a near miss on a phone (342 px frame): animated in to 16×, the pick and the answer well apart (decision 7)", async () => {
+    // Motion on: the framing runs on animation frames, driven here by hand.
+    vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+    let clock = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    let frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (step: FrameRequestCallback) => frames.push(step));
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    const runFrames = async (ms: number) => {
+      clock += ms;
+      const due = frames;
+      frames = [];
+      for (const step of due) step(clock);
+      await settle();
+    };
+    await shown([chatelet]);
+    expect(screen.getByTestId("study.place.station").classList).toContain("text-ink");
+    await tap(dotAt("Les Halles"));
+    now += 400;
+    await tap(dotAt("Les Halles"));
+    expect(place().getAttribute("data-value")).toBe("Zoom 100%");
+    await runFrames(125);
+    const halfway = Number(place().getAttribute("data-value")!.match(/\d+/)![0]);
+    expect(halfway).toBeGreaterThan(100);
+    expect(halfway).toBeLessThan(1600);
+    await runFrames(150);
+    expect(place().getAttribute("data-value")).toBe("Zoom 1600%");
+    expect(frames).toHaveLength(0);
+    const centre = (id: string) => {
+      const c = screen.getByTestId(id).querySelector("circle")!;
+      return { x: Number(c.getAttribute("cx")), y: Number(c.getAttribute("cy")) };
+    };
+    const [a, p] = [centre("study.place.answer"), centre("study.place.pick")];
+    // 0.4 km at 16× on a 342 px frame: about 95 px apart (25 px at the fitted view), both inside the frame.
+    expect(Math.hypot(a.x - p.x, a.y - p.y)).toBeGreaterThan(90);
+    for (const c of [a, p])
+      expect(c.x > 44 && c.x < frame.width - 44 && c.y > 44 && c.y < frame.height - 44).toBe(true);
+    expect(screen.getByTestId("study.place.result").textContent?.trim()).toBe("You picked Les Halles · 0.4 km away");
   });
 
   it("the past card (038): revealed, framed on the answer, no pick, no tint", async () => {
