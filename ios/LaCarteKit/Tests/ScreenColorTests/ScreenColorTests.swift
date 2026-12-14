@@ -46,6 +46,18 @@ struct ScreenColorTests {
     screen.expectNoBlue()
   }
 
+  /// Spec 051: a selected dot tints the whole screen's paper, not only the map's.
+  @Test(arguments: looks)
+  func placeSelectedTintsTheScreen(_ look: Look) throws {
+    var state = StudyRenders.studying([Card].placeFixtures[1])
+    state.placePick = "Les Halles"
+    state.networkMaps = [NetworkMap.parisFixture.version: .parisFixture]
+    let screen = try Screen(StudyView(store: Store(initialState: state) { EmptyReducer() }), look)
+
+    #expect(screen.share(of: screen.palette.placeTint, in: screen.band(0.95, 1)) > 0.9, "tinted under the home bar")
+    #expect(screen.share(of: screen.palette.placeTint, in: screen.band(0.3, 0.7, x: 0, 0.03)) > 0.9, "tinted at the edge")
+  }
+
   @Test(arguments: looks)
   func studyRevealed(_ look: Look) throws {
     var state = StudyFeature.State()
@@ -376,6 +388,7 @@ struct Look: CustomTestStringConvertible, Sendable {
 /// `recededInk == secondaryInk` in dark and forest, so only light tells them apart.
 struct Palette: Sendable {
   let background: UInt32, surface: UInt32, ink: UInt32, secondaryInk: UInt32, recededInk: UInt32, accent: UInt32
+  var placeTint: UInt32 { self.background == Palette.light.background ? 0xE8EBE1 : surface }
   static let light = Palette(
     background: 0xF9FAF5, surface: 0xFFFFFF, ink: 0x1C1C1C, secondaryInk: 0x9D9D9B, recededInk: 0x8A8A88, accent: 0xB8325A)
   static let dark = Palette(

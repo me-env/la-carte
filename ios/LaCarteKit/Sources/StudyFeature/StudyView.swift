@@ -33,7 +33,7 @@ public struct StudyView: View {
         topBar
           .padding(.horizontal, Theme.Spacing.m)
       }
-      .background { paper }
+      .background(Theme.background)
     .sheet(isPresented: $store.isReportMenuShown) { reportMenu }
     .onAppear { store.send(.onAppear) }
     .onChange(of: scenePhase) { _, phase in
@@ -54,19 +54,6 @@ public struct StudyView: View {
       case nil: nil
       }
     }
-  }
-
-  /// The screen's paper: a selected dot on a place card shifts it one step deeper (spec 051), a fade (Reduce Motion
-  /// safe).
-  private var paper: some View {
-    ZStack {
-      Rectangle().fill(Theme.background)
-      Rectangle()
-        .fill(Theme.Station.placeTint)
-        .opacity(store.isPlacePending ? 1 : 0)
-        .animation(Theme.Motion.standard, value: store.isPlacePending)
-    }
-    .ignoresSafeArea()
   }
 
   private var topBar: some View {
@@ -193,7 +180,7 @@ public struct StudyView: View {
       }
       if laidOut.contains(store.history.count) {
         content
-          .modifier(PopLayer(role: role(of: store.history.count), width: layersWidth))
+          .modifier(PopLayer(role: role(of: store.history.count), width: layersWidth, isTinted: store.isPlacePending))
       }
     }
     .onGeometryChange(for: CGFloat.self, of: \.size.width) { layersWidth = $0 }

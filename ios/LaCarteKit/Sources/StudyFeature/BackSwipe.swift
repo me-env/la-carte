@@ -43,6 +43,8 @@ struct PopLayer: ViewModifier {
 
   var role: Role
   var width: CGFloat
+  /// A selected dot on a place card shifts the paper one step deeper (spec 051), a fade (Reduce Motion safe).
+  var isTinted = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   func body(content: Content) -> some View {
@@ -51,7 +53,16 @@ struct PopLayer: ViewModifier {
       .padding(Theme.Spacing.m)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       // Background, dim and shadow run under the top bar and the home indicator: no seam where the safe area starts.
-      .background(Theme.background, ignoresSafeAreaEdges: .all)
+      .background {
+        ZStack {
+          Rectangle().fill(Theme.background)
+          Rectangle()
+            .fill(Theme.Station.placeTint)
+            .opacity(isTinted ? 1 : 0)
+            .animation(Theme.Motion.standard, value: isTinted)
+        }
+        .ignoresSafeArea()
+      }
       .overlay {
         Rectangle().fill(Theme.Pop.dim).ignoresSafeArea().opacity(dim).allowsHitTesting(false)
       }
