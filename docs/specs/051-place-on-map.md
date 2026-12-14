@@ -59,8 +59,9 @@ our map data (`map: true`, Paris today).
    is 280 KB of lat/lon at 5 decimals and covers the network's box with margin; AC 6 caps the response.
 6. **Viewport (both clients, one pure model, shared fixtures).** Initial view = the fitted view: unit point
    `(x, y)` is drawn at `(midX + x·s, midY + y·s)` with `s = min(width, height) / 2` of the map's frame. Zoom
-   `z` ∈ [1, `placeMaxZoom`] (default 16, design-lead tunes; Paris at 16 ≈ 250 pt per km); pan clamped so the
-   unit square's centre can't leave the frame, with rubber-banding on iOS. Stroke widths, dot sizes and labels stay
+   `z` ∈ [1, `placeMaxZoom`] (default 16, design-lead tunes; Paris at 16 ≈ 250 pt per km); pan clamped like a scroll view so
+   the map always covers the fitted frame (no pan at 1×; per axis the centre stays within `half·(1 − 1/z)` units of
+   the fitted centre, `half` = the fitted view's half-width or half-height), with rubber-banding on iOS. Stroke widths, dot sizes and labels stay
    constant in points while zooming (map convention). The view resets to fitted when the card changes.
 7. **Select, confirm, reveal, rate.**
    - **Tap = hit test**: the nearest station dot whose centre is within 22 pt (half a 44 pt target) of the tap, in

@@ -79,21 +79,30 @@ export function svgTransform(viewport: Viewport, frame: Size): string {
   return `translate(${origin.x} ${origin.y}) scale(${k})`;
 }
 
-/** Zoom within 1…`PLACE_MAX_ZOOM`; the frame's centre stays inside the unit square, so the network can't be panned
- *  out of sight at any zoom. */
-export function clampViewport(viewport: Viewport): Viewport {
-  const within = (n: number) => Math.min(Math.max(n, -1), 1);
-  return { zoom: clampZoom(viewport.zoom), center: { x: within(viewport.center.x), y: within(viewport.center.y) } };
+/** Zoom within 1…`PLACE_MAX_ZOOM`, panned like a scroll view (iOS): the map always covers the fitted (1×) view, so
+ *  nothing pans at 1× and the map is never dragged partly out of view. On each axis the centre stays within
+ *  `half · (1 − 1/zoom)` units of the fitted centre, `half` being the fitted view's half-width (or half-height). */
+export function clampViewport(viewport: Viewport, frame: Size): Viewport {
+  const zoom = clampZoom(viewport.zoom);
+  const s = pxPerUnit(frame, 1);
+  const within = (n: number, half: number) => {
+    const reach = half * (1 - 1 / zoom);
+    return Math.min(Math.max(n, -reach), reach) || 0; // `|| 0`: 0, not −0, at 1×
+  };
+  return {
+    zoom,
+    center: { x: within(viewport.center.x, frame.width / 2 / s), y: within(viewport.center.y, frame.height / 2 / s) },
+  };
 }
 
 /** The view at `zoom` that draws the unit point `unit` at `at` (frame px), clamped. */
 export function pinned(frame: Size, unit: Point, at: Point, zoom: number): Viewport {
   const z = clampZoom(zoom);
   const k = pxPerUnit(frame, z);
-  return clampViewport({
-    zoom: z,
-    center: { x: unit.x - (at.x - frame.width / 2) / k, y: unit.y - (at.y - frame.height / 2) / k },
-  });
+  return clampViewport(
+    { zoom: z, center: { x: unit.x - (at.x - frame.width / 2) / k, y: unit.y - (at.y - frame.height / 2) / k } },
+    frame,
+  );
 }
 
 /** Zooms to `zoom` keeping the unit point under `anchor` (frame px: the pointer, the fingers' midpoint) in place. */
@@ -104,10 +113,10 @@ export function zoomAt(viewport: Viewport, frame: Size, anchor: Point, zoom: num
 /** Moves the map with the pointer by `dx`, `dy` px. */
 export function panBy(viewport: Viewport, frame: Size, dx: number, dy: number): Viewport {
   const k = pxPerUnit(frame, viewport.zoom);
-  return clampViewport({
-    zoom: viewport.zoom,
-    center: { x: viewport.center.x - dx / k, y: viewport.center.y - dy / k },
-  });
+  return clampViewport(
+    { zoom: viewport.zoom, center: { x: viewport.center.x - dx / k, y: viewport.center.y - dy / k } },
+    frame,
+  );
 }
 
 /** The zoom a wheel event asks for: a mouse notch (100 px) ≈ ×1.35, a trackpad pinch (`ctrlKey`, small deltas)
@@ -135,13 +144,13 @@ export function hitTest(stations: NetworkMapStation[], viewport: Viewport, frame
 
 /** The revealed view (decision 7): the answer alone (right or no pick) keeps the current zoom; with a wrong pick,
  *  centred on their midpoint at the zoom that fits both with `PLACE_FRAME_MARGIN` to the edges (1…16×), so a near
- *  miss zooms in until the pick shows beside the answer. */
+ *  miss zooms in until the pick shows beside the answer. Clamped like a pan, so at 1× it stays the fitted view. */
 export function framing(viewport: Viewport, frame: Size, answer: Point, pick: Point | null): Viewport {
-  if (!pick) return clampViewport({ zoom: viewport.zoom, center: answer });
+  if (!pick) return clampViewport({ zoom: viewport.zoom, center: answer }, frame);
   const s = pxPerUnit(frame, 1);
   const fit = (room: number, span: number) => (span > 0 ? (room - 2 * PLACE_FRAME_MARGIN) / (span * s) : Infinity);
   const zoom = Math.min(fit(frame.width, Math.abs(answer.x - pick.x)), fit(frame.height, Math.abs(answer.y - pick.y)));
-  return clampViewport({ zoom, center: { x: (answer.x + pick.x) / 2, y: (answer.y + pick.y) / 2 } });
+  return clampViewport({ zoom, center: { x: (answer.x + pick.x) / 2, y: (answer.y + pick.y) / 2 } }, frame);
 }
 
 /** A step of the reveal's animation, `t` from 0 to 1: the zoom moves geometrically, the centre linearly. */

@@ -146,8 +146,8 @@ describe("selecting and confirming (ACs 13–15)", () => {
     await fireEvent.pointerMove(place(), { ...pointer, clientX: p.x + 30, clientY: p.y });
     await fireEvent.pointerUp(place(), { ...pointer, clientX: p.x + 30, clientY: p.y });
     expect(store.placePick).toBeNull();
-    // The map moved with the pointer.
-    expect(Number(dotOf("La Défense").getAttribute("cx"))).toBeCloseTo(p.x + 30, 6);
+    // At 1× the map already shows everything: a drag doesn't move it.
+    expect(Number(dotOf("La Défense").getAttribute("cx"))).toBeCloseTo(p.x, 6);
     // Two pointers pinch; releasing them taps nothing.
     await fireEvent.pointerDown(place(), { ...pointer, clientX: 100, clientY: 200 });
     await fireEvent.pointerDown(place(), { ...pointer, pointerId: 2, clientX: 200, clientY: 200 });
@@ -155,6 +155,13 @@ describe("selecting and confirming (ACs 13–15)", () => {
     expect(place().getAttribute("data-value")).toBe("Zoom 200%");
     await fireEvent.pointerUp(place(), { ...pointer, pointerId: 2, clientX: 300, clientY: 200 });
     await fireEvent.pointerUp(place(), { ...pointer, clientX: 100, clientY: 200 });
+    expect(store.placePick).toBeNull();
+    // Zoomed in, a drag moves the map with the pointer, and still selects nothing.
+    const x = Number(dotOf("La Défense").getAttribute("cx"));
+    await fireEvent.pointerDown(place(), { ...pointer, clientX: 100, clientY: 300 });
+    await fireEvent.pointerMove(place(), { ...pointer, clientX: 130, clientY: 300 });
+    await fireEvent.pointerUp(place(), { ...pointer, clientX: 130, clientY: 300 });
+    expect(Number(dotOf("La Défense").getAttribute("cx"))).toBeCloseTo(x + 30, 6);
     expect(store.placePick).toBeNull();
   });
 
@@ -206,9 +213,11 @@ describe("revealed (ACs 16–19)", () => {
     expect(screen.getByTestId("study.back").contains(screen.getByTestId("study.place.result"))).toBe(true);
     expect(drawnTexts()).toContain("Châtelet");
     expect(tinted()).toBe(false);
-    // Framed on the answer: its target at the frame's centre (the fitted zoom kept).
+    // Framed on the answer at the current zoom, clamped like a pan: at 1× the fitted view stays, Châtelet where it was.
     const target = () => answer.querySelector("circle")!;
-    expect([Number(target().getAttribute("cx")), Number(target().getAttribute("cy"))]).toEqual([171, 240]);
+    const chateletAt = dotAt("Châtelet");
+    expect(Number(target().getAttribute("cx"))).toBeCloseTo(chateletAt.x, 6);
+    expect(Number(target().getAttribute("cy"))).toBeCloseTo(chateletAt.y, 6);
     // Frozen: a drag, the wheel and the keys change nothing.
     await fireEvent.pointerDown(place(), { ...pointer, clientX: 100, clientY: 100 });
     await fireEvent.pointerMove(place(), { ...pointer, clientX: 160, clientY: 100 });
@@ -216,7 +225,7 @@ describe("revealed (ACs 16–19)", () => {
     place().dispatchEvent(new WheelEvent("wheel", { deltaY: -200, bubbles: true, cancelable: true }));
     await press("+");
     expect(place().getAttribute("data-value")).toBe("Zoom 100%");
-    expect(Number(target().getAttribute("cx"))).toBe(171);
+    expect(Number(target().getAttribute("cx"))).toBeCloseTo(chateletAt.x, 6);
     // The rating is the user's.
     expect(api.review).not.toHaveBeenCalled();
     await fireEvent.click(screen.getByTestId("study.rate.good"));
@@ -257,8 +266,10 @@ describe("revealed (ACs 16–19)", () => {
     const past = screen.getByTestId("study.pastCard");
     expect(past.querySelector('[data-testid="study.place.answer"]')).not.toBeNull();
     expect(past.querySelector('[data-testid="study.place.pick"]')).toBeNull();
+    // Framed on the answer at 1×: the fitted view, Châtelet where it is drawn there.
     const target = past.querySelector('[data-testid="study.place.answer"] circle')!;
-    expect([Number(target.getAttribute("cx")), Number(target.getAttribute("cy"))]).toEqual([171, 240]);
+    expect(Number(target.getAttribute("cx"))).toBeCloseTo(dotAt("Châtelet").x, 6);
+    expect(Number(target.getAttribute("cy"))).toBeCloseTo(dotAt("Châtelet").y, 6);
     expect(tinted()).toBe(false);
   });
 

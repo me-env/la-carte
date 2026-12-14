@@ -60,16 +60,33 @@ describe("the viewport (AC 22)", () => {
     near(toScreen(view, frame, at("Châtelet")), anchor);
   });
 
-  it("clamps the zoom to 1…16 and the frame's centre to the unit square", () => {
+  it("clamps the zoom to 1…16 and pans like a scroll view: the map always covers the fitted view", () => {
     expect(PLACE_MAX_ZOOM).toBe(16);
     expect(zoomAt(fittedViewport, frame, { x: 0, y: 0 }, 0.5)).toEqual(fittedViewport);
     expect(zoomAt(fittedViewport, frame, { x: 171, y: 240 }, 40).zoom).toBe(16);
-    expect(panBy(fittedViewport, frame, 1000, 0)).toEqual({ zoom: 1, center: { x: -1, y: 0 } });
-    expect(panBy(fittedViewport, frame, -1000, -1000)).toEqual({ zoom: 1, center: { x: 1, y: 1 } });
+    // At 1× a drag doesn't move the map.
+    expect(panBy(fittedViewport, frame, 30, -10)).toEqual(fittedViewport);
+    expect(panBy(fittedViewport, frame, 1000, 0)).toEqual(fittedViewport);
+    // At z the centre reaches half · (1 − 1/z) units: the fitted view's half-width is 1 unit, its half-height 240 / 171.
+    expect(panBy({ zoom: 2, center: { x: 0, y: 0 } }, frame, 10000, 10000)).toEqual({
+      zoom: 2,
+      center: { x: -0.5, y: -(240 / 171) * 0.5 },
+    });
+    expect(clampViewport({ zoom: 16, center: { x: 3, y: -3 } }, frame)).toEqual({
+      zoom: 16,
+      center: { x: 15 / 16, y: -(240 / 171) * (15 / 16) },
+    });
+    // The map's edge then sits on the frame's edge: never dragged partly out of view.
+    const corner = clampViewport({ zoom: 4, center: { x: -9, y: -9 } }, frame);
+    near(toScreen(corner, frame, { x: -1, y: -240 / 171 }), { x: 0, y: 0 });
     // A pan moves the map with the pointer.
     const moved = panBy(zoomed, frame, 30, -10);
     near(toScreen(moved, frame, at("Châtelet")), { x: 163.647 + 30, y: 207.6126 - 10 });
-    expect(clampViewport({ zoom: 2, center: { x: 3, y: -0.5 } })).toEqual({ zoom: 2, center: { x: 1, y: -0.5 } });
+    // At 16× you can still pan to La Défense, near the west edge: centred on it.
+    const laDefense = toScreen(zoomed, frame, at("La Défense"));
+    const there = panBy(zoomed, frame, frame.width / 2 - laDefense.x, frame.height / 2 - laDefense.y);
+    near(there.center, at("La Défense"));
+    near(toScreen(there, frame, at("La Défense")), { x: 171, y: 240 });
   });
 
   it("wheel: down zooms out, up zooms in, a trackpad pinch more finely; clamped", () => {
@@ -112,7 +129,8 @@ describe("the reveal (AC 17, 18, 22)", () => {
   it("frames the answer alone (right pick or none) at the current zoom", () => {
     const chatelet = { x: -0.043, y: -0.1894 };
     expect(framing(zoomed, frame, chatelet, null)).toEqual({ zoom: 16, center: chatelet });
-    expect(framing(fittedViewport, frame, chatelet, null)).toEqual({ zoom: 1, center: chatelet });
+    // At 1× the framing is clamped like a pan: the fitted view stays put.
+    expect(framing(fittedViewport, frame, chatelet, null)).toEqual(fittedViewport);
   });
 
   it("frames answer and pick on their midpoint at the zoom that fits both 44 px inside, whatever the current zoom", () => {
