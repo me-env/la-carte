@@ -2,6 +2,7 @@
 
 import gzip
 import json
+import math
 import os
 import subprocess
 import sys
@@ -277,13 +278,63 @@ def test_network_map(client):  # AC 6
         v for layer in ("water", "parks") for poly in base[layer] for ring in poly for v in ring
     ]
     flat += [v for road in base["roads"] for v in road]
-    assert all(abs(v) <= 1.1 and decimals(v) <= 4 for v in flat)
+    assert all(abs(v) <= 1.6 and decimals(v) <= 4 for v in flat)
     assert body["attribution"] == ATTRIBUTION
     card = client.get("/cards", params={"query": "Châtelet"}).json()[0]
     assert body["version"] == card["transit"]["place"]["version"]
     assert (
         client.get(f"/networks/{reply['network']['id']}/map").json()["version"] == body["version"]
     )
+
+
+def test_base_map_covers_tall_and_wide_fitted_frames():  # decision 5
+    """A fitted 342x480 phone frame shows y to +-1.4 units, a 1.6:1 desktop frame x to +-1.6:
+    the base map reaches those edges (no straight cut inside the frame)."""
+    roads = [v for road in network_map().base.roads for v in road]
+    xs, ys = roads[::2], roads[1::2]
+    assert min(xs) <= -1.55 and max(xs) >= 1.55
+    assert min(ys) <= -1.55 and max(ys) >= 1.55
+
+
+def turn(p: tuple[float, float], q: tuple[float, float], r: tuple[float, float]) -> float:
+    """The change of heading at q, in degrees."""
+    a = math.atan2(q[1] - p[1], q[0] - p[0])
+    b = math.atan2(r[1] - q[1], r[0] - q[0])
+    return abs(math.degrees((b - a + math.pi) % (2 * math.pi) - math.pi))
+
+
+def test_edges_run_into_their_stations():  # decision 5, design review
+    """Every edge is drawn station a -> points -> station b, so its ends are exactly its
+    stations' x, y; its points never repeat a station, and the line runs into the dot rather
+    than hanging on a spur at right angles (the station sits off its platform's track)."""
+    whole = network_map()
+    sharp = []
+    for edge in whole.edges:
+        a, b = whole.stations[edge.a], whole.stations[edge.b]
+        inner = list(zip(edge.points[::2], edge.points[1::2], strict=True))
+        line = [(a.x, a.y), *inner, (b.x, b.y)]
+        assert all(p != q for p, q in zip(line, line[1:], strict=False)), (a.name, b.name)
+        if inner:
+            ends = [line[:3], line[-3:]]
+            sharp += [(a.name, b.name) for end in ends if len(end) == 3 and turn(*end) > 75]
+    assert sharp == []
+    at = {s.name: (s.x, s.y) for s in whole.stations}
+    index = {s.name: i for i, s in enumerate(whole.stations)}
+    edge = next(e for e in whole.edges if {e.a, e.b} == {index["Les Halles"], index["Châtelet"]})
+    first = (edge.points[0], edge.points[1]) if edge.a == index["Les Halles"] else edge.points[-2:]
+    assert math.dist(first, at["Les Halles"]) > 0.005  # the spur's foot (40 m) is gone
+
+
+def test_ease_joins_an_off_track_station_along_the_track():
+    """A station 0.01 off a straight track: the points within 3 x 0.01 of it give way to the
+    point where the track leaves that circle, on the track; at most half the chord is eased."""
+    track = [(0.0, 0.01), (0.02, 0.01), (0.05, 0.01), (0.08, 0.01)]
+    eased = transit._ease_start((0.0, 0.0), track, cap=1.0)
+    assert eased[1:] == track[2:]
+    assert math.dist(eased[0], (0.0, 0.0)) == pytest.approx(0.03)
+    assert eased[0][1] == pytest.approx(0.01)
+    assert transit._ease_start((0.0, 0.0), track, cap=0.015)[1:] == track[1:]
+    assert transit._ease(((0.0, 0.0), (1.0, 0.0)), []) == []
 
 
 def test_network_map_size(client):  # AC 6
