@@ -102,12 +102,13 @@ extension PlaceMap {
     private var paper: ThemeColor { selected == nil ? Theme.background : Theme.Station.placeTint }
 
     var body: some View {
+      let labels = labels()
       ZStack {
         Canvas { context, _ in
           drawBase(&context)
           drawLines(&context)
           drawDots(&context)
-          drawPlaces(&context)
+          drawPlaces(&context, labels.places)
         }
         .accessibilityHidden(true)
         if let selected {
@@ -119,8 +120,7 @@ extension PlaceMap {
             .accessibilityLabel("Selected station")
             .accessibilityIdentifier("study.place.selected")
         }
-        if let answer {
-          let labels = labelRects(answer: answer, pick: pick)
+        if let answer, let answerRect = labels.answer {
           Group {
             if let pick, let pickRect = labels.pick {
               label(map.stations[pick].name, color: Theme.secondaryInk, in: pickRect)
@@ -130,7 +130,7 @@ extension PlaceMap {
                 .accessibilityLabel("Your pick: \(map.stations[pick].name)")
                 .accessibilityIdentifier("study.place.pick")
             }
-            label(map.stations[answer].name, color: Theme.ink, in: labels.answer)
+            label(map.stations[answer].name, color: Theme.ink, in: answerRect)
             answerMark
               .position(point(answer))
               .accessibilityElement()
@@ -212,19 +212,12 @@ extension PlaceMap {
       }
     }
 
-    /// Landmarks from `placeMinPlaceZoom`, in server order, each dropped if it would touch one already drawn.
-    private func drawPlaces(_ context: inout GraphicsContext) {
-      guard viewport.zoom >= Theme.Station.placeMinPlaceZoom else { return }
-      let frame = CGRect(origin: .zero, size: viewport.size)
-      var drawn: [CGRect] = []
-      for place in map.base.places where !hiddenPlaces.contains(place.name) {
+    /// The landmarks `PlaceMap.placeLabels` kept, each centred in its box.
+    private func drawPlaces(_ context: inout GraphicsContext, _ places: [PlaceLabel]) {
+      for place in places {
         let text = Text(place.name.uppercased()).font(Theme.Station.mapPlaceFont).kerning(Theme.Station.mapPlaceTracking)
         let ink = context.resolve(text.foregroundStyle(Theme.secondaryInk))
-        let center = viewport.point(place.x, place.y)
-        let size = ink.measure(in: CGSize(width: CGFloat.infinity, height: .infinity))
-        let rect = CGRect(x: center.x - size.width / 2, y: center.y - size.height / 2, width: size.width, height: size.height)
-        guard frame.intersects(rect), !drawn.contains(where: { $0.intersects(rect) }) else { continue }
-        drawn.append(rect)
+        let center = CGPoint(x: place.box.midX, y: place.box.midY)
         let halo = context.resolve(text.foregroundStyle(paper))
         for step in 0..<16 {
           let angle = Double(step) * .pi / 8
@@ -297,14 +290,17 @@ extension PlaceMap {
         .accessibilityHidden(true)
     }
 
-    private func labelRects(answer: Int, pick: Int?) -> (answer: CGRect, pick: CGRect?) {
+    /// The landmarks and revealed names for this view, by the label rule.
+    private func labels() -> (places: [PlaceLabel], answer: CGRect?, pick: CGRect?) {
+      let markDiameter = Theme.Station.placeSelected + 2 * Theme.Station.placeSelectedHalo
       func mark(_ index: Int, diameter: CGFloat) -> LabelMark {
         LabelMark(center: point(index), diameter: diameter, size: measure.label(map.stations[index].name))
       }
-      return PlaceMap.revealLabels(
-        frame: viewport.size,
-        answer: mark(answer, diameter: Theme.Station.mapTarget),
-        pick: pick.map { mark($0, diameter: Theme.Station.placeSelected + 2 * Theme.Station.placeSelectedHalo) }
+      return PlaceMap.placeLabels(
+        map, hidden: hiddenPlaces, viewport: viewport, measure: { measure.place($0.uppercased()) },
+        selected: selected.map { PlaceMap.markRect(center: point($0), diameter: markDiameter) },
+        answer: answer.map { mark($0, diameter: Theme.Station.mapTarget) },
+        pick: pick.map { mark($0, diameter: markDiameter) }
       )
     }
   }

@@ -1,7 +1,7 @@
-import APIClient
 import CoreGraphics
 import Testing
 
+@testable import APIClient
 @testable import DesignSystem
 
 /// Spec 051 AC 22: the place map's viewport on the API's Paris network map, in a 342 × 480 pt frame (`s` = 171). The
@@ -120,25 +120,182 @@ struct PlaceMapViewportTests {
     #expect(clamped == Viewport(size: .zero, zoom: 4, center: CGPoint(x: 0.5, y: 0.5)))
   }
 
-  /// The design notes' label rule, the web's `revealLabels` cases.
+  // The label rule: the web's `placeMap.test.ts` cases, same numbers.
+
+  static func rect(_ x: CGFloat, _ y: CGFloat, _ size: CGSize) -> CGRect {
+    CGRect(origin: CGPoint(x: x, y: y), size: size)
+  }
+
   @Test func theAnswersNameGoesRightThePicksAwayFromIt() {
     let size = CGSize(width: 60, height: 14)
     let answer = PlaceMap.LabelMark(center: CGPoint(x: 100, y: 200), diameter: 26, size: size)
-    let pick = PlaceMap.LabelMark(center: CGPoint(x: 140, y: 160), diameter: 16, size: size)
+    let pick = PlaceMap.LabelMark(center: CGPoint(x: 140, y: 160), diameter: 22, size: size)
     let labels = PlaceMap.revealLabels(frame: Self.size, answer: answer, pick: pick)
-    #expect(labels.answer == CGRect(origin: CGPoint(x: 117, y: 193), size: size))
-    // The answer's name is on the right: the pick's goes left, clear of it and of the target.
-    #expect(labels.pick == CGRect(origin: CGPoint(x: 68, y: 153), size: size))
-    // Left and right would cover the answer's name: the next side that is clear, above the pick.
-    var close = pick
-    close.center = CGPoint(x: 140, y: 195)
-    #expect(
-      PlaceMap.revealLabels(frame: Self.size, answer: answer, pick: close).pick
-        == CGRect(origin: CGPoint(x: 110, y: 169), size: size)
-    )
+    #expect(labels.answer == Self.rect(117, 193, size))
+    // The answer's name is on the right: the pick's goes left (15 pt from its centre), clear of it and of the target.
+    #expect(labels.pick == Self.rect(65, 153, size))
+    // A pick level with the answer, 40 pt right: the answer's name would cover its mark, so it goes left; the pick's
+    // then goes right, away from it.
+    var level = pick
+    level.center = CGPoint(x: 140, y: 195)
+    let both = PlaceMap.revealLabels(frame: Self.size, answer: answer, pick: level)
+    #expect(both.answer == Self.rect(23, 193, size) && both.pick == Self.rect(155, 188, size))
     // Near the right edge the answer's name goes left.
     var edge = answer
     edge.center = CGPoint(x: 330, y: 200)
-    #expect(PlaceMap.revealLabels(frame: Self.size, answer: edge, pick: nil).answer == CGRect(origin: CGPoint(x: 330 - 17 - 60, y: 193), size: size))
+    #expect(PlaceMap.revealLabels(frame: Self.size, answer: edge, pick: nil).answer == Self.rect(253, 193, size))
+    // The answer's name keeps 4 pt from the pick's mark: a pick just right of it sends the name left.
+    var right = pick
+    right.center = CGPoint(x: 150, y: 200)
+    #expect(PlaceMap.revealLabels(frame: Self.size, answer: answer, pick: right).answer == Self.rect(23, 193, size))
+  }
+
+  @Test func aNameTakesTheFirstSideClearOfTracksAndLandmarksElseOfTheMarks() {
+    let size = CGSize(width: 60, height: 14)
+    let answer = PlaceMap.LabelMark(center: CGPoint(x: 100, y: 200), diameter: 26, size: size)
+    func segment(_ a: CGPoint, _ b: CGPoint) -> PlaceMap.TrackSegment { PlaceMap.TrackSegment(a: a, b: b, halfWidth: 2) }
+    // A horizontal track through the answer (2 pt half width): right and left are on it, above is clear.
+    let track = [segment(CGPoint(x: 0, y: 200), CGPoint(x: 342, y: 200))]
+    #expect(PlaceMap.revealLabels(frame: Self.size, answer: answer, pick: nil, tracks: track).answer == Self.rect(70, 169, size))
+    // The track 4 pt below the label's box (half width 2 + nothing between): still clear on the right.
+    let below = [segment(CGPoint(x: 0, y: 211), CGPoint(x: 342, y: 211))]
+    #expect(PlaceMap.revealLabels(frame: Self.size, answer: answer, pick: nil, tracks: below).answer.minX == 117)
+    // A landmark 3 pt right of the right-side box: too close (4 pt), so left.
+    let landmark = CGRect(x: 180, y: 190, width: 50, height: 12)
+    #expect(
+      PlaceMap.revealLabels(frame: Self.size, answer: answer, pick: nil, landmarks: [landmark]).answer == Self.rect(23, 193, size)
+    )
+    // Tracks on every side: the first side inside the frame, the right.
+    let cross = track + [segment(CGPoint(x: 100, y: 0), CGPoint(x: 100, y: 480))]
+    #expect(PlaceMap.revealLabels(frame: Self.size, answer: answer, pick: nil, tracks: cross).answer.minX == 117)
+  }
+
+  @Test func aSegmentIsClippedAgainstABoxTouchingCounts() {
+    let box = CGRect(x: 10, y: 10, width: 20, height: 10)
+    func hits(_ ax: CGFloat, _ ay: CGFloat, _ bx: CGFloat, _ by: CGFloat) -> Bool {
+      PlaceMap.segmentHitsRect(CGPoint(x: ax, y: ay), CGPoint(x: bx, y: by), box)
+    }
+    #expect(hits(0, 15, 40, 15))
+    #expect(!hits(0, 0, 40, 0))
+    #expect(!hits(0, 0, 9, 9))
+    #expect(hits(0, 0, 10, 10))
+    #expect(hits(15, 12, 16, 13))
+    #expect(hits(0, 40, 40, 0))
+  }
+
+  /// 3×, centred: `tiny` places stations and landmarks at frame points in this view.
+  static let three = Viewport(size: size, zoom: 3)
+
+  /// The Paris map with only these landmarks and stations (given in frame points at `three`), no edges.
+  static func tiny(_ places: KeyValuePairs<String, CGPoint>, stations: [CGPoint] = []) -> NetworkMap {
+    var m = map
+    m.stations = stations.enumerated().map { i, p in
+      let u = three.unit(p)
+      return NetworkMapStation(name: "S\(i)", x: u.x, y: u.y)
+    }
+    m.edges = []
+    m.base.places = places.map { name, p in
+      let u = three.unit(p)
+      return TransitMap.Place(name: name, x: u.x, y: u.y)
+    }
+    return m
+  }
+
+  static func names(
+    _ map: NetworkMap, hidden: [String] = [], viewport: Viewport = three, marks: [CGRect] = []
+  ) -> [String] {
+    PlaceMap.visiblePlaces(map, hidden: hidden, viewport: viewport, measure: measure, marks: marks).map(\.name)
+  }
+
+  static func measure(_: String) -> CGSize { CGSize(width: 80, height: 12) }
+
+  @Test func landmarksShowFrom3TimesMinusTheCardsHiddenOnes() {
+    let m = Self.tiny(["A": CGPoint(x: 100, y: 100), "B": CGPoint(x: 100, y: 200)])
+    var below = Self.three
+    below.zoom = 2.9
+    #expect(Self.names(m, viewport: below) == [])
+    #expect(Self.names(m) == ["A", "B"])
+    #expect(Self.names(m, hidden: ["A"]) == ["B"])
+  }
+
+  @Test func aLandmarkLiesInsideTheFrameInsetBy8() {
+    // 80 × 12 boxes: x from 8 is in, from 7 out; the same at the far edges.
+    let near = Self.tiny([
+      "In": CGPoint(x: 48, y: 100), "Out": CGPoint(x: 47, y: 200), "Top": CGPoint(x: 200, y: 14),
+      "High": CGPoint(x: 200, y: 13),
+    ])
+    #expect(Self.names(near) == ["In", "Top"])
+    let far = Self.tiny([
+      "In": CGPoint(x: 342 - 48, y: 100), "Out": CGPoint(x: 342 - 47, y: 200), "Low": CGPoint(x: 200, y: 480 - 13),
+    ])
+    #expect(Self.names(far) == ["In"])
+  }
+
+  @Test func aLandmarkClearsDotsBy2MarksAndEarlierLandmarksBy4() {
+    // At 3× a dot is placeSize(placeDot, 3) pt across; its box grown by 2 pt.
+    let r = Theme.Station.placeSize(Theme.Station.placeDot, zoom: 3) / 2 + 2
+    let label = CGPoint(x: 100, y: 100)  // box x 60…140, y 94…106
+    #expect(Self.names(Self.tiny(["A": label], stations: [CGPoint(x: 140 + r - 0.01, y: 100)])) == [])
+    #expect(Self.names(Self.tiny(["A": label], stations: [CGPoint(x: 140 + r + 0.01, y: 100)])) == ["A"])
+    // A 22 pt mark: its edge 4 pt from the box is too close, 4.01 is clear.
+    func mark(_ x: CGFloat) -> [CGRect] { [PlaceMap.markRect(center: CGPoint(x: x, y: 100), diameter: 22)] }
+    #expect(Self.names(Self.tiny(["A": label]), marks: mark(140 + 11 + 3.99)) == [])
+    #expect(Self.names(Self.tiny(["A": label]), marks: mark(140 + 11 + 4.01)) == ["A"])
+    // Two landmarks: the later is dropped within 4 pt (server order wins).
+    #expect(Self.names(Self.tiny(["A": label, "B": CGPoint(x: 100, y: 115.99)])) == ["A"])
+    #expect(Self.names(Self.tiny(["A": label, "B": CGPoint(x: 100, y: 116.01)])) == ["A", "B"])
+  }
+
+  @Test func revealedNamesAvoidTheLandmarksTheyCanAndALandmarkUnderANameIsDropped() {
+    let size = CGSize(width: 60, height: 14)
+    let answer = PlaceMap.LabelMark(center: CGPoint(x: 200, y: 200), diameter: 26, size: size)
+    func labels(_ m: NetworkMap, selected: CGRect? = nil, answer: PlaceMap.LabelMark?) -> (
+      places: [String], answer: CGRect?, pick: CGRect?
+    ) {
+      let l = PlaceMap.placeLabels(
+        m, hidden: [], viewport: Self.three, measure: Self.measure, selected: selected, answer: answer, pick: nil
+      )
+      return (l.places.map(\.name), l.answer, l.pick)
+    }
+    // A landmark where the answer's right-side name would go: the name goes left, the landmark stays.
+    let right = Self.tiny(["R": CGPoint(x: 260, y: 200)])
+    let a = labels(right, answer: answer)
+    #expect(a.answer == Self.rect(123, 193, size))
+    #expect(a.places == ["R"])
+    // Landmarks on every side: the name keeps the right, and the landmark there is dropped.
+    let all = Self.tiny([
+      "R": CGPoint(x: 260, y: 200), "L": CGPoint(x: 140, y: 200), "U": CGPoint(x: 200, y: 175),
+      "D": CGPoint(x: 200, y: 225),
+    ])
+    let b = labels(all, answer: answer)
+    #expect(b.answer?.minX == 217)
+    #expect(b.places == ["L", "U", "D"])
+    // Hidden: no names, landmarks clear the selected mark.
+    let c = labels(right, selected: PlaceMap.markRect(center: CGPoint(x: 260, y: 200), diameter: 22), answer: nil)
+    #expect(c.places == [] && c.answer == nil && c.pick == nil)
+  }
+
+  /// On the real tracks at 16× (Châtelet, picked Les Halles): both names to the right.
+  @Test func onTheRealTracksThePicksNameTakesItsFirstClearSide() {
+    let viewport = Self.fitted.framing(answer: Self.station("Châtelet"), pick: Self.station("Les Halles"))
+    let tracks = PlaceMap.trackSegments(Self.map, viewport)
+    let size = CGSize(width: 60, height: 14)
+    func mark(_ name: String, _ diameter: CGFloat) -> PlaceMap.LabelMark {
+      let s = Self.station(name)
+      return PlaceMap.LabelMark(center: viewport.point(s.x, s.y), diameter: diameter, size: size)
+    }
+    let answer = mark("Châtelet", 26)
+    let pick = mark("Les Halles", 22)
+    let labels = PlaceMap.revealLabels(frame: Self.size, answer: answer, pick: pick, tracks: tracks)
+    func onTrack(_ box: CGRect) -> Bool {
+      tracks.contains { PlaceMap.segmentHitsRect($0.a, $0.b, box.insetBy(dx: -$0.halfWidth, dy: -$0.halfWidth)) }
+    }
+    // Châtelet is a five-line hub: every side crosses a track, so its name takes the first side inside the frame.
+    #expect(PlaceMap.LabelSide.allCases.allSatisfy { onTrack(PlaceMap.labelRect(answer, $0)) })
+    #expect(labels.answer == PlaceMap.labelRect(answer, .right))
+    // Les Halles: left (away from the answer's name) crosses a track, right is clear.
+    #expect(onTrack(PlaceMap.labelRect(pick, .left)))
+    #expect(labels.pick == PlaceMap.labelRect(pick, .right))
+    #expect(labels.pick.map(onTrack) == false)
   }
 }

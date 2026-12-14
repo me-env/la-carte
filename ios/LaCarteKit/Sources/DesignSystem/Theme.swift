@@ -189,6 +189,14 @@ public enum Theme {
     /// A wrong pick's paper ×, on the receded selected mark.
     public static let placePickCross: CGFloat = 7
     public static let placePickCrossWidth: CGFloat = 1.5
+    /// Landmarks keep this far inside the frame's edges.
+    public static let placeLabelInset: CGFloat = 8
+    /// The room a landmark keeps around a station dot.
+    public static let placeDotClearance: CGFloat = 2
+    /// The room a label keeps around marks, other labels and (a revealed name) landmarks.
+    public static let placeLabelClearance: CGFloat = 4
+    /// Between a mark's outer edge and its revealed name.
+    public static let placeLabelGap: CGFloat = 4
     public static let placeResultFont = Font.subheadline
     /// The card's paper while a dot is selected: one step deeper than `background`, never a hue.
     public static let placeTint = ThemeColor(light: 0xE8EBE1, dark: 0x252525, forest: 0x16241B)

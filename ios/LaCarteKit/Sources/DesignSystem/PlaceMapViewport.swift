@@ -96,11 +96,23 @@ extension PlaceMap {
     }
   }
 
+  // The label rule, the same as the web's `placeLabels` (all in frame points; a box "clears" another when they don't
+  // overlap):
+  // 1. Landmarks (from `placeMinPlaceZoom`, minus the card's hidden ones), in server order, each centred on its point:
+  //    kept only if its box lies inside the frame inset by `placeLabelInset`, clears every station dot's box grown by
+  //    `placeDotClearance`, and, grown by `placeLabelClearance`, clears every drawn mark and every landmark kept before.
+  // 2. Revealed names, the answer's then the pick's, on the first side that is inside the frame and clear of the other
+  //    marks (and, the pick, the answer's name), of the tracks and of the landmarks; else inside and clear of the marks;
+  //    else inside; else the first side.
+  // 3. A landmark whose box, grown by `placeLabelClearance`, overlaps a name is dropped.
+
   /// A revealed mark whose name is placed beside it: its centre and drawn diameter, and the name's size, in points.
   struct LabelMark: Equatable {
     var center: CGPoint
     var diameter: CGFloat
     var size: CGSize
+
+    var box: CGRect { PlaceMap.markRect(center: center, diameter: diameter) }
   }
 
   enum LabelSide: CaseIterable {
@@ -116,9 +128,26 @@ extension PlaceMap {
     }
   }
 
-  /// A name's box on one side of its mark.
+  /// One straight piece of an edge's track, in frame points, and half its casing's width.
+  struct TrackSegment: Equatable {
+    var a: CGPoint
+    var b: CGPoint
+    var halfWidth: CGFloat
+  }
+
+  /// A landmark drawn at this view, centred in `box`.
+  struct PlaceLabel: Equatable {
+    var name: String
+    var box: CGRect
+  }
+
+  nonisolated static func markRect(center: CGPoint, diameter: CGFloat) -> CGRect {
+    CGRect(x: center.x - diameter / 2, y: center.y - diameter / 2, width: diameter, height: diameter)
+  }
+
+  /// A name's box on one side of its mark: `placeLabelGap` from the mark's outer edge, centred on the other axis.
   nonisolated static func labelRect(_ mark: LabelMark, _ side: LabelSide) -> CGRect {
-    let gap = mark.diameter / 2 + Theme.Station.mapLabelGap
+    let gap = mark.diameter / 2 + Theme.Station.placeLabelGap
     let (c, size) = (mark.center, mark.size)
     let origin =
       switch side {
@@ -130,21 +159,117 @@ extension PlaceMap {
     return CGRect(origin: origin, size: size)
   }
 
-  /// The revealed names (design notes), as the web's `revealLabels`: the answer's beside its target (right, else left,
-  /// else above, below, inside the frame); the pick's on the side away from the answer's label first, clear of it and
-  /// of the target. Neither fits: the first choice.
-  nonisolated static func revealLabels(frame: CGSize, answer: LabelMark, pick: LabelMark?) -> (answer: CGRect, pick: CGRect?) {
-    let bounds = CGRect(origin: .zero, size: frame)
-    let answerSide = LabelSide.allCases.first { bounds.contains(labelRect(answer, $0)) } ?? .right
-    let answerRect = labelRect(answer, answerSide)
-    guard let pick else { return (answerRect, nil) }
-    let away = answerSide.opposite
+  /// Whether the segment `a`–`b` crosses or touches the box (Liang–Barsky clipping).
+  nonisolated static func segmentHitsRect(_ a: CGPoint, _ b: CGPoint, _ r: CGRect) -> Bool {
+    let dx = b.x - a.x, dy = b.y - a.y
+    var t0: CGFloat = 0, t1: CGFloat = 1
+    for (p, q) in [(-dx, a.x - r.minX), (dx, r.maxX - a.x), (-dy, a.y - r.minY), (dy, r.maxY - a.y)] {
+      if p == 0 {
+        if q < 0 { return false }
+        continue
+      }
+      let t = q / p
+      if p < 0 {
+        if t > t1 { return false }
+        t0 = max(t0, t)
+      } else {
+        if t < t0 { return false }
+        t1 = min(t1, t)
+      }
+    }
+    return true
+  }
+
+  /// Every edge's track as frame point segments, with half the edge's casing width (its lines and their casing).
+  nonisolated static func trackSegments(_ map: NetworkMap, _ viewport: Viewport) -> [TrackSegment] {
+    let stroke = Theme.Station.placeSize(Theme.Station.placeStroke, zoom: viewport.zoom)
+    let casing = Theme.Station.placeSize(Theme.Station.placeCasing, zoom: viewport.zoom)
+    return map.edges.flatMap { edge in
+      let a = map.stations[edge.a], b = map.stations[edge.b]
+      let flat = [a.x, a.y] + edge.points + [b.x, b.y]
+      let points = stride(from: 0, to: flat.count - 1, by: 2).map { viewport.point(flat[$0], flat[$0 + 1]) }
+      let halfWidth = (CGFloat(edge.lines.count) * stroke + 2 * casing) / 2
+      return zip(points, points.dropFirst()).map { TrackSegment(a: $0, b: $1, halfWidth: halfWidth) }
+    }
+  }
+
+  /// Step 1: the landmarks drawn at this view, clear of the dots and of the drawn `marks` (their boxes).
+  nonisolated static func visiblePlaces(
+    _ map: NetworkMap, hidden: [String], viewport: Viewport, measure: (String) -> CGSize, marks: [CGRect] = []
+  ) -> [PlaceLabel] {
+    guard viewport.zoom >= Theme.Station.placeMinPlaceZoom else { return [] }
+    let dot = Theme.Station.placeSize(Theme.Station.placeDot, zoom: viewport.zoom) + 2 * Theme.Station.placeDotClearance
+    let dots = map.stations.map { markRect(center: viewport.point($0.x, $0.y), diameter: dot) }
+    var kept: [PlaceLabel] = []
+    for place in map.base.places where !hidden.contains(place.name) {
+      let c = viewport.point(place.x, place.y)
+      let size = measure(place.name)
+      let box = CGRect(x: c.x - size.width / 2, y: c.y - size.height / 2, width: size.width, height: size.height)
+      guard isInside(box, viewport.size, inset: Theme.Station.placeLabelInset),
+        !dots.contains(where: { overlaps(box, $0) }),
+        isClear(box, of: marks + kept.map(\.box))
+      else { continue }
+      kept.append(PlaceLabel(name: place.name, box: box))
+    }
+    return kept
+  }
+
+  /// Step 2: the revealed names (the answer's, and a wrong pick's), each beside its mark.
+  nonisolated static func revealLabels(
+    frame: CGSize, answer: LabelMark, pick: LabelMark?, tracks: [TrackSegment] = [], landmarks: [CGRect] = []
+  ) -> (answer: CGRect, pick: CGRect?) {
+    let a = chooseSide(answer, LabelSide.allCases, frame, avoid: pick.map { [$0.box] } ?? [], tracks, landmarks)
+    guard let pick else { return (a.box, nil) }
+    let away = a.side.opposite
     let order = [away] + LabelSide.allCases.filter { $0 != away }
-    let r = answer.diameter / 2
-    let avoid = [answerRect, CGRect(x: answer.center.x - r, y: answer.center.y - r, width: 2 * r, height: 2 * r)]
-    let rects = order.map { labelRect(pick, $0) }
-    let pickRect = rects.first { rect in bounds.contains(rect) && !avoid.contains { $0.intersects(rect) } } ?? rects[0]
-    return (answerRect, pickRect)
+    let p = chooseSide(pick, order, frame, avoid: [answer.box, a.box], tracks, landmarks)
+    return (a.box, p.box)
+  }
+
+  /// Steps 1–3: the landmarks and the revealed names (`answer` nil while hidden).
+  nonisolated static func placeLabels(
+    _ map: NetworkMap, hidden: [String], viewport: Viewport, measure: (String) -> CGSize, selected: CGRect?,
+    answer: LabelMark?, pick: LabelMark?
+  ) -> (places: [PlaceLabel], answer: CGRect?, pick: CGRect?) {
+    let marks = [selected, answer?.box, pick?.box].compactMap(\.self)
+    let candidates = visiblePlaces(map, hidden: hidden, viewport: viewport, measure: measure, marks: marks)
+    guard let answer else { return (candidates, nil, nil) }
+    let names = revealLabels(
+      frame: viewport.size, answer: answer, pick: pick, tracks: trackSegments(map, viewport),
+      landmarks: candidates.map(\.box)
+    )
+    let nameBoxes = [names.answer] + (names.pick.map { [$0] } ?? [])
+    return (candidates.filter { isClear($0.box, of: nameBoxes) }, names.answer, names.pick)
+  }
+
+  /// Step 2 for one name: the first side by the tiers of the rule.
+  private nonisolated static func chooseSide(
+    _ mark: LabelMark, _ order: [LabelSide], _ frame: CGSize, avoid: [CGRect], _ tracks: [TrackSegment],
+    _ landmarks: [CGRect]
+  ) -> (side: LabelSide, box: CGRect) {
+    let options = order.map { (side: $0, box: labelRect(mark, $0)) }
+    let fits = options.filter { isInside($0.box, frame) }
+    let clear = fits.filter { isClear($0.box, of: avoid) }
+    let open = clear.filter { option in
+      isClear(option.box, of: landmarks)
+        && !tracks.contains { segmentHitsRect($0.a, $0.b, option.box.insetBy(dx: -$0.halfWidth, dy: -$0.halfWidth)) }
+    }
+    return open.first ?? clear.first ?? fits.first ?? options[0]
+  }
+
+  /// Strict overlap: boxes that only touch don't overlap.
+  private nonisolated static func overlaps(_ r: CGRect, _ s: CGRect) -> Bool {
+    r.minX < s.maxX && s.minX < r.maxX && r.minY < s.maxY && s.minY < r.maxY
+  }
+
+  private nonisolated static func isInside(_ r: CGRect, _ frame: CGSize, inset: CGFloat = 0) -> Bool {
+    r.minX >= inset && r.minY >= inset && r.maxX <= frame.width - inset && r.maxY <= frame.height - inset
+  }
+
+  /// Clear of every box, with `placeLabelClearance` between.
+  private nonisolated static func isClear(_ r: CGRect, of boxes: [CGRect]) -> Bool {
+    let grown = r.insetBy(dx: -Theme.Station.placeLabelClearance, dy: -Theme.Station.placeLabelClearance)
+    return !boxes.contains { overlaps(grown, $0) }
   }
 
   /// The line under a revealed map: "Right", "You picked Les Halles · 0.4 km away" (straight-line distance, one
