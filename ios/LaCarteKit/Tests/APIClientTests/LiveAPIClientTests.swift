@@ -140,6 +140,18 @@ struct LiveAPIClientTests {
     #expect(request.url?.path() == "/notes/\(noteID)")
   }
 
+  /// Spec 051: `GET /networks/{id}/map`.
+  @Test func networkMapGetsTheNetworksMap() async throws {
+    let (client, requests) = capturing(response: networkMapJSON)
+    let map = try await client.networkMap(noteID)
+
+    let request = try #require(requests.value.first)
+    #expect(request.httpMethod == "GET")
+    #expect(request.url?.path() == "/networks/\(noteID)/map")
+    #expect(map.stations == [NetworkMapStation(name: "Abbesses", x: -0.0954, y: -0.4164)])
+    #expect(map.kmPerUnit == 12.7283)
+  }
+
   @Test func reportCardSendsTheReasonWithoutACommentKey() async throws {
     let (client, requests) = capturing(response: reportJSON, statusCode: 201)
     try await client.reportCard(noteID, .wrong, nil)
@@ -279,6 +291,14 @@ struct LiveAPIClientTests {
   private let createdTokenJSON = """
     {"id":"3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c","name":"laptop script","scope":"deck","token":"lc_pat_c2VjcmV0",
      "created_at":"2026-11-28T10:00:00Z","expires_at":"2026-12-28T10:00:00Z","last_used_at":null}
+    """
+
+  /// `GET /networks/{id}/map` → 200, cut to one station.
+  private let networkMapJSON = """
+    {"version":"4540716ed56d","network":"Paris metro","km_per_unit":12.7283,
+     "stations":[{"name":"Abbesses","x":-0.0954,"y":-0.4164}],"edges":[],
+     "lines":[{"line":"12","color":"#007852","text_color":"#FFFFFF"}],
+     "base":{"water":[],"parks":[],"roads":[],"places":[]},"attribution":"Map data © OpenStreetMap contributors (ODbL)"}
     """
 
   private let noteJSON = """

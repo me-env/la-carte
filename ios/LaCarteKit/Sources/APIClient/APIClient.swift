@@ -28,6 +28,8 @@ public struct APIClient: Sendable {
   /// Sends every field of the draft's type (absent ones as `""`, which clears them) and the full set of directions.
   public var updateNote: @Sendable (_ id: Note.ID, _ draft: NoteDraft) async throws -> Note
   public var deleteNote: @Sendable (_ id: Note.ID) async throws -> Void
+  /// `GET /networks/{id}/map` (spec 051): the whole network for its `place` cards.
+  public var networkMap: @Sendable (_ id: UUID) async throws -> NetworkMap
   /// `POST /activity` (spec 029): returns on 2xx, throws `APIError` on any other status.
   public var sendActivity: @Sendable (_ events: [ActivityEvent]) async throws -> Void
   /// `GET /me/tokens`: the user's live personal access tokens, newest first, the widget's `stats` one included.

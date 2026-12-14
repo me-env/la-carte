@@ -50,6 +50,13 @@ struct NoteEditorFeatureTests {
     #expect(NoteEditorFeature.State(note: [Note].transitFixtures[0]).mapCredit == nil)
   }
 
+  /// Spec 051 AC 24: a place card is listed as "Place", and its map credits OpenStreetMap.
+  @Test func aStationToPlaceIsListedAsPlaceAndCreditsOpenStreetMap() {
+    let chatelet = [Note].placeFixtures[1]
+    #expect(chatelet.cards.map(NoteEditorView.angleLabel) == ["Place"])
+    #expect(NoteEditorFeature.State(note: chatelet).mapCredit == "Map data © OpenStreetMap contributors (ODbL)")
+  }
+
   @Test func aNewNoteIsBasicWithBothDirectionsOn() {
     let state = NoteEditorFeature.State()
     #expect(state.type == .basic)

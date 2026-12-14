@@ -85,6 +85,9 @@ extension [Note] {
   /// `[Card].stationMapFixtures` as `/notes` returns them, one note per card.
   public static let stationMapFixtures = stationNotes([Card].stationMapFixtures)
 
+  /// `[Card].placeFixtures` as `/notes` returns them, one note per card.
+  public static let placeFixtures = stationNotes([Card].placeFixtures)
+
   /// Station cards grouped into their notes, each with its lines (from its lines card, else its strips or map).
   private static func stationNotes(_ cards: [Card]) -> [Note] {
     let noteIDs = cards.map(\.noteId).reduce(into: [Note.ID]()) { ids, id in

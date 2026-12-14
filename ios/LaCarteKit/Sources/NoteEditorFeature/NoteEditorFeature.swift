@@ -42,9 +42,11 @@ public struct NoteEditorFeature {
     /// A station comes from its network (spec 039 decision 7): shown, never edited here.
     var isReadOnly: Bool { note?.type == .station }
 
-    /// A station with a map card is drawn on OpenStreetMap data (spec 049 AC 27), credited under the network's.
+    /// A station with a map or place card is drawn on OpenStreetMap data (specs 049 AC 27, 051), credited under the
+    /// network's.
     var mapCredit: String? {
-      note?.cards.contains { $0.prompt == ["map"] } == true ? "Map data © OpenStreetMap contributors (ODbL)" : nil
+      note?.cards.contains { $0.prompt == ["map"] || $0.prompt == ["place"] } == true
+        ? "Map data © OpenStreetMap contributors (ODbL)" : nil
     }
 
     var canSave: Bool {

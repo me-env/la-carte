@@ -475,6 +475,54 @@ struct DecodingTests {
     #expect([Note].stationMapFixtures[3].station?.lines.map(\.line) == ["8", "9"])
   }
 
+  /// Spec 051 AC 25: a real place card (the API's fixture, as `[Card].placeFixtures` copies it).
+  @Test func decodesAPlaceCard() throws {
+    let url = Self.apiFixtures.appending(path: "chatelet-place.json")
+    let card = try JSONDecoder.api.decode(Card.self, from: Data(contentsOf: url))
+    #expect(card.prompt == ["place"])
+    #expect(card.transit?.angle == .place)
+    #expect(card.transit?.map == nil)
+    #expect(card.transit?.lines.map(\.line) == ["1", "4", "7", "11", "14"])
+    #expect(
+      card.transit?.place
+        == TransitPlace(
+          networkId: UUID(uuidString: "00000000-0000-4051-8000-000000000000")!, version: "4540716ed56d",
+          station: "Châtelet", hiddenPlaces: []
+        )
+    )
+    var mock = [Card].placeFixtures[1]
+    (mock.due, mock.createdAt, mock.updatedAt) = (card.due, card.createdAt, card.updatedAt)
+    #expect(mock == card)
+  }
+
+  /// Spec 051 AC 25: the real `GET /networks/{id}/map` answer, bundled for the mock as an exact copy.
+  @Test func decodesANetworkMap() throws {
+    let data = try Data(contentsOf: Self.apiFixtures.appending(path: "paris-network-map.json"))
+    let map = try JSONDecoder.api.decode(NetworkMap.self, from: data)
+    #expect(map == NetworkMap.parisFixture)
+    #expect(map.version == "4540716ed56d")
+    #expect(map.network == "Paris metro")
+    #expect(map.kmPerUnit == 12.7283)
+    #expect(map.stations.count == 321)
+    #expect(map.stations[0] == NetworkMapStation(name: "Abbesses", x: -0.0954, y: -0.4164))
+    #expect(map.edges[0] == TransitMap.Edge(a: 133, b: 91, lines: ["1"], points: [-0.6772, -0.4812, -0.6567, -0.4714, -0.6411, -0.4658]))
+    #expect(map.lines.count == 16)
+    #expect(map.lines[0] == TransitLine(line: "1", color: "#FFBE00", textColor: "#000000"))
+    #expect(map.base.water.count == 62)
+    #expect(map.base.places.first?.name == "Eiffel Tower")
+    #expect(map.attribution.hasPrefix("Map data © OpenStreetMap contributors (ODbL)"))
+  }
+
+  /// A station card from a server before spec 051 has no `place`.
+  @Test func aCardWithoutAPlaceDecodesWithNone() throws {
+    #expect(try JSONDecoder.api.decode(Card.self, from: Data(Self.stationCard.utf8)).transit?.place == nil)
+    #expect([Card].stationMapFixtures.allSatisfy { $0.transit?.place == nil })
+  }
+
+  /// `api/tests/fixtures/place/`, read from the repository.
+  static let apiFixtures = URL(filePath: #filePath)
+    .deletingLastPathComponent().appending(path: "../../../../api/tests/fixtures/place").standardized
+
   @Test func aKnownTypeThatFailsToDecodeStillFailsTheList() {
     let broken = #"[{"id":"9d1f0c2e-1a2b-4c3d-8e4f-0000000000ff","type":"basic"}]"#
     #expect(throws: DecodingError.self) {

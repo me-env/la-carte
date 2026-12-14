@@ -95,7 +95,8 @@ public enum NoteType: String, Codable, CaseIterable, Sendable {
 
 /// A `station` card's strip (spec 039 decision 9): a `neighbours` card shows `stops` along `line` with `stops[hidden]`
 /// as "?" and the path's termini `from` (top) / `to` (bottom), nil when that terminus is itself a stop; a `lines`
-/// card asks for the station's `lines`. On a network with map data both are asked on a `map` (spec 049).
+/// card asks for the station's `lines`. On a network with map data both are asked on a `map` (spec 049), and a `place`
+/// card asks to find the station on the whole network's map (spec 051).
 public struct Transit: Codable, Equatable, Sendable {
   public var angle: Angle
   public var network: String
@@ -107,14 +108,17 @@ public struct Transit: Codable, Equatable, Sendable {
   public var lines: [TransitLine]
   /// Angle `map` only; absent from servers before spec 049.
   public var map: TransitMap?
+  /// Angle `place` only; absent from servers before spec 051.
+  public var place: TransitPlace?
 
   public enum Angle: String, Codable, Sendable {
-    case neighbours, lines, map
+    case neighbours, lines, map, place
   }
 
   public init(
     angle: Angle, network: String, line: TransitLine? = nil, stops: [String] = [], hidden: Int? = nil,
-    from: String? = nil, to: String? = nil, lines: [TransitLine] = [], map: TransitMap? = nil
+    from: String? = nil, to: String? = nil, lines: [TransitLine] = [], map: TransitMap? = nil,
+    place: TransitPlace? = nil
   ) {
     self.angle = angle
     self.network = network
@@ -125,6 +129,52 @@ public struct Transit: Codable, Equatable, Sendable {
     self.to = to
     self.lines = lines
     self.map = map
+    self.place = place
+  }
+}
+
+/// What a `place` card asks (spec 051): find `station` on the network's map, fetched once per `version` with
+/// `APIClient.networkMap(networkId)`. The card never carries the map, so it can't be framed around its answer.
+public struct TransitPlace: Codable, Equatable, Sendable {
+  public var networkId: UUID
+  /// The map's content hash: equal versions are the same map.
+  public var version: String
+  public var station: String
+  /// Landmarks not drawn on this card: their name would give the station away ("Louvre" on Louvre–Rivoli).
+  public var hiddenPlaces: [String]
+
+  public init(networkId: UUID, version: String, station: String, hiddenPlaces: [String] = []) {
+    self.networkId = networkId
+    self.version = version
+    self.station = station
+    self.hiddenPlaces = hiddenPlaces
+  }
+}
+
+/// The whole network as `GET /networks/{id}/map` draws it (spec 051 decision 5): every station within −1…1, `x` east,
+/// `y` down, with the 049 map's edges, base layers and places in the same frame.
+public struct NetworkMap: Codable, Equatable, Sendable {
+  public var version: String
+  public var network: String
+  /// Kilometres per unit, to say how far a wrong pick is.
+  public var kmPerUnit: Double
+  public var stations: [NetworkMapStation]
+  public var edges: [TransitMap.Edge]
+  /// Every line, network order.
+  public var lines: [TransitLine]
+  public var base: TransitMap.Base
+  public var attribution: String
+}
+
+public struct NetworkMapStation: Codable, Equatable, Sendable {
+  public var name: String
+  public var x: Double
+  public var y: Double
+
+  public init(name: String, x: Double, y: Double) {
+    self.name = name
+    self.x = x
+    self.y = y
   }
 }
 

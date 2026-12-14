@@ -167,6 +167,38 @@ public enum Theme {
     public static let mapWater = ThemeColor(light: 0xD5E3EB, dark: 0x22303A, forest: 0x112828)
     public static let mapPark = ThemeColor(light: 0xE3EBD9, dark: 0x202A20, forest: 0x132A1C)
     public static let mapRoadColor = ThemeColor(light: 0xECECE6, dark: 0x2A2A2A, forest: 0x1A2A21)
+
+    // The place map (spec 051 "Design notes"): the whole network, panned and zoomed. Sizes never scale with the
+    // geometry; the ranges step along `placeSize(_:zoom:)`, as Maps thickens roads when you zoom in.
+    public static let placeMaxZoom: CGFloat = 16
+    /// Landmarks show from this zoom on, so the fitted view isn't crowded.
+    public static let placeMinPlaceZoom: CGFloat = 3
+    /// A hard clip: a clean edge reads as "move me", where 049's fade hid what can be panned to.
+    public static let placeFrameRadius = Radius.photo
+    /// A line's stroke; a shared edge's lines sit this far apart, centre to centre.
+    public static let placeStroke: ClosedRange<CGFloat> = 2...5
+    /// The paper casing on each side of an edge's strokes.
+    public static let placeCasing: ClosedRange<CGFloat> = 1...1.5
+    public static let placeRoad: ClosedRange<CGFloat> = 0.75...3
+    /// Every station's dot, all alike: no size or colour singles one out before the reveal.
+    public static let placeDot: ClosedRange<CGFloat> = 5...12
+    public static let placeDotRing: ClosedRange<CGFloat> = 1...2.5
+    /// The selected dot: solid `ink`, fixed at every zoom, lifted off the lines by a paper halo.
+    public static let placeSelected: CGFloat = 16
+    public static let placeSelectedHalo: CGFloat = 3
+    /// A wrong pick's paper ×, on the receded selected mark.
+    public static let placePickCross: CGFloat = 7
+    public static let placePickCrossWidth: CGFloat = 1.5
+    public static let placeResultFont = Font.subheadline
+    /// The card's paper while a dot is selected: one step deeper than `background`, never a hue.
+    public static let placeTint = ThemeColor(light: 0xEEF0E8, dark: 0x252525, forest: 0x16241B)
+
+    /// The place map's size at `zoom`: the range's bottom at 1×, its top at `placeMaxZoom`, log-linear between (4× is
+    /// halfway), held at the ends while a pinch rubber-bands past them.
+    public static func placeSize(_ range: ClosedRange<CGFloat>, zoom: CGFloat) -> CGFloat {
+      let t = min(max(log2(zoom) / log2(placeMaxZoom), 0), 1)
+      return range.lowerBound + (range.upperBound - range.lowerBound) * t
+    }
   }
 
   /// The memory chart (spec 035, docs/design-system.md "Memory chart"): thin lines, no grid, the lead line pink.

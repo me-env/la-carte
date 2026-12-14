@@ -33,7 +33,7 @@ public struct StudyView: View {
         topBar
           .padding(.horizontal, Theme.Spacing.m)
       }
-      .background(Theme.background)
+      .background { paper }
     .sheet(isPresented: $store.isReportMenuShown) { reportMenu }
     .onAppear { store.send(.onAppear) }
     .onChange(of: scenePhase) { _, phase in
@@ -54,6 +54,19 @@ public struct StudyView: View {
       case nil: nil
       }
     }
+  }
+
+  /// The screen's paper: a selected dot on a place card shifts it one step deeper (spec 051), a fade (Reduce Motion
+  /// safe).
+  private var paper: some View {
+    ZStack {
+      Rectangle().fill(Theme.background)
+      Rectangle()
+        .fill(Theme.Station.placeTint)
+        .opacity(store.isPlacePending ? 1 : 0)
+        .animation(Theme.Motion.standard, value: store.isPlacePending)
+    }
+    .ignoresSafeArea()
   }
 
   private var topBar: some View {
@@ -647,6 +660,12 @@ private struct CapsuleLabel: ViewModifier {
 #Preview("Station maps") {
   StudyView(store: Store(initialState: StudyFeature.State()) { StudyFeature() } withDependencies: {
     $0.apiClient = .inMemory(notes: .stationMapFixtures)
+  })
+}
+
+#Preview("Place cards") {
+  StudyView(store: Store(initialState: StudyFeature.State()) { StudyFeature() } withDependencies: {
+    $0.apiClient = .inMemory(notes: .placeFixtures)
   })
 }
 

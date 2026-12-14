@@ -11,12 +11,14 @@ extension APIClient: DependencyKey {
   /// - `LA_CARTE_API=mock-lengths` → `[Card].lengthFixtures` (short, long and very long cards first, spec 017)
   /// - `LA_CARTE_API=mock-labels` → `[Note].labelFixtures`, one row per deck label relative to launch (spec 028)
   /// - `LA_CARTE_API=mock-transit` → `[Note].transitFixtures`, Paris metro station cards (spec 039)
-  /// - `LA_CARTE_API=mock-station-map` → `[Note].stationMapFixtures`, Paris map cards (spec 049)
+  /// - `LA_CARTE_API=mock-station-map` → `[Note].placeFixtures` (spec 051) then `[Note].stationMapFixtures`, Paris map
+  ///   cards (spec 049)
   /// - `LA_CARTE_STARTED`, `LA_CARTE_AT_RISK`, `LA_CARTE_MILESTONE`, `LA_CARTE_NEW_TODAY` → a mock's daily ladder
   ///   (spec 021, see `inMemory(notes:environment:now:)`)
   /// - `LA_CARTE_AUTH=signed-out|not-allowed` → a mock deck behind a mock sign-in (`AuthClient.inMemory`)
   /// - `LA_CARTE_DUE_IN=<s>` → every mock card due `s` seconds after launch, by the real clock (spec 040)
-  /// - `LA_CARTE_LATENCY_MS=<ms>` → the mock's queue, stats, review and report calls wait that long first (spec 040)
+  /// - `LA_CARTE_LATENCY_MS=<ms>` → the mock's queue, stats, review, report and network map calls wait that long first
+  ///   (specs 040, 051)
   /// - `LA_CARTE_API_URL=…`     → base URL of the API, wins over the build's default
   /// - `LA_CARTE_API_TOKEN=…`   → bearer token, wins over the session
   public static var liveValue: APIClient {
@@ -38,7 +40,7 @@ extension APIClient: DependencyKey {
     case "mock": client = .inMemory(notes: [Card].fixtures.map(\.basicNote), environment: environment)
     case "mock-notes": client = .inMemory(notes: .fixtures, environment: environment)
     case "mock-transit": client = .inMemory(notes: .transitFixtures, environment: environment)
-    case "mock-station-map": client = .inMemory(notes: .stationMapFixtures, environment: environment)
+    case "mock-station-map": client = .inMemory(notes: .placeFixtures + .stationMapFixtures, environment: environment)
     case "mock-lengths": client = .inMemory(notes: [Card].lengthFixtures.map(\.basicNote), environment: environment)
     case "mock-labels":
       let now = Date()
@@ -59,6 +61,16 @@ extension APIClient: DependencyKey {
         }
         if fails { throw URLError(.notConnectedToInternet) }
         return try await rerate(id, rating, reviewedAt)
+      }
+      // `-mapFails <n>`: the first n network maps fail as offline, so QA can see the map's error (spec 051).
+      let mapFailures = LockIsolated(UserDefaults.standard.integer(forKey: "mapFails"))
+      client.networkMap = { [networkMap = client.networkMap] id in
+        let fails = mapFailures.withValue { remaining in
+          defer { remaining -= 1 }
+          return remaining > 0
+        }
+        if fails { throw URLError(.notConnectedToInternet) }
+        return try await networkMap(id)
       }
       if let milliseconds = environment["LA_CARTE_LATENCY_MS"].flatMap({ Int($0) }), milliseconds > 0 {
         client = client.delayed(by: .milliseconds(milliseconds))
@@ -186,6 +198,9 @@ extension APIClient: DependencyKey {
       },
       deleteNote: { id in
         _ = try await http.data("DELETE", "notes/\(id)")
+      },
+      networkMap: { id in
+        try await http.send("GET", "networks/\(id)/map")
       },
       sendActivity: { events in
         _ = try await http.data("POST", "activity", body: ["events": events])
@@ -366,6 +381,10 @@ extension JSONDecoder {
       client.reportCard = { [reportCard] id, reason, comment in
         try await Task.sleep(for: latency)
         try await reportCard(id, reason, comment)
+      }
+      client.networkMap = { [networkMap] id in
+        try await Task.sleep(for: latency)
+        return try await networkMap(id)
       }
       return client
     }

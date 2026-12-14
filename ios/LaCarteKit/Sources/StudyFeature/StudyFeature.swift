@@ -57,6 +57,17 @@ public struct StudyFeature {
     /// The cards come from `upcoming` or the snapshot, not yet from a queue load: the next load reconciles them.
     var isProvisional = false
     @ObservationStateIgnored var saved = SavedSnapshot()
+    /// The dot picked on a hidden place card, then the confirmed pick once revealed (spec 051); nil = none yet.
+    var placePick: String?
+    var placePickedAt: Date?
+    /// Network maps by `version`: one download serves every place card of a network (spec 051 decision 4).
+    var networkMaps: [String: NetworkMap] = [:]
+    var networkMapsLoading: Set<String> = []
+    /// A map fetch failed: the map slot offers to retry, and nothing is fetched again until it's tapped.
+    var networkMapFailed = false
+
+    /// A dot is selected and waits for its confirming tap: the card takes `placeTint`.
+    var isPlacePending: Bool { placePick != nil && !isRevealed && revisiting == nil }
 
     var revisited: Rated? { revisiting.map { history[$0] } }
 
@@ -117,8 +128,11 @@ public struct StudyFeature {
 
     var answerHint: String? { cards.first?.answerHint }
 
-    /// The current map card's data notice: the Study menu offers it (spec 049 decision 17).
-    var mapAttribution: String? { cards.first?.transit?.map?.attribution }
+    /// The current map or place card's data notice: the Study menu offers it (spec 049 decision 17).
+    var mapAttribution: String? {
+      cards.first?.transit?.map?.attribution
+        ?? cards.first?.transit?.place.flatMap { networkMaps[$0.version]?.attribution }
+    }
 
     /// Restores the last queue, if any, so the first frame shows it (spec 040 decision 7).
     public init() {
@@ -171,6 +185,10 @@ public struct StudyFeature {
     case onAppear
     case revealTapped
     case cardTapped
+    /// A tap on a hidden place card's map landed on this station's dot (spec 051): select, move or confirm.
+    case placeStationTapped(String)
+    case networkMapResponse(version: String, Result<NetworkMap, any Error>)
+    case networkMapRetryTapped
     /// A double tap on the revealed card outside its editable text: the quick report (spec 050).
     case cardDoubleTapped
     /// A double tap, a long press or VoiceOver's "Edit" on a side's editable text (spec 050).
@@ -360,11 +378,39 @@ public struct StudyFeature {
         state.phase = .loading
         return .merge(.cancel(id: CancelID.autoRefresh), fetchQueue(&state))
 
+      case .cardTapped where state.cards.first?.transit?.angle == .place:
+        // A place card reveals by a confirmed pick or Show answer, never by a tap beside its map.
+        return .none
+
       case .revealTapped, .cardTapped:
-        // The lift that ends a long press may land as the card's tap: the menu it opened keeps the card hidden (046).
-        guard !state.isRevealed, !state.isReportMenuShown else { return .none }
-        state.isRevealed = true
-        state.revealedAt = date.now
+        reveal(&state)
+        return .none
+
+      case let .placeStationTapped(name):
+        guard state.phase == .studying, !state.isRevealed, state.editing == nil, !state.isReviewing,
+          state.revisiting == nil, state.cards.first?.transit?.place != nil
+        else { return .none }
+        guard name == state.placePick, let pickedAt = state.placePickedAt else {
+          state.placePick = name
+          state.placePickedAt = date.now
+          return .none
+        }
+        // A quick double tap selects only: the tint must be seen before a tap can confirm.
+        if date.now >= pickedAt.addingTimeInterval(0.3) { reveal(&state) }
+        return .none
+
+      case let .networkMapResponse(version, .success(map)):
+        state.networkMapsLoading.remove(version)
+        state.networkMaps[version] = map
+        return .none
+
+      case let .networkMapResponse(version, .failure):
+        state.networkMapsLoading.remove(version)
+        state.networkMapFailed = true
+        return .none
+
+      case .networkMapRetryTapped:
+        state.networkMapFailed = false
         return .none
 
       case .cardDoubleTapped:
@@ -690,8 +736,39 @@ public struct StudyFeature {
       state.saved.$value.withLock { $0?.upcoming = state.upcoming }
       return .none
     }
+    .onChange(of: \.cards.first?.id) { _, state in
+      state.placePick = nil
+      state.placePickedAt = nil
+      return .none
+    }
     .ifLet(\.curves, action: \.curves) { CurvesFeature() }
+    Reduce { state, _ in fetchNetworkMaps(&state) }
     activityLogging
+  }
+
+  /// Shows the answer. The lift that ends a long press may land as the card's tap: the menu it opened keeps the card
+  /// hidden (046). A place card's pick stays, as the confirmed one.
+  private func reveal(_ state: inout State) {
+    guard !state.isRevealed, !state.isReportMenuShown else { return }
+    state.isRevealed = true
+    state.revealedAt = date.now
+  }
+
+  /// Fetches the network map of the current and the next card when one is a place card whose map isn't here or on its
+  /// way, so the next card's map is ready as it comes in. Stops after a failure until the user retries.
+  private func fetchNetworkMaps(_ state: inout State) -> Effect<Action> {
+    guard !state.networkMapFailed else { return .none }
+    var effects: [Effect<Action>] = []
+    for place in state.cards.prefix(2).compactMap(\.transit?.place)
+    where state.networkMaps[place.version] == nil && !state.networkMapsLoading.contains(place.version) {
+      state.networkMapsLoading.insert(place.version)
+      effects.append(
+        .run { [apiClient] send in
+          await send(.networkMapResponse(version: place.version, Result { try await apiClient.networkMap(place.networkId) }))
+        }
+      )
+    }
+    return .merge(effects)
   }
 
   private func review(_ rating: Rating, state: inout State) -> Effect<Action> {

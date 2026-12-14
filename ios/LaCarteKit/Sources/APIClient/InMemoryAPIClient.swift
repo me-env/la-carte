@@ -215,6 +215,11 @@ extension APIClient {
       deleteNote: { id in
         deck.withValue { $0.removeAll { $0.id == id } }
       },
+      // The one network map the mock knows, for the networks its place cards name (spec 051).
+      networkMap: { id in
+        guard cards(deck.value).contains(where: { $0.transit?.place?.networkId == id }) else { throw notFound }
+        return .parisFixture
+      },
       sendActivity: { _ in },
       listTokens: { tokens.value },
       createToken: { name, expiresInDays in
@@ -376,7 +381,8 @@ extension Card {
   var isLearning: Bool { state == .learning || state == .relearning }
 
   /// The card as `/cards` returns it: the note's data plus this direction's schedule. A station card's strip and
-  /// texts come from `[Card].transitFixtures` / `.stationMapFixtures`: the mock holds no network to build them from.
+  /// texts come from `[Card].transitFixtures` / `.stationMapFixtures` / `.placeFixtures`: the mock holds no network to
+  /// build them from.
   init(note: Note, card: Note.Card) {
     func side(_ names: [String]) -> String {
       names.compactMap { note.fields[$0] }.joined(separator: "\n")
@@ -397,7 +403,7 @@ extension Card {
       updatedAt: note.updatedAt
     )
     if note.type == .station,
-      let fixture = ([Card].transitFixtures + .stationMapFixtures).first(where: { $0.id == card.id })
+      let fixture = ([Card].transitFixtures + .stationMapFixtures + .placeFixtures).first(where: { $0.id == card.id })
     {
       front = fixture.front
       back = fixture.back
