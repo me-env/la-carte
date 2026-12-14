@@ -105,7 +105,7 @@ describe("network maps (decision 4)", () => {
     const { store, api } = await loaded([chatelet, laDefense]);
     expect(api.networkMap).toHaveBeenCalledTimes(1);
     expect(api.networkMap).toHaveBeenCalledWith(chatelet.transit!.place!.network_id);
-    expect(store.networkMapFor(chatelet)?.version).toBe("4540716ed56d");
+    expect(store.networkMapFor(chatelet)?.version).toBe("1ed318636b85");
     store.reveal();
     store.rate("good");
     await settle();

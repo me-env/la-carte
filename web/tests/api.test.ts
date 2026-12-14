@@ -106,8 +106,8 @@ describe("api", () => {
   });
 
   it("GETs a network's map for place cards (spec 051)", async () => {
-    const { api, fetch } = setup([ok({ version: "4540716ed56d" })]);
-    expect((await api.networkMap("8f0c-1")).version).toBe("4540716ed56d");
+    const { api, fetch } = setup([ok({ version: "1ed318636b85" })]);
+    expect((await api.networkMap("8f0c-1")).version).toBe("1ed318636b85");
     const calls = fetch.mock.calls as unknown as [string, RequestInit][];
     expect(calls.map(([path, init]) => [init.method, path])).toEqual([["GET", "/networks/8f0c-1/map"]]);
   });
