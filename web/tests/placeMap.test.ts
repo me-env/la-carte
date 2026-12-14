@@ -221,4 +221,17 @@ describe("drawing", () => {
       for (const s of rects.slice(i + 1))
         expect(r.x < s.x + s.width && s.x < r.x + r.width && r.y < s.y + s.height && s.y < r.y + r.height).toBe(false);
   });
+
+  it("a landmark off the frame never hides a visible one near the edge", () => {
+    const measure = () => ({ width: 80, height: 12 });
+    const view = { zoom: 3, center: { x: 0, y: 0 } };
+    const off = toUnit(view, frame, { x: -50, y: 240 }); // label spans x -90…-10: off the frame
+    const edge = toUnit(view, frame, { x: 10, y: 240 }); // label spans x -30…50: overlaps `off`'s, partly visible
+    const places = [
+      { name: "Off", ...off },
+      { name: "Edge", ...edge },
+    ];
+    const edgeMap = { ...map, base: { ...map.base, places } };
+    expect(visiblePlaces(edgeMap, [], view, frame, measure).map((place) => place.name)).toEqual(["Edge"]);
+  });
 });
