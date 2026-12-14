@@ -238,8 +238,12 @@ describe("revealed (ACs 16–19)", () => {
     for (const id of ["study.place.answer", "study.place.pick"]) {
       const c = screen.getByTestId(id).querySelector("circle")!;
       const [x, y] = [Number(c.getAttribute("cx")), Number(c.getAttribute("cy"))];
-      expect(x >= 0 && x <= frame.width && y >= 0 && y <= frame.height).toBe(true);
+      expect(x >= 44 - 1e-9 && x <= frame.width - 44 + 1e-9 && y >= 44 - 1e-9 && y <= frame.height - 44 + 1e-9).toBe(
+        true,
+      );
     }
+    // Zoomed in from the fitted view to the zoom that fits both (the width is the tighter side here).
+    expect(place().getAttribute("data-value")).not.toBe("Zoom 100%");
     expect(place().getAttribute("aria-label")).toBe("Map of Paris metro: Châtelet. Your pick: La Défense");
   });
 

@@ -133,17 +133,14 @@ export function hitTest(stations: NetworkMapStation[], viewport: Viewport, frame
   return best;
 }
 
-/** The revealed view (decision 7): centred on the answer and the wrong pick's midpoint (the answer alone without a
- *  pick), at the current zoom or less, so both fit with `PLACE_FRAME_MARGIN` to the edges. */
+/** The revealed view (decision 7): the answer alone (right or no pick) keeps the current zoom; with a wrong pick,
+ *  centred on their midpoint at the zoom that fits both with `PLACE_FRAME_MARGIN` to the edges (1…16×), so a near
+ *  miss zooms in until the pick shows beside the answer. */
 export function framing(viewport: Viewport, frame: Size, answer: Point, pick: Point | null): Viewport {
   if (!pick) return clampViewport({ zoom: viewport.zoom, center: answer });
   const s = pxPerUnit(frame, 1);
   const fit = (room: number, span: number) => (span > 0 ? (room - 2 * PLACE_FRAME_MARGIN) / (span * s) : Infinity);
-  const zoom = Math.min(
-    viewport.zoom,
-    fit(frame.width, Math.abs(answer.x - pick.x)),
-    fit(frame.height, Math.abs(answer.y - pick.y)),
-  );
+  const zoom = Math.min(fit(frame.width, Math.abs(answer.x - pick.x)), fit(frame.height, Math.abs(answer.y - pick.y)));
   return clampViewport({ zoom, center: { x: (answer.x + pick.x) / 2, y: (answer.y + pick.y) / 2 } });
 }
 

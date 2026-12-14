@@ -115,20 +115,31 @@ describe("the reveal (AC 17, 18, 22)", () => {
     expect(framing(fittedViewport, frame, chatelet, null)).toEqual({ zoom: 1, center: chatelet });
   });
 
-  it("frames answer and pick on their midpoint, zoomed out until both fit 44 px inside", () => {
-    const view = framing(zoomed, frame, at("Châtelet"), at("Les Halles"));
-    expect(view.zoom).toBe(16);
-    near(view.center, { x: -0.04665, y: -0.2064 });
+  it("frames answer and pick on their midpoint at the zoom that fits both 44 px inside, whatever the current zoom", () => {
+    const inside = (view: Viewport, names: string[]) => {
+      for (const name of names) {
+        const p = toScreen(view, frame, at(name));
+        expect(p.x).toBeGreaterThanOrEqual(44 - 1e-9);
+        expect(p.x).toBeLessThanOrEqual(frame.width - 44 + 1e-9);
+        expect(p.y).toBeGreaterThanOrEqual(44 - 1e-9);
+        expect(p.y).toBeLessThanOrEqual(frame.height - 44 + 1e-9);
+      }
+    };
+    // A near miss (6 px apart at 1×) zooms in from the fitted view: the fit, (480 − 88) / (|Δy| · 171) ≈ 67×, is
+    // clamped to 16×, where the pick sits ≈ 95 px from the answer, clear of its 26 px target.
+    const close = framing(fittedViewport, frame, at("Châtelet"), at("Les Halles"));
+    expect(close.zoom).toBe(PLACE_MAX_ZOOM);
+    const [answer, pick] = [toScreen(close, frame, at("Châtelet")), toScreen(close, frame, at("Les Halles"))];
+    expect(Math.hypot(answer.x - pick.x, answer.y - pick.y)).toBeCloseTo(Math.hypot(0.0073, 0.034) * 171 * 16, 6);
+    near(close.center, { x: -0.04665, y: -0.2064 });
+    inside(close, ["Châtelet", "Les Halles"]);
+    // The same from 16×: the framing doesn't depend on the current zoom.
+    expect(framing(zoomed, frame, at("Châtelet"), at("Les Halles"))).toEqual(close);
+    // Far apart: (342 − 88) / (|Δx| · 171), the width is the tighter side; zooms out from 16×.
     const far = framing(zoomed, frame, at("La Défense"), at("Château de Vincennes"));
-    // (342 − 88) / (|Δx| · 171), the width is the tighter side.
     expect(far.zoom).toBeCloseTo(254 / ((0.4946 + 0.6764) * 171), 6);
-    for (const name of ["La Défense", "Château de Vincennes"]) {
-      const p = toScreen(far, frame, at(name));
-      expect(p.x).toBeGreaterThanOrEqual(44 - 1e-9);
-      expect(p.x).toBeLessThanOrEqual(frame.width - 44 + 1e-9);
-    }
-    // Never zooms in: the fitted view stays fitted.
-    expect(framing(fittedViewport, frame, at("Châtelet"), at("Les Halles")).zoom).toBe(1);
+    inside(far, ["La Défense", "Château de Vincennes"]);
+    expect(framing(fittedViewport, frame, at("La Défense"), at("Château de Vincennes"))).toEqual(far);
   });
 
   it("says Right, the pick and its distance (1 decimal, km_per_unit), or nothing", () => {
