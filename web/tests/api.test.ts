@@ -54,8 +54,11 @@ describe("api", () => {
     const station = (id: string, angle: string) => ({ id, type: "station", transit: { angle } });
     const { api } = setup([
       ok([station("a", "neighbours"), station("z", "zone"), station("m", "map"), station("b", "lines")]),
+      ok([station("p", "place"), station("z", "zone")]),
     ]);
     expect((await api.dueCards()).map((card) => card.id)).toEqual(["a", "m", "b"]);
+    // Spec 051: the place angle is drawn too.
+    expect((await api.dueCards()).map((card) => card.id)).toEqual(["p"]);
   });
 
   it("calls each endpoint as APIClient does", async () => {
@@ -100,6 +103,13 @@ describe("api", () => {
     ]);
     expect(calls[0]![1].headers).toEqual({ Authorization: "Bearer at-1" });
     expect(calls[1]![1].headers).toEqual({ Authorization: "Bearer at-1", "Content-Type": "application/json" });
+  });
+
+  it("GETs a network's map for place cards (spec 051)", async () => {
+    const { api, fetch } = setup([ok({ version: "4540716ed56d" })]);
+    expect((await api.networkMap("8f0c-1")).version).toBe("4540716ed56d");
+    const calls = fetch.mock.calls as unknown as [string, RequestInit][];
+    expect(calls.map(([path, init]) => [init.method, path])).toEqual([["GET", "/networks/8f0c-1/map"]]);
   });
 
   it("asks /stats for the device's time zone", async () => {

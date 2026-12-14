@@ -1,8 +1,9 @@
 // Test doubles for Study: cards, stats, and a fake `api` whose answers the test queues (the web's TCA dependencies).
 import { vi } from "vitest";
 import { ApiError } from "../src/lib/api";
-import type { Card, DeckStats, Note, NoteCard } from "../src/lib/types";
+import type { Card, DeckStats, NetworkMap, Note, NoteCard } from "../src/lib/types";
 import { StudyStore, type StudyEnvironment } from "../src/state/study.svelte";
+import parisNetworkMap from "./fixtures/place/paris-network-map.json";
 
 export function basicCard(id: string, front = `front ${id}`, back = `back ${id}`): Card {
   return {
@@ -59,7 +60,9 @@ export function reviewed(id: string): Card {
 type Answer<T> = T | ApiError | (() => T | ApiError);
 
 /** Each endpoint answers from its queue (the last answer repeats); every call is recorded. */
-export function fakeApi(init: { cards?: Answer<Card[]>[]; stats?: Answer<DeckStats>[] } = {}) {
+export function fakeApi(
+  init: { cards?: Answer<Card[]>[]; stats?: Answer<DeckStats>[]; networkMap?: Answer<NetworkMap>[] } = {},
+) {
   const queues = {
     dueCards: init.cards ?? [[]],
     stats: init.stats ?? [stats()],
@@ -68,6 +71,7 @@ export function fakeApi(init: { cards?: Answer<Card[]>[]; stats?: Answer<DeckSta
     updateCard: [] as Answer<Card>[],
     reportCard: [] as Answer<object>[],
     sendFeedback: [] as Answer<void>[],
+    networkMap: init.networkMap ?? [],
   };
   function answer<T>(queue: Answer<T>[], fallback: () => T): Promise<T> {
     const next = queue.length > 1 ? queue.shift()! : (queue[0] ?? fallback());
@@ -84,6 +88,8 @@ export function fakeApi(init: { cards?: Answer<Card[]>[]; stats?: Answer<DeckSta
     ),
     reportCard: vi.fn(() => answer(queues.reportCard, () => ({}))),
     sendFeedback: vi.fn((message: string) => answer(queues.sendFeedback, () => void message)),
+    /** 051a's Paris map, whatever the id (spec 051). */
+    networkMap: vi.fn(() => answer(queues.networkMap, () => parisNetworkMap as unknown as NetworkMap)),
   };
   return { api, queues };
 }

@@ -7,6 +7,7 @@ import type {
   Card,
   DeckStats,
   Me,
+  NetworkMap,
   Note,
   NoteDraft,
   NoteType,
@@ -109,6 +110,8 @@ export function createApi(fetchFn: typeof fetch, session: Pick<Session, "accessT
     deleteNote: (id: string) => empty("DELETE", `/notes/${id}`),
     /** To the developer (spec 046): `kind` stays the server's default, `other`. */
     sendFeedback: (message: string) => empty("POST", "/feedback", { message }),
+    /** A network's whole map for place cards (spec 051); the id is `Transit.place.network_id`. */
+    networkMap: (id: string) => json<NetworkMap>("GET", `/networks/${encodeURIComponent(id)}/map`),
     me: () => json<Me>("GET", "/me"),
     deleteMe: () => empty("DELETE", "/me"),
     listTokens: () => json<PersonalToken[]>("GET", "/me/tokens"),

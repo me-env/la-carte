@@ -80,10 +80,13 @@
    *  clicks, the first of which reveals, so it must not also edit or report. */
   let revealedBefore = false;
 
+  /** A place card reveals by confirming a dot or "Show answer" only (spec 051 decision 8): a click elsewhere is nothing. */
+  const isPlace = $derived(card.transit?.angle === "place");
+
   function onclick(event: MouseEvent) {
     if (past) return;
     if (event.detail <= 1) revealedBefore = store.isRevealed;
-    store.reveal();
+    if (!isPlace) store.reveal();
   }
 
   function ondblclick(event: MouseEvent) {
@@ -148,7 +151,17 @@
     {/key}
   {:else if card.transit}
     <!-- A station card (spec 039): no inline edit (AC 23: canEditInline is basic only); the report menu stays. -->
-    <TransitCard {card} {revealed} />
+    <TransitCard
+      {card}
+      {revealed}
+      place={{
+        map: store.networkMapFor(card),
+        failed: store.networkMapFailed,
+        pick: past ? null : store.placePick,
+        onSelect: (name) => store.selectPlace(name),
+        onRetry: () => store.retryNetworkMap(),
+      }}
+    />
   {:else}
     {@const questionClasses = [
       "card-type font-medium tracking-title transition-colors",

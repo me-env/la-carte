@@ -59,8 +59,9 @@ our map data (`map: true`, Paris today).
    is 280 KB of lat/lon at 5 decimals and covers the network's box with margin; AC 6 caps the response.
 6. **Viewport (both clients, one pure model, shared fixtures).** Initial view = the fitted view: unit point
    `(x, y)` is drawn at `(midX + x·s, midY + y·s)` with `s = min(width, height) / 2` of the map's frame. Zoom
-   `z` ∈ [1, `placeMaxZoom`] (default 16, design-lead tunes; Paris at 16 ≈ 250 pt per km); pan clamped so the
-   unit square's centre can't leave the frame, with rubber-banding on iOS. Stroke widths, dot sizes and labels stay
+   `z` ∈ [1, `placeMaxZoom`] (default 16, design-lead tunes; Paris at 16 ≈ 250 pt per km); pan clamped like a scroll view so
+   the map always covers the fitted frame (no pan at 1×; per axis the centre stays within `half·(1 − 1/z)` units of
+   the fitted centre, `half` = the fitted view's half-width or half-height), with rubber-banding on iOS. Stroke widths, dot sizes and labels stay
    constant in points while zooming (map convention). The view resets to fitted when the card changes.
 7. **Select, confirm, reveal, rate.**
    - **Tap = hit test**: the nearest station dot whose centre is within 22 pt (half a 44 pt target) of the tap, in
@@ -73,8 +74,8 @@ our map data (`map: true`, Paris today).
    - `study.reveal` ("Show answer", web Space/Enter) also reveals: with a selection it confirms it, without one it
      reveals with no pick (gave up). One reveal path, the existing `revealTapped`.
    - **Revealed**: the map animates (`Motion.standard`; Reduce Motion: no animation) to frame the answer and the
-     pick: centred on their midpoint (the answer alone when right or no pick) at `min(current zoom, the largest zoom
-     that fits both with 44 pt margins)`; then it is **frozen** (no pan, no zoom, no selection). The answer dot is
+     pick: centred on their midpoint at the largest zoom that fits both with 44 pt margins, clamped to 1…16× (the
+     answer alone when right or no pick, at the current zoom); then it is **frozen** (no pan, no zoom, no selection). The answer dot is
      the 049 target (ink ring) with its name; a wrong pick gets the pick mark with its name. Under the map a result
      line: "Right" / "You picked Les Halles · 0.4 km away" (straight-line distance, 1 decimal) / nothing (no pick).
      The tint goes back to normal.
