@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { fade } from "svelte/transition";
   import { isShortcut, zoomFor } from "../lib/keys";
   import {
     between,
@@ -7,7 +8,9 @@
     clampZoom,
     fittedViewport,
     framing,
+    hasMoved,
     hitTest,
+    mapCardLabels,
     pinned,
     PLACE_DOT,
     PLACE_DOT_RING,
@@ -22,18 +25,21 @@
     placeSize,
     placeLabels,
     placeStrokes,
+    roundelRect,
+    startRoundels,
     stationNamed,
     svgTransform,
     toScreen,
     toUnit,
     unitPath,
     wheelZoom,
+    windowViewport,
     zoomAt,
     zoomText,
     type Viewport,
   } from "../lib/placeMap";
   import { isContextPress } from "../lib/pointer";
-  import { mapMetrics, placeText, type Point, type Size } from "../lib/transitMap";
+  import { mapMetrics, placeText, type MapRoundel, type Point, type Size } from "../lib/transitMap";
   import type { NetworkMap } from "../lib/types";
 
   // A place card's map (spec 051 "Web", "Design notes"): one inline SVG filling its frame. The network (base layers,
@@ -44,29 +50,58 @@
   // at the pointer; `+` / `-` zoom at the centre. Revealed: framed on the answer (and the wrong pick), then frozen, so
   // the card's own double-click and right-click (spec 050) work on it. No station name is drawn before the reveal.
   // The parent keys this component by card, so each card starts in the fitted view.
+  //
+  // A station map card (spec 052) passes `target` and `halfWidth` instead of `station`: the map starts on the card's
+  // 049 window, draws 049's target ring (never named), the offered `names` from 3×, and 049's `roundels` until the view
+  // first moves. A tap anywhere on it is `onmaptap` (the card reveals); `frozen` once revealed.
   let {
     map,
-    station,
     hiddenPlaces,
-    pick,
-    revealed,
+    station,
+    pick = null,
+    revealed = false,
     onSelect,
+    target: targetName,
+    halfWidth,
+    names: offered = [],
+    roundels = [],
+    frozen,
+    onmaptap,
+    testid = "study.place",
+    label: givenLabel,
   }: {
     map: NetworkMap;
-    /** The asked station (the answer). */
-    station: string;
     hiddenPlaces: string[];
+    /** A place card's asked station (the answer). */
+    station?: string;
     /** The selected station while hidden, the confirmed one once revealed; null: none. */
-    pick: string | null;
-    revealed: boolean;
-    onSelect: (name: string) => void;
+    pick?: string | null;
+    revealed?: boolean;
+    onSelect?: (name: string) => void;
+    /** A station map card's asked station: its target ring, and the start framing's centre. */
+    target?: string;
+    /** The 049 window's half-width (network units): the start framing (spec 052 decision 4). */
+    halfWidth?: number;
+    /** The names drawn beside their dots, nearest first. */
+    names?: string[];
+    /** 049's roundels, laid out in its 340 px square, drawn while the view is at the start framing. */
+    roundels?: MapRoundel[];
+    /** No pan, zoom or tap: by default once revealed. */
+    frozen?: boolean;
+    /** Any tap on the map (a station map card reveals). */
+    onmaptap?: () => void;
+    testid?: string;
+    label?: string;
   } = $props();
+
+  const still = $derived(frozen ?? revealed);
 
   let svg: SVGSVGElement | undefined = $state();
   let frame = $state<Size>({ width: 0, height: 0 });
   let viewport = $state<Viewport>(fittedViewport);
 
-  const answer = $derived(stationNamed(map, station));
+  const answer = $derived(station === undefined ? undefined : stationNamed(map, station));
+  const targetStation = $derived(targetName === undefined ? undefined : stationNamed(map, targetName));
   const wrongPick = $derived(pick !== null && pick !== station ? stationNamed(map, pick) : undefined);
   const selected = $derived(pick === null || revealed ? undefined : stationNamed(map, pick));
   const zoom = $derived(viewport.zoom);
@@ -97,7 +132,10 @@
   const textClass = { station: "text-footnote", place: "text-caption2 font-semibold tracking-map-place" };
   const halo = "stroke-place-paper";
   const placeNames = $derived(map.base.places.map((place) => placeText(place.name)));
-  const names = $derived([station, ...(pick !== null && pick !== station ? [pick] : [])]);
+  /** The station names measured: the revealed ones (place card), or the offered ones (station map card). */
+  const names = $derived(
+    station === undefined ? offered : [station, ...(pick !== null && pick !== station ? [pick] : [])],
+  );
   let measurer: SVGGElement | undefined = $state();
   let sizes = $state<Record<string, Size>>({});
   $effect(() => {
@@ -121,10 +159,48 @@
     placeLabels(map, hiddenPlaces, viewport, frame, (name) => sizeOf("place", placeText(name)), {
       selected: selected ? { c: toScreen(viewport, frame, selected), diameter: markSize } : null,
       answer:
-        revealed && answerAt ? { c: answerAt, diameter: mapMetrics.target, size: sizeOf("station", station) } : null,
+        revealed && answerAt && station
+          ? { c: answerAt, diameter: mapMetrics.target, size: sizeOf("station", station) }
+          : null,
       pick: revealed && pickAt && pick ? { c: pickAt, diameter: markSize, size: sizeOf("station", pick) } : null,
     }),
   );
+
+  // ---------- A station map card (spec 052): start framing, roundels until the first move, names ----------
+
+  /** The start framing, set once on the first measured size (decision 4); the next card is a new component. */
+  let start = $state<Viewport | null>(null);
+  $effect(() => {
+    if (start || !targetStation || halfWidth === undefined || frame.width === 0 || frame.height === 0) return;
+    const at = windowViewport(targetStation, halfWidth, frame);
+    start = at;
+    viewport = at;
+  });
+  /** Once the view leaves the start framing the roundels go, for good on this card. */
+  let moved = $state(false);
+  $effect(() => {
+    if (start && !moved && hasMoved(start, viewport, frame)) moved = true;
+  });
+  const shownRoundels = $derived(
+    start && !moved && targetStation && halfWidth !== undefined
+      ? startRoundels(map, roundels, targetStation, halfWidth, viewport, frame)
+      : [],
+  );
+  const targetAt = $derived(targetStation && toScreen(viewport, frame, targetStation));
+  const cardLabels = $derived(
+    targetStation &&
+      mapCardLabels(
+        map,
+        hiddenPlaces,
+        viewport,
+        frame,
+        (kind, name) => (kind === "place" ? sizeOf("place", placeText(name)) : sizeOf("station", name)),
+        targetStation,
+        offered,
+        shownRoundels,
+      ),
+  );
+  const places = $derived(cardLabels ? cardLabels.places : labels.places);
 
   // ---------- The view: animated framing on reveal and on `+` / `-` ----------
 
@@ -180,7 +256,7 @@
 
   function onkeydown(event: KeyboardEvent) {
     const key = zoomFor(event.key);
-    if (!key || revealed || !isShortcut(event) || document.querySelector("dialog[open], :popover-open")) return;
+    if (!key || still || !isShortcut(event) || document.querySelector("dialog[open], :popover-open")) return;
     event.preventDefault();
     const factor = key === "zoomIn" ? PLACE_KEY_ZOOM : 1 / PLACE_KEY_ZOOM;
     const from = target ?? viewport;
@@ -215,8 +291,8 @@
   }
 
   function onpointerdown(event: PointerEvent) {
-    hiddenAtDown = !revealed;
-    if (revealed || isContextPress(event) || event.button !== 0) return;
+    hiddenAtDown = !still;
+    if (still || isContextPress(event) || event.button !== 0) return;
     stopAnimation();
     // A synthetic pointer (a test, the render harness) can't be captured.
     try {
@@ -239,7 +315,7 @@
     const p = local(event);
     const last = pointers.get(event.pointerId);
     if (!last) {
-      overDot = !revealed && hitTest(map.stations, viewport, frame, p) !== null;
+      overDot = !still && !onmaptap && hitTest(map.stations, viewport, frame, p) !== null;
       return;
     }
     pointers.set(event.pointerId, p);
@@ -273,9 +349,13 @@
       press = null;
       dragging = false;
     }
-    if (tap && !revealed) {
+    if (tap && !still) {
+      if (onmaptap) {
+        onmaptap();
+        return;
+      }
       const index = hitTest(map.stations, viewport, frame, local(event));
-      if (index !== null) onSelect(map.stations[index]!.name);
+      if (index !== null) onSelect?.(map.stations[index]!.name);
     }
   }
 
@@ -299,7 +379,7 @@
     type GestureEvent = Event & { scale: number; clientX: number; clientY: number };
     let gestureZoom = 1;
     const onwheel = (event: WheelEvent) => {
-      if (revealed) return;
+      if (still) return;
       event.preventDefault();
       stopAnimation();
       viewport = zoomAt(
@@ -316,7 +396,7 @@
     // A touch pinch is the pointers' (iOS Safari fires both).
     const ongesturechange = (event: Event) => {
       event.preventDefault();
-      if (revealed || pointers.size > 0) return;
+      if (still || pointers.size > 0) return;
       const gesture = event as GestureEvent;
       viewport = zoomAt(viewport, frame, local(gesture), gestureZoom * gesture.scale);
     };
@@ -331,10 +411,13 @@
   }
 
   const cursor = $derived(
-    revealed ? undefined : dragging ? "cursor-grabbing" : overDot ? "cursor-pointer" : "cursor-grab",
+    still ? undefined : dragging ? "cursor-grabbing" : overDot ? "cursor-pointer" : "cursor-grab",
   );
   const label = $derived(
-    !revealed ? `Map of ${map.network}` : `Map of ${map.network}: ${station}${wrongPick ? `. Your pick: ${pick}` : ""}`,
+    givenLabel ??
+      (!revealed
+        ? `Map of ${map.network}`
+        : `Map of ${map.network}: ${station}${wrongPick ? `. Your pick: ${pick}` : ""}`),
   );
 </script>
 
@@ -360,7 +443,7 @@
   class={["absolute inset-0 size-full touch-none select-none", cursor]}
   role="img"
   aria-label={label}
-  data-testid="study.place"
+  data-testid={testid}
   data-value={zoomText(zoom)}
   {onpointerdown}
   {onpointermove}
@@ -427,7 +510,7 @@
       />
     {/each}
 
-    {#each labels.places as place (place.name)}
+    {#each places as place (place.name)}
       <text
         class={[textClass.place, halo, "pointer-events-none fill-ink-secondary"]}
         x={place.rect.x}
@@ -458,8 +541,47 @@
     {/key}
   {/if}
 
+  <!-- A station map card: the target (never named), the roundels while at the start framing, the offered names. -->
+  {#if targetAt && cardLabels}
+    <circle
+      class="pointer-events-none fill-place-paper stroke-ink"
+      cx={targetAt.x}
+      cy={targetAt.y}
+      r={(mapMetrics.target - mapMetrics.targetRing) / 2}
+      stroke-width={mapMetrics.targetRing}
+      data-testid="{testid}.target"
+    />
+    {#if shownRoundels.length > 0}
+      <g class="pointer-events-none" aria-hidden="true" out:fade={{ duration: reducedMotion() ? 0 : 250 }}>
+        {#each shownRoundels as roundel (roundel.line.line)}
+          {@const box = roundelRect(roundel)}
+          <g data-testid="{testid}.roundel">
+            <rect {...box} rx={mapMetrics.roundel / 2} fill={roundel.line.color} />
+            <text
+              class="text-caption font-semibold"
+              x={roundel.center.x}
+              y={roundel.center.y}
+              text-anchor="middle"
+              dominant-baseline="central"
+              fill={roundel.line.text_color}
+            >
+              {roundel.line.line}
+            </text>
+          </g>
+        {/each}
+      </g>
+    {/if}
+    <g class="pointer-events-none" aria-hidden="true">
+      {#each cardLabels.names as placed (placed.name)}
+        <g class="motion-safe:animate-fade-in" data-testid="{testid}.label">
+          {@render name(placed.name, placed.rect, "fill-ink")}
+        </g>
+      {/each}
+    </g>
+  {/if}
+
   <!-- Marks and names let the pointer through to the dots under them (a test taps the selected dot again). -->
-  {#if revealed && answerAt}
+  {#if revealed && answerAt && station}
     {#if pickAt && pick}
       {@const h = PLACE_PICK_CROSS / 2}
       <g class="pointer-events-none" role="img" aria-label="Your pick: {pick}" data-testid="study.place.pick">
@@ -499,7 +621,7 @@
     {#each placeNames as text, i (i)}
       <text class={textClass.place} data-kind="place">{text}</text>
     {/each}
-    {#if revealed}
+    {#if revealed || station === undefined}
       {#each names as text (text)}
         <text class={textClass.station} data-kind="station">{text}</text>
       {/each}

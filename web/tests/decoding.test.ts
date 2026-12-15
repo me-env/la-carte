@@ -5,7 +5,7 @@
 // networks-map.json and note-station-map.json are GET /networks and Châtelet's GET /notes/{id} after POST /networks
 // Paris metro, lines 1, 4, 8, 9, on the 049a API.
 // place/: spec 051, 051a's committed client fixtures (api/tests/fixtures/place/): Châtelet's and La Défense's place
-// cards and the Paris GET /networks/{id}/map.
+// cards and the Paris GET /networks/{id}/map. Spec 052 refreshed station-map/'s cards (052a): `map.zoom` and `place`.
 import { describe, expect, it } from "vitest";
 import type {
   AnalyticsConfig,
@@ -26,6 +26,7 @@ import type {
   Station,
   Transit,
   TransitMap,
+  TransitMapZoom,
   TransitPlace,
 } from "../src/lib/types";
 import { isKnown } from "../src/lib/types";
@@ -118,8 +119,19 @@ describe("decoding real API responses", () => {
   });
 
   it("station map cards of both asks (Châtelet, spec 049 AC 28), shown, not skipped", () => {
-    const mapKeys = keys<TransitMap>("ask", "stations", "edges", "lines", "base", "credit", "attribution");
-    const transitKeys = keys<Transit>("angle", "network", "line", "stops", "hidden", "from", "to", "lines", "map");
+    const mapKeys = keys<TransitMap>("ask", "stations", "edges", "lines", "base", "credit", "attribution", "zoom");
+    const transitKeys = keys<Transit>(
+      "angle",
+      "network",
+      "line",
+      "stops",
+      "hidden",
+      "from",
+      "to",
+      "lines",
+      "map",
+      "place",
+    );
     for (const [json, ask, prompt] of [
       [chateletMap, "station", ["map"]],
       [chateletLines, "lines", ["lines"]],
@@ -144,6 +156,26 @@ describe("decoding real API responses", () => {
     // The lines card keeps its lines (039); the station card names them only on the map.
     expect(decode<Card>(chateletLines).transit!.lines.map((line) => line.line)).toEqual(["1", "4", "7", "11", "14"]);
     expect(decode<Card>(chateletMap).transit!.lines).toEqual([]);
+  });
+
+  it("a station map card's zoom (spec 052 AC 13): on the network's map, null on a lines card", () => {
+    const zoom = decode<Card>(chateletMap).transit!.map!.zoom!;
+    expect(sorted(zoom)).toEqual(keys<TransitMapZoom>("network_id", "version", "half_width", "hidden_places"));
+    expect(zoom.version).toBe(decode<NetworkMap>(parisNetworkMap).version);
+    expect(zoom.network_id).toBe(decode<Card>(chateletPlace).transit!.place!.network_id);
+    // 049's 1.2 km window on a 12.73 km/unit map.
+    expect(zoom.half_width * decode<NetworkMap>(parisNetworkMap).km_per_unit).toBeCloseTo(1.2, 1);
+    expect(zoom.hidden_places).toEqual([]);
+    expect(decode<Card>(chateletLines).transit!.map!.zoom).toBeNull();
+    expect(decode<Card>(chateletMap).transit!.place).toBeNull();
+  });
+
+  it("a station map card from a server before 052 has no `zoom` key and still decodes", () => {
+    const json = structuredClone(chateletMap) as { transit: { map: Record<string, unknown> } };
+    delete json.transit.map.zoom;
+    const card = decode<Card>(json);
+    expect(card.transit!.map!.zoom).toBeUndefined();
+    expect(card.transit!.map!.stations[0]!.name).toBe("Châtelet");
   });
 
   it("a strip or lines card from a server before 049 has no `map` key and still decodes", () => {
@@ -187,7 +219,7 @@ describe("decoding real API responses", () => {
   });
 
   it("a station card from a server before 051 has no `place` key and still decodes", () => {
-    const cards = [...decode<Card[]>(cardsDueStation), decode<Card>(chateletMap)];
+    const cards = decode<Card[]>(cardsDueStation);
     expect(cards.every((card) => card.transit!.place === undefined)).toBe(true);
   });
 
