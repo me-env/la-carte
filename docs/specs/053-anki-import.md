@@ -1,6 +1,6 @@
 # 053 — Import from Anki (MVP): basic and reversed notes, plain text, schedule kept
 
-Status: draft
+Status: ready
 Owners: api-engineer (053a: reader + endpoint) → web-engineer (053b: the import page) → code-reviewer →
 qa-validator (053c). design-lead writes the design notes for the import page before 053b starts.
 Touches: new `api/src/la_carte_api/anki.py` (reader, no FastAPI), `deck.py` (`import_anki`), `rest.py`, `models.py`,
@@ -16,7 +16,7 @@ Someone leaving Anki exports a deck (`.apkg`) or their collection (`.colpkg`), u
 what will come over and what won't, and imports it: their basic and reversed cards arrive as la-carte `basic` notes
 with their memory state, so cards they know well stay far in the future and nothing restarts from zero.
 
-## Decisions (draft, to confirm with the owner; see "Open owner questions")
+## Decisions (confirmed by the owner 2026-12-15)
 1. **Server-side import, one REST endpoint.** The API parses the file; the clients only upload it and show the report.
    The API stays the single source of truth for scheduling: the device never interprets Anki data.
 2. **Web first.** Anki lives on a computer, so the file does too. iOS (Files / share sheet) and an MCP tool come later
@@ -172,10 +172,9 @@ Settings.
 - iOS import, MCP tool, AnkiConnect, CSV / plain-text import, export back to Anki.
 - Updating notes that already exist (no merge; duplicates are skipped).
 
-## Open owner questions
-1. Suspended cards: skip them (draft), or import them as normal cards?
-2. Review history: also import Anki's reviews into la-carte's history (streak, calendar, memory curves would include
-   years of Anki days), or start la-carte's history fresh (draft)?
-3. Very large new-card pools (thousands never studied): import them all (draft), or offer "skip cards never studied"?
-4. Who is it for, which comes next after the MVP, web-only first, and a tiny real Anki export for QA: see
-   `docs/research/anki-migration.md` §5.
+## Owner answers (2026-12-15)
+1. Suspended cards: skipped and counted in the report.
+2. Review history: la-carte's history starts fresh; Anki's reviews only rebuild each card's schedule.
+3. New cards: all imported, in Anki's order, released in milestone steps as today.
+4. Audience: early-access friends first (unknown decks), so after the MVP: large-deck speed (backlog 151), then cloze
+   (148) and media (150). Web only first.
