@@ -2001,14 +2001,16 @@ def import_anki(
             select(Note.fields).where(Note.user_id == user_id, Note.type == NoteType.basic)
         )
     }
+    note_ids = {note.id for note in collection.notes}
     cards_of: dict[int, list[anki.Card]] = {}
     for card in collection.cards:
-        cards_of.setdefault(card.nid, []).append(card)
+        if card.nid in note_ids:  # a card without its note (a broken collection) is not counted
+            cards_of.setdefault(card.nid, []).append(card)
     shapes = {mid: anki.two_sided(nt) for mid, nt in collection.note_types.items()}
     type_notes: dict[int, int] = {}
     skipped = {reason: AnkiSkipped(reason=reason) for reason in AnkiSkipReason}
     notes_count = AnkiNoteCounts(found=len(collection.notes))
-    cards_count = AnkiCardCounts(found=len(collection.cards))
+    cards_count = AnkiCardCounts(found=sum(len(cards) for cards in cards_of.values()))
     dropped, scheduling = AnkiDropped(), AnkiScheduling()
     decks: set[int] = set()
     samples: list[AnkiSample] = []

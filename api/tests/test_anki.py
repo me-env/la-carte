@@ -15,6 +15,7 @@ from anki_fixture import (
     DUE_DAY,
     NOTE_MS,
     REVIEWED_MS,
+    CardRow,
     all_new_deck,
     big_deck,
     dummy_deck,
@@ -176,11 +177,22 @@ def test_protobuf_fields():
         anki.protobuf_fields(b"\x12\x05ab")
 
 
+# fsrs-rs v6 DEFAULT_PARAMETERS (also py-fsrs 6's defaults, which the scheduler uses).
+FSRS6_DEFAULTS = (
+    0.212, 1.2931, 2.3065, 8.2956, 6.4133, 0.8334, 3.0194, 0.001, 1.8722, 0.1666, 0.796,
+    1.4835, 0.0614, 0.2629, 1.6483, 0.6014, 1.8729, 0.5425, 0.0912, 0.0658, 0.1542,
+)  # fmt: skip
+
+
 def test_memory_state_from_sm2():
-    w = deck._scheduler.parameters
+    assert tuple(deck._scheduler.parameters) == FSRS6_DEFAULTS
+    w = FSRS6_DEFAULTS
     stability, difficulty = anki.memory_state_from_sm2(2.5, 10, w, 0.9, 0.001)
     assert stability == pytest.approx(10)  # retention 0.9: recall 90% after the interval
-    assert 1 <= difficulty <= 10
+    # By hand, fsrs-rs v6 inference.rs: growth = e^w8 * S^-w9 * (e^((1 - 0.9) * w10) - 1)
+    # = 6.5022 * 10^-0.1666 (0.6816) * (e^0.0796 - 1) (0.08285) = 0.3672;
+    # D = 11 - (ease - 1) / growth = 11 - 1.5 / 0.3672 = 6.914.
+    assert difficulty == pytest.approx(6.914, abs=1e-3)
     easier, _ = anki.memory_state_from_sm2(2.5, 10, w, 0.8, 0.001)
     assert easier < stability
     _, harder = anki.memory_state_from_sm2(1.3, 10, w, 0.9, 0.001)
@@ -197,6 +209,17 @@ def test_dry_run_report_is_the_same_for_every_format(session, tmp_path, make, fm
     assert report["format"] == fmt and report["dry_run"] is True
     assert _without(report, "format", "dry_run") == SAMPLE_REPORT
     assert session.exec(select(Note)).all() == []
+
+
+def test_a_card_without_its_note_is_not_counted(session, tmp_path, make):
+    """A broken collection's orphan card stays out of every count: found = imported +
+    duplicates + skipped still holds."""
+    anki_deck = sample_deck()
+    anki_deck.cards.append(CardRow(999, nid=1))  # no note 1
+    report = _report(session, tmp_path, make(anki_deck))
+    assert _without(report, "format", "dry_run") == SAMPLE_REPORT
+    cards = report["cards"]
+    assert cards["found"] == cards["imported"] + cards["duplicates"] + cards["skipped"]
 
 
 def test_modern_package_never_reads_the_dummy(session, tmp_path, make):
@@ -412,7 +435,31 @@ def test_rest_refuses_a_file_over_the_limit(make, temp_root):
     assert list(temp_root.iterdir()) == []
 
 
-@pytest.mark.parametrize("kind", ["not a zip", "zip without collection", "broken collection"])
+def _corrupt_member(kind: str, path) -> bytes:
+    """A zip whose `collection.anki21` member can't be unpacked: its deflate stream broken,
+    flagged encrypted, or with an unknown compression method (both headers patched)."""
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("collection.anki21", b"SQLite format 3\0" * 200)
+    data = bytearray(path.read_bytes())
+    local, central = 0, data.index(b"PK\x01\x02")
+    if kind == "corrupt deflate":
+        start = 30 + int.from_bytes(data[26:28], "little") + int.from_bytes(data[28:30], "little")
+        data[start : start + 8] = b"\xff" * 8  # reserved block type 3: invalid
+    elif kind == "encrypted member":
+        data[local + 6] |= 1  # general purpose flag bit 0
+        data[central + 8] |= 1
+    else:  # unsupported compression
+        data[local + 8 : local + 10] = (99).to_bytes(2, "little")
+        data[central + 10 : central + 12] = (99).to_bytes(2, "little")
+    return bytes(data)
+
+
+CORRUPT_MEMBERS = ["corrupt deflate", "encrypted member", "unsupported compression"]
+
+
+@pytest.mark.parametrize(
+    "kind", ["not a zip", "zip without collection", "broken collection", *CORRUPT_MEMBERS]
+)
 def test_rest_refuses_what_is_not_an_anki_export(client, temp_root, tmp_path, kind):
     """AC 11: 422, nothing written, no temporary file left."""
     archive = tmp_path / "x.zip"
@@ -422,10 +469,12 @@ def test_rest_refuses_what_is_not_an_anki_export(client, temp_root, tmp_path, ki
         else:
             z.writestr("notes.txt", "hello")
     data = b"plain text, not a zip" if kind == "not a zip" else archive.read_bytes()
+    if kind in CORRUPT_MEMBERS:
+        data = _corrupt_member(kind, tmp_path / "corrupt.zip")
     response = client.post("/import/anki?dry_run=false", content=data, headers=OCTET)
     assert response.status_code == 422
     detail = response.json()["detail"]
-    if kind == "broken collection":
+    if kind == "broken collection" or kind in CORRUPT_MEMBERS:
         assert detail == anki.UNREADABLE
     else:
         assert detail == "This is not an Anki export (.apkg or .colpkg)."

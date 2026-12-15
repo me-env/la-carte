@@ -15,6 +15,7 @@ import math
 import re
 import sqlite3
 import zipfile
+import zlib
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -120,7 +121,15 @@ def read(package: Path, workdir: Path, max_bytes: int) -> Collection:
                         _copy(unpacked, sink, max_bytes)
                 else:
                     _copy(source, sink, max_bytes)
-        except (zipfile.BadZipFile, zstandard.ZstdError, OSError, EOFError):
+        except (
+            zipfile.BadZipFile,
+            zstandard.ZstdError,
+            OSError,
+            EOFError,
+            zlib.error,  # a corrupt deflate member
+            RuntimeError,  # an encrypted member
+            NotImplementedError,  # an unsupported compression method
+        ):
             raise NotAnkiExport(UNREADABLE) from None
     collection = _read_sqlite(target, fmt)
     if fmt == "anki2" and _is_dummy(collection):
@@ -157,6 +166,11 @@ def _read_sqlite(path: Path, fmt: str) -> Collection:
     except sqlite3.Error:
         raise NotAnkiExport(UNREADABLE) from None
     try:
+        # The file is untrusted: no schema-embedded SQL functions, no writes, no defensive-mode
+        # escapes (writable_schema, corrupting the file through PRAGMAs).
+        db.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE, True)
+        db.execute("PRAGMA trusted_schema=OFF")
+        db.execute("PRAGMA query_only=ON")
         # Schema-18 name columns declare `COLLATE unicase` (research doc: unverified that a query
         # needs it; registering it is harmless).
         db.create_collation("unicase", _unicase)
