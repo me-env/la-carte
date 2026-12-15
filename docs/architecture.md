@@ -148,6 +148,10 @@ Rules:
   the app answers it on the whole network's map, fetched once per `version` from `GET /networks/{id}/map`
   (`NetworkMap`: every station with name and normalised position, 049 edges/tracks, lines, base map, `km_per_unit`).
   The clients hold the pan/zoom viewport and the pick (display only); the rating stays the user's.
+- **Map zoom (spec 052)**: a `["map"]` card (`ask` station) also carries `transit.map.zoom` =
+  `{network_id, version, half_width, hidden_places}`; the clients draw it on the same `NetworkMap` as place cards,
+  started on the card's window (`half_width` in network units), pan/zoom while hidden, frozen once revealed; the
+  window payload stays as the fallback until the network map is loaded.
 - Reads: `Card.transit` (what the strip shows, built server-side) and `Note.station` (attribution, lines, position, neighbours);
   `front` / `back` carry a text version for agents.
 
@@ -296,7 +300,7 @@ Chromium + WebKit, fake identity provider): `scripts/web-e2e.sh`.
 | GET | `/networks` | — | `[Network]`: bundled networks and the user's (spec 039; `map` flag spec 049) |
 | POST | `/networks` | `{network, angles, lines?, data?}` | `{network, notes_added, notes_removed, cards_added, cards_removed, new, warnings}` (201 created / 200 updated; invalid data → 422) — spec 039 |
 | DELETE | `/networks/{id}` | — | 204 (the network, its station notes and cards; history kept) |
-| GET | `/networks/{id}/map` | — | `NetworkMap`: the whole mapped network for `place` cards (404 unknown / other user / not mapped) — spec 051 |
+| GET | `/networks/{id}/map` | — | `NetworkMap`: the whole mapped network for `place` cards and zoomable `map` cards (052) (404 unknown / other user / not mapped) — spec 051 |
 
 `Note` = `{id, type, fields, cards: [{id, prompt, answer, state, due, last_review}], next: {card_id, ready_at} | null, station, created_at, updated_at}`
 (`station`: `{network, attribution, lines, position, neighbours}` for a `station` note, else `null` — spec 039).
