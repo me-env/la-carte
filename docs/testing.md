@@ -8,6 +8,11 @@
 | UI end-to-end (mock) | `ios/LaCarteUITests/` | XCUITest, `LA_CARTE_API=mock` (3 basic cards) or `mock-notes` (notes with several directions + a person, spec 014b) | **qa-validator** | `scripts/ios-ui-test.sh <run>` |
 | Full-stack E2E | same, `*_liveAPI` tests | XCUITest against a fresh seeded API | **qa-validator** | `scripts/e2e.sh <run>` |
 
+**Web Anki import fixtures** (spec 053). After a change to the `POST /import/anki` report, regenerate the web's
+decoding fixtures from real responses, then run `scripts/web-test.sh` and commit the diff:
+`uv run --project api python api/scripts/anki_web_fixtures.py` (from the repo root; writes
+`web/tests/fixtures/anki/*.json`, or to a folder given as the first argument).
+
 **One test.** A Swift Testing test id ends in `()`: `scripts/ios-test.sh --render -only-testing:ScreenColorTests/StudyRenders/curvesMorph()`
 (without it 0 tests match, exit 66, and the script prints that hint).
 

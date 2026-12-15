@@ -8,9 +8,11 @@ from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
+import anyio.to_thread
 from anyio import from_thread
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.concurrency import run_in_threadpool
+from sqlmodel import Session
 
 from la_carte_api import analytics, anki, auth, deck, transit
 from la_carte_api.analytics import Analytics
@@ -371,10 +373,12 @@ async def _receive(request: Request, path: Path, max_mb: int) -> None:
             size += len(chunk)
             if size > limit:
                 raise _too_large(max_mb)
-            file.write(chunk)
+            await anyio.to_thread.run_sync(file.write, chunk)
 
 
-def _import_package(session, user, package: Path, max_mb: int, dry_run: bool):
+def _import_package(
+    session: Session, user: UUID, package: Path, max_mb: int, dry_run: bool
+) -> AnkiImportReport:
     try:
         limit = int(max_mb * 1024 * 1024 * UNPACKED_RATIO)
         collection = anki.read(package, package.parent, limit)
