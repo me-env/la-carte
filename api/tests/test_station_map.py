@@ -830,6 +830,8 @@ def test_only_mapped_bundles_have_a_base_map():  # decision 3
 
 # --- Shared fixtures for the clients (049b / 049c, AC 24 and 28) -------------------------------
 
+PLACE_MAP = Path(__file__).parent / "fixtures" / "place" / "paris-network-map.json"
+PLACE_NETWORK = "00000000-0000-4051-8000-000000000000"  # as test_place.FIXTURE_NETWORK
 FIXTURE_CARDS = {
     "chatelet-map": ("Châtelet", ["map"]),
     "chatelet-lines": ("Châtelet", ["lines"]),
@@ -846,6 +848,11 @@ def test_client_fixtures_are_current(session):
     add(session)
     for i, (slug, (station, prompt)) in enumerate(FIXTURE_CARDS.items()):
         card = card_of(session, station, prompt).model_dump(mode="json")
+        zoom = card["transit"]["map"]["zoom"]
+        assert (zoom is None) == (prompt == ["lines"])
+        if zoom:  # spec 052: the shared 051 network map fixture's id and version
+            assert zoom["version"] == json.loads(PLACE_MAP.read_text())["version"]
+            zoom["network_id"] = PLACE_NETWORK
         card["id"] = f"00000000-0000-4049-8000-0000000000{i:02d}"
         card["note_id"] = f"00000000-0000-4049-8000-0000000001{i:02d}"
         text = json.dumps(card, ensure_ascii=False, indent=1) + "\n"
