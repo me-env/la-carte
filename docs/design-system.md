@@ -219,6 +219,16 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
     gap, 24 px here), and the map gets the rest (about 272 px at 1280×800, 312 at 1440×900). The only card with it.
   - **Gallery:** the `PlaceMap` #Preview (fitted, zoomed, selected, right, wrong); full-screen renders
     `screen-study-place-*` (`ScreenColorTests/StudyRenders`) and the web harness `study-place-*` / `app-study-place*`.
+- **Station map, zoomable** — a `["map"]` station card once its network map is loaded (spec 052, values in its
+  "Design notes"): `PlaceMap` with `target`, `names`, `roundels`, started on the 049 window. 051's map (frame,
+  neutral dots, size curve, landmarks) plus 049's cues that carry the question:
+  - **Target always, names from 3×.** 049's 26 pt `ink` ring at every zoom; the offered names (049 style) only at
+    ≥ `placeMinPlaceZoom`, re-placed at every view, away from the target first, each reading as its own dot's
+    (target ring ≥ `mapNameTargetMargin` 12 pt farther than its own dot's ring); no side, no name.
+  - **Roundels at rest only.** 049's roundels show at the start framing (ridden onto their strokes) and fade out on
+    the first pan or zoom, for the rest of the card: once the map moves there is no window edge for them to mark.
+  - **Gone from 049:** the fade (the frame says "move me"), line-coloured rings and the interchange dot (the strokes
+    already carry the colour; rings turn to confetti zoomed out).
 - Multi-select rows (note directions, spec 014c): checkmark rows (ink `checkmark`, `.isSelected` trait), not `Toggle` switches, so no green or low-contrast track.
 - `ContinueWithGoogleButton(isLoading:action:)` (spec 030c) — Google's "Continue with Google" pill to their
   branding guidelines: Google Sans Medium (bundled subset), the unaltered standard-colour "G" (`Brand.xcassets`),

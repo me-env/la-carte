@@ -10,8 +10,8 @@ with 052b).
 Depends on: 049 (station map card), 050 (study gestures), 051 (`NetworkMap`, `GET /networks/{id}/map`, the place map
 viewport and renderer), all merged.
 Design reference: the 051 place map (`study-place-zoomed`, `docs/design/renders/049/final-map-chatelet-front-light.png`
-for the 049 card it replaces at rest). Nothing new is designed: the 051 map's look, with 049's target ring and
-neighbour names.
+for the 049 card it replaces at rest). Nothing new is designed: the 051 map's look, with 049's target ring,
+neighbour names and, at the start framing only, its edge roundels (see "Design notes").
 
 ## Goal
 On a `["map"]` card (049, "where is it", `map.ask` `station`) the user can pinch out to see where the area sits in the
@@ -61,8 +61,10 @@ whole network, pan around, and pinch back in, before revealing, exactly as on a 
    - `frozen: Bool` and a whole-map tap callback (decision 6); the map element's identifier (`study.map` here,
      `study.place` on place cards).
    The rest is 051 as is: strokes and dots on 051's size curve (≈ 4.4 pt lines, 10 pt dots at z0 ≈ 9), neutral dots,
-   landmarks from 3× minus `zoom.hidden_places`, the rounded frame with the hairline instead of 049's fade, no map
-   roundels (051 decision 11). Design-lead confirms or tunes this look (see "Design check").
+   landmarks from 3× minus `zoom.hidden_places`, the rounded frame with the hairline instead of 049's fade. One 049
+   cue is kept on top: the edge roundels, at the start framing only, faded out on the first pan or zoom (a
+   `roundels` input). "Design notes" (design-lead) set the values and tune the names rule above; they win where
+   they differ.
 6. **Gestures** (050 table, 046, 019, 038, following 051 decision 8; the only change is on the hidden card's map):
 
    | Where | Single tap | Double tap | Long press | One-finger drag / pinch |
@@ -112,9 +114,9 @@ them); web = `scripts/web-e2e.sh` (Paris seeded as 049).
 | 3 | A `["lines"]` card's `transit.map.zoom` is null; place, strip and text cards unchanged (their payloads equal before/after, except `zoom: null` inside a lines card's `map`); `GET /networks/{id}/map` returns 200 for a Paris deck with map cards and no place card | unit |
 | 4 | The refreshed `api/tests/fixtures/station-map/` Châtelet and La Défense map payloads carry `zoom` (real responses) | unit (fixture test) |
 | | **iOS (052b) and web (052c)** | |
-| 5 | Hidden map card with its network map loaded: `study.map` is the 051 map in 049's square (iOS 340 pt; web `map-fit`), framed per decision 4: `study.map.target` centred in `study.map` within 2 pt for Châtelet; La Défense's target inside the frame; the 049 offered names drawn beside their dots (web `study.map.label`), no station name for the target; "?" under the map; `study.map` value "Zoom <z0·100>%" | UI (both) + unit (start framing) |
+| 5 | Hidden map card with its network map loaded: `study.map` is the 051 map in 049's square (iOS 340 pt; web `map-fit`), framed per decision 4: `study.map.target` centred in `study.map` within 2 pt for Châtelet; La Défense's target inside the frame; the 049 offered names drawn beside their dots (web `study.map.label`), no station name for the target; 049's roundels at the frame's edge (web `study.map.roundel`); "?" under the map; `study.map` value "Zoom <z0·100>%" | UI (both) + unit (start framing) |
 | 6 | Pinch out (iOS; web: wheel, trackpad pinch, `-` key) lowers the value down to "Zoom 100%" and no lower; at 100 % the whole network is in the frame; pinch in (web `+`/`=`) raises it up to 1600 % | UI (both) + unit (clamp) |
-| 7 | A one-finger drag on the hidden map moves `study.map.target` with the finger (clamped as 051), reveals nothing and sends nothing; a pinch never reveals | UI (both) |
+| 7 | A one-finger drag on the hidden map moves `study.map.target` with the finger (clamped as 051), reveals nothing and sends nothing; a pinch never reveals. After the first pan or zoom the roundels are gone (web: no `study.map.roundel`) and stay gone on that card, even back at the start framing; below 3× no names are drawn | UI (both) |
 | 8 | A tap on the hidden map (on a dot or not) reveals: the "?" becomes the name, the rating row appears, the map does not move (`study.map.target` and the value unchanged) | UI (both) |
 | 9 | Revealed: pinch / wheel / drag on the map leave the value and target unchanged; a drag starting on the map and released on Got it rates (019, mock records the review); a double tap opens the quick report (050); a long press the full menu (046) | UI (both; web: wheel, double-click, right-click) |
 | 10 | The next map card starts at its own start framing (after zooming out on the previous one); the past card (038, left-edge swipe) shows the revealed card at its start framing | UI (iOS) + UI (web, next card) |
@@ -153,7 +155,8 @@ No new module, state or action.
 - **APIClient**: `TransitMap.zoom: TransitMapZoom?` (`networkId`, `version`, `halfWidth`, `hiddenPlaces`); mock
   `mock-station-map` map cards get `zoom` pointing at the 051 network map fixture; `InMemoryAPIClient.networkMap`
   accepts a network id referenced by a map card's `zoom` too.
-- **DesignSystem**: `PlaceMap` gains `target`, `names`, `frozen`, an `onMapTap` (any tap), the identifier, and a
+- **DesignSystem**: `PlaceMap` gains `target`, `names`, `roundels` (049's layout of the payload, shown at rest only;
+  "Design notes"), `frozen`, an `onMapTap` (any tap), the identifier, and a
   start `window: (center, halfWidth)?` applied on the first size (decision 4); `Viewport.window(...)` and the names
   placement (pure, beside the existing label rule in `PlaceMapViewport.swift`); `study.map.target` element framed on
   the target. Gallery: Châtelet start, zoomed out.
@@ -167,7 +170,7 @@ No new module, state or action.
 
 ## Web (052c)
 `types.ts` (`TransitMapZoom`, `TransitMap.zoom?`), `api.ts` (types), `decoding.test.ts`; `lib/placeMap.ts`
-(`windowViewport`, names placement, vitest AC 11); `PlaceMap.svelte` props `target`, `names`, `frozen`, `onmaptap`,
+(`windowViewport`, names placement, vitest AC 11); `PlaceMap.svelte` props `target`, `names`, `roundels`, `frozen`, `onmaptap`,
 `testid`; `TransitCard.svelte` `map` branch (`ask` station, `zoom`, map loaded → `PlaceMap` inside the existing
 `map-fit` box, keyed by card id; else `StationMap`); `state/study.svelte.ts` fetch by `transit.map.zoom.version` too;
 `lib/keys.ts` `+`/`=`/`-` also on a hidden map card with a loaded map (shortcuts sheet text: "Zoom the map"). The
@@ -178,6 +181,7 @@ iOS `accessibilityIdentifier` = web `data-testid`.
 - `study.map`: the map (now the zoomable element), label as 049, value "Zoom <n>%" (new value).
 - `study.map.target` (new): an element framed on the target ring.
 - `study.map.label` (web only, as 049): each drawn name.
+- `study.map.roundel` (web only, as 049): each roundel drawn at rest.
 - Reused: `study.map.answer`, `study.card`, `study.front`, `study.back`, `study.reveal`, `study.rate.*`,
   `study.pastCard`, `study.report.*`, `study.menu.*`. Web: 051's `study.place.dot` on each dot stays as is.
 UI tests pinch with `pinch(withScale:velocity:)` / Playwright wheel and read the value; no VoiceOver or text-size
@@ -190,6 +194,48 @@ Design-lead confirms decision 5's look or tunes it within existing tokens (e.g. 
 and writes the result into `docs/design-system.md` ("Station map": zoomable form). Then design-critic rates the
 current 049 front vs the 052 front **blind** (Châtelet, Grands Boulevards, La Défense; real renders, full screens).
 If the critic prefers 049 at rest by a clear margin, the manager asks the owner before 052 ships.
+Done: see "Design notes" below.
+
+## Design notes (design-lead, decided 2026-12-15)
+This is 049's card at rest, rebuilt on 051's map so it can move. The map is 051's: paper, base layers, casing, size
+curve, neutral dots, landmarks and frame. On top of it go three 049 cues that carry the question: the target, the
+neighbour names, and the roundels while the map is still where it started.
+
+What goes, and why:
+- **The fade.** It hid what the user can pan to. 051's hard rounded frame with its hairline reads as "move me". At
+  the start framing the window's edge sits 20 pt inside the frame (decision 4), so the band that used to fade now
+  shows 20 pt more map.
+- **Line-coloured dot rings and the 14 pt interchange dot.** At z0 (≈ 9×) every line is a 4.4 pt stroke in its
+  colour through the dot, so the ring only repeated it. Zoomed out, coloured rings on 3–6 pt dots turn into
+  confetti. An interchange still reads as lines meeting at a dot. One dot style at every zoom, as on place cards.
+- **Roundels once the map moves.** They mark where a line leaves *this window*. Once the map is panned or zoomed
+  there is no window, and roundels pinned to the frame would slide along it with every move (no Apple map does
+  that). Zoomed out, the lines' shapes identify them.
+
+What stays, and why:
+- The **target** is the question. It is 049's focal point, and at 1× it is the "you are here" on the whole network.
+- The **names** are the clue.
+- The **roundels** are the only place where the card names the lines by number. Paris learners use numbers more
+  than colours (3 vs 9, 4 vs 8, 1 vs 10). Kept at rest only, they make the start view read as 049's.
+
+| Part | Decision | iOS token (`Theme.Station`) | Web |
+|---|---|---|---|
+| Frame | 051's frame: the 340 pt square (049's `maxWidth`; web `map-fit`, unchanged) with `.placeMapFrame()` (`Radius.photo` 20 continuous, 1 pt `hairline`, hard clip). Paper = the card's paper. No `placeTint`: nothing is selected on this card | `placeFrameRadius` | `rounded-sheet border border-hairline overflow-hidden` |
+| Base, strokes, casings, dots, landmarks | 051 as is, on `placeSize`. Châtelet z0 ≈ 9.3: stroke 4.4, casing 1.4, dot 10.2 with a 2.2 ring. La Défense z0 ≈ 4.5: 3.6 / 1.27 / 7.6 / 1.6. Every dot is neutral: 051's `placeDot` / `placeDotRing`, `background` fill, `secondaryInk` ring. Landmarks from `placeMinPlaceZoom` (3×), minus `zoom.hidden_places`, dropped on collision; 049's limit of 3 does not apply | existing `place*` | existing `PLACE_*` |
+| Target | 049's target, unchanged and the same at every zoom: 26 pt, `background` fill, 4 pt `ink` ring, centred on the asked station's network point. Drawn above dots and landmarks, below names and roundels (which never overlap it, see below). No name on either face, no "?" inside | `mapTarget`, `mapTargetRing` | same px |
+| Names: which, when | The offered names (decision 5), placed nearest first. Order: the target, then the roundels while they show, then the names, then landmarks (a landmark that overlaps a name drops). A name is drawn only when (1) zoom ≥ `placeMinPlaceZoom` (3×, the landmarks' threshold: below it the neighbours sit under the 26 pt target and the names would pile up on it), (2) its dot's box is ≥ `placeLabelClearance` (4) from the target's 26 pt box, and (3) its dot is inside the frame. Re-placed at every view (decision 5) | `placeMinPlaceZoom` | `PLACE_MIN_PLACE_ZOOM` |
+| Names: style | 049's style: `mapLabelFont` (`.footnote` regular), `ink`, sentence case. One line, never wrapped, truncated or shrunk. 2 pt `background` halo (`mapHalo`). Dynamic Type up to `.xxxLarge` (bigger means more names dropped) | `mapLabelFont`, `mapHalo` | `text-footnote`, `paint-order="stroke"` 4 px |
+| Names: sides | **Candidates.** 051's eight boxes, `placeLabelGap` (4) off the dot's outer edge: right, left, above, below, then the four diagonals. **Order: away from the target first** (049). The "away" direction runs from the target to the dot. A dot level with the target counts as east or west; a dot in its column counts as north or south. Sides within 90° of "away" come first; each half keeps 051's order. **Valid side.** A side is valid when it meets all of these: (a) it is inside the frame, inset `placeLabelInset` (8); (b) it is ≥ `placeLabelClearance` (4) from the target box, every other drawn dot, the roundels shown and the names placed before it; (c) every other dot's ring is at least 1 pt farther from the box than its own dot's ring; (d) the target's ring is at least `mapNameTargetMargin` (12) pt farther from the box than its own dot's ring. Rules (c) and (d) are 049's, so that a name reads as its own dot's and never as the answer. **Choice.** Take the first valid side that is clear of every track inside the frame (the box grown by `mapHalo`). Otherwise take the valid side with the least track length under it (051's measure; first in order on ties). If no side is valid, the name is **not drawn**. **Unit fixture (AC 11):** Châtelet at z0 in 340² draws at least 5 of its 7 offered names. 049 drew 7 of 7 with its fuller rules; fewer than 5 means the rule needs another design-lead pass before 052 ships | new `mapNameTargetMargin: CGFloat = 12`; reuse `placeLabelGap`, `placeLabelInset`, `placeLabelClearance` | `MAP_NAME_TARGET_MARGIN = 12` in `placeMap.ts` |
+| Names: motion | A name that appears or disappears (zoom threshold or placement) fades with `Motion.standard`. A name that changes side jumps; it does not slide. Reduce Motion: no fade, the name just appears or goes. iOS may place names on the settled zoom (`scrollViewDidEndZooming`) while pinching, and on each pan frame; web places them on every frame | `Motion.standard` | `transition: opacity 0.25s`, none under `prefers-reduced-motion` |
+| Roundels | 049's `LineRoundel`s: 20 pt (`mapRoundel`), `.caption` semibold, the 039 capsule rule. Shown **only while the viewport equals the start framing**. **Position.** Start from 049's layout of the card's own payload (`StationMapLayout` roundels / web `transitMap.ts`, run on the 340 square as today). Convert the roundel's centre `p` to window units, `w = (p − 170) / 150`, and draw it at `viewport.point(center + w · half_width)`. This is exact at 340 pt unclamped, and it follows the clamp offset at a terminus and a smaller web square. Then snap it to the nearest point of its own line's drawn stroke (049's rule: roundels ride the stroke). Drop it if that point is more than 4 pt away, or if the roundel isn't fully inside the frame inset by 2 pt. Drawn above names. **Fade.** On the first pan or zoom (centre moved > 2 pt, or zoom off by > 2 %) they fade out with `Motion.standard` (Reduce Motion: they just go). They do not come back on this card, even at the start framing, so they never flicker around the threshold. Revealing does not change them. The past card (038) is at its start framing, so it shows them | `mapRoundel`, `mapRoundelFont` | 049's roundel `<g>` (`study.map.roundel`) |
+| Answer slot | 049's, unchanged: "?" in `.cardFace` `ink` under the map at `Spacing.l` (24); it cross-fades to the name (`.cardFaceSmall`, `.balancedLines()`) | | |
+| Swap from `StationMap` to the map | No animation (decision 8). The frame and hairline appear with the swap; nothing outside the 340 square moves | | |
+| Colours | Data colours unaltered in light, dark and forest (039 decision 12). Target, names, dots, halo, casing and frame in tokens. No new colour | | |
+| Gallery | The `PlaceMap` #Preview gains four states: Châtelet at start (roundels, names), Châtelet zoomed out to 1×, Châtelet panned at ≈ 3× (no roundels), La Défense at start. Each in light, dark and forest | | web harness `study-map-*` |
+
+Blind A/B (Design check): once 052b builds, design-lead renders the 049 front and this front for Châtelet, Grands
+Boulevards and La Défense, as real `StudyView` renders (402 × 874, full screens, neutral file names). The scores go in
+the QA report and here.
 
 ## Test plan
 - `scripts/api-test.sh` (AC 1–4).
