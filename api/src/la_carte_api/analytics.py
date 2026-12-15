@@ -37,6 +37,7 @@ from la_carte_api.config import Settings
 from la_carte_api.models import (
     STUDY_LATENCY,
     ActivityEventIn,
+    AnkiImportReport,
     NoteCreate,
     NoteType,
     Rating,
@@ -118,6 +119,19 @@ def notes_added(
     types = sorted({NoteType(note.type).value for note in notes})
     properties = {"count": added, "cards": cards, "skipped": skipped, "types": types}
     return Event("notes_added", properties | {"source": source})
+
+
+def anki_imported(report: AnkiImportReport) -> Event:
+    """Spec 053: counts and the format only; never note types, decks, samples or the file name."""
+    properties = {
+        "format": report.format,
+        "dry_run": report.dry_run,
+        "notes_imported": report.notes.imported,
+        "cards_imported": report.cards.imported,
+        "notes_skipped": report.notes.skipped,
+        "duplicates": report.notes.duplicates,
+    }
+    return Event("anki_imported", properties)
 
 
 def client_kind(client_id: str) -> str:

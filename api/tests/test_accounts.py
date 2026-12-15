@@ -287,6 +287,8 @@ def _rest_cases(a: dict, b_card: str) -> dict:
         ("GET", "/activity"): ("/activity", None, none_of_a),
         ("POST", "/feedback"): ("/feedback", {"message": "B's"},  # B's own row, A's untouched
                                 lambda r: r.status_code == 204 or pytest.fail(r.text)),
+        ("POST", "/import/anki"): ("/import/anki?dry_run=false", None,  # empty: not an export
+                                   lambda r: r.status_code == 422 or pytest.fail(r.text)),
         ("GET", "/me"): ("/me", None, none_of_a),
         ("GET", "/me/tokens"): ("/me/tokens", None, none_of_a),
         ("POST", "/me/tokens"): ("/me/tokens", {"name": "x"},  # a PAT can't mint (030b)
