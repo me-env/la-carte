@@ -1,6 +1,6 @@
 # 053 — Import from Anki (MVP): basic and reversed notes, plain text, schedule kept
 
-Status: ready
+Status: done
 Owners: api-engineer (053a: reader + endpoint) → web-engineer (053b: the import page) → code-reviewer →
 qa-validator (053c). design-lead writes the design notes for the import page before 053b starts.
 Touches: new `api/src/la_carte_api/anki.py` (reader, no FastAPI), `deck.py` (`import_anki`), `rest.py`, `models.py`,
