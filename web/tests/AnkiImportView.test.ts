@@ -74,7 +74,7 @@ describe("Import from Anki", () => {
       "Tick Include scheduling information. Untick Include media.",
       "Export, then choose the file here.",
     ]);
-    expect(body()).toContain("Cloze notes, images, audio and tags don't come over yet. The report shows what will.");
+    expect(body()).toContain("Cloze notes, images, audio and tags don’t come over yet. The report shows what will.");
     expect(document.getElementById("import-title")!.textContent).toBe("Import from Anki");
     void fireEvent.click(screen.getByTestId("import.back"));
     expect(onBack).toHaveBeenCalledOnce();
@@ -195,15 +195,14 @@ describe("Import from Anki", () => {
     expect(screen.queryByTestId("import.confirm")).toBeNull();
   });
 
-  it("the file name truncates in the middle: the stem truncates, the extension stays", async () => {
+  it("the file name is cut by measure, the full name kept for screen readers", async () => {
     shown([preview as AnkiImportReport]);
     await choose();
-    const extension = [...screen.getByTestId("import.report").querySelectorAll("span")].find(
-      (span) => span.textContent === ".apkg",
-    )!;
-    expect(extension.className).toBe("shrink-0");
-    expect(extension.previousElementSibling!.textContent).toBe("French vocabulary");
-    expect(extension.previousElementSibling!.className).toBe("truncate");
+    const name = screen.getByTestId("import.report").querySelector("[aria-hidden='true']")!;
+    // jsdom has no layout (width 0): nothing to measure against, so the whole name shows.
+    expect(name.textContent).toBe("French vocabulary.apkg");
+    expect(name.nextElementSibling!.className).toBe("sr-only");
+    expect(name.nextElementSibling!.textContent).toBe("French vocabulary.apkg");
   });
 
   it("the confirm bar sits outside the scrolling report, so the button stays in view", async () => {
@@ -239,6 +238,8 @@ describe("Import from Anki", () => {
     expect(button.querySelector(".animate-spin")).toBeTruthy();
     expect((screen.getByTestId("import.change") as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByTestId("import.back") as HTMLButtonElement).disabled).toBe(false);
+    expect(body()).toContain("Keep this page open.");
+    expect(body()).not.toContain("Nothing changes in your deck until you import.");
     importing.resolve(done as AnkiImportReport);
     await settle();
     expect(screen.queryByTestId("import.report")).toBeNull();
@@ -276,7 +277,7 @@ describe("Import from Anki", () => {
     await choose();
     await fireEvent.click(screen.getByTestId("import.confirm"));
     await settle();
-    expect(text("import.error")).toBe("Couldn't import. Nothing was added. Try again.");
+    expect(text("import.error")).toBe("Couldn’t import. Nothing was added. Try again.");
     expect(document.activeElement).toBe(screen.getByTestId("import.error"));
     expect(body()).not.toContain("Nothing changes in your deck until you import.");
     expect((screen.getByTestId("import.confirm") as HTMLButtonElement).disabled).toBe(false);

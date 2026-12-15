@@ -8,6 +8,7 @@ import {
   doneText,
   fileSize,
   leftOutRows,
+  middleTruncate,
   notImportedRows,
   splitExtension,
   willImportNote,
@@ -89,8 +90,8 @@ describe("AnkiImportStore", () => {
       // No detail (a proxy's 413, say): the design's copy.
       [new ApiError("tooLarge"), named(tooLarge)],
       [new ApiError("invalid"), named(notAnExport)],
-      [new ApiError("offline"), "Couldn't read the file. Try again."],
-      [new ApiError("failed"), "Couldn't read the file. Try again."],
+      [new ApiError("offline"), "Couldn’t read the file. Try again."],
+      [new ApiError("failed"), "Couldn’t read the file. Try again."],
     ];
     for (const [error, message] of cases) {
       const { store } = setup(error);
@@ -115,7 +116,7 @@ describe("AnkiImportStore", () => {
     expect([store.phase, store.report, store.importError]).toEqual([
       "preview",
       previewReport,
-      "Couldn't import. Nothing was added. Try again.",
+      "Couldn’t import. Nothing was added. Try again.",
     ]);
     expect(env.onImported).not.toHaveBeenCalled();
     await store.confirm();
@@ -167,6 +168,17 @@ describe("the report's copy", () => {
     expect(splitExtension("deck.v2.colpkg")).toEqual(["deck.v2", ".colpkg"]);
     expect(splitExtension("notes")).toEqual(["notes", ""]);
     expect(splitExtension(".apkg")).toEqual([".apkg", ""]);
+  });
+
+  it("a long file name is cut in the middle as Finder does: the stem's last 2 characters stay by the extension", () => {
+    const upTo = (n: number) => (text: string) => text.length <= n;
+    expect(middleTruncate("French vocabulary.apkg", upTo(22))).toBe("French vocabulary.apkg");
+    expect(middleTruncate("French vocabulary.apkg", upTo(20))).toBe("French vocab…ry.apkg");
+    expect(middleTruncate("French vocabulary.apkg", upTo(16))).toBe("French v…ry.apkg");
+    // No space before the ellipsis: "French …ry.apkg" is "French…ry.apkg".
+    expect(middleTruncate("French vocabulary.apkg", upTo(15))).toBe("French…ry.apkg");
+    expect(middleTruncate("French vocabulary.apkg", upTo(3))).toBe("…ry.apkg");
+    expect(middleTruncate("Japanese kanji", upTo(10))).toBe("Japanes…ji");
   });
 
   it("Not Imported: notes already in the deck, then the reasons with a count; suspended in cards", () => {

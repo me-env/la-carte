@@ -29,7 +29,7 @@
   --spacing-sheet: 760px;   /* a floating sheet's height from md */
   --spacing-dock: 116px;    /* the rating row's reserved height */
   --spacing-sheet-max: calc(100dvh - 80px);  /* a floating <dialog> sheet: 40 px from the window's edges (§6 note) */
-  /* A two-line cell (body over footnote, py-2.75): a one-line cell that will become one keeps this height (spec 053). */
+  /* A two-line cell (body over footnote): 5.5 is AnkiImport's `row` py-2.75, top and bottom; a one-line cell that will become one keeps this height (spec 053). */
   --spacing-cell-two-line: calc(var(--spacing) * 5.5 + var(--text-body) * var(--text-body--line-height) + var(--text-footnote) * var(--text-footnote--line-height));
 
   /* iOS text styles over a 17 px body (rem, so zoom and iPhone Dynamic Type scale them). */
