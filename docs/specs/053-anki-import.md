@@ -101,8 +101,118 @@ with their memory state, so cards they know well stay far in the future and noth
 
 ## Screens & states (web)
 `/app/settings/import`, a Settings sub-page like Access Tokens. States: `import-empty` (picker + hint),
-`import-preview` (report + Import button), `import-importing` (button busy), `import-done`, `import-error`. QA captures
-each in light and dark at 390 and 1280 px: `web-import-<state>-<theme>-<width>`.
+`import-reading` (the dry run in flight), `import-preview` (report + Import button), `import-importing` (button busy),
+`import-done`, `import-error`. QA captures each in light and dark at 390 and 1280 px:
+`web-import-<state>-<theme>-<width>`. Layout, copy and classes: "Design notes" below.
+
+## Design notes (design-lead, decided 2026-12-15)
+One more Settings sub-page, built only from what Settings and Access Tokens already use (`docs/design/web-app.md` §5,
+§6, §14.9): inset groups on `surface`, `separators-inset`, `Cell` rows, group titles and footnotes, the sign-in
+spinner. Nothing new is drawn. The page reads top to bottom like iOS Settings' own import flows (Passwords › Import):
+choose a file, read what will happen, confirm once. No pink on this page (no text field, so no caret). The only
+filled control is the Import button, because it is the one step that changes the deck.
+
+**Settings row.** A new group after "Connect an AI App": title **Import**, one `action` cell "Import from Anki" with
+the chevron (`settings.import`), no footnote. Opens `/app/settings/import` like "Access tokens" (pushed sheet on a
+phone, the pane at `wide`).
+
+**Frame** (Access Tokens' frame, without a right-hand action).
+| Width | Frame |
+|---|---|
+| 390 | Pushed full-window sheet. Header `flex items-center justify-between gap-2 p-4`: `IconButton` back "Settings" (`import.back`), title **Import from Anki** (`text-body font-semibold`, `#import-title`, `tabindex="-1"`, focused on open), a `size-11` spacer on the right so the title stays centred (`CreateToken`'s spacer). Body `min-h-0 flex-1 overflow-y-auto px-4 pb-10` > `mx-auto max-w-measure` |
+| 720–1023 | The sheet floats (640 wide), same content |
+| 1280 (`wide`) | §14.9 pane: toolbar `flex h-13 shrink-0 items-center gap-2 border-b border-hairline pr-4 pl-4` with the "Settings" text button + `back` glyph (`import.back`, Access Tokens' recipe), title "Import from Anki" `text-subheadline font-semibold`, nothing on the right. Body `px-6 pb-10` > `max-w-measure`, left-aligned. The sidebar keeps Settings current. Also takes a file dropped on the pane (below) |
+
+**Idle** (`import-empty`), top to bottom:
+1. Group (no title, `mt-4`): one `action` cell, a `<label>` wrapping a visually hidden `<input type="file"
+   accept=".apkg,.colpkg">` (`import.file`; `sr-only` but focusable, the label shows the focus ring through
+   `focus-within`): "Choose File…" in ink, no chevron. Footnote: "An .apkg or .colpkg file exported from Anki."
+2. Group title **In Anki**, then an ordered list with no group box (instructions, not controls):
+   `mx-4 grid list-decimal gap-1.5 pl-5 text-subheadline text-pretty text-ink-secondary`, names in `text-ink`:
+   1. Choose **File › Export**.
+   2. Pick **Anki Deck Package** (one deck) or **Anki Collection Package** (everything).
+   3. Tick **Include scheduling information**. Untick **Include media**.
+   4. Export, then choose the file here.
+
+   Footnote under it: "Cloze notes, images, audio and tags don't come over yet. The report shows what will." Step 3
+   is AC 15's "untick Include media" hint.
+
+**Drop (`wide` only).** Dragging a file over the pane draws `ring-2 ring-ink ring-inset` on the picker group (no
+overlay, no copy change); dropping reads it as if it was chosen. One file; extra files are ignored.
+
+**Reading** (`import-reading`, the `dry_run=true` request). The picker cell shows the file name (`truncate`) with the
+sign-in spinner on the right (`size-4 animate-spin rounded-full border-2 border-current border-t-transparent
+motion-reduce:animate-pulse-mark`, in `text-ink-secondary`); the cell is `aria-busy="true"` and not clickable. Detail
+under the name, `text-footnote text-ink-secondary`: "Reading… Large files can take a minute." The instructions stay
+below, so nothing jumps. No progress bar: it would need XHR upload events for a step most decks finish in seconds.
+
+**Preview** (`import-preview`, `import.report` on the wrapper). The instructions go; the page becomes the report.
+Groups with a `groupTitle`; row values right-aligned `text-ink-secondary tabular-nums`; numbers `toLocaleString("en")`
+(1,180):
+1. File group (no title): the file name (`truncate`) with detail "48.2 MB" (`text-footnote text-ink-secondary`); on
+   the right a quiet text button **Choose Another** (`import.change`; the Revoke recipe in `text-ink`: `-mr-4 min-h-11
+   shrink-0 cursor-pointer rounded-row px-4 text-body text-ink hover:bg-hairline focus-ring`), which reopens the
+   picker.
+2. **Will Import**: "Notes" 1,180 · "Cards" 2,290 · "Already in your deck" 12 (only when `notes.duplicates` > 0).
+   Footnote: "Cards keep their schedule from Anki. New cards come in steps, as they do now." When
+   `scheduling_included` is false the footnote is instead, in `text-ink` (`import.noSchedule`): "This file has no
+   review history, so every card starts as new. To keep your progress, export again with “Include scheduling
+   information” ticked."
+3. **Not Imported**: only reasons with a count above 0 (the group is left out when all are 0). Label, then
+   "40 notes · 95 cards" (`suspended`: "14 cards"): `cloze` "Cloze notes" · `unsupported_note_type` "Other note
+   types" · `media_only` "Only an image or audio" · `empty_field` "Empty front or back" · `suspended` "Suspended
+   cards".
+4. **Left Out**: only non-zero rows (group left out when all are 0): "Images" 3 · "Audio" 210 · "Formatting" "340
+   fields" · "Extra fields" 120 · "Tags" "85 notes" · "Decks, merged into one" 4 · "Math, kept as plain text" (count).
+5. **Examples** (`import.sample` each, up to 5): two-line cells, front `truncate` in ink over back `truncate
+   text-ink-secondary` (`NoteRow`'s text pair inside the group, not its own row box); "2 cards" on the right when
+   the note has both directions, nothing for one. Left out when there are no samples.
+6. The Import button (`import.confirm`), `mt-8`, the column's full width: `flex h-11 w-full cursor-pointer
+   items-center justify-center rounded-row bg-ink text-body font-semibold text-background hover:bg-ink/85 focus-ring`
+   (the editor's Save colours on a full-width row). Label **Import 1,180 Notes** (Title Case like "Delete Account",
+   "Sign Out"; "Import 1 Note"). Under it `mx-4 mt-2 text-center text-footnote text-ink-secondary`: "Nothing changes
+   in your deck until you import." When `notes.imported` is 0 there is no button and no line under it; the Will
+   Import footnote says "Everything in this file is already in your deck." (every note a duplicate) or "Nothing in
+   this file can be imported."
+
+Why the button sits at the bottom, not in the header as CreateToken's checkmark: the preview exists so the user reads
+what won't come over before confirming. At 1280 the fixture's whole report fits without scrolling.
+
+**Importing** (`import-importing`, `dry_run=false`). The button keeps its size: spinner (as above) + "Importing…",
+`disabled`, `aria-busy="true"`, `cursor-default`, still `bg-ink`. "Choose Another" is disabled. Back stays enabled
+(the server finishes the import either way; the next Cards load shows it).
+
+**Done** (`import-done`, `import.done` on the block). The report is replaced, from the top, by:
+- a centred block `mt-10 grid justify-items-center gap-2 text-center`: `text-title3 font-semibold` "1,180 notes
+  imported", then `text-subheadline text-ink-secondary text-balance` "2,290 cards, with their schedule from Anki."
+  ("2,290 cards, all new." when `scheduling.new` equals the cards imported);
+- `mt-8` group of two `action` cells: **Open Cards** with the chevron (`import.openCards`; goes to Cards, where the
+  notes are listed) and **Import Another File** (`import.again`; back to idle).
+No icon, no celebration: the sentence is the confirmation, as in iOS Settings.
+
+**Errors** (`import-error`). In place, under the picker's group, replacing its footnote, with Access Tokens' error
+recipe: `mx-4 mt-2 text-footnote text-ink` `role="alert"` (`import.error`). Ink, not red: nothing broke and nothing was
+lost; the user needs another file. The picker cell reads "Choose File…" again and the instructions stay, so the fix
+is right below. The text is the API's `detail` when there is one:
+| Case | Copy |
+|---|---|
+| 413, too large | "This file is over 100 MB. Export again with “Include media” unticked." (the number is `LA_CARTE_IMPORT_MAX_MB`) |
+| 422, not an export | "This is not an Anki export (.apkg or .colpkg)." (AC 11) |
+| 422, only the legacy dummy (**new detail for 053a**, below) | "This file needs a newer reader. In Anki, export again with “Support older Anki versions” ticked." |
+| Network or 5xx, dry run | "Couldn't read the file. Try again." |
+| Network or 5xx, import | Under the Import button instead, same recipe: "Couldn't import. Nothing was added. Try again." The report stays and the button works again |
+
+The dummy, for 053a: a package from an Anki newer than the reader can hold no collection the reader takes except the
+dummy `collection.anki2`, whose one note says "Please update to the latest Anki version…". That note must never be
+imported: when the only readable collection is that dummy (one note, that text), return 422 with the detail above.
+"Support older Anki versions" makes Anki write `collection.anki21`, which the reader handles.
+
+**Accessibility and motion.** Each state change moves focus (`tabindex="-1"`): preview to the "Will Import" title,
+done to its title, an error to the alert text, so screen readers announce the result. Rows read label then value
+("Cards, 2,290"). States swap with the app's `animate-fade-in` at most (`motion-reduce:` none); the spinner's reduced
+variant is the existing `animate-pulse-mark`. Every control is at least 44 px (`min-h-11`, `h-11`).
+
+`import.back` exists at both widths; the new ids are in the list below.
 
 ## TCA shape (iOS)
 None in the MVP (iOS import is phase 2 in the research doc).
@@ -162,7 +272,8 @@ learning card; revlog rows. The 10,000-note fixture (AC 14) is the same builder 
 ## Accessibility identifiers (web `data-testid`)
 `settings.import`: Settings row; `import.file`: file input; `import.report`: the preview; `import.sample`: one sample
 note; `import.confirm`: Import button; `import.done`: result; `import.error`: error text; `import.back`: back to
-Settings.
+Settings; `import.change`: Choose Another; `import.noSchedule`: the no-history warning; `import.openCards`: Open Cards;
+`import.again`: Import Another File.
 
 ## Out of scope
 - Cloze, notes with more than two used fields, custom templates beyond "ask one field, answer one other".
