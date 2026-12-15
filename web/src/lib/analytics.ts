@@ -123,5 +123,7 @@ function routeTemplate(route: Route): string {
       return "/app/settings";
     case "tokens":
       return "/app/settings/tokens";
+    case "import":
+      return "/app/settings/import";
   }
 }

@@ -12,7 +12,9 @@
   import { SettingsStore } from "./state/settings.svelte";
   import { StudyStore } from "./state/study.svelte";
   import { TokensStore } from "./state/tokens.svelte";
+  import { AnkiImportStore } from "./state/ankiImport.svelte";
   import AccessTokens from "./components/AccessTokens.svelte";
+  import AnkiImport from "./components/AnkiImport.svelte";
   import Deck from "./components/Deck.svelte";
   import NoteEditor from "./components/NoteEditor.svelte";
   import Settings from "./components/Settings.svelte";
@@ -23,7 +25,7 @@
   // The app shell (spec 034): who is signed in, then Sign-in or Study with the route's sheet over it (decision 7).
   // Starts with a refresh through the cookie; `/app/callback` finishes the OAuth round trip first.
   // From 1024 px (`wide`, web-app.md §14.4) the same routes render in the desktop shell: the sidebar, then Study, Cards
-  // (list + editor pane), Settings or Access Tokens inline. A modal <dialog> can't become a pane, so CSS can't do it.
+  // (list + editor pane), Settings, Access Tokens or Import from Anki inline. A modal <dialog> can't become a pane, so CSS can't do it.
   let { session, api }: { session: Session; api: Api } = $props();
 
   type Auth = { kind: "unknown" } | { kind: "signedOut"; message: string | null } | { kind: "signedIn" };
@@ -33,6 +35,7 @@
   let editor = $state<EditorStore | null>(null);
   let settings = $state<SettingsStore | null>(null);
   let tokens = $state<TokensStore | null>(null);
+  let ankiImport = $state<AnkiImportStore | null>(null);
   /** The card font options (spec 041): Settings writes them, Study's card reads them. */
   const cardStyle = new CardStyle(localStorage, document.documentElement);
   setCardStyle(cardStyle);
@@ -53,7 +56,7 @@
   const section = $derived<Section>(
     route.name === "cards" || route.name === "editor"
       ? "cards"
-      : route.name === "settings" || route.name === "tokens"
+      : route.name === "settings" || route.name === "tokens" || route.name === "import"
         ? "settings"
         : "study",
   );
@@ -84,7 +87,7 @@
     study?.stop();
     tokens?.closeForm();
     study = deck = undefined;
-    editor = settings = tokens = null;
+    editor = settings = tokens = ankiImport = null;
     route = { name: "study" };
     email = null;
     shellLoaded = false;
@@ -117,7 +120,7 @@
     } else {
       editor = null;
     }
-    const inSettings = next.name === "settings" || next.name === "tokens";
+    const inSettings = next.name === "settings" || next.name === "tokens" || next.name === "import";
     if (inSettings && !settings) {
       settings = new SettingsStore(api, {
         storage: localStorage,
@@ -136,6 +139,17 @@
     } else if (next.name !== "tokens") {
       tokens?.closeForm();
       tokens = null;
+    }
+    if (next.name === "import" && !ankiImport) {
+      ankiImport = new AnkiImportStore(api, {
+        onSignedOut: signedOut,
+        onImported: () => {
+          deck?.load();
+          study?.deckChanged();
+        },
+      });
+    } else if (next.name !== "import") {
+      ankiImport = null;
     }
     // Opening Cards again starts the filter at All; setFilter reloads the list, whichever route opens it.
     if (showsCards(next) && !showsCards(route) && deck?.filter) deck.setFilter(null);
@@ -313,9 +327,17 @@
         onClearSelection={() => go("/app/cards")}
       />
     {:else if route.name === "settings" && settings}
-      <Settings store={settings} open wide onTokens={() => navigate("/app/settings/tokens")} />
+      <Settings
+        store={settings}
+        open
+        wide
+        onTokens={() => navigate("/app/settings/tokens")}
+        onImport={() => navigate("/app/settings/import")}
+      />
     {:else if route.name === "tokens" && tokens}
       <AccessTokens store={tokens} wide onBack={() => close("/app/settings")} />
+    {:else if route.name === "import" && ankiImport}
+      <AnkiImport store={ankiImport} wide onBack={() => close("/app/settings")} onOpenCards={() => go("/app/cards")} />
     {:else}
       <Study store={study} wide onSettings={() => go("/app/settings")} />
     {/if}
@@ -343,10 +365,14 @@
       open={route.name === "settings"}
       onBack={() => close("/app/cards")}
       onTokens={() => navigate("/app/settings/tokens")}
+      onImport={() => navigate("/app/settings/import")}
     />
   {/if}
   {#if tokens}
     <AccessTokens store={tokens} onBack={() => close("/app/settings")} />
+  {/if}
+  {#if ankiImport}
+    <AnkiImport store={ankiImport} onBack={() => close("/app/settings")} onOpenCards={() => navigate("/app/cards")} />
   {/if}
   {#if route.name === "editor" && editor}
     {#key editor}

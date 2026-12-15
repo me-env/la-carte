@@ -3,6 +3,7 @@
 
 import type { Session } from "./session";
 import type {
+  AnkiImportReport,
   AnalyticsConfig,
   Card,
   DeckStats,
@@ -18,12 +19,12 @@ import type {
 } from "./types";
 import { isKnown } from "./types";
 
-export type ApiErrorKind = "unauthorized" | "offline" | "invalid" | "notFound" | "conflict" | "failed";
+export type ApiErrorKind = "unauthorized" | "offline" | "invalid" | "notFound" | "conflict" | "tooLarge" | "failed";
 
 export class ApiError extends Error {
   constructor(
     readonly kind: ApiErrorKind,
-    /** A 422's `detail`, when it is a message. */
+    /** A 422's or 413's `detail`, when it is a message. */
     readonly detail?: string,
   ) {
     super(detail ?? kind);
@@ -38,17 +39,19 @@ function timeZone(): string {
 }
 
 export function createApi(fetchFn: typeof fetch, session: Pick<Session, "accessToken" | "refresh">) {
+  /** A `Blob` body (a file) goes as its bytes, anything else as JSON. */
   async function send(method: string, path: string, body?: unknown): Promise<Response> {
     const auth = await session.accessToken();
     if ("failed" in auth) throw new ApiError(auth.failed === "offline" ? "offline" : "unauthorized");
+    const isFile = body instanceof Blob;
     const attempt = (token: string) =>
       fetchFn(path, {
         method,
         headers: {
           Authorization: `Bearer ${token}`,
-          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+          ...(body === undefined ? {} : { "Content-Type": isFile ? "application/octet-stream" : "application/json" }),
         },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: body === undefined ? undefined : isFile ? body : JSON.stringify(body),
       });
     let response: Response;
     try {
@@ -68,6 +71,7 @@ export function createApi(fetchFn: typeof fetch, session: Pick<Session, "accessT
     if (response.status === 401) throw new ApiError("unauthorized");
     if (response.status === 404) throw new ApiError("notFound");
     if (response.status === 409) throw new ApiError("conflict");
+    if (response.status === 413) throw new ApiError("tooLarge", await detailOf(response));
     if (response.status === 422) throw new ApiError("invalid", await detailOf(response));
     throw new ApiError("failed");
   }
@@ -118,6 +122,8 @@ export function createApi(fetchFn: typeof fetch, session: Pick<Session, "accessT
     createToken: (name: string, expiresInDays: number | null) =>
       json<PersonalToken>("POST", "/me/tokens", { name, scope: "deck", expires_in_days: expiresInDays }),
     revokeToken: (id: string) => empty("DELETE", `/me/tokens/${id}`),
+    /** An Anki export, sent as is (spec 053): the report of what it brings (`dryRun`, nothing written) or brought. */
+    importAnki: (file: Blob, dryRun: boolean) => json<AnkiImportReport>("POST", `/import/anki?dry_run=${dryRun}`, file),
   };
 }
 

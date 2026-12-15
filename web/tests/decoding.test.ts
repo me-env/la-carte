@@ -6,9 +6,12 @@
 // Paris metro, lines 1, 4, 8, 9, on the 049a API.
 // place/: spec 051, 051a's committed client fixtures (api/tests/fixtures/place/): Châtelet's and La Défense's place
 // cards and the Paris GET /networks/{id}/map.
+// anki/: spec 053, POST /import/anki written from the spec's contract while 053a was in flight (replace with captured
+// answers once it lands).
 import { describe, expect, it } from "vitest";
 import type {
   AnalyticsConfig,
+  AnkiImportReport,
   Card,
   DeckStats,
   MapBase,
@@ -31,6 +34,8 @@ import type {
 import { isKnown } from "../src/lib/types";
 import analyticsConfig from "./fixtures/analytics-config.json";
 import analyticsConfigOff from "./fixtures/analytics-config-off.json";
+import ankiImportDone from "./fixtures/anki/import-done.json";
+import ankiImportPreview from "./fixtures/anki/import-preview.json";
 import cardReviewed from "./fixtures/card-reviewed.json";
 import cardsDue from "./fixtures/cards-due.json";
 import cardsDueStation from "./fixtures/cards-due-station.json";
@@ -354,6 +359,54 @@ describe("decoding real API responses", () => {
     );
     expect(created.token).toMatch(/^lc_pat_/);
     expect(created.expires_at).not.toBeNull();
+  });
+
+  it("POST /import/anki: the report, the same keys for a dry run and an import (spec 053)", () => {
+    for (const json of [ankiImportPreview, ankiImportDone]) {
+      const report = decode<AnkiImportReport>(json);
+      expect(sorted(report)).toEqual(
+        keys<AnkiImportReport>(
+          "dry_run",
+          "format",
+          "scheduling_included",
+          "notes",
+          "cards",
+          "skipped",
+          "note_types",
+          "dropped",
+          "scheduling",
+          "samples",
+        ),
+      );
+      expect(sorted(report.notes)).toEqual(
+        keys<AnkiImportReport["notes"]>("found", "imported", "duplicates", "skipped"),
+      );
+      expect(sorted(report.cards)).toEqual(keys<AnkiImportReport["cards"]>("found", "imported", "skipped"));
+      expect(report.skipped.map((s) => s.reason)).toEqual([
+        "cloze",
+        "unsupported_note_type",
+        "media_only",
+        "empty_field",
+        "suspended",
+      ]);
+      for (const skip of report.skipped) {
+        expect(sorted(skip)).toEqual(keys<AnkiImportReport["skipped"][number]>("reason", "notes", "cards"));
+      }
+      for (const type of report.note_types) {
+        expect(sorted(type)).toEqual(
+          keys<AnkiImportReport["note_types"][number]>("name", "notes", "imported", "front", "back", "dropped_fields"),
+        );
+      }
+      expect(sorted(report.dropped)).toEqual(
+        keys<AnkiImportReport["dropped"]>("images", "audio", "math", "formatting", "fields", "tags", "decks"),
+      );
+      expect(sorted(report.scheduling)).toEqual(keys<AnkiImportReport["scheduling"]>("fsrs", "replayed", "sm2", "new"));
+      for (const sample of report.samples) {
+        expect(sorted(sample)).toEqual(keys<AnkiImportReport["samples"][number]>("front", "back", "directions"));
+      }
+    }
+    expect(decode<AnkiImportReport>(ankiImportPreview).samples.length).toBeGreaterThan(0);
+    expect(decode<AnkiImportReport>(ankiImportDone).samples).toEqual([]);
   });
 
   it("GET /analytics/config: a project or null (spec 036)", () => {

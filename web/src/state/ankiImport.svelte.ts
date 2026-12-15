@@ -1,0 +1,181 @@
+// Import from Anki (spec 053b): choose an export, read the API's dry-run report, then import it with the same file.
+// The file is only ever sent to the API (`POST /import/anki`); nothing here reads or keeps its contents.
+
+import { ApiError, type Api } from "../lib/api";
+import type { AnkiImportReport, AnkiSkipReason } from "../lib/types";
+
+export interface AnkiImportEnvironment {
+  /** No credential left: the app shows sign-in with "You were signed out." */
+  onSignedOut(): void;
+  /** Notes were added: the deck and the study queue reload. */
+  onImported(): void;
+}
+
+/** `empty` also covers an error on the dry run: the picker shows again, with `error` under it. */
+export type AnkiImportPhase = "empty" | "reading" | "preview" | "importing" | "done";
+
+export class AnkiImportStore {
+  phase = $state<AnkiImportPhase>("empty");
+  file = $state<File | null>(null);
+  /** The dry run's report in `preview` and `importing`, the import's in `done`. */
+  report = $state<AnkiImportReport | null>(null);
+  /** The dry run failed: shown under the picker. */
+  error = $state<string | null>(null);
+  /** The import failed: shown under the Import button; the report stays. */
+  importError = $state<string | null>(null);
+
+  constructor(
+    private readonly api: Pick<Api, "importAnki">,
+    private readonly env: AnkiImportEnvironment,
+  ) {}
+
+  /** A file can be chosen (or dropped) unless a request is in flight. */
+  get canChoose(): boolean {
+    return this.phase !== "reading" && this.phase !== "importing";
+  }
+
+  /** A file chosen or dropped: the dry run. */
+  async choose(file: File) {
+    if (!this.canChoose) return;
+    this.file = file;
+    this.report = null;
+    this.error = null;
+    this.importError = null;
+    this.phase = "reading";
+    try {
+      const report = await this.api.importAnki(file, true);
+      if (this.file !== file) return;
+      this.report = report;
+      this.phase = "preview";
+    } catch (error) {
+      if (this.file !== file) return;
+      if (error instanceof ApiError && error.kind === "unauthorized") return this.env.onSignedOut();
+      this.file = null;
+      this.error = readError(error);
+      this.phase = "empty";
+    }
+  }
+
+  /** "Import N Notes": the same file again, for real. */
+  async confirm() {
+    const file = this.file;
+    if (this.phase !== "preview" || !file || !this.report || this.report.notes.imported === 0) return;
+    this.importError = null;
+    this.phase = "importing";
+    try {
+      const report = await this.api.importAnki(file, false);
+      if (this.file !== file) return;
+      this.report = report;
+      this.phase = "done";
+      this.env.onImported();
+    } catch (error) {
+      if (this.file !== file) return;
+      if (error instanceof ApiError && error.kind === "unauthorized") return this.env.onSignedOut();
+      this.importError = "Couldn't import. Nothing was added. Try again.";
+      this.phase = "preview";
+    }
+  }
+
+  /** "Import Another File": back to the picker. */
+  reset() {
+    if (!this.canChoose) return;
+    this.file = null;
+    this.report = null;
+    this.error = null;
+    this.importError = null;
+    this.phase = "empty";
+  }
+}
+
+/** The API's message for a file it can't take (413, 422), else a retry. */
+function readError(error: unknown): string {
+  if (error instanceof ApiError && error.kind === "tooLarge") {
+    return error.detail ?? "This file is over 100 MB. Export again with “Include media” unticked.";
+  }
+  if (error instanceof ApiError && error.kind === "invalid") {
+    return error.detail ?? "This is not an Anki export (.apkg or .colpkg).";
+  }
+  return "Couldn't read the file. Try again.";
+}
+
+// ---------- The report's copy (spec 053 "Design notes") ----------
+
+/** 1,180 */
+export const count = (n: number) => n.toLocaleString("en");
+const plural = (n: number, word: string) => `${count(n)} ${word}${n === 1 ? "" : "s"}`;
+
+/** "48.2 MB", or "3 KB" under a megabyte (decimal units, as Finder). */
+export function fileSize(bytes: number): string {
+  if (bytes < 1_000_000) return `${Math.max(1, Math.round(bytes / 1000))} KB`;
+  return `${(bytes / 1_000_000).toFixed(1)} MB`;
+}
+
+export interface ReportRow {
+  label: string;
+  value: string;
+}
+
+const skipLabels: Record<AnkiSkipReason, string> = {
+  cloze: "Cloze notes",
+  unsupported_note_type: "Other note types",
+  media_only: "Only an image or audio",
+  empty_field: "Empty front or back",
+  suspended: "Suspended cards",
+};
+
+/** Not Imported: the reasons with a count, in the design's order. */
+export function notImportedRows(report: AnkiImportReport): ReportRow[] {
+  return (Object.keys(skipLabels) as AnkiSkipReason[]).flatMap((reason) => {
+    const skip = report.skipped.find((s) => s.reason === reason);
+    if (!skip || (skip.notes === 0 && skip.cards === 0)) return [];
+    const value =
+      reason === "suspended"
+        ? plural(skip.cards, "card")
+        : `${plural(skip.notes, "note")} · ${plural(skip.cards, "card")}`;
+    return [{ label: skipLabels[reason], value }];
+  });
+}
+
+/** Left Out: what the imported notes lose, the rows with a count. */
+export function leftOutRows(report: AnkiImportReport): ReportRow[] {
+  const d = report.dropped;
+  const rows: [number, string, string][] = [
+    [d.images, "Images", count(d.images)],
+    [d.audio, "Audio", count(d.audio)],
+    [d.formatting, "Formatting", plural(d.formatting, "field")],
+    [d.fields, "Extra fields", count(d.fields)],
+    [d.tags, "Tags", plural(d.tags, "note")],
+    [d.decks, "Decks, merged into one", count(d.decks)],
+    [d.math, "Math, kept as plain text", count(d.math)],
+  ];
+  return rows.filter(([n]) => n > 0).map(([, label, value]) => ({ label, value }));
+}
+
+/** Will Import's footnote. */
+export function willImportNote(report: AnkiImportReport): string {
+  if (report.notes.imported === 0) {
+    return report.notes.duplicates > 0 && report.notes.duplicates === report.notes.found
+      ? "Everything in this file is already in your deck."
+      : "Nothing in this file can be imported.";
+  }
+  if (!report.scheduling_included) {
+    return "This file has no review history, so every card starts as new. To keep your progress, export again with “Include scheduling information” ticked.";
+  }
+  return "Cards keep their schedule from Anki. New cards come in steps, as they do now.";
+}
+
+/** "Import 1,180 Notes", "Import 1 Note". */
+export const confirmLabel = (report: AnkiImportReport) =>
+  `Import ${count(report.notes.imported)} ${report.notes.imported === 1 ? "Note" : "Notes"}`;
+
+/** Done: "1,180 notes imported" over "2,290 cards, with their schedule from Anki." */
+export function doneText(report: AnkiImportReport): { title: string; detail: string } {
+  const cards = plural(report.cards.imported, "card");
+  return {
+    title: `${plural(report.notes.imported, "note")} imported`,
+    detail:
+      report.scheduling.new === report.cards.imported
+        ? `${cards}, all new.`
+        : `${cards}, with their schedule from Anki.`,
+  };
+}

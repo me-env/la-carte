@@ -15,15 +15,18 @@
 // place cards (spec 051): study-place-front, study-place-zoomed, study-place-selected, study-place-right,
 // study-place-wrong, study-place-gaveup, study-place-loading, study-place-error, editor-station-place;
 // settings, settings-forest, settings-delete, settings-error, tokens-list, tokens-empty, tokens-revoke, tokens-create,
-// tokens-created.
+// tokens-created; Import from Anki (spec 053): import-empty, import-reading, import-preview, import-noschedule,
+// import-nothing, import-importing, import-done, import-error, import-importerror.
 // The whole app at a route (the desktop shell from 1024 px, web-app.md §14): app-study, app-revealed, app-cards,
-// app-basic, app-person, app-dirty, app-new, app-menu, app-settings, app-tokens; each card type in the shell (§15):
+// app-basic, app-person, app-dirty, app-new, app-menu, app-settings, app-tokens, app-import-<state> (each import state
+// above); each card type in the shell (§15):
 // app-study-person, app-study-person-revealed, app-study-map, app-study-map-revealed, app-study-linesmap-revealed,
 // app-study-long-revealed, app-study-report, app-study-place, app-study-place-selected, app-study-place-wrong.
 import { mount, tick } from "svelte";
 import "../src/app.css";
 import App from "../src/App.svelte";
 import AccessTokens from "../src/components/AccessTokens.svelte";
+import AnkiImport from "../src/components/AnkiImport.svelte";
 import Deck from "../src/components/Deck.svelte";
 import NoteEditor from "../src/components/NoteEditor.svelte";
 import Settings from "../src/components/Settings.svelte";
@@ -33,13 +36,16 @@ import { ApiError, type Api } from "../src/lib/api";
 import { navigate } from "../src/lib/router";
 import type { Session } from "../src/lib/session";
 import { fittedViewport, stationNamed, toScreen } from "../src/lib/placeMap";
-import type { Card, DeckStats, NetworkMap, Note, PersonalToken } from "../src/lib/types";
+import type { AnkiImportReport, Card, DeckStats, NetworkMap, Note, PersonalToken } from "../src/lib/types";
+import { AnkiImportStore } from "../src/state/ankiImport.svelte";
 import { CardStyle, cardStyleKey } from "../src/state/cardStyle.svelte";
 import { DeckStore } from "../src/state/deck.svelte";
 import { EditorStore } from "../src/state/editor.svelte";
 import { SettingsStore } from "../src/state/settings.svelte";
 import { StudyStore } from "../src/state/study.svelte";
 import { TokensStore } from "../src/state/tokens.svelte";
+import ankiDone from "../tests/fixtures/anki/import-done.json";
+import ankiPreview from "../tests/fixtures/anki/import-preview.json";
 import stationCards from "../tests/fixtures/cards-due-station.json";
 import noteStation from "../tests/fixtures/note-station.json";
 import chateletLinesMap from "../tests/fixtures/station-map/chatelet-lines.json";
@@ -295,7 +301,10 @@ async function settings(theme: string | null, then?: (s: SettingsStore) => void)
     },
   );
   s.load();
-  mount(Settings, { target: document.body, props: { store: s, open: true, onBack() {}, onTokens() {} } });
+  mount(Settings, {
+    target: document.body,
+    props: { store: s, open: true, onBack() {}, onTokens() {}, onImport() {} },
+  });
   for (let i = 0; i < 5; i++) await tick();
   then?.(s);
   await tick();
@@ -340,6 +349,53 @@ async function tokens(list: PersonalToken[], then?: (s: TokensStore) => void | P
   for (let i = 0; i < 5; i++) await tick();
 }
 
+// ---------- Import from Anki (spec 053) ----------
+
+/** The import state of an `import-<state>` or `app-import-<state>` screen. */
+const importState = screen.replace(/^(app-)?import-/, "");
+const never = () => new Promise<never>(() => {});
+
+/** The fake `POST /import/anki` for `importState`: a request held in flight never answers. */
+function importAnki(file: Blob, dryRun: boolean): Promise<AnkiImportReport> {
+  void file;
+  const preview = structuredClone(ankiPreview) as AnkiImportReport;
+  if (importState === "noschedule") preview.scheduling_included = false;
+  if (importState === "nothing") preview.notes = { found: 12, imported: 0, duplicates: 12, skipped: 0 };
+  if (dryRun) {
+    if (importState === "reading") return never();
+    if (importState === "error") {
+      return Promise.reject(new ApiError("invalid", "This is not an Anki export (.apkg or .colpkg)."));
+    }
+    return Promise.resolve(preview);
+  }
+  if (importState === "importing") return never();
+  if (importState === "importerror") return Promise.reject(new ApiError("failed"));
+  return Promise.resolve(ankiDone as AnkiImportReport);
+}
+
+/** Chooses a file in the page and goes on to `importState`, as a user does. */
+async function driveImport() {
+  if (importState === "empty") return;
+  const input = document.querySelector<HTMLInputElement>('[data-testid="import.file"]')!;
+  const transfer = new DataTransfer();
+  transfer.items.add(new File([new Uint8Array(2_400_000)], "French vocabulary.apkg"));
+  input.files = transfer.files;
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+  for (let i = 0; i < 10; i++) await tick();
+  if (["importing", "done", "importerror"].includes(importState)) {
+    document.querySelector<HTMLButtonElement>('[data-testid="import.confirm"]')!.click();
+    for (let i = 0; i < 10; i++) await tick();
+  }
+}
+
+async function importPage() {
+  await study(store([short]));
+  const s = new AnkiImportStore({ importAnki }, { onSignedOut() {}, onImported() {} });
+  mount(AnkiImport, { target: document.body, props: { store: s, onBack() {}, onOpenCards() {} } });
+  for (let i = 0; i < 5; i++) await tick();
+  await driveImport();
+}
+
 // ---------- The whole app (phase 4: the desktop shell) ----------
 
 /** `select`: a row's note, opened as a click does (from the loaded list, as the harness's ids aren't UUIDs).
@@ -354,6 +410,7 @@ async function app(path: string, then?: () => void, select?: string, due: Card[]
     me: async () => ({ id: "u", email: "ada@example.com", provider: "google", created_at: "" }),
     listTokens: async () => tokenList,
     networkMap: async () => parisNetworkMap,
+    importAnki,
   };
   const session = { refresh: async () => "ok" };
   mount(App, {
@@ -591,6 +648,14 @@ const screens: Record<string, () => unknown> = {
       s.requestDelete();
       void s.deleteAccount();
     }),
+  ...Object.fromEntries(
+    ["empty", "reading", "preview", "noschedule", "nothing", "importing", "done", "error", "importerror"].flatMap(
+      (state) => [
+        [`import-${state}`, importPage],
+        [`app-import-${state}`, () => app("/app/settings/import").then(driveImport)],
+      ],
+    ),
+  ),
   "tokens-list": () => tokens(tokenList),
   "tokens-empty": () => tokens([]),
   "tokens-revoke": () => tokens(tokenList, (s) => s.requestRevoke(tokenList[0]!)),

@@ -4,15 +4,16 @@
   import { themes } from "../lib/theme";
   import type { SettingsStore } from "../state/settings.svelte";
   import Alert from "./Alert.svelte";
+  import Chevron from "./Chevron.svelte";
   import IconButton from "./IconButton.svelte";
   import PickerRow from "./PickerRow.svelte";
   import Segmented from "./Segmented.svelte";
   import Sheet from "./Sheet.svelte";
   import ToggleRow from "./ToggleRow.svelte";
 
-  // Settings (web-app.md §5, specs 003, 004, 016b, 030c, 030d, 041): the sheet at /app/settings, pushed from Cards (back
-  // chevron). Groups in iOS order: Account, Connect an AI App (the server's /connect page, same tab), Appearance,
-  // Ask AI, then Privacy Policy and Delete Account behind its alert.
+  // Settings (web-app.md §5, specs 003, 004, 016b, 030c, 030d, 041, 053): the sheet at /app/settings, pushed from
+  // Cards (back chevron). Groups in iOS order: Account, Connect an AI App (the server's /connect page, same tab),
+  // Import (Import from Anki), Appearance, Ask AI, then Privacy Policy and Delete Account behind its alert.
   // `wide` (from 1024 px, §14.9): a pane in the content area with a toolbar title and no back chevron (the sidebar).
   let {
     store,
@@ -20,6 +21,7 @@
     wide = false,
     onBack,
     onTokens,
+    onImport,
   }: {
     store: SettingsStore;
     /** False while Access tokens is on top: the sheet stays mounted (and scrolled) under it. */
@@ -28,6 +30,7 @@
     /** Below 1024 px only: the sidebar goes back when wide. */
     onBack?: () => void;
     onTokens: () => void;
+    onImport: () => void;
   } = $props();
 
   const groupTitle = "mx-4 mt-6 mb-2 text-body font-semibold first:mt-4";
@@ -37,21 +40,6 @@
   const footnote = "mx-4 mt-2 text-footnote text-pretty text-ink-secondary";
   const value = "inline-flex items-center gap-1.5 text-ink-secondary";
 </script>
-
-{#snippet chevron()}
-  <svg
-    class="h-3.25 w-2 shrink-0 text-ink-secondary"
-    viewBox="0 0 8 13"
-    fill="none"
-    stroke="currentColor"
-    stroke-width="1.8"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M1.5 1.5l5 5-5 5" />
-  </svg>
-{/snippet}
 
 <Sheet {open} inline={wide} labelledby="settings-title" onClose={onBack}>
   {#if wide}
@@ -78,7 +66,7 @@
           </div>
         </div>
         <button type="button" class={action} data-testid="settings.tokens" onclick={onTokens}>
-          Access Tokens{@render chevron()}
+          Access Tokens<Chevron />
         </button>
         <button
           type="button"
@@ -94,10 +82,17 @@
       <h3 class={groupTitle}>Connect an AI App</h3>
       <div class={group}>
         <a class={action} href="/connect" data-testid="settings.connect">
-          Claude, ChatGPT, Vibe, coding agents{@render chevron()}
+          Claude, ChatGPT, Vibe, coding agents<Chevron />
         </a>
       </div>
       <p class={footnote}>Let Claude, ChatGPT or Vibe read and add cards in your deck.</p>
+
+      <h3 class={groupTitle}>Import</h3>
+      <div class={group}>
+        <button type="button" class={action} data-testid="settings.import" onclick={onImport}>
+          Import from Anki<Chevron />
+        </button>
+      </div>
 
       <h3 class={groupTitle}>Appearance</h3>
       <div class={group}>
