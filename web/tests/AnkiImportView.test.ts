@@ -6,8 +6,11 @@ import { ApiError } from "../src/lib/api";
 import type { AnkiImportReport } from "../src/lib/types";
 import { AnkiImportStore } from "../src/state/ankiImport.svelte";
 import { settle } from "./fakes";
+import again from "./fixtures/anki/import-again.json";
 import done from "./fixtures/anki/import-done.json";
+import duplicates from "./fixtures/anki/import-duplicates.json";
 import preview from "./fixtures/anki/import-preview.json";
+import unimportable from "./fixtures/anki/import-unimportable.json";
 
 const file = new File([new Uint8Array(4_300)], "French vocabulary.apkg");
 
@@ -95,7 +98,7 @@ describe("Import from Anki", () => {
     expect(screen.getByTestId("import.report")).toBeTruthy();
   });
 
-  it("preview: the file, Will Import, Not Imported, Left Out, five examples and the button (AC 16)", async () => {
+  it("preview: the file, Will Import, Not Imported, Left Out, the examples and the button (AC 16)", async () => {
     shown([preview as AnkiImportReport]);
     await choose();
     const report = screen.getByTestId("import.report");
@@ -111,26 +114,26 @@ describe("Import from Anki", () => {
     // Focus moves to the report's first title.
     expect(document.activeElement).toBe(report.querySelector("h3"));
     const flat = report.textContent!.replace(/\s+/g, " ");
-    expect(rows("Will Import")).toEqual(["Notes|1,180", "Cards|2,290", "Already in your deck|12"]);
+    expect(rows("Will Import")).toEqual(["Notes|4", "Cards|5"]);
     expect(flat).toContain("Cards keep their schedule from Anki. New cards come in steps, as they do now.");
     expect(rows("Not Imported")).toEqual([
-      "Cloze notes|40 notes · 95 cards",
-      "Other note types|5 notes · 5 cards",
-      "Only an image or audio|3 notes · 6 cards",
-      "Suspended cards|14 cards",
+      "Cloze notes|1 note · 1 card",
+      "Other note types|1 note · 1 card",
+      "Only an image or audio|1 note · 1 card",
+      "Empty front or back|1 note · 1 card",
+      "Suspended|1 card",
     ]);
     expect(rows("Left Out")).toEqual([
-      "Images|3",
-      "Audio|210",
-      "Formatting|340 fields",
-      "Extra fields|120",
-      "Tags|85 notes",
-      "Decks, merged into one|4",
+      "Audio|1",
+      "Formatting|1 field",
+      "Extra fields|1",
+      "Tags|1 note",
+      "Decks, merged into one|2",
     ]);
     const samples = screen.getAllByTestId("import.sample").map((s) => s.textContent!.replace(/\s+/g, " ").trim());
-    expect(samples).toEqual(["chat cat 2 cards", "chien dog", "rouge red 2 cards", "courir to run", "maison house"]);
-    expect(text("import.confirm")).toBe("Import 1,180 Notes");
-    expect(flat).toContain("Nothing changes in your deck until you import.");
+    expect(samples).toEqual(["cat chat cat", "dog chien", "red rouge 2 cards", "to run courir"]);
+    expect(text("import.confirm")).toBe("Import 4 Notes");
+    expect(body()).toContain("Nothing changes in your deck until you import.");
     expect(screen.queryByTestId("import.noSchedule")).toBeNull();
   });
 
@@ -154,12 +157,71 @@ describe("Import from Anki", () => {
     expect(body()).not.toContain("Already in your deck");
   });
 
-  it("preview: nothing to import has no button", async () => {
-    shown([report((r) => (r.notes = { found: 12, imported: 0, duplicates: 12, skipped: 0 }))]);
+  it("preview: every note already there shows only the footnote (focused), no Will Import, no button", async () => {
+    shown([duplicates as AnkiImportReport]);
     await choose();
+    const report = screen.getByTestId("import.report");
+    expect([...report.querySelectorAll("h3")].map((h) => h.textContent)).toEqual(["Not Imported"]);
+    expect(text("import.nothing")).toBe("Everything in this file is already in your deck.");
+    expect(document.activeElement).toBe(screen.getByTestId("import.nothing"));
+    expect(rows("Not Imported")).toEqual(["Already in your deck|2 notes"]);
     expect(screen.queryByTestId("import.confirm")).toBeNull();
-    expect(body()).toContain("Everything in this file is already in your deck.");
     expect(body()).not.toContain("Nothing changes in your deck until you import.");
+  });
+
+  it("preview: the same file again lists what is already there with what is skipped, no button", async () => {
+    shown([again as AnkiImportReport]);
+    await choose();
+    expect(text("import.nothing")).toBe("Nothing in this file can be imported.");
+    expect(rows("Not Imported")[0]).toBe("Already in your deck|4 notes");
+    expect(screen.queryByTestId("import.confirm")).toBeNull();
+  });
+
+  it("preview: at most five examples", async () => {
+    shown([
+      report((r) => (r.samples = Array.from({ length: 6 }, (_, i) => ({ front: `f${i}`, back: "b", directions: [] })))),
+    ]);
+    await choose();
+    expect(screen.getAllByTestId("import.sample")).toHaveLength(5);
+  });
+
+  it("preview: nothing importable says so, lists why, and has no button", async () => {
+    shown([unimportable as AnkiImportReport]);
+    await choose();
+    expect(text("import.nothing")).toBe("Nothing in this file can be imported.");
+    expect([...screen.getByTestId("import.report").querySelectorAll("h3")].map((h) => h.textContent)).toEqual([
+      "Not Imported",
+    ]);
+    expect(screen.queryByTestId("import.confirm")).toBeNull();
+  });
+
+  it("the file name truncates in the middle: the stem truncates, the extension stays", async () => {
+    shown([preview as AnkiImportReport]);
+    await choose();
+    const extension = [...screen.getByTestId("import.report").querySelectorAll("span")].find(
+      (span) => span.textContent === ".apkg",
+    )!;
+    expect(extension.className).toBe("shrink-0");
+    expect(extension.previousElementSibling!.textContent).toBe("French vocabulary");
+    expect(extension.previousElementSibling!.className).toBe("truncate");
+  });
+
+  it("the confirm bar sits outside the scrolling report, so the button stays in view", async () => {
+    shown([preview as AnkiImportReport]);
+    await choose();
+    const scroller = screen.getByTestId("import.report").closest(".overflow-y-auto")!;
+    const button = screen.getByTestId("import.confirm");
+    expect(scroller.contains(button)).toBe(false);
+    expect(button.closest(".border-t")!.className).toContain("bg-surface");
+  });
+
+  it("idle: the picker cell is as tall as the reading cell, so nothing below moves", async () => {
+    const dryRun = pending<AnkiImportReport>();
+    shown([() => dryRun.promise]);
+    const label = () => screen.getByTestId("import.file").closest("label")!;
+    expect(label().classList.contains("min-h-cell-two-line")).toBe(true);
+    await choose();
+    expect(label().classList.contains("min-h-cell-two-line")).toBe(true);
   });
 
   it("importing: the button keeps its place, busy; Choose Another is off; then done (AC 17)", async () => {
@@ -180,7 +242,7 @@ describe("Import from Anki", () => {
     importing.resolve(done as AnkiImportReport);
     await settle();
     expect(screen.queryByTestId("import.report")).toBeNull();
-    expect(text("import.done")).toBe("1,180 notes imported 2,290 cards, with their schedule from Anki.");
+    expect(text("import.done")).toBe("4 notes imported 5 cards, with their schedule from Anki.");
     expect(document.activeElement).toBe(screen.getByTestId("import.done").querySelector("h3"));
     await fireEvent.click(screen.getByTestId("import.openCards"));
     expect(onOpenCards).toHaveBeenCalledOnce();
@@ -189,13 +251,16 @@ describe("Import from Anki", () => {
     expect(screen.getByTestId("import.file").closest("label")!.textContent!.trim()).toBe("Choose File…");
   });
 
-  it("an error replaces the picker's footnote, takes focus, and the picker still works (AC 18)", async () => {
+  it("an error names the file, replaces the picker's footnote, takes focus, and the picker still works (AC 18)", async () => {
     const detail = "This is not an Anki export (.apkg or .colpkg).";
     shown([new ApiError("invalid", detail), preview as AnkiImportReport]);
-    await choose();
+    await choose(new File(["x"], "notes.zip"));
     const alert = screen.getByTestId("import.error");
-    expect([alert.textContent!.trim(), alert.getAttribute("role")]).toEqual([detail, "alert"]);
-    expect(alert.classList.contains("text-ink")).toBe(true);
+    expect([alert.textContent!.trim(), alert.getAttribute("role")]).toEqual([`“notes.zip”: ${detail}`, "alert"]);
+    expect([...alert.classList].filter((c) => ["text-ink", "font-medium"].includes(c))).toEqual([
+      "font-medium",
+      "text-ink",
+    ]);
     expect(document.activeElement).toBe(alert);
     expect(body()).not.toContain("An .apkg or .colpkg file exported from Anki.");
     const input = screen.getByTestId("import.file") as HTMLInputElement;

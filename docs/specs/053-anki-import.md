@@ -127,7 +127,9 @@ phone, the pane at `wide`).
 **Idle** (`import-empty`), top to bottom:
 1. Group (no title, `mt-4`): one `action` cell, a `<label>` wrapping a visually hidden `<input type="file"
    accept=".apkg,.colpkg">` (`import.file`; `sr-only` but focusable, the label shows the focus ring through
-   `focus-within`): "Choose File…" in ink, no chevron. Footnote: "An .apkg or .colpkg file exported from Anki."
+   `focus-within`): "Choose File…" in ink, no chevron, the cell already at the two-line cell's height
+   (`min-h-cell-two-line`, an `app.css` token derived from `py-2.75` + body + footnote line heights) so Reading's
+   second line moves nothing below. Footnote: "An .apkg or .colpkg file exported from Anki."
 2. Group title **In Anki**, then an ordered list with no group box (instructions, not controls):
    `mx-4 grid list-decimal gap-1.5 pl-5 text-subheadline text-pretty text-ink-secondary`, names in `text-ink`:
    1. Choose **File › Export**.
@@ -141,7 +143,8 @@ phone, the pane at `wide`).
 **Drop (`wide` only).** Dragging a file over the pane draws `ring-2 ring-ink ring-inset` on the picker group (no
 overlay, no copy change); dropping reads it as if it was chosen. One file; extra files are ignored.
 
-**Reading** (`import-reading`, the `dry_run=true` request). The picker cell shows the file name (`truncate`) with the
+**Reading** (`import-reading`, the `dry_run=true` request). The picker cell shows the file name (cut in the middle,
+below) with the
 sign-in spinner on the right (`size-4 animate-spin rounded-full border-2 border-current border-t-transparent
 motion-reduce:animate-pulse-mark`, in `text-ink-secondary`); the cell is `aria-busy="true"` and not clickable. Detail
 under the name, `text-footnote text-ink-secondary`: "Reading… Large files can take a minute." The instructions stay
@@ -150,36 +153,42 @@ below, so nothing jumps. No progress bar: it would need XHR upload events for a 
 **Preview** (`import-preview`, `import.report` on the wrapper). The instructions go; the page becomes the report.
 Groups with a `groupTitle`; row values right-aligned `text-ink-secondary tabular-nums`; numbers `toLocaleString("en")`
 (1,180):
-1. File group (no title): the file name (`truncate`) with detail "48.2 MB" (`text-footnote text-ink-secondary`); on
+1. File group (no title): the file name, cut in the middle so the extension stays ("French voca….apkg": the stem
+   `truncate`, the extension `shrink-0` after it, in one `flex min-w-0` line) with detail "48.2 MB" (`text-footnote text-ink-secondary`); on
    the right a quiet text button **Choose Another** (`import.change`; the Revoke recipe in `text-ink`: `-mr-4 min-h-11
    shrink-0 cursor-pointer rounded-row px-4 text-body text-ink hover:bg-hairline focus-ring`), which reopens the
    picker.
-2. **Will Import**: "Notes" 1,180 · "Cards" 2,290 · "Already in your deck" 12 (only when `notes.duplicates` > 0).
-   Footnote: "Cards keep their schedule from Anki. New cards come in steps, as they do now." When
+2. **Will Import**: "Notes" 1,180 · "Cards" 2,290. Footnote: "Cards keep their schedule from Anki. New cards come in steps, as they do now." When
    `scheduling_included` is false the footnote is instead, in `text-ink` (`import.noSchedule`): "This file has no
    review history, so every card starts as new. To keep your progress, export again with “Include scheduling
    information” ticked."
-3. **Not Imported**: only reasons with a count above 0 (the group is left out when all are 0). Label, then
-   "40 notes · 95 cards" (`suspended`: "14 cards"): `cloze` "Cloze notes" · `unsupported_note_type` "Other note
-   types" · `media_only` "Only an image or audio" · `empty_field` "Empty front or back" · `suspended` "Suspended
-   cards".
+3. **Not Imported**: first "Already in your deck" "12 notes" (when `notes.duplicates` > 0: they are not imported),
+   then only reasons with a count above 0 (the group is left out when all are 0). Label, then "40 notes · 95 cards"
+   (`suspended`, cards only, the unit not repeated: "Suspended" "14 cards"): `cloze` "Cloze notes" ·
+   `unsupported_note_type` "Other note types" · `media_only` "Only an image or audio" · `empty_field` "Empty front or
+   back" · `suspended` "Suspended".
 4. **Left Out**: only non-zero rows (group left out when all are 0): "Images" 3 · "Audio" 210 · "Formatting" "340
    fields" · "Extra fields" 120 · "Tags" "85 notes" · "Decks, merged into one" 4 · "Math, kept as plain text" (count).
 5. **Examples** (`import.sample` each, up to 5): two-line cells, front `truncate` in ink over back `truncate
    text-ink-secondary` (`NoteRow`'s text pair inside the group, not its own row box); "2 cards" on the right when
    the note has both directions, nothing for one. Left out when there are no samples.
-6. The Import button (`import.confirm`), `mt-8`, the column's full width: `flex h-11 w-full cursor-pointer
+6. The confirm bar, under the scrolling report (not inside it), at both widths: `shrink-0 border-t border-hairline
+   bg-surface pt-3 pb-4` with the body's `px-4` / `px-6` and the same `max-w-measure` column (the macOS/iOS sheet
+   confirm pattern: the one action that changes the deck is always in view, however long the report). In it the
+   Import button (`import.confirm`), the column's full width: `flex h-11 w-full cursor-pointer
    items-center justify-center rounded-row bg-ink text-body font-semibold text-background hover:bg-ink/85 focus-ring`
    (the editor's Save colours on a full-width row). Label **Import 1,180 Notes** (Title Case like "Delete Account",
    "Sign Out"; "Import 1 Note"). Under it `mx-4 mt-2 text-center text-footnote text-ink-secondary`: "Nothing changes
-   in your deck until you import." When `notes.imported` is 0 there is no button and no line under it; the Will
-   Import footnote says "Everything in this file is already in your deck." (every note a duplicate) or "Nothing in
-   this file can be imported."
+   in your deck until you import." When `notes.imported` is 0 there is no bar, and no Will Import group either: under
+   the file group only its footnote (`import.nothing`, focused like the Will Import title), "Everything in this file is
+   already in your deck." when every note found is a duplicate (`notes.duplicates` = `notes.found`), else "Nothing in
+   this file can be imported." (a cloze-only file, or the same file again with skipped notes); Not Imported says why.
 
 Why the button sits at the bottom, not in the header as CreateToken's checkmark: the preview exists so the user reads
-what won't come over before confirming. At 1280 the fixture's whole report fits without scrolling.
+what won't come over before confirming. A long report scrolls under the sticky bar, so the button never leaves the
+view, and the Importing spinner is always seen.
 
-**Importing** (`import-importing`, `dry_run=false`). The button keeps its size: spinner (as above) + "Importing…",
+**Importing** (`import-importing`, `dry_run=false`). The button keeps its size and its place in the bar: spinner (as above) + "Importing…",
 `disabled`, `aria-busy="true"`, `cursor-default`, still `bg-ink`. "Choose Another" is disabled. Back stays enabled
 (the server finishes the import either way; the next Cards load shows it).
 
@@ -192,16 +201,19 @@ what won't come over before confirming. At 1280 the fixture's whole report fits 
 No icon, no celebration: the sentence is the confirmation, as in iOS Settings.
 
 **Errors** (`import-error`). In place, under the picker's group, replacing its footnote, with Access Tokens' error
-recipe: `mx-4 mt-2 text-footnote text-ink` `role="alert"` (`import.error`). Ink, not red: nothing broke and nothing was
-lost; the user needs another file. The picker cell reads "Choose File…" again and the instructions stay, so the fix
-is right below. The text is the API's `detail` when there is one:
+recipe plus `font-medium`: `mx-4 mt-2 text-footnote font-medium text-ink` `role="alert"` (`import.error`). Ink, not
+red: nothing broke and nothing was lost; the user needs another file. The picker cell reads "Choose File…" again and
+the instructions stay, so the fix is right below. For a rejected file (413, 422) the text names it first, then the
+API's `detail` as it is (the client prefixes, never parses): "“notes.zip”: This is not an Anki export (.apkg or
+.colpkg)."; the copy below when there is no detail:
 | Case | Copy |
 |---|---|
 | 413, too large | "This file is over 100 MB. Export again with “Include media” unticked." (the number is `LA_CARTE_IMPORT_MAX_MB`) |
 | 422, not an export | "This is not an Anki export (.apkg or .colpkg)." (AC 11) |
+| 422, unreadable collection | "This Anki export could not be read. Export it again from Anki." (AC 11) |
 | 422, only the legacy dummy (**new detail for 053a**, below) | "This file needs a newer reader. In Anki, export again with “Support older Anki versions” ticked." |
 | Network or 5xx, dry run | "Couldn't read the file. Try again." |
-| Network or 5xx, import | Under the Import button instead, same recipe: "Couldn't import. Nothing was added. Try again." The report stays and the button works again |
+| Network or 5xx, import | Under the Import button (in the bar) instead, same recipe: "Couldn't import. Nothing was added. Try again." The report stays and the button works again |
 
 The dummy, for 053a: a package from an Anki newer than the reader can hold no collection the reader takes except the
 dummy `collection.anki2`, whose one note says "Please update to the latest Anki version…". That note must never be
@@ -278,7 +290,8 @@ learning card; revlog rows. The 10,000-note fixture (AC 14) is the same builder 
 `settings.import`: Settings row; `import.file`: file input; `import.report`: the preview; `import.sample`: one sample
 note; `import.confirm`: Import button; `import.done`: result; `import.error`: error text; `import.back`: back to
 Settings; `import.change`: Choose Another; `import.noSchedule`: the no-history warning; `import.openCards`: Open Cards;
-`import.again`: Import Another File.
+`import.again`: Import Another File; `import.nothing`: the line shown instead of Will Import when nothing can be
+imported.
 
 ## Out of scope
 - Cloze, notes with more than two used fields, custom templates beyond "ask one field, answer one other".

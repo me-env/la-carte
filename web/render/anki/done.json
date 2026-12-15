@@ -1,0 +1,78 @@
+{
+  "dry_run": false,
+  "format": "anki21b",
+  "scheduling_included": true,
+  "notes": {
+    "found": 1240,
+    "imported": 1180,
+    "duplicates": 12,
+    "skipped": 48
+  },
+  "cards": {
+    "found": 2430,
+    "imported": 2290,
+    "duplicates": 20,
+    "skipped": 120
+  },
+  "skipped": [
+    {
+      "reason": "cloze",
+      "notes": 40,
+      "cards": 95
+    },
+    {
+      "reason": "unsupported_note_type",
+      "notes": 5,
+      "cards": 5
+    },
+    {
+      "reason": "media_only",
+      "notes": 3,
+      "cards": 6
+    },
+    {
+      "reason": "empty_field",
+      "notes": 0,
+      "cards": 0
+    },
+    {
+      "reason": "suspended",
+      "notes": 0,
+      "cards": 14
+    }
+  ],
+  "note_types": [
+    {
+      "name": "Basic (and reversed card)",
+      "notes": 900,
+      "imported": true,
+      "front": "Front",
+      "back": "Back",
+      "dropped_fields": []
+    },
+    {
+      "name": "Cloze",
+      "notes": 40,
+      "imported": false,
+      "front": null,
+      "back": null,
+      "dropped_fields": []
+    }
+  ],
+  "dropped": {
+    "images": 3,
+    "audio": 210,
+    "math": 0,
+    "formatting": 340,
+    "fields": 120,
+    "tags": 85,
+    "decks": 4
+  },
+  "scheduling": {
+    "fsrs": 1500,
+    "replayed": 300,
+    "sm2": 10,
+    "new": 480
+  },
+  "samples": []
+}

@@ -16,7 +16,7 @@
 // study-place-wrong, study-place-gaveup, study-place-loading, study-place-error, editor-station-place;
 // settings, settings-forest, settings-delete, settings-error, tokens-list, tokens-empty, tokens-revoke, tokens-create,
 // tokens-created; Import from Anki (spec 053): import-empty, import-reading, import-preview, import-noschedule,
-// import-nothing, import-importing, import-done, import-error, import-importerror.
+// import-nothing (every note already in the deck), import-unimportable (nothing importable), import-importing, import-done, import-error, import-importerror.
 // The whole app at a route (the desktop shell from 1024 px, web-app.md §14): app-study, app-revealed, app-cards,
 // app-basic, app-person, app-dirty, app-new, app-menu, app-settings, app-tokens, app-import-<state> (each import state
 // above); each card type in the shell (§15):
@@ -44,8 +44,7 @@ import { EditorStore } from "../src/state/editor.svelte";
 import { SettingsStore } from "../src/state/settings.svelte";
 import { StudyStore } from "../src/state/study.svelte";
 import { TokensStore } from "../src/state/tokens.svelte";
-import ankiDone from "../tests/fixtures/anki/import-done.json";
-import ankiPreview from "../tests/fixtures/anki/import-preview.json";
+
 import stationCards from "../tests/fixtures/cards-due-station.json";
 import noteStation from "../tests/fixtures/note-station.json";
 import chateletLinesMap from "../tests/fixtures/station-map/chatelet-lines.json";
@@ -57,6 +56,10 @@ import republiqueMap from "../tests/fixtures/station-map/republique-map.json";
 import sentierMap from "../tests/fixtures/station-map/sentier-map.json";
 import chateletPlace from "../tests/fixtures/place/chatelet-place.json";
 import parisNetworkMap from "../tests/fixtures/place/paris-network-map.json";
+import ankiDone from "./anki/done.json";
+import ankiDuplicates from "./anki/duplicates.json";
+import ankiPreview from "./anki/preview.json";
+import ankiUnimportable from "./anki/unimportable.json";
 import portrait from "./portrait.svg";
 
 const [screen = "", ...options] = location.hash.slice(1).replace(/\/$/, "").split(".");
@@ -358,9 +361,9 @@ const never = () => new Promise<never>(() => {});
 /** The fake `POST /import/anki` for `importState`: a request held in flight never answers. */
 function importAnki(file: Blob, dryRun: boolean): Promise<AnkiImportReport> {
   void file;
-  const preview = structuredClone(ankiPreview) as AnkiImportReport;
+  const fixtures: Record<string, unknown> = { nothing: ankiDuplicates, unimportable: ankiUnimportable };
+  const preview = structuredClone(fixtures[importState] ?? ankiPreview) as AnkiImportReport;
   if (importState === "noschedule") preview.scheduling_included = false;
-  if (importState === "nothing") preview.notes = { found: 12, imported: 0, duplicates: 12, skipped: 0 };
   if (dryRun) {
     if (importState === "reading") return never();
     if (importState === "error") {
@@ -378,7 +381,8 @@ async function driveImport() {
   if (importState === "empty") return;
   const input = document.querySelector<HTMLInputElement>('[data-testid="import.file"]')!;
   const transfer = new DataTransfer();
-  transfer.items.add(new File([new Uint8Array(2_400_000)], "French vocabulary.apkg"));
+  const name = importState === "error" ? "notes.zip" : "French vocabulary.apkg";
+  transfer.items.add(new File([new Uint8Array(2_400_000)], name));
   input.files = transfer.files;
   input.dispatchEvent(new Event("change", { bubbles: true }));
   for (let i = 0; i < 10; i++) await tick();
@@ -649,12 +653,21 @@ const screens: Record<string, () => unknown> = {
       void s.deleteAccount();
     }),
   ...Object.fromEntries(
-    ["empty", "reading", "preview", "noschedule", "nothing", "importing", "done", "error", "importerror"].flatMap(
-      (state) => [
-        [`import-${state}`, importPage],
-        [`app-import-${state}`, () => app("/app/settings/import").then(driveImport)],
-      ],
-    ),
+    [
+      "empty",
+      "reading",
+      "preview",
+      "noschedule",
+      "nothing",
+      "unimportable",
+      "importing",
+      "done",
+      "error",
+      "importerror",
+    ].flatMap((state) => [
+      [`import-${state}`, importPage],
+      [`app-import-${state}`, () => app("/app/settings/import").then(driveImport)],
+    ]),
   ),
   "tokens-list": () => tokens(tokenList),
   "tokens-empty": () => tokens([]),

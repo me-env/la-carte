@@ -1,0 +1,70 @@
+{
+  "dry_run": true,
+  "format": "anki21b",
+  "scheduling_included": false,
+  "notes": {
+    "found": 1,
+    "imported": 0,
+    "duplicates": 0,
+    "skipped": 1
+  },
+  "cards": {
+    "found": 1,
+    "imported": 0,
+    "duplicates": 0,
+    "skipped": 1
+  },
+  "skipped": [
+    {
+      "reason": "cloze",
+      "notes": 1,
+      "cards": 1
+    },
+    {
+      "reason": "unsupported_note_type",
+      "notes": 0,
+      "cards": 0
+    },
+    {
+      "reason": "media_only",
+      "notes": 0,
+      "cards": 0
+    },
+    {
+      "reason": "empty_field",
+      "notes": 0,
+      "cards": 0
+    },
+    {
+      "reason": "suspended",
+      "notes": 0,
+      "cards": 0
+    }
+  ],
+  "note_types": [
+    {
+      "name": "Cloze",
+      "notes": 1,
+      "imported": false,
+      "front": null,
+      "back": null,
+      "dropped_fields": []
+    }
+  ],
+  "dropped": {
+    "images": 0,
+    "audio": 0,
+    "math": 0,
+    "formatting": 0,
+    "fields": 0,
+    "tags": 0,
+    "decks": 0
+  },
+  "scheduling": {
+    "fsrs": 0,
+    "replayed": 0,
+    "sm2": 0,
+    "new": 0
+  },
+  "samples": []
+}

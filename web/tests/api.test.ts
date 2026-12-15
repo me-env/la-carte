@@ -4,6 +4,8 @@ import error422Note from "./fixtures/error-422-note.json";
 import error422Tokens from "./fixtures/error-422-tokens.json";
 import ankiError413 from "./fixtures/anki/error-413.json";
 import ankiError422 from "./fixtures/anki/error-422.json";
+import ankiError422Newer from "./fixtures/anki/error-422-newer.json";
+import ankiError422Unreadable from "./fixtures/anki/error-422-unreadable.json";
 import { describe, expect, it, vi } from "vitest";
 import { analyticsConfig, ApiError, createApi } from "../src/lib/api";
 import type { RefreshResult } from "../src/lib/session";
@@ -170,10 +172,12 @@ describe("api", () => {
       kind: "tooLarge",
       detail: undefined,
     });
-    await expect(setup([status(422, ankiError422)]).api.importAnki(file, true)).rejects.toMatchObject({
-      kind: "invalid",
-      detail: ankiError422.detail,
-    });
+    for (const error of [ankiError422, ankiError422Unreadable, ankiError422Newer]) {
+      await expect(setup([status(422, error)]).api.importAnki(file, true)).rejects.toMatchObject({
+        kind: "invalid",
+        detail: error.detail,
+      });
+    }
   });
 
   it("creates deck tokens only", async () => {

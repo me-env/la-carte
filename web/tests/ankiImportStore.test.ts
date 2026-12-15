@@ -9,14 +9,25 @@ import {
   fileSize,
   leftOutRows,
   notImportedRows,
+  splitExtension,
   willImportNote,
 } from "../src/state/ankiImport.svelte";
+import renderDone from "../render/anki/done.json";
+import renderDuplicates from "../render/anki/duplicates.json";
+import renderPreview from "../render/anki/preview.json";
+import renderUnimportable from "../render/anki/unimportable.json";
 import { settle } from "./fakes";
+import again from "./fixtures/anki/import-again.json";
 import done from "./fixtures/anki/import-done.json";
+import duplicates from "./fixtures/anki/import-duplicates.json";
 import preview from "./fixtures/anki/import-preview.json";
+import unimportable from "./fixtures/anki/import-unimportable.json";
 
 const previewReport = preview as AnkiImportReport;
 const doneReport = done as AnkiImportReport;
+const duplicatesReport = duplicates as AnkiImportReport;
+const againReport = again as AnkiImportReport;
+const unimportableReport = unimportable as AnkiImportReport;
 const file = new File(["PK"], "French.apkg");
 
 type Answer = AnkiImportReport | ApiError | Error;
@@ -64,26 +75,20 @@ describe("AnkiImportStore", () => {
     expect([store.phase, store.file, store.report]).toEqual(["empty", null, null]);
   });
 
-  it("shows the API's 413 and 422 detail in place, and the picker again (AC 18)", async () => {
+  it("shows the API's 413 and 422 detail in place (the file named first), and the picker again (AC 18)", async () => {
+    const tooLarge = "This file is over 100 MB. Export again with “Include media” unticked.";
+    const notAnExport = "This is not an Anki export (.apkg or .colpkg).";
+    const unreadable = "This Anki export could not be read. Export it again from Anki.";
+    const newer = "This file needs a newer reader. In Anki, export again with “Support older Anki versions” ticked.";
+    const named = (message: string) => `“French.apkg”: ${message}`;
     const cases: [ApiError, string][] = [
-      [
-        new ApiError("tooLarge", "This file is over 100 MB. Export again with “Include media” unticked."),
-        "This file is over 100 MB. Export again with “Include media” unticked.",
-      ],
-      [
-        new ApiError("invalid", "This is not an Anki export (.apkg or .colpkg)."),
-        "This is not an Anki export (.apkg or .colpkg).",
-      ],
-      [
-        new ApiError(
-          "invalid",
-          "This file needs a newer reader. In Anki, export again with “Support older Anki versions” ticked.",
-        ),
-        "This file needs a newer reader. In Anki, export again with “Support older Anki versions” ticked.",
-      ],
+      [new ApiError("tooLarge", tooLarge), named(tooLarge)],
+      [new ApiError("invalid", notAnExport), named(notAnExport)],
+      [new ApiError("invalid", unreadable), named(unreadable)],
+      [new ApiError("invalid", newer), named(newer)],
       // No detail (a proxy's 413, say): the design's copy.
-      [new ApiError("tooLarge"), "This file is over 100 MB. Export again with “Include media” unticked."],
-      [new ApiError("invalid"), "This is not an Anki export (.apkg or .colpkg)."],
+      [new ApiError("tooLarge"), named(tooLarge)],
+      [new ApiError("invalid"), named(notAnExport)],
       [new ApiError("offline"), "Couldn't read the file. Try again."],
       [new ApiError("failed"), "Couldn't read the file. Try again."],
     ];
@@ -144,22 +149,65 @@ describe("AnkiImportStore", () => {
 });
 
 describe("the report's copy", () => {
-  it("Not Imported: the reasons with a count, notes and cards; suspended in cards", () => {
-    expect(notImportedRows(previewReport)).toEqual([
-      { label: "Cloze notes", value: "40 notes · 95 cards" },
-      { label: "Other note types", value: "5 notes · 5 cards" },
-      { label: "Only an image or audio", value: "3 notes · 6 cards" },
-      { label: "Suspended cards", value: "14 cards" },
+  it("the fixtures (and the render harness's reports) add up: found = imported + duplicates + skipped", () => {
+    const rendered = [renderPreview, renderDone, renderDuplicates, renderUnimportable] as AnkiImportReport[];
+    for (const r of [previewReport, doneReport, againReport, duplicatesReport, unimportableReport, ...rendered]) {
+      expect(r.notes.found).toBe(r.notes.imported + r.notes.duplicates + r.notes.skipped);
+      expect(r.cards.found).toBe(r.cards.imported + r.cards.duplicates + r.cards.skipped);
+      expect(r.notes.skipped).toBe(r.skipped.reduce((sum, s) => sum + s.notes, 0));
+      expect(r.cards.skipped).toBe(r.skipped.reduce((sum, s) => sum + s.cards, 0));
+    }
+    for (const r of [againReport, duplicatesReport, unimportableReport, renderDuplicates, renderUnimportable]) {
+      expect([r.notes.imported, r.cards.imported]).toEqual([0, 0]);
+    }
+  });
+
+  it("a file name splits before its extension, so the extension stays when the name truncates", () => {
+    expect(splitExtension("French vocabulary.apkg")).toEqual(["French vocabulary", ".apkg"]);
+    expect(splitExtension("deck.v2.colpkg")).toEqual(["deck.v2", ".colpkg"]);
+    expect(splitExtension("notes")).toEqual(["notes", ""]);
+    expect(splitExtension(".apkg")).toEqual([".apkg", ""]);
+  });
+
+  it("Not Imported: notes already in the deck, then the reasons with a count; suspended in cards", () => {
+    expect(notImportedRows(againReport)).toEqual([
+      { label: "Already in your deck", value: "4 notes" },
+      { label: "Cloze notes", value: "1 note · 1 card" },
+      { label: "Other note types", value: "1 note · 1 card" },
+      { label: "Only an image or audio", value: "1 note · 1 card" },
+      { label: "Empty front or back", value: "1 note · 1 card" },
+      { label: "Suspended", value: "1 card" },
     ]);
+    const many = report((r) => (r.skipped = [{ reason: "cloze", notes: 1_240, cards: 2_410 }]));
+    expect(notImportedRows(many)).toEqual([{ label: "Cloze notes", value: "1,240 notes · 2,410 cards" }]);
+    const oneDuplicate = report((r) => {
+      r.notes.duplicates = 1;
+      r.skipped = [];
+    });
+    expect(notImportedRows(oneDuplicate)).toEqual([{ label: "Already in your deck", value: "1 note" }]);
     const one = report((r) => (r.skipped = [{ reason: "empty_field", notes: 1, cards: 1 }]));
     expect(notImportedRows(one)).toEqual([{ label: "Empty front or back", value: "1 note · 1 card" }]);
-    expect(notImportedRows(report((r) => r.skipped.forEach((s) => (s.notes = s.cards = 0))))).toEqual([]);
+    const none = report((r) => {
+      r.notes.duplicates = 0;
+      r.skipped.forEach((s) => (s.notes = s.cards = 0));
+    });
+    expect(notImportedRows(none)).toEqual([]);
   });
 
   it("Left Out: the non-zero rows with their unit", () => {
-    expect(leftOutRows(report((r) => (r.dropped.math = 2)))).toEqual([
+    expect(leftOutRows(previewReport)).toEqual([
+      { label: "Audio", value: "1" },
+      { label: "Formatting", value: "1 field" },
+      { label: "Extra fields", value: "1" },
+      { label: "Tags", value: "1 note" },
+      { label: "Decks, merged into one", value: "2" },
+    ]);
+    const all = report(
+      (r) => (r.dropped = { images: 3, audio: 1_210, math: 2, formatting: 340, fields: 120, tags: 85, decks: 4 }),
+    );
+    expect(leftOutRows(all)).toEqual([
       { label: "Images", value: "3" },
-      { label: "Audio", value: "210" },
+      { label: "Audio", value: "1,210" },
       { label: "Formatting", value: "340 fields" },
       { label: "Extra fields", value: "120" },
       { label: "Tags", value: "85 notes" },
@@ -179,16 +227,28 @@ describe("the report's copy", () => {
     expect(willImportNote(report((r) => (r.scheduling_included = false)))).toBe(
       "This file has no review history, so every card starts as new. To keep your progress, export again with “Include scheduling information” ticked.",
     );
-    const duplicates = report((r) => (r.notes = { found: 12, imported: 0, duplicates: 12, skipped: 0 }));
-    expect(willImportNote(duplicates)).toBe("Everything in this file is already in your deck.");
-    const nothing = report((r) => (r.notes = { found: 40, imported: 0, duplicates: 0, skipped: 40 }));
-    expect(willImportNote(nothing)).toBe("Nothing in this file can be imported.");
+    expect(willImportNote(duplicatesReport)).toBe("Everything in this file is already in your deck.");
+    expect(willImportNote(unimportableReport)).toBe("Nothing in this file can be imported.");
+    // Some notes already there, the rest skipped: not "everything", still nothing to import.
+    const mixed = report((r) => (r.notes = { found: 60, imported: 0, duplicates: 12, skipped: 48 }));
+    expect(willImportNote(mixed)).toBe("Nothing in this file can be imported.");
+    const empty = report((r) => (r.notes = { found: 0, imported: 0, duplicates: 0, skipped: 0 }));
+    expect(willImportNote(empty)).toBe("Nothing in this file can be imported.");
   });
 
   it("the button and the done text count with separators and singulars", () => {
-    expect(confirmLabel(previewReport)).toBe("Import 1,180 Notes");
+    expect(confirmLabel(previewReport)).toBe("Import 4 Notes");
+    expect(confirmLabel(report((r) => (r.notes.imported = 1_180)))).toBe("Import 1,180 Notes");
     expect(confirmLabel(report((r) => (r.notes.imported = 1)))).toBe("Import 1 Note");
     expect(doneText(doneReport)).toEqual({
+      title: "4 notes imported",
+      detail: "5 cards, with their schedule from Anki.",
+    });
+    const big = report((r) => {
+      r.notes.imported = 1_180;
+      r.cards.imported = 2_290;
+    });
+    expect(doneText(big)).toEqual({
       title: "1,180 notes imported",
       detail: "2,290 cards, with their schedule from Anki.",
     });

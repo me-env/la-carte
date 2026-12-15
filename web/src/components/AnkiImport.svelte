@@ -6,6 +6,7 @@
     fileSize,
     leftOutRows,
     notImportedRows,
+    splitExtension,
     willImportNote,
     type AnkiImportStore,
   } from "../state/ankiImport.svelte";
@@ -27,10 +28,11 @@
   const groupTitle = "mx-4 mt-6 mb-2 text-body font-semibold outline-none";
   const groupBox = "separators-inset overflow-hidden rounded-row bg-surface";
   const group = `${groupBox} ring-1 ring-hairline`;
-  const cell = "flex min-h-11 w-full items-center justify-between gap-4 px-4 py-2.75 text-left";
+  const row = "flex w-full items-center justify-between gap-4 px-4 py-2.75 text-left";
+  const cell = `${row} min-h-11`;
   const action = `${cell} cursor-pointer focus-ring focus-ring-inset hover:bg-ink/4`;
   const footnote = "mx-4 mt-2 text-footnote text-pretty text-ink-secondary";
-  const alert = "mx-4 mt-2 text-footnote text-ink outline-none";
+  const alert = "mx-4 mt-2 text-footnote font-medium text-ink outline-none";
   const value = "shrink-0 text-ink-secondary tabular-nums";
   const spinner =
     "size-4 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:animate-pulse-mark";
@@ -43,6 +45,10 @@
 
   const reading = $derived(store.phase === "reading");
   const importing = $derived(store.phase === "importing");
+  /** The report has notes to import: the confirm bar shows under the scrolling report. */
+  const confirmable = $derived(
+    (store.phase === "preview" || importing) && store.file !== null && (store.report?.notes.imported ?? 0) > 0,
+  );
   /** The picker group (or the chosen file's) draws the drop ring. */
   const pickerGroup = $derived([groupBox, "mt-4", dragging ? "ring-2 ring-ink ring-inset" : "ring-1 ring-hairline"]);
 
@@ -74,6 +80,12 @@
     if (file) void store.choose(file);
   }
 </script>
+
+<!-- The file's name, cut in the middle so its extension stays ("French voca….apkg"). -->
+{#snippet fileName(name: string)}
+  {@const [stem, extension] = splitExtension(name)}
+  <span class="flex min-w-0"><span class="truncate">{stem}</span><span class="shrink-0">{extension}</span></span>
+{/snippet}
 
 <Sheet inline={wide} labelledby="import-title" onClose={onBack}>
   {#if wide}
@@ -127,7 +139,7 @@
           <div class={pickerGroup}>
             <div class={cell}>
               <div class="min-w-0">
-                <span class="block truncate">{store.file.name}</span>
+                {@render fileName(store.file.name)}
                 <small class="block text-footnote text-ink-secondary">{fileSize(store.file.size)}</small>
               </div>
               <button
@@ -153,22 +165,23 @@
             </div>
           </div>
 
-          <h3 class={groupTitle} tabindex="-1" {@attach focus}>Will Import</h3>
-          <div class={group}>
-            <div class={cell}>Notes<span class={value}>{count(report.notes.imported)}</span></div>
-            <div class={cell}>Cards<span class={value}>{count(report.cards.imported)}</span></div>
-            {#if report.notes.duplicates > 0}
-              <div class={cell}>
-                Already in your deck<span class={value}>{count(report.notes.duplicates)}</span>
-              </div>
-            {/if}
-          </div>
-          {#if report.notes.imported > 0 && !report.scheduling_included}
-            <p class="mx-4 mt-2 text-footnote text-pretty text-ink" data-testid="import.noSchedule">
+          {#if report.notes.imported === 0}
+            <p class="{footnote} outline-none" tabindex="-1" data-testid="import.nothing" {@attach focus}>
               {willImportNote(report)}
             </p>
           {:else}
-            <p class={footnote}>{willImportNote(report)}</p>
+            <h3 class={groupTitle} tabindex="-1" {@attach focus}>Will Import</h3>
+            <div class={group}>
+              <div class={cell}>Notes<span class={value}>{count(report.notes.imported)}</span></div>
+              <div class={cell}>Cards<span class={value}>{count(report.cards.imported)}</span></div>
+            </div>
+            {#if report.scheduling_included}
+              <p class={footnote}>{willImportNote(report)}</p>
+            {:else}
+              <p class="mx-4 mt-2 text-footnote text-pretty text-ink" data-testid="import.noSchedule">
+                {willImportNote(report)}
+              </p>
+            {/if}
           {/if}
 
           {#if skipped.length > 0}
@@ -205,41 +218,13 @@
               {/each}
             </div>
           {/if}
-
-          {#if report.notes.imported > 0}
-            <button
-              type="button"
-              class={[
-                "mt-8 flex h-11 w-full items-center justify-center gap-2 rounded-row bg-ink text-body font-semibold text-background focus-ring",
-                importing ? "cursor-default" : "cursor-pointer hover:bg-ink/85",
-              ]}
-              disabled={importing}
-              aria-busy={importing}
-              data-testid="import.confirm"
-              onclick={() => store.confirm()}
-            >
-              {#if importing}
-                <span class={spinner} aria-hidden="true"></span>Importing…
-              {:else}
-                {confirmLabel(report)}
-              {/if}
-            </button>
-            {#if store.importError}
-              <p class={alert} role="alert" tabindex="-1" data-testid="import.error" {@attach focus}>
-                {store.importError}
-              </p>
-            {:else}
-              <p class="mx-4 mt-2 text-center text-footnote text-ink-secondary">
-                Nothing changes in your deck until you import.
-              </p>
-            {/if}
-          {/if}
         </div>
       {:else}
         <div class={pickerGroup}>
           <label
             class={[
-              cell,
+              row,
+              "min-h-cell-two-line", // reading's two lines don't move what's below
               "focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-ink",
               reading ? "cursor-default" : "cursor-pointer hover:bg-ink/4",
             ]}
@@ -255,7 +240,7 @@
             />
             {#if reading && store.file}
               <div class="min-w-0">
-                <span class="block truncate">{store.file.name}</span>
+                {@render fileName(store.file.name)}
                 <small class="block text-footnote text-ink-secondary">Reading… Large files can take a minute.</small>
               </div>
               <span class="{spinner} text-ink-secondary" aria-hidden="true"></span>
@@ -287,4 +272,37 @@
       {/if}
     </div>
   </div>
+  {#if confirmable && store.report}
+    <!-- The confirm bar (macOS/iOS sheet pattern): always in view, whatever the report's length. -->
+    <div class={["shrink-0 border-t border-hairline bg-surface pt-3 pb-4", wide ? "px-6" : "px-4"]}>
+      <div class={["max-w-measure", !wide && "mx-auto"]}>
+        <button
+          type="button"
+          class={[
+            "flex h-11 w-full items-center justify-center gap-2 rounded-row bg-ink text-body font-semibold text-background focus-ring",
+            importing ? "cursor-default" : "cursor-pointer hover:bg-ink/85",
+          ]}
+          disabled={importing}
+          aria-busy={importing}
+          data-testid="import.confirm"
+          onclick={() => store.confirm()}
+        >
+          {#if importing}
+            <span class={spinner} aria-hidden="true"></span>Importing…
+          {:else}
+            {confirmLabel(store.report)}
+          {/if}
+        </button>
+        {#if store.importError}
+          <p class={alert} role="alert" tabindex="-1" data-testid="import.error" {@attach focus}>
+            {store.importError}
+          </p>
+        {:else}
+          <p class="mx-4 mt-2 text-center text-footnote text-ink-secondary">
+            Nothing changes in your deck until you import.
+          </p>
+        {/if}
+      </div>
+    </div>
+  {/if}
 </Sheet>

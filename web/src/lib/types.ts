@@ -289,7 +289,7 @@ export interface AnkiImportReport {
   /** False when the file has no review history and every card is new: exported without scheduling. */
   scheduling_included: boolean;
   notes: { found: number; imported: number; duplicates: number; skipped: number };
-  cards: { found: number; imported: number; skipped: number };
+  cards: { found: number; imported: number; duplicates: number; skipped: number };
   skipped: { reason: AnkiSkipReason; notes: number; cards: number }[];
   note_types: {
     name: string;

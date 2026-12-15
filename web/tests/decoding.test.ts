@@ -6,8 +6,9 @@
 // Paris metro, lines 1, 4, 8, 9, on the 049a API.
 // place/: spec 051, 051a's committed client fixtures (api/tests/fixtures/place/): Châtelet's and La Défense's place
 // cards and the Paris GET /networks/{id}/map.
-// anki/: spec 053, POST /import/anki written from the spec's contract while 053a was in flight (replace with captured
-// answers once it lands).
+// anki/: spec 053, POST /import/anki answers of the 053a API, captured through its TestClient from packages built by
+// api/tests/anki_fixture.py: the sample deck (dry run, import, the same file again), a two-note Basic deck already
+// imported, a Cloze-only deck, and the 413 (LA_CARTE_IMPORT_MAX_MB=1) and three 422 details.
 import { describe, expect, it } from "vitest";
 import type {
   AnalyticsConfig,
@@ -34,8 +35,11 @@ import type {
 import { isKnown } from "../src/lib/types";
 import analyticsConfig from "./fixtures/analytics-config.json";
 import analyticsConfigOff from "./fixtures/analytics-config-off.json";
+import ankiImportAgain from "./fixtures/anki/import-again.json";
 import ankiImportDone from "./fixtures/anki/import-done.json";
+import ankiImportDuplicates from "./fixtures/anki/import-duplicates.json";
 import ankiImportPreview from "./fixtures/anki/import-preview.json";
+import ankiImportUnimportable from "./fixtures/anki/import-unimportable.json";
 import cardReviewed from "./fixtures/card-reviewed.json";
 import cardsDue from "./fixtures/cards-due.json";
 import cardsDueStation from "./fixtures/cards-due-station.json";
@@ -362,7 +366,13 @@ describe("decoding real API responses", () => {
   });
 
   it("POST /import/anki: the report, the same keys for a dry run and an import (spec 053)", () => {
-    for (const json of [ankiImportPreview, ankiImportDone]) {
+    for (const json of [
+      ankiImportPreview,
+      ankiImportDone,
+      ankiImportAgain,
+      ankiImportDuplicates,
+      ankiImportUnimportable,
+    ]) {
       const report = decode<AnkiImportReport>(json);
       expect(sorted(report)).toEqual(
         keys<AnkiImportReport>(
@@ -381,7 +391,12 @@ describe("decoding real API responses", () => {
       expect(sorted(report.notes)).toEqual(
         keys<AnkiImportReport["notes"]>("found", "imported", "duplicates", "skipped"),
       );
-      expect(sorted(report.cards)).toEqual(keys<AnkiImportReport["cards"]>("found", "imported", "skipped"));
+      expect(sorted(report.cards)).toEqual(
+        keys<AnkiImportReport["cards"]>("found", "imported", "duplicates", "skipped"),
+      );
+      for (const counts of [report.notes, report.cards]) {
+        expect(counts.found).toBe(counts.imported + counts.duplicates + counts.skipped);
+      }
       expect(report.skipped.map((s) => s.reason)).toEqual([
         "cloze",
         "unsupported_note_type",

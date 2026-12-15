@@ -1,1 +1,3 @@
-{ "detail": "This is not an Anki export (.apkg or .colpkg)." }
+{
+  "detail": "This is not an Anki export (.apkg or .colpkg)."
+}

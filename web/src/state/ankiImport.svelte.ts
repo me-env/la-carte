@@ -51,7 +51,7 @@ export class AnkiImportStore {
       if (this.file !== file) return;
       if (error instanceof ApiError && error.kind === "unauthorized") return this.env.onSignedOut();
       this.file = null;
-      this.error = readError(error);
+      this.error = readError(error, file.name);
       this.phase = "empty";
     }
   }
@@ -87,13 +87,13 @@ export class AnkiImportStore {
   }
 }
 
-/** The API's message for a file it can't take (413, 422), else a retry. */
-function readError(error: unknown): string {
+/** A file the API turned down (413, 422): its name, then the API's own message. Anything else: try again. */
+function readError(error: unknown, name: string): string {
   if (error instanceof ApiError && error.kind === "tooLarge") {
-    return error.detail ?? "This file is over 100 MB. Export again with “Include media” unticked.";
+    return `“${name}”: ${error.detail ?? "This file is over 100 MB. Export again with “Include media” unticked."}`;
   }
   if (error instanceof ApiError && error.kind === "invalid") {
-    return error.detail ?? "This is not an Anki export (.apkg or .colpkg).";
+    return `“${name}”: ${error.detail ?? "This is not an Anki export (.apkg or .colpkg)."}`;
   }
   return "Couldn't read the file. Try again.";
 }
@@ -103,6 +103,12 @@ function readError(error: unknown): string {
 /** 1,180 */
 export const count = (n: number) => n.toLocaleString("en");
 const plural = (n: number, word: string) => `${count(n)} ${word}${n === 1 ? "" : "s"}`;
+
+/** "French vocabulary.apkg" → ["French vocabulary", ".apkg"]: the name truncates in the middle, the extension stays. */
+export function splitExtension(name: string): [stem: string, extension: string] {
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+}
 
 /** "48.2 MB", or "3 KB" under a megabyte (decimal units, as Finder). */
 export function fileSize(bytes: number): string {
@@ -120,12 +126,14 @@ const skipLabels: Record<AnkiSkipReason, string> = {
   unsupported_note_type: "Other note types",
   media_only: "Only an image or audio",
   empty_field: "Empty front or back",
-  suspended: "Suspended cards",
+  suspended: "Suspended",
 };
 
-/** Not Imported: the reasons with a count, in the design's order. */
+/** Not Imported: notes already in the deck, then the skip reasons with a count, in the design's order. */
 export function notImportedRows(report: AnkiImportReport): ReportRow[] {
-  return (Object.keys(skipLabels) as AnkiSkipReason[]).flatMap((reason) => {
+  const duplicates = report.notes.duplicates;
+  const already = duplicates > 0 ? [{ label: "Already in your deck", value: plural(duplicates, "note") }] : [];
+  const skipped = (Object.keys(skipLabels) as AnkiSkipReason[]).flatMap((reason) => {
     const skip = report.skipped.find((s) => s.reason === reason);
     if (!skip || (skip.notes === 0 && skip.cards === 0)) return [];
     const value =
@@ -134,6 +142,7 @@ export function notImportedRows(report: AnkiImportReport): ReportRow[] {
         : `${plural(skip.notes, "note")} · ${plural(skip.cards, "card")}`;
     return [{ label: skipLabels[reason], value }];
   });
+  return [...already, ...skipped];
 }
 
 /** Left Out: what the imported notes lose, the rows with a count. */
@@ -151,10 +160,11 @@ export function leftOutRows(report: AnkiImportReport): ReportRow[] {
   return rows.filter(([n]) => n > 0).map(([, label, value]) => ({ label, value }));
 }
 
-/** Will Import's footnote. */
+/** Will Import's footnote; with nothing to import, the only line in its place. */
 export function willImportNote(report: AnkiImportReport): string {
   if (report.notes.imported === 0) {
-    return report.notes.duplicates > 0 && report.notes.duplicates === report.notes.found
+    const { found, duplicates } = report.notes;
+    return found > 0 && duplicates === found
       ? "Everything in this file is already in your deck."
       : "Nothing in this file can be imported.";
   }

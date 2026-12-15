@@ -1,0 +1,86 @@
+{
+  "dry_run": true,
+  "format": "anki21b",
+  "scheduling_included": true,
+  "notes": {
+    "found": 48,
+    "imported": 0,
+    "duplicates": 0,
+    "skipped": 48
+  },
+  "cards": {
+    "found": 120,
+    "imported": 0,
+    "duplicates": 0,
+    "skipped": 120
+  },
+  "skipped": [
+    {
+      "reason": "cloze",
+      "notes": 40,
+      "cards": 95
+    },
+    {
+      "reason": "unsupported_note_type",
+      "notes": 5,
+      "cards": 5
+    },
+    {
+      "reason": "media_only",
+      "notes": 3,
+      "cards": 6
+    },
+    {
+      "reason": "empty_field",
+      "notes": 0,
+      "cards": 0
+    },
+    {
+      "reason": "suspended",
+      "notes": 0,
+      "cards": 14
+    }
+  ],
+  "note_types": [
+    {
+      "name": "Cloze",
+      "notes": 40,
+      "imported": false,
+      "front": null,
+      "back": null,
+      "dropped_fields": []
+    },
+    {
+      "name": "Image Occlusion",
+      "notes": 5,
+      "imported": false,
+      "front": null,
+      "back": null,
+      "dropped_fields": []
+    },
+    {
+      "name": "Basic",
+      "notes": 3,
+      "imported": true,
+      "front": "Front",
+      "back": "Back",
+      "dropped_fields": []
+    }
+  ],
+  "dropped": {
+    "images": 0,
+    "audio": 0,
+    "math": 0,
+    "formatting": 0,
+    "fields": 0,
+    "tags": 0,
+    "decks": 0
+  },
+  "scheduling": {
+    "fsrs": 0,
+    "replayed": 0,
+    "sm2": 0,
+    "new": 0
+  },
+  "samples": []
+}
