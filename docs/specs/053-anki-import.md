@@ -81,7 +81,7 @@ with their memory state, so cards they know well stay far in the future and noth
 |---|---|---|
 | 1 | `POST /import/anki?dry_run=true` with the fixture `.apkg` (legacy `collection.anki2`) returns 200 and the report below; the deck is unchanged (`/stats.total` same, no note added) | unit |
 | 2 | The same with the `anki21b` fixture returns the same report (same counts, `format: "anki21b"`) | unit |
-| 3 | `dry_run=false` adds one `basic` note per importable note: "Basic" → one card `front → back`; "Basic (and reversed card)" → two cards `front → back`, `back → front`; a custom two-field type whose only template asks the second field → one card `back → front` with `front` = that field | unit |
+| 3 | `dry_run=false` adds one `basic` note per importable note: "Basic" → one card `front → back`; "Basic (and reversed card)" → two cards `front → back`, `back → front`; a custom type whose only template asks its second field → one card `front → back` with `front` = that asked field (decision 4; amended in 053a, the draft said `back → front`) | unit |
 | 4 | Cloze notes and a three-field note type whose template answers two fields are not imported; the report lists them under `skipped` with reasons `cloze` and `unsupported_note_type`, with note and card counts | unit |
 | 5 | Field text `"<b>chat</b>&nbsp;<br>cat [sound:cat.mp3]"` imports as `"chat\ncat"`; the report counts 1 audio; a note whose front is only `<img src="a.png">` is skipped as `media_only` | unit |
 | 6 | A review card with `data` `{"s": 30.5, "d": 4.2}` imports with `state: review`, stability 30.5, difficulty 4.2, `due` = Anki's due day, `last_review` = its latest revlog time | unit |
@@ -89,7 +89,7 @@ with their memory state, so cards they know well stay far in the future and noth
 | 8 | A new Anki card imports as a new card (no `last_review`, due at import time); a learning card as `learning` due now | unit |
 | 9 | Suspended cards are not imported and are counted under `skipped` `suspended`; a note whose every card is suspended is not created | unit |
 | 10 | A note whose `front` matches an existing note (trimmed, casefolded) is not added, its existing note is unchanged, and it is counted in `notes.duplicates`; importing the same file twice adds nothing the second time | unit |
-| 11 | A body larger than `LA_CARTE_IMPORT_MAX_MB` → 413 `{"detail": "…untick Include media…"}`; a file that is not a zip, or a zip with no collection → 422 `{"detail": "This is not an Anki export (.apkg or .colpkg)."}`; nothing is written in either case and the temporary file is gone | unit |
+| 11 | A body larger than `LA_CARTE_IMPORT_MAX_MB` → 413 `{"detail": "This file is over 100 MB. Export again with “Include media” unticked."}` (the configured MB; also when the unpacked collection is over 2.5× the limit); a file that is not a zip, or a zip with no collection → 422 `{"detail": "This is not an Anki export (.apkg or .colpkg)."}`; a collection that can't be read → 422 `{"detail": "This Anki export could not be read. Export it again from Anki."}`; nothing is written in any case and the temporary file is gone | unit |
 | 12 | An error while writing rolls back: no note of the file is in the deck | unit |
 | 13 | No log line or analytics property holds field text, deck or note type names, or the file name; `anki_imported` carries counts and `format` only | unit |
 | 14 | A 10,000-note fixture (built by the script, 15,000 cards, 150,000 revlog rows) imports in under 30 s on CI (the time is printed in the test output; queue speed at that size is backlog #151, not this spec) | unit (timed) |
@@ -98,6 +98,7 @@ with their memory state, so cards they know well stay far in the future and noth
 | 17 | Web: "Import N notes" (`import.confirm`) imports, then shows the result (`import.done`) with the counts added and a link back to Cards, where the imported notes are listed | UI |
 | 18 | Web: a 413 or 422 shows its `detail` in place (`import.error`) and the file picker stays usable | UI |
 | 19 | A file whose cards are all new with no revlog returns `scheduling_included: false`; one with any revlog row or non-new card returns `true`; a modern package is read from `collection.anki21b`, never from its dummy `collection.anki2` | unit |
+| 20 | A package whose only collection is the legacy dummy (`collection.anki2` holding the single "Please update to the latest Anki version" note) → 422 `{"detail": "This file needs a newer reader. In Anki, export again with “Support older Anki versions” ticked."}` (design notes, 053) | unit |
 
 ## Screens & states (web)
 `/app/settings/import`, a Settings sub-page like Access Tokens. States: `import-empty` (picker + hint),
@@ -227,7 +228,7 @@ bytes, `Content-Type: application/octet-stream` (the web page sends the `File` a
   "format": "anki21b",
   "scheduling_included": true,
   "notes": {"found": 1240, "imported": 1180, "duplicates": 12, "skipped": 48},
-  "cards": {"found": 2410, "imported": 2290, "skipped": 120},
+  "cards": {"found": 2410, "imported": 2290, "duplicates": 20, "skipped": 120},
   "skipped": [
     {"reason": "cloze", "notes": 40, "cards": 95},
     {"reason": "unsupported_note_type", "notes": 5, "cards": 5},
@@ -244,10 +245,14 @@ bytes, `Content-Type: application/octet-stream` (the web page sends the `File` a
   "samples": [{"front": "chat", "back": "cat", "directions": ["front -> back", "back -> front"]}]
 }
 ```
-`skipped` lists every reason (0 when none) so clients can show a fixed list. `note_types` and `samples` hold user text
+`skipped` lists every reason (0 when none) so clients can show a fixed list. For both `notes` and `cards`,
+`found` = `imported` + `duplicates` + `skipped`, and `skipped` = the sum of `skipped[]` (`cards.duplicates`, the
+cards of duplicate notes, was added in 053a to keep that sum exact). A note whose cards are all suspended counts as
+one `suspended` note; suspended cards of imported notes count as `suspended` cards only. `note_types` and `samples` hold user text
 and go only to the client, never to logs or analytics; `samples` is empty when `dry_run=false`. `dropped.formatting`
 = fields whose HTML was simplified; `dropped.fields` = non-empty fields of imported notes that were dropped;
-`dropped.tags` = notes with tags; `dropped.decks` = Anki decks merged into the one deck.
+`dropped.tags` = notes with tags; `dropped.decks` = Anki decks of imported cards merged into the one deck, 0 when there is only one (a deck with
+no imported card, e.g. an empty "Default", is not counted).
 Errors: 413 / 422 `{"detail": …}` as in AC 11. Settings: `LA_CARTE_IMPORT_MAX_MB` (`config.py`).
 Contract sides (CLAUDE.md rule): `models.py` + `web/src/lib/types.ts`, `api.ts`, `decoding.test.ts`. `APIClient` and
 `DecodingTests` are untouched (no iOS consumer yet).
