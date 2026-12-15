@@ -6,11 +6,11 @@
     fileSize,
     leftOutRows,
     notImportedRows,
-    splitExtension,
     willImportNote,
     type AnkiImportStore,
   } from "../state/ankiImport.svelte";
   import Chevron from "./Chevron.svelte";
+  import FileName from "./FileName.svelte";
   import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
   import Sheet from "./Sheet.svelte";
@@ -28,6 +28,7 @@
   const groupTitle = "mx-4 mt-6 mb-2 text-body font-semibold outline-none";
   const groupBox = "separators-inset overflow-hidden rounded-row bg-surface";
   const group = `${groupBox} ring-1 ring-hairline`;
+  // --spacing-cell-two-line (app.css) is derived from this py-2.75: change them together.
   const row = "flex w-full items-center justify-between gap-4 px-4 py-2.75 text-left";
   const cell = `${row} min-h-11`;
   const action = `${cell} cursor-pointer focus-ring focus-ring-inset hover:bg-ink/4`;
@@ -81,12 +82,6 @@
   }
 </script>
 
-<!-- The file's name, cut in the middle so its extension stays ("French voca….apkg"). -->
-{#snippet fileName(name: string)}
-  {@const [stem, extension] = splitExtension(name)}
-  <span class="flex min-w-0"><span class="truncate">{stem}</span><span class="shrink-0">{extension}</span></span>
-{/snippet}
-
 <Sheet inline={wide} labelledby="import-title" onClose={onBack}>
   {#if wide}
     <header class="flex h-13 shrink-0 items-center gap-2 border-b border-hairline pr-4 pl-4">
@@ -138,8 +133,8 @@
         <div class={fade} data-testid="import.report">
           <div class={pickerGroup}>
             <div class={cell}>
-              <div class="min-w-0">
-                {@render fileName(store.file.name)}
+              <div class="min-w-0 flex-1">
+                <FileName name={store.file.name} />
                 <small class="block text-footnote text-ink-secondary">{fileSize(store.file.size)}</small>
               </div>
               <button
@@ -239,8 +234,8 @@
               onchange={picked}
             />
             {#if reading && store.file}
-              <div class="min-w-0">
-                {@render fileName(store.file.name)}
+              <div class="min-w-0 flex-1">
+                <FileName name={store.file.name} />
                 <small class="block text-footnote text-ink-secondary">Reading… Large files can take a minute.</small>
               </div>
               <span class="{spinner} text-ink-secondary" aria-hidden="true"></span>
@@ -268,7 +263,7 @@
           </li>
           <li>Export, then choose the file here.</li>
         </ol>
-        <p class={footnote}>Cloze notes, images, audio and tags don't come over yet. The report shows what will.</p>
+        <p class={footnote}>Cloze notes, images, audio and tags don’t come over yet. The report shows what will.</p>
       {/if}
     </div>
   </div>
@@ -299,7 +294,7 @@
           </p>
         {:else}
           <p class="mx-4 mt-2 text-center text-footnote text-ink-secondary">
-            Nothing changes in your deck until you import.
+            {importing ? "Keep this page open." : "Nothing changes in your deck until you import."}
           </p>
         {/if}
       </div>

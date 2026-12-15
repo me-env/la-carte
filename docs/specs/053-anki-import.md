@@ -137,7 +137,7 @@ phone, the pane at `wide`).
    3. Tick **Include scheduling information**. Untick **Include media**.
    4. Export, then choose the file here.
 
-   Footnote under it: "Cloze notes, images, audio and tags don't come over yet. The report shows what will." Step 3
+   Footnote under it: "Cloze notes, images, audio and tags don’t come over yet. The report shows what will." Step 3
    is AC 15's "untick Include media" hint.
 
 **Drop (`wide` only).** Dragging a file over the pane draws `ring-2 ring-ink ring-inset` on the picker group (no
@@ -153,8 +153,9 @@ below, so nothing jumps. No progress bar: it would need XHR upload events for a 
 **Preview** (`import-preview`, `import.report` on the wrapper). The instructions go; the page becomes the report.
 Groups with a `groupTitle`; row values right-aligned `text-ink-secondary tabular-nums`; numbers `toLocaleString("en")`
 (1,180):
-1. File group (no title): the file name, cut in the middle so the extension stays ("French voca….apkg": the stem
-   `truncate`, the extension `shrink-0` after it, in one `flex min-w-0` line) with detail "48.2 MB" (`text-footnote text-ink-secondary`); on
+1. File group (no title): the file name, cut in the middle as Finder does ("French voca…ry.apkg": the extension and
+   the stem's last 2 characters stay, right after the ellipsis; measured against the line's width, since CSS can only
+   cut at the end and leaves a gap before a kept extension) with detail "48.2 MB" (`text-footnote text-ink-secondary`); on
    the right a quiet text button **Choose Another** (`import.change`; the Revoke recipe in `text-ink`: `-mr-4 min-h-11
    shrink-0 cursor-pointer rounded-row px-4 text-body text-ink hover:bg-hairline focus-ring`), which reopens the
    picker.
@@ -179,7 +180,7 @@ Groups with a `groupTitle`; row values right-aligned `text-ink-secondary tabular
    items-center justify-center rounded-row bg-ink text-body font-semibold text-background hover:bg-ink/85 focus-ring`
    (the editor's Save colours on a full-width row). Label **Import 1,180 Notes** (Title Case like "Delete Account",
    "Sign Out"; "Import 1 Note"). Under it `mx-4 mt-2 text-center text-footnote text-ink-secondary`: "Nothing changes
-   in your deck until you import." When `notes.imported` is 0 there is no bar, and no Will Import group either: under
+   in your deck until you import.", and while importing "Keep this page open." When `notes.imported` is 0 there is no bar, and no Will Import group either: under
    the file group only its footnote (`import.nothing`, focused like the Will Import title), "Everything in this file is
    already in your deck." when every note found is a duplicate (`notes.duplicates` = `notes.found`), else "Nothing in
    this file can be imported." (a cloze-only file, or the same file again with skipped notes); Not Imported says why.
@@ -212,8 +213,8 @@ API's `detail` as it is (the client prefixes, never parses): "“notes.zip”: T
 | 422, not an export | "This is not an Anki export (.apkg or .colpkg)." (AC 11) |
 | 422, unreadable collection | "This Anki export could not be read. Export it again from Anki." (AC 11) |
 | 422, only the legacy dummy (**new detail for 053a**, below) | "This file needs a newer reader. In Anki, export again with “Support older Anki versions” ticked." |
-| Network or 5xx, dry run | "Couldn't read the file. Try again." |
-| Network or 5xx, import | Under the Import button (in the bar) instead, same recipe: "Couldn't import. Nothing was added. Try again." The report stays and the button works again |
+| Network or 5xx, dry run | "Couldn’t read the file. Try again." |
+| Network or 5xx, import | Under the Import button (in the bar) instead, same recipe: "Couldn’t import. Nothing was added. Try again." The report stays and the button works again |
 
 The dummy, for 053a: a package from an Anki newer than the reader can hold no collection the reader takes except the
 dummy `collection.anki2`, whose one note says "Please update to the latest Anki version…". That note must never be

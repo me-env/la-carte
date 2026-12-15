@@ -44,11 +44,9 @@ export class AnkiImportStore {
     this.phase = "reading";
     try {
       const report = await this.api.importAnki(file, true);
-      if (this.file !== file) return;
       this.report = report;
       this.phase = "preview";
     } catch (error) {
-      if (this.file !== file) return;
       if (error instanceof ApiError && error.kind === "unauthorized") return this.env.onSignedOut();
       this.file = null;
       this.error = readError(error, file.name);
@@ -64,14 +62,12 @@ export class AnkiImportStore {
     this.phase = "importing";
     try {
       const report = await this.api.importAnki(file, false);
-      if (this.file !== file) return;
       this.report = report;
       this.phase = "done";
       this.env.onImported();
     } catch (error) {
-      if (this.file !== file) return;
       if (error instanceof ApiError && error.kind === "unauthorized") return this.env.onSignedOut();
-      this.importError = "Couldn't import. Nothing was added. Try again.";
+      this.importError = "Couldn’t import. Nothing was added. Try again.";
       this.phase = "preview";
     }
   }
@@ -95,7 +91,7 @@ function readError(error: unknown, name: string): string {
   if (error instanceof ApiError && error.kind === "invalid") {
     return `“${name}”: ${error.detail ?? "This is not an Anki export (.apkg or .colpkg)."}`;
   }
-  return "Couldn't read the file. Try again.";
+  return "Couldn’t read the file. Try again.";
 }
 
 // ---------- The report's copy (spec 053 "Design notes") ----------
@@ -108,6 +104,23 @@ const plural = (n: number, word: string) => `${count(n)} ${word}${n === 1 ? "" :
 export function splitExtension(name: string): [stem: string, extension: string] {
   const dot = name.lastIndexOf(".");
   return dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+}
+
+/** The name cut in the middle as Finder does, to the longest that `fits`: "French voca…ry.apkg". The extension and the
+ *  stem's last 2 characters stay, right after the ellipsis. When even "…ry.apkg" is too long, that is what is shown. */
+export function middleTruncate(name: string, fits: (text: string) => boolean): string {
+  if (fits(name)) return name;
+  const [stem, extension] = splitExtension(name);
+  const end = stem.slice(-2) + extension;
+  const cut = (keep: number) => `${stem.slice(0, keep).trimEnd()}…${end}`;
+  // The longest head that fits: binary search over 0 ..< stem.length - 2 characters (a longer text never fits better).
+  let [low, high] = [0, Math.max(0, stem.length - 3)];
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (fits(cut(mid))) low = mid;
+    else high = mid - 1;
+  }
+  return cut(low);
 }
 
 /** "48.2 MB", or "3 KB" under a megabyte (decimal units, as Finder). */
