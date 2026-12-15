@@ -23,6 +23,7 @@ dependencies = [
     "sqlmodel>=0.0.50",
     "tzdata>=2026.6",
     "uvicorn[standard]>=0.54.0",
+    "zstandard>=0.23",
 ]
 
 [project.scripts]

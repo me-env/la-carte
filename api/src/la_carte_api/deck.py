@@ -22,13 +22,13 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import fsrs
 from fsrs.scheduler import FUZZ_RANGES
 from pydantic import ValidationError
-from sqlalchemy import and_, exists, or_, update
+from sqlalchemy import and_, exists, null, or_, update
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, case, col, delete, func, select
 
-from la_carte_api import transit
+from la_carte_api import anki, transit
 from la_carte_api.models import (
     ACTIVE_REPORT,
     OWNED,
@@ -38,6 +38,15 @@ from la_carte_api.models import (
     ActivityIngest,
     AddCardsResult,
     AddNotesResult,
+    AnkiCardCounts,
+    AnkiDropped,
+    AnkiImportReport,
+    AnkiNoteCounts,
+    AnkiNoteType,
+    AnkiSample,
+    AnkiScheduling,
+    AnkiSkipped,
+    AnkiSkipReason,
     ApiToken,
     AuthCode,
     Card,
@@ -1880,3 +1889,264 @@ def activity_user(
     ):
         raise UserNotFound()
     return target.id
+
+
+# --- Anki import (spec 053) ---------------------------------------------------------------------
+
+ANKI_SAMPLES = 5
+# fsrs-rs `memory_state_from_sm2`'s retention: Anki's default "historical retention".
+SM2_RETENTION = 0.9
+_FRONT_BACK: Way = (("front",), ("back",))
+_BACK_FRONT: Way = (("back",), ("front",))
+_ANKI_STATES = {
+    anki.REVIEW: fsrs.State.Review,
+    anki.LEARNING: fsrs.State.Learning,
+    anki.RELEARNING: fsrs.State.Relearning,
+}
+
+
+def _epoch_ms(ms: float) -> datetime | None:
+    """An Anki epoch-ms value as a time, or None when out of range."""
+    try:
+        moment = datetime.fromtimestamp(ms / 1000, UTC)
+    except (OverflowError, OSError, ValueError):
+        return None
+    return moment if moment.year >= 2000 else None
+
+
+def _anki_memory(card: anki.Card, reviews: list[anki.Review]) -> tuple[str, float, float] | None:
+    """(source, stability, difficulty) in decision 6's order: Anki's FSRS state, else a replay of
+    its review history with la-carte's scheduler, else from the SM-2 ease and interval."""
+    s, d = card.data.get("s"), card.data.get("d")
+    if isinstance(s, int | float) and isinstance(d, int | float) and s > 0:
+        return "fsrs", float(s), min(max(float(d), 1.0), 10.0)
+    logs = [
+        fsrs.ReviewLog(0, fsrs.Rating(r.ease), review_datetime=at, review_duration=None)
+        for r in reviews
+        if 1 <= r.ease <= 4 and (at := _epoch_ms(r.at_ms)) is not None
+    ]  # ease 0: manual or rescheduled entries
+    if logs:
+        replayed = _scheduler.reschedule_card(fsrs.Card(card_id=0), logs)
+        if replayed.stability is not None and replayed.difficulty is not None:
+            return "replayed", replayed.stability, replayed.difficulty
+    if card.ivl > 0:
+        ease = card.factor / 1000 if card.factor > 0 else 2.5
+        stability, difficulty = anki.memory_state_from_sm2(
+            ease, card.ivl, _scheduler.parameters, SM2_RETENTION, fsrs.scheduler.STABILITY_MIN
+        )
+        return "sm2", stability, difficulty
+    return None
+
+
+def _anki_last_review(card: anki.Card, reviews: list[anki.Review]) -> datetime | None:
+    """`data.lrt` (epoch s, Anki >= 25.07), else the latest review entry (not a manual one)."""
+    lrt = card.data.get("lrt")
+    if isinstance(lrt, int | float) and (moment := _epoch_ms(lrt * 1000)):
+        return moment
+    times = (_epoch_ms(r.at_ms) for r in reversed(reviews) if r.ease > 0)
+    return next(filter(None, times), None)
+
+
+def _anki_due(card: anki.Card, crt: int | None) -> datetime | None:
+    """A review card's due: `col.crt` + `due` days (`odue` while in a filtered deck)."""
+    day = card.odue if card.odid and card.odue else card.due
+    return _epoch_ms((crt + day * 86400) * 1000) if crt else None
+
+
+def _anki_schedule(
+    card: anki.Card, reviews: list[anki.Review], crt: int | None, now: datetime
+) -> tuple[str, dict[str, Any]]:
+    """How the card is scheduled ("fsrs" / "replayed" / "sm2" / "new") and its `Card` state.
+    Review cards keep Anki's due; (re)learning ones come in at step 0, due now (Anki's steps
+    differ); new cards, and learning ones with nothing to go on, stay new."""
+    state = _ANKI_STATES.get(card.type)
+    memory = _anki_memory(card, reviews) if state else None
+    if state is None or memory is None:
+        return "new", {}
+    source, stability, difficulty = memory
+    last_review = _anki_last_review(card, reviews)
+    if state != fsrs.State.Review:
+        due, step = now, 0
+    else:
+        due, step = _anki_due(card, crt), None
+        if due is None:
+            due = (last_review or now) + timedelta(days=card.ivl)
+        if last_review is None:
+            last_review = due - timedelta(days=card.ivl)
+    schedule = {
+        "fsrs_state": state.value,
+        "step": step,
+        "stability": stability,
+        "difficulty": difficulty,
+        "due": due,
+        "last_review": min(last_review or now, now),
+    }
+    return source, schedule
+
+
+def import_anki(
+    session: Session,
+    user_id: UUID,
+    collection: anki.Collection,
+    dry_run: bool,
+    now: datetime | None = None,
+) -> AnkiImportReport:
+    """Imports an Anki collection (spec 053) as `basic` notes, or with `dry_run` only reports what
+    would come over. Two-sided notes only, as plain text, with their memory state; duplicates
+    (basic key `front`) and suspended cards are skipped. All or nothing: one commit at the end."""
+    now = now or utcnow()
+    existing = {
+        _duplicate_key(NoteType.basic, fields)
+        for fields in session.exec(
+            select(Note.fields).where(Note.user_id == user_id, Note.type == NoteType.basic)
+        )
+    }
+    cards_of: dict[int, list[anki.Card]] = {}
+    for card in collection.cards:
+        cards_of.setdefault(card.nid, []).append(card)
+    shapes = {mid: anki.two_sided(nt) for mid, nt in collection.note_types.items()}
+    type_notes: dict[int, int] = {}
+    skipped = {reason: AnkiSkipped(reason=reason) for reason in AnkiSkipReason}
+    notes_count = AnkiNoteCounts(found=len(collection.notes))
+    cards_count = AnkiCardCounts(found=len(collection.cards))
+    dropped, scheduling = AnkiDropped(), AnkiScheduling()
+    decks: set[int] = set()
+    samples: list[AnkiSample] = []
+    new_notes: list[Note] = []
+    new_cards: list[Card] = []
+
+    def skip(reason: AnkiSkipReason, notes: int, cards: int) -> None:
+        skipped[reason].notes += notes
+        skipped[reason].cards += cards
+
+    for anki_note in collection.notes:
+        type_notes[anki_note.mid] = type_notes.get(anki_note.mid, 0) + 1
+        cards = cards_of.get(anki_note.id, [])
+        note_type = collection.note_types.get(anki_note.mid)
+        shape = shapes.get(anki_note.mid)
+        if note_type is None or shape is None:
+            cloze = note_type is not None and anki.is_cloze(note_type)
+            reason = AnkiSkipReason.cloze if cloze else AnkiSkipReason.unsupported_note_type
+            skip(reason, 1, len(cards))
+            continue
+        values = anki_note.fields + ("",) * (len(note_type.fields) - len(anki_note.fields))
+        front, back = anki.plain_text(values[shape.front]), anki.plain_text(values[shape.back])
+        empty = [side for side in (front, back) if not side.text]
+        if empty:
+            media = any(side.images or side.audio for side in empty)
+            skip(AnkiSkipReason.media_only if media else AnkiSkipReason.empty_field, 1, len(cards))
+            continue
+
+        live: list[tuple[Way, anki.Card]] = []
+        for card in cards:
+            asks_front = shape.asks_front.get(card.ord)
+            way = _FRONT_BACK if asks_front else _BACK_FRONT
+            if card.queue == anki.SUSPENDED:
+                skip(AnkiSkipReason.suspended, 0, 1)
+            elif asks_front is None or any(way == seen for seen, _ in live):
+                skip(AnkiSkipReason.unsupported_note_type, 0, 1)  # no such template / repeated
+            else:
+                live.append((way, card))
+        if not live:
+            suspended = any(card.queue == anki.SUSPENDED for card in cards)
+            reason = AnkiSkipReason.suspended if suspended else AnkiSkipReason.unsupported_note_type
+            skip(reason, 1, 0)
+            continue
+        fields = {"front": front.text, "back": back.text}
+        key = _duplicate_key(NoteType.basic, fields)
+        if key in existing:
+            notes_count.duplicates += 1
+            cards_count.duplicates += len(live)
+            continue
+        existing.add(key)
+
+        created = _epoch_ms(anki_note.id)
+        created = created if created is not None and created <= now else now
+        note = Note(
+            user_id=user_id, type=NoteType.basic, fields=fields, created_at=created, updated_at=now
+        )
+        new_notes.append(note)
+        live.sort(key=lambda pair: pair[0] != _FRONT_BACK)
+        for way, card in live:
+            source, schedule = _anki_schedule(
+                card, collection.revlog.get(card.id, []), collection.crt, now
+            )
+            setattr(scheduling, source, getattr(scheduling, source) + 1)
+            new_card = _new_card(note, way, now)
+            for name, value in ({"created_at": created} | schedule).items():
+                setattr(new_card, name, value)
+            new_cards.append(new_card)
+            decks.add(card.odid or card.did)
+        kept = {shape.front, shape.back}
+        dropped.images += front.images + back.images
+        dropped.audio += front.audio + back.audio
+        dropped.math += front.math + back.math
+        dropped.formatting += front.formatting + back.formatting
+        dropped.fields += sum(
+            1 for i, value in enumerate(values) if i not in kept and value.strip()
+        )
+        dropped.tags += bool(anki_note.tags.strip())
+        if dry_run and len(samples) < ANKI_SAMPLES:
+            ways = [_show(way) for way, _ in live]
+            samples.append(AnkiSample(front=front.text, back=back.text, directions=ways))
+
+    notes_count.imported, cards_count.imported = len(new_notes), len(new_cards)
+    notes_count.skipped = sum(s.notes for s in skipped.values())
+    cards_count.skipped = sum(s.cards for s in skipped.values())
+    dropped.decks = len(decks) if len(decks) > 1 else 0  # one deck: nothing merged
+    report = AnkiImportReport(
+        dry_run=dry_run,
+        format=collection.format,
+        scheduling_included=bool(collection.revlog)
+        or any(card.type != anki.NEW for card in collection.cards),
+        notes=notes_count,
+        cards=cards_count,
+        skipped=list(skipped.values()),
+        note_types=_anki_note_types(collection, shapes, type_notes),
+        dropped=dropped,
+        scheduling=scheduling,
+        samples=samples,
+    )
+    if not dry_run:
+        try:
+            session.add_all(new_notes)
+            session.flush()  # notes before their cards (foreign key)
+            for card in new_cards:
+                if card.step is None:  # a review card: an insert would write the default 0
+                    card.step = null()
+            session.add_all(new_cards)
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+    return report
+
+
+def _anki_note_types(
+    collection: anki.Collection,
+    shapes: dict[int, anki.TwoSided | None],
+    type_notes: dict[int, int],
+) -> list[AnkiNoteType]:
+    """The file's note types that have notes, most notes first."""
+    rows = []
+    for mid, count in type_notes.items():
+        note_type = collection.note_types.get(mid)
+        shape = shapes.get(mid)
+        if note_type is None:
+            continue
+        names = note_type.fields
+        rows.append(
+            AnkiNoteType(
+                name=note_type.name,
+                notes=count,
+                imported=shape is not None,
+                front=names[shape.front] if shape else None,
+                back=names[shape.back] if shape else None,
+                dropped_fields=[
+                    name for i, name in enumerate(names) if i not in (shape.front, shape.back)
+                ]
+                if shape
+                else [],
+            )
+        )
+    return sorted(rows, key=lambda row: (-row.notes, row.name))
