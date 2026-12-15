@@ -265,7 +265,7 @@ export function casingWidth(edge: MapEdge, zoom: number): number {
 //    `PLACE_LABEL_CLEARANCE`. Take the first clear side that also clears every line stroke (an edge's track grown by
 //    half its casing width) and every landmark of step 1 grown by `PLACE_LABEL_CLEARANCE`; else the clear side with
 //    the least track length under its box (each segment clipped to the box grown by its half casing width), the first
-//    on ties; else the first inside the frame; else the first side.
+//    on ties (lower by at most `TRACK_TIE`); else the first inside the frame; else the first side.
 // 3. A landmark of step 1 whose box, grown by `PLACE_LABEL_CLEARANCE`, overlaps a name of step 2 is dropped.
 
 export type LabelSide =
@@ -368,6 +368,9 @@ export function segmentHitsRect(a: Point, b: Point, r: Rect): boolean {
   return clip(a, b, r) !== null;
 }
 
+/** A side has less track under it only when lower by more than this (px), so a tie keeps the first side (as iOS). */
+const TRACK_TIE = 0.001;
+
 /** The total track length under a label's box, each segment clipped to the box grown by its half width. */
 export function trackUnder(r: Rect, strokes: TrackSegment[]): number {
   let length = 0;
@@ -438,7 +441,7 @@ function chooseSide(
   let fewest = Infinity;
   for (const o of clear) {
     const under = trackUnder(o.rect, strokes);
-    if (under < fewest) [least, fewest] = [o, under];
+    if (under < fewest - TRACK_TIE) [least, fewest] = [o, under];
   }
   return least ?? fits[0] ?? options[0]!;
 }
@@ -460,19 +463,20 @@ export function revealLabels(
   return { answer: a.rect, pick: p.rect };
 }
 
-/** Step 1: the landmarks drawn at this view (decision 10, design notes), clear of the dots and `marks`. */
+/** Step 1: the landmarks drawn at this view (decision 10, design notes), clear of the dots and `marks` (marks or
+ *  boxes already drawn). */
 export function visiblePlaces(
   map: NetworkMap,
   hidden: string[],
   viewport: Viewport,
   frame: Size,
   measure: (name: string) => Size,
-  marks: PlaceMark[] = [],
+  marks: (PlaceMark | Rect)[] = [],
 ): { name: string; rect: Rect }[] {
   if (viewport.zoom < PLACE_MIN_PLACE_ZOOM) return [];
   const dot = placeSize(PLACE_DOT, viewport.zoom) + 2 * PLACE_DOT_CLEARANCE;
   const dots = map.stations.map((s) => markRect({ c: toScreen(viewport, frame, s), diameter: dot }));
-  const markBoxes = marks.map(markRect);
+  const markBoxes = marks.map((m) => ("c" in m ? markRect(m) : m));
   const kept: { name: string; rect: Rect }[] = [];
   for (const place of map.base.places) {
     if (hidden.includes(place.name)) continue;
@@ -523,7 +527,8 @@ export const MAP_WINDOW_INSET = mapMetrics.fade;
 export const MAP_NAME_TARGET_MARGIN = 12;
 /** Another dot's ring keeps at least this much farther from a name than the name's own dot's ring (049). */
 export const MAP_NAME_DOT_MARGIN = 1;
-/** "Away from the target" includes the sides exactly 90° off it, as 049 (a level dot's above and below). */
+/** "Away from the target" includes the sides exactly 90° off it, as 049 (a level dot's above and below):
+ *  `dot(side, away) >= -sin(AWAY_TOLERANCE)`, both unit vectors, as iOS. */
 const AWAY_TOLERANCE = 0.01;
 /** The roundels show until the view moves more than this (px) or zooms by more than this ratio. */
 export const MAP_MOVE_SLOP = 2;
@@ -632,8 +637,9 @@ export function sidesAway(dot: Point, target: Point): LabelSide[] {
  *  dot, `avoid` (the roundels shown) and the names placed before; (c) every other dot's ring at least
  *  `MAP_NAME_DOT_MARGIN` farther from it than its own dot's ring; (d) the target's ring at least
  *  `MAP_NAME_TARGET_MARGIN` farther. The first valid side clear of every track (the box grown by the halo, a track by
- *  half its casing) wins; else the valid side with the least track under it (`trackUnder`, the first on ties). Only
- *  the track segments crossing the frame are tested (the same result, cheaper while pinching). */
+ *  half its casing) wins; else the valid side with the least track under it (`trackUnder`, the first unless another
+ *  is lower by more than `TRACK_TIE`). Only the track segments crossing the frame are tested (the same result, cheaper
+ *  while pinching). */
 export function mapNames(
   map: NetworkMap,
   viewport: Viewport,
@@ -683,7 +689,7 @@ export function mapNames(
       let fewest = Infinity;
       for (const r of valid) {
         const under = trackUnder(r, strokes);
-        if (under < fewest) [rect, fewest] = [r, under];
+        if (under < fewest - TRACK_TIE) [rect, fewest] = [r, under];
       }
     }
     if (rect) placed.push({ name, rect });
@@ -691,8 +697,8 @@ export function mapNames(
   return placed;
 }
 
-/** A station map card's labels: the names (`mapNames`, clear of the roundels shown), then the landmarks (051 step 1,
- *  clear of the target), a landmark overlapping a name or a roundel dropped. */
+/** A station map card's labels: the names first (`mapNames`, clear of the roundels shown), then the landmarks (051
+ *  step 1, clear of the target, the names and the roundels), as iOS. */
 export function mapCardLabels(
   map: NetworkMap,
   hidden: string[],
@@ -706,9 +712,7 @@ export function mapCardLabels(
   const roundelBoxes = roundels.map(roundelRect);
   const placed = mapNames(map, viewport, frame, target, names, (name) => measure("station", name), roundelBoxes);
   const targetMark = { c: toScreen(viewport, frame, target), diameter: mapMetrics.target };
-  const taken = [...placed.map((p) => p.rect), ...roundelBoxes];
-  const places = visiblePlaces(map, hidden, viewport, frame, (name) => measure("place", name), [targetMark]).filter(
-    (p) => clearOf(p.rect, taken),
-  );
+  const marks = [targetMark, ...placed.map((p) => p.rect), ...roundelBoxes];
+  const places = visiblePlaces(map, hidden, viewport, frame, (name) => measure("place", name), marks);
   return { places, names: placed };
 }

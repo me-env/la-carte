@@ -573,7 +573,11 @@
     {/if}
     <g class="pointer-events-none" aria-hidden="true">
       {#each cardLabels.names as placed (placed.name)}
-        <g class="motion-safe:animate-fade-in" data-testid="{testid}.label">
+        <g
+          class="motion-safe:animate-fade-in"
+          data-testid="{testid}.label"
+          out:fade={{ duration: reducedMotion() ? 0 : 250 }}
+        >
           {@render name(placed.name, placed.rect, "fill-ink")}
         </g>
       {/each}

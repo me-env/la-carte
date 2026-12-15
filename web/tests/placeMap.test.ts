@@ -264,6 +264,13 @@ describe("the reveal (AC 17, 18, 22)", () => {
     const more = [...rows, { a: { x: 220, y: 230 }, b: { x: 220, y: 250 }, halfWidth: 2 }];
     expect(trackUnder(labelRect(answer.c, 26, size, "right"), more)).toBe(82);
     expect(revealLabels(frame, answer, null, more).answer).toEqual(labelRect(answer.c, 26, size, "left"));
+    // A tie is "lower by at most 0.001": 0.0005 px more on the right keeps the right, 0.002 px more gives the left.
+    const extra = (length: number) => [
+      ...rows,
+      { a: { x: 220, y: 235 }, b: { x: 220, y: 235 + length }, halfWidth: 2 },
+    ];
+    expect(revealLabels(frame, answer, null, extra(0.0005)).answer).toEqual(labelRect(answer.c, 26, size, "right"));
+    expect(revealLabels(frame, answer, null, extra(0.002)).answer).toEqual(labelRect(answer.c, 26, size, "left"));
   });
 
   it("clips a segment against a box (touching counts)", () => {
@@ -345,6 +352,13 @@ describe("drawing", () => {
       "A",
       "B",
     ]);
+  });
+
+  it("a mark may be a box; a landmark dropped for a mark never blocks a later one (052: names, then landmarks)", () => {
+    // A name's box over A: A is dropped, so B, within 4 px of A but clear of the box, stays.
+    const m = tiny({ A: { x: 100, y: 100 }, B: { x: 100, y: 115 } });
+    const nameBox = { x: 60, y: 90, width: 80, height: 10 };
+    expect(names(visiblePlaces(m, [], view, frame, measure, [nameBox]))).toEqual(["B"]);
   });
 
   it("revealed: names avoid the landmarks they can, and a landmark under a name is dropped", () => {
