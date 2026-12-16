@@ -614,13 +614,14 @@ struct StudyCardView: View {
         }
         geoMap(geo)
           .frame(minHeight: Theme.Station.placeMapMinHeight, maxHeight: Theme.Station.placeMapHeight)
-          .overlay(alignment: .bottom) {
-            geoAnswer(geo)
-              .alignmentGuide(.bottom) { $0[.top] - Theme.Station.placeAnswerGap }
-          }
       }
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("study.front")
+      // Hangs under the map (the pair's bottom), out of the pair's layout.
+      .overlay(alignment: .bottom) {
+        geoAnswer(geo)
+          .alignmentGuide(.bottom) { $0[.top] - Theme.Station.placeAnswerGap }
+      }
       .layoutPriority(1)
       Spacer(minLength: 0)
     }
