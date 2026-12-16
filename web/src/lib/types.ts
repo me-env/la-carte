@@ -108,6 +108,19 @@ export interface TransitMap {
   /** A short credit, not drawn on the map; `attribution` is the full notice (Study menu). */
   credit: string;
   attribution: string;
+  /** How to draw this window on the network's whole map (spec 052): `ask` station on a mapped network only (null for
+   *  `lines`, absent from an older server). */
+  zoom?: TransitMapZoom | null;
+}
+
+/** A station map card on its network's map (spec 052 decision 2): the map is `GET /networks/{network_id}/map` (cached by
+ *  `version`, as a place card's); `half_width` is the window's half-width in network units; `hidden_places` are
+ *  landmarks not drawn on this card. */
+export interface TransitMapZoom {
+  network_id: string;
+  version: string;
+  half_width: number;
+  hidden_places: string[];
 }
 
 /** A network map's station: `x` east, `y` down, every station within −1…1 (spec 051 decision 5). */

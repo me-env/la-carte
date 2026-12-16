@@ -1109,11 +1109,13 @@
        -1.076,
        0.717,
        -1.14,
-       0.678
+       0.678,
+       -1.14,
+       -1.14
       ],
       [
-       -0.353,
-       0.978,
+       -0.343,
+       0.988,
        -0.226,
        1.14,
        0.22,
@@ -1134,24 +1136,6 @@
      ],
      [
       [
-       1.079,
-       -0.508,
-       1.14,
-       -0.39,
-       1.14,
-       -0.339,
-       1.059,
-       -0.497,
-       1.057,
-       -0.528,
-       1.071,
-       -0.507
-      ]
-     ],
-     [
-      [
-       1.009,
-       -0.673,
        1.12,
        -0.874,
        1.13,
@@ -1168,8 +1152,28 @@
        -0.609,
        1.02,
        -0.59,
-       1.005,
-       -0.617
+       1.009,
+       -0.6,
+       1.004,
+       -0.632,
+       1.013,
+       -0.685
+      ]
+     ],
+     [
+      [
+       1.14,
+       -0.39,
+       1.14,
+       -0.339,
+       1.059,
+       -0.497,
+       1.057,
+       -0.528,
+       1.071,
+       -0.507,
+       1.079,
+       -0.508
       ]
      ]
     ],
@@ -1374,7 +1378,14 @@
     ]
    },
    "credit": "© OpenStreetMap · IDFM",
-   "attribution": "Map data © OpenStreetMap contributors (ODbL). Stations and lines: Île-de-France Mobilités (ODbL, Licence Ouverte 2.0)"
-  }
+   "attribution": "Map data © OpenStreetMap contributors (ODbL). Stations and lines: Île-de-France Mobilités (ODbL, Licence Ouverte 2.0)",
+   "zoom": {
+    "network_id": "00000000-0000-4051-8000-000000000000",
+    "version": "1ed318636b85",
+    "half_width": 0.0943,
+    "hidden_places": []
+   }
+  },
+  "place": null
  }
 }

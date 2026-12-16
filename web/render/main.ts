@@ -10,7 +10,8 @@
 // deck-empty, deck-offline, editor-new-basic, editor-new-person, editor-edit-person, editor-invalid, editor-discard,
 // editor-notfound; station cards (spec 039): study-strip-front, study-strip-revealed, study-strip-terminus,
 // study-strip-longnames, study-strip-bis, study-lines-front, study-lines-revealed, deck-stations, editor-station;
-// station maps (spec 049): study-map-front, study-map-revealed, study-map-terminus, study-map-shared, study-map-republique, study-map-sentier,
+// station maps (spec 049, zoomable from 052): study-map-front, study-map-revealed (after zooming out to ≈3×),
+// study-map-zoomedout, study-map-panned, study-map-static (049's map while the network map loads), study-map-terminus, study-map-shared, study-map-republique, study-map-sentier,
 // study-linesmap-front, study-linesmap-revealed, study-map-menu, editor-station-map;
 // place cards (spec 051): study-place-front, study-place-zoomed, study-place-selected, study-place-right,
 // study-place-wrong, study-place-gaveup, study-place-loading, study-place-error, editor-station-place;
@@ -189,14 +190,14 @@ function store(cards: Card[] | ApiError, stats: Partial<DeckStats> = {}, network
   return new StudyStore(api as never, env);
 }
 
-async function study(s: StudyStore, then?: (s: StudyStore) => void) {
+async function study(s: StudyStore, then?: (s: StudyStore) => unknown) {
   mount(Study, {
     target: document.getElementById("app")!,
     props: { store: s, onDeck() {}, onAdd() {}, onSettings() {} },
     context,
   });
   for (let i = 0; i < 5; i++) await tick();
-  then?.(s);
+  await then?.(s);
   await tick();
 }
 
@@ -448,6 +449,24 @@ function tapStation(name: string) {
   map.dispatchEvent(new PointerEvent("pointerdown", { ...init, bubbles: true }));
   map.dispatchEvent(new PointerEvent("pointerup", { ...init, bubbles: true }));
 }
+/** The station map card's zoomable map (spec 052) once it has taken its start framing: zoomed by the wheel by
+ *  `factor` at its centre, then dragged by `pan` px. */
+async function moveStationMap(factor: number, pan = { x: 0, y: 0 }) {
+  const map = document.querySelector<SVGSVGElement>('[data-testid="study.map"][data-value]')!;
+  for (let i = 0; i < 5; i++) await tick();
+  const box = map.getBoundingClientRect();
+  const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+  map.dispatchEvent(
+    new WheelEvent("wheel", { deltaY: -Math.log(factor) / 0.003, clientX: x, clientY: y, cancelable: true }),
+  );
+  if (pan.x !== 0 || pan.y !== 0) {
+    const init = { pointerId: 1, button: 0, isPrimary: true, bubbles: true };
+    map.dispatchEvent(new PointerEvent("pointerdown", { ...init, clientX: x, clientY: y }));
+    map.dispatchEvent(new PointerEvent("pointermove", { ...init, clientX: x + pan.x, clientY: y + pan.y }));
+    map.dispatchEvent(new PointerEvent("pointerup", { ...init, clientX: x + pan.x, clientY: y + pan.y }));
+  }
+  await tick();
+}
 /** Study in the desktop shell with `due` first, revealed by Space as a reader does. */
 const appStudy = (due: Card, reveal = false) => app("/app/", reveal ? () => press(" ") : undefined, undefined, [due]);
 
@@ -524,7 +543,14 @@ const screens: Record<string, () => unknown> = {
   "deck-stations": () => deck(deckStore([noteStation as Note, ...notes])),
   "editor-station": () => editor(() => new EditorStore(editorApi, editorEnv, "station", noteStation as Note)),
   "study-map-front": () => study(store([mapCard(chateletMap)])),
-  "study-map-revealed": () => study(store([mapCard(chateletMap)]), (s) => s.reveal()),
+  "study-map-revealed": () =>
+    study(store([mapCard(chateletMap)]), async (s) => {
+      await moveStationMap(1 / 3);
+      s.reveal();
+    }),
+  "study-map-zoomedout": () => study(store([mapCard(chateletMap)]), () => moveStationMap(1 / 20)),
+  "study-map-panned": () => study(store([mapCard(chateletMap)]), () => moveStationMap(1 / 3, { x: 90, y: -60 })),
+  "study-map-static": () => study(store([mapCard(chateletMap)], {}, null)),
   "study-map-terminus": () => study(store([mapCard(laDefenseMap)])),
   "study-map-shared": () => study(store([mapCard(grandsBoulevardsMap)])),
   "study-map-republique": () => study(store([mapCard(republiqueMap)])),

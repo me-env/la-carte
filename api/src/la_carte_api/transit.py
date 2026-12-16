@@ -37,6 +37,7 @@ from la_carte_api.models import (
     Transit,
     TransitLine,
     TransitMap,
+    TransitMapZoom,
     TransitPlace,
 )
 
@@ -369,7 +370,7 @@ def card_view(
     if prompt == [MAP]:
         if base is None:
             return None
-        window = map_view(data, base, station, "station")
+        window = map_view(data, base, station, "station", network_id)
         transit = Transit(
             angle=MAP, network=network, line=None, stops=[], hidden=None, from_=None, to=None,
             lines=[], map=window,
@@ -409,9 +410,7 @@ def _place_view(
 ) -> tuple[Transit, str, str]:
     """A place card (spec 051 decisions 9, 10): the network's map version and the places that
     would give the station away; the text asks where it is and answers with its neighbours."""
-    whole = network_map(base.bundle)
-    words = _words(station)
-    hidden = [p.name for p in whole.base.places if _words(p.name) & words]
+    whole, hidden = _network_ref(base, station)
     transit = Transit(
         angle=PLACE, network=network, line=None, stops=[], hidden=None, from_=None, to=None,
         lines=views, map=None,
@@ -575,9 +574,25 @@ def _box(points: list[LatLon]) -> Box:
     return (min(lats), min(lons), max(lats), max(lons))
 
 
-def map_view(data: NetworkData, base: Basemap, station: str, ask: MapAsk) -> TransitMap:
+def _network_ref(base: Basemap, station: str) -> tuple[NetworkMap, list[str]]:
+    """The network's map and the places on it that would give `station` away (051 decision
+    10), for place cards and the map cards' zoom (052)."""
+    whole = network_map(base.bundle)
+    words = _words(station)
+    return whole, [p.name for p in whole.base.places if _words(p.name) & words]
+
+
+def map_view(
+    data: NetworkData,
+    base: Basemap,
+    station: str,
+    ask: MapAsk,
+    network_id: UUID | None = None,
+) -> TransitMap:
     """The window around `station` (decisions 5-7, 16): `ask` "station" (its map card) or
-    "lines" (its lines card: same stations and labels, only its own lines' edges)."""
+    "lines" (its lines card: same stations and labels, only its own lines' edges). A map card
+    with `network_id` (the deck's network) also says where its window sits on the network's
+    map (spec 052 `zoom`)."""
     where = {s.name: (s.lat, s.lon) for s in data.stations}
     lat0, lon0 = where[station]
     kx = KM_PER_DEGREE * math.cos(math.radians(lat0))
@@ -666,6 +681,16 @@ def map_view(data: NetworkData, base: Basemap, station: str, ask: MapAsk) -> Tra
         ),
         credit=base.credit,
         attribution=base.attribution,
+        zoom=_zoom(base, station, r, network_id) if ask == "station" and network_id else None,
+    )
+
+
+def _zoom(base: Basemap, station: str, r: float, network_id: UUID) -> TransitMapZoom:
+    """Spec 052: the window (radius `r` km) in the network map's units, and its hidden places."""
+    whole, hidden = _network_ref(base, station)
+    half_width = round(r / whole.km_per_unit, PLACE_DIGITS)
+    return TransitMapZoom(
+        network_id=network_id, version=whole.version, half_width=half_width, hidden_places=hidden
     )
 
 
