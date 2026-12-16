@@ -1,7 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import {
-    geoFraming,
     geoPinned,
     geoStrokes,
     geoTrackSegments,
@@ -11,6 +10,7 @@
     PLACE_BORDER,
     PLACE_RIVER,
     revealed as revealedMarks,
+    revealViewport,
     startViewport,
     trackCasing,
   } from "../lib/geoMap";
@@ -59,7 +59,8 @@
   }: {
     map: AreaMap;
     geo: Geo;
-    /** The place's name: drawn beside the answer once revealed, never before. */
+    /** The place's name: the answer ring's accessible name once revealed; drawn beside it on a place card only (a
+     *  name card shows it in the answer row). */
     name: string;
     /** The pin (unit point): while hidden the user's, once revealed the confirmed pick; null: none. */
     pin: Point | null;
@@ -106,6 +107,10 @@
   const answerAt = $derived(toScreen(viewport, frame, marks.answer));
   const pickAt = $derived(revealed && marks.pick ? toScreen(viewport, frame, marks.pick) : null);
   const pinAt = $derived(!revealed && pin ? toScreen(viewport, frame, pin) : null);
+  /** A pin fading out ("Design notes"): the old one when a tap moves it; on "Right" the pin, as the ring comes in. */
+  let movedFrom = $state<Point | null>(null);
+  const leaving = $derived(revealed ? (pin && !marks.pick ? pin : null) : movedFrom);
+  const leavingAt = $derived(leaving ? toScreen(viewport, frame, leaving) : null);
 
   // ---------- The revealed name: measured once revealed (never in the page before), placed by 051's side rule ----------
 
@@ -118,7 +123,7 @@
   });
   const markSize = PLACE_SELECTED + 2 * PLACE_SELECTED_HALO;
   const nameRect = $derived.by(() => {
-    if (!revealed) return null;
+    if (!revealed || !isPlace) return null;
     const answer = { c: answerAt, diameter: mapMetrics.target, size: nameSize };
     // The pick has no name: a zero-size one keeps the answer's name clear of its mark.
     const pick = pickAt ? { c: pickAt, diameter: markSize, size: { width: 0, height: 0 } } : null;
@@ -159,8 +164,8 @@
 
   $effect(() => stopAnimation);
 
-  /** A place card frames the answer once revealed: animated from the hidden card, at once on a card shown revealed
-   *  (038). Waits for the frame's size. A name card doesn't move: its marker is the answer. */
+  /** A place card frames the answer once revealed (decision 9): animated from the hidden card, at once on a card shown
+   *  revealed (038). Waits for the frame's size. A name card doesn't move: its marker is the answer. */
   let wasHidden = false;
   let framed = false;
   $effect(() => {
@@ -171,7 +176,7 @@
     if (framed || !isPlace || frame.width === 0 || frame.height === 0) return;
     framed = true;
     untrack(() => {
-      const to = geoFraming(viewport, frame, marks.answer, marks.pick, maxZoom);
+      const to = revealViewport(frame, geo.start, marks.answer, marks.pick, maxZoom);
       if (wasHidden) animateTo(to);
       else viewport = to;
     });
@@ -274,7 +279,10 @@
     if (!tap || revealed || !isPlace) return;
     const p = local(event);
     if (pin && hitsPin(pin, viewport, frame, p)) onPinTap();
-    else onPin(toUnit(viewport, frame, p));
+    else {
+      movedFrom = pin;
+      onPin(toUnit(viewport, frame, p));
+    }
   }
 
   /** A long press opens the Study menu (Study's handler); it never drops a pin. */
@@ -385,7 +393,7 @@
       {/if}
       {#if rivers}
         <path
-          class="fill-transparent stroke-map-sea"
+          class="fill-transparent stroke-map-river"
           vector-effect="non-scaling-stroke"
           stroke-width={size(PLACE_RIVER)}
           stroke-linecap="round"
@@ -426,6 +434,20 @@
       {/each}
     </g>
   </g>
+
+  {#if leavingAt}
+    {#key leaving}
+      <g class="pointer-events-none animate-fade-out opacity-0" aria-hidden="true">
+        <circle
+          class="fill-place-paper"
+          cx={leavingAt.x}
+          cy={leavingAt.y}
+          r={PLACE_SELECTED / 2 + PLACE_SELECTED_HALO}
+        />
+        <circle class="fill-ink" cx={leavingAt.x} cy={leavingAt.y} r={PLACE_SELECTED / 2} />
+      </g>
+    {/key}
+  {/if}
 
   {#if pinAt && pin}
     {#key pin}
@@ -480,7 +502,7 @@
     </g>
   {/if}
 
-  {#if revealed}
+  {#if revealed && isPlace}
     {#if nameRect}
       <text
         class="pointer-events-none animate-fade-in fill-ink stroke-place-paper text-footnote"

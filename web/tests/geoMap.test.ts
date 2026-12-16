@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 import {
   clampGeo,
   distanceText,
-  geoFraming,
   geoPinned,
   geoStrokes,
   geoZoomAt,
@@ -16,14 +15,17 @@ import {
   mapLabel,
   mapName,
   pinDistanceKm,
+  positionText,
   project,
   resultLine,
   revealed,
+  revealViewport,
+  GEO_FRAME_MARGIN,
   startViewport,
   unproject,
   verdict,
 } from "../src/lib/geoMap";
-import { PLACE_FRAME_MARGIN, placeSize, PLACE_STROKE, toScreen, toUnit, wheelZoom } from "../src/lib/placeMap";
+import { placeSize, PLACE_STROKE, toScreen, toUnit, wheelZoom } from "../src/lib/placeMap";
 import type { AreaMap, Card } from "../src/lib/types";
 import cardsJson from "./fixtures/geo/cards.json";
 import france from "./fixtures/geo/france.json";
@@ -171,42 +173,69 @@ describe("the pin (AC 13, 14)", () => {
   });
 });
 
-describe("reveal framing (decision 9, AC 16, 17)", () => {
+describe("reveal framing (decision 9, AC 16, 17, 22)", () => {
   const map = maps.france!;
-  const view = startViewport(lyon!.start, 24);
+  const wide = { width: 390, height: 470 };
+  const start = lyon!.start;
+  const startZoom = 1 / start.half_width;
+  const view = startViewport(start, 24);
   const answer = project(map, lyon!);
+  const at = (eastKm: number, southKm: number) => ({
+    x: answer.x + eastKm / kmPerUnit(map),
+    y: answer.y + southKm / kmPerUnit(map),
+  });
 
-  it("a right pin or none: the answer alone, centred at the current zoom", () => {
+  it("a right pin or none: centred on the answer at the start zoom, whatever the zoom reached while hidden", () => {
     const right = toUnit(view, frame, toScreen(view, frame, { x: answer.x + 0.01, y: answer.y }));
     const marks = revealed(map, lyon!, right);
     expect(marks.pick).toBeNull();
     expect(marks.km).toBeLessThan(20);
-    expect(geoFraming(view, frame, marks.answer, marks.pick, 24)).toEqual({ zoom: view.zoom, center: answer });
+    expect(revealViewport(wide, start, marks.answer, marks.pick, 24)).toEqual({ zoom: startZoom, center: answer });
     expect(revealed(map, lyon!, null)).toEqual({ answer, pick: null, km: null });
   });
 
-  it("a close or far pin: both inside the frame with 44 px margins", () => {
-    for (const offsetKm of [40, 150]) {
-      const pin = {
-        x: answer.x + offsetKm / kmPerUnit(map) / Math.SQRT2,
-        y: answer.y - offsetKm / kmPerUnit(map) / Math.SQRT2,
-      };
+  it("a close or far pin: both inside 44 px left / right and 64 px top / bottom, never deeper than the start zoom", () => {
+    for (const [east, south] of [
+      [28, -28],
+      [106, -106],
+      [400, 0],
+      [0, 400],
+      [-600, 300],
+    ] as const) {
+      const pin = at(east, south);
       const marks = revealed(map, lyon!, pin);
       expect(marks.pick).toEqual(pin);
-      const to = geoFraming(view, frame, marks.answer, marks.pick, 24);
+      const to = revealViewport(wide, start, marks.answer, marks.pick, 24);
+      expect(to.zoom).toBeLessThanOrEqual(startZoom);
       for (const p of [marks.answer, marks.pick!]) {
-        const at = toScreen(to, frame, p);
-        expect(at.x).toBeGreaterThanOrEqual(PLACE_FRAME_MARGIN - 1e-6);
-        expect(at.x).toBeLessThanOrEqual(frame.width - PLACE_FRAME_MARGIN + 1e-6);
-        expect(at.y).toBeGreaterThanOrEqual(PLACE_FRAME_MARGIN - 1e-6);
-        expect(at.y).toBeLessThanOrEqual(frame.height - PLACE_FRAME_MARGIN + 1e-6);
+        const s = toScreen(to, wide, p);
+        expect(s.x).toBeGreaterThanOrEqual(GEO_FRAME_MARGIN.x - 1e-6);
+        expect(s.x).toBeLessThanOrEqual(wide.width - GEO_FRAME_MARGIN.x + 1e-6);
+        expect(s.y).toBeGreaterThanOrEqual(GEO_FRAME_MARGIN.y - 1e-6);
+        expect(s.y).toBeLessThanOrEqual(wide.height - GEO_FRAME_MARGIN.y + 1e-6);
       }
     }
   });
 
-  it("a pin a hair from the answer zooms no deeper than max_zoom", () => {
-    const pin = { x: answer.x + 0.0001, y: answer.y };
-    expect(geoFraming(view, frame, answer, pin, 24).zoom).toBe(24);
+  it("a near pick pans to the box's centre at the start zoom; a far one zooms out to fit it", () => {
+    const near = revealViewport(wide, start, answer, at(40, 0), 24);
+    expect(near).toEqual({ zoom: startZoom, center: { x: answer.x + 20 / kmPerUnit(map), y: answer.y } });
+    const far = revealViewport(wide, start, answer, at(400, 0), 24);
+    const fit = (wide.width - 2 * GEO_FRAME_MARGIN.x) / ((400 / kmPerUnit(map)) * (Math.min(390, 470) / 2));
+    expect(far.zoom).toBeCloseTo(fit, 9);
+    expect(far.zoom).toBeLessThan(startZoom);
+  });
+
+  it("a pin a hair from the answer stays at the start zoom; a pin across the map stops at zoom 1", () => {
+    expect(revealViewport(wide, start, answer, { x: answer.x + 0.0001, y: answer.y }, 24).zoom).toBe(startZoom);
+    expect(revealViewport(wide, start, { x: -1, y: -1 }, { x: 1, y: 1 }, 24)).toEqual({
+      zoom: 1,
+      center: { x: 0, y: 0 },
+    });
+  });
+
+  it("the centre is clamped to the map after framing", () => {
+    expect(revealViewport(wide, start, { x: 1.4, y: 0 }, null, 24).center).toEqual({ x: 1, y: 0 });
   });
 });
 
@@ -220,6 +249,13 @@ describe("names and labels", () => {
     ]);
     expect([locationCardLabel(["name"]), locationCardLabel(["position"])]).toEqual(["Place it", "Name it"]);
     expect(brest!.angle).toBe("name");
+  });
+
+  it("the editor's position: 4 decimals, absolute values, N / S, E / W (decision 13, AC 26)", () => {
+    expect(positionText("45.7640, 4.8357")).toBe("45.7640° N, 4.8357° E");
+    expect(positionText("48.3904, -4.4861")).toBe("48.3904° N, 4.4861° W");
+    expect(positionText("-33.8688, 151.2093")).toBe("33.8688° S, 151.2093° E");
+    expect(positionText("0.0000, -0.0000")).toBe("0.0000° N, 0.0000° E");
   });
 });
 

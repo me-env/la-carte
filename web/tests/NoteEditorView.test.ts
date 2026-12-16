@@ -202,7 +202,7 @@ describe("NoteEditor", () => {
     expect(section.textContent).toContain("Lyon");
     expect(section.querySelector("textarea, input")).toBeNull();
     expect(screen.getByTestId("editor.location.map").textContent).toContain("France");
-    expect(screen.getByTestId("editor.location.position").textContent).toContain("45.7640, 4.8357");
+    expect(screen.getByTestId("editor.location.position").textContent).toContain("45.7640° N, 4.8357° E");
     const cards = screen.getAllByTestId("editor.location.cards").map((el) => el.textContent?.trim());
     expect(cards).toEqual(["Place it", "Name it"]);
     expect(screen.queryByTestId("editor.save")).toBeNull();

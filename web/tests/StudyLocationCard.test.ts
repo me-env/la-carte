@@ -90,7 +90,7 @@ describe("a hidden place card (AC 11)", () => {
     // Sea, land (one path per polygon), lakes, rivers, borders.
     expect(geoMap().querySelector("rect.fill-map-sea")).not.toBeNull();
     expect(geoMap().querySelectorAll("path.fill-place-paper")).toHaveLength(france.land.length);
-    expect(geoMap().querySelector("path.stroke-map-sea")).not.toBeNull();
+    expect(geoMap().querySelector("path.stroke-map-river")).not.toBeNull();
     expect(geoMap().querySelector("path.stroke-ink-secondary")).not.toBeNull();
     expect(screen.getByTestId("study.reveal")).toBeTruthy();
   });
@@ -162,6 +162,10 @@ describe("the pin (ACs 13, 14)", () => {
     expect([store.isRevealed, api.review.mock.calls.length]).toEqual([false, 0]);
     await tap({ x: 20, y: 20 });
     expect(centre(screen.getByTestId("study.geo.pin"))).toEqual({ x: 20, y: 20 });
+    // The old pin fades out where it was: no test id, hidden from assistive tech.
+    const leaving = geoMap().querySelector("g.animate-fade-out")!;
+    expect(leaving.getAttribute("aria-hidden")).toBe("true");
+    expect(centre(leaving as HTMLElement).x).toBeCloseTo(at.x, 6);
   });
 
   it("a quick double tap on the pin does nothing; a tap after 0.3 s confirms it", async () => {
@@ -204,6 +208,7 @@ describe("revealed (ACs 15–17, 20)", () => {
     expect(result()).toBe("Right");
     expect(screen.queryByTestId("study.geo.pick")).toBeNull();
     expect(screen.queryByTestId("study.geo.pin")).toBeNull();
+    expect(geoMap().querySelector("g.animate-fade-out[aria-hidden='true']")).not.toBeNull();
     expect(tinted()).toBe(false);
     const [zoom, pin] = [geoMap().getAttribute("data-value"), store.geoPin];
     await press("+");
@@ -218,10 +223,25 @@ describe("revealed (ACs 15–17, 20)", () => {
       const c = centre(screen.getByTestId(id));
       expect(c.x).toBeGreaterThanOrEqual(44 - 1e-6);
       expect(c.x).toBeLessThanOrEqual(frame.width - 44 + 1e-6);
-      expect(c.y).toBeGreaterThanOrEqual(44 - 1e-6);
-      expect(c.y).toBeLessThanOrEqual(frame.height - 44 + 1e-6);
+      expect(c.y).toBeGreaterThanOrEqual(64 - 1e-6);
+      expect(c.y).toBeLessThanOrEqual(frame.height - 64 + 1e-6);
     }
     expect(screen.getByTestId("study.geo.pick").getAttribute("aria-label")).toBe("Your pin");
+  });
+
+  it("the reveal never zooms in past the start zoom, whatever the zoom reached while hidden (decision 9)", async () => {
+    await shown([lyon!]);
+    await press("+");
+    await press("+");
+    expect(geoMap().getAttribute("data-value")).toBe("Zoom 1196%");
+    const start = lyon!.geo!.start;
+    const zoomed = { zoom: 4 / start.half_width, center: { x: start.x, y: start.y } };
+    const at = startPoint(lyon!, france, 30, 25, zoomed);
+    await tap(at);
+    now += 400;
+    await tap(at);
+    expect(result()).toBe("Close · 39 km away");
+    expect(geoMap().getAttribute("data-value")).toBe("Zoom 299%");
   });
 
   it("≈ 150 km off: '149 km away'", async () => {
@@ -279,12 +299,12 @@ describe("a name card (ACs 18, 19)", () => {
     expect(centre(screen.getByTestId("study.geo.marker")).x).toBeCloseTo(frame.width / 2 + 30, 2);
   });
 
-  it("revealed: Brest beside the marker and in the answer row, the map frozen, the rating row shown", async () => {
+  it("revealed: Brest once, in the answer row (the ring named for assistive tech), the map frozen, the rating row shown", async () => {
     await shown([brest!]);
     await fireEvent.click(screen.getByTestId("study.reveal"));
     expect(screen.getByTestId("study.geo.answer").getAttribute("aria-label")).toBe("Brest");
     expect(centre(screen.getByTestId("study.geo.answer")).x).toBeCloseTo(frame.width / 2, 2);
-    expect(svgTexts()).toContain("Brest");
+    expect(svgTexts()).toEqual([]);
     expect(screen.getByTestId("study.back").textContent?.trim()).toBe("Brest");
     expect(screen.queryByTestId("study.geo.marker")).toBeNull();
     expect(screen.getByTestId("study.rate.good")).toBeTruthy();

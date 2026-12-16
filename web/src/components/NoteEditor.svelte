@@ -1,6 +1,6 @@
 <script lang="ts">
   import { addedText } from "../lib/format";
-  import { locationCardLabel, mapName } from "../lib/geoMap";
+  import { locationCardLabel, mapName, positionText } from "../lib/geoMap";
   import { angleLabel, isMapCard, mapCredit } from "../lib/transit";
   import { isSaveKey } from "../lib/keys";
   import { noteFields, type NoteType } from "../lib/types";
@@ -144,7 +144,7 @@
 {#snippet location()}
   <div data-testid="editor.location">
     <div class="separators-inset mt-4 overflow-hidden rounded-row bg-surface ring-1 ring-hairline">
-      {#each [["name", store.fields.name], ["map", mapName(store.fields.map ?? "")], ["position", store.fields.position]] as [field, value] (field)}
+      {#each [["name", store.fields.name], ["map", mapName(store.fields.map ?? "")], ["position", positionText(store.fields.position ?? "")]] as [field, value] (field)}
         <div
           class="grid min-h-11 gap-0.5 px-4 py-2.75"
           data-testid={field === "name" ? undefined : `editor.location.${field}`}

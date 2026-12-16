@@ -19,7 +19,8 @@
 // study-geo-place-close, study-geo-place-far, study-geo-place-gaveup, study-geo-name-front, study-geo-name-revealed
 // (Brest), study-geo-paris-place-front (Eiffel Tower), study-geo-paris-name-revealed (Arc de Triomphe),
 // study-geo-world-front, study-geo-world-right (Tokyo), study-geo-loading, study-geo-error, editor-location,
-// deck-places, app-study-geo, app-study-geo-name;
+// study-geo-coast-pinned, study-geo-coast-close (Brest as a place card), study-geo-world-pinned, deck-places,
+// deck-filter-places (the Places filter on), app-study-geo, app-study-geo-name;
 // settings, settings-forest, settings-delete, settings-error, tokens-list, tokens-empty, tokens-revoke, tokens-create,
 // tokens-created; Import from Anki (spec 053): import-empty, import-reading, import-preview, import-noschedule,
 // import-nothing (every note already in the deck), import-unimportable (nothing importable), import-importing, import-done, import-error, import-importerror.
@@ -144,6 +145,23 @@ const mapCard = (json: unknown) => json as Card;
 /** Châtelet's place card (spec 051), on 051a's Paris map. */
 const placeCard = chateletPlace as unknown as Card;
 const [lyonCard, brestCard, eiffelCard, arcCard, tokyoCard] = geoCards as unknown as Card[];
+/** Brest as a place card (the fixture's is a name card): a coast, started 0.45 half-widths east and 0.2 south of it,
+ *  as the API's start rule would. */
+const brestPlaceCard = ((): Card => {
+  const geo = brestCard!.geo!;
+  const half = geo.start.half_width;
+  return {
+    ...brestCard!,
+    id: "brest-place",
+    prompt: ["name"],
+    answer: ["position", "map"],
+    geo: {
+      ...geo,
+      angle: "place",
+      start: { x: geo.start.x + 0.45 * half, y: geo.start.y + 0.2 * half, half_width: half },
+    },
+  };
+})();
 const areaMaps: Record<string, AreaMap> = {
   france: franceAreaMap as AreaMap,
   paris: parisAreaMap as AreaMap,
@@ -273,7 +291,10 @@ const notes: Note[] = [
 
 function deckStore(answer: Note[] | ApiError, query = "") {
   const api = {
-    notes: () => (answer instanceof ApiError ? Promise.reject(answer) : Promise.resolve(answer)),
+    notes: (_query?: string, type?: string) =>
+      answer instanceof ApiError
+        ? Promise.reject(answer)
+        : Promise.resolve(answer.filter((note) => !type || note.type === type)),
     deleteNote: () => Promise.resolve(),
   };
   const store = new DeckStore(api, { onSignedOut() {}, onChanged() {} });
@@ -643,6 +664,13 @@ const screens: Record<string, () => unknown> = {
       s.reveal();
     }),
   "study-geo-place-gaveup": () => study(store([lyonCard!]), (s) => s.reveal()),
+  "study-geo-coast-pinned": () => study(store([brestPlaceCard]), (s) => pinNear(s, 35, -15)),
+  "study-geo-coast-close": () =>
+    study(store([brestPlaceCard]), (s) => {
+      pinNear(s, 35, -15);
+      s.reveal();
+    }),
+  "study-geo-world-pinned": () => study(store([tokyoCard!]), (s) => pinNear(s, 250, 180)),
   "study-geo-name-front": () => study(store([brestCard!])),
   "study-geo-name-revealed": () => study(store([brestCard!]), (s) => s.reveal()),
   "study-geo-paris-place-front": () => study(store([eiffelCard!])),
@@ -660,6 +688,15 @@ const screens: Record<string, () => unknown> = {
   "app-study-geo": () => appStudy(lyonCard!),
   "app-study-geo-name": () => app("/app/", undefined, undefined, [brestCard!]),
   "deck-places": () => deck(deckStore([noteLocation as unknown as Note, ...notes])),
+  // The "Places" filter on: only location rows, the filter button reads "Filter: Places".
+  "deck-filter-places": () => {
+    const brest = { ...(noteLocation as unknown as Note), id: "brest" };
+    brest.fields = { name: "Brest", position: "48.3904, -4.4861", map: "france" };
+    const tokyo = { ...(noteLocation as unknown as Note), id: "tokyo" };
+    tokyo.fields = { name: "Tokyo", position: "35.6762, 139.6503", map: "world" };
+    const store = deckStore([noteLocation as unknown as Note, brest, tokyo, ...notes]);
+    return deck(store, () => store.setFilter("location"));
+  },
   "study-milestones": () => study(store([short]), () => document.getElementById("milestones")?.showPopover()),
   "study-report": () =>
     study(store([short]), (s) => {

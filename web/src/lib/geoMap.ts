@@ -48,6 +48,14 @@ export function locationCardLabel(prompt: string[]): string {
   return prompt[0] === "position" ? "Name it" : "Place it";
 }
 
+/** The editor's position (decision 13): the stored "45.7640, -4.8357" as "45.7640° N, 4.8357° W". */
+export function positionText(position: string): string {
+  const [lat, lon] = position.split(",").map(Number);
+  if (lat === undefined || lon === undefined || Number.isNaN(lat) || Number.isNaN(lon)) return position;
+  const part = (n: number, plus: string, minus: string) => `${Math.abs(n).toFixed(4)}° ${n < 0 ? minus : plus}`;
+  return `${part(lat, "N", "S")}, ${part(lon, "E", "W")}`;
+}
+
 // ---------- Projection and distances ----------
 
 export interface LatLon {
@@ -87,7 +95,7 @@ export function tier(map: Pick<AreaMap, "right_km" | "close_km">, km: number): T
 }
 
 /** "0.4 km" under 10 km, else whole km with a thousands separator ("1,250 km"); rounded to one decimal first, so
- *  9.96 km is "10 km". */
+ *  9.96 km is "10 km". `toFixed` rounds binary halves, so an exact tie (x.x5) may differ from the API's `round`. */
 export function distanceText(km: number): string {
   const rounded = Number(km.toFixed(1));
   return rounded < 10 ? `${rounded.toFixed(1)} km` : `${Math.round(rounded).toLocaleString("en-US")} km`;
@@ -156,20 +164,33 @@ export function hitsPin(pin: Point, viewport: Viewport, frame: Size, p: Point): 
   return Math.hypot(at.x - p.x, at.y - p.y) <= PLACE_HIT_RADIUS;
 }
 
-/** The revealed view (decision 9): the answer alone (right, or no pin) centred at the current zoom; with a pick,
- *  centred on their midpoint at the zoom that fits both with `PLACE_FRAME_MARGIN` to the edges, within 1…`maxZoom`. */
-export function geoFraming(
-  viewport: Viewport,
+/** The reveal's margins (decision 9): 44 px to the left and right edges, 64 px to the top and bottom (the 48 px fade
+ *  + 16). */
+export const GEO_FRAME_MARGIN = { x: PLACE_FRAME_MARGIN, y: 64 };
+
+/** The revealed view (decision 9): centred on the box around the answer and a pick (the answer alone when right or no
+ *  pin), at the zoom that keeps the box inside `GEO_FRAME_MARGIN` but never deeper than the start zoom; then clamped.
+ *  The zoom the user reached while hidden doesn't count. */
+export function revealViewport(
   frame: Size,
+  start: GeoStart,
   answer: Point,
   pick: Point | null,
   maxZoom: number,
 ): Viewport {
-  if (!pick) return clampGeo({ zoom: viewport.zoom, center: answer }, maxZoom);
+  const startZoom = 1 / start.half_width;
+  if (!pick) return clampGeo({ zoom: startZoom, center: answer }, maxZoom);
   const s = pxPerUnit(frame, 1);
-  const fit = (room: number, span: number) => (span > 0 ? (room - 2 * PLACE_FRAME_MARGIN) / (span * s) : Infinity);
-  const zoom = Math.min(fit(frame.width, Math.abs(answer.x - pick.x)), fit(frame.height, Math.abs(answer.y - pick.y)));
-  return clampGeo({ zoom, center: { x: (answer.x + pick.x) / 2, y: (answer.y + pick.y) / 2 } }, maxZoom);
+  const fit = (room: number, margin: number, span: number) => (span > 0 ? (room - 2 * margin) / (span * s) : Infinity);
+  const fitZoom = clampZoom(
+    Math.min(
+      fit(frame.width, GEO_FRAME_MARGIN.x, Math.abs(answer.x - pick.x)),
+      fit(frame.height, GEO_FRAME_MARGIN.y, Math.abs(answer.y - pick.y)),
+    ),
+    maxZoom,
+  );
+  const center = { x: (answer.x + pick.x) / 2, y: (answer.y + pick.y) / 2 };
+  return clampGeo({ zoom: Math.min(fitZoom, startZoom), center }, maxZoom);
 }
 
 /** The card's place and, once revealed, its pin as a pick: the pin is "Right" (no pick drawn) or a pick. */
