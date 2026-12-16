@@ -221,21 +221,17 @@ extension PlaceMap {
             .accessibilityLabel("Asked station")
             .accessibilityIdentifier("study.map.target")
         }
-        // One ignored element: `accessibilityHidden` alone left every name, halo copy and roundel text in the tree.
-        ZStack {
-          ForEach(labels.names, id: \.name) { name in
-            label(name.name, color: Theme.ink, in: name.box)
-              .transition(reduceMotion ? .identity : .opacity.animation(Theme.Motion.standard))
-          }
-          ForEach(roundels, id: \.line.line) { roundel in
+        ForEach(labels.names, id: \.name) { name in
+          drawn(at: name.box) { halo(name.name, color: Theme.ink) }
+            .transition(reduceMotion ? .identity : .opacity.animation(Theme.Motion.standard))
+        }
+        ForEach(roundels, id: \.line.line) { roundel in
+          drawn(at: roundel.rect) {
             LineRoundel(line: roundel.line, size: Theme.Station.mapRoundel, font: Theme.Station.mapRoundelFont)
               .dynamicTypeSize(.large)
-              .position(x: roundel.rect.midX, y: roundel.rect.midY)
-              .transition(.opacity)
           }
+          .transition(.opacity)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityHidden(true)
       }
       .animation(Theme.Motion.standard, value: selected)
       .animation(Theme.Motion.standard, value: answer)
@@ -366,6 +362,13 @@ extension PlaceMap {
     }
 
     private func label(_ name: String, color: ThemeColor, in rect: CGRect) -> some View {
+      halo(name, color: color)
+        .position(x: rect.midX, y: rect.midY)
+        .accessibilityHidden(true)
+    }
+
+    /// A name in `color` on a paper halo of 16 offset copies.
+    private func halo(_ name: String, color: ThemeColor) -> some View {
       let text = Text(name).font(Theme.Station.mapLabelFont)
       return text
         .foregroundStyle(color)
@@ -383,8 +386,18 @@ extension PlaceMap {
             }
           }
         }
-        .position(x: rect.midX, y: rect.midY)
-        .accessibilityHidden(true)
+    }
+
+    /// `content` drawn centred on `rect` as pixels: a `Canvas` has no accessibility children, so the names, their halo
+    /// copies and the roundels stay out of the tree (XCUITest still saw them under `accessibilityHidden`, as in 049).
+    private func drawn<Content: View>(at rect: CGRect, @ViewBuilder _ content: () -> Content) -> some View {
+      Canvas { context, _ in
+        guard let symbol = context.resolveSymbol(id: 0) else { return }
+        context.draw(symbol, at: CGPoint(x: rect.midX, y: rect.midY))
+      } symbols: {
+        content().tag(0)
+      }
+      .accessibilityHidden(true)
     }
 
     /// The landmarks and revealed names for this view, by the label rule; on a station map card, the target, roundels
