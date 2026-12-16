@@ -168,9 +168,14 @@ export function hitsPin(pin: Point, viewport: Viewport, frame: Size, p: Point): 
  *  + 16). */
 export const GEO_FRAME_MARGIN = { x: PLACE_FRAME_MARGIN, y: 64 };
 
+/** The Study column's width (`--container-measure`): a wider map (desktop, full content width) frames the reveal as
+ *  if it were this wide, so the extra width only shows more map (design notes revision 1). */
+export const GEO_COLUMN_WIDTH = 640;
+
 /** The revealed view (decision 9): centred on the box around the answer and a pick (the answer alone when right or no
  *  pin), at the zoom that keeps the box inside `GEO_FRAME_MARGIN` but never deeper than the start zoom; then clamped.
- *  The zoom the user reached while hidden doesn't count. */
+ *  The zoom the user reached while hidden doesn't count. The fit uses the column (`GEO_COLUMN_WIDTH`) centred in a
+ *  wider frame. */
 export function revealViewport(
   frame: Size,
   start: GeoStart,
@@ -180,12 +185,13 @@ export function revealViewport(
 ): Viewport {
   const startZoom = 1 / start.half_width;
   if (!pick) return clampGeo({ zoom: startZoom, center: answer }, maxZoom);
-  const s = pxPerUnit(frame, 1);
+  const column = { width: Math.min(frame.width, GEO_COLUMN_WIDTH), height: frame.height };
+  const s = pxPerUnit(column, 1);
   const fit = (room: number, margin: number, span: number) => (span > 0 ? (room - 2 * margin) / (span * s) : Infinity);
   const fitZoom = clampZoom(
     Math.min(
-      fit(frame.width, GEO_FRAME_MARGIN.x, Math.abs(answer.x - pick.x)),
-      fit(frame.height, GEO_FRAME_MARGIN.y, Math.abs(answer.y - pick.y)),
+      fit(column.width, GEO_FRAME_MARGIN.x, Math.abs(answer.x - pick.x)),
+      fit(column.height, GEO_FRAME_MARGIN.y, Math.abs(answer.y - pick.y)),
     ),
     maxZoom,
   );

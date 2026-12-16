@@ -28,7 +28,7 @@
   --spacing-study: clamp(600px, 100dvh - 120px, 720px);   /* Study's column height from md: follows the window (§15) */
   --spacing-sheet: 760px;   /* a floating sheet's height from md */
   --spacing-dock: 116px;    /* the rating row's reserved height */
-  --spacing-place-map: 470px;  /* a location card's map height (spec 054 rev 3 "Map size"; min-h-60 on short stages) */
+  --spacing-place-map: 470px;  /* a location card's map height (spec 054 rev 3 "Map size"; fixed: a short stage scrolls, 056 rev 1) */
   --spacing-sheet-max: calc(100dvh - 80px);  /* a floating <dialog> sheet: 40 px from the window's edges (§6 note) */
   /* A two-line cell (body over footnote): 5.5 is AnkiImport's `row` py-2.75, top and bottom; a one-line cell that will become one keeps this height (spec 053). */
   --spacing-cell-two-line: calc(var(--spacing) * 5.5 + var(--text-body) * var(--text-body--line-height) + var(--text-footnote) * var(--text-footnote--line-height));

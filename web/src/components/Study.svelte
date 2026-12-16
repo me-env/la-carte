@@ -37,6 +37,9 @@
   const ratingKeys = new RatingKeys();
   let heldArrow = $state<Rating | null>(null);
   let shortcutsOpen = $state(false);
+  /** A location card's map runs the full content width (spec 056 design notes revision 1): from md the column drops
+   *  its 640 px measure and takes the window's height, the bar keeping the measure. */
+  const geoCard = $derived(!!(store.revisited ? store.revisited.card : store.card)?.geo);
   /** Loading shows nothing for 0.5 s, then the loading mark (009c #4). */
   let showLoadingMark = $state(false);
 
@@ -178,8 +181,13 @@
     store.isPlacePending && "place-pending",
   ]}
 >
-  <div class="flex h-dvh flex-col safe-area md:h-study md:max-h-dvh md:w-full md:max-w-measure">
-    <header id="study-bar" class="flex items-center justify-between gap-2 p-4 lg:py-6">
+  <div
+    class={[
+      "flex h-dvh flex-col safe-area md:max-h-dvh md:w-full",
+      geoCard ? "md:h-dvh" : "md:h-study md:max-w-measure",
+    ]}
+  >
+    <header id="study-bar" class="flex w-full max-w-measure items-center justify-between gap-2 self-center p-4 lg:py-6">
       {#if onDeck}
         <IconButton icon="list" label="Cards" testid="study.deck" onclick={onDeck} />
       {:else}

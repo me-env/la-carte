@@ -4,9 +4,9 @@
   import type { AreaMap, Card, Geo } from "../lib/types";
   import GeoMap from "./GeoMap.svelte";
 
-  // A location card's face (spec 056), in 054 revision 3's place-card layout: the name (place it) over a 470 px
-  // borderless map running the stage's full width (out of its 24 px inset) and fading at the top and bottom only
-  // (design notes revision 1), the pair centred in the stage and lifted 8 px (the flex-1 bands above and below);
+  // A location card's face (spec 056), in 054 revision 3's place-card layout: the name (place it) over a fixed 470 px
+  // borderless map running the stage's full width (out of its 24 px inset; Study widens the stage to the whole content
+  // width from md) and fading at the top and bottom only (design notes revision 1; a short window scrolls), the pair centred in the stage and lifted 8 px (the flex-1 bands above and below);
   // the answer row hangs 24 px under the map, out of the pair's layout, so nothing moves on reveal. Place it: the
   // result line ("Right", "Close · 34 km away", "340 km away"; empty without a pin). Name it: the map alone (the marker
   // asks the question), then the name in the answer row. While the map loads a spinner, on failure "Try again"; no sea
@@ -42,7 +42,7 @@
   {#if geo.angle === "place"}
     <p
       class={[
-        "mb-6 text-center text-card-1 font-medium tracking-title text-balance card-wrap transition-colors",
+        "mx-auto mb-6 w-full max-w-measure text-center text-card-1 font-medium tracking-title text-balance card-wrap transition-colors",
         revealed ? "text-ink-receded" : "text-ink",
       ]}
       data-testid="study.geo.name"
@@ -50,7 +50,7 @@
       {name}
     </p>
   {/if}
-  <div class="relative -mx-6 h-place-map min-h-60 shrink">
+  <div class="relative -mx-6 h-place-map shrink-0">
     <div class="absolute inset-0 geo-fade">
       {#if map}
         {#key card.id}
@@ -82,7 +82,9 @@
     </div>
     <!-- The answer row: 24 px under the map, the same place in every revealed state. -->
     {#if revealed}
-      <div class="absolute inset-x-0 top-full mt-6 flex animate-fade-in flex-col items-center px-6 text-center">
+      <div
+        class="absolute inset-x-0 top-full mx-auto mt-6 flex max-w-measure animate-fade-in flex-col items-center px-6 text-center"
+      >
         {#if geo.angle === "place"}
           <p class="text-subheadline" data-testid="study.back">
             <span data-testid="study.geo.result">

@@ -20,12 +20,13 @@ import {
   resultLine,
   revealed,
   revealViewport,
+  GEO_COLUMN_WIDTH,
   GEO_FRAME_MARGIN,
   startViewport,
   unproject,
   verdict,
 } from "../src/lib/geoMap";
-import { placeSize, PLACE_STROKE, toScreen, toUnit, wheelZoom } from "../src/lib/placeMap";
+import { placeSize, PLACE_STROKE, pxPerUnit, toScreen, toUnit, wheelZoom } from "../src/lib/placeMap";
 import type { AreaMap, Card } from "../src/lib/types";
 import cardsJson from "./fixtures/geo/cards.json";
 import france from "./fixtures/geo/france.json";
@@ -232,6 +233,17 @@ describe("reveal framing (decision 9, AC 16, 17, 22)", () => {
       zoom: 1,
       center: { x: 0, y: 0 },
     });
+  });
+
+  it("a window wider than the column frames the reveal as the 640 px column: the extra width only shows more map", () => {
+    const desktop = { width: 1040, height: 470 };
+    const column = { width: GEO_COLUMN_WIDTH, height: 470 };
+    for (const east of [40, 400, 900]) {
+      const desktopView = revealViewport(desktop, start, answer, at(east, 0), 24);
+      expect(desktopView).toEqual(revealViewport(column, start, answer, at(east, 0), 24));
+      // Same scale on screen: the 640 px column was already 470 px tall, so min(width, height) is 470 in both.
+      expect(pxPerUnit(desktop, desktopView.zoom)).toBe(pxPerUnit(column, desktopView.zoom));
+    }
   });
 
   it("the centre is clamped to the map after framing", () => {

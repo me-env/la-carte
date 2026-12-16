@@ -20,7 +20,8 @@
 // (Brest), study-geo-paris-place-front (Eiffel Tower), study-geo-paris-name-revealed (Arc de Triomphe),
 // study-geo-world-front, study-geo-world-right (Tokyo), study-geo-loading, study-geo-error, editor-location,
 // study-geo-coast-pinned, study-geo-coast-close (Brest as a place card), study-geo-world-pinned, deck-places,
-// deck-filter-places (the Places filter on), app-study-geo, app-study-geo-name;
+// deck-filter-places (the Places filter on), deck-filter-places-menu (its menu open), app-study-geo, app-study-geo-world, app-study-geo-coast-pinned,
+// app-study-geo-close, app-study-geo-name;
 // settings, settings-forest, settings-delete, settings-error, tokens-list, tokens-empty, tokens-revoke, tokens-create,
 // tokens-created; Import from Anki (spec 053): import-empty, import-reading, import-preview, import-noschedule,
 // import-nothing (every note already in the deck), import-unimportable (nothing importable), import-importing, import-done, import-error, import-importerror.
@@ -42,7 +43,7 @@ import Study from "../src/components/Study.svelte";
 import { ApiError, type Api } from "../src/lib/api";
 import { navigate } from "../src/lib/router";
 import type { Session } from "../src/lib/session";
-import { kmPerUnit, project } from "../src/lib/geoMap";
+import { kmPerUnit, project, startViewport } from "../src/lib/geoMap";
 import { fittedViewport, stationNamed, toScreen } from "../src/lib/placeMap";
 import type { AnkiImportReport, AreaMap, Card, DeckStats, NetworkMap, Note, PersonalToken } from "../src/lib/types";
 import geoCards from "../tests/fixtures/geo/cards.json";
@@ -520,6 +521,19 @@ function pinNear(s: StudyStore, eastKm: number, southKm: number) {
   const p = project(map, card.geo!);
   s.pinAt({ x: p.x + eastKm / kmPerUnit(map), y: p.y + southKm / kmPerUnit(map) });
 }
+/** A tap `eastKm` / `southKm` from `card`'s place on its map at the start view, as a pointer does (the desktop shell's
+ *  scenes, where the study store isn't at hand). */
+function tapGeo(card: Card, eastKm: number, southKm: number) {
+  const svg = document.querySelector<SVGSVGElement>('[data-testid="study.geo"]')!;
+  const box = svg.getBoundingClientRect();
+  const map = areaMaps[card.geo!.map]!;
+  const p = project(map, card.geo!);
+  const unit = { x: p.x + eastKm / kmPerUnit(map), y: p.y + southKm / kmPerUnit(map) };
+  const at = toScreen(startViewport(card.geo!.start, map.max_zoom), box, unit);
+  const init = { pointerId: 1, button: 0, isPrimary: true, clientX: box.left + at.x, clientY: box.top + at.y };
+  svg.dispatchEvent(new PointerEvent("pointerdown", { ...init, bubbles: true }));
+  svg.dispatchEvent(new PointerEvent("pointerup", { ...init, bubbles: true }));
+}
 /** Study in the desktop shell with `due` first, revealed by Space as a reader does. */
 const appStudy = (due: Card, reveal = false) => app("/app/", reveal ? () => press(" ") : undefined, undefined, [due]);
 
@@ -686,6 +700,18 @@ const screens: Record<string, () => unknown> = {
   "editor-location": () =>
     editor(() => new EditorStore(editorApi, editorEnv, "location", noteLocation as unknown as Note)),
   "app-study-geo": () => appStudy(lyonCard!),
+  "app-study-geo-world": () => appStudy(tokyoCard!),
+  "app-study-geo-coast-pinned": () => app("/app/", () => tapGeo(brestPlaceCard, 35, -15), undefined, [brestPlaceCard]),
+  "app-study-geo-close": () =>
+    app(
+      "/app/",
+      () => {
+        tapGeo(lyonCard!, 30, 25);
+        press(" ");
+      },
+      undefined,
+      [lyonCard!],
+    ),
   "app-study-geo-name": () => app("/app/", undefined, undefined, [brestCard!]),
   "deck-places": () => deck(deckStore([noteLocation as unknown as Note, ...notes])),
   // The "Places" filter on: only location rows, the filter button reads "Filter: Places".
@@ -696,6 +722,14 @@ const screens: Record<string, () => unknown> = {
     tokyo.fields = { name: "Tokyo", position: "35.6762, 139.6503", map: "world" };
     const store = deckStore([noteLocation as unknown as Note, brest, tokyo, ...notes]);
     return deck(store, () => store.setFilter("location"));
+  },
+  // The same, with the filter's menu open on "Places" (checked).
+  "deck-filter-places-menu": () => {
+    const store = deckStore([noteLocation as unknown as Note, ...notes]);
+    return deck(store, () => {
+      store.setFilter("location");
+      (document.querySelector('[data-testid="deck.filter"]') as HTMLButtonElement).click();
+    });
   },
   "study-milestones": () => study(store([short]), () => document.getElementById("milestones")?.showPopover()),
   "study-report": () =>
