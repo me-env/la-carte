@@ -1,6 +1,6 @@
 # CI/CD: from a push to production
 
-Owner: `cicd-lead` agent. Workflows: `.github/workflows/ci.yml` (every push/PR/nightly) and `ui-only.yml` (manual: selected UI tests, below). Signing, Ad Hoc builds
+Owner: `cicd-lead` agent. Workflows: `.github/workflows/ci.yml` (every push/PR/nightly) `ui-only.yml` (manual: selected UI tests, below) and `renders.yml` (manual: iOS render PNGs, below). Signing, Ad Hoc builds
 (`adhoc.yml`) and TestFlight releases (`testflight.yml`) belong to `release-engineer` (see `release.md`). The API server setup is in `deploy.md`.
 
 ## Pipeline map
@@ -219,7 +219,7 @@ with a green CI run; nightly and manual runs: everything):
 
 | Changed | Runs on a PR | Runs on `main` |
 |---|---|---|
-| only `docs/`, `qa/`, `marketing/`, `.claude/`, `*.md`, `LICENSE`, `.gitignore`, `adhoc.yml`, `ui-only.yml` | `What changed` only | `What changed` only (no deploy) |
+| only `docs/`, `qa/`, `marketing/`, `.claude/`, `*.md`, `LICENSE`, `.gitignore`, `adhoc.yml`, `ui-only.yml`, `renders.yml` | `What changed` only | `What changed` only (no deploy) |
 | also `api/`, `scripts/api-*` | API + web + API image | API + web + API image, UI build + E2E, then deploy |
 | also `web/`, `scripts/web-*`, `.dockerignore` | web + API image | web + API image, then deploy (the image contains the web build) |
 | also `docker-compose.yml` | API image | API image, then deploy |
@@ -241,6 +241,20 @@ gh run download -R me-env/la-carte <run id> -n screenshots-selected -D /tmp/ci-s
 One macOS job (`.github/workflows/ui-only.yml`): the same build (`ci/build-ui-tests.sh`), background boot as
 `ci.yml`, then only those tests. With `record` (default on) the artifact `screenshots-selected` keeps
 every test's recording (`recordings/`) and the runner output (`logs/`). No deploy, no other jobs.
+
+## iOS renders on CI
+
+To see iOS screens without a local simulator: *Actions → iOS renders → Run workflow*, or
+```bash
+gh workflow run renders.yml -R me-env/la-carte --ref <branch> -f tests="ScreenColorTests/StudyRenders"
+gh run watch -R me-env/la-carte "$(gh run list -R me-env/la-carte -w renders.yml -L 1 --json databaseId -q '.[0].databaseId')"
+gh run download -R me-env/la-carte <run id> -n renders-ios -D /tmp/renders-ios
+```
+`tests` (default `ScreenColorTests`) is space-separated LaCarteKit `-only-testing` targets, e.g. `DesignSystemTests/RenderTests`
+or one Swift Testing test with its `()`. One macOS job runs `scripts/ios-test.sh --render` on them (what each target
+draws: `testing.md`, *Logo*, *Study* and *Widget renders*) and uploads the PNGs as the artifact `renders-ios`, also when a test fails. Not part
+of push/PR CI. GitHub runs the `renders.yml` of `--ref`, so a branch cut before it landed needs `main` merged in
+first. ScreenColorTests/StudyRenders: ≈ 12 min, 388 PNGs (≈ 37 MB).
 
 ## Gates
 

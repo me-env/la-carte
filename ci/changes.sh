@@ -41,7 +41,7 @@ while IFS= read -r f; do
     docker-compose.yml) image=true ;;
     # Nothing on CI reads these. Anything not listed here runs everything (fail-safe).
     docs/* | qa/* | marketing/* | .claude/* | *.md | LICENSE | .gitignore \
-      | .github/workflows/adhoc.yml | .github/workflows/ui-only.yml) ;;
+      | .github/workflows/adhoc.yml | .github/workflows/ui-only.yml | .github/workflows/renders.yml) ;;
     *) api=true web=true image=true app=true ;;
   esac
 done <<<"$changed"

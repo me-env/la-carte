@@ -55,6 +55,9 @@ Rules:
   spec 026; legacy REST `POST /cards` makes one card `front → back`) and `person` (`photo`
   http(s) URL, `name` required, `description` free text e.g. "Mistral CEO"; key `name`; no default: directions
   must be given). `role` / `context` were removed (spec 014a amendment): using them is a 422 "… use description".
+  `location` (spec 056): `name`, `position` (`"lat, lon"`, normalised to 4 decimals), `map` (`paris` | `france` |
+  `world`), all required; key `name` + `map`; prompts `name` (place it on the map) or `position` (name it), default
+  both; the position must lie on its map (`geo.MAPS`).
 - **Card** = one direction over its note's fields with its own FSRS state: **one prompt field → every other field
   of the type** (`prompt` / `answer`, JSON lists in the type's field order). So a person has at most three:
   `photo → name + description`, `name → photo + description`, `description → photo + name`; basic has
@@ -154,6 +157,16 @@ Rules:
   window payload stays as the fallback until the network map is loaded.
 - Reads: `Card.transit` (what the strip shows, built server-side) and `Note.station` (attribution, lines, position, neighbours);
   `front` / `back` carry a text version for agents.
+
+### Places on a map (spec 056)
+- `geo.py`: three fixed maps (`paris`: the 051 Paris frame, base map + metro tracks, no stations or labels;
+  `france`, `world`: Natural Earth land, water, rivers, borders built by `api/scripts/build_areamaps.py` into
+  `maps/*.json`), each with an equirectangular projection (`lat0`, `lon0`, `deg_per_unit`), `max_zoom`, `start_km`,
+  `right_km` / `close_km` (10 % / 30 % of `start_km`).
+- A `location` card carries `Card.geo` = `{angle: place|name, map, version, lat, lon, start: {x, y, half_width}}`;
+  `start` is chosen by the server (place: near the target, 30–60 % of the way to the view's edge, re-seeded after
+  each review; name: on the target). Clients fetch the map once per `version` from `GET /maps/{map}` (`AreaMap`),
+  hold the viewport and the pin, and show the distance verdict (display only); the rating stays the user's.
 
 ### Accounts and auth (spec 030)
 Principles (non-negotiable):
@@ -293,7 +306,7 @@ Chromium + WebKit, fake identity provider): `scripts/web-e2e.sh`.
 | GET/DELETE | `/me` | DELETE only with an app access token (others: 403, nothing deleted) | `{id, email, provider: apple\|google\|null, created_at}` / 204 (revokes Sign in with Apple, deletes the account and everything it owns — specs 030a, 030e) |
 | GET/POST | `/me/tokens` | POST `{name, scope: deck\|stats, expires_in_days?}` (only with an app access token) | `[PersonalToken]` / `PersonalToken` + `token` once (201) — specs 030a/b |
 | DELETE | `/me/tokens/{id}` | — | 204 (revokes) |
-| GET | `/notes` | `?query=&type=basic\|person&limit=` (≤ 500, default 100; `query` = casefolded substring of any field but `photo`) | `[Note]` newest first. Every `Note` (all note responses, REST and MCP) has `next`: `{card_id, ready_at}` = the card Study serves first for it and when (`ready_at` ≤ now: in the queue now), or `null` when every card is held by a report (spec 028) |
+| GET | `/notes` | `?query=&type=basic\|person\|station\|location&limit=` (≤ 500, default 100; `query` = casefolded substring of any field but `photo`) | `[Note]` newest first. Every `Note` (all note responses, REST and MCP) has `next`: `{card_id, ready_at}` = the card Study serves first for it and when (`ready_at` ≤ now: in the queue now), or `null` when every card is held by a report (spec 028) |
 | POST | `/notes` | `{type, fields, directions?: [{prompt: [field], answer?: [fields]}]}` (one prompt field, answer = the rest; no duplicate check) | `Note` (201) |
 | GET/PATCH/DELETE | `/notes/{id}` | PATCH `{fields?, directions?}`: `fields` merged key by key (`""` clears); `directions` = the full desired set (kept ones keep card + schedule, new ones due now, missing ones deleted) | `Note` / 204 (note + all its cards) |
 | GET | `/cards` | `?query=&limit=` (matches the card's note) | `[Card]` newest first |
@@ -314,19 +327,21 @@ Chromium + WebKit, fake identity provider): `scripts/web-e2e.sh`.
 | POST | `/networks` | `{network, angles, lines?, data?}` | `{network, notes_added, notes_removed, cards_added, cards_removed, new, warnings}` (201 created / 200 updated; invalid data → 422) — spec 039 |
 | DELETE | `/networks/{id}` | — | 204 (the network, its station notes and cards; history kept) |
 | GET | `/networks/{id}/map` | — | `NetworkMap`: the whole mapped network for `place` cards and zoomable `map` cards (052) (404 unknown / other user / not mapped) — spec 051 |
+| GET | `/maps/{map_id}` | — | `AreaMap`: the base map of `paris`, `france` or `world` for `location` cards (404 unknown) — spec 056 |
 
 `Note` = `{id, type, fields, cards: [{id, prompt, answer, state, due, last_review}], next: {card_id, ready_at} | null, station, created_at, updated_at}`
 (`station`: `{network, attribution, lines, position, neighbours}` for a `station` note, else `null` — spec 039).
 `Card` = `{id, note_id, type, prompt, answer, fields, front, back, state: new|learning|review|relearning, due,
 last_review, created_at, updated_at}`; `fields` = the whole note's; `front` / `back` = prompt / answer values joined
-by `"\n"` (for old clients); `transit` = what a `station` card's strip shows, else `null` (spec 039). Clients skip a
+by `"\n"` (for old clients); `transit` = what a `station` card's strip shows, else `null` (spec 039); `geo` = a
+`location` card's map question, else `null` (spec 056). Clients skip a
 card or note of a `type` they don't know instead of failing the list (spec 039).
 `Report` = `{id, card_id, note_id, reason, comment, status, resolution, created_at, updated_at, resolved_at, card}`;
 `card` = the current `Card`, or `null` once deleted.
 
 ### MCP tools
 Notes: `add_notes(notes, allow_duplicates=False)` → `{added: [Note], skipped: [Note]}` (skips a note whose type +
-key (basic `front`, person `name`; casefolded, trimmed) matches an existing note or an earlier one in the call; all or
+key (basic `front`, person `name`, location `name` + `map`; casefolded, trimmed) matches an existing note or an earlier one in the call; all or
 nothing on a validation error), `find_notes(query, type, limit=50)`, `update_note(note_id, fields)`,
 `add_direction(note_id, prompt, answer=None)`, `remove_direction(card_id)` (refuses the last card), `delete_note(note_id)`.
 
@@ -381,6 +396,7 @@ when the user asks). No text says reviews must be done daily (the streak needs o
 `make_cards(text, max_cards=20)` (checks `find_notes`, adds with one `add_notes` call of `basic` notes),
 `add_people(text, directions=None)` (person notes from e.g. a team page: name + description, photo only if a URL is
 given; asks which directions when `directions` is not given),
+`add_places(text, map, directions=None)` (location notes on one map, coordinates the agent is sure of — spec 056),
 `handle_reports()` (works through active `list_reports` per the server instructions, asks the user where they say to;
 also what a recurring report watcher runs).
 
@@ -410,6 +426,7 @@ ios/
 │   ├── SignInFeature/     the sign-in screen (spec 030c)
     │   ├── AskAIClient/       copy to clipboard + open the chosen AI app, `AIApp` (spec 016)
     │   ├── ActivityClient/    fire-and-forget activity log: file buffer + lazy uploader to `POST /activity` (spec 029)
+    │   ├── ReminderClient/    streak reminder: local notification + background refresh, `ReminderPlan` (spec 055)
     │   ├── DeckWidget/        Home Screen widget + its debug gallery (SwiftUI + WidgetKit, no TCA)
     │   └── DesignSystem/      tokens + reusable views (no TCA)
     └── Tests/<Module>Tests/   TestStore / Swift Testing
@@ -448,6 +465,7 @@ Changes flow up as delegates: `CardEditor.saved` → Deck/App; `Settings.serverC
 | `LA_CARTE_LATENCY_MS` | Mock modes: each Study call (`dueCards`, `upcomingCards`, `stats`, `review`, `reportCard`) waits that long first (spec 040) |
 | `LA_CARTE_DUE_IN` | Mock modes: every card is a started review due that many seconds after launch (negative = already due), served by the real clock (spec 040) |
 | `LA_CARTE_RELEARN_IN` | Mock modes: like `LA_CARTE_DUE_IN`, but every card is `relearning` (last reviewed 10 min before its due), so the 15 s learning lead shows (spec 048) |
+| `LA_CARTE_NOTIFICATIONS=allow` / `deny` / `denied` | DEBUG: fake reminder client, no system prompt; `allow`/`deny` answer the first permission request, `denied` starts denied (spec 055) |
 | `LA_CARTE_KEEP_QUEUE=1` | Keep Study's queue snapshot across a launch that sets `LA_CARTE_API`, `LA_CARTE_API_URL` or `LA_CARTE_API_TOKEN` (otherwise `bootstrap()` deletes it, spec 040) |
 
 On device the theme lives in the **App Group suite** `UserDefaults(suiteName: AppGroup.id)` (spec 007):

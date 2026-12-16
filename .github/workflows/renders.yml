@@ -1,0 +1,54 @@
+name: iOS renders
+# Manual: run the render tests (scripts/ios-test.sh --render) on the CI runner and upload the PNGs as `renders-ios`
+# (docs/ci-cd.md → iOS renders on CI). For looking at new screens when no local simulator is available; no deploy.
+#   gh workflow run renders.yml -f tests="ScreenColorTests/StudyRenders" [--ref <branch>]
+
+on:
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: "Space-separated -only-testing targets in LaCarteKit, e.g. ScreenColorTests, ScreenColorTests/StudyRenders, DesignSystemTests/RenderTests"
+        required: true
+        type: string
+        default: ScreenColorTests
+
+permissions:
+  contents: read
+
+env:  # same simulator and build settings as ci.yml (the scripts' local default, iPhone 17 Pro, is not on the runner)
+  SIMULATOR: ${{ vars.CI_SIMULATOR || 'iPhone 17' }}
+  OS: ${{ vars.CI_IOS_VERSION || 'latest' }}
+  BUILD_SLOTS: 1
+
+jobs:
+  renders:
+    name: iOS renders
+    runs-on: xcode-27
+    timeout-minutes: 40  # all of ScreenColorTests ≈ 14 min in ci.yml's ios-unit
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90  # v1.7.0
+        with:
+          xcode-version: latest-stable
+      - name: Check the test list
+        env:
+          TESTS: ${{ inputs.tests }}
+        run: |
+          ARGS=""
+          for t in $TESTS; do
+            [[ "$t" =~ ^[A-Za-z0-9_]+(/[A-Za-z0-9_]+){0,2}(\(\))?$ ]] || { echo "::error::not a test target: $t"; exit 1; }
+            ARGS="$ARGS -only-testing:$t"
+          done
+          [ -n "$ARGS" ] || { echo "::error::no test given"; exit 1; }
+          echo "ONLY_TESTING=$ARGS" >> "$GITHUB_ENV"
+      - name: Render tests
+        env:
+          LA_CARTE_RENDER_DIR: ${{ runner.temp }}/renders
+        run: scripts/ios-test.sh --render $ONLY_TESTING
+      - name: Upload renders
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
+        with:
+          name: renders-ios
+          path: ${{ runner.temp }}/renders/
+          if-no-files-found: warn
