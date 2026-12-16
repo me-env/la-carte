@@ -6,7 +6,7 @@
 // unit point drawn at the frame's centre; at zoom 1 centred on 0, 0 (the fitted view) a unit point is drawn at
 // `(midX + x·s, midY + y·s)` with `s = min(width, height) / 2` (decision 6).
 
-import { offsetPolyline, type Point, type Rect, type Size } from "./transitMap";
+import { mapMetrics, offsetPolyline, type MapRoundel, type Point, type Rect, type Size } from "./transitMap";
 import type { MapEdge, NetworkMap, NetworkMapStation, TransitLine } from "./types";
 
 /** A size that follows the zoom: `min` at 1×, `max` at `PLACE_MAX_ZOOM` (design notes, "Size curve"). */
@@ -265,7 +265,7 @@ export function casingWidth(edge: MapEdge, zoom: number): number {
 //    `PLACE_LABEL_CLEARANCE`. Take the first clear side that also clears every line stroke (an edge's track grown by
 //    half its casing width) and every landmark of step 1 grown by `PLACE_LABEL_CLEARANCE`; else the clear side with
 //    the least track length under its box (each segment clipped to the box grown by its half casing width), the first
-//    on ties; else the first inside the frame; else the first side.
+//    on ties (lower by at most `TRACK_TIE`); else the first inside the frame; else the first side.
 // 3. A landmark of step 1 whose box, grown by `PLACE_LABEL_CLEARANCE`, overlaps a name of step 2 is dropped.
 
 export type LabelSide =
@@ -368,6 +368,9 @@ export function segmentHitsRect(a: Point, b: Point, r: Rect): boolean {
   return clip(a, b, r) !== null;
 }
 
+/** A side has less track under it only when lower by more than this (px), so a tie keeps the first side (as iOS). */
+const TRACK_TIE = 0.001;
+
 /** The total track length under a label's box, each segment clipped to the box grown by its half width. */
 export function trackUnder(r: Rect, strokes: TrackSegment[]): number {
   let length = 0;
@@ -438,7 +441,7 @@ function chooseSide(
   let fewest = Infinity;
   for (const o of clear) {
     const under = trackUnder(o.rect, strokes);
-    if (under < fewest) [least, fewest] = [o, under];
+    if (under < fewest - TRACK_TIE) [least, fewest] = [o, under];
   }
   return least ?? fits[0] ?? options[0]!;
 }
@@ -460,19 +463,20 @@ export function revealLabels(
   return { answer: a.rect, pick: p.rect };
 }
 
-/** Step 1: the landmarks drawn at this view (decision 10, design notes), clear of the dots and `marks`. */
+/** Step 1: the landmarks drawn at this view (decision 10, design notes), clear of the dots and `marks` (marks or
+ *  boxes already drawn). */
 export function visiblePlaces(
   map: NetworkMap,
   hidden: string[],
   viewport: Viewport,
   frame: Size,
   measure: (name: string) => Size,
-  marks: PlaceMark[] = [],
+  marks: (PlaceMark | Rect)[] = [],
 ): { name: string; rect: Rect }[] {
   if (viewport.zoom < PLACE_MIN_PLACE_ZOOM) return [];
   const dot = placeSize(PLACE_DOT, viewport.zoom) + 2 * PLACE_DOT_CLEARANCE;
   const dots = map.stations.map((s) => markRect({ c: toScreen(viewport, frame, s), diameter: dot }));
-  const markBoxes = marks.map(markRect);
+  const markBoxes = marks.map((m) => ("c" in m ? markRect(m) : m));
   const kept: { name: string; rect: Rect }[] = [];
   for (const place of map.base.places) {
     if (hidden.includes(place.name)) continue;
@@ -509,4 +513,206 @@ export function placeLabels(
   );
   const nameBoxes = [names.answer, ...(names.pick ? [names.pick] : [])];
   return { places: candidates.filter((p) => clearOf(p.rect, nameBoxes)), ...names };
+}
+
+// ---------- A station map card on the network's map (spec 052) ----------
+//
+// A `["map"]` card whose payload has `map.zoom` is drawn by the place map over the network's map, started on its 049
+// window (decision 4), with 049's cues on top: the target, the offered names, and, at the start framing only, the
+// edge roundels ("Design notes"). All in frame px; the same results on iOS (AC 11).
+
+/** At the start framing the 049 window's edge sits this far inside the frame (049's fade band). */
+export const MAP_WINDOW_INSET = mapMetrics.fade;
+/** The target's ring keeps at least this much farther from a name than the name's own dot's ring (049). */
+export const MAP_NAME_TARGET_MARGIN = 12;
+/** Another dot's ring keeps at least this much farther from a name than the name's own dot's ring (049). */
+export const MAP_NAME_DOT_MARGIN = 1;
+/** "Away from the target" includes the sides exactly 90° off it, as 049 (a level dot's above and below):
+ *  `dot(side, away) >= -sin(AWAY_TOLERANCE)`, both unit vectors, as iOS. */
+const AWAY_TOLERANCE = 0.01;
+/** The roundels show until the view moves more than this (px) or zooms by more than this ratio. */
+export const MAP_MOVE_SLOP = 2;
+export const MAP_ZOOM_SLOP = 0.02;
+/** A roundel is dropped when its own line's drawn stroke is farther than this (px) from where it lands. */
+export const MAP_ROUNDEL_SNAP = 4;
+
+/** The start framing (decision 4): centred on the asked station, the window's half-width `halfWidth` (network units)
+ *  spanning half the frame's shorter side minus `MAP_WINDOW_INSET`, then 051's clamp (a terminus at the network's
+ *  edge starts slightly off-centre). */
+export function windowViewport(center: Point, halfWidth: number, frame: Size): Viewport {
+  const s = pxPerUnit(frame, 1);
+  return clampViewport({ zoom: (s - MAP_WINDOW_INSET) / (halfWidth * s), center }, frame);
+}
+
+/** Whether the view left the start framing: its centre moved more than `MAP_MOVE_SLOP` px or its zoom changed by
+ *  more than `MAP_ZOOM_SLOP`. */
+export function hasMoved(start: Viewport, viewport: Viewport, frame: Size): boolean {
+  const moved =
+    Math.hypot(viewport.center.x - start.center.x, viewport.center.y - start.center.y) *
+    pxPerUnit(frame, viewport.zoom);
+  return moved > MAP_MOVE_SLOP || Math.abs(viewport.zoom / start.zoom - 1) > MAP_ZOOM_SLOP;
+}
+
+/** The distance from a point to a box (0 inside it). */
+function distanceTo(p: Point, r: Rect): number {
+  return Math.hypot(Math.max(r.x - p.x, 0, p.x - (r.x + r.width)), Math.max(r.y - p.y, 0, p.y - (r.y + r.height)));
+}
+
+/** The nearest point to `p` on a line's drawn strokes (frame px; a shared edge's lines side by side, as drawn). */
+function nearestOnLine(map: NetworkMap, line: string, viewport: Viewport, frame: Size, p: Point): Point | null {
+  const width = placeSize(PLACE_STROKE, viewport.zoom);
+  let best: Point | null = null;
+  let bestDistance = Infinity;
+  for (const edge of map.edges) {
+    const k = edge.lines.indexOf(line);
+    if (k < 0) continue;
+    const screen = track(map, edge).map((q) => toScreen(viewport, frame, q));
+    const points = offsetPolyline(screen, (k - (edge.lines.length - 1) / 2) * width);
+    for (let i = 0; i + 1 < points.length; i++) {
+      const [a, b] = [points[i]!, points[i + 1]!];
+      const [dx, dy] = [b.x - a.x, b.y - a.y];
+      const t = Math.min(Math.max(((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1), 0), 1);
+      const q = { x: a.x + dx * t, y: a.y + dy * t };
+      const d = Math.hypot(q.x - p.x, q.y - p.y);
+      if (d < bestDistance) [best, bestDistance] = [q, d];
+    }
+  }
+  return best;
+}
+
+/** 049's roundels (laid out on the card's own payload, in the 340 px square) at this view ("Design notes",
+ *  "Roundels"): each centre `p` in window units `(p − 170) / 150`, drawn at the network point
+ *  `center + w · halfWidth`, snapped to its own line's drawn stroke; dropped when that stroke is more than
+ *  `MAP_ROUNDEL_SNAP` px away or the roundel isn't fully inside the frame inset by 2 px. */
+export function startRoundels(
+  map: NetworkMap,
+  roundels: MapRoundel[],
+  center: Point,
+  halfWidth: number,
+  viewport: Viewport,
+  frame: Size,
+): MapRoundel[] {
+  const half = mapMetrics.side / 2;
+  const unit = half - mapMetrics.fade;
+  return roundels.flatMap((roundel) => {
+    const w = { x: (roundel.center.x - half) / unit, y: (roundel.center.y - half) / unit };
+    const p = toScreen(viewport, frame, { x: center.x + w.x * halfWidth, y: center.y + w.y * halfWidth });
+    const at = nearestOnLine(map, roundel.line.line, viewport, frame, p);
+    if (!at || Math.hypot(at.x - p.x, at.y - p.y) > MAP_ROUNDEL_SNAP) return [];
+    if (!inside(roundelRect({ ...roundel, center: at }), frame, 2)) return [];
+    return [{ ...roundel, center: at }];
+  });
+}
+
+export function roundelRect(roundel: MapRoundel): Rect {
+  const height = mapMetrics.roundel;
+  return { x: roundel.center.x - roundel.width / 2, y: roundel.center.y - height / 2, width: roundel.width, height };
+}
+
+/** A side's direction on screen (y down). */
+const direction: Record<LabelSide, Point> = {
+  right: { x: 1, y: 0 },
+  left: { x: -1, y: 0 },
+  above: { x: 0, y: -1 },
+  below: { x: 0, y: 1 },
+  "upper-right": { x: Math.SQRT1_2, y: -Math.SQRT1_2 },
+  "upper-left": { x: -Math.SQRT1_2, y: -Math.SQRT1_2 },
+  "lower-right": { x: Math.SQRT1_2, y: Math.SQRT1_2 },
+  "lower-left": { x: -Math.SQRT1_2, y: Math.SQRT1_2 },
+};
+
+/** 051's eight sides, those within 90° of "away from the target" (target → dot) first, each half in 051's order. */
+export function sidesAway(dot: Point, target: Point): LabelSide[] {
+  const away = { x: dot.x - target.x, y: dot.y - target.y };
+  const length = Math.hypot(away.x, away.y) || 1;
+  const isAway = (side: LabelSide) =>
+    (direction[side].x * away.x + direction[side].y * away.y) / length >= -Math.sin(AWAY_TOLERANCE);
+  return [...sides.filter(isAway), ...sides.filter((side) => !isAway(side))];
+}
+
+/** The offered names at this view ("Design notes", "Names"), nearest first (payload order), each beside its own dot or
+ *  not drawn. A name is drawn only from `PLACE_MIN_PLACE_ZOOM`, with its dot's box inside the frame and
+ *  `PLACE_LABEL_CLEARANCE` clear of the target's box. A side (`sidesAway` order, `labelRect`) is valid when its box is
+ *  (a) inside the frame inset `PLACE_LABEL_INSET`; (b) `PLACE_LABEL_CLEARANCE` clear of the target's box, every other
+ *  dot, `avoid` (the roundels shown) and the names placed before; (c) every other dot's ring at least
+ *  `MAP_NAME_DOT_MARGIN` farther from it than its own dot's ring; (d) the target's ring at least
+ *  `MAP_NAME_TARGET_MARGIN` farther. The first valid side clear of every track (the box grown by the halo, a track by
+ *  half its casing) wins; else the valid side with the least track under it (`trackUnder`, the first unless another
+ *  is lower by more than `TRACK_TIE`). Only the track segments crossing the frame are tested (the same result, cheaper
+ *  while pinching). */
+export function mapNames(
+  map: NetworkMap,
+  viewport: Viewport,
+  frame: Size,
+  target: NetworkMapStation,
+  names: string[],
+  measure: (name: string) => Size,
+  avoid: Rect[] = [],
+): { name: string; rect: Rect }[] {
+  if (viewport.zoom < PLACE_MIN_PLACE_ZOOM) return [];
+  const targetAt = toScreen(viewport, frame, target);
+  const targetRadius = mapMetrics.target / 2;
+  const targetBox = markRect({ c: targetAt, diameter: mapMetrics.target });
+  const dot = placeSize(PLACE_DOT, viewport.zoom);
+  const dots = map.stations.map((s) => ({ name: s.name, c: toScreen(viewport, frame, s) }));
+  const whole = { x: 0, y: 0, ...frame };
+  const strokes = trackSegments(map, viewport, frame).filter((s) => segmentHitsRect(s.a, s.b, whole));
+  const placed: { name: string; rect: Rect }[] = [];
+  for (const name of names) {
+    const own = dots.find((d) => d.name === name);
+    if (!own || name === target.name) continue;
+    const ownBox = markRect({ c: own.c, diameter: dot });
+    if (!inside(ownBox, frame) || !clearOf(ownBox, [targetBox])) continue;
+    const others = dots.filter((d) => d !== own);
+    const obstacles = [
+      targetBox,
+      ...others.map((d) => markRect({ c: d.c, diameter: dot })),
+      ...avoid,
+      ...placed.map((p) => p.rect),
+    ];
+    const size = measure(name);
+    const valid = sidesAway(own.c, targetAt)
+      .map((side) => labelRect(own.c, dot, size, side))
+      .filter((rect) => {
+        if (!inside(rect, frame, PLACE_LABEL_INSET) || !clearOf(rect, obstacles)) return false;
+        const mine = distanceTo(own.c, rect) - dot / 2;
+        return (
+          others.every((d) => distanceTo(d.c, rect) - dot / 2 >= mine + MAP_NAME_DOT_MARGIN) &&
+          distanceTo(targetAt, rect) - targetRadius >= mine + MAP_NAME_TARGET_MARGIN
+        );
+      });
+    const open = valid.find((rect) =>
+      strokes.every((s) => !segmentHitsRect(s.a, s.b, grow(rect, s.halfWidth + mapMetrics.halo))),
+    );
+    let rect = open;
+    if (!rect) {
+      let fewest = Infinity;
+      for (const r of valid) {
+        const under = trackUnder(r, strokes);
+        if (under < fewest - TRACK_TIE) [rect, fewest] = [r, under];
+      }
+    }
+    if (rect) placed.push({ name, rect });
+  }
+  return placed;
+}
+
+/** A station map card's labels: the names first (`mapNames`, clear of the roundels shown), then the landmarks (051
+ *  step 1, clear of the target, the names and the roundels), as iOS. */
+export function mapCardLabels(
+  map: NetworkMap,
+  hidden: string[],
+  viewport: Viewport,
+  frame: Size,
+  measure: (kind: "station" | "place", name: string) => Size,
+  target: NetworkMapStation,
+  names: string[],
+  roundels: MapRoundel[],
+): { places: { name: string; rect: Rect }[]; names: { name: string; rect: Rect }[] } {
+  const roundelBoxes = roundels.map(roundelRect);
+  const placed = mapNames(map, viewport, frame, target, names, (name) => measure("station", name), roundelBoxes);
+  const targetMark = { c: toScreen(viewport, frame, target), diameter: mapMetrics.target };
+  const marks = [targetMark, ...placed.map((p) => p.rect), ...roundelBoxes];
+  const places = visiblePlaces(map, hidden, viewport, frame, (name) => measure("place", name), marks);
+  return { places, names: placed };
 }

@@ -1,12 +1,16 @@
 // StudyStore on place cards (spec 051 decisions 4, 7; ACs 13–15, 18, 19, 21): select, move, confirm after 0.3 s,
-// reveal with or without a pick, the network map fetched once per version, retry. A controlled clock (fake timers).
+// reveal with or without a pick, the network map fetched once per version, retry; station map cards' maps (spec 052
+// AC 12). A controlled clock (fake timers).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../src/lib/api";
 import type { Card, NetworkMap } from "../src/lib/types";
-import { basicCard, settle, studyStore } from "./fakes";
+import { basicCard, settle, studyStore, withoutZoom } from "./fakes";
 import chateletPlace from "./fixtures/place/chatelet-place.json";
 import laDefensePlace from "./fixtures/place/la-defense-place.json";
 import parisNetworkMap from "./fixtures/place/paris-network-map.json";
+import chateletLines from "./fixtures/station-map/chatelet-lines.json";
+import chateletMap from "./fixtures/station-map/chatelet-map.json";
+import laDefenseMap from "./fixtures/station-map/la-defense-map.json";
 
 const chatelet = chateletPlace as unknown as Card;
 const laDefense = { ...(laDefensePlace as unknown as Card), id: "la-defense" };
@@ -132,5 +136,36 @@ describe("network maps (decision 4)", () => {
     expect(store.networkMapFor(chatelet)?.version).toBe(paris.version);
     store.retryNetworkMap(); // cached: no request
     expect(api.networkMap).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("station map cards' network maps (spec 052 decision 8)", () => {
+  const map1 = { ...(chateletMap as unknown as Card), id: "map-1" };
+  const map2 = { ...(laDefenseMap as unknown as Card), id: "map-2" };
+
+  it("two map cards and a place card of one network make one request (AC 12)", async () => {
+    const { store, api } = await loaded([map1, map2, chatelet]);
+    expect(api.networkMap).toHaveBeenCalledTimes(1);
+    expect(api.networkMap).toHaveBeenCalledWith(map1.transit!.map!.zoom!.network_id);
+    expect(store.networkMapFor(map1)?.version).toBe(map1.transit!.map!.zoom!.version);
+    for (const next of ["map-2", chatelet.id]) {
+      store.reveal();
+      store.rate("good");
+      await settle();
+      expect(store.card?.id).toBe(next);
+      expect(store.networkMapFor(store.card)?.stations.length).toBe(321);
+    }
+    expect(api.networkMap).toHaveBeenCalledTimes(1);
+  });
+
+  it("no request for a map card without zoom (an older server) or a lines card", async () => {
+    const { store, api } = await loaded([withoutZoom(map1), chateletLines as unknown as Card]);
+    expect(api.networkMap).not.toHaveBeenCalled();
+    expect(store.networkMapFor(store.card)).toBeUndefined();
+  });
+
+  it("a failed load leaves the card without its network map (it keeps 049's map)", async () => {
+    const { store } = await loaded([map1], { networkMap: [new ApiError("offline")] });
+    expect([store.networkMapFailed, store.networkMapFor(map1)]).toEqual([true, undefined]);
   });
 });

@@ -35,3 +35,10 @@ if (!("getBBox" in SVGElement.prototype)) {
     configurable: true, // a test can stand in for the browser's hinting (StudyMap.test.ts)
   });
 }
+
+// No Web Animations: a Svelte transition's animation finishes at once (the station map's roundels fade out, spec 052).
+Element.prototype.animate ??= function () {
+  const animation = { onfinish: null as (() => void) | null, playState: "finished", currentTime: 0, cancel() {} };
+  queueMicrotask(() => animation.onfinish?.());
+  return animation as unknown as Animation;
+};

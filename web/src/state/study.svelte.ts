@@ -103,7 +103,8 @@ export class StudyStore {
   /** The index in `history` of the past card shown; null = the live card (or caught up). */
   revisiting = $state<number | null>(null);
   isRerating = $state(false);
-  /** Network maps for place cards, by `Transit.place.version` (spec 051 decision 4): fetched once each. */
+  /** Network maps for place cards and station map cards, by `Transit.place.version` or `Transit.map.zoom.version`
+   *  (spec 051 decision 4, spec 052 decision 8): fetched once each. */
   networkMaps = $state.raw<Record<string, NetworkMap>>({});
   networkMapFailed = $state(false);
 
@@ -196,9 +197,9 @@ export class StudyStore {
     return this.placePick !== null && !this.isRevealed && this.revisiting === null;
   }
 
-  /** The network map a place card is drawn on, once loaded. */
+  /** The network map a place card or a station map card is drawn on, once loaded. */
   networkMapFor(card: Card | undefined): NetworkMap | undefined {
-    const version = card?.transit?.place?.version;
+    const version = networkMapOf(card)?.version;
     return version === undefined ? undefined : this.networkMaps[version];
   }
 
@@ -328,10 +329,11 @@ export class StudyStore {
 
   // ---------- Network maps (spec 051) ----------
 
-  /** Fetches the map of the shown, live and next place card when it isn't cached or on its way (AC 21). */
+  /** Fetches the map of the shown, live and next place or station map card when it isn't cached or on its way
+   *  (051 AC 21, 052 AC 12). */
   private loadNetworkMaps() {
     for (const card of [this.revisited?.card, this.cards[0], this.cards[1]]) {
-      const place = card?.transit?.place;
+      const place = networkMapOf(card);
       if (!place || place.version in this.networkMaps || this.mapsInFlight.has(place.version)) continue;
       const version = place.version;
       this.mapsInFlight.add(version);
@@ -681,4 +683,9 @@ function textField(card: Card, side: Side): string {
 /** Updates the note's field and the card's rendered side together, as the server would. */
 function withText(card: Card, side: Side, value: string): Card {
   return { ...card, fields: { ...card.fields, [textField(card, side)]: value }, [side]: value };
+}
+
+/** The network map a card is drawn on: a place card's (051), or a station map card's with `zoom` (052). */
+function networkMapOf(card: Card | undefined): { network_id: string; version: string } | undefined {
+  return card?.transit?.place ?? card?.transit?.map?.zoom ?? undefined;
 }
