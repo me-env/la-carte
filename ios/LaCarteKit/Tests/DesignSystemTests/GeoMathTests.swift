@@ -130,7 +130,8 @@ struct GeoMathTests {
     #expect(!GeoMath.isOnPin(CGPoint(x: mark.x + 16, y: mark.y + 16), pin: pin, viewport: viewport))
   }
 
-  /// Decision 9: the reveal frames the answer and the pick 44 pt inside the frame; the answer alone keeps the zoom.
+  /// Decision 9: the reveal frames the answer and the pick 44 pt inside the frame, never past the start zoom; the
+  /// answer alone keeps the zoom.
   @Test func revealFraming() throws {
     let size = CGSize(width: 342, height: 470)
     let lyon = try #require([Card].geoFixtures[0].geo)
@@ -138,13 +139,15 @@ struct GeoMathTests {
     let start = GeoMath.startViewport(lyon.start, map: map, size: size)
     let answer = GeoMath.project(map, lat: lyon.lat, lon: lyon.lon)
     let pick = CGPoint(x: 0.523157, y: -0.086152)  // taps.json: 149 km away
-    let framed = start.framing(answer: answer, pick: pick)
+    let framed = GeoMath.revealFraming(start, start: lyon.start, answer: answer, pick: pick)
     for point in [answer, pick] {
       let drawn = framed.point(point.x, point.y)
       let inside = CGRect(origin: .zero, size: size).insetBy(dx: 44 - 1e-6, dy: 44 - 1e-6)
       #expect(inside.contains(drawn), "\(drawn)")
     }
-    #expect(framed.zoom <= map.maxZoom)
+    #expect(framed.zoom <= start.zoom)
+    let near = CGPoint(x: answer.x + 0.001, y: answer.y)
+    #expect(GeoMath.revealFraming(start, start: lyon.start, answer: answer, pick: near).zoom == start.zoom)
     let alone = start.framing(answer: answer, pick: nil)
     #expect(alone.zoom == start.zoom)
     #expect(alone.center == answer)

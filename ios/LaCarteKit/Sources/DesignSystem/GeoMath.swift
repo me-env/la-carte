@@ -62,6 +62,16 @@ public enum GeoMath {
     .clamped()
   }
 
+  /// The revealed view (decision 9): 051's framing of the answer and the pick, never zoomed in past the card's start
+  /// view.
+  public static func revealFraming(
+    _ viewport: PlaceMap.Viewport, start: GeoStart, answer: CGPoint, pick: CGPoint?
+  ) -> PlaceMap.Viewport {
+    var framed = viewport.framing(answer: answer, pick: pick)
+    framed.zoom = min(framed.zoom, 1 / start.halfWidth)
+    return framed.clamped()
+  }
+
   /// A tap this close to the pin's centre confirms it (decision 8); farther, it moves the pin.
   public static func isOnPin(_ tap: CGPoint, pin: CGPoint, viewport: PlaceMap.Viewport) -> Bool {
     let mark = viewport.point(pin.x, pin.y)

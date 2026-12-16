@@ -218,6 +218,8 @@ public enum Theme {
     // The geo map (spec 056 "Design notes"): a location card's map of France, Paris or the world, with 054's frame.
     /// The sea and lakes: one step deeper than `mapWater`, so the coast stays readable on `placeTint`.
     public static let mapSea = ThemeColor(light: 0xC2D6E2, dark: 0x263846, forest: 0x18393A)
+    /// Rivers: the sea's colour for now (spec 056 design notes; may get their own).
+    public static let mapRiver = mapSea
     public static let placeRiver: ClosedRange<CGFloat> = 1...2.5
     /// Land borders only (coasts are the land/sea step), in `secondaryInk`.
     public static let placeBorder: ClosedRange<CGFloat> = 0.5...1.5

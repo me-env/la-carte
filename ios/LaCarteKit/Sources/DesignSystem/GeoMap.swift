@@ -78,19 +78,23 @@ public struct GeoMap: View {
   /// Decision 9: the answer and the pick framed, or the answer alone (right, or no pin).
   private func framed(_ viewport: PlaceMap.Viewport) -> PlaceMap.Viewport {
     guard answer != nil else { return viewport }
-    return viewport.framing(answer: target, pick: pin)
+    return GeoMath.revealFraming(viewport, start: start, answer: target, pick: pin)
   }
 }
 
 extension View {
-  /// 054's borderless map slot: every edge fades into the card over `placeFeather`, the corners round, so the map
-  /// reads as more map past its edge. Loading and error states sit in the same slot.
-  public func placeMapFeather() -> some View {
+  /// 054's borderless map slot: the edges of `axes` fade into the card over `placeFeather` (both: the corners round),
+  /// so the map reads as more map past its edge. Loading and error states sit in the same slot.
+  public func placeMapFeather(_ axes: Axis.Set = [.horizontal, .vertical]) -> some View {
     clipped().mask {
       GeometryReader { proxy in
         let size = proxy.size
-        Self.feather(Theme.Station.placeFeather / max(size.width, 1), startPoint: .leading, endPoint: .trailing)
-          .mask(Self.feather(Theme.Station.placeFeather / max(size.height, 1), startPoint: .top, endPoint: .bottom))
+        let band = (
+          x: axes.contains(.horizontal) ? Theme.Station.placeFeather / max(size.width, 1) : 0,
+          y: axes.contains(.vertical) ? Theme.Station.placeFeather / max(size.height, 1) : 0
+        )
+        Self.feather(band.x, startPoint: .leading, endPoint: .trailing)
+          .mask(Self.feather(band.y, startPoint: .top, endPoint: .bottom))
       }
     }
   }
@@ -211,7 +215,7 @@ extension GeoMap {
         paths.roads.applying(transform), with: .style(Theme.Station.mapRoadColor), style: line(size(Theme.Station.placeRoad))
       )
       context.stroke(
-        paths.rivers.applying(transform), with: .style(Theme.Station.mapSea), style: line(size(Theme.Station.placeRiver))
+        paths.rivers.applying(transform), with: .style(Theme.Station.mapRiver), style: line(size(Theme.Station.placeRiver))
       )
       context.stroke(
         paths.borders.applying(transform), with: .style(highContrast ? Theme.ink : Theme.secondaryInk),
