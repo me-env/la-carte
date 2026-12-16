@@ -73,8 +73,13 @@ it** (a marker is shown on the map, the user says the name, then reveals and rat
    (051's selected mark) and turns on `placeTint`; a tap elsewhere moves it; a tap within 22 pt of the pin ≥ 0.3 s
    after it was dropped or moved confirms (< 0.3 s: nothing); `study.reveal` confirms the pin or, without one, gives
    up. Pan and pinch never move the pin.
-9. **Reveal and grading.** On reveal the map animates to frame the answer and the pin (051 decision 7 framing, 44 pt
-   margins, clamped to 1…`max_zoom`; the answer alone when right or no pin), then freezes. The answer gets 049's
+9. **Reveal and grading.** On reveal the map animates to frame the answer and the pin, then freezes. **Framing rule**
+   (shared, both clients, AC 22): centre = 051 decision 7's (the box around answer + pin; the answer alone when right
+   or no pin), then the geo centre clamp; `fitZoom` = the largest zoom that keeps that box 44 pt inside the left and
+   right edges and 64 pt inside the top and bottom (clear of the 48 pt fade), clamped to 1…`max_zoom`;
+   **`zoom = min(fitZoom, startZoom)`** with `startZoom = 1 / start.half_width`. The reveal may zoom out to fit the
+   pin, never in past the start view: zooming in on the answer threw away the context the user had just oriented by
+   (design-critic, 056 r1). The zoom the user reached while hidden does not count. The answer gets 049's
    target ring with the name; a pin that isn't "Right" stays as 051's pick mark (no name). The distance is the
    great-circle (haversine, R = 6371.0088 km) between the unprojected pin and the note's position. Result line under
    the map: `≤ right_km` "Right"; `≤ close_km` "Close · 34 km away"; farther "340 km away"; no pin: nothing.
@@ -85,8 +90,8 @@ it** (a marker is shown on the map, the user says the name, then reveals and rat
    question 1.
 10. **Name card.** The map, centred on the target at the start zoom, shows a marker there (049's target ring, no
     label); pan and pinch work while hidden (zoom out to orient), taps do nothing. No free text: the user says the
-    name to themselves, taps `study.reveal`, the name appears beside the marker and in the answer row under the map
-    (054's slot), then rates. Same as every other card in the app.
+    name to themselves, taps `study.reveal`, the name appears in the answer row under the map (054's slot) and
+    nowhere on the map (the marker already points at it; one answer, said once), then rates. Same as every other card in the app.
 11. **Area maps are fetched once per `version`**: `GET /maps/{map}` returns `AreaMap`; the card carries only
     `geo = {angle, map, version, lat, lon, start}`. Clients cache maps in memory by `version` (051 pattern). The
     position is in the card (`fields.position` already exposes it); clients never draw it before the reveal on a
@@ -94,7 +99,8 @@ it** (a marker is shown on the map, the user says the name, then reveals and rat
 12. **No bundled starter set.** Agents add places on request (`add_notes`; a new prompt `add_places`), checking
     coordinates they are sure of (a city's centre, a landmark's own point). A bundled set would need set machinery
     like `add_network` for content any agent writes in one call. QA uses the fixtures below. See open question 3.
-13. **In the app**: a location note is read-only in the editor (like a station: name, map, position, its cards
+13. **In the app**: a location note is read-only in the editor (like a station: name, map, position shown as
+    "45.7640° N, 4.8357° E" (the stored 4 decimals, absolute values, `N`/`S`, `E`/`W`, `°` U+00B0), its cards
     "Place it" / "Name it", Delete); the Add sheet does not offer the type (no map picker in v1). The Cards filter
     (045) gains "Places".
 14. **Text versions** (`Card.front` / `back`, for agents and `quiz_me`): place `Place on the map (France): Lyon` /
@@ -132,17 +138,17 @@ it** (a marker is shown on the map, the user says the name, then reveals and rat
 | 13 | A tap on the map drops `study.geo.pin` at the tap (centre within 2 pt) and turns on `placeTint`; no request is sent; a tap elsewhere moves it; pan / pinch never move it | UI (both, light + dark) + unit |
 | 14 | A tap within 22 pt of the pin ≥ 0.3 s after it was placed reveals; < 0.3 s does nothing (unit with a controlled clock; UI: `doubleTap()` leaves the card hidden with the pin) | unit + UI |
 | 15 | Pin on Lyon's projected point, confirmed: `study.geo.answer` at the target labelled "Lyon", `study.geo.result` "Right", no `study.geo.pick`, tint off, map frozen (pan / pinch / tap change nothing) | UI (both) |
-| 16 | Pin ≈ 40 km from Lyon: "Close · <d> km away"; ≈ 150 km: "<d> km away"; both show `study.geo.pick` and `study.geo.answer` inside the frame (decision 9 framing); `d` matches the shared fixture's haversine ± 0.5 km | UI (both) + unit (framing, text) |
+| 16 | Pin ≈ 40 km from Lyon: "Close · <d> km away"; ≈ 150 km: "<d> km away"; both show `study.geo.pick` and `study.geo.answer` inside the frame (decision 9 framing), at a zoom ≤ the start zoom; `d` matches the shared fixture's haversine ± 0.5 km | UI (both) + unit (framing, text) |
 | 17 | `study.reveal` with a pin confirms it (as #15/#16); without one: the answer framed and named, `study.geo.result` empty | UI + unit |
 | 18 | Hidden name card (Brest): `study.geo.marker` at the frame centre (± 2 pt) at the start zoom; the name appears nowhere (screen, accessibility tree, web DOM); pan / pinch work; a tap on the map changes nothing | UI (both) |
-| 19 | Name card revealed: "Brest" beside the marker (`study.geo.answer`) and in the answer row (`study.back`); map frozen; rating row shown | UI (both) |
+| 19 | Name card revealed: "Brest" in the answer row (`study.back`) and no text on the map; the marker is `study.geo.answer` (label "Brest"); map frozen; rating row shown | UI (both) |
 | 20 | Rating unchanged on both angles: the user's rating is sent (`POST /cards/{id}/review`), nothing pre-selected; the next card starts at its own `start` with no pin | UI + unit |
 | 21 | Area maps are fetched once per `version`: two consecutive `france` cards make one `areaMap` request | unit |
-| 22 | Pure geo model, identical on iOS and web on the shared fixtures (`api/tests/fixtures/geo/`): project / unproject, haversine, verdict and distance text, start viewport from `start`, pin hit test, reveal framing | unit (both) |
+| 22 | Pure geo model, identical on iOS and web on the shared fixtures (`api/tests/fixtures/geo/`): project / unproject, haversine, verdict and distance text, start viewport from `start`, pin hit test, reveal framing (decision 9: zoom never above the start zoom) | unit (both) |
 | 23 | Paris map cards (Eiffel Tower place, Arc de Triomphe name): Seine, parks, roads and coloured metro tracks; no station dots, no labels | UI (both, screenshot) |
 | 24 | World place card (Tokyo): land, sea and borders; pin and reveal work at the world scale ("Right" on Tokyo's point) | UI (both) |
 | 25 | Gestures as 051 decision 8 on both angles: hidden, a long press on the map opens the app-section Study menu and drops no pin; revealed, a double tap opens the quick report, a long press the full menu; the left-edge swipe shows the past card | UI (regression) |
-| 26 | Editor: a location note opens read-only (`editor.location`): name, map ("France"), position, cards "Place it" / "Name it"; Delete removes it; the Add sheet's type choice is unchanged (no location) | UI (both) + unit |
+| 26 | Editor: a location note opens read-only (`editor.location`): name, map ("France"), position "45.7640° N, 4.8357° E" (decision 13), cards "Place it" / "Name it"; Delete removes it; the Add sheet's type choice is unchanged (no location) | UI (both) + unit |
 | 27 | The Cards filter (045) offers "Places" and shows only location notes; a row shows the name and the map's display name | UI (both) |
 | 28 | `DecodingTests` / `decoding.test.ts` decode real location `Card`s (both angles), a `Note`, and the `france` and `paris` `AreaMap`s; a card without `geo` still decodes | unit |
 | 29 | Light, dark, forest: land, sea, borders, rivers, pin, marks and labels in tokens; metro line colours unaltered | UI (screenshot) |
@@ -189,7 +195,7 @@ position. No table or column change, no migration.
   side by side as 051); `lines`: `TransitLine`s in network order (Paris), else empty.
 - `version`: first 12 hex characters of the SHA-256 of the JSON without `version`; cached (`functools.cache`).
 - Data: `france` and `world` are built by `api/scripts/build_areamaps.py` from Natural Earth (public domain; 10m
-  countries, lakes and rivers with scalerank ≤ 6 for `france`; 50m countries and lakes for `world`), simplified to
+  countries, lakes and rivers with scalerank ≤ 6 plus the Saône, Doubs and Dordogne, joined and smoothed, for `france`; 50m countries and lakes for `world`), simplified to
   the caps in AC 6/8, written to `api/src/la_carte_api/maps/{france,world}.json` (committed) with
   `maps/SOURCES.md`. `paris` is built at runtime from the Paris bundle and base map (attribution = 049's).
 - `geo.py` (new): `MAPS`, `project`, `unproject`, `parse_position`, `check_on_map`, `start_view(card, note)`,
@@ -230,7 +236,7 @@ No new feature module; the map is a `DesignSystem` view, the state lives in `Stu
   roads and tracks in one `Canvas` (051's base and track drawing reused), names as SwiftUI `Text` after reveal only.
   `PlaceMap.Viewport` gains `maxZoom` (default `placeMaxZoom`) and a clamp mode (geo: centre within −1…1).
   `GeoMath` (pure, AC 22): `project`, `unproject`, `haversineKm`, `verdict(map:target:pick:) -> String?`,
-  `startViewport(start:size:)`. Gestures and frame (`.placeMapFrame()`) as 051/054. Gallery: France front, pinned,
+  `startViewport(start:size:)`. Gestures as 051/054; frame `.mapCardFrame()` (Design notes, revision 1). Gallery: France front, pinned,
   close; Paris name; world front.
 - **StudyFeature State**: `geoPin: GeoPoint?` (unit x, y), `geoPinnedAt: Date?`, `areaMaps: [String: AreaMap]` (by
   `version`), `areaMapFailed = false`. `isPlacePending` also true when `geoPin != nil && !isRevealed` (one tint).
@@ -286,9 +292,20 @@ UI tests compute a target's screen point from the fixture: `p = project(lat, lon
 offsets in km via `km_per_unit`. No VoiceOver or text-size tests (owner rule until release).
 
 ## Design notes (design-lead, 2026-12-16)
-Base: 051's place card as polished by 054 revision 3 (owner-approved): the 470 pt borderless map with the 24 pt
-feather, the name + map pair centred in the stage and lifted 8 pt, the answer row hanging 24 pt under the map, no
-hint on the question side. Everything below adds to that; nothing in 054's layout changes. **No text, dot or mark on
+Base: 051's place card as polished by 054 revision 3 (owner-approved): the 470 pt borderless map, the name + map
+pair centred in the stage and lifted 8 pt, the answer row hanging 24 pt under the map, no hint on the question side.
+Everything below adds to that. **One change to the frame (revision 1, after design-critic's 3/5 on the first web
+renders):** a geo map runs the **full width of the screen / window** (no 24 pt column inset), 470 pt tall as 054, and
+fades to the paper over **48 pt at the top and bottom only**, no fade at the sides. Why: on sea views the sea fill
+inside a 24 pt feather on all four sides read as a blue box, i.e. the border the owner rejected in 054; leaving
+through the screen edges the sea reads as "more map", as in Apple Maps. Everything 054 approved stays: the block
+centred vertically (not pushed up), no border, no hairline, no radius. The left 20 pt strip stays the past-card edge
+swipe (038, AC 25): a drag starting there is the swipe, not a pan. iOS: one modifier `.mapCardFrame()` (full width,
+`mask` of a vertical `LinearGradient` clear → opaque over `Theme.Station.mapCardFade` = 48 at both ends); web one
+class, the same mask in px. Fade under Reduce Motion / Increase Contrast: unchanged (it is static).
+**054's station place card follows** (same modifier), so both map cards look the same; it is a change to an approved
+screen, so design-lead runs the blind A/B (current 054 vs full width) on the 056b renders first, and if it does not
+clearly win the station card keeps 054's frame and only geo maps use `.mapCardFrame()`. **No text, dot or mark on
 any base map before the reveal**: the map's own shapes (coasts, borders, rivers, the Seine, the metro lines) are the
 only orientation. design-lead adds a "Geo map" section to `docs/design-system.md` (next to "Place map") with 056b.
 
@@ -300,8 +317,8 @@ only orientation. design-lead adds a "Geo map" section to `docs/design-system.md
 | Part | Decision | iOS (`Theme.Station`) | Web |
 |---|---|---|---|
 | Land (france, world) | The card's paper: `background`, `placeTint` while a pin is pending (051 rule: land, halos and the pin's halo share the one paper, no stripes). Land polygons are filled, not stroked: a country's edge is drawn only where `borders` says so, so coasts have no line (the land/sea step is the coast, as Apple Maps) | paper = current card paper | `fill="var(--color-place-paper)"` |
-| Sea and lakes (france, world) | New token `mapSea`, one step deeper than 049's `mapWater`: light `#C2D6E2`, dark `#263846`, forest `#18393A`. Why not `mapWater`: against the pending tint it falls to 1.09:1 light, 1.13 dark, 1.04 forest, so the coast vanishes the moment the user drops a pin. `mapSea` keeps 1.43 / 1.44 / 1.44:1 on `background` and 1.24 / 1.27 / 1.29:1 on `placeTint`, with the blue hue on top of that. Drawn as one fill of the whole canvas (the sea is "not land"), then land, then lakes (`water`) in `mapSea` on top. The 24 pt feather fades it into the card like 054's map, so the edge reads as "more map". No wrap at the antimeridian in v1: past x = ±1 the world map is sea | `mapSea = ThemeColor(light: 0xC2D6E2, dark: 0x263846, forest: 0x18393A)` | `--map-sea: light-dark(#C2D6E2, #263846)`, forest `#18393A`; `--color-map-sea` |
-| Rivers (france) | `mapSea`, round caps and joins, 1 → 2.5 pt on the curve (≈ 1.5 pt at France's start): visible enough to orient by ("near the Rhône"), quieter than borders. Under the borders | `placeRiver: ClosedRange<CGFloat> = 1...2.5` | `PLACE_RIVER` |
+| Sea and lakes (france, world) | New token `mapSea`, one step deeper than 049's `mapWater`: light `#C2D6E2`, dark `#263846`, forest `#18393A`. Why not `mapWater`: against the pending tint it falls to 1.09:1 light, 1.13 dark, 1.04 forest, so the coast vanishes the moment the user drops a pin. `mapSea` keeps 1.43 / 1.44 / 1.44:1 on `background` and 1.24 / 1.27 / 1.29:1 on `placeTint`, with the blue hue on top of that. Drawn as one fill of the whole canvas (the sea is "not land"), then land, then lakes (`water`) in `mapSea` on top. It leaves through the screen's sides and fades into the paper over the 48 pt top and bottom fade (frame above), so it never reads as a box. No wrap at the antimeridian in v1: past x = ±1 the world map is sea | `mapSea = ThemeColor(light: 0xC2D6E2, dark: 0x263846, forest: 0x18393A)` | `--map-sea: light-dark(#C2D6E2, #263846)`, forest `#18393A`; `--color-map-sea` |
+| Rivers (france) | Own token `mapRiver` (revision 1: in `mapSea` a 1.5 pt line was 1.43:1 light and 1.44:1 forest, near invisible in dark/forest; a line needs more contrast than a fill). Light `#8AAEC4`, dark `#3E5A70`, forest `#2F6461`: same blue family as the sea, ≥ 2.2:1 on `background` and ≥ 1.9:1 on `placeTint` in every theme, still quieter than borders (2.6 / 5.0 / 5.6). Round caps and joins, 1 → 2.5 pt on the curve (≈ 1.5 pt at France's start): visible enough to orient by ("near the Rhône"). Under the borders. Lakes stay `mapSea` fills; Paris's Seine stays `mapWater` (a fill) | `mapRiver = ThemeColor(light: 0x8AAEC4, dark: 0x3E5A70, forest: 0x2F6461)`; `placeRiver: ClosedRange<CGFloat> = 1...2.5` | `--map-river: light-dark(#8AAEC4, #3E5A70)`, forest `#2F6461`; `--color-map-river`; `PLACE_RIVER` |
 | Borders (france, world) | Land borders only, `secondaryInk` (2.6:1 light, 5.0 dark, 5.6 forest on paper), solid, round joins, 0.5 → 1.5 pt (≈ 0.85 pt at France's start, ≈ 1 pt at World's). Solid, not dashed: at these widths a dash reads as noise. Above rivers and lakes. Increase Contrast: `ink` | `placeBorder: ClosedRange<CGFloat> = 0.5...1.5` | `PLACE_BORDER`; `--color-ink-secondary` (`prefers-contrast: more`: ink) |
 | Paris base | 051's base exactly, on the paper (no land, no sea fill: `land` is empty): the Seine and lakes in `mapWater`, parks `mapPark`, roads `mapRoadColor` on `placeRoad` (0.75 → 3), so the user sees the map they already study on station cards | reuse | reuse |
 | Paris tracks | 051's lines, unaltered colours, `placeStroke` 2 → 5 with the paper casing `placeCasing`, shared edges side by side (049 rule), round caps at the termini. **No station dots, no roundels, no line numbers, no landmark labels**: a dot would read as a candidate answer, a label *is* one. A junction of lines is still visible (it is geography, not a name) | reuse; the drawing skips the dot pass | reuse; no dot `<g>` |
@@ -309,16 +326,17 @@ only orientation. design-lead adds a "Geo map" section to `docs/design-system.md
 | Pin (place, hidden) | 051's selected mark at the tap point: solid `ink` dot 16 pt, 3 pt halo in the current paper, fixed size; appears with scale 0.6 → 1 + fade (`Motion.standard`; Reduce Motion: fade only); moving it fades the old one out and the new one in; `.sensoryFeedback(.selection)` on drop and move, none on confirm. A dot, not a teardrop pin: the tapped point is its centre, no tip to guess. Confirm target 22 pt radius (decision 8) | reuse `placeSelected`, `placeSelectedHalo` | reuse |
 | Tint | 051's `placeTint` on the whole card, map land included, while `geoPin != nil` and hidden; back to `background` on reveal. The sea stays `mapSea` (that is why it exists) | reuse | reuse |
 | Marker (name, hidden) | 049's target ring at the target: 26 pt, 4 pt `ink` ring, paper fill, fixed size, **no label**, at the frame centre at start and moving with the map while the user pans or pinches. It *is* the answer mark: on reveal only the name fades in beside it (nothing moves, nothing swaps). Not `accent`: pink is for small amounts and would read as a status | reuse `mapTarget`, `mapTargetRing` | reuse |
-| Answer (revealed, both angles) | The same target ring + its name: `mapLabelFont` (`.footnote`) `ink`, `mapHalo` 2 pt paper halo, placed by 051's side order (right, left, above, below, then the four diagonals), clear of the pick and, on Paris, of the tracks. Ring: scale 0.6 → 1 + fade on a place card (`Motion.standard`, Reduce Motion: fade), already there on a name card; name: fade | reuse | reuse |
+| Answer (revealed) | Place card: the same target ring + its name (it tells the ring from the pick). Name card: the ring only, **no label** (revision 1: the name was shown twice; the answer row under the map is the card's answer, as on every card, and the marker already points). Place card label: `mapLabelFont` (`.footnote`) `ink`, `mapHalo` 2 pt paper halo, placed by 051's side order (right, left, above, below, then the four diagonals), clear of the pick and, on Paris, of the tracks. Ring: scale 0.6 → 1 + fade on a place card (`Motion.standard`, Reduce Motion: fade), already there on a name card (nothing on the map changes on its reveal); label: fade | reuse | reuse |
 | Pick (revealed, not "Right") | 051's pick mark: `recededInk` dot 16 pt, paper × (7 pt, 1.5 pt round caps), 3 pt halo, **no name** (the pin has none). On "Right" the pin fades out as the ring comes in (AC 15: no pick). Never red | reuse `placePickCross`, `placePickCrossWidth` | reuse |
-| Reveal framing | 051's: the viewport animates to frame answer + pick with 44 pt margins (clear of the 24 pt feather), clamped to 1…`max_zoom`, `Motion.standard`; Reduce Motion: jump. The answer alone when right or no pin | | |
+| Reveal framing | Decision 9's rule: margins 44 pt left/right, 64 pt top/bottom (48 pt fade + 16), `zoom = min(fitZoom, startZoom)`, so a near pick pans without zooming in and a far one zooms out to fit. `Motion.standard`; Reduce Motion: jump. The answer alone when right or no pin (then: centred on it at the start zoom) | `GeoMath.revealViewport` | `lib/geoMap.ts` `revealViewport` |
 | Result line (place) | 054's answer row with no roundels: one line, centred, `placeAnswerGap` (24) under the map, `.subheadline`. "Right" in `ink`; "Close · 34 km away": "Close" in `ink`, " · 34 km away" in `secondaryInk`; "340 km away" all `secondaryInk`; no pin: empty. The verdict word carries the result, the number is its detail; no colour, no icon, no score (the rating stays the user's). Fades in on reveal (`Motion.standard`). Text exactly as decision 9 (`1,250 km`, `0.4 km`) | `placeResultFont` | `text-subheadline`; `--color-ink-secondary` |
 | Answer row (name) | The name in `.cardAnswer` (`.title2`, 22) `ink`, centred, up to two lines, in the same slot (24 pt under the map), fading in on reveal. The pair on this angle is the map alone (no title above it, no "Name this place" either: the marker asks the question), centred and lifted 8 pt as 054, so the map sits about 27 pt higher than on a place card (half the name + gap) | `CardFont.cardAnswer` (as a basic card's answer) | `text-title2` |
 | Loading / error | 051/054: spinner alone centred in the map's slot; error text + "Try again" (`study.geo.retry`). No sea fill until the map is loaded (a blue box with no land would read as "the answer is at sea") | | |
 | Web | Same numbers in px; cursor `grab` / `grabbing`, `crosshair` while hovering the map of a hidden place card (any point is a valid pin), `pointer` within 22 px of the pin | | |
 
 Contrast check (WCAG ratio, computed): `mapSea` vs `background` 1.43 / 1.44 / 1.44, vs `placeTint` 1.24 / 1.27 /
-1.29 (light / dark / forest); borders `secondaryInk` vs `mapSea` are never adjacent (land borders only). Line colours
+1.29 (light / dark / forest); `mapRiver` vs `background` 2.24 / 2.40 / 2.67, vs `placeTint` 1.95 / 2.12 / 2.39, vs
+`mapSea` at a mouth 1.57 / 1.67 / 1.85; borders `secondaryInk` vs `mapSea` are never adjacent (land borders only). Line colours
 keep 039's 1.5:1 floor rule on the paper.
 
 **Gallery** (`LA_CARTE_SCREEN=design-system`, 056b): France front (Lyon start), France pinned (tinted), France close
@@ -327,7 +345,9 @@ light, dark and forest.
 
 **Review.** design-critic judges the implemented screens (AC list "Screens & states") against 054's approved place
 card and Apple Maps' muted style; brand-new card type, so no blind A/B. First checks: coast readable while tinted
-(all three themes), rivers visible at France's start, no text or dot anywhere on a hidden card.
+(all three themes), rivers visible at France's start, no text or dot anywhere on a hidden card. Revision 1 checks: no
+blue box on the Tokyo front (sea leaves at the sides, fades top and bottom), reveal never zooms in past the start,
+rivers readable in dark and forest, one "Brest" on the name card.
 
 ## Out of scope
 - Free-text answers or automatic grading (decision 9; open question 1).
