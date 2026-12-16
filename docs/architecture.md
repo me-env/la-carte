@@ -410,6 +410,7 @@ ios/
 │   ├── SignInFeature/     the sign-in screen (spec 030c)
     │   ├── AskAIClient/       copy to clipboard + open the chosen AI app, `AIApp` (spec 016)
     │   ├── ActivityClient/    fire-and-forget activity log: file buffer + lazy uploader to `POST /activity` (spec 029)
+    │   ├── ReminderClient/    streak reminder: local notification + background refresh, `ReminderPlan` (spec 055)
     │   ├── DeckWidget/        Home Screen widget + its debug gallery (SwiftUI + WidgetKit, no TCA)
     │   └── DesignSystem/      tokens + reusable views (no TCA)
     └── Tests/<Module>Tests/   TestStore / Swift Testing
@@ -448,6 +449,7 @@ Changes flow up as delegates: `CardEditor.saved` → Deck/App; `Settings.serverC
 | `LA_CARTE_LATENCY_MS` | Mock modes: each Study call (`dueCards`, `upcomingCards`, `stats`, `review`, `reportCard`) waits that long first (spec 040) |
 | `LA_CARTE_DUE_IN` | Mock modes: every card is a started review due that many seconds after launch (negative = already due), served by the real clock (spec 040) |
 | `LA_CARTE_RELEARN_IN` | Mock modes: like `LA_CARTE_DUE_IN`, but every card is `relearning` (last reviewed 10 min before its due), so the 15 s learning lead shows (spec 048) |
+| `LA_CARTE_NOTIFICATIONS=allow` / `deny` / `denied` | DEBUG: fake reminder client, no system prompt; `allow`/`deny` answer the first permission request, `denied` starts denied (spec 055) |
 | `LA_CARTE_KEEP_QUEUE=1` | Keep Study's queue snapshot across a launch that sets `LA_CARTE_API`, `LA_CARTE_API_URL` or `LA_CARTE_API_TOKEN` (otherwise `bootstrap()` deletes it, spec 040) |
 
 On device the theme lives in the **App Group suite** `UserDefaults(suiteName: AppGroup.id)` (spec 007):
