@@ -12,8 +12,10 @@ public struct GeoMap: View {
   let target: CGPoint
   /// The user's pin: the solid mark while hidden, the receded pick once revealed (nil when it was right).
   let pin: CGPoint?
-  /// The place's name, once revealed: the map frames the answer, names it and freezes.
+  /// The place's name, once revealed: the map frames the answer, names it (unless `labelsAnswer` is off) and freezes.
   let answer: String?
+  /// A place card names the ring; a name card shows the name only under the map (spec 056 decision 10).
+  let labelsAnswer: Bool
   /// A name card's marker: the target ring while hidden.
   let showsMarker: Bool
   /// A hidden place card's tap away from the pin, in units; nil = taps do nothing (a name card).
@@ -28,13 +30,15 @@ public struct GeoMap: View {
 
   public init(
     map: AreaMap, start: GeoStart, target: CGPoint, pin: CGPoint? = nil, answer: String? = nil,
-    showsMarker: Bool = false, onTap: ((CGPoint) -> Void)? = nil, onPinTap: @escaping () -> Void = {}
+    labelsAnswer: Bool = true, showsMarker: Bool = false, onTap: ((CGPoint) -> Void)? = nil,
+    onPinTap: @escaping () -> Void = {}
   ) {
     self.map = map
     self.start = start
     self.target = target
     self.pin = pin
     self.answer = answer
+    self.labelsAnswer = labelsAnswer
     self.showsMarker = showsMarker
     self.onTap = onTap
     self.onPinTap = onPinTap
@@ -45,7 +49,7 @@ public struct GeoMap: View {
     ZStack {
       Drawing(
         map: map, paths: cache.paths(map), viewport: viewport, target: target, pin: pin, answer: answer,
-        showsMarker: showsMarker, highContrast: contrast == .increased,
+        labelsAnswer: labelsAnswer, showsMarker: showsMarker, highContrast: contrast == .increased,
         measure: .system(UIContentSizeCategory(textSize)), reduceMotion: reduceMotion
       )
       PlaceMap.Gestures(viewport: $viewport, label: Self.label(map), identifier: "study.geo") { tap in
@@ -78,34 +82,27 @@ public struct GeoMap: View {
   /// Decision 9: the answer and the pick framed, or the answer alone (right, or no pin).
   private func framed(_ viewport: PlaceMap.Viewport) -> PlaceMap.Viewport {
     guard answer != nil else { return viewport }
-    return GeoMath.revealFraming(viewport, start: start, answer: target, pick: pin)
+    return GeoMath.revealViewport(size: viewport.size, map: map, start: start, answer: target, pick: pin)
   }
 }
 
 extension View {
-  /// 054's borderless map slot: the edges of `axes` fade into the card over `placeFeather` (both: the corners round),
-  /// so the map reads as more map past its edge. Loading and error states sit in the same slot.
-  public func placeMapFeather(_ axes: Axis.Set = [.horizontal, .vertical]) -> some View {
+  /// A geo map's slot (spec 056 design notes rev. 1): the screen's full width, fading into the card over
+  /// `mapCardFade` at the top and bottom only, so a sea view never reads as a box. Loading and error states sit in it
+  /// too.
+  public func mapCardFrame() -> some View {
     clipped().mask {
       GeometryReader { proxy in
-        let size = proxy.size
-        let band = (
-          x: axes.contains(.horizontal) ? Theme.Station.placeFeather / max(size.width, 1) : 0,
-          y: axes.contains(.vertical) ? Theme.Station.placeFeather / max(size.height, 1) : 0
+        let band = Theme.Station.mapCardFade / max(proxy.size.height, 1)
+        LinearGradient(
+          stops: [
+            .init(color: .clear, location: 0), .init(color: .black, location: band),
+            .init(color: .black, location: 1 - band), .init(color: .clear, location: 1),
+          ],
+          startPoint: .top, endPoint: .bottom
         )
-        Self.feather(band.x, startPoint: .leading, endPoint: .trailing)
-          .mask(Self.feather(band.y, startPoint: .top, endPoint: .bottom))
       }
     }
-  }
-
-  /// Opaque in the middle, fading to clear over `band` (a fraction of the length) at both ends: 0 → 0.35 → 0.8 → 1.
-  private static func feather(_ band: CGFloat, startPoint: UnitPoint, endPoint: UnitPoint) -> LinearGradient {
-    let ramp: [(CGFloat, Double)] = [(0, 0), (1.0 / 3, 0.35), (2.0 / 3, 0.8), (1, 1)]
-    let stops =
-      ramp.map { Gradient.Stop(color: .black.opacity($0.1), location: $0.0 * band) }
-      + ramp.reversed().map { Gradient.Stop(color: .black.opacity($0.1), location: 1 - $0.0 * band) }
-    return LinearGradient(stops: stops, startPoint: startPoint, endPoint: endPoint)
   }
 }
 
@@ -118,6 +115,7 @@ extension GeoMap {
     let target: CGPoint
     let pin: CGPoint?
     let answer: String?
+    let labelsAnswer: Bool
     let showsMarker: Bool
     let highContrast: Bool
     let measure: StationMap.Layout.Measure
@@ -161,7 +159,9 @@ extension GeoMap {
                 .accessibilityLabel("Your pin")
                 .accessibilityIdentifier("study.geo.pick")
             }
-            PlaceMarks.drawn(at: nameBox(answer)) { marks.name(answer, color: Theme.ink) }
+            if labelsAnswer {
+              PlaceMarks.drawn(at: nameBox(answer)) { marks.name(answer, color: Theme.ink) }
+            }
           }
           .transition(.opacity)
         }

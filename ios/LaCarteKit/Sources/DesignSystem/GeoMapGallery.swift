@@ -21,7 +21,7 @@ public struct GeoMapGallery: View {
               .foregroundStyle(Theme.secondaryInk)
             entry.map
               .frame(height: Theme.Station.placeMapHeight)
-              .placeMapFeather()
+              .mapCardFrame()
           }
         }
       }

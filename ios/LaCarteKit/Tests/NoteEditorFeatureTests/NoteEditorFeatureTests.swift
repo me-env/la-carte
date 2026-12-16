@@ -73,6 +73,8 @@ struct NoteEditorFeatureTests {
     #expect(!state.hasChanges)
     #expect(state.fields["map"] == "france")
     #expect(lyon.cards.map(NoteEditorView.locationCardLabel) == ["Place it", "Name it"])
+    #expect(NoteEditorView.positionText("45.7640, 4.8357") == "45.7640° N, 4.8357° E")
+    #expect(NoteEditorView.positionText("-33.8688, -70.6693") == "33.8688° S, 70.6693° W")
     #expect(NoteEditorFeature.State(note: [Note].geoFixtures[1]).isReadOnly)
 
     let store = TestStore(initialState: state) { NoteEditorFeature() }

@@ -62,14 +62,34 @@ public enum GeoMath {
     .clamped()
   }
 
-  /// The revealed view (decision 9): 051's framing of the answer and the pick, never zoomed in past the card's start
-  /// view.
-  public static func revealFraming(
-    _ viewport: PlaceMap.Viewport, start: GeoStart, answer: CGPoint, pick: CGPoint?
+  /// What a revealed map frames around the answer and the pick (decision 9).
+  static let revealMargin = CGSize(width: 44, height: 64)
+
+  /// The revealed view (decision 9), whatever the user did while the card was hidden: centred on the box around the
+  /// answer and the pick at the largest zoom that keeps it `revealMargin` inside the frame, but never past the start
+  /// zoom; the answer alone (right, or no pin) at the start zoom. Then the geo clamp.
+  public static func revealViewport(
+    size: CGSize, map: AreaMap, start: GeoStart, answer: CGPoint, pick: CGPoint?
   ) -> PlaceMap.Viewport {
-    var framed = viewport.framing(answer: answer, pick: pick)
-    framed.zoom = min(framed.zoom, 1 / start.halfWidth)
-    return framed.clamped()
+    let startZoom = 1 / start.halfWidth
+    let other = pick ?? answer
+    let s = min(size.width, size.height) / 2
+    func fit(_ half: CGFloat, _ margin: CGFloat, _ extent: CGFloat) -> CGFloat {
+      extent == 0 ? .infinity : (half - margin) / (extent / 2 * s)
+    }
+    let fitZoom = min(
+      max(
+        min(
+          fit(size.width / 2, revealMargin.width, abs(answer.x - other.x)),
+          fit(size.height / 2, revealMargin.height, abs(answer.y - other.y))
+        ), 1
+      ), map.maxZoom
+    )
+    return PlaceMap.Viewport(
+      size: size, zoom: min(fitZoom, startZoom),
+      center: CGPoint(x: (answer.x + other.x) / 2, y: (answer.y + other.y) / 2), maxZoom: map.maxZoom, clamp: .center
+    )
+    .clamped()
   }
 
   /// A tap this close to the pin's centre confirms it (decision 8); farther, it moves the pin.

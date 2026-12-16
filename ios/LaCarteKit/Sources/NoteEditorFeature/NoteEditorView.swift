@@ -189,7 +189,7 @@ public struct NoteEditorView: View {
         Text(Geo.mapName(store.fields["map"] ?? ""))
           .foregroundStyle(Theme.secondaryInk)
           .accessibilityIdentifier("editor.location.map")
-        Text(store.fields["position"] ?? "")
+        Text(Self.positionText(store.fields["position"] ?? ""))
           .foregroundStyle(Theme.secondaryInk)
           .monospacedDigit()
           .accessibilityIdentifier("editor.location.position")
@@ -207,6 +207,16 @@ public struct NoteEditorView: View {
           .accessibilityIdentifier("editor.location.cards")
       }
     }
+  }
+
+  /// A stored position ("45.7640, 4.8357") as people read it: "45.7640° N, 4.8357° E"; anything else as stored.
+  static func positionText(_ position: String) -> String {
+    let parts = position.split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+    guard parts.count == 2 else { return position }
+    func degrees(_ value: Double, _ positive: String, _ negative: String) -> String {
+      String(format: "%.4f° %@", abs(value), value < 0 ? negative : positive)
+    }
+    return "\(degrees(parts[0], "N", "S")), \(degrees(parts[1], "E", "W"))"
   }
 
   /// A location card as the editor lists it: "Place it" (the name asks for the spot), "Name it" (the spot asks for

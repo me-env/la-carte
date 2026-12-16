@@ -218,13 +218,13 @@ public enum Theme {
     // The geo map (spec 056 "Design notes"): a location card's map of France, Paris or the world, with 054's frame.
     /// The sea and lakes: one step deeper than `mapWater`, so the coast stays readable on `placeTint`.
     public static let mapSea = ThemeColor(light: 0xC2D6E2, dark: 0x263846, forest: 0x18393A)
-    /// Rivers: the sea's colour for now (spec 056 design notes; may get their own).
-    public static let mapRiver = mapSea
+    /// Rivers (France): their own blue, a step stronger than the sea in dark and forest, so they read at 1.5 pt.
+    public static let mapRiver = ThemeColor(light: 0x8AAEC4, dark: 0x3E5A70, forest: 0x2F6461)
     public static let placeRiver: ClosedRange<CGFloat> = 1...2.5
     /// Land borders only (coasts are the land/sea step), in `secondaryInk`.
     public static let placeBorder: ClosedRange<CGFloat> = 0.5...1.5
-    /// 054's borderless frame: every edge fades into the card over this band.
-    public static let placeFeather: CGFloat = 24
+    /// A geo map runs the screen's full width and fades into the card over this band at its top and bottom only.
+    public static let mapCardFade: CGFloat = 48
     /// 054's map height, shrinking to the height left (down to `placeMapMinHeight`) on short screens.
     public static let placeMapHeight: CGFloat = 470
     public static let placeMapMinHeight: CGFloat = 240

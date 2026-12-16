@@ -643,7 +643,8 @@ struct StudyCardView: View {
       if let map = store.areaMaps[geo.version] {
         GeoMap(
           map: map, start: geo.start, target: GeoMath.project(map, lat: geo.lat, lon: geo.lon), pin: geoPin(on: map, geo),
-          answer: isRevealed ? card.fields["name"] ?? "" : nil, showsMarker: geo.angle == .name,
+          answer: isRevealed ? card.fields["name"] ?? "" : nil, labelsAnswer: geo.angle == .place,
+          showsMarker: geo.angle == .name,
           onTap: geo.angle == .place && !isPast ? { store.send(.geoMapTapped($0)) } : nil,
           onPinTap: { sendAnimated(.geoPinTapped) }
         )
@@ -663,8 +664,17 @@ struct StudyCardView: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .placeMapFeather()
+    .mapCardFrame()
+    // The screen's full width: out through the card's margins.
+    .padding(.horizontal, -Theme.Spacing.m)
+    // The screen's left edge stays the back swipe's (spec 038): the map's pan never starts there.
+    .overlay(alignment: .leading) {
+      Color.clear.frame(width: Self.backSwipeEdge).contentShape(.rect)
+    }
   }
+
+  /// The strip along the screen's left edge where a pan is the back swipe, not the map's.
+  static let backSwipeEdge: CGFloat = 20
 
   /// The pin to draw: the user's while hidden; once revealed, the confirmed pick unless it was right (it fades out as
   /// the answer comes in). A past card shows the answer alone (spec 038).

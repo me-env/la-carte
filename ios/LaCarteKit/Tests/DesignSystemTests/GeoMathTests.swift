@@ -130,26 +130,27 @@ struct GeoMathTests {
     #expect(!GeoMath.isOnPin(CGPoint(x: mark.x + 16, y: mark.y + 16), pin: pin, viewport: viewport))
   }
 
-  /// Decision 9: the reveal frames the answer and the pick 44 pt inside the frame, never past the start zoom; the
-  /// answer alone keeps the zoom.
-  @Test func revealFraming() throws {
-    let size = CGSize(width: 342, height: 470)
+  /// Decision 9: the reveal frames the answer and the pick 44 pt inside the sides and 64 pt inside the top and
+  /// bottom, never past the start zoom, whatever the zoom while hidden; the answer alone at the start zoom.
+  @Test func revealViewport() throws {
+    let size = CGSize(width: 402, height: 470)
     let lyon = try #require([Card].geoFixtures[0].geo)
     let map = AreaMap.franceFixture
-    let start = GeoMath.startViewport(lyon.start, map: map, size: size)
+    let startZoom = 1 / lyon.start.halfWidth
     let answer = GeoMath.project(map, lat: lyon.lat, lon: lyon.lon)
     let pick = CGPoint(x: 0.523157, y: -0.086152)  // taps.json: 149 km away
-    let framed = GeoMath.revealFraming(start, start: lyon.start, answer: answer, pick: pick)
+    let framed = GeoMath.revealViewport(size: size, map: map, start: lyon.start, answer: answer, pick: pick)
+    let inside = CGRect(origin: .zero, size: size).insetBy(dx: 44 - 1e-6, dy: 64 - 1e-6)
     for point in [answer, pick] {
       let drawn = framed.point(point.x, point.y)
-      let inside = CGRect(origin: .zero, size: size).insetBy(dx: 44 - 1e-6, dy: 44 - 1e-6)
       #expect(inside.contains(drawn), "\(drawn)")
     }
-    #expect(framed.zoom <= start.zoom)
+    #expect(framed.zoom <= startZoom)
+    #expect(framed.center == CGPoint(x: (answer.x + pick.x) / 2, y: (answer.y + pick.y) / 2))
     let near = CGPoint(x: answer.x + 0.001, y: answer.y)
-    #expect(GeoMath.revealFraming(start, start: lyon.start, answer: answer, pick: near).zoom == start.zoom)
-    let alone = start.framing(answer: answer, pick: nil)
-    #expect(alone.zoom == start.zoom)
+    #expect(GeoMath.revealViewport(size: size, map: map, start: lyon.start, answer: answer, pick: near).zoom == startZoom)
+    let alone = GeoMath.revealViewport(size: size, map: map, start: lyon.start, answer: answer, pick: nil)
+    #expect(alone.zoom == startZoom)
     #expect(alone.center == answer)
   }
 

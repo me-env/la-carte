@@ -121,11 +121,6 @@ extension PlaceMap {
     /// largest zoom that keeps both `framingMargin` inside the frame, so a near miss zooms in until the two marks stand
     /// apart; the answer alone (no pick, or right) keeps the current zoom. Then clamped.
     func framing(answer: NetworkMapStation, pick: NetworkMapStation?) -> Viewport {
-      framing(answer: CGPoint(x: answer.x, y: answer.y), pick: pick.map { CGPoint(x: $0.x, y: $0.y) })
-    }
-
-    /// The same framing for unit points (a geo map's answer and pin, spec 056 decision 9).
-    func framing(answer: CGPoint, pick: CGPoint?) -> Viewport {
       let other = pick ?? answer
       let middle = CGPoint(x: (answer.x + other.x) / 2, y: (answer.y + other.y) / 2)
       func fit(_ half: CGFloat, _ offset: Double) -> CGFloat {
