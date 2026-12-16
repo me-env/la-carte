@@ -39,6 +39,7 @@ class NoteType(StrEnum):
     basic = "basic"
     person = "person"
     station = "station"  # one station of a transit network (spec 039), made by `add_network`
+    location = "location"  # a place to find on a map (spec 056)
 
 
 class ReportReason(StrEnum):
@@ -384,6 +385,7 @@ class CardRead(BaseModel):
     created_at: datetime
     updated_at: datetime
     transit: "Transit | None" = None  # station cards only: what the card shows (spec 039)
+    geo: "Geo | None" = None  # location cards only: the map question (spec 056)
 
     @classmethod
     def of(cls, card: Card, note: Note) -> "CardRead":
@@ -424,16 +426,18 @@ class Direction(BaseModel):
 
 
 class NoteCreate(BaseModel):
-    type: NoteType = PydanticField(description="basic or person.")
+    type: NoteType = PydanticField(description="basic, person or location.")
     fields: dict[str, str] = PydanticField(
         description="basic: front, back (both required). person: photo (public http(s) URL), "
-        'name (required), description (free text, e.g. "Mistral CEO").'
+        'name (required), description (free text, e.g. "Mistral CEO"). location: name, '
+        'position ("lat, lon"), map (paris, france or world), all required.'
     )
     directions: list[Direction] | None = PydanticField(
         default=None,
         description="The cards to create, one per prompt field. Omit for basic (both: front -> "
         "back and back -> front; pass one only when the reverse isn't a meaningful question); "
-        "required for person: any of photo, name, description as prompt.",
+        "required for person: any of photo, name, description as prompt. location: omit for "
+        "both (name -> position: place it on the map; position -> name: name it), or pass one.",
     )
 
 
@@ -689,6 +693,57 @@ class Station(BaseModel):
     lines: list[TransitLine]
     position: Position
     neighbours: list[StationNeighbour]
+
+
+class GeoStart(BaseModel):
+    """Where a location card's map starts (spec 056 decision 7), in the map's frame units."""
+
+    x: float  # centre, east
+    y: float  # centre, down
+    half_width: float  # half the view on the frame's shorter axis; start zoom = 1 / half_width
+
+
+class Geo(BaseModel):
+    """What a location card asks (spec 056): place it (`angle` place: the name is shown, the user
+    taps the spot) or name it (`angle` name: the spot is marked, the user says the name)."""
+
+    angle: Literal["place", "name"]
+    map: str  # `AreaMap.id`
+    version: str  # the `AreaMap.version` to draw it on (clients cache maps by it)
+    lat: float
+    lon: float
+    start: GeoStart
+
+
+class AreaTrack(BaseModel):
+    lines: list[str]  # the lines running this track, network order (drawn side by side)
+    points: list[float]  # flat x, y, endpoints included
+
+
+class AreaMap(BaseModel):
+    """A fixed base map for location cards (`GET /maps/{id}`, spec 056): never any name on it.
+    Equirectangular: x = (lon - lon0) * cos(lat0) / deg_per_unit, y = (lat0 - lat) / deg_per_unit
+    (east, down); layers clipped to +/-1.6."""
+
+    id: str
+    version: str  # content hash: equal versions are equal maps
+    name: str  # display name: Paris, France, World
+    lat0: float
+    lon0: float
+    deg_per_unit: float
+    max_zoom: int
+    start_km: float  # half-width of a card's start view on the frame's shorter axis
+    right_km: float  # a pin this close is "Right"
+    close_km: float  # this close is "Close"
+    land: list[list[list[float]]]  # polygons: rings of flat x, y (first outer), even-odd
+    water: list[list[list[float]]]
+    rivers: list[list[float]]  # polylines, flat x, y
+    borders: list[list[float]]  # land borders between countries (not coasts)
+    parks: list[list[list[float]]]
+    roads: list[list[float]]
+    tracks: list[AreaTrack]  # paris: the metro lines, no stations
+    lines: list[TransitLine]  # the lines in `tracks`, network order
+    attribution: str
 
 
 Transit.model_rebuild()  # `map` names TransitMap, defined after it

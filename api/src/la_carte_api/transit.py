@@ -692,6 +692,16 @@ PLACE_CUT = Cut(
 )
 
 
+def place_frame(bundled: str) -> tuple[float, float, float]:
+    """(lat0, lon0, km per unit) of the bundle's network frame (decision 5): the centre of the
+    stations' box, unit = half the box's longer side x 1.05. Spec 056's `paris` map shares it."""
+    lat_min, lon_min, lat_max, lon_max = _box([(s.lat, s.lon) for s in bundle()[bundled].stations])
+    lat0, lon0 = (lat_min + lat_max) / 2, (lon_min + lon_max) / 2
+    kx = KM_PER_DEGREE * math.cos(math.radians(lat0))
+    r = max((lon_max - lon_min) * kx, (lat_max - lat_min) * KM_PER_DEGREE) / 2 * PLACE_MARGIN
+    return lat0, lon0, r
+
+
 @cache
 def network_map(bundled: str) -> NetworkMap:
     """The whole mapped bundle in one frame (decisions 4, 5): equirectangular at the centre of
@@ -701,10 +711,8 @@ def network_map(bundled: str) -> NetworkMap:
     if base is None:
         raise ValueError(f"{bundled} has no base map")
     where = {s.name: (s.lat, s.lon) for s in data.stations}
-    lat_min, lon_min, lat_max, lon_max = _box(list(where.values()))
-    lat0, lon0 = (lat_min + lat_max) / 2, (lon_min + lon_max) / 2
+    lat0, lon0, r = place_frame(bundled)
     kx = KM_PER_DEGREE * math.cos(math.radians(lat0))
-    r = max((lon_max - lon_min) * kx, (lat_max - lat_min) * KM_PER_DEGREE) / 2 * PLACE_MARGIN
 
     def norm(p: LatLon) -> XY:
         return ((p[1] - lon0) * kx / r, -(p[0] - lat0) * KM_PER_DEGREE / r)

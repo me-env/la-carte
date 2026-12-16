@@ -97,7 +97,7 @@ async def test_no_text_names_a_removed_tool(engine):
         texts += [t.description or "" for t in (await client.list_tools()).tools]
         for name, arguments in (
             ("quiz_me", {}), ("make_cards", {"text": "x"}), ("add_people", {"text": "x"}),
-            ("handle_reports", {}),
+            ("add_places", {"text": "x", "map": "france"}), ("handle_reports", {}),
         ):  # fmt: skip
             texts += [m.content.text for m in (await client.get_prompt(name, arguments)).messages]
         assert [text for text in texts if removed.search(text)] == []
@@ -158,6 +158,7 @@ async def test_lists_the_prompts(engine):
             "quiz_me": "Quiz me",
             "make_cards": "Make cards from text",
             "add_people": "Add people",
+            "add_places": "Add places",
             "handle_reports": "Handle reports",
             "learn_transit": "Learn a transit network",
         }

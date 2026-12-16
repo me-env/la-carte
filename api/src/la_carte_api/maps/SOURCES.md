@@ -1,0 +1,30 @@
+# Area maps: sources (spec 056)
+
+Base maps of `location` cards, served by `GET /maps/{id}` (`geo.area_map`).
+
+## france.json, world.json
+
+- Source: [Natural Earth](https://www.naturalearthdata.com/), public domain ("Made with Natural Earth.").
+  GeoJSON from <https://github.com/nvkelso/natural-earth-vector> (`geojson/`), version 5.2.0-pre,
+  commit `ca96624a56bd` (2022-06-02), downloaded 2026-12-16.
+- Built by `api/scripts/build_areamaps.py`: projected with `geo.MAPS`, clipped to ±1.6 frame
+  units, simplified (Douglas-Peucker), rounded to 4 decimals. No names are kept.
+
+| Map | Layer | Dataset | Filter |
+|---|---|---|---|
+| france | land | `ne_10m_admin_0_countries` | one or more polygons per country |
+| france | water | `ne_10m_lakes` | area ≥ 0.00002 unit² |
+| france | rivers | `ne_10m_rivers_lake_centerlines` | `scalerank` ≤ 6 |
+| france | borders | `ne_10m_admin_0_boundary_lines_land` | land borders only (no coasts) |
+| world | land | `ne_50m_admin_0_countries` | one or more polygons per country |
+| world | water | `ne_50m_lakes` | area ≥ 0.00003 unit² |
+| world | borders | `ne_50m_admin_0_boundary_lines_land` | land borders only (no coasts) |
+
+Borders come from Natural Earth's land-boundary lines rather than from the country polygons, so
+coasts are never drawn as borders.
+
+## paris (no file)
+
+Built at runtime from the Paris metro bundle and its base map (`../networks/SOURCES.md`, spec
+049/051): OpenStreetMap water, parks and roads (ODbL) and the metro tracks in line colours; no
+station dots, no landmark labels.

@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 from fastapi.concurrency import run_in_threadpool
 from sqlmodel import Session
 
-from la_carte_api import analytics, anki, auth, deck, transit
+from la_carte_api import analytics, anki, auth, deck, geo, transit
 from la_carte_api.analytics import Analytics
 from la_carte_api.auth import (
     AccountDeleter,
@@ -30,6 +30,7 @@ from la_carte_api.models import (
     ActivityIngest,
     AnalyticsConfig,
     AnkiImportReport,
+    AreaMap,
     CardCreate,
     CardRead,
     CardUpdate,
@@ -140,6 +141,14 @@ def add_network(session: SessionDep, user: CurrentUser, body: NetworkImport, res
 def network_map(session: SessionDep, user: CurrentUser, network_id: UUID):
     """The whole network's map for its `place` cards (spec 051): 404 unless mapped."""
     return _call(deck.network_map, session, user, network_id)
+
+
+@router.get("/maps/{map_id}", response_model=AreaMap)
+def area_map(user: CurrentUser, map_id: str):
+    """The base map of `location` cards on `map_id` (spec 056): paris, france or world."""
+    if map_id not in geo.MAPS:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No map named {map_id!r}")
+    return geo.area_map(map_id)
 
 
 @router.delete("/networks/{network_id}", status_code=status.HTTP_204_NO_CONTENT)
