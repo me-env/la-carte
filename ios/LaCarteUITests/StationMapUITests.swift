@@ -370,16 +370,19 @@ final class StationMapUITests: XCTestCase {
       dismissOverlay(app, el(app, "study.menu.settings"))
       assertSameView(panned, view(app), "after the menus")
 
-      // AC 9: a drag that starts on the map and is released on Got it rates (019): the lines card follows.
-      let good = el(app, "study.rate.good").frame
-      tapPoint(app, CGPoint(x: map.frame.midX, y: map.frame.midY))
-        .press(forDuration: 0.05, thenDragTo: tapPoint(app, CGPoint(x: good.midX, y: good.midY)), withVelocity: .slow,
-               thenHoldForDuration: 0.3)
+      // AC 9: a drag that starts on the map rates (019's dial: up-right = Got it side, `dx − dy`): the lines card
+      // follows, and the past card says which rating it got.
+      let from = tapPoint(app, CGPoint(x: map.frame.midX - 60, y: map.frame.midY))
+      from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 150, dy: -40)), withVelocity: .slow,
+                 thenHoldForDuration: 0.3)
       waitForLabel(el(app, "study.lines.station"), "Châtelet")
 
       // AC 10: the past card (left-edge swipe): Châtelet revealed, at its start framing.
       edgeSwipe(app, from: 0, to: 0.7)
       XCTAssertTrue(el(app, "study.rated").waitFor(timeout: 5), "left-edge swipe: no past card")
+      let rated = el(app, "study.rated").label
+      note("past card rating: \(rated)")
+      XCTAssertTrue(rated.contains("Got it") || rated.contains("Easy"), "the map drag up-right rated: \(rated)")
       waitForLabel(el(app, "study.back"), "Châtelet")
       XCTAssertTrue(poll(timeout: 5) { self.zoom(app) != nil }, "past card: not the zoomable map")
       Thread.sleep(forTimeInterval: 0.6)
