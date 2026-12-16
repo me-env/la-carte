@@ -76,6 +76,8 @@ final class SettingsUITests: SettingsTestCase {
       alert.buttons["Cancel"].tap()
       waitForAbsence(alert)
       XCTAssertTrue(sheetBar(app, "Settings").exists, "Settings closed by Cancel")
+      // Since 055's Reminder section the form is long enough that the Account rows leave the hierarchy down here.
+      scrollBackIntoView(app, el(app, "settings.account.email"))
       waitForLabel(el(app, "settings.account.email"), Self.mockEmail)
       XCTAssertFalse(el(app, "signIn.google").exists, "signed out by Cancel")
 
@@ -232,7 +234,7 @@ final class SettingsUITests: SettingsTestCase {
       assertTime(app, "8:00 PM", "20:00")
       XCTAssertFalse(el(app, "settings.reminderDenied").exists, "denied row shown after allowing")
       XCTAssertGreaterThan(time.frame.minY, toggle.frame.maxY - 1, "time row not under the switch")
-      scrollIntoView(app, app.staticTexts[Self.reminderFooter])
+      scrollIntoView(app, reminderFooter(app))
       Thread.sleep(forTimeInterval: 0.5)
       assertTextsReadable(in: app)
       snapshot("settings-reminder-on", appearance: appearance)
@@ -340,6 +342,12 @@ final class SettingsUITests: SettingsTestCase {
     }
   }
 
+  /// The footer text (a query string over 128 characters must go through a predicate).
+  @MainActor
+  private func reminderFooter(_ app: XCUIApplication) -> XCUIElement {
+    app.staticTexts.matching(NSPredicate(format: "label == %@", Self.reminderFooter)).firstMatch
+  }
+
   enum Notifications: String { case allow, deny, denied }
 
   /// Launches with the fake reminder client (`LA_CARTE_NOTIFICATIONS`), opens Settings and scrolls the Reminder
@@ -351,7 +359,7 @@ final class SettingsUITests: SettingsTestCase {
     openSettings(app)
     let toggle = el(app, "settings.reminder")
     XCTAssertTrue(toggle.waitFor(timeout: 5), "settings.reminder missing")
-    scrollIntoView(app, app.staticTexts[Self.reminderFooter])
+    scrollIntoView(app, reminderFooter(app))
     scrollIntoView(app, toggle)
     Thread.sleep(forTimeInterval: 0.5)
     return app
@@ -363,7 +371,7 @@ final class SettingsUITests: SettingsTestCase {
     let toggle = el(app, "settings.reminder")
     let header = app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "Reminder")).firstMatch
     XCTAssertTrue(header.exists, "no 'Reminder' header", file: file, line: line)
-    let footer = app.staticTexts[Self.reminderFooter]
+    let footer = reminderFooter(app)
     XCTAssertTrue(footer.exists, "footer copy differs or missing", file: file, line: line)
     XCTAssertLessThan(header.frame.maxY, toggle.frame.minY + 1, "header not above the switch", file: file, line: line)
     let lastRow = [el(app, "settings.reminderTime"), el(app, "settings.reminderOpenSettings")]
