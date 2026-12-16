@@ -21,6 +21,8 @@ public enum Activity: Equatable, Sendable {
   case studyLatency(
     outcome: LatencyOutcome, totalMs: Int, requestMs: Int, reviewMs: Int, refillMs: Int?, serverMs: Int?, renderMs: Int
   )
+  /// The streak reminder's switch or time changed in Settings (spec 055); `permission` as the app last read it.
+  case reminderChanged(isOn: Bool, minute: Int, permission: String)
 
   public enum RatingInput: String, Sendable {
     case button, drag
@@ -77,6 +79,7 @@ public enum Activity: Equatable, Sendable {
     case .deckLoaded: "deck_loaded"
     case .apiError: "api_error"
     case .studyLatency: "study_latency"
+    case .reminderChanged: "reminder_changed"
     }
   }
 
@@ -87,7 +90,8 @@ public enum Activity: Equatable, Sendable {
       cardID
     case let .noteEdited(_, cardID, _), let .apiError(_, cardID, _, _):
       cardID
-    case .appForeground, .appBackground, .queueFetched, .noteCreated, .noteDeleted, .deckLoaded, .studyLatency:
+    case .appForeground, .appBackground, .queueFetched, .noteCreated, .noteDeleted, .deckLoaded, .studyLatency,
+      .reminderChanged:
       nil
     }
   }
@@ -132,6 +136,8 @@ public enum Activity: Equatable, Sendable {
         "review_ms": .int(reviewMs), "refill_ms": .number(refillMs), "server_ms": .number(serverMs),
         "render_ms": .int(renderMs),
       ]
+    case let .reminderChanged(isOn, minute, permission):
+      ["on": .bool(isOn), "minute": .int(minute), "permission": .string(permission)]
     }
   }
 

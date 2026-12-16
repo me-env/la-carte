@@ -25,6 +25,7 @@ let package = Package(
         "DeckWidget",
         "DesignSystem",
         "NoteEditorFeature",
+        "ReminderClient",
         "SettingsFeature",
         "SignInFeature",
         "StudyFeature",
@@ -34,8 +35,8 @@ let package = Package(
     .testTarget(
       name: "AppFeatureTests",
       dependencies: [
-        "AppFeature", "APIClient", "DeckFeature", "DesignSystem", "NoteEditorFeature", "SettingsFeature", "SignInFeature",
-        "StudyFeature",
+        "AppFeature", "APIClient", "DeckFeature", "DesignSystem", "NoteEditorFeature", "ReminderClient", "SettingsFeature",
+        "SignInFeature", "StudyFeature",
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
       ]
     ),
@@ -90,11 +91,15 @@ let package = Package(
         "ActivityClient",
         "AskAIClient",
         "DesignSystem",
+        "ReminderClient",
         .product(name: "ComposableArchitecture", package: "swift-composable-architecture"),
       ]
     ),
     .testTarget(
-      name: "SettingsFeatureTests", dependencies: ["SettingsFeature", "AccessTokensFeature", "ActivityClient", "APIClient", "AskAIClient", "DesignSystem"]
+      name: "SettingsFeatureTests",
+      dependencies: [
+        "SettingsFeature", "AccessTokensFeature", "ActivityClient", "APIClient", "AskAIClient", "DesignSystem", "ReminderClient",
+      ]
     ),
     .target(
       name: "SignInFeature",
@@ -159,6 +164,16 @@ let package = Package(
       ]
     ),
     .testTarget(name: "AskAIClientTests", dependencies: ["AskAIClient"]),
+    // Never linked by the widget: notifications and the background refresh are the app's (spec 055).
+    .target(
+      name: "ReminderClient",
+      dependencies: [
+        "APIClient",
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "DependenciesMacros", package: "swift-dependencies"),
+      ]
+    ),
+    .testTarget(name: "ReminderClientTests", dependencies: ["ReminderClient", "APIClient"]),
 
     // MARK: Widget (plain SwiftUI + WidgetKit, no TCA; spec 007)
     .target(name: "DeckWidget", dependencies: ["APIClient", "DesignSystem"]),

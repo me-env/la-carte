@@ -3,6 +3,7 @@ import AccessTokensFeature
 import AskAIClient
 import ComposableArchitecture
 import Foundation
+import ReminderClient
 import Testing
 
 @testable import SettingsFeature
@@ -20,12 +21,16 @@ extension SettingsFeatureTests {
     } withDependencies: {
       $0.apiClient.baseURL = { Self.base }
       $0.authClient.me = { throw Offline() }
+      $0.reminderClient.permission = { .authorized }
     }
 
     await store.send(.onAppear) {
       $0.showsConnect = true
     }
     await store.receive(\.meResponse.failure)
+    await store.receive(\.reminderPermissionResponse, .authorized) {
+      $0.reminderPermission = .authorized
+    }
     await store.send(.connectTapped) {
       $0.connect = ConnectAIFeature.State(baseURL: Self.base)
     }
@@ -37,10 +42,14 @@ extension SettingsFeatureTests {
     } withDependencies: {
       $0.apiClient.baseURL = { nil }
       $0.authClient.me = { throw Offline() }
+      $0.reminderClient.permission = { .authorized }
     }
 
     await store.send(.onAppear)
     await store.receive(\.meResponse.failure)
+    await store.receive(\.reminderPermissionResponse, .authorized) {
+      $0.reminderPermission = .authorized
+    }
     #expect(!store.state.showsConnect)
   }
 

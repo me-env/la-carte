@@ -2,9 +2,11 @@ import APIClient
 import ComposableArchitecture
 import DesignSystem
 import Foundation
+import ReminderClient
 import StudyFeature
 
 /// Points `@Shared(.appStorage)` at the App Group suite and moves pre-widget settings there (spec 007).
+/// Also registers the streak reminder's background refresh (spec 055), which iOS requires before launch ends.
 /// The app shell calls it once, in `App.init`, before the first store exists.
 public func bootstrap() {
   AppGroup.migrate([AppTheme.storageKey])
@@ -12,6 +14,7 @@ public func bootstrap() {
   prepareDependencies {
     $0.defaultAppStorage = AppGroup.defaults
   }
+  ReminderSync.registerBackgroundRefresh()
   if !keepsStudySnapshot(ProcessInfo.processInfo.environment) {
     try? FileManager.default.removeItem(at: StudySnapshot.fileURL)
   }

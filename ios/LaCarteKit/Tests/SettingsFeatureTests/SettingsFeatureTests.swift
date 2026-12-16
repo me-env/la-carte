@@ -5,6 +5,7 @@ import AskAIClient
 import ComposableArchitecture
 import DesignSystem
 import Foundation
+import ReminderClient
 import Testing
 
 @testable import SettingsFeature
@@ -27,6 +28,7 @@ struct SettingsFeatureTests {
     } withDependencies: { [me] in
       $0.authClient.me = { me }
       $0.apiClient.baseURL = { InMemoryAuth.baseURL }
+      $0.reminderClient.permission = { .notDetermined }
     }
     #expect(store.state.accountTitle == "Signed in")
     #expect(store.state.accountDetail == nil)
@@ -36,6 +38,9 @@ struct SettingsFeatureTests {
     }
     await store.receive(\.meResponse.success) {
       $0.account = self.me
+    }
+    await store.receive(\.reminderPermissionResponse, .notDetermined) {
+      $0.reminderPermission = .notDetermined
     }
     #expect(store.state.accountTitle == "you@example.com")
     #expect(store.state.accountDetail == "Signed in with Google")
@@ -53,6 +58,7 @@ struct SettingsFeatureTests {
     } withDependencies: { [account] in
       $0.authClient.me = { account }
       $0.apiClient.baseURL = { InMemoryAuth.baseURL }
+      $0.reminderClient.permission = { .notDetermined }
     }
 
     await store.send(.onAppear) {
@@ -60,6 +66,9 @@ struct SettingsFeatureTests {
     }
     await store.receive(\.meResponse.success) {
       $0.account = account
+    }
+    await store.receive(\.reminderPermissionResponse, .notDetermined) {
+      $0.reminderPermission = .notDetermined
     }
     #expect(store.state.accountDetail == caption)
   }
@@ -70,12 +79,16 @@ struct SettingsFeatureTests {
     } withDependencies: {
       $0.authClient.me = { throw Offline() }
       $0.apiClient.baseURL = { InMemoryAuth.baseURL }
+      $0.reminderClient.permission = { .notDetermined }
     }
 
     await store.send(.onAppear) {
       $0.showsConnect = true
     }
     await store.receive(\.meResponse.failure)
+    await store.receive(\.reminderPermissionResponse, .notDetermined) {
+      $0.reminderPermission = .notDetermined
+    }
     #expect(store.state.accountTitle == "Signed in")
   }
 

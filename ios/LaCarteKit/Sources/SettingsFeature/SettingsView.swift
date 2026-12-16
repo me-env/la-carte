@@ -6,6 +6,7 @@ import SwiftUI
 
 public struct SettingsView: View {
   @Bindable var store: StoreOf<SettingsFeature>
+  @Environment(\.scenePhase) private var scenePhase
 
   public init(store: StoreOf<SettingsFeature>) {
     self.store = store
@@ -19,6 +20,7 @@ public struct SettingsView: View {
           connect
         }
         appearance
+        reminder
         askAI
         privacyAndDeletion
       }
@@ -44,6 +46,7 @@ public struct SettingsView: View {
     }
     .tint(Theme.ink)
     .onAppear { store.send(.onAppear) }
+    .onChange(of: scenePhase) { _, phase in store.send(.scenePhaseChanged(phase)) }
     .alert("Delete your account?", isPresented: isAlertShown(.confirmDelete)) {
       Button("Cancel", role: .cancel) {}
       Button("Delete Account", role: .destructive) { store.send(.deleteConfirmed) }
@@ -185,6 +188,59 @@ public struct SettingsView: View {
     .listRowBackground(Rectangle().fill(Theme.surface))
   }
 
+  private var reminder: some View {
+    Section {
+      Toggle(
+        "Streak reminder",
+        isOn: Binding(get: { store.isReminderOn }, set: { store.send(.reminderToggled($0)) })
+      )
+      .tint(Theme.switchTrack)
+      .disabled(store.reminderPermission == .denied)
+      .accessibilityIdentifier("settings.reminder")
+      if store.isReminderOn {
+        DatePicker("Time", selection: reminderTime, displayedComponents: .hourAndMinute)
+          .accessibilityIdentifier("settings.reminderTime")
+      }
+      if store.reminderPermission == .denied {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+          Text("Notifications are off for La Carte.")
+            .font(.body)
+            .foregroundStyle(Theme.secondaryInk)
+            .accessibilityIdentifier("settings.reminderDenied")
+          Button("Open Settings") {
+            store.send(.reminderOpenSettingsTapped)
+          }
+          .buttonStyle(.borderless)
+          .accessibilityIdentifier("settings.reminderOpenSettings")
+        }
+      }
+    } header: {
+      Text("Reminder")
+    } footer: {
+      Text(
+        "A notification at this time when you have a streak and haven't reviewed today. You can miss one day a week "
+          + "without losing your streak; two missed days in a row end it."
+      )
+      .foregroundStyle(Theme.secondaryInk)
+    }
+    .listRowBackground(Rectangle().fill(Theme.surface))
+  }
+
+  /// The stored minutes after midnight as today's time, for the `DatePicker`, and back.
+  private var reminderTime: Binding<Date> {
+    Binding(
+      get: {
+        Calendar.current.date(
+          bySettingHour: store.reminderMinute / 60, minute: store.reminderMinute % 60, second: 0, of: .now
+        ) ?? .now
+      },
+      set: { time in
+        let picked = Calendar.current.dateComponents([.hour, .minute], from: time)
+        store.send(.reminderTimePicked(hour: picked.hour ?? 0, minute: picked.minute ?? 0))
+      }
+    )
+  }
+
   private var askAI: some View {
     Section {
       Picker("App", selection: Binding(get: { store.aiApp }, set: { store.send(.aiAppPicked($0)) })) {
@@ -206,6 +262,12 @@ public struct SettingsView: View {
 
 #Preview("Settings") {
   SettingsView(store: Store(initialState: SettingsFeature.State()) { SettingsFeature() })
+}
+
+#Preview("Reminder denied") {
+  var state = SettingsFeature.State()
+  state.reminderPermission = .denied
+  return SettingsView(store: Store(initialState: state) { SettingsFeature() })
 }
 
 #Preview("Delete confirmation") {
