@@ -1,6 +1,12 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, expectedSignedOut401, newUser, rest, shot, signIn, test, type User } from "./helpers";
 
+// Spec 052 (QA 052d): a "where is it" map card (`ask` station, `transit.map.zoom`) is drawn on 051's zoomable map once
+// the network map is loaded (`study.map` = the place map's SVG, `data-value` "Zoom <n>%", `study.map.target`, names
+// `study.map.label`, roundels `study.map.roundel` at the start framing only), inside a 1 px hairline frame of 049's
+// square (so the SVG is 2 px narrower than the square: `mapSquare`). Until then, after a failure, and for the lines
+// map card, 049's static map (`map_fallback_390`, `map_lines_*`). The 049 exact name sets below apply to the lines map.
+//
 // Spec 049 (web, 049c): station map cards on the bundled Paris metro, against the real API. Decks are imported
 // through POST /networks (the spec's QA deck: Paris lines 1, 4, 8, 9 with both angles; Sentier needs line 3, the
 // lines map is imported alone so no map sibling holds it back). A given card is served first by rating the ones due
@@ -51,6 +57,12 @@ const EXPECTED_WEBKIT: Record<string, { labels: string[]; places: string[] }> = 
 
 const id = (page: Page, testid: string) => page.getByTestId(testid);
 
+/** A measured value for the report: on the test's annotations and in the log. */
+function note(type: string, description: string) {
+  test.info().annotations.push({ type, description });
+  console.log(`${type}: ${description}`);
+}
+
 async function importParis(body: object = PARIS): Promise<User> {
   const user = await newUser();
   const imported = await rest(user, "POST", "/networks", body);
@@ -75,6 +87,13 @@ type Box = { x: number; y: number; width: number; height: number };
 
 async function boxes(locator: Locator): Promise<Box[]> {
   return Promise.all((await locator.all()).map(async (l) => (await l.boundingBox())!));
+}
+
+/** The map's square on screen: 049's SVG, or the zoomable map's hairline frame (its parent, spec 052). */
+async function mapSquare(page: Page): Promise<Box> {
+  const map = id(page, "study.map");
+  if ((await map.getAttribute("data-value")) === null) return (await map.boundingBox())!;
+  return (await map.locator("xpath=..").boundingBox())!;
 }
 
 async function texts(locator: Locator): Promise<string[]> {
@@ -112,7 +131,11 @@ function expectSame(before: Record<string, Box>, after: Record<string, Box>, wha
  * at 1440 the answer was cut in half at the rating row).
  */
 async function expectCleanLayout(page: Page, what: string) {
-  const map = (await id(page, "study.map").boundingBox())!;
+  // The square: 049's SVG itself, or (spec 052, zoomable) the hairline frame around the place map.
+  const map = await mapSquare(page);
+  // Glyph boxes are in the SVG's units: 049's 340 viewBox, or the zoomable map's own px.
+  const zoomable = (await id(page, "study.map").getAttribute("data-value")) !== null;
+  const inner = zoomable ? (await id(page, "study.map").boundingBox())! : { width: 340, height: 340 };
   expect
     .soft(Math.abs(map.width - map.height), `${what}: map ${map.width}×${map.height} not square`)
     .toBeLessThanOrEqual(0.5);
@@ -140,7 +163,13 @@ async function expectCleanLayout(page: Page, what: string) {
   }
   // Overlaps on the drawn glyph boxes (SVG getBBox, in map px = CSS px), as the layout measures them (AC 24: 4 px).
   const items: [string, Box][] = [];
-  for (const kind of ["study.map.label", "study.map.place", "study.map.roundel"]) {
+  for (const kind of [
+    "study.map.label",
+    "study.map.place",
+    "study.map.roundel",
+    "study.map.target",
+    "study.place.landmark",
+  ]) {
     for (const el of await id(page, kind).all()) {
       const b = await el.evaluate((n) => {
         const r = (n as SVGGraphicsElement).getBBox();
@@ -152,7 +181,10 @@ async function expectCleanLayout(page: Page, what: string) {
   for (const [name, b] of items) {
     expect.soft(b.x >= -0.5 && b.y >= -0.5, `${what}: ${name} leaves the square ${JSON.stringify(b)}`).toBe(true);
     expect
-      .soft(b.x + b.width <= 340.5 && b.y + b.height <= 340.5, `${what}: ${name} past the square ${JSON.stringify(b)}`)
+      .soft(
+        b.x + b.width <= inner.width + 0.5 && b.y + b.height <= inner.height + 0.5,
+        `${what}: ${name} past the square ${JSON.stringify(b)}`,
+      )
       .toBe(true);
   }
   for (let i = 0; i < items.length; i++) {
@@ -165,7 +197,11 @@ async function expectCleanLayout(page: Page, what: string) {
         b.y - (a.y + a.height),
         a.y - (b.y + b.height),
       );
-      expect.soft(gap, `${what}: ${na} ${JSON.stringify(a)} and ${nb} ${JSON.stringify(b)} overlap`).toBeGreaterThan(0);
+      // The target's bbox leaves out half its 4 px ring.
+      const ring = na.startsWith("study.map.target") || nb.startsWith("study.map.target") ? 2 : 0;
+      expect
+        .soft(gap - ring, `${what}: ${na} ${JSON.stringify(a)} and ${nb} ${JSON.stringify(b)} overlap`)
+        .toBeGreaterThan(0);
     }
   }
   // One line each: a label's box is one text line tall (SVG <text> never wraps; guard anyway).
@@ -201,14 +237,190 @@ async function expectNames(page: Page, station: string, browser: string, map: Tr
   return { labels, places };
 }
 
-/** Serves `name`'s card first and opens it; returns its map payload. */
+/** Serves `name`'s card first and opens it, on its zoomable map (spec 052); returns the card. */
 async function cardFor(page: Page, user: User, name: string, ask: "station" | "lines" = "station") {
   const card = await serveFirst(user, name, ask);
   await page.reload();
   await expect(id(page, "study.map")).toBeVisible();
+  if (ask === "station") await expect(id(page, "study.map")).toHaveAttribute("data-value", /^Zoom \d+%$/);
   await page.mouse.move(0, 0);
   await page.waitForTimeout(400);
-  return card.transit.map as TransitMap;
+  return card;
+}
+
+// ---------- Spec 052: the zoomable map card ----------
+
+type NetworkMap = { stations: { name: string; x: number; y: number }[] };
+type Zoom = { network_id: string; version: string; half_width: number; hidden_places: string[] };
+type MapCard = { id: string; transit: { map: TransitMap & { zoom: Zoom | null } } };
+
+const networkMaps = new Map<string, NetworkMap>();
+async function networkMap(user: User, zoom: Zoom): Promise<NetworkMap> {
+  if (!networkMaps.has(zoom.version))
+    networkMaps.set(zoom.version, await rest(user, "GET", `/networks/${zoom.network_id}/map`));
+  return networkMaps.get(zoom.version)!;
+}
+
+const zoomOf = async (page: Page) =>
+  Number((await id(page, "study.map").getAttribute("data-value"))!.match(/^Zoom (\d+)%$/)![1]);
+
+async function centreOf(page: Page, testid: string) {
+  const b = (await id(page, testid).boundingBox())!;
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+}
+
+/** Where the view stands: the zoom value and the target's centre on screen. */
+async function view(page: Page) {
+  return {
+    value: await id(page, "study.map").getAttribute("data-value"),
+    target: await centreOf(page, "study.map.target"),
+  };
+}
+
+async function expectSameView(page: Page, before: Awaited<ReturnType<typeof view>>, what: string) {
+  const after = await view(page);
+  expect.soft(after.value, `${what}: the zoom changed`).toBe(before.value);
+  const moved = Math.hypot(after.target.x - before.target.x, after.target.y - before.target.y);
+  expect.soft(moved, `${what}: the target moved ${moved.toFixed(1)} px`).toBeLessThanOrEqual(0.5);
+}
+
+/** The zoomable card's front at its start framing (AC 5): 051's map in 049's square, z0 from the window's half-width
+ *  (decision 4), the target inside (centred for a central station), only offered names beside their own dots, no
+ *  name for the target, 049's roundels, "?" under the map. */
+async function expectStart(page: Page, user: User, card: MapCard, name: string, opts: { centred: boolean }) {
+  const map = card.transit.map;
+  const zoom = map.zoom!;
+  expect(zoom, `${name}: no transit.map.zoom`).toBeTruthy();
+  const network = await networkMap(user, zoom);
+  const frame = (await id(page, "study.map").boundingBox())!;
+  const s = Math.min(frame.width, frame.height) / 2;
+  const z0 = Math.min(Math.max((s - 20) / (zoom.half_width * s), 1), 16);
+  const value = await zoomOf(page);
+  note(`${name} start`, `value ${value}% (z0 ${(z0 * 100).toFixed(1)}%)`);
+  expect
+    .soft(Math.abs(value - z0 * 100), `${name}: start zoom ${value}% vs z0 ${(z0 * 100).toFixed(1)}%`)
+    .toBeLessThanOrEqual(1);
+  const target = await centreOf(page, "study.map.target");
+  const inside =
+    target.x > frame.x && target.x < frame.x + frame.width && target.y > frame.y && target.y < frame.y + frame.height;
+  expect.soft(inside, `${name}: target ${JSON.stringify(target)} outside the map ${JSON.stringify(frame)}`).toBe(true);
+  if (opts.centred) {
+    expect
+      .soft(Math.abs(target.x - (frame.x + frame.width / 2)), `${name}: target off-centre x`)
+      .toBeLessThanOrEqual(2);
+    expect
+      .soft(Math.abs(target.y - (frame.y + frame.height / 2)), `${name}: target off-centre y`)
+      .toBeLessThanOrEqual(2);
+  }
+  await expect(id(page, "study.map")).toHaveAttribute("aria-label", /^Map around the hidden station\. Lines /);
+  await expectAnswer(page, "?");
+  await expect(id(page, "study.back")).toHaveCount(0);
+  await expect(id(page, "study.rate.good")).toHaveCount(0);
+  expect(await id(page, "study.place.stroke").count(), `${name}: 051's strokes`).toBeGreaterThan(5);
+  // Names: offered ones only, each beside its own dot (051's boxes: `PLACE_LABEL_GAP` 4 off the dot, diagonals too).
+  const offered = map.stations.slice(1).flatMap((st) => (st.name ? [st.name] : []));
+  const labels = await texts(id(page, "study.map.label"));
+  for (const label of labels) {
+    expect.soft(offered, `${name}: label '${label}' not offered`).toContain(label);
+    const index = network.stations.findIndex((st) => st.name === label);
+    const dot = page.locator(`[data-testid="study.place.dot"][data-index="${index}"]`);
+    const d = (await dot.boundingBox())!;
+    const c = { x: d.x + d.width / 2, y: d.y + d.height / 2 };
+    const b = (await id(page, "study.map.label").filter({ hasText: label }).first().boundingBox())!;
+    const gap = Math.hypot(
+      Math.max(b.x - c.x, 0, c.x - (b.x + b.width)),
+      Math.max(b.y - c.y, 0, c.y - (b.y + b.height)),
+    );
+    expect
+      .soft(gap, `${name}: '${label}' not beside its dot (${gap.toFixed(1)} px away)`)
+      .toBeLessThanOrEqual((d.width / 2 + 4) * Math.SQRT2 + 1.5);
+  }
+  const leaks = labels.filter((l) => l.toLowerCase().includes(name.toLowerCase()));
+  expect.soft(leaks, `${name}: the asked station's name drawn on the map`).toEqual([]);
+  const pageText = await page.locator("main, body").first().innerText();
+  expect.soft(pageText.includes(name), `${name}: the name in the page before reveal`).toBe(false);
+  await expectCleanLayout(page, `${name} start`);
+  note(`${name} names`, `${labels.length}/${offered.length}: ${labels.join(", ")}`);
+  return { labels, offered };
+}
+
+/** Presses `key` until the value stops changing (at most 8 times); returns the values seen. */
+async function pressUntilStill(page: Page, key: string) {
+  const seen: number[] = [await zoomOf(page)];
+  for (let i = 0; i < 8; i++) {
+    await page.keyboard.press(key);
+    await page.waitForTimeout(350);
+    seen.push(await zoomOf(page));
+    if (seen.at(-1) === seen.at(-2)) break;
+  }
+  return seen;
+}
+
+/** A one-finger drag on the map (the mouse; touch pointers are Chromium CDP, below). */
+async function dragOnMap(page: Page, from: { x: number; y: number }, by: { x: number; y: number }) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + by.x, from.y + by.y, { steps: 10 });
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+}
+
+/** Chromium touch: a one-finger drag or a two-finger pinch (`scale` < 1 pinches out) at the map's centre. */
+async function touchGesture(page: Page, kind: "pan" | "pinch", amount: number) {
+  const cdp = await page.context().newCDPSession(page);
+  const m = (await id(page, "study.map").boundingBox())!;
+  const c = { x: m.x + m.width / 2, y: m.y + m.height / 2 };
+  const points = (t: number) =>
+    kind === "pan"
+      ? [{ x: c.x + amount * t, y: c.y + (amount / 2) * t, id: 1 }]
+      : [
+          { x: c.x - 40 * (1 + (amount - 1) * t), y: c.y, id: 1 },
+          { x: c.x + 40 * (1 + (amount - 1) * t), y: c.y, id: 2 },
+        ];
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: points(0) });
+  for (let i = 1; i <= 10; i++) {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: points(i / 10) });
+    await page.waitForTimeout(16);
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await cdp.detach();
+  await page.waitForTimeout(400);
+}
+
+/** A tap on the map at a point (touch at 390, a click on desktop). */
+async function tapMap(page: Page, p: { x: number; y: number }) {
+  if (page.viewportSize()!.width < 768) await page.touchscreen.tap(p.x, p.y);
+  else await page.mouse.click(p.x, p.y);
+}
+
+async function expectStillHidden(page: Page, what: string) {
+  await expect(id(page, "study.back"), `${what}: revealed`).toHaveCount(0);
+  await expect(id(page, "study.rate.good"), `${what}: rating row`).toHaveCount(0);
+  await expectAnswer(page, "?");
+}
+
+/** Hidden → zoomed out (`-` twice) → revealed by a tap on the map: the three captures for a station (task scope). */
+async function zoomedAndRevealed(
+  page: Page,
+  name: string,
+  capture: (state: string) => Promise<void>,
+  shotName: string,
+) {
+  await page.keyboard.press("-");
+  await page.waitForTimeout(350);
+  await page.keyboard.press("-");
+  await page.waitForTimeout(500);
+  await expect(id(page, "study.map.roundel"), `${name}: roundels after a zoom`).toHaveCount(0);
+  await expectStillHidden(page, `${name} zoomed`);
+  await capture(`${shotName}-zoomed`);
+  const before = await view(page);
+  const m = (await id(page, "study.map").boundingBox())!;
+  await tapMap(page, { x: m.x + m.width * 0.2, y: m.y + m.height * 0.8 });
+  await expect(id(page, "study.back")).toHaveText(name);
+  await expect(id(page, "study.rate.good")).toBeVisible();
+  await page.waitForTimeout(500);
+  await expectSameView(page, before, `${name} reveal`);
+  await capture(`${shotName}-revealed`);
 }
 
 const webkitShot = {
@@ -235,75 +447,258 @@ for (const size of sizes) {
         allowConsole: webkitShot,
       });
 
-      test(`map_station_${size.width}_${scheme}: front, reveal, terminus, shared 8+9, République, Sentier (AC 19, 20, 23, 24, 25)`, async ({
+      test(`map_station_${size.width}_${scheme}: zoomable front, zoom, pan, tap reveals, frozen, next card, shared 8+9 (052 AC 5-10, 14, 15)`, async ({
         page,
         browserName,
       }) => {
         test.skip(browserName === "webkit" && (scheme !== "light" || size.width !== 390), "WebKit: 390 light only");
-        test.setTimeout(180_000);
+        test.setTimeout(240_000);
         const capture = (state: string) => shot(page, browserName, `web-${state}-${size.width}-${scheme}`);
         const user = await importParis();
+        const mapRequests: string[] = [];
+        page.on("request", (r) => {
+          if (/\/networks\/[^/]+\/map$/.test(new URL(r.url()).pathname)) mapRequests.push(r.url());
+        });
 
-        // La Défense first (teaching order, AC 5): terminus window, line 1 leaving the edge.
+        // La Défense first (teaching order): the terminus, its centre clamped inward, line 1's roundel at the edge.
         const [first] = await rest(user, "GET", "/cards/due?limit=1");
         expect(first.back).toBe("La Défense");
         await signIn(page, user);
-        await expect(id(page, "study.map")).toBeVisible();
-        await expectAnswer(page, "?");
+        await expect(id(page, "study.map")).toHaveAttribute("data-value", /^Zoom \d+%$/);
         await page.mouse.move(0, 0);
         await page.waitForTimeout(400);
         await expect(id(page, "study.map")).toHaveAttribute("aria-label", /^Map around the hidden station\. Lines 1\b/);
-        await expectNames(page, "La Défense", browserName, first.transit.map);
-        await expectCleanLayout(page, "La Défense");
-        await expect(id(page, "study.map.roundel")).toHaveCount(1);
+        await expectStart(page, user, first, "La Défense", { centred: false });
+        expect
+          .soft(await id(page, "study.map.roundel").count(), "La Défense: line 1's roundel")
+          .toBeGreaterThanOrEqual(1);
         await capture("study-map-terminus");
+        await zoomedAndRevealed(page, "La Défense", capture, "study-map-terminus");
 
-        // Châtelet (AC 19, 20).
+        // AC 10: the next map card starts at its own start framing (La Défense was left zoomed out).
+        for (let i = 0; i < 6; i++) {
+          await id(page, "study.rate.good").click();
+          await expect(id(page, "study.rate.good")).toHaveCount(0);
+          await page.waitForTimeout(400);
+          if (
+            (await id(page, "study.map")
+              .getAttribute("data-value")
+              .catch(() => null)) !== null
+          )
+            break;
+          await page.keyboard.press("Space");
+        }
+        const [next] = await rest(user, "GET", "/cards/due?limit=1");
+        note("next map card", `${next.back}`);
+        await expect(id(page, "study.map")).toHaveAttribute("data-value", /^Zoom \d+%$/);
+        await page.waitForTimeout(300);
+        await expectStart(page, user, next, next.back, { centred: false });
+        expect
+          .soft(await id(page, "study.map.roundel").count(), "next card: roundels back at its start")
+          .toBeGreaterThan(0);
+        expect.soft(mapRequests.length, `map requests over two map cards: ${mapRequests.join(", ")}`).toBe(1);
+
+        // Châtelet (AC 5): centred target, z0 ≈ 930 %, ≥ 5 of its 7 names (design notes' fixture bar), roundels.
         const chatelet = await cardFor(page, user, "Châtelet");
         await expect(id(page, "study.strip")).toHaveCount(0);
         await expect(id(page, "study.front")).toBeVisible();
-        await expectAnswer(page, "?");
-        await expect(id(page, "study.back")).toHaveCount(0);
-        await expect(id(page, "study.rate.good")).toHaveCount(0);
-        const { labels } = await expectNames(page, "Châtelet", browserName, chatelet);
-        await expectCleanLayout(page, "Châtelet front");
-        expect(await id(page, "study.map.stroke").count()).toBeGreaterThan(5);
-        expect(await id(page, "study.map.roundel").count(), "no roundel where lines leave the window").toBeGreaterThan(
-          3,
-        );
+        const { labels } = await expectStart(page, user, chatelet, "Châtelet", { centred: true });
+        expect.soft(labels.length, `Châtelet: ${labels.length} of 7 names drawn`).toBeGreaterThanOrEqual(5);
+        expect(await id(page, "study.map.roundel").count(), "Châtelet: roundels at rest").toBeGreaterThan(3);
         const label = await id(page, "study.map").getAttribute("aria-label");
         expect(label).toContain("Map around the hidden station");
         expect(label).not.toContain("Châtelet");
-        // No other station name anywhere outside the map's labels (the answer slot is "?").
-        const pageText = await page.locator("main, body").first().innerText();
-        expect(pageText).not.toContain("Châtelet");
-        const before = await mapItems(page);
+        const start = await view(page);
         await capture("study-map-front");
-        await page.keyboard.press("Space");
+
+        // The hidden card's long press / right-click: the app section of the Study menu (046), nothing reveals.
+        const m = (await id(page, "study.map").boundingBox())!;
+        await page.mouse.click(m.x + m.width * 0.8, m.y + m.height * 0.2, { button: "right" });
+        await expect(id(page, "study.menu.settings")).toBeVisible();
+        await expect(id(page, "study.report.reasons"), "hidden card: card rows in the menu").toHaveCount(0);
+        await page.keyboard.press("Escape");
+        await expect(id(page, "study.menu.settings")).toBeHidden();
+        await expectStillHidden(page, "after the menu");
+        await expectSameView(page, start, "right-click");
+
+        // AC 7: roundels go on the first zoom and stay gone, even back at the start framing (`-` then `+`).
+        await page.keyboard.press("-");
+        await page.waitForTimeout(350);
+        await page.keyboard.press("+");
+        await page.waitForTimeout(500);
+        await expectSameView(page, start, "- then +: back at the start framing");
+        await expect(id(page, "study.map.roundel"), "roundels back at the start framing").toHaveCount(0);
+        await expectStillHidden(page, "- / +");
+
+        // AC 6: `+` up to 1600 % and no higher; `-` down to 100 % and no lower; the wheel can't pass 100 % either.
+        const up = await pressUntilStill(page, "+");
+        note("zoom in", up.join(" → "));
+        expect(up.at(-1), `+ settles at ${up.at(-1)}%`).toBe(1600);
+        expect(Math.max(...up)).toBe(1600);
+        const down = await pressUntilStill(page, "-");
+        note("zoom out", down.join(" → "));
+        expect(down.at(-1), `- settles at ${down.at(-1)}%`).toBe(100);
+        await page.mouse.move(m.x + m.width / 2, m.y + m.height / 2);
+        await page.mouse.wheel(0, 600);
+        await page.waitForTimeout(300);
+        await expect(id(page, "study.map")).toHaveAttribute("data-value", "Zoom 100%");
+        // At 100 % the whole network is in the frame: every dot inside the map; below 3× no names.
+        const dots = await boxes(id(page, "study.place.dot"));
+        const out = dots.filter(
+          (d) =>
+            d.x < m.x - 0.5 ||
+            d.y < m.y - 0.5 ||
+            d.x + d.width > m.x + m.width + 0.5 ||
+            d.y + d.height > m.y + m.height + 0.5,
+        );
+        expect.soft(out.length, `${out.length} of ${dots.length} dots outside the map at 100 %`).toBe(0);
+        await expect(id(page, "study.map.label"), "names at 100 %").toHaveCount(0);
+        await expectStillHidden(page, "zoomed out");
+        await capture("study-map-zoomedout");
+
+        // The wheel / trackpad pinch (ctrl + wheel) zoom in at the pointer; 200 % still draws no names.
+        // The wheel zooms in at the pointer; a trackpad pinch is a wheel event with ctrlKey (Chromium, Firefox):
+        // dispatched as the browser does (Playwright's wheel carries no modifier).
+        await page.mouse.move(m.x + m.width / 2, m.y + m.height / 2);
+        await page.mouse.wheel(0, -120);
+        await page.waitForTimeout(300);
+        const wheeled = await zoomOf(page);
+        expect(wheeled, "the wheel didn't zoom in").toBeGreaterThan(110);
+        await id(page, "study.map").evaluate(
+          (el, at) => {
+            el.dispatchEvent(
+              new WheelEvent("wheel", {
+                deltaY: -40,
+                ctrlKey: true,
+                clientX: at.x,
+                clientY: at.y,
+                bubbles: true,
+                cancelable: true,
+              }),
+            );
+          },
+          { x: m.x + m.width / 2, y: m.y + m.height / 2 },
+        );
+        await page.waitForTimeout(300);
+        const pinched = await zoomOf(page);
+        expect(pinched, "a trackpad pinch (ctrl + wheel) didn't zoom in").toBeGreaterThan(wheeled * 1.3);
+        if (pinched < 300) await expect(id(page, "study.map.label"), `names at ${pinched} %`).toHaveCount(0);
+        await expectStillHidden(page, "trackpad pinch");
+        await page.keyboard.press("-");
+        await page.waitForTimeout(350);
+        await page.keyboard.press("-");
+        await page.waitForTimeout(350);
+        await page.keyboard.press("+");
+        await page.waitForTimeout(350);
+        await page.keyboard.press("+");
+        await page.waitForTimeout(350);
+        await expect(id(page, "study.map")).toHaveAttribute("data-value", "Zoom 400%");
+
+        // AC 7: a one-finger drag moves the target with the pointer, reveals nothing, sends nothing.
+        const before = await view(page);
+        await dragOnMap(page, { x: m.x + m.width / 2, y: m.y + m.height / 2 }, { x: 50, y: 30 });
+        const after = await view(page);
+        expect.soft(after.value, "a drag zoomed").toBe(before.value);
+        expect.soft(Math.abs(after.target.x - before.target.x - 50), "target dx vs the drag").toBeLessThanOrEqual(1.5);
+        expect.soft(Math.abs(after.target.y - before.target.y - 30), "target dy vs the drag").toBeLessThanOrEqual(1.5);
+        await expectStillHidden(page, "after a drag");
+        const [still] = await rest(user, "GET", "/cards/due?limit=1");
+        expect(still.id, "a drag on the hidden map sent a review").toBe(chatelet.id);
+        if (browserName === "chromium" && size.width === 390) {
+          // Touch: a finger pans; a two-finger pinch out zooms out, never reveals.
+          const t0 = await view(page);
+          await touchGesture(page, "pan", -40);
+          const t1 = await view(page);
+          expect
+            .soft(Math.abs(t1.target.x - t0.target.x + 40), `touch pan dx ${t1.target.x - t0.target.x}`)
+            .toBeLessThanOrEqual(1.5);
+          await expectStillHidden(page, "after a touch pan");
+          await touchGesture(page, "pinch", 2);
+          const pinchedIn = await zoomOf(page);
+          expect.soft(pinchedIn, "touch pinch in didn't zoom in").toBeGreaterThan(400);
+          await expectStillHidden(page, "after a touch pinch");
+          await touchGesture(page, "pinch", 0.5);
+          expect.soft(await zoomOf(page), "touch pinch out didn't zoom out").toBeLessThan(pinchedIn);
+          await expectStillHidden(page, "after a touch pinch out");
+          // Back to 400 % for the capture.
+          await pressUntilStill(page, "-");
+          await page.keyboard.press("+");
+          await page.waitForTimeout(350);
+          await page.keyboard.press("+");
+          await page.waitForTimeout(350);
+          await dragOnMap(page, { x: m.x + m.width / 2, y: m.y + m.height / 2 }, { x: 50, y: 30 });
+        }
+        await expect(id(page, "study.map.roundel")).toHaveCount(0);
+        await expectCleanLayout(page, "Châtelet panned");
+        await capture("study-map-panned");
+
+        // AC 8: a tap on the hidden map reveals; the map doesn't move.
+        const atReveal = await view(page);
+        await tapMap(page, { x: m.x + m.width * 0.25, y: m.y + m.height * 0.75 });
         await expect(id(page, "study.back")).toHaveText("Châtelet");
         await expect(id(page, "study.rate.good")).toBeVisible();
         await page.waitForTimeout(500);
-        expectSame(before, await mapItems(page), "Châtelet reveal");
-        await expectCleanLayout(page, "Châtelet revealed");
-        expect(await texts(id(page, "study.map.label"))).toEqual(labels);
+        await expectSameView(page, atReveal, "Châtelet reveal");
         await expect(id(page, "study.map")).toHaveAttribute("aria-label", /^Map around Châtelet\./);
+        const names = await texts(id(page, "study.map.label"));
+        expect.soft(names.includes("Châtelet"), "the answer named on the map").toBe(false);
+        await expectCleanLayout(page, "Châtelet revealed");
         await capture("study-map-revealed");
 
-        // Grands Boulevards: lines 8 + 9 side by side (AC 23), butt caps on the shared edge.
+        // AC 9: frozen: wheel, trackpad pinch, keys and a drag change nothing.
+        await page.mouse.move(m.x + m.width / 2, m.y + m.height / 2);
+        await page.mouse.wheel(0, -400);
+        await id(page, "study.map").evaluate(
+          (el, at) => {
+            el.dispatchEvent(
+              new WheelEvent("wheel", {
+                deltaY: 60,
+                ctrlKey: true,
+                clientX: at.x,
+                clientY: at.y,
+                bubbles: true,
+                cancelable: true,
+              }),
+            );
+          },
+          { x: m.x + m.width / 2, y: m.y + m.height / 2 },
+        );
+        await page.keyboard.press("+");
+        await page.keyboard.press("-");
+        await dragOnMap(page, { x: m.x + m.width / 2, y: m.y + m.height / 2 }, { x: -60, y: 20 });
+        await page.waitForTimeout(400);
+        await expectSameView(page, atReveal, "revealed map: wheel / pinch / keys / drag");
+        await expect(id(page, "study.back")).toHaveText("Châtelet");
+        // A double-click on the map: the quick report (050); a right-click: the full menu (046).
+        await page.mouse.dblclick(m.x + m.width * 0.5, m.y + m.height * 0.15);
+        await expect(id(page, "study.report.wrong"), "double-click on the revealed map: no quick report").toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(id(page, "study.report.wrong")).toBeHidden();
+        await page.waitForTimeout(300);
+        await page.mouse.click(m.x + m.width * 0.5, m.y + m.height * 0.15, { button: "right" });
+        await expect(
+          id(page, "study.report.reasons"),
+          "right-click on the revealed map: not the full menu",
+        ).toBeVisible();
+        await expect(id(page, "study.menu.settings")).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(id(page, "study.menu.settings")).toBeHidden();
+        await expectSameView(page, atReveal, "after the menus");
+
+        // Grands Boulevards: lines 8 + 9 side by side (049 AC 23), butt caps on the shared edge, on 051's strokes.
         const boulevards = await cardFor(page, user, "Grands Boulevards");
-        await expectNames(page, "Grands Boulevards", browserName, boulevards);
-        await expectCleanLayout(page, "Grands Boulevards");
+        await expectStart(page, user, boulevards, "Grands Boulevards", { centred: true });
         const shared = await page
-          .locator('[data-testid="study.map.stroke"][stroke-linecap="butt"]')
+          .locator('[data-testid="study.place.stroke"][stroke-linecap="butt"]')
           .evaluateAll((els) => els.map((e) => e.getAttribute("stroke")?.toUpperCase()));
         expect(shared, "8 and 9 drawn as shared (butt-capped) strokes").toContain("#D282BE");
         expect(shared).toContain("#D2D200");
         await capture("study-map-shared");
+        await zoomedAndRevealed(page, "Grands Boulevards", capture, "study-map-shared");
 
-        // République: the busiest labels (5 of 8 offered).
+        // République: the busiest names.
         const republique = await cardFor(page, user, "République");
-        await expectNames(page, "République", browserName, republique);
-        await expectCleanLayout(page, "République");
+        await expectStart(page, user, republique, "République", { centred: true });
         await capture("study-map-republique");
 
         // Sentier (line 3, a thin window) needs line 3: its own user.
@@ -311,11 +706,10 @@ for (const size of sizes) {
         const sentierCard = await serveFirst(sentier, "Sentier");
         await page.context().clearCookies();
         await signIn(page, sentier);
-        await expect(id(page, "study.map")).toBeVisible();
+        await expect(id(page, "study.map")).toHaveAttribute("data-value", /^Zoom \d+%$/);
         await page.mouse.move(0, 0);
         await page.waitForTimeout(400);
-        await expectNames(page, "Sentier", browserName, sentierCard.transit.map);
-        await expectCleanLayout(page, "Sentier");
+        await expectStart(page, sentier, sentierCard, "Sentier", { centred: true });
         await capture("study-map-sentier");
       });
 
@@ -458,3 +852,80 @@ for (const scheme of ["light", "dark"] as const) {
     });
   });
 }
+
+test.describe(() => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+    colorScheme: "light",
+    hasTouch: true,
+    // The fallback test fails the map fetch on purpose (503): the browser logs it.
+    allowConsole: { patterns: [...webkitShot.patterns, /status of 503 .*\/networks\/[^/]+\/map$/] },
+  });
+
+  test("map_fallback_390: 049's static map while the network map loads and after a failure, then the zoomable one (052 AC 12)", async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName === "webkit", "Chromium only (route timing)");
+    test.setTimeout(120_000);
+    const user = await importParis();
+    await serveFirst(user, "Châtelet");
+    let release: () => void = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    let fail = false;
+    await page.route("**/networks/*/map", async (route) => {
+      if (fail) return route.fulfill({ status: 503, body: "down" });
+      await held;
+      await route.continue();
+    });
+    await signIn(page, user);
+    // Loading: 049's map at once (its own strokes, no zoom value, no spinner).
+    await expect(id(page, "study.map")).toBeVisible();
+    await expect(id(page, "study.map")).not.toHaveAttribute("data-value", /.*/);
+    expect(await id(page, "study.map.stroke").count(), "049's strokes while loading").toBeGreaterThan(5);
+    await expect(id(page, "study.place.loading")).toHaveCount(0);
+    await expectAnswer(page, "?");
+    const square = await mapSquare(page);
+    await shot(page, browserName, "web-study-map-fallback-loading-390-light");
+    // Loaded: swapped to the zoomable map, same square, nothing outside it moved.
+    const answerBefore = (await id(page, "study.map.answer").boundingBox())!;
+    release();
+    await expect(id(page, "study.map")).toHaveAttribute("data-value", /^Zoom \d+%$/);
+    await page.waitForTimeout(300);
+    const swapped = await mapSquare(page);
+    for (const k of ["x", "y", "width", "height"] as const)
+      expect.soft(Math.abs(swapped[k] - square[k]), `swap: the square's ${k} moved`).toBeLessThanOrEqual(0.5);
+    const answerAfter = (await id(page, "study.map.answer").boundingBox())!;
+    expect.soft(Math.abs(answerAfter.y - answerBefore.y), "swap: the answer moved").toBeLessThanOrEqual(0.5);
+    await expectAnswer(page, "?");
+
+    // Failed: 049's map stays, no retry button, and it reveals as before.
+    fail = true;
+    await page.reload();
+    await expect(id(page, "study.map")).toBeVisible();
+    await page.waitForTimeout(1500);
+    await expect(id(page, "study.map")).not.toHaveAttribute("data-value", /.*/);
+    await expect(id(page, "study.place.retry")).toHaveCount(0);
+    expect(await id(page, "study.map.stroke").count()).toBeGreaterThan(5);
+    await shot(page, browserName, "web-study-map-fallback-failed-390-light");
+    const m = (await id(page, "study.map").boundingBox())!;
+    await page.touchscreen.tap(m.x + m.width / 2, m.y + m.height / 2);
+    await expect(id(page, "study.back")).toHaveText("Châtelet");
+    await expect(id(page, "study.rate.good")).toBeVisible();
+    await shot(page, browserName, "web-study-map-fallback-revealed-390-light");
+  });
+
+  test("map_forest_390: Châtelet's zoomable front in forest (052 AC 15)", async ({ page, browserName }) => {
+    test.skip(browserName === "webkit", "forest: Chromium only");
+    const user = await importParis();
+    await serveFirst(user, "Châtelet");
+    await page.addInitScript(() => localStorage.setItem("theme", "forest"));
+    await signIn(page, user);
+    await expect(id(page, "study.map")).toHaveAttribute("data-value", /^Zoom \d+%$/);
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(400);
+    await expectCleanLayout(page, "forest");
+    await shot(page, browserName, "web-study-map-front-390-forest");
+  });
+});

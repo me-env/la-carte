@@ -8,6 +8,9 @@ import XCTest
 /// here: structure, the reveal (nothing moves, the map's pixels don't change), no credit on the card (decision 17: it
 /// lives only in the menu row and the station view footer), the menu row, the station view. Pure layout (label placement, shared layout on both faces) is in the engineer's unit tests; Dynamic Type and
 /// VoiceOver are deferred (docs/testing.md). `_liveAPI` imports Paris line 1 into the empty e2e API (net zero).
+/// Spec 052: the `["map"]` cards of the mock carry `zoom`, so once the network map is here (fetched with the place
+/// cards) they are the zoomable 051 map (`study.map` value "Zoom <n>%", `study.map.target`): `testStationMap_zoom`
+/// and `testStationMap_fallback`; the lines map card keeps 049's static map.
 final class StationMapUITests: XCTestCase {
   static let ratings = ["again", "good"]
   static let chateletNote = "00000000-0000-4049-8000-000000000100".uppercased()
@@ -276,6 +279,271 @@ final class StationMapUITests: XCTestCase {
     assertSameFrames(before, frames(app), "live reveal")
     snapshot("study-map-live-revealed", appearance: .light)
     app.terminate()
+  }
+
+  // MARK: - Spec 052: the zoomable map card (light + dark)
+
+  /// 052 AC 5-10, 14: Châtelet starts on its 049 window (target centred, z0 ≈ 936 %), pinch in to 1600 % and out to
+  /// 100 % and no further, a one-finger drag pans, nothing reveals until a tap on the map; the map stays where it was
+  /// on reveal and is frozen; double tap = quick report, long press = full menu; a drag from the map to Got it rates;
+  /// the past card (038) is back at its start framing. La Défense (terminus) and Grands Boulevards: start framing
+  /// after the previous card was left zoomed out (AC 10), zoomed, revealed.
+  @MainActor
+  func testStationMap_zoom() {
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = launch(api: .mockStationMap)
+      skipPlaceCards(app)
+      waitForAnswer(app, "?")
+      let map = el(app, "study.map")
+      XCTAssertTrue(poll(timeout: 10) { self.zoom(app) != nil }, "study.map has no zoom value: not the zoomable map")
+      Thread.sleep(forTimeInterval: 0.6)
+
+      // AC 5: the 340 pt square, target centred, z0 from the window (Châtelet: (170 - 20) / (0.0943 · 170) = 936 %).
+      assertMapBlock(app, "Châtelet zoomable front")
+      let start = view(app)
+      note("Châtelet start: \(start)")
+      XCTAssertEqual(Double(start.zoom), 935.7, accuracy: 2, "Châtelet start zoom")
+      assertCentred(app, "Châtelet start")
+      XCTAssertTrue(map.label.hasPrefix("Map around the hidden station. Lines 1, 4, 7, 11, 14."), "label: \(map.label)")
+      assertNameAbsent(app, "Châtelet")
+      snapshot("study-map-zoom-front", appearance: appearance)
+
+      // AC 6: pinch in up to 1600 % and no further; pinch out to 100 % and no further. Never reveals.
+      var steps: [Int] = []
+      for _ in 0..<3 {
+        map.pinch(withScale: 4, velocity: 4)
+        Thread.sleep(forTimeInterval: 0.8)
+        steps.append(zoom(app) ?? -1)
+      }
+      note("pinch in: \(steps)")
+      XCTAssertEqual(steps.last, 1600, "pinch in didn't settle at 1600 %: \(steps)")
+      XCTAssertLessThanOrEqual(steps.max() ?? 0, 1600, "zoomed past 1600 %: \(steps)")
+      assertStillHidden(app, "after pinching in")
+      pinchOut(app)
+      map.pinch(withScale: 0.3, velocity: -2)
+      Thread.sleep(forTimeInterval: 0.8)
+      XCTAssertEqual(zoom(app), 100, "pinched out below 100 %")
+      XCTAssertTrue(map.frame.contains(el(app, "study.map.target").frame), "target outside the frame at 100 %")
+      assertStillHidden(app, "zoomed out")
+      snapshot("study-map-zoomedout", appearance: appearance)
+
+      // AC 7: ≈ 3×, then a one-finger drag moves the target with the finger (UIScrollView: no fling at .slow).
+      map.pinch(withScale: 3, velocity: 1)
+      Thread.sleep(forTimeInterval: 0.8)
+      let beforePan = view(app)
+      drag(app, from: CGPoint(x: map.frame.midX, y: map.frame.midY), by: CGVector(dx: 60, dy: 40))
+      Thread.sleep(forTimeInterval: 0.8)
+      let panned = view(app)
+      note("pan: \(beforePan) → \(panned)")
+      XCTAssertEqual(panned.zoom, beforePan.zoom, "a drag zoomed")
+      let dx = panned.target.x - beforePan.target.x, dy = panned.target.y - beforePan.target.y
+      XCTAssertTrue(dx > 30 && dy > 20, "the target didn't follow the drag: moved (\(dx), \(dy)) for (60, 40)")
+      assertStillHidden(app, "after a drag")
+      snapshot("study-map-panned", appearance: appearance)
+
+      // AC 8: a tap on the hidden map reveals; the map doesn't move.
+      tapPoint(app, CGPoint(x: map.frame.minX + 80, y: map.frame.maxY - 60)).tap()
+      waitForLabel(el(app, "study.back"), "Châtelet")
+      assertRatingsShown(app)
+      Thread.sleep(forTimeInterval: 0.6)
+      assertSameView(panned, view(app), "Châtelet reveal")
+      XCTAssertTrue(map.label.hasPrefix("Map around Châtelet."), "revealed label: \(map.label)")
+      snapshot("study-map-zoom-revealed", appearance: appearance)
+
+      // AC 9: frozen: a pinch and a drag on the map leave it where it is (the drag is the rating drag, released on
+      // the map: no rating); double tap = quick report; long press = full menu.
+      map.pinch(withScale: 3, velocity: 2)
+      Thread.sleep(forTimeInterval: 0.8)
+      assertSameView(panned, view(app), "pinch on the revealed map")
+      drag(app, from: CGPoint(x: map.frame.midX, y: map.frame.midY), by: CGVector(dx: 0, dy: -60))
+      Thread.sleep(forTimeInterval: 0.8)
+      assertSameView(panned, view(app), "drag on the revealed map")
+      waitForLabel(el(app, "study.back"), "Châtelet")
+      tapPoint(app, CGPoint(x: map.frame.midX, y: map.frame.minY + 30)).doubleTap()
+      XCTAssertTrue(el(app, "study.report.wrong").waitFor(timeout: 5), "double tap on the revealed map: no quick report")
+      dismissOverlay(app, el(app, "study.report.wrong"))
+      tapPoint(app, CGPoint(x: map.frame.midX, y: map.frame.minY + 30)).press(forDuration: 1.0)
+      XCTAssertTrue(el(app, "study.menu.settings").waitFor(timeout: 5), "long press on the revealed map: no Study menu")
+      XCTAssertTrue(el(app, "study.report.reasons").exists, "long press on the revealed map: not the full menu")
+      dismissOverlay(app, el(app, "study.menu.settings"))
+      assertSameView(panned, view(app), "after the menus")
+
+      // AC 9: a drag that starts on the map and is released on Got it rates (019): the lines card follows.
+      let good = el(app, "study.rate.good").frame
+      tapPoint(app, CGPoint(x: map.frame.midX, y: map.frame.midY))
+        .press(forDuration: 0.05, thenDragTo: tapPoint(app, CGPoint(x: good.midX, y: good.midY)), withVelocity: .slow,
+               thenHoldForDuration: 0.3)
+      waitForLabel(el(app, "study.lines.station"), "Châtelet")
+
+      // AC 10: the past card (left-edge swipe): Châtelet revealed, at its start framing.
+      edgeSwipe(app, from: 0, to: 0.7)
+      XCTAssertTrue(el(app, "study.rated").waitFor(timeout: 5), "left-edge swipe: no past card")
+      waitForLabel(el(app, "study.back"), "Châtelet")
+      XCTAssertTrue(poll(timeout: 5) { self.zoom(app) != nil }, "past card: not the zoomable map")
+      Thread.sleep(forTimeInterval: 0.6)
+      let past = view(app)
+      note("past card: \(past)")
+      XCTAssertEqual(Double(past.zoom), Double(start.zoom), accuracy: 1, "past card not at its start zoom")
+      assertCentred(app, "past card")
+      snapshot("study-map-past", appearance: appearance)
+      edgeSwipe(app, from: 1, to: 0.3)
+      waitForAbsence(el(app, "study.rated"), "still on the past card")
+
+      // The lines map card (049, unchanged: no zoom value), then La Défense, the terminus.
+      XCTAssertTrue(poll(timeout: 5) { self.el(app, "study.lines.station").exists }, "lines card not back")
+      XCTAssertNil(zoom(app), "the lines map card became zoomable (backlog 144)")
+      el(app, "study.card").tap()
+      assertRatingsShown(app)
+      el(app, "study.rate.good").tap()
+      zoomStates(app, "La Défense", shot: "study-map-terminus", expected: 449.3, centred: false, appearance: appearance)
+      // AC 10: the next card starts on its own window (La Défense was left zoomed out).
+      el(app, "study.rate.good").tap()
+      zoomStates(app, "Grands Boulevards", shot: "study-map-shared", expected: 935.7, centred: true, appearance: appearance)
+      app.terminate()
+    }
+  }
+
+  /// 052 AC 12: the network map failed to load: the map card shows 049's static map (no zoom value) and reveals as
+  /// before. (Loading: the mock's map arrives with the place cards before the first map card; web checks loading.)
+  @MainActor
+  func testStationMap_fallback() {
+    XCUIDevice.shared.appearance = .light
+    let app = launch(api: .mockStationMap, arguments: ["-mapFails", "1"])
+    for name in ["La Défense", "Châtelet"] {
+      waitForLabel(el(app, "study.place.station"), name)
+      el(app, "study.reveal").tap()
+      XCTAssertTrue(el(app, "study.rate.good").waitFor(timeout: 5), "\(name): no rating row")
+      el(app, "study.rate.good").tap()
+    }
+    XCTAssertTrue(el(app, "study.map").waitFor(timeout: 10), "no map card after the place cards")
+    waitForAnswer(app, "?")
+    Thread.sleep(forTimeInterval: 1.5)
+    note("fallback value: \(String(describing: el(app, "study.map").value))")
+    XCTAssertNil(zoom(app), "a zoomable map after the network map failed")
+    XCTAssertFalse(el(app, "study.place.retry").exists, "a retry button on the map card")
+    assertMapBlock(app, "fallback front")
+    snapshot("study-map-fallback", appearance: .light)
+    el(app, "study.card").tap()
+    waitForLabel(el(app, "study.back"), "Châtelet")
+    assertRatingsShown(app)
+    Thread.sleep(forTimeInterval: 0.6)
+    snapshot("study-map-fallback-revealed", appearance: .light)
+    app.terminate()
+  }
+
+  // MARK: - 052 helpers
+
+  /// The map's zoom value in percent ("Zoom 936%"), nil when the card shows 049's static map.
+  @MainActor
+  private func zoom(_ app: XCUIApplication) -> Int? {
+    guard let value = el(app, "study.map").value as? String, value.hasPrefix("Zoom "), value.hasSuffix("%") else {
+      return nil
+    }
+    return Int(value.dropFirst(5).dropLast())
+  }
+
+  @MainActor
+  private func view(_ app: XCUIApplication) -> (zoom: Int, target: CGPoint) {
+    let t = el(app, "study.map.target").frame
+    return (zoom(app) ?? -1, CGPoint(x: t.midX, y: t.midY))
+  }
+
+  private func assertSameView(_ a: (zoom: Int, target: CGPoint), _ b: (zoom: Int, target: CGPoint), _ what: String,
+                              file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertEqual(a.zoom, b.zoom, "\(what): zoom changed", file: file, line: line)
+    XCTAssertEqual(a.target.x, b.target.x, accuracy: 0.5, "\(what): target moved", file: file, line: line)
+    XCTAssertEqual(a.target.y, b.target.y, accuracy: 0.5, "\(what): target moved", file: file, line: line)
+  }
+
+  @MainActor
+  private func assertCentred(_ app: XCUIApplication, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+    let m = el(app, "study.map").frame, t = el(app, "study.map.target").frame
+    note("\(what): map \(m), target \(t)")
+    XCTAssertEqual(t.midX, m.midX, accuracy: 2, "\(what): target not centred (x)", file: file, line: line)
+    XCTAssertEqual(t.midY, m.midY, accuracy: 2, "\(what): target not centred (y)", file: file, line: line)
+  }
+
+  @MainActor
+  private func assertStillHidden(_ app: XCUIApplication, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertFalse(el(app, "study.back").exists, "\(what): revealed", file: file, line: line)
+    for r in Self.ratings {
+      XCTAssertFalse(el(app, "study.rate.\(r)").exists, "\(what): rating row shown", file: file, line: line)
+    }
+    XCTAssertEqual(answerText(app), "?", "\(what): answer slot", file: file, line: line)
+  }
+
+  /// A map card's three states: start framing (value, target inside or centred), pinched out, revealed by a tap.
+  @MainActor
+  private func zoomStates(_ app: XCUIApplication, _ name: String, shot: String, expected: Double, centred: Bool,
+                          appearance: XCUIDevice.Appearance, file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertTrue(poll(timeout: 10) { !self.el(app, "study.back").exists && self.answerText(app) == "?" && self.zoom(app) != nil },
+                  "\(name): no zoomable hidden map card", file: file, line: line)
+    Thread.sleep(forTimeInterval: 0.6)
+    let map = el(app, "study.map")
+    assertMapBlock(app, name, file: file, line: line)
+    assertNameAbsent(app, name, file: file, line: line)
+    let start = view(app)
+    note("\(name) start: \(start)")
+    XCTAssertEqual(Double(start.zoom), expected, accuracy: 2, "\(name): start zoom", file: file, line: line)
+    XCTAssertTrue(map.frame.contains(el(app, "study.map.target").frame), "\(name): target outside the frame",
+                  file: file, line: line)
+    if centred { assertCentred(app, name, file: file, line: line) }
+    snapshot("\(shot)-zoom-front", appearance: appearance)
+    map.pinch(withScale: 0.4, velocity: -1)
+    Thread.sleep(forTimeInterval: 0.8)
+    let zoomed = view(app)
+    note("\(name) zoomed: \(zoomed)")
+    XCTAssertLessThan(zoomed.zoom, start.zoom, "\(name): pinch out didn't zoom out", file: file, line: line)
+    assertStillHidden(app, "\(name) zoomed", file: file, line: line)
+    snapshot("\(shot)-zoomed", appearance: appearance)
+    tapPoint(app, CGPoint(x: map.frame.minX + 60, y: map.frame.maxY - 50)).tap()
+    waitForLabel(el(app, "study.back"), name, file: file, line: line)
+    assertRatingsShown(app, file: file, line: line)
+    Thread.sleep(forTimeInterval: 0.6)
+    assertSameView(zoomed, view(app), "\(name) reveal", file: file, line: line)
+    snapshot("\(shot)-zoom-revealed", appearance: appearance)
+  }
+
+  @MainActor
+  private func tapPoint(_ app: XCUIApplication, _ p: CGPoint) -> XCUICoordinate {
+    app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: p.x, dy: p.y))
+  }
+
+  @MainActor
+  private func drag(_ app: XCUIApplication, from p: CGPoint, by d: CGVector) {
+    let start = tapPoint(app, p)
+    start.press(forDuration: 0.05, thenDragTo: start.withOffset(d), withVelocity: .slow, thenHoldForDuration: 0.1)
+  }
+
+  /// Pinches out until the map is at 100 % (each pinch logged), at most 6 pinches.
+  @MainActor
+  private func pinchOut(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+    let map = el(app, "study.map")
+    var steps: [Int] = []
+    for _ in 0..<6 where zoom(app) != 100 {
+      map.pinch(withScale: 0.25, velocity: -1)
+      Thread.sleep(forTimeInterval: 0.8)
+      steps.append(zoom(app) ?? -1)
+    }
+    note("pinch out: \(steps)")
+    XCTAssertEqual(zoom(app), 100, "pinch out didn't settle at 100 %: \(steps)", file: file, line: line)
+  }
+
+  @MainActor
+  private func edgeSwipe(_ app: XCUIApplication, from: Double, to: Double) {
+    let window = app.windows.firstMatch.frame
+    let origin = app.coordinate(withNormalizedOffset: .zero)
+    let start = origin.withOffset(CGVector(dx: from == 0 ? 0 : window.width * from - 1, dy: window.midY))
+    start.press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: window.width * to, dy: window.midY)))
+  }
+
+  /// Closes a menu or the quick report with a tap above it (the card's top).
+  @MainActor
+  private func dismissOverlay(_ app: XCUIApplication, _ element: XCUIElement) {
+    app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
+    waitForAbsence(element, "overlay still shown after a tap above it")
+    Thread.sleep(forTimeInterval: 0.6)
   }
 
   // MARK: - helpers
