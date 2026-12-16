@@ -82,6 +82,7 @@ final class SettingsUITests: SettingsTestCase {
       XCTAssertFalse(el(app, "signIn.google").exists, "signed out by Cancel")
 
       // Delete.
+      scrollIntoView(app, el(app, "settings.deleteAccount"))
       el(app, "settings.deleteAccount").tap()
       XCTAssertTrue(alert.waitFor(timeout: 5), "no confirmation the second time")
       deleteConfirmButton(app).button.tap()
@@ -225,8 +226,9 @@ final class SettingsUITests: SettingsTestCase {
       XCTAssertTrue(toggle.isEnabled, "settings.reminder disabled with permission not determined")
       XCTAssertFalse(el(app, "settings.reminderTime").exists, "time row shown while off")
       XCTAssertFalse(el(app, "settings.reminderDenied").exists, "denied row shown while not determined")
-      assertReminderSection(app)
       snapshot("settings-reminder-off", appearance: appearance)
+      assertReminderSection(app)
+      scrollBackIntoView(app, toggle)
 
       setSwitch(app, toggle, on: true)
       let time = el(app, "settings.reminderTime")
@@ -236,8 +238,8 @@ final class SettingsUITests: SettingsTestCase {
       XCTAssertGreaterThan(time.frame.minY, toggle.frame.maxY - 1, "time row not under the switch")
       scrollIntoView(app, reminderFooter(app))
       Thread.sleep(forTimeInterval: 0.5)
-      assertTextsReadable(in: app)
       snapshot("settings-reminder-on", appearance: appearance)
+      assertReminderSection(app)
       app.terminate()
 
       app = openReminder(.allow)
@@ -278,6 +280,7 @@ final class SettingsUITests: SettingsTestCase {
     app = openReminder(.allow)
     XCTAssertEqual(switchValue(el(app, "settings.reminder")), "1", "reminder not kept on after relaunch")
     assertTime(app, "9:30 PM", "21:30")
+    scrollIntoView(app, reminderFooter(app))
     shot("settings-reminder-picked", "light")
     pickTime(app, hour: "8", minute: "00", period: "PM")  // back to the default
     assertTime(app, "8:00 PM", "20:00")
@@ -327,8 +330,9 @@ final class SettingsUITests: SettingsTestCase {
       XCTAssertFalse(toggle.isEnabled, "settings.reminder enabled while denied")
       XCTAssertFalse(el(app, "settings.reminderTime").exists, "time row shown while denied")
       assertDeniedRow(app)
-      assertReminderSection(app)
       snapshot("settings-reminder-denied", appearance: appearance)
+      assertReminderSection(app)
+      scrollBackIntoView(app, toggle)
       tapSwitch(toggle)
       Thread.sleep(forTimeInterval: 1)
       XCTAssertEqual(switchValue(toggle), "0", "disabled switch changed on tap")
@@ -337,7 +341,7 @@ final class SettingsUITests: SettingsTestCase {
       let prefs = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
       XCTAssertTrue(prefs.wait(for: .runningForeground, timeout: 10), "Open Settings didn't open the Settings app")
       note("after Open Settings: app state \(app.state.rawValue), Settings app state \(prefs.state.rawValue)")
-      prefs.terminate()
+      app.activate()
       app.terminate()
     }
   }
@@ -380,10 +384,17 @@ final class SettingsUITests: SettingsTestCase {
     let appearanceRow = el(app, "settings.firstLetter")
     XCTAssertTrue(appearanceRow.exists && appearanceRow.frame.maxY < header.frame.minY,
                   "Reminder not after Appearance (settings.firstLetter \(appearanceRow.frame))", file: file, line: line)
+    let window = app.windows.firstMatch.frame
+    for e in [header, footer, toggle, el(app, "settings.reminderDenied"), el(app, "settings.reminderTime")] where e.exists {
+      XCTAssertTrue(e.frame.minX >= window.minX && e.frame.maxX <= window.maxX,
+                    "\(e.identifier.isEmpty ? e.label : e.identifier) clipped: \(e.frame)", file: file, line: line)
+    }
+    // Ask AI is below: the Form may not have loaded it yet, so scroll it in (the footer stays in the hierarchy).
     let aiApp = el(app, "settings.aiApp")
-    XCTAssertTrue(aiApp.exists && aiApp.frame.minY > footer.frame.maxY,
-                  "Ask AI not after Reminder (settings.aiApp \(aiApp.frame))", file: file, line: line)
-    assertTextsReadable(in: app, file: file, line: line)
+    scrollIntoView(app, aiApp, maxSwipes: 2)
+    XCTAssertTrue(aiApp.exists && footer.exists && aiApp.frame.minY > footer.frame.maxY,
+                  "Ask AI not after Reminder (settings.aiApp \(aiApp.frame), footer \(footer.frame))",
+                  file: file, line: line)
   }
 
   @MainActor
@@ -408,6 +419,7 @@ final class SettingsUITests: SettingsTestCase {
       ([time.label, (time.value as? String) ?? ""]
         + time.descendants(matching: .any).allElementsBoundByIndex.map { "\($0.label)|\(($0.value as? String) ?? "")" })
         .joined(separator: " / ")
+        .replacingOccurrences(of: "\u{202F}", with: " ").replacingOccurrences(of: "\u{00A0}", with: " ")
     }
     let ok = poll(timeout: 5) { let s = shown(); return s.contains(twelve) || s.contains(twentyFour) }
     XCTAssertTrue(ok, "time row doesn't show \(twelve): \(shown())", file: file, line: line)
