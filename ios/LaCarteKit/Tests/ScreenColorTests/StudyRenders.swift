@@ -118,6 +118,50 @@ struct StudyRenders {
     return shots
   }
 
+  /// Spec 056: the location cards (`screen-study-geo-<name>-…png`): Lyon's place card front, pinned 39 km off, then
+  /// revealed close, far, right and given up; Brest's name card hidden and revealed; the Eiffel Tower (Paris) front;
+  /// the Arc de Triomphe revealed; Tokyo (world) front and right; the map loading and failed.
+  static var geoCatalogue: [(name: String, state: StudyFeature.State)] {
+    let cards = [Card].geoFixtures
+    let maps = [AreaMap.franceFixture, .parisFixture, .worldFixture]
+    func geo(_ card: Card, pin: CGPoint? = nil, revealed: Bool = false) -> StudyFeature.State {
+      var state = studying(card, revealed: revealed)
+      state.geoPin = pin
+      state.areaMaps = Dictionary(uniqueKeysWithValues: maps.map { ($0.version, $0) })
+      return state
+    }
+    // taps.json: 39 km, 149 km and 0 km from Lyon.
+    let close = CGPoint(x: 0.389379, y: 0.122876)
+    let far = CGPoint(x: 0.523157, y: -0.086152)
+    let lyon = CGPoint(x: 0.339213, y: 0.08107)
+    var loading = geo(cards[0])
+    loading.areaMaps = [:]
+    var failed = loading
+    failed.areaMapFailed = true
+    return [
+      ("place-front", geo(cards[0])), ("place-pinned", geo(cards[0], pin: close)),
+      ("place-close", geo(cards[0], pin: close, revealed: true)),
+      ("place-far", geo(cards[0], pin: far, revealed: true)),
+      ("place-right", geo(cards[0], pin: lyon, revealed: true)), ("place-gaveup", geo(cards[0], revealed: true)),
+      ("name-front", geo(cards[1])), ("name-revealed", geo(cards[1], revealed: true)),
+      ("paris-place-front", geo(cards[2])), ("paris-name-revealed", geo(cards[3], revealed: true)),
+      ("world-front", geo(cards[4])),
+      ("world-right", geo(cards[4], pin: GeoMath.project(.worldFixture, lat: 35.6762, lon: 139.6503), revealed: true)),
+      ("loading", loading), ("error", failed),
+    ]
+  }
+
+  /// Spec 056's location cards alone: `-only-testing:ScreenColorTests/StudyRenders/geo()`.
+  @Test func geo() throws {
+    for (name, state) in Self.geoCatalogue {
+      for look in Self.looks {
+        let view = StudyView(store: Store(initialState: state) { EmptyReducer() })
+          .environment(\._accessibilityReduceMotion, true)
+        _ = try Screen(view, look, name: "study-geo-\(name)")
+      }
+    }
+  }
+
   static func studying(_ card: Card, revealed: Bool = false) -> StudyFeature.State {
     var state = StudyFeature.State()
     state.cards = IdentifiedArray(uniqueElements: [card] + [Card].fixtures)

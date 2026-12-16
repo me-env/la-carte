@@ -583,6 +583,17 @@ struct DeckFeatureTests {
     #expect([Note].transitFixtures[1].stateText == nil)
   }
 
+  /// Spec 056 AC 27: a location row is its name, then its map's display name; the "Places" filter shows only them.
+  @Test func aLocationRowShowsItsNameThenItsMap() {
+    let lyon = [Note].geoFixtures[0]
+    #expect(lyon.title == "Lyon")
+    #expect(lyon.subtitle == "France")
+    #expect([Note].geoFixtures[4].subtitle == "World")
+    #expect(NoteType.location.filterName == "Places")
+    #expect(lyon.isShown(by: .location))
+    #expect(![Note].transitFixtures[0].isShown(by: .location))
+  }
+
   /// Spec 045 AC 3, 6, 13: the rows of the type stay at once, one request asks for that type, and the cached deck
   /// keeps every note.
   @Test func pickingATypeShowsOnlyThoseNotesAndKeepsTheFullDeck() async {

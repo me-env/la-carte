@@ -57,6 +57,28 @@ struct NoteEditorFeatureTests {
     #expect(NoteEditorFeature.State(note: chatelet).mapCredit == "Map data © OpenStreetMap contributors (ODbL)")
   }
 
+  /// Spec 056 AC 26: a location opens read-only, its cards listed as "Place it" / "Name it"; Add offers no location.
+  @Test func aLocationIsReadOnly() async {
+    let lyon = Note(
+      id: UUID(), type: .location, fields: ["name": "Lyon", "position": "45.7640, 4.8357", "map": "france"],
+      cards: [
+        Note.Card(id: UUID(), prompt: ["name"], answer: ["position", "map"], due: .distantPast),
+        Note.Card(id: UUID(), prompt: ["position"], answer: ["name", "map"], due: .distantPast),
+      ],
+      createdAt: .distantPast, updatedAt: .distantPast
+    )
+    let state = NoteEditorFeature.State(note: lyon)
+    #expect(state.isReadOnly)
+    #expect(!state.canSave)
+    #expect(!state.hasChanges)
+    #expect(state.fields["map"] == "france")
+    #expect(lyon.cards.map(NoteEditorView.locationCardLabel) == ["Place it", "Name it"])
+    #expect(NoteEditorFeature.State(note: [Note].geoFixtures[1]).isReadOnly)
+
+    let store = TestStore(initialState: state) { NoteEditorFeature() }
+    await store.send(.saveButtonTapped)
+  }
+
   @Test func aNewNoteIsBasicWithBothDirectionsOn() {
     let state = NoteEditorFeature.State()
     #expect(state.type == .basic)
