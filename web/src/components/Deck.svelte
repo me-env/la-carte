@@ -58,7 +58,7 @@
   /** The filter's menu is open: an action sheet; when wide, a popover under the button. */
   let filterOpen = $state(false);
   /** The filter's options, null is All (spec 045 decision 3). */
-  const filterOptions: (NoteType | null)[] = [null, "basic", "person", "station"];
+  const filterOptions: (NoteType | null)[] = [null, "basic", "person", "station", "location"];
 
   export function focusSearch() {
     search?.focus();

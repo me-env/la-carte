@@ -167,11 +167,14 @@
   {#if detail}<p class="text-subheadline text-ink-secondary">{detail}</p>{/if}
 {/snippet}
 
-<!-- On a place card the screen is the card's paper: it takes the place tint while a dot is selected (spec 051). -->
+<!-- On a place or location card the screen is the card's paper: it takes the place tint while a dot is selected or a
+     pin dropped (specs 051, 056). -->
 <div
   class={[
     "h-dvh md:grid md:place-items-center",
-    !store.revisited && store.card?.transit?.angle === "place" && "bg-place-paper transition-colors",
+    !store.revisited &&
+      (store.card?.transit?.angle === "place" || store.card?.geo) &&
+      "bg-place-paper transition-colors",
     store.isPlacePending && "place-pending",
   ]}
 >

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import NoteRow from "../src/components/NoteRow.svelte";
 import type { Note } from "../src/lib/types";
 import { note } from "./fakes";
+import noteLocation from "./fixtures/geo/note-location.json";
 import noteStation from "./fixtures/note-station.json";
 
 afterEach(() => vi.useRealTimers());
@@ -77,5 +78,12 @@ describe("NoteRow", () => {
       "Paris metro",
     ]);
     expect(screen.getByTestId(`deck.row.${noteStation.id}.state`).textContent).toBe("2 cards");
+  });
+
+  it("a location row: its name, then its map's display name (spec 056 AC 27)", () => {
+    const props = { onOpen: vi.fn(), onMenu: vi.fn(), onDelete: vi.fn() };
+    render(NoteRow, { ...props, note: noteLocation as Note });
+    const row = screen.getByTestId(`deck.row.${noteLocation.id}`);
+    expect([...row.querySelectorAll(":scope > span.block")].map((el) => el.textContent)).toEqual(["Lyon", "France"]);
   });
 });

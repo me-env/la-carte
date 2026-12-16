@@ -16,6 +16,7 @@
   import { getCardStyle } from "../state/cardStyle.svelte";
   import { text, type Side, type StudyStore } from "../state/study.svelte";
   import CardText from "./CardText.svelte";
+  import LocationCard from "./LocationCard.svelte";
   import PersonCard from "./PersonCard.svelte";
   import TransitCard from "./TransitCard.svelte";
 
@@ -80,8 +81,9 @@
    *  clicks, the first of which reveals, so it must not also edit or report. */
   let revealedBefore = false;
 
-  /** A place card reveals by confirming a dot or "Show answer" only (spec 051 decision 8): a click elsewhere is nothing. */
-  const isPlace = $derived(card.transit?.angle === "place");
+  /** A place card reveals by confirming a dot or "Show answer" only (spec 051 decision 8): a click elsewhere is nothing.
+   *  So does a location card (spec 056), on both angles. */
+  const isPlace = $derived(card.transit?.angle === "place" || !!card.geo);
 
   function onclick(event: MouseEvent) {
     if (past) return;
@@ -152,6 +154,18 @@
         }}
       />
     {/key}
+  {:else if card.type === "location" && card.geo}
+    <LocationCard
+      {card}
+      geo={card.geo}
+      {revealed}
+      map={store.areaMapFor(card)}
+      failed={store.areaMapFailed}
+      pin={past ? null : store.geoPin}
+      onPin={(point) => store.pinAt(point)}
+      onPinTap={() => store.confirmPin()}
+      onRetry={() => store.retryAreaMap()}
+    />
   {:else if card.transit}
     <!-- A station card (spec 039): no inline edit (AC 23: canEditInline is basic only); the report menu stays. -->
     <TransitCard

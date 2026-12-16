@@ -1,0 +1,44 @@
+{
+ "id": "c4d0bef5-1731-461e-a992-faf61afd7d52",
+ "type": "location",
+ "fields": {
+  "name": "Lyon",
+  "position": "45.7640, 4.8357",
+  "map": "france"
+ },
+ "cards": [
+  {
+   "id": "d5d2d2ff-5c91-49d7-ba21-d98b43d88f6a",
+   "prompt": [
+    "name"
+   ],
+   "answer": [
+    "position",
+    "map"
+   ],
+   "state": "new",
+   "due": "2026-12-16T22:28:48.471933Z",
+   "last_review": null
+  },
+  {
+   "id": "fdb1ea0e-7540-4eec-ba2b-e3f86dc4e6c8",
+   "prompt": [
+    "position"
+   ],
+   "answer": [
+    "name",
+    "map"
+   ],
+   "state": "new",
+   "due": "2026-12-16T22:28:48.471933Z",
+   "last_review": null
+  }
+ ],
+ "next": {
+  "card_id": "d5d2d2ff-5c91-49d7-ba21-d98b43d88f6a",
+  "ready_at": "2026-12-16T22:28:48.471933Z"
+ },
+ "created_at": "2026-12-16T22:28:48.471933Z",
+ "updated_at": "2026-12-16T22:28:48.471933Z",
+ "station": null
+}

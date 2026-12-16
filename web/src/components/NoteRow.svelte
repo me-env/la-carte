@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { mapName } from "../lib/geoMap";
   import { displayablePhoto } from "../lib/photo";
   import { directionsText, queueLabel } from "../lib/queueLabel";
   import type { Note } from "../lib/types";
@@ -25,12 +26,22 @@
   } = $props();
 
   const isPerson = $derived(note.type === "person");
-  /** The key field, then the other: front and back; a person's name and description; a station's name and network. */
+  /** The key field, then the other: front and back; a person's name and description; a station's name and network; a
+   *  location's name and its map's display name (spec 056). */
   const [titleField, subtitleField] = $derived(
-    ({ basic: ["front", "back"], person: ["name", "description"], station: ["name", "network"] } as const)[note.type],
+    (
+      {
+        basic: ["front", "back"],
+        person: ["name", "description"],
+        station: ["name", "network"],
+        location: ["name", "map"],
+      } as const
+    )[note.type],
   );
   const title = $derived(note.fields[titleField] ?? "");
-  const subtitle = $derived(note.fields[subtitleField] ?? "");
+  const subtitle = $derived(
+    note.type === "location" ? mapName(note.fields.map ?? "") : (note.fields[subtitleField] ?? ""),
+  );
   const directions = $derived(directionsText(note));
   const photo = $derived(displayablePhoto(note.fields.photo, location.origin));
   /** The photo URL that failed to load: the placeholder until the note's photo changes. */

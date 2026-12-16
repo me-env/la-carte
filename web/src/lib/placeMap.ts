@@ -48,13 +48,15 @@ export interface Viewport {
 
 export const fittedViewport: Viewport = { zoom: 1, center: { x: 0, y: 0 } };
 
-export function clampZoom(zoom: number): number {
-  return Math.min(Math.max(zoom, 1), PLACE_MAX_ZOOM);
+/** Within 1…`maxZoom` (a geo map's own top, spec 056; a network map's `PLACE_MAX_ZOOM`). */
+export function clampZoom(zoom: number, maxZoom = PLACE_MAX_ZOOM): number {
+  return Math.min(Math.max(zoom, 1), maxZoom);
 }
 
-/** `lerp(min, max, t)` with `t = log2(zoom) / log2(PLACE_MAX_ZOOM)`: 1× → min, 4× → halfway, 16× → max. */
-export function placeSize([min, max]: SizeRange, zoom: number): number {
-  return min + ((max - min) * Math.log2(clampZoom(zoom))) / Math.log2(PLACE_MAX_ZOOM);
+/** `lerp(min, max, t)` with `t = log2(zoom) / log2(maxZoom)`: 1× → min, 4× → halfway, 16× → max on a network map;
+ *  a geo map passes its own `max_zoom`, so a stroke weighs the same at the same relative depth (spec 056). */
+export function placeSize([min, max]: SizeRange, zoom: number, maxZoom = PLACE_MAX_ZOOM): number {
+  return min + ((max - min) * Math.log2(clampZoom(zoom, maxZoom))) / Math.log2(maxZoom);
 }
 
 /** How many px one unit spans at this zoom. */
@@ -121,9 +123,15 @@ export function panBy(viewport: Viewport, frame: Size, dx: number, dy: number): 
 
 /** The zoom a wheel event asks for: a mouse notch (100 px) ≈ ×1.35, a trackpad pinch (`ctrlKey`, small deltas)
  *  follows the fingers. */
-export function wheelZoom(zoom: number, deltaY: number, deltaMode: number, ctrlKey: boolean): number {
+export function wheelZoom(
+  zoom: number,
+  deltaY: number,
+  deltaMode: number,
+  ctrlKey: boolean,
+  maxZoom = PLACE_MAX_ZOOM,
+): number {
   const px = deltaY * (deltaMode === 1 ? 16 : deltaMode === 2 ? 400 : 1);
-  return clampZoom(zoom * Math.exp(-px * (ctrlKey ? 0.01 : 0.003)));
+  return clampZoom(zoom * Math.exp(-px * (ctrlKey ? 0.01 : 0.003)), maxZoom);
 }
 
 /** The index of the station whose dot is nearest to `p` (frame px), if within `PLACE_HIT_RADIUS`; the first on a

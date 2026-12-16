@@ -3,6 +3,7 @@
 
 import type { Session } from "./session";
 import type {
+  AreaMap,
   AnkiImportReport,
   AnalyticsConfig,
   Card,
@@ -116,6 +117,8 @@ export function createApi(fetchFn: typeof fetch, session: Pick<Session, "accessT
     sendFeedback: (message: string) => empty("POST", "/feedback", { message }),
     /** A network's whole map for place cards (spec 051); the id is `Transit.place.network_id`. */
     networkMap: (id: string) => json<NetworkMap>("GET", `/networks/${encodeURIComponent(id)}/map`),
+    /** A location card's base map (spec 056); the id is `Geo.map`. */
+    areaMap: (id: string) => json<AreaMap>("GET", `/maps/${encodeURIComponent(id)}`),
     me: () => json<Me>("GET", "/me"),
     deleteMe: () => empty("DELETE", "/me"),
     listTokens: () => json<PersonalToken[]>("GET", "/me/tokens"),

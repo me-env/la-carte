@@ -213,7 +213,13 @@ describe("Deck", () => {
 // Spec 045: the filter button beside the search, its menu, the glyph and label, the empty states' buttons.
 describe("Deck filter", () => {
   const filterButton = () => screen.getByTestId("deck.filter");
-  const options = ["deck.filter.all", "deck.filter.basic", "deck.filter.person", "deck.filter.station"];
+  const options = [
+    "deck.filter.all",
+    "deck.filter.basic",
+    "deck.filter.person",
+    "deck.filter.station",
+    "deck.filter.location",
+  ];
   /** The API's type filter over the two notes. */
   const typed = async (_query?: string, type?: NoteType) => [note("n1"), ada].filter((n) => !type || n.type === type);
   const checked = () => options.filter((id) => screen.getByTestId(id).getAttribute("aria-checked") === "true");
@@ -226,13 +232,13 @@ describe("Deck filter", () => {
     expect(filterButton().querySelector("circle")?.getAttribute("fill")).toBeNull(); // outline
   });
 
-  it("lists All, Questions, People, Stations as menuitemradios, All checked; People filters, fills, renames (AC 2–4)", async () => {
+  it("lists All, Questions, People, Stations, Places as menuitemradios, All checked; People filters, fills, renames (AC 2–4)", async () => {
     const { api } = await shown(typed);
     await fireEvent.click(filterButton());
     const sheet = screen.getByTestId("deck.filter.all").closest("dialog") as HTMLDialogElement;
     expect(sheet.open).toBe(true);
-    expect(options.map((id) => text(id))).toEqual(["All", "Questions", "People", "Stations"]);
-    expect(options.map((id) => screen.getByTestId(id).getAttribute("role"))).toEqual(Array(4).fill("menuitemradio"));
+    expect(options.map((id) => text(id))).toEqual(["All", "Questions", "People", "Stations", "Places"]);
+    expect(options.map((id) => screen.getByTestId(id).getAttribute("role"))).toEqual(Array(5).fill("menuitemradio"));
     expect(checked()).toEqual(["deck.filter.all"]);
 
     await fireEvent.click(screen.getByTestId("deck.filter.person"));

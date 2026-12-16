@@ -7,6 +7,7 @@ import { ApiError } from "../src/lib/api";
 import type { Note } from "../src/lib/types";
 import { EditorStore } from "../src/state/editor.svelte";
 import { note, settle } from "./fakes";
+import noteLocation from "./fixtures/geo/note-location.json";
 import noteStation from "./fixtures/note-station.json";
 import noteStationMap from "./fixtures/station-map/note-station-map.json";
 
@@ -192,6 +193,34 @@ describe("NoteEditor", () => {
       "Contains data from Île-de-France Mobilités (ODbL, Licence Ouverte 2.0)",
       "Map data © OpenStreetMap contributors (ODbL)",
     ]);
+  });
+
+  it("a location: read-only name, map, position and its two cards; no Save; Delete deletes it (spec 056 AC 26)", async () => {
+    const { api, env } = shown((noteLocation as Note).id, noteLocation as Note);
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Place");
+    const section = screen.getByTestId("editor.location");
+    expect(section.textContent).toContain("Lyon");
+    expect(section.querySelector("textarea, input")).toBeNull();
+    expect(screen.getByTestId("editor.location.map").textContent).toContain("France");
+    expect(screen.getByTestId("editor.location.position").textContent).toContain("45.7640, 4.8357");
+    const cards = screen.getAllByTestId("editor.location.cards").map((el) => el.textContent?.trim());
+    expect(cards).toEqual(["Place it", "Name it"]);
+    expect(screen.queryByTestId("editor.save")).toBeNull();
+    expect(screen.queryByTestId("editor.type.basic")).toBeNull();
+    expect(screen.getByTestId("editor.delete").textContent?.trim()).toBe("Delete place");
+    await fireEvent.click(screen.getByTestId("editor.delete"));
+    await settle();
+    expect(api.deleteNote).toHaveBeenCalledWith(noteLocation.id);
+    expect(env.onDeleted).toHaveBeenCalledWith(noteLocation.id);
+  });
+
+  it("the Add sheet's type choice stays Basic | Person (no location, spec 056 AC 26)", async () => {
+    shown();
+    await settle();
+    const types = screen
+      .getByTestId("editor.type.basic")
+      .parentElement!.querySelectorAll("[data-testid^='editor.type.']");
+    expect([...types].map((el) => el.getAttribute("data-testid"))).toEqual(["editor.type.basic", "editor.type.person"]);
   });
 
   it("an unmapped station's footer has the network's credit only", async () => {
