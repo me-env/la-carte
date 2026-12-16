@@ -215,9 +215,11 @@ extension APIClient {
       deleteNote: { id in
         deck.withValue { $0.removeAll { $0.id == id } }
       },
-      // The one network map the mock knows, for the networks its place cards name (spec 051).
+      // The one network map the mock knows, for the networks its place and map cards name (specs 051, 052).
       networkMap: { id in
-        guard cards(deck.value).contains(where: { $0.transit?.place?.networkId == id }) else { throw notFound }
+        guard
+          cards(deck.value).contains(where: { $0.transit?.place?.networkId == id || $0.transit?.map?.zoom?.networkId == id })
+        else { throw notFound }
         return .parisFixture
       },
       sendActivity: { _ in },

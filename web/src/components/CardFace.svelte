@@ -163,6 +163,7 @@
         pick: past ? null : store.placePick,
         onSelect: (name) => store.selectPlace(name),
         onRetry: () => store.retryNetworkMap(),
+        onReveal: () => store.reveal(),
       }}
     />
   {:else}

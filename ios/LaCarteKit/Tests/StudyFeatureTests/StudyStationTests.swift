@@ -129,6 +129,8 @@ struct StudyStationTests {
     state.cards = [card]
     state.phase = .studying
     state.isRevealed = true
+    // A zoomable map card's network map is already here (spec 052), so no action fetches it.
+    if let version = card.transit?.map?.zoom?.version { state.networkMaps[version] = .parisFixture }
     return state
   }
 }

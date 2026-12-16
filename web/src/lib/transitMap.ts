@@ -583,6 +583,12 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
   return { roundels, labels };
 }
 
+/** The map's roundels alone (spec 052: drawn on the network's map at the start framing). They are placed before any
+ *  label, so no text needs measuring for them. */
+export function mapRoundels(map: TransitMap): MapRoundel[] {
+  return layoutMap(map, () => ({ width: 0, height: 0 })).roundels;
+}
+
 /** A place as drawn: uppercased in the string itself, so `getBBox()` measures what is drawn. */
 export function placeText(name: string): string {
   return name.toLocaleUpperCase("en");

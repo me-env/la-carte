@@ -52,6 +52,18 @@ struct StudyRenders {
       state.networkMaps = [NetworkMap.parisFixture.version: .parisFixture]
       shots.append(("place-\(name)", state, false))
     }
+    // Spec 052: the "where is it" map cards, 049's static map (no network map yet) and the zoomable one, front; the
+    // zoomable Châtelet revealed (`screen-study-map<049|052>-<name>-…png`).
+    let maps = [Card].stationMapFixtures
+    for (name, card) in [("chatelet", maps[0]), ("grandsboulevards", maps[3]), ("defense", maps[2])] {
+      shots.append(("map049-\(name)", studying(card), false))
+      var zoomable = studying(card)
+      zoomable.networkMaps = [NetworkMap.parisFixture.version: .parisFixture]
+      shots.append(("map052-\(name)", zoomable, false))
+    }
+    var revealedMap = studying(maps[0], revealed: true)
+    revealedMap.networkMaps = [NetworkMap.parisFixture.version: .parisFixture]
+    shots.append(("map052-chatelet-rev", revealedMap, false))
     // A held rating drag (spec 019): the dial is centred, since the touch point is view state. The store holds the
     // projected value only, so an "up" drag renders as the "right" one of the same length (UI tests hold it with
     // `-studySwipePreviewUp`). Forgot, Hard, dead zone left, touch-down, dead zone right, Got it, Easy.
@@ -192,6 +204,30 @@ struct StudyRenders {
     }
     print("StudyRenders: 2,000 cards x 10 reviews, plot + first frame in \(runs)")
     #expect(runs.min()! < .milliseconds(500))
+  }
+
+  /// Spec 052's gallery: the zoomable station map at its start, zoomed out to 1×, panned at 3× (no roundels), and La
+  /// Défense at its start, each in the card's 340 pt square: `screen-study-mapzoom-<state>-…png`.
+  @Test func stationMapZoom() throws {
+    let map = NetworkMap.parisFixture
+    let cards = [Card].stationMapFixtures.compactMap(\.transit?.map)
+    let states = [
+      ("chatelet-start", PlaceMap(map: map, card: cards[0], frozen: false)),
+      ("chatelet-zoomedout", PlaceMap(map: map, card: cards[0], frozen: false, zoom: 1)),
+      ("chatelet-panned", PlaceMap(map: map, card: cards[0], frozen: false, zoom: 3, center: CGPoint(x: 0.1, y: -0.1))),
+      ("defense-start", PlaceMap(map: map, card: cards[2], frozen: false)),
+    ]
+    for (name, placeMap) in states {
+      for look in Self.looks {
+        let view = placeMap
+          .frame(width: Theme.Station.maxWidth, height: Theme.Station.maxWidth)
+          .placeMapFrame()
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .background(Theme.background)
+          .environment(\._accessibilityReduceMotion, true)
+        _ = try Screen(view, look, name: "study-mapzoom-\(name)")
+      }
+    }
   }
 
   /// Spec 021's popover rows, on a surface stand-in for the system glass: `screen-study-milestones-<state>-…png`.

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resultText } from "../lib/placeMap";
   import { linesLabel, metrics, stripLabel, stripRows } from "../lib/transit";
+  import { mapLabel, mapRoundels } from "../lib/transitMap";
   import type { Card, NetworkMap } from "../lib/types";
   import LineRoundel from "./LineRoundel.svelte";
   import PlaceMap from "./PlaceMap.svelte";
@@ -16,7 +17,9 @@
   // the lines block under it; no inline edit (CardFace), the Study menu carries the map's attribution. A map card
   // without its `map` falls back to the card's text sides. `place` (spec 051): the name and its filled roundels, the
   // network's map filling the rest of the stage, the result line's row under it (reserved on both faces); while the map
-  // loads a spinner, on failure "Try again". The study stage owns the tint (`place-pending`).
+  // loads a spinner, on failure "Try again". The study stage owns the tint (`place-pending`). A `map` card asking for
+  // the station with `map.zoom` (spec 052): once the network's map is loaded, the place map in 049's square, started on
+  // the card's window, a tap on it reveals; until then (or on failure, or without `zoom`) 049's static map.
   let {
     card,
     revealed,
@@ -24,13 +27,16 @@
   }: {
     card: Card;
     revealed: boolean;
-    /** A place card's map and pick, from Study's store. */
+    /** The card's network map (a place card's, or a station map card's with `zoom`) and a place card's pick, from
+     *  Study's store. */
     place?: {
       map: NetworkMap | undefined;
       failed: boolean;
       pick: string | null;
       onSelect: (name: string) => void;
       onRetry: () => void;
+      /** A tap on a station map card's map. */
+      onReveal: () => void;
     };
   } = $props();
 
@@ -192,11 +198,34 @@
     </div>
   {:else if transit.angle === "map" && transit.map}
     <!-- A station map (spec 049): the map, then at 24 px the answer slot ("?", then the name) or the lines block. -->
+    {@const zoom = transit.map.ask === "station" ? transit.map.zoom : null}
+    {@const network = zoom ? place?.map : undefined}
+    {@const target = transit.map.stations[0]?.name ?? null}
     <div class="flex flex-col items-center gap-6">
       <!-- The map shrinks to leave the answer its room in a short stage (a 600 px desktop column), so the "?" and the
            name are drawn whole, in the same place on both faces. -->
       <div class={transit.map.ask === "lines" ? "map-fit-lines" : "map-fit"}>
-        <StationMap map={transit.map} {revealed} />
+        {#if zoom && network && target !== null && network.stations.some((s) => s.name === target)}
+          <!-- The frame: 051's hard rounded clip with a hairline, in 049's square. -->
+          <div class="relative aspect-square w-full overflow-hidden rounded-sheet border border-hairline">
+            {#key card.id}
+              <PlaceMap
+                map={network}
+                hiddenPlaces={zoom.hidden_places}
+                {target}
+                halfWidth={zoom.half_width}
+                names={transit.map.stations.slice(1).flatMap((s) => (s.name === null ? [] : [s.name]))}
+                roundels={mapRoundels(transit.map)}
+                frozen={revealed}
+                onmaptap={place?.onReveal}
+                testid="study.map"
+                label={mapLabel(transit.map, revealed)}
+              />
+            {/key}
+          </div>
+        {:else}
+          <StationMap map={transit.map} {revealed} />
+        {/if}
       </div>
       {#if transit.map.ask === "lines"}
         {@render linesBlock()}

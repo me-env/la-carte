@@ -52,6 +52,14 @@ struct InMemoryAPIClientTests {
     #expect(due.map { $0.transit?.map?.ask } == [.station, .lines, .station, .station, .station, .station])
   }
 
+  /// Spec 052: the map cards alone (no place card) still get the network map their `zoom` names.
+  @Test func theStationMapMockServesTheNetworkMapOfItsMapCards() async throws {
+    let client = APIClient.inMemory(notes: .stationMapFixtures, now: now)
+    let zoom = try #require([Card].stationMapFixtures[0].transit?.map?.zoom)
+    #expect(try await client.networkMap(zoom.networkId) == .parisFixture)
+    #expect(zoom.version == NetworkMap.parisFixture.version)
+  }
+
   /// Spec 039 decision 7, as on the API: a station is never added or edited as a note.
   @Test func theMockRefusesToAddOrEditAStation() async {
     let client = APIClient.inMemory(notes: .transitFixtures, now: now)

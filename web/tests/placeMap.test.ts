@@ -5,6 +5,10 @@ import { describe, expect, it } from "vitest";
 import {
   clampViewport,
   distanceKm,
+  hasMoved,
+  mapCardLabels,
+  mapNames,
+  MAP_NAME_TARGET_MARGIN,
   fittedViewport,
   framing,
   hitTest,
@@ -19,7 +23,10 @@ import {
   placeStrokes,
   resultText,
   revealLabels,
+  roundelRect,
   segmentHitsRect,
+  sidesAway,
+  startRoundels,
   stationNamed,
   toScreen,
   toUnit,
@@ -27,12 +34,17 @@ import {
   trackUnder,
   visiblePlaces,
   wheelZoom,
+  windowViewport,
   zoomAt,
   zoomText,
   type Viewport,
 } from "../src/lib/placeMap";
-import type { NetworkMap } from "../src/lib/types";
+import { mapRoundels, type Point, type Rect } from "../src/lib/transitMap";
+import type { Card, NetworkMap } from "../src/lib/types";
 import parisNetworkMap from "./fixtures/place/paris-network-map.json";
+import chateletMapCard from "./fixtures/station-map/chatelet-map.json";
+import laDefenseMapCard from "./fixtures/station-map/la-defense-map.json";
+import { textBox } from "./textBox";
 
 const map = parisNetworkMap as unknown as NetworkMap;
 /** A phone's map frame (390 px window, 24 px margins). */
@@ -252,6 +264,13 @@ describe("the reveal (AC 17, 18, 22)", () => {
     const more = [...rows, { a: { x: 220, y: 230 }, b: { x: 220, y: 250 }, halfWidth: 2 }];
     expect(trackUnder(labelRect(answer.c, 26, size, "right"), more)).toBe(82);
     expect(revealLabels(frame, answer, null, more).answer).toEqual(labelRect(answer.c, 26, size, "left"));
+    // A tie is "lower by at most 0.001": 0.0005 px more on the right keeps the right, 0.002 px more gives the left.
+    const extra = (length: number) => [
+      ...rows,
+      { a: { x: 220, y: 235 }, b: { x: 220, y: 235 + length }, halfWidth: 2 },
+    ];
+    expect(revealLabels(frame, answer, null, extra(0.0005)).answer).toEqual(labelRect(answer.c, 26, size, "right"));
+    expect(revealLabels(frame, answer, null, extra(0.002)).answer).toEqual(labelRect(answer.c, 26, size, "left"));
   });
 
   it("clips a segment against a box (touching counts)", () => {
@@ -335,6 +354,13 @@ describe("drawing", () => {
     ]);
   });
 
+  it("a mark may be a box; a landmark dropped for a mark never blocks a later one (052: names, then landmarks)", () => {
+    // A name's box over A: A is dropped, so B, within 4 px of A but clear of the box, stays.
+    const m = tiny({ A: { x: 100, y: 100 }, B: { x: 100, y: 115 } });
+    const nameBox = { x: 60, y: 90, width: 80, height: 10 };
+    expect(names(visiblePlaces(m, [], view, frame, measure, [nameBox]))).toEqual(["B"]);
+  });
+
   it("revealed: names avoid the landmarks they can, and a landmark under a name is dropped", () => {
     const size = { width: 60, height: 14 };
     const answer = { c: { x: 200, y: 200 }, diameter: 26, size };
@@ -411,5 +437,222 @@ describe("drawing", () => {
     expect(trackUnder(labels.answer, strokes)).toBe(Math.min(...under));
     expect(labels.pick).toEqual(labelRect(pick.c, 22, lesHalles, "right"));
     expect(trackUnder(labels.pick!, strokes)).toBe(0);
+  });
+});
+
+// Spec 052: a station map card on the network's map. The shared fixture (AC 11): 051a's Paris map and 052a's Châtelet
+// and La Défense map cards, in 340² and 300² frames; names measured by `textBox` (13 px footnote, 5.46 px a
+// character, 16 px high), so iOS can check the same table with the same sizes.
+describe("a station map card on the network's map (spec 052)", () => {
+  const cardOf = (json: unknown) => (json as Card).transit!.map!;
+  const chateletCard = cardOf(chateletMapCard);
+  const laDefenseCard = cardOf(laDefenseMapCard);
+  const offered = (card: typeof chateletCard) => card.stations.slice(1).flatMap((s) => (s.name ? [s.name] : []));
+  const square = (side: number) => ({ width: side, height: side });
+  const measure = (name: string) => textBox(name, "station");
+  const start = (card: typeof chateletCard, frame: { width: number; height: number }) =>
+    windowViewport(at(card.stations[0]!.name!), card.zoom!.half_width, frame);
+
+  it("starts on the 049 window: z0 = (s − 20) / (half_width · s), centred on the station (decision 4, AC 5)", () => {
+    const v340 = start(chateletCard, square(340));
+    expect(v340.zoom).toBeCloseTo(150 / (0.0943 * 170), 9);
+    expect(zoomText(v340.zoom)).toBe("Zoom 936%");
+    near(toScreen(v340, square(340), at("Châtelet")), { x: 170, y: 170 });
+    expect(start(chateletCard, square(300)).zoom).toBeCloseTo(130 / (0.0943 * 150), 9);
+    // La Défense (2.5 km): about 4.5×, its target inside the frame.
+    const terminus = start(laDefenseCard, square(340));
+    expect(terminus.zoom).toBeCloseTo(150 / (0.1964 * 170), 9);
+    const t = toScreen(terminus, square(340), at("La Défense"));
+    expect(t.x > 13 && t.x < 327 && t.y > 13 && t.y < 327).toBe(true);
+    // 051's clamp: a window wider than the network is the fitted view; one past its edge moves inward.
+    expect(windowViewport(at("Châtelet"), 2, square(340))).toEqual(fittedViewport);
+    const edge = windowViewport({ x: -1, y: 0 }, 0.5, square(340));
+    expect(edge.center.x).toBeCloseTo(-(1 - 1 / edge.zoom), 9);
+  });
+
+  it("the roundels show until the view moves more than 2 px or zooms by more than 2 % (AC 7)", () => {
+    const frame = square(340);
+    const v = start(chateletCard, frame);
+    const k = v.zoom * 170;
+    expect(hasMoved(v, v, frame)).toBe(false);
+    expect(hasMoved(v, { ...v, center: { x: v.center.x + 1.9 / k, y: v.center.y } }, frame)).toBe(false);
+    expect(hasMoved(v, { ...v, center: { x: v.center.x + 2.1 / k, y: v.center.y } }, frame)).toBe(true);
+    expect(hasMoved(v, { ...v, zoom: v.zoom * 1.019 }, frame)).toBe(false);
+    expect(hasMoved(v, { ...v, zoom: v.zoom * 0.979 }, frame)).toBe(true);
+  });
+
+  it("orders a name's sides away from the target first, each half in 051's order", () => {
+    const c = { x: 100, y: 100 };
+    // Level with the target, east of it: right, above and below are away (within 90°).
+    expect(sidesAway({ x: 150, y: 100 }, c)).toEqual([
+      "right",
+      "above",
+      "below",
+      "upper-right",
+      "lower-right",
+      "left",
+      "upper-left",
+      "lower-left",
+    ]);
+    // Up and a bit left (−40, −60): left, above, upper-right and upper-left are within 90°.
+    expect(sidesAway({ x: 60, y: 40 }, c)).toEqual([
+      "left",
+      "above",
+      "upper-right",
+      "upper-left",
+      "right",
+      "below",
+      "lower-right",
+      "lower-left",
+    ]);
+  });
+
+  /** The names drawn at the start framing, with the side each took (the table iOS checks too). */
+  const drawnSides = (card: typeof chateletCard, frame: { width: number; height: number }) => {
+    const v = start(card, frame);
+    const target = at(card.stations[0]!.name!);
+    const roundels = startRoundels(map, mapRoundels(card), target, card.zoom!.half_width, v, frame);
+    const names = mapNames(map, v, frame, target, offered(card), measure, roundels.map(roundelRect));
+    const dot = placeSize(PLACE_DOT, v.zoom);
+    const sides = names.map(({ name, rect }) => {
+      const c = toScreen(v, frame, at(name));
+      const side = sidesAway(c, toScreen(v, frame, target)).find(
+        (s) => JSON.stringify(labelRect(c, dot, measure(name), s)) === JSON.stringify(rect),
+      );
+      return [name, side];
+    });
+    return { v, target, names, roundels, sides, dot };
+  };
+
+  it("Châtelet at its start in 340²: 7 of its 7 offered names (the design gate: at least 5, AC 11)", () => {
+    const { sides } = drawnSides(chateletCard, square(340));
+    expect(offered(chateletCard)).toHaveLength(7);
+    expect(sides).toEqual([
+      ["Hôtel de Ville", "upper-right"],
+      ["Pont Neuf", "lower-left"],
+      ["Cité", "right"],
+      ["Les Halles", "right"],
+      ["Louvre–Rivoli", "lower-left"],
+      ["Pont Marie", "lower-left"],
+      ["Pyramides", "upper-right"],
+    ]);
+  });
+
+  it("Châtelet in 300² and La Défense in both: the same rule, fewer names where they don't fit (AC 11)", () => {
+    expect(drawnSides(chateletCard, square(300)).sides).toEqual([
+      ["Hôtel de Ville", "upper-right"],
+      ["Pont Neuf", "lower-left"],
+      ["Cité", "lower-right"],
+      ["Louvre–Rivoli", "lower-left"],
+      ["Pyramides", "right"],
+    ]);
+    for (const side of [340, 300]) {
+      expect(drawnSides(laDefenseCard, square(side)).sides).toEqual([["Pont de Neuilly", "lower-left"]]);
+    }
+  });
+
+  for (const [name, card] of [
+    ["Châtelet", chateletCard],
+    ["La Défense", laDefenseCard],
+  ] as const)
+    for (const side of [340, 300])
+      it(`${name} in ${side}²: every name beside its own dot, inside, clear of marks and of each other (AC 11)`, () => {
+        const frame = square(side);
+        const { v, target, names, roundels, dot } = drawnSides(card, frame);
+        const t = toScreen(v, frame, target);
+        const targetBox = { x: t.x - 13, y: t.y - 13, width: 26, height: 26 };
+        const apart = (a: Rect, b: Rect) =>
+          a.x + a.width + 4 <= b.x ||
+          b.x + b.width + 4 <= a.x ||
+          a.y + a.height + 4 <= b.y ||
+          b.y + b.height + 4 <= a.y;
+        const distance = (p: Point, r: Rect) =>
+          Math.hypot(Math.max(r.x - p.x, 0, p.x - r.x - r.width), Math.max(r.y - p.y, 0, p.y - r.y - r.height));
+        for (const [i, { name: n, rect }] of names.entries()) {
+          const c = toScreen(v, frame, at(n));
+          expect(
+            rect.x >= 8 && rect.y >= 8 && rect.x + rect.width <= side - 8 && rect.y + rect.height <= side - 8,
+          ).toBe(true);
+          expect(apart(rect, targetBox)).toBe(true);
+          for (const r of roundels) expect(apart(rect, roundelRect(r))).toBe(true);
+          for (const other of names.slice(0, i)) expect(apart(rect, other.rect)).toBe(true);
+          // Its own dot is the nearest; the target's ring is 12 px farther.
+          const mine = distance(c, rect) - dot / 2;
+          expect(distance(t, rect) - 13).toBeGreaterThanOrEqual(mine + MAP_NAME_TARGET_MARGIN);
+          for (const s of map.stations) {
+            if (s.name === n) continue;
+            const o = toScreen(v, frame, s);
+            expect(apart(rect, { x: o.x - dot / 2, y: o.y - dot / 2, width: dot, height: dot })).toBe(true);
+            expect(distance(o, rect) - dot / 2).toBeGreaterThanOrEqual(mine + 1);
+          }
+        }
+      });
+
+  it("no names below 3×, nor for a dot outside the frame or under the target", () => {
+    const frame = square(340);
+    const target = at("Châtelet");
+    const below = { zoom: 2.99, center: target };
+    expect(mapNames(map, below, frame, target, offered(chateletCard), measure)).toEqual([]);
+    // Panned left so that Pyramides (west) is off the frame: it isn't drawn.
+    const v = start(chateletCard, frame);
+    const away = panBy(v, frame, -250, 0);
+    const names = mapNames(map, away, frame, target, offered(chateletCard), measure).map((n) => n.name);
+    expect(names).not.toContain("Pyramides");
+    // At 3×, Les Halles' dot is within 4 px of the target's box: not drawn.
+    const three = { zoom: 3, center: target };
+    expect(mapNames(map, three, frame, target, ["Les Halles"], measure)).toEqual([]);
+  });
+
+  it("049's roundels land on their own line's stroke, inside the frame (design notes, Roundels)", () => {
+    for (const side of [340, 300]) {
+      const frame = square(side);
+      const { v, roundels } = drawnSides(chateletCard, frame);
+      expect(roundels.map((r) => r.line.line)).toEqual(["1", "4", "11", "14", "3", "5", "8", "10"]);
+      const strokes = placeStrokes(map, frame, v.zoom);
+      expect(strokes.strokes.length).toBeGreaterThan(0);
+      for (const r of roundels) {
+        const box = roundelRect(r);
+        expect(box.x >= 2 && box.y >= 2 && box.x + box.width <= side - 2 && box.y + box.height <= side - 2).toBe(true);
+      }
+    }
+    // At 340² unclamped, a roundel lands within 4 px of where 049 drew it.
+    const frame = square(340);
+    const v = start(chateletCard, frame);
+    const placed = startRoundels(
+      map,
+      mapRoundels(chateletCard),
+      at("Châtelet"),
+      chateletCard.zoom!.half_width,
+      v,
+      frame,
+    );
+    const from049 = new Map(mapRoundels(chateletCard).map((r) => [r.line.line, r.center]));
+    for (const r of placed) {
+      const p = from049.get(r.line.line)!;
+      // 049's window and the network's map differ by the window's rounding (half_width has 4 decimals).
+      expect(Math.hypot(r.center.x - p.x, r.center.y - p.y)).toBeLessThanOrEqual(6);
+    }
+  });
+
+  it("landmarks drop where a name or a roundel is, and keep off the target", () => {
+    const frame = square(340);
+    const v = start(chateletCard, frame);
+    const target = at("Châtelet");
+    const roundels = startRoundels(map, mapRoundels(chateletCard), target, chateletCard.zoom!.half_width, v, frame);
+    const labels = mapCardLabels(
+      map,
+      [],
+      v,
+      frame,
+      (kind, name) => textBox(kind === "place" ? name.toUpperCase() : name, kind),
+      target,
+      offered(chateletCard),
+      roundels,
+    );
+    expect(labels.names).toHaveLength(7);
+    const taken = [...labels.names.map((n) => n.rect), ...roundels.map(roundelRect)];
+    const overlaps = (a: Rect, b: Rect) =>
+      a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+    for (const place of labels.places) for (const box of taken) expect(overlaps(place.rect, box)).toBe(false);
   });
 });

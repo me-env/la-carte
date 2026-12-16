@@ -655,6 +655,17 @@ class TransitMap(BaseModel):
     base: MapBase
     credit: str  # the short always-visible credit
     attribution: str  # the full notice
+    zoom: "TransitMapZoom | None" = None  # ask "station": the network map to zoom out on (052)
+
+
+class TransitMapZoom(BaseModel):
+    """Spec 052: a map card's window on the network's map (`GET /networks/{id}/map`), so the
+    clients can draw it there and let the user zoom out and pan."""
+
+    network_id: UUID
+    version: str  # the `NetworkMap.version` to use (as `TransitPlace.version`)
+    half_width: float  # the window's half-width in network map units (r km / km_per_unit)
+    hidden_places: list[str]  # places not drawn: they share a word with the station (051)
 
 
 class NetworkMapStation(BaseModel):
@@ -746,6 +757,7 @@ class AreaMap(BaseModel):
     attribution: str
 
 
+TransitMap.model_rebuild()  # `zoom` names TransitMapZoom, defined after it
 Transit.model_rebuild()  # `map` names TransitMap, defined after it
 CardRead.model_rebuild()  # `transit` / `station` name the classes above
 NoteRead.model_rebuild()

@@ -68,6 +68,23 @@ extension PlaceMap {
       return next
     }
 
+    /// A station map card's start framing (spec 052 decision 4): centred on the asked station, at the zoom that puts
+    /// the card's window (`halfWidth` units each side of the centre) 049's fade band (20 pt) inside half the frame's
+    /// shorter side, `z0 = (s − 20) / (halfWidth · s)`; then clamped, so a terminus at the network's edge starts
+    /// slightly off-centre.
+    static func window(center: CGPoint, halfWidth: CGFloat, size: CGSize) -> Viewport {
+      let s = min(size.width, size.height) / 2
+      guard s > Theme.Station.mapFade, halfWidth > 0 else { return Viewport(size: size, center: center).clamped() }
+      return Viewport(size: size, zoom: (s - Theme.Station.mapFade) / (halfWidth * s), center: center).clamped()
+    }
+
+    /// The user moved the map off `start` (spec 052 "Roundels"): its centre by more than 2 pt, or its zoom by more
+    /// than 2 %.
+    func hasMoved(from start: Viewport) -> Bool {
+      abs(zoom / start.zoom - 1) > 0.02
+        || hypot(center.x - start.center.x, center.y - start.center.y) * scale > 2
+    }
+
     /// The index of the station whose dot is nearest `tap`, within `hitRadius`; the first one on a tie.
     func station(at tap: CGPoint, in stations: [NetworkMapStation]) -> Int? {
       var best: (index: Int, distance: CGFloat)?
@@ -118,6 +135,26 @@ extension PlaceMap {
 
   enum LabelSide: CaseIterable {
     case right, left, above, below, upperRight, upperLeft, lowerRight, lowerLeft
+
+    /// Within 90° of `direction` (frame axes, `y` down), 90° included with a hundredth of a radian to spare, so a side
+    /// square to it stays "away" despite rounding (as the web: `dot(side, away) >= -sin(0.01)`, both unit vectors).
+    func faces(_ direction: CGPoint) -> Bool {
+      let length = hypot(direction.x, direction.y)
+      guard length > 0 else { return true }
+      let d = 1 / CGFloat(2).squareRoot()
+      let (x, y): (CGFloat, CGFloat) =
+        switch self {
+        case .right: (1, 0)
+        case .left: (-1, 0)
+        case .above: (0, -1)
+        case .below: (0, 1)
+        case .upperRight: (d, -d)
+        case .upperLeft: (-d, -d)
+        case .lowerRight: (d, d)
+        case .lowerLeft: (-d, d)
+        }
+      return (x * direction.x + y * direction.y) / length >= -sin(0.01)
+    }
 
     var opposite: LabelSide {
       switch self {
@@ -247,12 +284,13 @@ extension PlaceMap {
     return (a.box, p.box)
   }
 
-  /// Steps 1–3: the landmarks and the revealed names (`answer` nil while hidden).
+  /// Steps 1–3: the landmarks and the revealed names (`answer` nil while hidden); landmarks also clear the `drawn` boxes
+  /// (a station map card's target, roundels and names).
   nonisolated static func placeLabels(
     _ map: NetworkMap, hidden: [String], viewport: Viewport, measure: (String) -> CGSize, selected: CGRect?,
-    answer: LabelMark?, pick: LabelMark?
+    answer: LabelMark?, pick: LabelMark?, marks drawn: [CGRect] = []
   ) -> (places: [PlaceLabel], answer: CGRect?, pick: CGRect?) {
-    let marks = [selected, answer?.box, pick?.box].compactMap(\.self)
+    let marks = [selected, answer?.box, pick?.box].compactMap(\.self) + drawn
     let candidates = visiblePlaces(map, hidden: hidden, viewport: viewport, measure: measure, marks: marks)
     guard let answer else { return (candidates, nil, nil) }
     let names = revealLabels(
@@ -275,16 +313,126 @@ extension PlaceMap {
       isClear(option.box, of: landmarks)
         && !tracks.contains { segmentHitsRect($0.a, $0.b, option.box.insetBy(dx: -$0.halfWidth, dy: -$0.halfWidth)) }
     }
-    func trackUnder(_ box: CGRect) -> CGFloat {
-      tracks.reduce(0) { $0 + lengthInRect($1.a, $1.b, box.insetBy(dx: -$1.halfWidth, dy: -$1.halfWidth)) }
+    return open.first ?? leastTrack(clear.map(\.box), tracks).map { clear[$0] } ?? fits.first ?? options[0]
+  }
+
+  /// The index of the box with the least track length under it (each segment grown by its half width); lengths within
+  /// a thousandth of a point tie (clipping rounds differently per box), and the first box wins.
+  private nonisolated static func leastTrack(_ boxes: [CGRect], _ tracks: [TrackSegment]) -> Int? {
+    var least: (index: Int, length: CGFloat)?
+    for (index, box) in boxes.enumerated() {
+      let length = tracks.reduce(0) { $0 + lengthInRect($1.a, $1.b, box.insetBy(dx: -$1.halfWidth, dy: -$1.halfWidth)) }
+      if length < (least?.length ?? .infinity) - 0.001 { least = (index, length) }
     }
-    // Lengths within a thousandth of a point tie (clipping rounds differently per box): the first side in order wins.
-    var least: (option: (side: LabelSide, box: CGRect), length: CGFloat)?
-    for option in clear {
-      let length = trackUnder(option.box)
-      if length < (least?.length ?? .infinity) - 0.001 { least = (option, length) }
+    return least?.index
+  }
+
+  // The station map card's names (spec 052 "Design notes", the same as the web's), all in frame points, from
+  // `placeMinPlaceZoom` on, nearest the target first. A name's dot must lie inside the frame, `placeLabelClearance` off
+  // the target's box. Its sides are 051's eight boxes, those facing away from the target first (within 90°), each half
+  // in 051's order. A side is valid when it is (a) inside the frame inset by `placeLabelInset`; (b) `placeLabelClearance`
+  // clear of the target's box, every other dot, the roundels shown and the names placed before; (c) every other dot's
+  // ring is at least 1 pt farther from it than its own dot's ring; (d) the target's ring at least `mapNameTargetMargin`
+  // farther. The first valid side clear of the tracks in the frame (grown by `mapHalo`) wins, else the valid side with
+  // the least track under it; no valid side, no name.
+
+  /// A station map card's offered names drawn at this view, in `names` order (nearest first); `names` and `target`
+  /// index the map's stations, `roundels` are the roundels' boxes.
+  nonisolated static func offeredNames(
+    _ map: NetworkMap, names: [Int], target: Int, viewport: Viewport, roundels: [CGRect],
+    measure: (String) -> CGSize
+  ) -> [PlaceLabel] {
+    guard viewport.zoom >= Theme.Station.placeMinPlaceZoom else { return [] }
+    let frame = CGRect(origin: .zero, size: viewport.size)
+    let diameter = Theme.Station.placeSize(Theme.Station.placeDot, zoom: viewport.zoom)
+    let dots = map.stations.map { viewport.point($0.x, $0.y) }
+    let targetDot = dots[target]
+    let targetBox = markRect(center: targetDot, diameter: Theme.Station.mapTarget)
+    // A dot farther out can't come near a name inside the frame.
+    let nearby = dots.indices.filter { frame.insetBy(dx: -50, dy: -50).contains(dots[$0]) }
+    let tracks = trackSegments(map, viewport).filter {
+      segmentHitsRect($0.a, $0.b, frame.insetBy(dx: -$0.halfWidth, dy: -$0.halfWidth))
     }
-    return open.first ?? least?.option ?? fits.first ?? options[0]
+    var placed: [PlaceLabel] = []
+    for name in names {
+      let own = dots[name]
+      let dotBox = markRect(center: own, diameter: diameter)
+      guard isInside(dotBox, viewport.size), isClear(dotBox, of: [targetBox]) else { continue }
+      let others = nearby.filter { $0 != name }.map { dots[$0] }
+      let marks = [targetBox] + roundels + placed.map(\.box) + others.map { markRect(center: $0, diameter: diameter) }
+      let mark = LabelMark(center: own, diameter: diameter, size: measure(map.stations[name].name))
+      let away = CGPoint(x: own.x - targetDot.x, y: own.y - targetDot.y)
+      let sides = LabelSide.allCases.filter { $0.faces(away) } + LabelSide.allCases.filter { !$0.faces(away) }
+      let valid = sides.map { labelRect(mark, $0) }.filter { box in
+        let ownRing = distance(own, box) - diameter / 2
+        return isInside(box, viewport.size, inset: Theme.Station.placeLabelInset)
+          && isClear(box, of: marks)
+          && others.allSatisfy { distance($0, box) - diameter / 2 >= ownRing + 1 }
+          && distance(targetDot, box) - Theme.Station.mapTarget / 2 >= ownRing + Theme.Station.mapNameTargetMargin
+      }
+      let open = valid.first { box in
+        !tracks.contains { track in
+          let grown = track.halfWidth + Theme.Station.mapHalo
+          return segmentHitsRect(track.a, track.b, box.insetBy(dx: -grown, dy: -grown))
+        }
+      }
+      if let box = open ?? leastTrack(valid, tracks).map({ valid[$0] }) {
+        placed.append(PlaceLabel(name: map.stations[name].name, box: box))
+      }
+    }
+    return placed
+  }
+
+  /// 049's roundels for a card's window (`StationMap.Layout`, in its 340 pt square) on this view of the network map
+  /// (spec 052 "Roundels"): a roundel's centre `p` is the window point `w = (p − 170) / 150`, drawn at
+  /// `viewport.point(origin + w · halfWidth)`, then snapped to the nearest point of its own line's drawn strokes. It is
+  /// dropped when that point is over 4 pt away or the roundel isn't inside the frame inset by 2 pt.
+  nonisolated static func startRoundels(
+    _ roundels: [StationMap.Layout.Roundel], map: NetworkMap, viewport: Viewport, origin: CGPoint, halfWidth: CGFloat
+  ) -> [StationMap.Layout.Roundel] {
+    let stroke = Theme.Station.placeSize(Theme.Station.placeStroke, zoom: viewport.zoom)
+    let frame = CGRect(origin: .zero, size: viewport.size).insetBy(dx: 2, dy: 2)
+    return roundels.compactMap { roundel in
+      let w = CGPoint(
+        x: (roundel.rect.midX - StationMap.Layout.center.x) / StationMap.Layout.unit,
+        y: (roundel.rect.midY - StationMap.Layout.center.y) / StationMap.Layout.unit
+      )
+      let p = viewport.point(origin.x + w.x * halfWidth, origin.y + w.y * halfWidth)
+      var nearest: (point: CGPoint, distance: CGFloat)?
+      for edge in map.edges {
+        guard let k = edge.lines.firstIndex(of: roundel.line.line) else { continue }
+        let a = map.stations[edge.a], b = map.stations[edge.b]
+        let flat = [a.x, a.y] + edge.points + [b.x, b.y]
+        let track = stride(from: 0, to: flat.count - 1, by: 2).map { viewport.point(flat[$0], flat[$0 + 1]) }
+        let offset = (CGFloat(k) - CGFloat(edge.lines.count - 1) / 2) * stroke
+        let points = StationMap.Layout.offset(track, by: offset)
+        for (s, t) in zip(points, points.dropFirst()) {
+          let q = closest(p, s, t)
+          let d = hypot(q.x - p.x, q.y - p.y)
+          if d < nearest?.distance ?? .infinity { nearest = (q, d) }
+        }
+      }
+      guard let nearest, nearest.distance <= 4 else { return nil }
+      let rect = CGRect(
+        x: nearest.point.x - roundel.rect.width / 2, y: nearest.point.y - roundel.rect.height / 2,
+        width: roundel.rect.width, height: roundel.rect.height
+      )
+      return frame.contains(rect) ? StationMap.Layout.Roundel(line: roundel.line, rect: rect) : nil
+    }
+  }
+
+  /// The point of the segment `a`–`b` nearest `p`.
+  private nonisolated static func closest(_ p: CGPoint, _ a: CGPoint, _ b: CGPoint) -> CGPoint {
+    let dx = b.x - a.x, dy = b.y - a.y
+    let length = dx * dx + dy * dy
+    guard length > 0 else { return a }
+    let t = min(max(((p.x - a.x) * dx + (p.y - a.y) * dy) / length, 0), 1)
+    return CGPoint(x: a.x + t * dx, y: a.y + t * dy)
+  }
+
+  /// From `p` to the nearest point of the box (0 inside it).
+  private nonisolated static func distance(_ p: CGPoint, _ r: CGRect) -> CGFloat {
+    hypot(max(r.minX - p.x, 0, p.x - r.maxX), max(r.minY - p.y, 0, p.y - r.maxY))
   }
 
   /// Strict overlap: boxes that only touch don't overlap.

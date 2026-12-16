@@ -1,16 +1,17 @@
 // Station map cards in Study (spec 049 ACs 19–22, 26): the map with "?" under it, the lines card on the map, both
 // revealed in place with the same layout, no inline edit, and the map data's notice in the Study menu. Driven through
-// the real store and a fake api, on 049a's Châtelet payloads.
+// the real store and a fake api, on 049a's Châtelet payloads (the map card without 052's `zoom`: 049's map).
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import Study from "../src/components/Study.svelte";
 import type { Card } from "../src/lib/types";
-import { settle, studyStore } from "./fakes";
+import { settle, studyStore, withoutZoom } from "./fakes";
 import cardsDueStation from "./fixtures/cards-due-station.json";
 import chateletLines from "./fixtures/station-map/chatelet-lines.json";
 import chateletMap from "./fixtures/station-map/chatelet-map.json";
 
-const mapCard = chateletMap as unknown as Card;
+/** 049's payload, without spec 052's `zoom`: the static map (the zoomable one is StudyMapZoom.test.ts). */
+const mapCard = withoutZoom(chateletMap as unknown as Card);
 const linesCard = chateletLines as unknown as Card;
 
 async function shown(card: Card) {

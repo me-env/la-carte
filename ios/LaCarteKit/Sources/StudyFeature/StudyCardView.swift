@@ -492,7 +492,7 @@ struct StudyCardView: View {
       case .map:
         if let map = transit.map {
           VStack(spacing: Theme.Spacing.l) {
-            StationMap(map: map, revealed: isRevealed)
+            stationMap(map)
             switch map.ask {
             case .station: mapAnswer
             case .lines: lines(transit)
@@ -507,6 +507,23 @@ struct StudyCardView: View {
     .accessibilityElement(children: .contain)
     .accessibilityActions { cardActions }
     .accessibilityIdentifier("study.front")
+  }
+
+  /// A "where is it" map card on its network's map once that is here (spec 052): pan and pinch while hidden, a tap
+  /// reveals, frozen once revealed. Else (a lines ask, no network map yet, or one without the asked station), 049's
+  /// static map, in the same square.
+  @ViewBuilder
+  private func stationMap(_ map: TransitMap) -> some View {
+    if map.ask == .station, let zoom = map.zoom, let network = store.networkMaps[zoom.version],
+      network.stations.contains(where: { $0.name == map.stations.first?.name })
+    {
+      PlaceMap(map: network, card: map, frozen: isRevealed) { sendAnimated(.cardTapped) }
+        .frame(width: Theme.Station.maxWidth, height: Theme.Station.maxWidth)
+        .placeMapFrame()
+        .id(card.id)
+    } else {
+      StationMap(map: map, revealed: isRevealed)
+    }
   }
 
   /// A place card (spec 051): the station's name and filled roundels, the network's map in the height left, then the

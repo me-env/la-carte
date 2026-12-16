@@ -30,6 +30,13 @@ export function personCard(id: string, prompt: string[] = ["photo"]): Card {
   return { ...basicCard(id), type: "person", prompt, answer, fields, front: fields.photo, back: "" };
 }
 
+/** A station map card as a server before spec 052 sends it: no `map.zoom` (049's static map). */
+export function withoutZoom(card: Card): Card {
+  const map = { ...card.transit!.map! };
+  delete map.zoom;
+  return { ...card, transit: { ...card.transit!, map } };
+}
+
 export function stats(overrides: Partial<DeckStats> = {}): DeckStats {
   return {
     total: 10,
