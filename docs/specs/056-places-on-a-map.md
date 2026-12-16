@@ -195,7 +195,7 @@ position. No table or column change, no migration.
   side by side as 051); `lines`: `TransitLine`s in network order (Paris), else empty.
 - `version`: first 12 hex characters of the SHA-256 of the JSON without `version`; cached (`functools.cache`).
 - Data: `france` and `world` are built by `api/scripts/build_areamaps.py` from Natural Earth (public domain; 10m
-  countries, lakes and rivers with scalerank ≤ 6 for `france`; 50m countries and lakes for `world`), simplified to
+  countries, lakes and rivers with scalerank ≤ 6 plus the Saône, Doubs and Dordogne, joined and smoothed, for `france`; 50m countries and lakes for `world`), simplified to
   the caps in AC 6/8, written to `api/src/la_carte_api/maps/{france,world}.json` (committed) with
   `maps/SOURCES.md`. `paris` is built at runtime from the Paris bundle and base map (attribution = 049's).
 - `geo.py` (new): `MAPS`, `project`, `unproject`, `parse_position`, `check_on_map`, `start_view(card, note)`,
