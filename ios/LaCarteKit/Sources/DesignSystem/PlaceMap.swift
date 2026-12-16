@@ -5,7 +5,8 @@ import UIKit
 /// A place card's map (spec 051): the whole network as unnamed dots on its lines, to pan, pinch and tap. The 049 paper
 /// map at network scale, with Maps' manners: strokes and dots constant in points while zooming (they step with
 /// `Theme.Station.placeSize`), pinch at the fingers, momentum, rubber-banding. A tap sends the nearest station's name;
-/// with an `answer` the map is revealed: framed on the answer and the pick, named, and frozen.
+/// with an `answer` the map is revealed: framed on the answer and the pick, named, and frozen. A station map card
+/// (spec 052) draws on it too: started on its window, with its target, offered names and roundels.
 public struct PlaceMap: View {
   let map: NetworkMap
   /// The dot picked on the hidden card: it takes the solid mark, and the paper takes `placeTint`.
@@ -14,9 +15,17 @@ public struct PlaceMap: View {
   let pick: String?
   let answer: String?
   let hiddenPlaces: [String]
+  /// A station map card's payload (spec 052); nil on a place card.
+  let card: TransitMap?
+  /// Revealed station map card: the map keeps its view and lets every touch through to the card.
+  let frozen: Bool
   let onTap: (String) -> Void
+  let onMapTap: () -> Void
   @State private var viewport: Viewport
+  /// A station map card left its start framing: its roundels are gone for the rest of the card.
+  @State private var hasMoved: Bool
   @State private var cache = BaseCache()
+  @State private var layouts = LayoutCache()
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -30,29 +39,69 @@ public struct PlaceMap: View {
     self.pick = pick
     self.answer = answer
     self.hiddenPlaces = hiddenPlaces
+    self.card = nil
+    self.frozen = false
     self.onTap = onTap
+    self.onMapTap = {}
     _viewport = State(initialValue: Viewport(size: .zero, zoom: zoom, center: center))
+    _hasMoved = State(initialValue: false)
+  }
+
+  /// A station map card (spec 052): `card`'s window on the network map, its target, its offered names and, until the
+  /// map first moves, its roundels. `frozen` once revealed; any tap on the hidden map calls `onMapTap`. A `zoom` starts it
+  /// elsewhere, as if already moved (previews).
+  public init(
+    map: NetworkMap, card: TransitMap, frozen: Bool, zoom: CGFloat? = nil, center: CGPoint = .zero,
+    onMapTap: @escaping () -> Void = {}
+  ) {
+    self.map = map
+    self.selected = nil
+    self.pick = nil
+    self.answer = nil
+    self.hiddenPlaces = card.zoom?.hiddenPlaces ?? []
+    self.card = card
+    self.frozen = frozen
+    self.onTap = { _ in }
+    self.onMapTap = onMapTap
+    _viewport = State(initialValue: Viewport(size: .zero, zoom: zoom ?? 1, center: center))
+    _hasMoved = State(initialValue: zoom != nil)
   }
 
   public var body: some View {
     let textSize = min(dynamicTypeSize, .xxxLarge)
+    let target = index(card?.stations.first?.name)
     ZStack {
       Drawing(
         map: map, base: cache.paths(map), viewport: viewport, selected: index(selected), pick: index(pick),
-        answer: index(answer), hiddenPlaces: hiddenPlaces,
+        answer: index(answer), target: target, names: names, roundels: roundels(textSize), hiddenPlaces: hiddenPlaces,
         measure: .system(UIContentSizeCategory(textSize)), reduceMotion: reduceMotion
       )
-      Gestures(viewport: $viewport, label: "Map of \(map.network)") { tap in
-        if let index = viewport.station(at: tap, in: map.stations) { onTap(map.stations[index].name) }
+      Gestures(
+        viewport: $viewport, label: card.map { StationMap.accessibilityLabel($0, revealed: frozen) } ?? "Map of \(map.network)",
+        identifier: card == nil ? "study.place" : "study.map"
+      ) { tap in
+        if card != nil {
+          onMapTap()
+        } else if let index = viewport.station(at: tap, in: map.stations) {
+          onTap(map.stations[index].name)
+        }
       }
-      .allowsHitTesting(answer == nil)
+      .allowsHitTesting(answer == nil && !frozen)
     }
     .onGeometryChange(for: CGSize.self, of: \.size) { size in
       viewport.size = size
-      viewport = answer == nil ? viewport.clamped() : framed(viewport)
+      if !hasMoved, let start = start(size) {
+        viewport = start
+      } else {
+        viewport = answer == nil ? viewport.clamped() : framed(viewport)
+      }
     }
     .onChange(of: answer) {
       withAnimation(reduceMotion ? nil : Theme.Motion.standard) { viewport = framed(viewport) }
+    }
+    .onChange(of: viewport) {
+      guard !hasMoved, let start = start(viewport.size), viewport.hasMoved(from: start) else { return }
+      withAnimation(reduceMotion ? nil : Theme.Motion.standard) { hasMoved = true }
     }
     .dynamicTypeSize(textSize)
   }
@@ -64,6 +113,28 @@ public struct PlaceMap: View {
   private func framed(_ viewport: Viewport) -> Viewport {
     guard let answer = index(answer) else { return viewport }
     return viewport.framing(answer: map.stations[answer], pick: index(pick).map { map.stations[$0] })
+  }
+
+  /// The station map card's start framing in a frame of `size`; nil on a place card or before the first layout.
+  private func start(_ size: CGSize) -> Viewport? {
+    guard let zoom = card?.zoom, let target = index(card?.stations.first?.name), size.width > 0, size.height > 0
+    else { return nil }
+    let station = map.stations[target]
+    return .window(center: CGPoint(x: station.x, y: station.y), halfWidth: zoom.halfWidth, size: size)
+  }
+
+  /// The card's offered names (its named neighbours, nearest first) as network stations.
+  private var names: [Int] {
+    (card?.stations.dropFirst() ?? []).compactMap { index($0.name) }
+  }
+
+  /// 049's roundels on this view, until the map first moves.
+  private func roundels(_ textSize: DynamicTypeSize) -> [StationMap.Layout.Roundel] {
+    guard !hasMoved, let card, let zoom = card.zoom, let target = index(card.stations.first?.name) else { return [] }
+    return PlaceMap.startRoundels(
+      layouts.layout(card, textSize: textSize).roundels, map: map, viewport: viewport,
+      origin: CGPoint(x: map.stations[target].x, y: map.stations[target].y), halfWidth: zoom.halfWidth
+    )
   }
 }
 
@@ -85,6 +156,10 @@ extension PlaceMap {
     let selected: Int?
     let pick: Int?
     let answer: Int?
+    /// A station map card's asked station, its offered names and its roundels at this view (spec 052).
+    let target: Int?
+    let names: [Int]
+    let roundels: [StationMap.Layout.Roundel]
     let hiddenPlaces: [String]
     let measure: StationMap.Layout.Measure
     let reduceMotion: Bool
@@ -138,6 +213,24 @@ extension PlaceMap {
               .accessibilityIdentifier("study.place.answer")
           }
           .transition(.opacity)
+        }
+        if let target {
+          answerMark
+            .position(point(target))
+            .accessibilityElement()
+            .accessibilityLabel("Asked station")
+            .accessibilityIdentifier("study.map.target")
+        }
+        ForEach(labels.names, id: \.name) { name in
+          label(name.name, color: Theme.ink, in: name.box)
+            .transition(reduceMotion ? .identity : .opacity.animation(Theme.Motion.standard))
+        }
+        ForEach(roundels, id: \.line.line) { roundel in
+          LineRoundel(line: roundel.line, size: Theme.Station.mapRoundel, font: Theme.Station.mapRoundelFont)
+            .dynamicTypeSize(.large)
+            .position(x: roundel.rect.midX, y: roundel.rect.midY)
+            .accessibilityHidden(true)
+            .transition(.opacity)
         }
       }
       .animation(Theme.Motion.standard, value: selected)
@@ -290,18 +383,27 @@ extension PlaceMap {
         .accessibilityHidden(true)
     }
 
-    /// The landmarks and revealed names for this view, by the label rule.
-    private func labels() -> (places: [PlaceLabel], answer: CGRect?, pick: CGRect?) {
+    /// The landmarks and revealed names for this view, by the label rule; on a station map card, the target, roundels
+    /// and offered names go first, and landmarks keep clear of them.
+    private func labels() -> (places: [PlaceLabel], answer: CGRect?, pick: CGRect?, names: [PlaceLabel]) {
       let markDiameter = Theme.Station.placeSelected + 2 * Theme.Station.placeSelectedHalo
       func mark(_ index: Int, diameter: CGFloat) -> LabelMark {
         LabelMark(center: point(index), diameter: diameter, size: measure.label(map.stations[index].name))
       }
-      return PlaceMap.placeLabels(
+      let names =
+        target.map {
+          PlaceMap.offeredNames(
+            map, names: self.names, target: $0, viewport: viewport, roundels: roundels.map(\.rect), measure: measure.label
+          )
+        } ?? []
+      let marks = target.map { [PlaceMap.markRect(center: point($0), diameter: Theme.Station.mapTarget)] } ?? []
+      let labels = PlaceMap.placeLabels(
         map, hidden: hiddenPlaces, viewport: viewport, measure: { measure.place($0.uppercased()) },
         selected: selected.map { PlaceMap.markRect(center: point($0), diameter: markDiameter) },
         answer: answer.map { mark($0, diameter: Theme.Station.mapTarget) },
-        pick: pick.map { mark($0, diameter: markDiameter) }
+        pick: pick.map { mark($0, diameter: markDiameter) }, marks: marks + roundels.map(\.rect) + names.map(\.box)
       )
+      return (labels.places, labels.answer, labels.pick, names)
     }
   }
 
@@ -348,10 +450,11 @@ extension PlaceMap {
 
   /// A scroll view's pinch, pan, momentum and rubber-banding, without its drawing: an empty content view zooms, and
   /// its zoom and offset come back as the viewport the `Drawing` draws, so strokes stay crisp and constant in width.
-  /// The scroll view is the map's accessibility element (`study.place`) and reports the zoom as its value.
+  /// The scroll view is the map's accessibility element (`study.place`, `study.map`) and reports the zoom as its value.
   private struct Gestures: UIViewRepresentable {
     @Binding var viewport: Viewport
     let label: String
+    let identifier: String
     let onTap: (CGPoint) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -369,12 +472,12 @@ extension PlaceMap {
         UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:)))
       )
       scrollView.isAccessibilityElement = true
-      scrollView.accessibilityIdentifier = "study.place"
       return scrollView
     }
 
     func updateUIView(_ scrollView: UIScrollView, context: Context) {
       context.coordinator.parent = self
+      scrollView.accessibilityIdentifier = identifier
       scrollView.accessibilityLabel = label
       scrollView.accessibilityValue = "Zoom \(Int((viewport.zoom * 100).rounded()))%"
       context.coordinator.apply(viewport, to: scrollView)
@@ -469,6 +572,31 @@ extension PlaceMap {
         VStack(spacing: Theme.Spacing.s) {
           Text(title).font(.meta).foregroundStyle(Theme.secondaryInk)
           placeMap.frame(height: 420).placeMapFrame()
+        }
+      }
+    }
+    .padding(Theme.Spacing.m)
+  }
+  .background(Theme.background)
+}
+
+#Preview("Station map") {
+  let map = NetworkMap.parisFixture
+  let cards = [Card].stationMapFixtures.compactMap(\.transit?.map)
+  ScrollView {
+    VStack(spacing: Theme.Spacing.l) {
+      ForEach(
+        [
+          ("Châtelet, start", PlaceMap(map: map, card: cards[0], frozen: false)),
+          ("Châtelet, zoomed out", PlaceMap(map: map, card: cards[0], frozen: false, zoom: 1)),
+          ("Châtelet, panned", PlaceMap(map: map, card: cards[0], frozen: false, zoom: 3, center: CGPoint(x: 0.1, y: -0.1))),
+          ("La Défense, start", PlaceMap(map: map, card: cards[2], frozen: false)),
+        ],
+        id: \.0
+      ) { title, placeMap in
+        VStack(spacing: Theme.Spacing.s) {
+          Text(title).font(.meta).foregroundStyle(Theme.secondaryInk)
+          placeMap.frame(width: Theme.Station.maxWidth, height: Theme.Station.maxWidth).placeMapFrame()
         }
       }
     }

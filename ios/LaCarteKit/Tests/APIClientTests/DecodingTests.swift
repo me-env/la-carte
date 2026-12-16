@@ -447,6 +447,35 @@ struct DecodingTests {
         == "Map data © OpenStreetMap contributors (ODbL). Stations and lines: Île-de-France Mobilités (ODbL, Licence Ouverte 2.0)"
     )
     #expect(map.stationLines.map(\.line) == ["1", "4", "7", "11", "14"])
+    #expect(
+      map.zoom
+        == TransitMapZoom(
+          networkId: UUID(uuidString: "00000000-0000-4051-8000-000000000000")!, version: "1ed318636b85",
+          halfWidth: 0.0943, hiddenPlaces: []
+        )
+    )
+  }
+
+  /// Spec 052 AC 13: the API's refreshed map cards, read from the repository, equal the mock's copies (their `zoom`
+  /// included); the lines card's `zoom` is null.
+  @Test func theMockMapCardsMatchTheAPIFixtures() throws {
+    let folder = Self.apiFixtures.appending(path: "../station-map").standardized
+    let files = ["chatelet-map", "chatelet-lines", "la-defense-map", "grands-boulevards-map", "republique-map", "sentier-map"]
+    for (file, mock) in zip(files, [Card].stationMapFixtures) {
+      let card = try JSONDecoder.api.decode(Card.self, from: Data(contentsOf: folder.appending(path: "\(file).json")))
+      #expect(card.transit?.map == mock.transit?.map, "\(file)")
+    }
+    #expect([Card].stationMapFixtures.map { $0.transit?.map?.zoom?.halfWidth } == [0.0943, nil, 0.1964, 0.0943, 0.0943, 0.0943])
+  }
+
+  /// A map card from a server before spec 052 has no `zoom`.
+  @Test func aMapCardWithoutZoomDecodesWithNone() throws {
+    let data = try JSONEncoder().encode([Card].stationMapFixtures[0].transit?.map)
+    var json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    #expect(json.removeValue(forKey: "zoom") != nil)
+    let old = try JSONDecoder.api.decode(TransitMap.self, from: JSONSerialization.data(withJSONObject: json))
+    #expect(old.zoom == nil)
+    #expect(old.stations == [Card].stationMapFixtures[0].transit?.map?.stations)
   }
 
   @Test func decodesALinesCardOnTheMap() throws {

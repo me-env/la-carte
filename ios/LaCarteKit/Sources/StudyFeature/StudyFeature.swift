@@ -754,17 +754,18 @@ public struct StudyFeature {
     state.revealedAt = date.now
   }
 
-  /// Fetches the network map of the current and the next card when one is a place card whose map isn't here or on its
-  /// way, so the next card's map is ready as it comes in. Stops after a failure until the user retries.
+  /// Fetches the network map of the current and the next card when one is a place card or a zoomable map card (spec
+  /// 052) whose map isn't here or on its way, so the next card's map is ready as it comes in. Stops after a failure
+  /// until the user retries.
   private func fetchNetworkMaps(_ state: inout State) -> Effect<Action> {
     guard !state.networkMapFailed else { return .none }
     var effects: [Effect<Action>] = []
-    for place in state.cards.prefix(2).compactMap(\.transit?.place)
-    where state.networkMaps[place.version] == nil && !state.networkMapsLoading.contains(place.version) {
-      state.networkMapsLoading.insert(place.version)
+    for (networkId, version) in state.cards.prefix(2).compactMap(\.networkMapRef)
+    where state.networkMaps[version] == nil && !state.networkMapsLoading.contains(version) {
+      state.networkMapsLoading.insert(version)
       effects.append(
         .run { [apiClient] send in
-          await send(.networkMapResponse(version: place.version, Result { try await apiClient.networkMap(place.networkId) }))
+          await send(.networkMapResponse(version: version, Result { try await apiClient.networkMap(networkId) }))
         }
       )
     }
@@ -944,6 +945,13 @@ extension Card {
   static let photoField = "photo"
   static let nameField = "name"
   static let descriptionField = "description"
+
+  /// The network map a place card or a zoomable map card is drawn on: the network to fetch it from, and its version.
+  var networkMapRef: (networkId: UUID, version: String)? {
+    if let place = transit?.place { return (place.networkId, place.version) }
+    if let zoom = transit?.map?.zoom { return (zoom.networkId, zoom.version) }
+    return nil
+  }
 
   /// The fields of `names` that have a value: an empty field isn't on the card.
   func shown(_ names: [String]) -> [String] {

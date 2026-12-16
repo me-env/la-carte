@@ -152,6 +152,9 @@ public enum Theme {
     /// bottom.
     public static let mapLabelEndInset: CGFloat = 0.2
     public static let mapHalo: CGFloat = 2
+    /// A neighbour's name on the zoomable map (spec 052): the target's ring stays this much farther from it than the
+    /// name's own dot's ring, so it never reads as the answer.
+    public static let mapNameTargetMargin: CGFloat = 12
     /// A place label's shift above, below or beside its point.
     public static let mapPlaceShift: CGFloat = 12
     public static let mapPlaceLimit = 3

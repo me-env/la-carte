@@ -175,9 +175,10 @@ public struct StationMap: View {
 }
 
 /// The last layout a map was drawn with: placement samples every stroke against every slot, too slow to redo on each
-/// body evaluation (a reveal re-evaluates it), and a reference so the view can fill it while drawing.
+/// body evaluation (a reveal re-evaluates it), and a reference so the view can fill it while drawing. The zoomable map
+/// (spec 052) keeps one for its start roundels.
 @MainActor
-private final class LayoutCache {
+final class LayoutCache {
   private var last: (map: TransitMap, textSize: DynamicTypeSize, layout: StationMap.Layout)?
 
   func layout(_ map: TransitMap, textSize: DynamicTypeSize) -> StationMap.Layout {

@@ -192,6 +192,8 @@ public struct TransitMap: Codable, Equatable, Sendable {
   public var credit: String
   /// The full notice (Study menu, station view).
   public var attribution: String
+  /// `ask` station on a mapped network only; absent from servers before spec 052.
+  public var zoom: TransitMapZoom?
 
   public enum Ask: String, Codable, Sendable {
     /// Name the ringed station.
@@ -250,6 +252,24 @@ public struct TransitMap: Codable, Equatable, Sendable {
   public var stationLines: [TransitLine] {
     let own = Set(edges.filter { $0.a == 0 || $0.b == 0 }.flatMap(\.lines))
     return lines.filter { own.contains($0.line) }
+  }
+}
+
+/// Where a station map card sits on its network's map (spec 052), so the card can be drawn zoomable on the
+/// `NetworkMap` of `version`, started on its own window.
+public struct TransitMapZoom: Codable, Equatable, Sendable {
+  public var networkId: UUID
+  public var version: String
+  /// The window's half-width, in network map units.
+  public var halfWidth: Double
+  /// Landmarks not drawn on this card (as `TransitPlace.hiddenPlaces`).
+  public var hiddenPlaces: [String]
+
+  public init(networkId: UUID, version: String, halfWidth: Double, hiddenPlaces: [String] = []) {
+    self.networkId = networkId
+    self.version = version
+    self.halfWidth = halfWidth
+    self.hiddenPlaces = hiddenPlaces
   }
 }
 
