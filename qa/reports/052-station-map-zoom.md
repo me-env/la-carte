@@ -1,9 +1,9 @@
 # QA: 052 Station map zoom (zoomable station map card)
 
-Verdict: **FAIL** (1 bug: an iOS regression of a 049 check; every 052 behaviour passes)
+Verdict: **PASS** (re-verified after fix 493e767; the only bug, iOS map texts in the accessibility tree, is fixed)
 Date: 2026-12-16 · iOS: CI runner (`ui-only.yml`, iPhone 17 / latest iOS), local Xcode unusable · Web: local Playwright (macOS fonts), Chromium + WebKit
-Branch: `feat/052` (PR #1), head `4c836b1`
-Screenshots (local, git-ignored): `qa/screenshots/052/ios/` (from the CI artifacts), `qa/screenshots/052/web/{chromium,webkit}/`
+Branch: `feat/052` (PR #1), head `493e767` (first verdict FAIL on `4c836b1`)
+Screenshots (local, git-ignored): `qa/screenshots/052/ios/` (CI artifacts, `4c836b1`), `qa/screenshots/052/ios-493e767/` (CI run 49888796025, after the fix), `qa/screenshots/052/web/{chromium,webkit}/`
 
 ## Runs
 | Run | What | Result |
@@ -15,6 +15,7 @@ Screenshots (local, git-ignored): `qa/screenshots/052/ios/` (from the CI artifac
 | ui-only 49869107262 | `testStationMap_zoom` | ✅ light + dark, the map drag rated "Easy" |
 | PR CI 49852868162 | full Web E2E (all specs) | ✅ Web E2E, API, web checks; iOS jobs runner-starved (0 steps) |
 | PR CI 49869122419 (head `4c836b1`) | PR pipeline | ✅ all jobs (iOS unit, UI smoke, Web E2E, API, checks); UI shards skipped on PRs |
+| ui-only 49888796025 (head `493e767`, re-verify) | `StationMapUITests` + `PlaceMapUITests` (all) | ✅ 12 passed, 2 skipped (the two `_liveAPI` tests, mock run). `testStationMap_study` passes with the unchanged `assertMapOneElement` check; `testStationMap_zoom` passes |
 
 ## Starting failure (CI 49835609857): the tests were outdated, not the app
 - **338 vs 340 at 390** (`expectCleanLayout`): 052's card draws 051's frame (`rounded-sheet border border-hairline`) as a 340 px box
@@ -38,7 +39,7 @@ Screenshots (local, git-ignored): `qa/screenshots/052/ios/` (from the CI artifac
 | 11 | PASS (unit) | `StationMapZoomTests` (iOS), `placeMap.test.ts` / `StudyMapZoom.test.ts` (web); PR CI ✅ |
 | 12 | PASS | Web: held map request → 049's static map at once (049 strokes, no zoom value, no spinner), swap with no move of the square or the answer; 503 → 049 map stays, no retry, tap reveals (`web-study-map-fallback-{loading,failed,revealed}-390-light.png`). One `/networks/{id}/map` request over two map cards. iOS: `-mapFails 1` → static map, no retry, reveals (`ios/study-map-fallback*.png`). Unit: `StudyStationMapZoomTests` |
 | 13 | PASS (unit) | `DecodingTests`, `decoding.test.ts`; PR CI ✅ |
-| 14 | **FAIL (iOS)** | Lines map card unchanged (web `map_lines_*` ✅, iOS lines card has no zoom value ✅), place cards ✅ (`PlaceMapUITests` 5/5, web `place.spec.ts` in full Web E2E ✅), left-edge swipe ✅. But `testStationMap_study` fails: bug 1 |
+| 14 | PASS | Lines map card unchanged (web `map_lines_*` ✅, iOS lines card has no zoom value ✅), place cards ✅ (`PlaceMapUITests` 5/5, web `place.spec.ts` in full Web E2E ✅), left-edge swipe ✅. `testStationMap_study` ✅ on 493e767 (run 49888796025): the map's names and roundels are no longer in the accessibility tree (bug 1 fixed) |
 | 15 | PASS | Light, dark, forest: line colours unchanged, target/names/dots/frame in theme tokens (`ios/study-map-forest-light.png`, `web/chromium/web-study-map-front-390-forest.png`) |
 | a11y | deferred | VoiceOver / text size (owner rule) |
 
@@ -59,8 +60,24 @@ Observations (design-lead, not blocking):
 - La Défense starts centred (not "slightly off-centre" as decision 4 predicted) on both clients: the clamp doesn't
   bite at z0 4.49; consistent and the target is inside the frame (AC 5 holds).
 
+## Re-verification after fix 493e767 (Canvas names and roundels)
+- Tests unchanged since the FAIL (`git diff 33184dc 493e767` touches only `PlaceMap.swift`), so the same
+  `assertMapOneElement` check that found 127 loose texts now passes for Châtelet, La Défense, GB, République, Sentier.
+- Visual, full screens from CI run 49888796025 vs the 4c836b1 run (`ios/` vs `ios-493e767/`, same names):
+  - `study-place-wrong-light`, `study-place-selected-dark` (051 place card pick/answer names, "You picked … km
+    away") and `study-map-zoomedout-light`: **pixel-identical** in the content area (0 px with Δ > 40).
+  - `study-map-zoom-front-{light,dark}`, `study-map-past-dark`: ≈ 5 000 px differ, only anti-aliasing edges of the
+    name and roundel glyphs. Same names (Pyramides, Les Halles, Louvre–Rivoli, Hôtel de Ville, Pont Neuf, Cité,
+    Pont Marie), same positions, halos intact, roundels 1/3/4/5/8/10/11/14 same place and colour, light and dark.
+  - `screen-sample.py compare` on all five: max offset 0 pt (nothing moved).
+  - Fades: zoomed out (100 %) and panned (≈ 290 %) show no names or roundels, as before (`study-map-zoomedout-light`,
+    `study-map-panned-dark`); `testStationMap_zoom` (roundels gone after `-`/`+`, names hidden at 100–200 %) passes.
+
 ## Bugs
-1. **iOS: the zoomable map's names and roundels are in the accessibility tree as loose texts (049 QA bug 2
+None open.
+
+Fixed:
+1. ~~**iOS: the zoomable map's names and roundels are in the accessibility tree as loose texts (049 QA bug 2
    regression).** `StationMapUITests.testStationMap_study` (`assertMapOneElement`, StationMapUITests.swift:52/97/100/103/105),
    CI run 49852846945: "127 map label texts in the accessibility tree (study.map is one element): ["1", "10", "11",
    "14", "3", "4", "5", "8", "Cité", "Hôtel de Ville", …]" (Châtelet), 18 for La Défense, 24 GB, 95 République, 42
@@ -70,7 +87,7 @@ Observations (design-lead, not blocking):
    (`.accessibilityElement(children: .ignore)`). Expected: only `study.map` (label, "Zoom n%") and
    `study.map.target` are exposed. Repro: `gh workflow run ui-only.yml --ref feat/052 -f
    tests="LaCarteUITests/StationMapUITests/testStationMap_study"`. Not caught on the PR: UI shards only run on main,
-   so it would turn main's CI red. Owner: ios-engineer.
+   so it would turn main's CI red. Owner: ios-engineer.~~ Fixed in 493e767, verified in run 49888796025.
 
 ## Tests changed (qa-validator)
 - `web/e2e/station-map.spec.ts`: `map_station_*` rewritten for 052 (start framing, zoom limits, wheel/trackpad/touch,
