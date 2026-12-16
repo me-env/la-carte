@@ -68,6 +68,8 @@ public struct NoteEditorView: View {
           }
         case .station:
           stationSections
+        case .location:
+          locationSections
         }
         if !store.isReadOnly {
           directionsSection
@@ -125,6 +127,7 @@ public struct NoteEditorView: View {
     case (.person, true): "New person"
     case (.person, false): "Edit person"
     case (.station, _): "Station"
+    case (.location, _): "Place"
     }
   }
 
@@ -175,6 +178,41 @@ public struct NoteEditorView: View {
       .font(.meta)
       .foregroundStyle(Theme.secondaryInk)
     }
+  }
+
+  /// A location, read-only (spec 056 AC 26): name, map and position, then its cards.
+  @ViewBuilder private var locationSections: some View {
+    Section {
+      VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+        Text(store.fields["name"] ?? "")
+          .foregroundStyle(Theme.ink)
+        Text(Geo.mapName(store.fields["map"] ?? ""))
+          .foregroundStyle(Theme.secondaryInk)
+          .accessibilityIdentifier("editor.location.map")
+        Text(store.fields["position"] ?? "")
+          .foregroundStyle(Theme.secondaryInk)
+          .monospacedDigit()
+          .accessibilityIdentifier("editor.location.position")
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("editor.location")
+      .listRowBackground(Rectangle().fill(Theme.surface))
+    }
+    Section("Cards") {
+      ForEach(store.note?.cards ?? []) { card in
+        Text(Self.locationCardLabel(card))
+          .foregroundStyle(Theme.ink)
+          .listRowBackground(Rectangle().fill(Theme.surface))
+          .accessibilityIdentifier("editor.location.cards")
+      }
+    }
+  }
+
+  /// A location card as the editor lists it: "Place it" (the name asks for the spot), "Name it" (the spot asks for
+  /// the name).
+  static func locationCardLabel(_ card: Note.Card) -> String {
+    card.prompt == ["position"] ? "Name it" : "Place it"
   }
 
   /// A station card's angle as the editor lists it: "Neighbours · 1", "Lines".
@@ -308,6 +346,10 @@ public struct NoteEditorView: View {
   )
 }
 
+#Preview("Place") {
+  NoteEditorView(store: Store(initialState: NoteEditorFeature.State(note: [Note].geoFixtures[0])) { NoteEditorFeature() })
+}
+
 #Preview("Edit person") {
   NoteEditorView(
     store: Store(initialState: NoteEditorFeature.State(note: [Note].fixtures[0])) { NoteEditorFeature() }
@@ -320,7 +362,7 @@ extension NoteType {
     switch self {
     case .basic: fields
     case .person: ["name", "photo", "description"]
-    case .station: fields
+    case .station, .location: fields
     }
   }
 }

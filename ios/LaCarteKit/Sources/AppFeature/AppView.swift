@@ -46,6 +46,7 @@ public struct RootView: View {
         switch galleryScreen {
         case "design-system": DesignSystemGallery()
         case "station-map": StationMapGallery()
+        case "geo-map": GeoMapGallery()
         case "widget": DeckWidgetGallery()
         default: AppView(store: store)
         }
@@ -62,7 +63,8 @@ public struct RootView: View {
   }
 
   #if DEBUG
-    /// `LA_CARTE_SCREEN=design-system` or `widget` (debug builds only) opens a gallery for UI tests.
+    /// `LA_CARTE_SCREEN=design-system`, `station-map`, `geo-map` or `widget` (debug builds only) opens a gallery for UI
+    /// tests.
     private var galleryScreen: String? {
       ProcessInfo.processInfo.environment["LA_CARTE_SCREEN"]
     }

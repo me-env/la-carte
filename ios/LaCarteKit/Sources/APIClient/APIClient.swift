@@ -30,6 +30,8 @@ public struct APIClient: Sendable {
   public var deleteNote: @Sendable (_ id: Note.ID) async throws -> Void
   /// `GET /networks/{id}/map` (spec 051): the whole network for its `place` cards.
   public var networkMap: @Sendable (_ id: UUID) async throws -> NetworkMap
+  /// `GET /maps/{id}` (spec 056): the base map of a `location` card's `geo.map`.
+  public var areaMap: @Sendable (_ id: String) async throws -> AreaMap
   /// `POST /activity` (spec 029): returns on 2xx, throws `APIError` on any other status.
   public var sendActivity: @Sendable (_ events: [ActivityEvent]) async throws -> Void
   /// `GET /me/tokens`: the user's live personal access tokens, newest first, the widget's `stats` one included.

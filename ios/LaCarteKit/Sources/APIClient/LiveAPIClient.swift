@@ -13,12 +13,13 @@ extension APIClient: DependencyKey {
   /// - `LA_CARTE_API=mock-transit` → `[Note].transitFixtures`, Paris metro station cards (spec 039)
   /// - `LA_CARTE_API=mock-station-map` → `[Note].placeFixtures` (spec 051) then `[Note].stationMapFixtures`, Paris map
   ///   cards (spec 049)
+  /// - `LA_CARTE_API=mock-geo` → `[Note].geoFixtures`, location cards on the France, Paris and World maps (spec 056)
   /// - `LA_CARTE_STARTED`, `LA_CARTE_AT_RISK`, `LA_CARTE_MILESTONE`, `LA_CARTE_NEW_TODAY` → a mock's daily ladder
   ///   (spec 021, see `inMemory(notes:environment:now:)`)
   /// - `LA_CARTE_AUTH=signed-out|not-allowed` → a mock deck behind a mock sign-in (`AuthClient.inMemory`)
   /// - `LA_CARTE_DUE_IN=<s>` → every mock card due `s` seconds after launch, by the real clock (spec 040)
-  /// - `LA_CARTE_LATENCY_MS=<ms>` → the mock's queue, stats, review, report and network map calls wait that long first
-  ///   (specs 040, 051)
+  /// - `LA_CARTE_LATENCY_MS=<ms>` → the mock's queue, stats, review, report, network and area map calls wait that long
+  ///   first (specs 040, 051, 056)
   /// - `LA_CARTE_API_URL=…`     → base URL of the API, wins over the build's default
   /// - `LA_CARTE_API_TOKEN=…`   → bearer token, wins over the session
   public static var liveValue: APIClient {
@@ -41,6 +42,7 @@ extension APIClient: DependencyKey {
     case "mock-notes": client = .inMemory(notes: .fixtures, environment: environment)
     case "mock-transit": client = .inMemory(notes: .transitFixtures, environment: environment)
     case "mock-station-map": client = .inMemory(notes: .placeFixtures + .stationMapFixtures, environment: environment)
+    case "mock-geo": client = .inMemory(notes: .geoFixtures, environment: environment)
     case "mock-lengths": client = .inMemory(notes: [Card].lengthFixtures.map(\.basicNote), environment: environment)
     case "mock-labels":
       let now = Date()
@@ -62,15 +64,22 @@ extension APIClient: DependencyKey {
         if fails { throw URLError(.notConnectedToInternet) }
         return try await rerate(id, rating, reviewedAt)
       }
-      // `-mapFails <n>`: the first n network maps fail as offline, so QA can see the map's error (spec 051).
+      // `-mapFails <n>`: the first n network or area maps fail as offline, so QA can see the map's error (specs 051,
+      // 056).
       let mapFailures = LockIsolated(UserDefaults.standard.integer(forKey: "mapFails"))
-      client.networkMap = { [networkMap = client.networkMap] id in
-        let fails = mapFailures.withValue { remaining in
+      @Sendable func mapFails() -> Bool {
+        mapFailures.withValue { remaining in
           defer { remaining -= 1 }
           return remaining > 0
         }
-        if fails { throw URLError(.notConnectedToInternet) }
+      }
+      client.networkMap = { [networkMap = client.networkMap] id in
+        if mapFails() { throw URLError(.notConnectedToInternet) }
         return try await networkMap(id)
+      }
+      client.areaMap = { [areaMap = client.areaMap] id in
+        if mapFails() { throw URLError(.notConnectedToInternet) }
+        return try await areaMap(id)
       }
       if let milliseconds = environment["LA_CARTE_LATENCY_MS"].flatMap({ Int($0) }), milliseconds > 0 {
         client = client.delayed(by: .milliseconds(milliseconds))
@@ -201,6 +210,9 @@ extension APIClient: DependencyKey {
       },
       networkMap: { id in
         try await http.send("GET", "networks/\(id)/map")
+      },
+      areaMap: { id in
+        try await http.send("GET", "maps/\(id)")
       },
       sendActivity: { events in
         _ = try await http.data("POST", "activity", body: ["events": events])
@@ -385,6 +397,10 @@ extension JSONDecoder {
       client.networkMap = { [networkMap] id in
         try await Task.sleep(for: latency)
         return try await networkMap(id)
+      }
+      client.areaMap = { [areaMap] id in
+        try await Task.sleep(for: latency)
+        return try await areaMap(id)
       }
       return client
     }

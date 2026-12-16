@@ -18,6 +18,8 @@ public struct Card: Codable, Equatable, Identifiable, Sendable {
   public var updatedAt: Date
   /// What a `station` card's strip shows, built by the server (spec 039); nil for other types.
   public var transit: Transit?
+  /// What a `location` card asks on its map (spec 056); nil for other types.
+  public var geo: Geo?
 
   public enum State: String, Codable, Sendable {
     case new, learning, review, relearning
@@ -38,7 +40,8 @@ public struct Card: Codable, Equatable, Identifiable, Sendable {
     lastReview: Date? = nil,
     createdAt: Date,
     updatedAt: Date,
-    transit: Transit? = nil
+    transit: Transit? = nil,
+    geo: Geo? = nil
   ) {
     self.id = id
     self.noteId = noteId ?? id
@@ -54,6 +57,7 @@ public struct Card: Codable, Equatable, Identifiable, Sendable {
     self.createdAt = createdAt
     self.updatedAt = updatedAt
     self.transit = transit
+    self.geo = geo
   }
 
   /// Tolerates a server older than notes (spec 014a): the missing keys get the `init` defaults.
@@ -73,7 +77,8 @@ public struct Card: Codable, Equatable, Identifiable, Sendable {
       lastReview: container.decodeIfPresent(Date.self, forKey: .lastReview),
       createdAt: container.decode(Date.self, forKey: .createdAt),
       updatedAt: container.decode(Date.self, forKey: .updatedAt),
-      transit: container.decodeIfPresent(Transit.self, forKey: .transit)
+      transit: container.decodeIfPresent(Transit.self, forKey: .transit),
+      geo: container.decodeIfPresent(Geo.self, forKey: .geo)
     )
   }
 }
@@ -83,13 +88,103 @@ public enum NoteType: String, Codable, CaseIterable, Sendable {
   case basic, person
   /// One station of a transit network (spec 039): made by the server from the network, never edited in the app.
   case station
+  /// A place on one of the server's maps (spec 056): added by agents, shown read-only in the app.
+  case location
 
   public var fields: [String] {
     switch self {
     case .basic: ["front", "back"]
     case .person: ["photo", "name", "description"]
     case .station: ["name", "network"]
+    case .location: ["name", "position", "map"]
     }
+  }
+}
+
+/// What a `location` card asks (spec 056 "API changes"): place `lat`/`lon` on `map` (angle `place`) or name the place
+/// marked there (angle `name`), starting from `start`. The map itself comes once per `version` from
+/// `APIClient.areaMap(map)`.
+public struct Geo: Codable, Equatable, Sendable {
+  public var angle: Angle
+  public var map: String
+  public var version: String
+  public var lat: Double
+  public var lon: Double
+  public var start: GeoStart
+
+  public enum Angle: String, Codable, Sendable {
+    case place, name
+  }
+
+  public init(angle: Angle, map: String, version: String, lat: Double, lon: Double, start: GeoStart) {
+    self.angle = angle
+    self.map = map
+    self.version = version
+    self.lat = lat
+    self.lon = lon
+    self.start = start
+  }
+
+  /// A map id as the app shows it: "France" (spec 056 decision 14).
+  public static func mapName(_ id: String) -> String {
+    switch id {
+    case "paris": "Paris"
+    case "france": "France"
+    case "world": "World"
+    default: id.capitalized
+    }
+  }
+}
+
+/// A location card's first view, in its map's units: centred on (`x`, `y`), `halfWidth` units to the frame's nearer
+/// edges (spec 056 decision 7).
+public struct GeoStart: Codable, Equatable, Sendable {
+  public var x: Double
+  public var y: Double
+  public var halfWidth: Double
+
+  public init(x: Double, y: Double, halfWidth: Double) {
+    self.x = x
+    self.y = y
+    self.halfWidth = halfWidth
+  }
+}
+
+/// One of the server's fixed maps as `GET /maps/{id}` draws it (spec 056 decision 4): equirectangular around
+/// (`lat0`, `lon0`), `degPerUnit` degrees per unit, `x` east, `y` down. Polygons are rings of flat x, y (first outer,
+/// even-odd); polylines are flat x, y.
+public struct AreaMap: Codable, Equatable, Sendable {
+  public var id: String
+  public var version: String
+  public var name: String
+  public var lat0: Double
+  public var lon0: Double
+  public var degPerUnit: Double
+  public var maxZoom: Double
+  public var startKm: Double
+  /// A pin this close to the answer is "Right"; up to `closeKm`, "Close".
+  public var rightKm: Double
+  public var closeKm: Double
+  public var land: [[[Double]]]
+  public var water: [[[Double]]]
+  public var rivers: [[Double]]
+  public var borders: [[Double]]
+  public var parks: [[[Double]]]
+  public var roads: [[Double]]
+  public var tracks: [AreaTrack]
+  /// Every line in `tracks`, network order (Paris); else empty.
+  public var lines: [TransitLine]
+  public var attribution: String
+}
+
+/// A piece of track on an area map, its `lines` side by side (049's rule).
+public struct AreaTrack: Codable, Equatable, Sendable {
+  public var lines: [String]
+  public var points: [Double]
+
+  public init(lines: [String], points: [Double]) {
+    self.lines = lines
+    self.points = points
   }
 }
 

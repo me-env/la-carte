@@ -222,6 +222,11 @@ extension APIClient {
         else { throw notFound }
         return .parisFixture
       },
+      // The API's three maps (spec 056).
+      areaMap: { id in
+        guard let map = AreaMap.fixture(id) else { throw notFound }
+        return map
+      },
       sendActivity: { _ in },
       listTokens: { tokens.value },
       createToken: { name, expiresInDays in
@@ -383,8 +388,8 @@ extension Card {
   var isLearning: Bool { state == .learning || state == .relearning }
 
   /// The card as `/cards` returns it: the note's data plus this direction's schedule. A station card's strip and
-  /// texts come from `[Card].transitFixtures` / `.stationMapFixtures` / `.placeFixtures`: the mock holds no network to
-  /// build them from.
+  /// texts come from `[Card].transitFixtures` / `.stationMapFixtures` / `.placeFixtures`, a location card's `geo` and
+  /// texts from `[Card].geoFixtures`: the mock holds no network or map to build them from.
   init(note: Note, card: Note.Card) {
     func side(_ names: [String]) -> String {
       names.compactMap { note.fields[$0] }.joined(separator: "\n")
@@ -410,6 +415,11 @@ extension Card {
       front = fixture.front
       back = fixture.back
       transit = fixture.transit
+    }
+    if note.type == .location, let fixture = [Card].geoFixtures.first(where: { $0.id == card.id }) {
+      front = fixture.front
+      back = fixture.back
+      geo = fixture.geo
     }
   }
 }

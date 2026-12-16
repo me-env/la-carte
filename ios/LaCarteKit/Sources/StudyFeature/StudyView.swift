@@ -656,6 +656,12 @@ private struct CapsuleLabel: ViewModifier {
   })
 }
 
+#Preview("Location cards") {
+  StudyView(store: Store(initialState: StudyFeature.State()) { StudyFeature() } withDependencies: {
+    $0.apiClient = .inMemory(notes: .geoFixtures)
+  })
+}
+
 #Preview("Card lengths") {
   StudyView(store: Store(initialState: StudyFeature.State()) { StudyFeature() } withDependencies: {
     $0.apiClient = .inMemory(cards: .lengthFixtures)

@@ -12,11 +12,27 @@ extension PlaceMap {
     public var zoom: CGFloat
     /// The unit point at the frame's middle.
     public var center: CGPoint
+    public var maxZoom: CGFloat
+    public var clamp: Clamp
 
-    public init(size: CGSize, zoom: CGFloat = 1, center: CGPoint = .zero) {
+    /// How far the map pans.
+    public enum Clamp: Sendable {
+      /// The fitted view always covers the frame (051): at 1× nothing pans.
+      case cover
+      /// The centre stays within −1…1 on both axes at any zoom (a geo map, spec 056 decision 7): its base layers reach
+      /// ±1.6, so the frame never runs out of map.
+      case center
+    }
+
+    public init(
+      size: CGSize, zoom: CGFloat = 1, center: CGPoint = .zero, maxZoom: CGFloat = Theme.Station.placeMaxZoom,
+      clamp: Clamp = .cover
+    ) {
       self.size = size
       self.zoom = zoom
       self.center = center
+      self.maxZoom = maxZoom
+      self.clamp = clamp
     }
 
     /// A tap selects the nearest dot this close: half a 44 pt target, whatever the dot's drawn size.
@@ -40,7 +56,7 @@ extension PlaceMap {
     func zoomed(by factor: CGFloat, at anchor: CGPoint) -> Viewport {
       let fixed = unit(anchor)
       var next = self
-      next.zoom = min(max(zoom * factor, 1), Theme.Station.placeMaxZoom)
+      next.zoom = min(max(zoom * factor, 1), maxZoom)
       next.center = CGPoint(
         x: fixed.x - (anchor.x - size.width / 2) / next.scale, y: fixed.y - (anchor.y - size.height / 2) / next.scale
       )
@@ -55,11 +71,16 @@ extension PlaceMap {
       return next.clamped()
     }
 
-    /// Zoom within 1…`placeMaxZoom`, and the fitted view's frame always covers the frame, so the map never leaves it
-    /// (as a scroll view's content): at 1× nothing pans, at 16× every station can be brought to the middle.
+    /// Zoom within 1…`maxZoom`; then `cover`: the fitted view's frame always covers the frame, so the map never leaves
+    /// it (as a scroll view's content): at 1× nothing pans, at 16× every station can be brought to the middle; or
+    /// `center`: the centre within −1…1.
     func clamped() -> Viewport {
       var next = self
-      next.zoom = min(max(zoom, 1), Theme.Station.placeMaxZoom)
+      next.zoom = min(max(zoom, 1), maxZoom)
+      if clamp == .center {
+        next.center = CGPoint(x: min(max(center.x, -1), 1), y: min(max(center.y, -1), 1))
+        return next
+      }
       guard fittedScale > 0 else { return next }
       let slack = 1 - 1 / next.zoom
       let limitX = size.width / 2 / fittedScale * slack
@@ -100,6 +121,11 @@ extension PlaceMap {
     /// largest zoom that keeps both `framingMargin` inside the frame, so a near miss zooms in until the two marks stand
     /// apart; the answer alone (no pick, or right) keeps the current zoom. Then clamped.
     func framing(answer: NetworkMapStation, pick: NetworkMapStation?) -> Viewport {
+      framing(answer: CGPoint(x: answer.x, y: answer.y), pick: pick.map { CGPoint(x: $0.x, y: $0.y) })
+    }
+
+    /// The same framing for unit points (a geo map's answer and pin, spec 056 decision 9).
+    func framing(answer: CGPoint, pick: CGPoint?) -> Viewport {
       let other = pick ?? answer
       let middle = CGPoint(x: (answer.x + other.x) / 2, y: (answer.y + other.y) / 2)
       func fit(_ half: CGFloat, _ offset: Double) -> CGFloat {

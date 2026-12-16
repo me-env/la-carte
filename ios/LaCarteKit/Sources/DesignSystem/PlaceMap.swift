@@ -321,45 +321,11 @@ extension PlaceMap {
       }
     }
 
-    private var selectedMark: some View {
-      ZStack {
-        Circle().fill(paper)
-          .frame(
-            width: Theme.Station.placeSelected + 2 * Theme.Station.placeSelectedHalo,
-            height: Theme.Station.placeSelected + 2 * Theme.Station.placeSelectedHalo
-          )
-        Circle().fill(Theme.ink).frame(width: Theme.Station.placeSelected, height: Theme.Station.placeSelected)
-      }
-    }
+    private var selectedMark: some View { PlaceMarks(paper: paper).selected }
 
-    /// The selected mark kept, receded, with a paper ×: never red, the rating is the user's judgement.
-    private var pickMark: some View {
-      let arm = Theme.Station.placePickCross / 2
-      return ZStack {
-        Circle().fill(paper)
-          .frame(
-            width: Theme.Station.placeSelected + 2 * Theme.Station.placeSelectedHalo,
-            height: Theme.Station.placeSelected + 2 * Theme.Station.placeSelectedHalo
-          )
-        Circle().fill(Theme.recededInk).frame(width: Theme.Station.placeSelected, height: Theme.Station.placeSelected)
-        Path { path in
-          path.move(to: CGPoint(x: -arm, y: -arm))
-          path.addLine(to: CGPoint(x: arm, y: arm))
-          path.move(to: CGPoint(x: arm, y: -arm))
-          path.addLine(to: CGPoint(x: -arm, y: arm))
-        }
-        .offsetBy(dx: arm, dy: arm)
-        .stroke(paper, style: StrokeStyle(lineWidth: Theme.Station.placePickCrossWidth, lineCap: .round))
-        .frame(width: Theme.Station.placePickCross, height: Theme.Station.placePickCross)
-      }
-    }
+    private var pickMark: some View { PlaceMarks(paper: paper).pick }
 
-    /// 049's target: an `ink` ring on paper.
-    private var answerMark: some View {
-      Circle().fill(paper)
-        .overlay { Circle().strokeBorder(Theme.ink, lineWidth: Theme.Station.mapTargetRing) }
-        .frame(width: Theme.Station.mapTarget, height: Theme.Station.mapTarget)
-    }
+    private var answerMark: some View { PlaceMarks(paper: paper).target }
 
     private func label(_ name: String, color: ThemeColor, in rect: CGRect) -> some View {
       halo(name, color: color)
@@ -367,37 +333,12 @@ extension PlaceMap {
         .accessibilityHidden(true)
     }
 
-    /// A name in `color` on a paper halo of 16 offset copies.
     private func halo(_ name: String, color: ThemeColor) -> some View {
-      let text = Text(name).font(Theme.Station.mapLabelFont)
-      return text
-        .foregroundStyle(color)
-        .lineLimit(1)
-        .fixedSize()
-        .background {
-          ZStack {
-            ForEach(0..<16, id: \.self) { step in
-              let angle = Double(step) * .pi / 8
-              text
-                .foregroundStyle(paper)
-                .lineLimit(1)
-                .fixedSize()
-                .offset(x: Theme.Station.mapHalo * cos(angle), y: Theme.Station.mapHalo * sin(angle))
-            }
-          }
-        }
+      PlaceMarks(paper: paper).name(name, color: color)
     }
 
-    /// `content` drawn centred on `rect` as pixels: a `Canvas` has no accessibility children, so the names, their halo
-    /// copies and the roundels stay out of the tree (XCUITest still saw them under `accessibilityHidden`, as in 049).
     private func drawn<Content: View>(at rect: CGRect, @ViewBuilder _ content: () -> Content) -> some View {
-      Canvas { context, _ in
-        guard let symbol = context.resolveSymbol(id: 0) else { return }
-        context.draw(symbol, at: CGPoint(x: rect.midX, y: rect.midY))
-      } symbols: {
-        content().tag(0)
-      }
-      .accessibilityHidden(true)
+      PlaceMarks.drawn(at: rect, content)
     }
 
     /// The landmarks and revealed names for this view, by the label rule; on a station map card, the target, roundels
@@ -467,8 +408,9 @@ extension PlaceMap {
 
   /// A scroll view's pinch, pan, momentum and rubber-banding, without its drawing: an empty content view zooms, and
   /// its zoom and offset come back as the viewport the `Drawing` draws, so strokes stay crisp and constant in width.
-  /// The scroll view is the map's accessibility element (`study.place`, `study.map`) and reports the zoom as its value.
-  private struct Gestures: UIViewRepresentable {
+  /// The scroll view is the map's accessibility element (`study.place`, `study.map`, `study.geo`) and reports the zoom
+  /// as its value.
+  struct Gestures: UIViewRepresentable {
     @Binding var viewport: Viewport
     let label: String
     let identifier: String
@@ -480,7 +422,6 @@ extension PlaceMap {
       let scrollView = UIScrollView()
       scrollView.delegate = context.coordinator
       scrollView.minimumZoomScale = 1
-      scrollView.maximumZoomScale = Theme.Station.placeMaxZoom
       scrollView.showsHorizontalScrollIndicator = false
       scrollView.showsVerticalScrollIndicator = false
       scrollView.contentInsetAdjustmentBehavior = .never
@@ -497,6 +438,7 @@ extension PlaceMap {
       scrollView.accessibilityIdentifier = identifier
       scrollView.accessibilityLabel = label
       scrollView.accessibilityValue = "Zoom \(Int((viewport.zoom * 100).rounded()))%"
+      scrollView.maximumZoomScale = viewport.maxZoom
       context.coordinator.apply(viewport, to: scrollView)
     }
 
@@ -513,7 +455,23 @@ extension PlaceMap {
 
       func scrollViewDidScroll(_ scrollView: UIScrollView) { report(scrollView) }
 
-      func scrollViewDidZoom(_ scrollView: UIScrollView) { report(scrollView) }
+      func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        inset(scrollView)
+        report(scrollView)
+      }
+
+      /// A `center` clamp's pan range (spec 056): insets that let the offset reach a centre of exactly ±1 at this zoom,
+      /// `s·z − L/2·(z − 1)` on each side of an axis of length `L` (negative once the content alone would go farther).
+      private func inset(_ scrollView: UIScrollView) {
+        let viewport = parent.viewport
+        guard viewport.clamp == .center else { return }
+        let s = viewport.fittedScale
+        let z = scrollView.zoomScale
+        let x = s * z - viewport.size.width / 2 * (z - 1)
+        let y = s * z - viewport.size.height / 2 * (z - 1)
+        let insets = UIEdgeInsets(top: y, left: x, bottom: y, right: x)
+        if scrollView.contentInset != insets { scrollView.contentInset = insets }
+      }
 
       /// Only the user's own pans and pinches (and their momentum and bounce) move the viewport; a layout pass that
       /// nudges the offset doesn't.
@@ -521,7 +479,7 @@ extension PlaceMap {
         guard scrollView.isTracking || scrollView.isDragging || scrollView.isDecelerating || scrollView.isZooming
           || scrollView.isZoomBouncing
         else { return }
-        let viewport = Self.viewport(of: scrollView, size: parent.viewport.size)
+        let viewport = Self.viewport(of: scrollView, like: parent.viewport)
         if viewport != parent.viewport { parent.viewport = viewport }
       }
 
@@ -542,11 +500,12 @@ extension PlaceMap {
           content.frame = CGRect(origin: .zero, size: viewport.size)
           scrollView.contentSize = viewport.size
         }
-        let current = Self.viewport(of: scrollView, size: viewport.size)
+        let current = Self.viewport(of: scrollView, like: viewport)
         guard abs(current.zoom - viewport.zoom) > 0.001 || abs(current.center.x - viewport.center.x) > 0.0001
           || abs(current.center.y - viewport.center.y) > 0.0001
         else { return }
         scrollView.zoomScale = viewport.zoom
+        inset(scrollView)
         let scale = viewport.scale
         scrollView.contentOffset = CGPoint(
           x: viewport.center.x * scale + viewport.size.width / 2 * (viewport.zoom - 1),
@@ -556,13 +515,15 @@ extension PlaceMap {
 
       /// The scroll view's zoom and offset as a viewport: content offset `o` at zoom `z` shows unit point
       /// `(o + mid · (1 − z)) / scale` at the frame's middle; content smaller than the frame (a pinch rubber-banding
-      /// below 1×) stays centred.
-      static func viewport(of scrollView: UIScrollView, size: CGSize) -> Viewport {
-        var viewport = Viewport(size: size, zoom: scrollView.zoomScale)
+      /// below 1×) stays centred, unless the insets of a `center` clamp place it.
+      static func viewport(of scrollView: UIScrollView, like base: Viewport) -> Viewport {
+        let size = base.size
+        var viewport = base
+        viewport.zoom = scrollView.zoomScale
         let scale = viewport.scale
         let offset = scrollView.contentOffset
         func axis(_ offset: CGFloat, _ length: CGFloat) -> CGFloat {
-          viewport.zoom < 1 ? 0 : (offset + length / 2 * (1 - viewport.zoom)) / scale
+          viewport.zoom < 1 && base.clamp == .cover ? 0 : (offset + length / 2 * (1 - viewport.zoom)) / scale
         }
         viewport.center = CGPoint(x: axis(offset.x, size.width), y: axis(offset.y, size.height))
         return viewport

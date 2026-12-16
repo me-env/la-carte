@@ -205,12 +205,32 @@ public enum Theme {
     /// The card's paper while a dot is selected: one step deeper than `background`, never a hue.
     public static let placeTint = ThemeColor(light: 0xE8EBE1, dark: 0x252525, forest: 0x16241B)
 
-    /// The place map's size at `zoom`: the range's bottom at 1×, its top at `placeMaxZoom`, log-linear between (4× is
-    /// halfway), held at the ends while a pinch rubber-bands past them.
-    public static func placeSize(_ range: ClosedRange<CGFloat>, zoom: CGFloat) -> CGFloat {
-      let t = min(max(log2(zoom) / log2(placeMaxZoom), 0), 1)
+    /// The place map's size at `zoom`: the range's bottom at 1×, its top at `maxZoom`, log-linear between (4× is
+    /// halfway on the Paris network), held at the ends while a pinch rubber-bands past them. A geo map passes its own
+    /// top (spec 056), so a stroke weighs the same at the same relative depth on every map.
+    public static func placeSize(
+      _ range: ClosedRange<CGFloat>, zoom: CGFloat, maxZoom: CGFloat = placeMaxZoom
+    ) -> CGFloat {
+      let t = min(max(log2(zoom) / log2(maxZoom), 0), 1)
       return range.lowerBound + (range.upperBound - range.lowerBound) * t
     }
+
+    // The geo map (spec 056 "Design notes"): a location card's map of France, Paris or the world, with 054's frame.
+    /// The sea and lakes: one step deeper than `mapWater`, so the coast stays readable on `placeTint`.
+    public static let mapSea = ThemeColor(light: 0xC2D6E2, dark: 0x263846, forest: 0x18393A)
+    public static let placeRiver: ClosedRange<CGFloat> = 1...2.5
+    /// Land borders only (coasts are the land/sea step), in `secondaryInk`.
+    public static let placeBorder: ClosedRange<CGFloat> = 0.5...1.5
+    /// 054's borderless frame: every edge fades into the card over this band.
+    public static let placeFeather: CGFloat = 24
+    /// 054's map height, shrinking to the height left (down to `placeMapMinHeight`) on short screens.
+    public static let placeMapHeight: CGFloat = 470
+    public static let placeMapMinHeight: CGFloat = 240
+    /// Name → map, and map → answer row (054).
+    public static let placeMapGap = Spacing.l
+    public static let placeAnswerGap = Spacing.l
+    /// The name + map pair sits this far above the stage's centre: the optical centre (054).
+    public static let placeOpticalLift = Spacing.s
   }
 
   /// The memory chart (spec 035, docs/design-system.md "Memory chart"): thin lines, no grid, the lead line pink.
