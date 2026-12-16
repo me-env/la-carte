@@ -221,17 +221,21 @@ extension PlaceMap {
             .accessibilityLabel("Asked station")
             .accessibilityIdentifier("study.map.target")
         }
-        ForEach(labels.names, id: \.name) { name in
-          label(name.name, color: Theme.ink, in: name.box)
-            .transition(reduceMotion ? .identity : .opacity.animation(Theme.Motion.standard))
+        // One ignored element: `accessibilityHidden` alone left every name, halo copy and roundel text in the tree.
+        ZStack {
+          ForEach(labels.names, id: \.name) { name in
+            label(name.name, color: Theme.ink, in: name.box)
+              .transition(reduceMotion ? .identity : .opacity.animation(Theme.Motion.standard))
+          }
+          ForEach(roundels, id: \.line.line) { roundel in
+            LineRoundel(line: roundel.line, size: Theme.Station.mapRoundel, font: Theme.Station.mapRoundelFont)
+              .dynamicTypeSize(.large)
+              .position(x: roundel.rect.midX, y: roundel.rect.midY)
+              .transition(.opacity)
+          }
         }
-        ForEach(roundels, id: \.line.line) { roundel in
-          LineRoundel(line: roundel.line, size: Theme.Station.mapRoundel, font: Theme.Station.mapRoundelFont)
-            .dynamicTypeSize(.large)
-            .position(x: roundel.rect.midX, y: roundel.rect.midY)
-            .accessibilityHidden(true)
-            .transition(.opacity)
-        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityHidden(true)
       }
       .animation(Theme.Motion.standard, value: selected)
       .animation(Theme.Motion.standard, value: answer)
