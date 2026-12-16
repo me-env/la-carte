@@ -23,9 +23,9 @@ push to main ──┬─ API ────────────────�
                ├─ iOS unit tests                     ├─► Deploy API (Dokploy) → wait → scripts/api-live-check.sh
                └─ iOS UI build (once: build-for-testing → artifact `ui-products`)
                     ├─ iOS E2E (live API), same build ┘    ≈ 19 min after the run starts
-                    └─ iOS UI, 15 shards (light + dark), no build: download, boot, test
+                    └─ iOS UI, 16 shards (light + dark), no build: download, boot, test
                          notes │ deck │ edit-study │ widget │ study-menu │ ratings │ theme-report │ study-logo │
-                         connect-ai-agents │ connect-ai-guides │ settings-tokens │ signin-notes │ curves-lines │ rest
+                         connect-ai-agents │ connect-ai-guides │ settings-tokens │ settings-reminder │ signin-notes │ curves-lines │ rest
 
 nightly 03:00 UTC (schedule) and manual run (workflow_dispatch): same jobs as a push to main.
 The deploy job runs only on push and on a manual run of main.
@@ -289,7 +289,8 @@ class (cancelled jobs count when the class finished). A class or test split out 
 | study-logo | StudyMilestones 8.1 (11.6), StudyAnswerAlign 5.3 (6.2), Logo 5.1, CardFont `study_light` 2.3 | 20.8 |
 | connect-ai-agents | ConnectAI `codingAgentGuidesAndToken_*_{light,dark}` 14.0, Activity 5.8 (6.7), Launch 1.1 | 20.9 |
 | connect-ai-guides | ConnectAI, the other tests 16.1, CardFont `settingsControlsLiveAndRelaunch` 4.5 | 20.6 |
-| settings-tokens | Settings 13.0 (13.2), AccessTokens 6.7 (7.7) | 19.7 |
+| settings-tokens | Settings without `testSettings_reminder*` 6.2–12.9 (5 tests), AccessTokens 6.7 (9.0) | ≈ 16 |
+| settings-reminder | Settings `testSettings_reminder{OnOff,PickTime,PromptRefused,Denied}` (spec 055) 13.0 on 1 run (ui-only 49908342626; ≈ 9 if as fast as main's Settings) | ≈ 9–13 |
 | signin-notes | SignIn 11.5 (16.4), Notes `personCreateEditDelete` 7.1 (9.6), CardFont `study_dark` 2.5 | 21.1 |
 | curves-lines | Curves 12.1 (13.2), StudyLineBreak 6.9 (10.3), StudyRevealLift 1.8 (3.8) | 20.8 |
 | transit-maps | Transit 5.1 (13.4), StationMap ≈ 6 (estimate: 3.5 min locally, spec 049), PlaceMap ≈ 5 (estimate: 3.5 min locally, spec 051) | ≈ 16 |
