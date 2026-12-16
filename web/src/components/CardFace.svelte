@@ -138,6 +138,8 @@
     // §15: the gap from the card's ink to the rating row's labels is at least 2× the card's largest inner gap. A place
     // card's map takes the rest of the stage, so it keeps just that: 32 + the row's 16 = 2 × its 24 px gap.
     isPlace ? "md:pb-8" : "md:pb-16 lg:pb-24",
+    // A short window cuts a location card's 470 px map at the stage's bottom: fade it into the paper there too.
+    card.geo && "md:stage-fade",
     past && "motion-safe:animate-fade-in",
   ]}
   data-testid={past ? "study.pastCard" : "study.card"}

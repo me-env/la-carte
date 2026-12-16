@@ -232,6 +232,9 @@
 @utility geo-fade {
   mask-image: linear-gradient(to bottom, transparent, #000 48px, #000 calc(100% - 48px), transparent);
 }
+/* A location card's stage (spec 056): its bottom 48 px fade to the paper, so a window too short for the 470 px map
+   (it scrolls; the map keeps its height and so its scale) never cuts the sea in a hard line above the rating row. */
+@utility stage-fade { mask-image: linear-gradient(to top, transparent, #000 48px); }
 /* A place map mark scales from its own centre. */
 @utility place-mark { transform-box: fill-box; transform-origin: center; }
 /* Card text: a word of 10+ letters may hyphenate (4+ letters each side); a longer one still breaks, never clips.
