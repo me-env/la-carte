@@ -351,14 +351,15 @@ final class StationMapUITests: XCTestCase {
       XCTAssertTrue(map.label.hasPrefix("Map around Châtelet."), "revealed label: \(map.label)")
       snapshot("study-map-zoom-revealed", appearance: appearance)
 
-      // AC 9: frozen: a pinch and a drag on the map leave it where it is (the drag is the rating drag, released on
-      // the map: no rating); double tap = quick report; long press = full menu.
+      // AC 9: frozen: a pinch and a drag on the map leave it where it is (a drag is the rating drag); double tap =
+      // quick report; long press = full menu.
       map.pinch(withScale: 3, velocity: 2)
       Thread.sleep(forTimeInterval: 0.8)
       assertSameView(panned, view(app), "pinch on the revealed map")
-      drag(app, from: CGPoint(x: map.frame.midX, y: map.frame.midY), by: CGVector(dx: 0, dy: -60))
+      // A short drag (below 019's rating bands, so it rates nothing): the map doesn't pan.
+      drag(app, from: CGPoint(x: map.frame.midX, y: map.frame.midY), by: CGVector(dx: 14, dy: 10))
       Thread.sleep(forTimeInterval: 0.8)
-      assertSameView(panned, view(app), "drag on the revealed map")
+      assertSameView(panned, view(app), "short drag on the revealed map")
       waitForLabel(el(app, "study.back"), "Châtelet")
       tapPoint(app, CGPoint(x: map.frame.midX, y: map.frame.minY + 30)).doubleTap()
       XCTAssertTrue(el(app, "study.report.wrong").waitFor(timeout: 5), "double tap on the revealed map: no quick report")
