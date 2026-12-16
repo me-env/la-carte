@@ -191,8 +191,8 @@ extension SettingsFeatureTests {
     #expect(updates.value == [Self.plan(minute: 21 * 60 + 30)])
     #expect(logged.value == [.reminderChanged(isOn: true, minute: 21 * 60 + 30, permission: "authorized")])
     @Dependency(\.defaultAppStorage) var defaults
-    #expect(defaults.integer(forKey: "reminder.minute") == 21 * 60 + 30)
-    #expect(defaults.bool(forKey: "reminder.enabled"))
+    #expect(defaults.integer(forKey: "reminderMinute") == 21 * 60 + 30)
+    #expect(defaults.bool(forKey: "reminderEnabled"))
     let relaunched = SettingsFeature.State()
     #expect(relaunched.reminderMinute == 21 * 60 + 30)
     #expect(relaunched.reminderEnabled)

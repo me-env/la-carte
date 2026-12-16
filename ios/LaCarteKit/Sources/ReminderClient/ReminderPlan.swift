@@ -4,8 +4,8 @@ import Foundation
 /// Where the reminder settings live (`@Shared(.appStorage)` in the App Group suite, spec 055 decision 5), so Settings,
 /// the app and the background refresh read the same values.
 public enum ReminderSettings {
-  public static let enabledKey = "reminder.enabled"
-  public static let minuteKey = "reminder.minute"
+  public static let enabledKey = "reminderEnabled"
+  public static let minuteKey = "reminderMinute"
   public static let defaultMinute = 1200
 }
 
