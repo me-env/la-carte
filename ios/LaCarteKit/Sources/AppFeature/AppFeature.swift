@@ -95,14 +95,12 @@ struct AppFeature {
 
       case let .study(.delegate(.signInRequired(sessionExpired))),
         let .destination(.presented(.deck(.delegate(.signInRequired(sessionExpired))))):
-        presentSignIn(&state, sessionExpired: sessionExpired)
-        return .none
+        return presentSignIn(&state, sessionExpired: sessionExpired)
 
       case .destination(.presented(.settings(.delegate(.signedOut)))):
-        presentSignIn(&state, sessionExpired: false)
         return .merge(
-          .send(.study(.signedOut)),
-          .run { [reminderClient] _ in await reminderClient.update(.none) }
+          presentSignIn(&state, sessionExpired: false),
+          .send(.study(.signedOut))
         )
 
       case .destination(.presented(.signIn(.delegate(.signedIn)))):
@@ -116,12 +114,14 @@ struct AppFeature {
     .ifLet(\.$destination, action: \.destination)
   }
 
-  /// Covers the app unless it already is: a second request mustn't reset a sign-in in progress.
-  private func presentSignIn(_ state: inout State, sessionExpired: Bool) {
-    guard state.destination?.is(\.signIn) != true else { return }
+  /// Covers the app unless it already is (a second request mustn't reset a sign-in in progress) and removes the
+  /// streak reminder: signed out, there is no streak to remind about (spec 055 AC 12).
+  private func presentSignIn(_ state: inout State, sessionExpired: Bool) -> Effect<Action> {
+    guard state.destination?.is(\.signIn) != true else { return .none }
     let message: SignInFeature.State.Message? =
       apiClient.baseURL() == nil ? .noServer : sessionExpired ? .sessionExpired : nil
     state.destination = .signIn(SignInFeature.State(message: message))
+    return .run { [reminderClient] _ in await reminderClient.update(.none) }
   }
 }
 

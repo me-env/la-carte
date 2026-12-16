@@ -38,8 +38,10 @@ reviewed yet, e.g. "12-day streak / You haven't reviewed today. One review keeps
    - the reminder settings change in Settings;
    - a **background app refresh** (`BGAppRefreshTask`) runs, requested for 1 hour before the next reminder time:
      a review made on the web or through MCP cancels that day's reminder there;
-   - the user signs out (removed, nothing rescheduled).
-   A `/stats` failure leaves the pending request as it is (offline must not silently drop the reminder).
+   - the user signs out, from Settings or from the Deck sheet's Settings, or the app shows sign-in (removed,
+     nothing rescheduled).
+   A `/stats` failure leaves the pending reminder as it is (offline must not silently drop the reminder) and only
+   requests the next refresh, so one offline refresh doesn't end the refresh chain.
    **Known gap, accepted:** reviewing elsewhere (web/MCP) without opening the app can still give a false reminder
    when iOS doesn't run the refresh (app force-quit, Low Power Mode, rarely used). The owner studies mostly on the
    iPhone, and the cost of a false reminder is one banner; tapping it opens the app, which resyncs.
@@ -68,16 +70,18 @@ reviewed yet, e.g. "12-day streak / You haven't reviewed today. One review keeps
    Rejected: only on last-chance days (needs a new `/stats` field such as `streak_at_risk`, and makes the reminder
    unpredictable). See "Question for the owner".
 5. **Settings live on the device**, `@Shared(.appStorage)` in the App Group suite (like the theme, 041):
-   `reminder.enabled` (Bool, `false`) and `reminder.minute` (Int, minutes after midnight, `1200` = 20:00). The
+   `reminderEnabled` (Bool, `false`) and `reminderMinute` (Int, minutes after midnight, `1200` = 20:00). The
    background refresh reads them from the same `UserDefaults`. Not synced across devices or to the server.
 6. **Permission is asked only when the switch is turned on** and the status is not determined
-   (`[.alert, .sound]`). Refused → the switch stays off and the denied row shows. Already denied → the switch is
+   (`[.alert, .sound]`). Refused → the switch stays off, the denied row shows, and `reminder_changed` is logged
+   with `on: false, permission: "denied"`. Already denied → the switch is
    disabled and the denied row shows; "Open Settings" opens `UIApplication.openNotificationSettingsURLString`.
-   `reminder.enabled` is kept if the user revokes permission in iOS Settings, so the reminder resumes when it is
+   `reminderEnabled` is kept if the user revokes permission in iOS Settings, so the reminder resumes when it is
    allowed again. The switch shows `enabled && permission != .denied`.
 7. **Activity (spec 029)**: one event, `reminder_changed`, logged when the switch or the time changes:
    `data: {on: Bool, minute: Int, permission: "authorized" | "denied" | "not_determined"}`. Unknown kinds are stored
-   by `/activity` (029 AC 4): no API change. No event for a fired or tapped notification (that needs a
+   by `/activity` (029 AC 4): no API change. Turning the switch on while the permission is not determined logs once,
+   after the prompt's answer (a refusal logs `on: false, permission: "denied"`). No event for a fired or tapped notification (that needs a
    notification-center delegate; out of scope).
 8. **Tapping the notification** just opens the app (no delegate, no deep link): Study is the home and reloads on
    `.active`. A reminder due while the app is in the foreground isn't shown (iOS default without a delegate); the
@@ -90,7 +94,7 @@ reviewed yet, e.g. "12-day streak / You haven't reviewed today. One review keeps
 | Switch | `Streak reminder` |
 | Time row (shown when on) | `Time` (compact `DatePicker`, hour and minute, device 12/24 h format) |
 | Footer (always shown) | `A notification at this time when you have a streak and haven't reviewed today. You can miss one day a week without losing your streak; two missed days in a row end it.` |
-| Denied row (when permission is denied) | `Notifications are off for La Carte.` + button `Open Settings` |
+| Denied row (when permission is denied) | One row: `Notifications are off for La Carte.` with the button `Open Settings` under it |
 | Notification title | `<S>-day streak` (e.g. `12-day streak`, `1-day streak`, same form as the widget label) |
 | Notification body | `You haven't reviewed today. One review keeps it going.` |
 
@@ -102,20 +106,20 @@ today) and no other day was frozen in the 6 days before, so "one day a week", an
 |---|---|---|
 | 1 | On a fresh install, Settings shows a **Reminder** section after Appearance and before Ask AI: the switch `settings.reminder` (off), no `settings.reminderTime` row, and the footer text from "Copy" word for word | UI |
 | 2 | Opening Settings or launching the app never asks for notification permission and schedules nothing while the switch is off | unit |
-| 3 | Turning `settings.reminder` on with permission not determined asks for permission once; granted → `reminder.enabled` is `true`, the switch is on, `settings.reminderTime` shows 20:00, and a sync runs (`/stats` then `update(plan)`) | unit + UI (`LA_CARTE_NOTIFICATIONS=allow`) |
-| 4 | Refusing the permission prompt leaves the switch off (`reminder.enabled` stays `false`) and shows `settings.reminderDenied` with `settings.reminderOpenSettings` | unit + UI (`LA_CARTE_NOTIFICATIONS=deny`) |
-| 5 | With permission already denied, the switch is disabled (shown off even if `reminder.enabled` is `true`), the denied row shows, and `settings.reminderOpenSettings` opens the app's notification settings URL | unit + UI (`LA_CARTE_NOTIFICATIONS=denied`) |
-| 6 | Coming back to the foreground with Settings open reads the permission again: once authorized, the denied row disappears and the switch reflects `reminder.enabled` again | unit |
-| 7 | Turning the switch off sets `reminder.enabled` to `false`, hides `settings.reminderTime`, and removes the pending reminder and the refresh request (`update(.none)`) | unit + UI |
-| 8 | Picking a time stores it in `reminder.minute` and syncs; reopening Settings and relaunching the app shows the same switch and time | unit + UI (relaunch) |
+| 3 | Turning `settings.reminder` on with permission not determined asks for permission once; granted → `reminderEnabled` is `true`, the switch is on, `settings.reminderTime` shows 20:00, and a sync runs (`/stats` then `update(plan)`) | unit + UI (`LA_CARTE_NOTIFICATIONS=allow`) |
+| 4 | Refusing the permission prompt leaves the switch off (`reminderEnabled` stays `false`), shows `settings.reminderDenied` with `settings.reminderOpenSettings`, and logs `reminder_changed` with `on: false, permission: "denied"` | unit + UI (`LA_CARTE_NOTIFICATIONS=deny`) |
+| 5 | With permission already denied, the switch is disabled (shown off even if `reminderEnabled` is `true`), the denied row shows, and `settings.reminderOpenSettings` opens the app's notification settings URL | unit + UI (`LA_CARTE_NOTIFICATIONS=denied`) |
+| 6 | Coming back to the foreground with Settings open reads the permission again: once authorized, the denied row disappears and the switch reflects `reminderEnabled` again | unit |
+| 7 | Turning the switch off sets `reminderEnabled` to `false`, hides `settings.reminderTime`, and removes the pending reminder and the refresh request (`update(.none)`) | unit + UI |
+| 8 | Picking a time stores it in `reminderMinute` and syncs; reopening Settings and relaunching the app shows the same switch and time | unit + UI (relaunch) |
 | 9 | `StreakReminder.plan` follows decision 3 for every row of the scenario table below (pure, no clock or calendar from the environment) | unit |
 | 10 | The scheduled notification's title and body are the "Copy" texts with *S* from the last `/stats` | unit |
-| 11 | The app syncs on `.active` and on `.background` (fetch `/stats`, compute the plan, `update`); a `/stats` failure calls no `update` | unit |
-| 12 | Signing out removes the pending reminder and the refresh request | unit |
-| 13 | The background refresh fetches `/stats`, reads the settings from the App Group defaults, updates the reminder and requests the next refresh; when signed out or off it removes both | unit |
+| 11 | The app syncs on `.active` and on `.background` (fetch `/stats`, compute the plan, `update`); a `/stats` failure calls no `update` and only requests the next refresh (`requestRefresh`) | unit |
+| 12 | Signing out (Settings, or the Deck sheet's Settings) or being sent to sign-in removes the pending reminder and the refresh request | unit |
+| 13 | The background refresh fetches `/stats`, reads the settings from the App Group defaults, updates the reminder and requests the next refresh; when signed out or off it removes both; a `/stats` failure keeps the reminder and still requests the next refresh | unit |
 | 14 | Changing the switch or the time logs one `reminder_changed` event with `on`, `minute`, `permission` | unit (`ActivityClient.recording()`) |
 | 15 | The web app is unchanged | — (no web change) |
-| 16 | On a real iPhone, with the reminder on, a streak and no review today, the notification appears at the chosen time with the copy above, and tapping it opens Study | manual, left for the user (TestFlight) |
+| 16 | On a real iPhone, with the reminder on, a streak and no review today, the notification appears at the chosen time with the copy above, and tapping it opens Study. Known limit to check: a reminder can survive a review if iOS suspends the app mid-sync after studying (the `.background` sync doesn't finish); the next sync (foreground or refresh) fixes it | manual, left for the user (TestFlight) |
 
 ### Scenarios for AC 9 (fixtures)
 Device zone Europe/Paris, *T* = 20:00. "today" = the last day of `history`. Expected: reminder date (streak) and
@@ -147,7 +151,8 @@ full device screen, the section scrolled into view).
 ## TCA shape (iOS)
 - **New module `ReminderClient`** (deps `APIClient`, `Dependencies`; no ComposableArchitecture, like the other
   clients). Linked by `SettingsFeature` and `AppFeature`, never by the widget.
-  - `ReminderSettings`: storage keys `reminder.enabled`, `reminder.minute` and defaults (`false`, `1200`), so both
+  - `ReminderSettings`: storage keys `reminderEnabled`, `reminderMinute` (no dots: swift-sharing observes
+    `UserDefaults` through KVO, which treats a dot as a key path) and defaults (`false`, `1200`), so both
     features declare the same `@Shared(.appStorage(…))`.
   - `StreakReminder: Equatable, Sendable { date: Date; streak: Int; title; body }` (title/body computed from the
     copy).
@@ -161,11 +166,13 @@ full device screen, the section scrolled into view).
     - `update: (ReminderPlan) async -> Void`: removes the pending `streak-reminder` and the pending
       `BGAppRefreshTaskRequest`, then adds the new ones (a `UNCalendarNotificationTrigger` with year, month, day,
       hour, minute, not repeating; `earliestBeginDate = refreshAt`).
+    - `requestRefresh: (Date) async -> Void`: replaces only the `BGAppRefreshTaskRequest`, leaving the reminder
+      (used after a `/stats` failure).
     - `testValue` unimplemented; `previewValue` authorized, no-op; a DEBUG fake for `LA_CARTE_NOTIFICATIONS`.
   - `ReminderSync.backgroundRefresh(…)`: the refresh task body (AC 13), taking `apiClient`, `reminderClient`,
     `defaults`, `now`, `calendar` so it is unit-tested with fakes. `bootstrap()` registers the task handler
     (`BGTaskScheduler.register` before launch ends); the app shell stays as it is.
-  - One sync helper used by both reducers: `/stats` → `plan` → `update`; failure → nothing.
+  - One sync helper used by both reducers: `/stats` → `plan` → `update`; failure → `requestRefresh` only.
 - **`SettingsFeature`** (`SettingsFeature.swift`, `SettingsView.swift`):
   - State: `@Shared(.appStorage(ReminderSettings.enabledKey)) var reminderEnabled = false`,
     `@Shared(.appStorage(ReminderSettings.minuteKey)) var reminderMinute = 1200`,
@@ -178,8 +185,8 @@ full device screen, the section scrolled into view).
   - Logging from the trailing `Reduce` that maps actions to `reminder_changed` (tca-conventions, ActivityClient).
   - The view converts the `DatePicker`'s `Date` to hour/minute and back (formatting only).
 - **`AppFeature`**: new `scenePhaseChanged(ScenePhase)` (AppView forwards the scene phase it already observes; Study
-  keeps getting its own): `.active` and `.background` run the sync. On
-  `.destination(.presented(.settings(.delegate(.signedOut))))` it also calls `update(.none)`.
+  keeps getting its own): `.active` and `.background` run the sync. Presenting sign-in
+  (Settings sign-out, the Deck sheet's sign-out, `signInRequired` from Study or Deck) also calls `update(.none)`.
 - **`ActivityClient`**: `Activity.reminderChanged(isOn: Bool, minute: Int, permission: String)`, kind
   `reminder_changed`.
 - **App target config** (`ios/Config/Info.plist`): `UIBackgroundModes` = `fetch`;

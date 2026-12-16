@@ -59,7 +59,7 @@ public struct ReminderPlan: Equatable, Sendable {
     return ReminderPlan(reminder: StreakReminder(date: date, streak: stats.streak), refreshAt: refreshAt)
   }
 
-  private static func nextRefresh(minuteOfDay: Int, after now: Date, calendar: Calendar) -> Date? {
+  static func nextRefresh(minuteOfDay: Int, after now: Date, calendar: Calendar) -> Date? {
     let refreshMinute = (minuteOfDay - 60 + 24 * 60) % (24 * 60)
     guard let sameDay = time(refreshMinute, on: now, calendar: calendar) else { return nil }
     return sameDay > now ? sameDay : calendar.date(byAdding: .day, value: 1, to: sameDay)

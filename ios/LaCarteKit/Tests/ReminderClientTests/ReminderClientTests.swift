@@ -155,17 +155,20 @@ struct ReminderBackgroundRefreshTests {
     #expect(updates.value == [.none])
   }
 
-  @Test func aStatsFailureKeepsThePendingReminder() async {
+  /// Offline: the pending reminder stays, and the next refresh is still requested so the chain goes on.
+  @Test func aStatsFailureKeepsThePendingReminderAndRequestsTheNextRefresh() async {
     var api = APIClient()
     api.isConfigured = { true }
     api.stats = { throw Offline() }
     let updates = LockIsolated<[ReminderPlan]>([])
+    let refreshes = LockIsolated<[Date]>([])
     await ReminderSync.backgroundRefresh(
-      apiClient: api, reminderClient: Self.reminderClient(recording: updates),
-      defaults: Self.defaults(isOn: true, minute: nil), now: ReminderPlanTests.day(16, 9),
+      apiClient: api, reminderClient: Self.reminderClient(recording: updates, refreshes: refreshes),
+      defaults: Self.defaults(isOn: true, minute: 21 * 60 + 30), now: ReminderPlanTests.day(16, 22),
       calendar: ReminderPlanTests.paris
     )
     #expect(updates.value.isEmpty)
+    #expect(refreshes.value == [ReminderPlanTests.day(17, 20, 30)])
   }
 
   /// 20:00 when only the switch was stored.
@@ -193,10 +196,13 @@ struct ReminderBackgroundRefreshTests {
     return api
   }
 
-  static func reminderClient(recording updates: LockIsolated<[ReminderPlan]>) -> ReminderClient {
+  static func reminderClient(
+    recording updates: LockIsolated<[ReminderPlan]>, refreshes: LockIsolated<[Date]> = LockIsolated([])
+  ) -> ReminderClient {
     ReminderClient(
       permission: { .authorized }, requestPermission: { true },
-      update: { plan in updates.withValue { $0.append(plan) } }
+      update: { plan in updates.withValue { $0.append(plan) } },
+      requestRefresh: { date in refreshes.withValue { $0.append(date) } }
     )
   }
 }

@@ -12,6 +12,8 @@ public struct ReminderClient: Sendable {
   public var requestPermission: @Sendable () async -> Bool = { false }
   /// Replaces the pending reminder and the refresh request with the plan's (none = removes both).
   public var update: @Sendable (_ plan: ReminderPlan) async -> Void
+  /// Replaces only the refresh request, leaving the pending reminder as it is.
+  public var requestRefresh: @Sendable (_ at: Date) async -> Void
 }
 
 extension DependencyValues {
@@ -58,18 +60,26 @@ extension ReminderClient: DependencyKey {
           try? await center.add(UNNotificationRequest(identifier: notificationID, content: content, trigger: trigger))
         }
         if let refreshAt = plan.refreshAt {
-          let request = BGAppRefreshTaskRequest(identifier: refreshTaskID)
-          request.earliestBeginDate = refreshAt
-          try? BGTaskScheduler.shared.submit(request)
+          submitRefresh(at: refreshAt)
         }
+      },
+      requestRefresh: { date in
+        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: refreshTaskID)
+        submitRefresh(at: date)
       }
     )
+  }
+
+  private static func submitRefresh(at date: Date) {
+    let request = BGAppRefreshTaskRequest(identifier: refreshTaskID)
+    request.earliestBeginDate = date
+    try? BGTaskScheduler.shared.submit(request)
   }
 
   public static let testValue = ReminderClient()
 
   public static let previewValue = ReminderClient(
-    permission: { .authorized }, requestPermission: { true }, update: { _ in }
+    permission: { .authorized }, requestPermission: { true }, update: { _ in }, requestRefresh: { _ in }
   )
 
   #if DEBUG
@@ -84,7 +94,8 @@ extension ReminderClient: DependencyKey {
             return $0 == .authorized
           }
         },
-        update: { _ in }
+        update: { _ in },
+        requestRefresh: { _ in }
       )
     }
   #endif
