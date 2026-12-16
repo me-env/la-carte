@@ -240,6 +240,13 @@ final class SettingsUITests: SettingsTestCase {
       Thread.sleep(forTimeInterval: 0.5)
       snapshot("settings-reminder-on", appearance: appearance)
       assertReminderSection(app)
+      if appearance == .dark {  // relaunches once, in light (CI shard time)
+        scrollBackIntoView(app, el(app, "settings.reminder"))
+        setSwitch(app, el(app, "settings.reminder"), on: false)
+        waitForAbsence(el(app, "settings.reminderTime"), "settings.reminderTime still shown after turning off")
+        app.terminate()
+        continue
+      }
       app.terminate()
 
       app = openReminder(.allow)
@@ -305,6 +312,7 @@ final class SettingsUITests: SettingsTestCase {
       assertDeniedRow(app)
       shot("settings-reminder-refused", appearance == .dark ? "dark" : "light")
       app.terminate()
+      guard appearance == .light else { continue }  // relaunch check once (CI shard time)
       let again = openReminder(.allow)
       XCTAssertEqual(switchValue(el(again, "settings.reminder")), "0", "refusal stored reminderEnabled = true")
       again.terminate()
@@ -474,6 +482,7 @@ final class SettingsUITests: SettingsTestCase {
   @MainActor
   private func resetReminderOnTeardown() {
     addTeardownBlock { @MainActor in
+      guard self.testRun?.hasSucceeded == false else { return }  // a passing test ends with the switch off
       XCUIDevice.shared.appearance = .light
       let app = self.openReminder(.allow)
       self.setSwitch(app, self.el(app, "settings.reminder"), on: false)
