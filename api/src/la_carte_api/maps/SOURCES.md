@@ -9,12 +9,16 @@ Base maps of `location` cards, served by `GET /maps/{id}` (`geo.area_map`).
   commit `ca96624a56bd` (2022-06-02), downloaded 2026-12-16.
 - Built by `api/scripts/build_areamaps.py`: projected with `geo.MAPS`, clipped to ±1.6 frame
   units, simplified (Douglas-Peucker), rounded to 4 decimals. No names are kept.
+- Rivers: Natural Earth draws them with vertices 2-4 km apart, which read as straight runs when
+  zoomed in, so they are rounded off (each pass cuts every corner a quarter of the way in; the
+  line moves well under 1 km, ends kept). A tributary's end is moved onto the river it joins, so
+  confluences (Saône into the Rhône at Lyon, Ariège into the Garonne) meet.
 
 | Map | Layer | Dataset | Filter |
 |---|---|---|---|
 | france | land | `ne_10m_admin_0_countries` | one or more polygons per country; area ≥ 0.000002 unit² |
 | france | water | `ne_10m_lakes` | area ≥ 0.00002 unit² |
-| france | rivers | `ne_10m_rivers_lake_centerlines` | `scalerank` ≤ 6; length ≥ 0.01 unit |
+| france | rivers | `ne_10m_rivers_lake_centerlines`, `ne_10m_rivers_europe` | `scalerank` ≤ 6, plus by name: Saône (`Sane` below the Doubs, `Saône` above it in the europe file), Doubs, Dordogne; pieces joined end to end (ends ≤ 1 km apart closed); length ≥ 0.01 unit; rounded off (2 Chaikin passes) |
 | france | borders | `ne_10m_admin_0_boundary_lines_land` | land borders only (no coasts) |
 | world | land | `ne_50m_admin_0_countries` | one or more polygons per country; area ≥ 0.000004 unit² |
 | world | water | `ne_50m_lakes` | area ≥ 0.00003 unit² |

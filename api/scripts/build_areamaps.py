@@ -6,13 +6,15 @@ the output and `maps/SOURCES.md`:
 
     B=https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson
     for f in ne_10m_admin_0_countries ne_10m_lakes ne_10m_rivers_lake_centerlines \\
-             ne_10m_admin_0_boundary_lines_land ne_50m_admin_0_countries ne_50m_lakes \\
-             ne_50m_admin_0_boundary_lines_land; do curl -sfLO "$B/$f.geojson"; done
+             ne_10m_rivers_europe ne_10m_admin_0_boundary_lines_land ne_50m_admin_0_countries \\
+             ne_50m_lakes ne_50m_admin_0_boundary_lines_land; do curl -sfLO "$B/$f.geojson"; done
     uv run --with 'shapely>=2.1' scripts/build_areamaps.py NE_DIR
 
 Writes `src/la_carte_api/maps/{france,world}.json`: the layers of `AreaMap` (land, water, rivers,
 borders, attribution), projected with `geo.MAPS` (so the frame is defined once), clipped to
-+/-1.6, simplified and rounded to 4 decimals. Never any name. Prints each file's size.
++/-1.6, simplified and rounded to 4 decimals. Rivers are joined end to end first (Natural Earth
+splits them into pieces), then rounded off (Chaikin) so its 2-4 km segments don't show as straight
+runs when zoomed in. Never any name. Prints each file's size.
 """
 
 import gzip
@@ -40,12 +42,18 @@ class Build:
     min_land: float  # smaller land polygons are dropped (frame units squared)
     min_lake: float
     river_rank: int | None  # rivers with scalerank <= this; None = no rivers
-    min_river: float = 0.0  # shorter river pieces are dropped (frame units)
+    river_names: tuple[str, ...] = ()  # also these, any rank (main + europe files)
+    min_river: float = 0.0  # shorter rivers (after joining their pieces) are dropped (frame units)
+    smooth: int = 0  # Chaikin passes on rivers
 
 
 BUILDS = {
     # 1 unit = 598 km: 0.0008 is about 0.5 km, under a point at the start zoom (3x)
-    "france": Build("10m", 0.0008, 0.000002, 0.00002, 6, 0.01),
+    # Saône: Natural Earth's main file has only its last stretch ("Sane", mangled) below the
+    # Doubs, which carries it down to Lyon; the upper Saône is in the europe file.
+    "france": Build(
+        "10m", 0.0008, 0.000002, 0.00002, 6, ("Sane", "Saône", "Doubs", "Dordogne"), 0.01, 2
+    ),
     # 1 unit = 20,000 km: 0.0004 is about 8 km
     "world": Build("50m", 0.0004, 0.000004, 0.00003, None),
 }
@@ -119,13 +127,80 @@ def line_layer(m: geo.GeoMap, features: list[dict], tolerance: float, min_length
     return out
 
 
+def chaikin(coords: np.ndarray, passes: int) -> np.ndarray:
+    """Corners cut a quarter of the way in, `passes` times; both ends stay put."""
+    for _ in range(passes):
+        a, b = coords[:-1], coords[1:]
+        cut = np.empty((2 * len(a), 2))
+        cut[0::2], cut[1::2] = 0.75 * a + 0.25 * b, 0.25 * a + 0.75 * b
+        coords = np.vstack([coords[:1], cut[1:-1], coords[-1:]])
+    return coords
+
+
+def close_gaps(pieces: list[LineString], tolerance: float) -> list[LineString]:
+    """Pieces whose ends are within `tolerance` of an earlier piece's end start or end exactly
+    there (Natural Earth leaves gaps of up to about 750 m between the pieces of a river)."""
+    ends: list[np.ndarray] = []
+
+    def snapped(point: np.ndarray) -> np.ndarray:
+        near = [e for e in ends if np.hypot(*(e - point)) <= tolerance]
+        if near:
+            return near[0]
+        ends.append(point)
+        return point
+
+    out = []
+    for piece in pieces:
+        coords = np.asarray(piece.coords)
+        coords[0], coords[-1] = snapped(coords[0]), snapped(coords[-1])
+        out.append(LineString(coords))
+    return out
+
+
+def river_layer(m: geo.GeoMap, features: list[dict], b: Build):
+    """Rivers joined end to end across features (a river split in pieces becomes one line, so
+    it runs unbroken to its mouth or confluence), simplified, rounded off, and a tributary's end
+    moved onto the river it flows into (simplifying both can part them by a few hundred metres)."""
+    clipped = [line for f in features for line in lines(projected(m, shape(f["geometry"])))]
+    pieces = close_gaps([line for line in clipped if not line.is_empty], b.simplify * 2)
+    merged = [
+        line
+        for line in lines(shapely.line_merge(shapely.MultiLineString(pieces)))
+        if line.length >= b.min_river
+    ]
+    # the curve's near-straight runs need fewer points: drop those within a tenth of the
+    # tolerance (about 50 m), invisible even at 10x the start zoom
+    curves = [
+        np.asarray(
+            LineString(chaikin(np.asarray(line.simplify(b.simplify).coords), b.smooth))
+            .simplify(b.simplify / 10)
+            .coords
+        )
+        for line in merged
+    ]
+    for i, coords in enumerate(curves):
+        others = [LineString(c) for j, c in enumerate(curves) if j != i]
+        for end in (0, -1):
+            point = shapely.Point(coords[end])
+            near = min(others, key=point.distance, default=None)
+            if near is not None and 0 < near.distance(point) <= b.simplify * 2:
+                coords[end] = np.asarray(near.interpolate(near.project(point)).coords[0])
+    return [points for coords in curves if len(points := flat(coords)) >= 4]
+
+
+def keep_river(properties: dict, b: Build) -> bool:
+    rank = properties.get("scalerank") or 99
+    return rank <= (b.river_rank or -1) or properties.get("name") in b.river_names
+
+
 def build(folder: Path, map_id: str) -> dict:
     m, b = geo.MAPS[map_id], BUILDS[map_id]
     rivers = []
     if b.river_rank is not None:
         features = read(folder, f"{b.scale}_rivers_lake_centerlines")
-        ranked = [f for f in features if (f["properties"].get("scalerank") or 99) <= b.river_rank]
-        rivers = line_layer(m, ranked, b.simplify, b.min_river)
+        if b.river_names:
+            features += read(folder, f"{b.scale}_rivers_europe")
+        rivers = river_layer(m, [f for f in features if keep_river(f["properties"], b)], b)
     return {
         "land": polygon_layer(
             m, read(folder, f"{b.scale}_admin_0_countries"), b.simplify, b.min_land

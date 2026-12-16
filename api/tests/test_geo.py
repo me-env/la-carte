@@ -331,6 +331,28 @@ def test_france_map(client):  # AC 6
     assert {c["geo"]["version"] for c in client.get("/cards").json()} == {area["version"]}
 
 
+def km_to_line(line: list[float], lat: float, lon: float) -> float:
+    m = geo.MAPS["france"]
+    px, py = geo.project(m, lat, lon)
+    best = math.inf
+    for i in range(0, len(line) - 2, 2):
+        (x1, y1, x2, y2), length2 = line[i : i + 4], math.dist(line[i : i + 2], line[i + 2 : i + 4])
+        t = 0.0 if not length2 else ((px - x1) * (x2 - x1) + (py - y1) * (y2 - y1)) / length2**2
+        t = min(1.0, max(0.0, t))
+        best = min(best, math.dist((px, py), (x1 + t * (x2 - x1), y1 + t * (y2 - y1))))
+    return best * m.deg_per_unit * 111.195
+
+
+def test_france_rivers_run_to_their_confluences():  # AC 6, design review: Saône cut short
+    rivers, m = geo.area_map("france").rivers, geo.MAPS["france"]
+    near = lambda line, lat, lon, km: km_to_line(line, lat, lon) < km  # noqa: E731
+    # the Saône (through Chalon and Mâcon) ends in Lyon, on the Rhône (through Valence)
+    [saone] = [r for r in rivers if near(r, 46.78, 4.86, 3) and near(r, 46.31, 4.83, 3)]
+    [rhone] = [r for r in rivers if near(r, 44.93, 4.88, 3) and near(r, 45.75, 4.83, 3)]
+    [end] = [e for e in (saone[:2], saone[-2:]) if near(e * 2, 45.75, 4.83, 3)]
+    assert near(rhone, *geo.unproject(m, *end), 0.1)
+
+
 def test_versions_are_stable_across_restarts():  # AC 6
     versions = {m: geo.area_map(m).version for m in geo.MAPS}
     assert all(len(v) == 12 and int(v, 16) >= 0 for v in versions.values())
