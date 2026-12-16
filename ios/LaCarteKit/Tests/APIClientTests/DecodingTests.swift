@@ -583,7 +583,7 @@ struct DecodingTests {
     #expect(
       cards[0].geo
         == Geo(
-          angle: .place, map: "france", version: "660fa0e90963", lat: 45.764, lon: 4.8357,
+          angle: .place, map: "france", version: "7dfcc9644eb3", lat: 45.764, lon: 4.8357,
           start: GeoStart(x: 0.442906, y: -0.053967, halfWidth: 0.334444)
         )
     )
@@ -617,7 +617,7 @@ struct DecodingTests {
       #expect(map == mock, "\(file)")
     }
     let france = AreaMap.franceFixture
-    #expect(france.version == "660fa0e90963")
+    #expect(france.version == "7dfcc9644eb3")
     #expect((france.lat0, france.lon0, france.degPerUnit) == (46.2, 2.2, 5.378))
     #expect((france.maxZoom, france.startKm, france.rightKm, france.closeKm) == (24, 200, 20, 60))
     #expect(!france.land.isEmpty && !france.rivers.isEmpty && !france.borders.isEmpty)
