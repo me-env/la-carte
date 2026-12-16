@@ -1,6 +1,6 @@
 import XCTest
 
-/// Settings (specs 003/009b, 016b; spec 030c Account section). The URL, token and "Test connection" of spec 008 are
+/// Settings (specs 003/009b, 016b; spec 030c Account section; spec 055 Reminder section). The URL, token and "Test connection" of spec 008 are
 /// gone (030c decision 7); the account part on the real live client is `SignInUITests.testSignIn_browserSheetStub`.
 final class SettingsUITests: SettingsTestCase {
   // MARK: - #1 open from the deck, #8 close by button and by swipe
@@ -199,6 +199,266 @@ final class SettingsUITests: SettingsTestCase {
   @MainActor
   private func menuOption(_ app: XCUIApplication, _ title: String) -> XCUIElement {
     app.buttons.matching(NSPredicate(format: "label == %@ OR identifier == %@", title, title)).firstMatch
+  }
+
+  // MARK: - 055 Streak reminder
+
+  static let reminderFooter = "A notification at this time when you have a streak and haven't reviewed today. "
+    + "You can miss one day a week without losing your streak; two missed days in a row end it."
+  static let reminderDeniedText = "Notifications are off for La Carte."
+
+  /// 055 AC 1: fresh install → Reminder section between Appearance and Ask AI, switch off, no time row, exact footer.
+  /// AC 3 (allow): on → time row shows 20:00 (8:00 PM in en_US). AC 8: on and the time survive a relaunch.
+  /// AC 7: off hides the time row and stays off after a relaunch. Screenshots `settings-reminder-off`/`-on`.
+  @MainActor
+  func testSettings_reminderOnOff() {
+    continueAfterFailure = true
+    resetReminderOnTeardown()
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      var app = openReminder(.allow)
+      let toggle = el(app, "settings.reminder")
+      XCTAssertTrue(toggle.label.contains("Streak reminder"), "settings.reminder label '\(toggle.label)'")
+      XCTAssertEqual(switchValue(toggle), "0", "reminder not off by default [\(appearance)]")
+      XCTAssertTrue(toggle.isEnabled, "settings.reminder disabled with permission not determined")
+      XCTAssertFalse(el(app, "settings.reminderTime").exists, "time row shown while off")
+      XCTAssertFalse(el(app, "settings.reminderDenied").exists, "denied row shown while not determined")
+      assertReminderSection(app)
+      snapshot("settings-reminder-off", appearance: appearance)
+
+      setSwitch(app, toggle, on: true)
+      let time = el(app, "settings.reminderTime")
+      XCTAssertTrue(time.waitFor(timeout: 5), "settings.reminderTime missing after turning on")
+      assertTime(app, "8:00 PM", "20:00")
+      XCTAssertFalse(el(app, "settings.reminderDenied").exists, "denied row shown after allowing")
+      XCTAssertGreaterThan(time.frame.minY, toggle.frame.maxY - 1, "time row not under the switch")
+      scrollIntoView(app, app.staticTexts[Self.reminderFooter])
+      Thread.sleep(forTimeInterval: 0.5)
+      assertTextsReadable(in: app)
+      snapshot("settings-reminder-on", appearance: appearance)
+      app.terminate()
+
+      app = openReminder(.allow)
+      XCTAssertEqual(switchValue(el(app, "settings.reminder")), "1", "reminder not kept on after relaunch")
+      XCTAssertTrue(el(app, "settings.reminderTime").waitFor(timeout: 5), "time row missing after relaunch")
+      assertTime(app, "8:00 PM", "20:00")
+
+      setSwitch(app, el(app, "settings.reminder"), on: false)
+      waitForAbsence(el(app, "settings.reminderTime"), "settings.reminderTime still shown after turning off")
+      app.terminate()
+
+      app = openReminder(.allow)
+      XCTAssertEqual(switchValue(el(app, "settings.reminder")), "0", "reminder not kept off after relaunch")
+      XCTAssertFalse(el(app, "settings.reminderTime").exists, "time row shown after relaunch while off")
+      app.terminate()
+    }
+  }
+
+  /// 055 AC 8: picking 9:30 PM in the compact picker is kept after closing Settings and after a relaunch.
+  @MainActor
+  func testSettings_reminderPickTime() {
+    continueAfterFailure = true
+    resetReminderOnTeardown()
+    XCUIDevice.shared.appearance = .light
+    var app = openReminder(.allow)
+    setSwitch(app, el(app, "settings.reminder"), on: true)
+    XCTAssertTrue(el(app, "settings.reminderTime").waitFor(timeout: 5), "settings.reminderTime missing")
+    pickTime(app, hour: "9", minute: "30", period: "PM")
+    assertTime(app, "9:30 PM", "21:30")
+
+    el(app, "settings.close").tap()
+    waitForAbsence(sheetBar(app, "Settings"), "settings still open after settings.close")
+    openSettings(app)
+    scrollIntoView(app, el(app, "settings.reminderTime"))
+    assertTime(app, "9:30 PM", "21:30")
+    app.terminate()
+
+    app = openReminder(.allow)
+    XCTAssertEqual(switchValue(el(app, "settings.reminder")), "1", "reminder not kept on after relaunch")
+    assertTime(app, "9:30 PM", "21:30")
+    shot("settings-reminder-picked", "light")
+    pickTime(app, hour: "8", minute: "00", period: "PM")  // back to the default
+    assertTime(app, "8:00 PM", "20:00")
+    app.terminate()
+  }
+
+  /// 055 AC 4 (deny): turning on and refusing leaves the switch off, no time row, and the denied row with
+  /// Open Settings.
+  @MainActor
+  func testSettings_reminderPromptRefused() {
+    continueAfterFailure = true
+    resetReminderOnTeardown()
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = openReminder(.deny)
+      let toggle = el(app, "settings.reminder")
+      XCTAssertEqual(switchValue(toggle), "0", "reminder not off before the prompt")
+      tapSwitch(toggle)
+      XCTAssertTrue(el(app, "settings.reminderDenied").waitFor(timeout: 10), "no denied row after refusing")
+      XCTAssertEqual(switchValue(toggle), "0", "switch on after refusing")
+      XCTAssertFalse(el(app, "settings.reminderTime").exists, "time row shown after refusing")
+      assertDeniedRow(app)
+      shot("settings-reminder-refused", appearance == .dark ? "dark" : "light")
+      app.terminate()
+      let again = openReminder(.allow)
+      XCTAssertEqual(switchValue(el(again, "settings.reminder")), "0", "refusal stored reminderEnabled = true")
+      again.terminate()
+    }
+  }
+
+  /// 055 AC 5 (denied): with `reminderEnabled` true from a previous run, the switch is off and disabled, the denied
+  /// row shows, a tap on the switch changes nothing, and Open Settings leaves the app for the Settings app.
+  /// Screenshot `settings-reminder-denied`.
+  @MainActor
+  func testSettings_reminderDenied() {
+    continueAfterFailure = true
+    resetReminderOnTeardown()
+    var app = openReminder(.allow)
+    setSwitch(app, el(app, "settings.reminder"), on: true)
+    app.terminate()
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      app = openReminder(.denied)
+      let toggle = el(app, "settings.reminder")
+      XCTAssertTrue(el(app, "settings.reminderDenied").waitFor(timeout: 5), "no denied row when denied")
+      XCTAssertEqual(switchValue(toggle), "0", "switch shown on while denied (reminderEnabled is true)")
+      XCTAssertFalse(toggle.isEnabled, "settings.reminder enabled while denied")
+      XCTAssertFalse(el(app, "settings.reminderTime").exists, "time row shown while denied")
+      assertDeniedRow(app)
+      assertReminderSection(app)
+      snapshot("settings-reminder-denied", appearance: appearance)
+      tapSwitch(toggle)
+      Thread.sleep(forTimeInterval: 1)
+      XCTAssertEqual(switchValue(toggle), "0", "disabled switch changed on tap")
+
+      el(app, "settings.reminderOpenSettings").tap()
+      let prefs = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+      XCTAssertTrue(prefs.wait(for: .runningForeground, timeout: 10), "Open Settings didn't open the Settings app")
+      note("after Open Settings: app state \(app.state.rawValue), Settings app state \(prefs.state.rawValue)")
+      prefs.terminate()
+      app.terminate()
+    }
+  }
+
+  enum Notifications: String { case allow, deny, denied }
+
+  /// Launches with the fake reminder client (`LA_CARTE_NOTIFICATIONS`), opens Settings and scrolls the Reminder
+  /// section in (footer visible).
+  @MainActor
+  private func openReminder(_ mode: Notifications) -> XCUIApplication {
+    let app = launch(api: .mock, environment: ["LA_CARTE_NOTIFICATIONS": mode.rawValue])
+    openDeck(app)
+    openSettings(app)
+    let toggle = el(app, "settings.reminder")
+    XCTAssertTrue(toggle.waitFor(timeout: 5), "settings.reminder missing")
+    scrollIntoView(app, app.staticTexts[Self.reminderFooter])
+    scrollIntoView(app, toggle)
+    Thread.sleep(forTimeInterval: 0.5)
+    return app
+  }
+
+  /// AC 1: header, exact footer, order Appearance → Reminder → Ask AI.
+  @MainActor
+  private func assertReminderSection(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+    let toggle = el(app, "settings.reminder")
+    let header = app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "Reminder")).firstMatch
+    XCTAssertTrue(header.exists, "no 'Reminder' header", file: file, line: line)
+    let footer = app.staticTexts[Self.reminderFooter]
+    XCTAssertTrue(footer.exists, "footer copy differs or missing", file: file, line: line)
+    XCTAssertLessThan(header.frame.maxY, toggle.frame.minY + 1, "header not above the switch", file: file, line: line)
+    let lastRow = [el(app, "settings.reminderTime"), el(app, "settings.reminderOpenSettings")]
+      .first { $0.exists } ?? toggle
+    XCTAssertGreaterThan(footer.frame.minY, lastRow.frame.maxY - 1, "footer not under the rows", file: file, line: line)
+    let appearanceRow = el(app, "settings.firstLetter")
+    XCTAssertTrue(appearanceRow.exists && appearanceRow.frame.maxY < header.frame.minY,
+                  "Reminder not after Appearance (settings.firstLetter \(appearanceRow.frame))", file: file, line: line)
+    let aiApp = el(app, "settings.aiApp")
+    XCTAssertTrue(aiApp.exists && aiApp.frame.minY > footer.frame.maxY,
+                  "Ask AI not after Reminder (settings.aiApp \(aiApp.frame))", file: file, line: line)
+    assertTextsReadable(in: app, file: file, line: line)
+  }
+
+  @MainActor
+  private func assertDeniedRow(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+    let denied = el(app, "settings.reminderDenied"), open = el(app, "settings.reminderOpenSettings")
+    XCTAssertEqual(denied.label, Self.reminderDeniedText, file: file, line: line)
+    XCTAssertTrue(open.exists && open.isHittable, "settings.reminderOpenSettings missing", file: file, line: line)
+    XCTAssertEqual(open.label, "Open Settings", file: file, line: line)
+    XCTAssertGreaterThan(open.frame.minY, denied.frame.maxY - 1, "Open Settings not under the text",
+                         file: file, line: line)
+    XCTAssertGreaterThan(denied.frame.minY, el(app, "settings.reminder").frame.maxY - 1, "denied row not under the switch",
+                         file: file, line: line)
+  }
+
+  /// The time row shows `twelve` (en_US) or `twentyFour`, in its label, value or a child's label.
+  @MainActor
+  private func assertTime(_ app: XCUIApplication, _ twelve: String, _ twentyFour: String,
+                          file: StaticString = #filePath, line: UInt = #line) {
+    let time = el(app, "settings.reminderTime")
+    XCTAssertTrue(time.waitFor(timeout: 5), "settings.reminderTime missing", file: file, line: line)
+    func shown() -> String {
+      ([time.label, (time.value as? String) ?? ""]
+        + time.descendants(matching: .any).allElementsBoundByIndex.map { "\($0.label)|\(($0.value as? String) ?? "")" })
+        .joined(separator: " / ")
+    }
+    let ok = poll(timeout: 5) { let s = shown(); return s.contains(twelve) || s.contains(twentyFour) }
+    XCTAssertTrue(ok, "time row doesn't show \(twelve): \(shown())", file: file, line: line)
+  }
+
+  /// Opens the compact picker, sets the wheels, closes it.
+  @MainActor
+  private func pickTime(_ app: XCUIApplication, hour: String, minute: String, period: String) {
+    let time = el(app, "settings.reminderTime")
+    let button = time.buttons.firstMatch
+    (button.exists ? button : time).tap()
+    let wheels = app.pickerWheels
+    guard poll(timeout: 5, { wheels.count >= 2 }) else {
+      XCTFail("no picker wheels after tapping the time: \(app.debugDescription.prefix(4000))")
+      return
+    }
+    note("picker wheels: \(wheels.allElementsBoundByIndex.map { ($0.value as? String) ?? "?" })")
+    wheels.element(boundBy: 0).adjust(toPickerWheelValue: hour)
+    wheels.element(boundBy: 1).adjust(toPickerWheelValue: minute)
+    if wheels.count > 2 { wheels.element(boundBy: 2).adjust(toPickerWheelValue: period) }
+    Thread.sleep(forTimeInterval: 0.5)
+    // Dismiss the popover: tap the sheet's title bar.
+    sheetTitle(app, "Settings").tap()
+    _ = poll(timeout: 5) { app.pickerWheels.count == 0 }
+  }
+
+  private func switchValue(_ toggle: XCUIElement) -> String {
+    (toggle.value as? String) ?? "\(String(describing: toggle.value))"
+  }
+
+  /// Taps the switch itself (a tap on the row centre lands on the label).
+  @MainActor
+  private func tapSwitch(_ toggle: XCUIElement) {
+    let inner = toggle.switches.firstMatch
+    if inner.exists && inner.isHittable { inner.tap() } else {
+      toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+    }
+  }
+
+  @MainActor
+  private func setSwitch(_ app: XCUIApplication, _ toggle: XCUIElement, on: Bool,
+                         file: StaticString = #filePath, line: UInt = #line) {
+    let want = on ? "1" : "0"
+    for _ in 0..<2 where switchValue(toggle) != want {
+      tapSwitch(toggle)
+      _ = poll(timeout: 10) { self.switchValue(toggle) == want }
+    }
+    XCTAssertEqual(switchValue(toggle), want, "settings.reminder not \(want)", file: file, line: line)
+  }
+
+  /// Puts `reminderEnabled` back to false even when the test fails (stored on the simulator across tests).
+  @MainActor
+  private func resetReminderOnTeardown() {
+    addTeardownBlock { @MainActor in
+      XCUIDevice.shared.appearance = .light
+      let app = self.openReminder(.allow)
+      self.setSwitch(app, self.el(app, "settings.reminder"), on: false)
+      app.terminate()
+    }
   }
 
   // MARK: - Helpers
