@@ -1,0 +1,70 @@
+{
+  "dry_run": true,
+  "format": "anki21b",
+  "scheduling_included": false,
+  "notes": {
+    "found": 2,
+    "imported": 0,
+    "duplicates": 2,
+    "skipped": 0
+  },
+  "cards": {
+    "found": 2,
+    "imported": 0,
+    "duplicates": 2,
+    "skipped": 0
+  },
+  "skipped": [
+    {
+      "reason": "cloze",
+      "notes": 0,
+      "cards": 0
+    },
+    {
+      "reason": "unsupported_note_type",
+      "notes": 0,
+      "cards": 0
+    },
+    {
+      "reason": "media_only",
+      "notes": 0,
+      "cards": 0
+    },
+    {
+      "reason": "empty_field",
+      "notes": 0,
+      "cards": 0
+    },
+    {
+      "reason": "suspended",
+      "notes": 0,
+      "cards": 0
+    }
+  ],
+  "note_types": [
+    {
+      "name": "Basic",
+      "notes": 2,
+      "imported": true,
+      "front": "Front",
+      "back": "Back",
+      "dropped_fields": []
+    }
+  ],
+  "dropped": {
+    "images": 0,
+    "audio": 0,
+    "math": 0,
+    "formatting": 0,
+    "fields": 0,
+    "tags": 0,
+    "decks": 0
+  },
+  "scheduling": {
+    "fsrs": 0,
+    "replayed": 0,
+    "sm2": 0,
+    "new": 0
+  },
+  "samples": []
+}

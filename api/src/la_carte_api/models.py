@@ -1010,3 +1010,89 @@ class AnalyticsConfig(BaseModel):
     def of(cls, settings: config.Settings) -> "AnalyticsConfig":
         key = settings.posthog_key
         return cls(posthog=PostHogConfig(key=key, host=settings.posthog_host) if key else None)
+
+
+# --- Anki import (spec 053) ----------------------------------------------------------------------
+
+
+class AnkiSkipReason(StrEnum):
+    cloze = "cloze"
+    unsupported_note_type = "unsupported_note_type"
+    media_only = "media_only"
+    empty_field = "empty_field"
+    suspended = "suspended"
+
+
+class AnkiNoteCounts(BaseModel):
+    """`found` = `imported` + `duplicates` + `skipped`."""
+
+    found: int = 0
+    imported: int = 0
+    duplicates: int = 0  # matched an existing note or an earlier one of the file
+    skipped: int = 0  # the sum of `skipped[].notes`
+
+
+class AnkiCardCounts(BaseModel):
+    """`found` = `imported` + `duplicates` + `skipped`."""
+
+    found: int = 0
+    imported: int = 0
+    duplicates: int = 0  # cards of duplicate notes
+    skipped: int = 0  # the sum of `skipped[].cards`
+
+
+class AnkiSkipped(BaseModel):
+    reason: AnkiSkipReason
+    notes: int = 0
+    cards: int = 0
+
+
+class AnkiNoteType(BaseModel):
+    """User text: sent to the client only, never logged."""
+
+    name: str
+    notes: int
+    imported: bool
+    front: str | None  # the Anki field that becomes `front`
+    back: str | None
+    dropped_fields: list[str]  # the type's other fields
+
+
+class AnkiDropped(BaseModel):
+    images: int = 0
+    audio: int = 0
+    math: int = 0  # fields kept with math source text
+    formatting: int = 0  # fields whose HTML was simplified
+    fields: int = 0  # non-empty fields of imported notes that were dropped
+    tags: int = 0  # imported notes with tags
+    decks: int = 0  # Anki decks of imported cards merged into the one deck; 0 when one
+
+
+class AnkiScheduling(BaseModel):
+    """How each imported card's memory state was obtained (spec 053 decision 6)."""
+
+    fsrs: int = 0
+    replayed: int = 0
+    sm2: int = 0
+    new: int = 0
+
+
+class AnkiSample(BaseModel):
+    front: str
+    back: str
+    directions: list[str]  # e.g. "front -> back"
+
+
+class AnkiImportReport(BaseModel):
+    """`POST /import/anki`: what comes over and what doesn't (spec 053)."""
+
+    dry_run: bool
+    format: Literal["anki21b", "anki21", "anki2"]
+    scheduling_included: bool
+    notes: AnkiNoteCounts
+    cards: AnkiCardCounts
+    skipped: list[AnkiSkipped]  # every reason, in `AnkiSkipReason` order
+    note_types: list[AnkiNoteType]
+    dropped: AnkiDropped
+    scheduling: AnkiScheduling
+    samples: list[AnkiSample]  # up to 5, dry run only

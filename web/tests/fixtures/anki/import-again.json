@@ -1,0 +1,104 @@
+{
+  "dry_run": true,
+  "format": "anki21b",
+  "scheduling_included": true,
+  "notes": {
+    "found": 9,
+    "imported": 0,
+    "duplicates": 4,
+    "skipped": 5
+  },
+  "cards": {
+    "found": 10,
+    "imported": 0,
+    "duplicates": 5,
+    "skipped": 5
+  },
+  "skipped": [
+    {
+      "reason": "cloze",
+      "notes": 1,
+      "cards": 1
+    },
+    {
+      "reason": "unsupported_note_type",
+      "notes": 1,
+      "cards": 1
+    },
+    {
+      "reason": "media_only",
+      "notes": 1,
+      "cards": 1
+    },
+    {
+      "reason": "empty_field",
+      "notes": 1,
+      "cards": 1
+    },
+    {
+      "reason": "suspended",
+      "notes": 1,
+      "cards": 1
+    }
+  ],
+  "note_types": [
+    {
+      "name": "Basic",
+      "notes": 5,
+      "imported": true,
+      "front": "Front",
+      "back": "Back",
+      "dropped_fields": []
+    },
+    {
+      "name": "Basic (and reversed card)",
+      "notes": 1,
+      "imported": true,
+      "front": "Front",
+      "back": "Back",
+      "dropped_fields": []
+    },
+    {
+      "name": "Cloze",
+      "notes": 1,
+      "imported": false,
+      "front": null,
+      "back": null,
+      "dropped_fields": []
+    },
+    {
+      "name": "Vocab",
+      "notes": 1,
+      "imported": true,
+      "front": "Meaning",
+      "back": "Word",
+      "dropped_fields": [
+        "Example"
+      ]
+    },
+    {
+      "name": "Word and example",
+      "notes": 1,
+      "imported": false,
+      "front": null,
+      "back": null,
+      "dropped_fields": []
+    }
+  ],
+  "dropped": {
+    "images": 0,
+    "audio": 0,
+    "math": 0,
+    "formatting": 0,
+    "fields": 0,
+    "tags": 0,
+    "decks": 0
+  },
+  "scheduling": {
+    "fsrs": 0,
+    "replayed": 0,
+    "sm2": 0,
+    "new": 0
+  },
+  "samples": []
+}

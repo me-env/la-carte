@@ -79,6 +79,9 @@ class Settings(BaseSettings):
     # Unset or empty: none of it runs.
     posthog_key: str | None = None
     posthog_host: str = "https://eu.i.posthog.com"
+    # Anki import (spec 053): the largest upload, in MB (the unpacked collection may be 2.5x it,
+    # AnkiWeb's own ratio).
+    import_max_mb: int = 100
 
     @property
     def web_root(self) -> Path:

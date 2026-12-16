@@ -17,6 +17,7 @@ describe("router", () => {
     expect(parse("/app/cards/1a2b")).toEqual({ name: "editor", noteId: "1a2b" });
     expect(parse("/app/settings")).toEqual({ name: "settings" });
     expect(parse("/app/settings/tokens")).toEqual({ name: "tokens" });
+    expect(parse("/app/settings/import")).toEqual({ name: "import" });
     expect(parse("/app/settings/other")).toBeNull();
     expect(parse("/app/cards/1/2")).toBeNull();
     expect(parse("/app/elsewhere")).toBeNull();
@@ -28,6 +29,7 @@ describe("router", () => {
     expect(parentPath({ name: "cards" })).toBe("/app/");
     expect(parentPath({ name: "settings" })).toBe("/app/cards");
     expect(parentPath({ name: "tokens" })).toBe("/app/settings");
+    expect(parentPath({ name: "import" })).toBe("/app/settings");
   });
 
   it("navigate adds an entry of ours; close goes Back over it", () => {

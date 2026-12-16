@@ -23,7 +23,7 @@ async function shown(deleteMe = vi.fn(async () => {})) {
     onSignedOut: vi.fn(),
   };
   const store = new SettingsStore(api, env);
-  const props = { store, open: true, onBack: vi.fn(), onTokens: vi.fn() };
+  const props = { store, open: true, onBack: vi.fn(), onTokens: vi.fn(), onImport: vi.fn() };
   render(Settings, props);
   store.load();
   await settle();
@@ -38,6 +38,7 @@ describe("Settings", () => {
     expect([...document.querySelectorAll("h3")].map((h) => h.textContent)).toEqual([
       "Account",
       "Connect an AI App",
+      "Import",
       "Appearance",
       "Ask AI",
     ]);
@@ -48,6 +49,7 @@ describe("Settings", () => {
       "settings.tokens",
       "settings.signOut",
       "settings.connect",
+      "settings.import",
       "settings.theme",
       "settings.theme.system",
       "settings.theme.light",
@@ -67,6 +69,14 @@ describe("Settings", () => {
     expect(document.body.textContent).toContain("Signed in with Google");
     expect(document.body.textContent).toContain("Let Claude, ChatGPT or Vibe read and add cards in your deck.");
     expect(document.body.textContent).toContain("Deletes your account and all its data from the server.");
+  });
+
+  it("Import from Anki is a row with a chevron that calls up (spec 053 AC 15)", async () => {
+    const { onImport } = await shown();
+    expect(text("settings.import")).toBe("Import from Anki");
+    expect(screen.getByTestId("settings.import").querySelector("svg")).toBeTruthy();
+    await fireEvent.click(screen.getByTestId("settings.import"));
+    expect(onImport).toHaveBeenCalledOnce();
   });
 
   it("Back and Access Tokens call up; Connect is /connect in this tab; Privacy opens a new tab (ACs 36, 37)", async () => {

@@ -9,8 +9,10 @@ import type { Session } from "../src/lib/session";
 import { themeStorageKey } from "../src/lib/theme";
 import { searchDelay } from "../src/state/deck.svelte";
 import { autoRefreshInterval } from "../src/state/study.svelte";
-import type { Note, PersonalToken } from "../src/lib/types";
+import type { AnkiImportReport, Note, PersonalToken } from "../src/lib/types";
 import { note, settle, stats } from "./fakes";
+import ankiDone from "./fixtures/anki/import-done.json";
+import ankiPreview from "./fixtures/anki/import-preview.json";
 import tokenCreated from "./fixtures/token-created.json";
 
 afterEach(() => {
@@ -34,6 +36,10 @@ async function start(path: string, notes: Note[] = [note("n1"), note("n2")]) {
     deleteMe: vi.fn(async () => {}),
     listTokens: vi.fn(async () => []),
     createToken: vi.fn(async () => tokenCreated as PersonalToken),
+    importAnki: vi.fn(async (file: Blob, dryRun: boolean) => {
+      void file;
+      return (dryRun ? ankiPreview : ankiDone) as AnkiImportReport;
+    }),
   };
   const session = { refresh: async () => "ok", signOut: vi.fn(async () => {}) };
   render(App, { session: session as unknown as Session, api: api as unknown as Api });
@@ -193,6 +199,40 @@ describe("App routes", () => {
     await back();
     expect(location.pathname).toBe("/app/settings");
     expect(isOpen("settings.signOut")).toBe(true);
+  });
+
+  it("Import from Anki pushes /app/settings/import; Back returns to Settings (spec 053 AC 15)", async () => {
+    await start("/app/settings");
+    await fireEvent.click(screen.getByTestId("settings.import"));
+    await settle();
+    expect(location.pathname).toBe("/app/settings/import");
+    expect(isOpen("import.file")).toBe(true);
+    expect(isOpen("settings.signOut")).toBe(false);
+    const closed = popstate();
+    await fireEvent.click(screen.getByTestId("import.back"));
+    await closed;
+    expect(location.pathname).toBe("/app/settings");
+    expect(isOpen("settings.signOut")).toBe(true);
+    expect(screen.queryByTestId("import.file")).toBeNull();
+  });
+
+  it("after an import, Open Cards shows Cards with the list and the queue reloaded (spec 053 AC 17)", async () => {
+    const api = await start("/app/settings/import");
+    await fireEvent.change(screen.getByTestId("import.file"), {
+      target: { files: [new File(["PK"], "French.apkg")] },
+    });
+    await settle();
+    const [notesBefore, statsBefore] = [api.notes.mock.calls.length, api.stats.mock.calls.length];
+    await fireEvent.click(screen.getByTestId("import.confirm"));
+    await settle();
+    expect(screen.getByTestId("import.done")).toBeTruthy();
+    expect(api.notes.mock.calls.length).toBeGreaterThan(notesBefore);
+    expect(api.stats.mock.calls.length).toBeGreaterThan(statsBefore);
+    await fireEvent.click(screen.getByTestId("import.openCards"));
+    await settle();
+    expect(location.pathname).toBe("/app/cards");
+    expect(isOpen("deck.search")).toBe(true);
+    expect(screen.queryByTestId("import.done")).toBeNull();
   });
 
   it("the theme applies to <html> at once (AC 38)", async () => {

@@ -229,6 +229,18 @@ Every response carries `Server-Timing: app;dur=<ms>` and every request (but `/he
 line with method, route template, status and `duration_ms` (spec 037). The app's `study_latency` activity events are
 forwarded to PostHog as `study_latency` (anonymized, spec 037).
 
+### Anki import (spec 053)
+`anki.py` reads an `.apkg` / `.colpkg` (no FastAPI, no la-carte models): `collection.anki21b` (zstd, schema 18,
+protobuf config blobs read by a tiny varint decoder), else `collection.anki21`, else `collection.anki2` (schema 11,
+JSON in `col`); a package holding only Anki's "Please update" dummy is refused. `deck.import_anki` maps it: note types
+whose every template asks one field and answers one other become `basic` notes (`front` = the field the lowest
+template asks) with only Anki's directions, fields reduced to plain text; memory state from `cards.data` `s` / `d`,
+else a replay of the revlog with `deck._scheduler`, else fsrs-rs `memory_state_from_sm2`; review cards keep Anki's
+due day (`col.crt` + `due` days), (re)learning cards come in at step 0 due now. Duplicates (basic key) and suspended
+cards are skipped; one commit, all or nothing. REST streams the body to a temporary folder (deleted when the request
+ends), capped by `LA_CARTE_IMPORT_MAX_MB` (default 100; the unpacked collection by 2.5x that). The file is never
+stored or logged; `anki_imported` carries counts and the format only.
+
 ### Web pages (spec 030h)
 The API serves a small static site from `api/src/la_carte_api/site/` (no external resources, no cookies): the
 landing page `/`, `/privacy`, `/support`, the public setup pages `/connect` (a grid of apps) and `/connect/<slug>`
@@ -296,6 +308,7 @@ Chromium + WebKit, fake identity provider): `scripts/web-e2e.sh`.
 | GET | `/stats` | `?tz=` (IANA name, default `UTC`; unknown → 422 `{"detail": "Unknown time zone: <name>"}`) | `{total, due, new, reviewed_today, next_due, new_today, milestone, streak, streak_start, history_start, history, due_new, at_risk_total, at_risk_done, reviews_total, reviews_done}` (`due` / `next_due`: servable queue, see burying — spec 014; `due_new`: never-reviewed cards in that queue; `new_today`: distinct cards first reviewed today, `milestone`: the stored new-card step size, 0 → 15, `at_risk_total` / `at_risk_done` (0 / 0 when the step doesn't exist today) and `reviews_total` / `reviews_done`: the daily ladder, display only, see "The daily ladder" — spec 021; `history`: one letter per local day from `history_start` (first review day, or today) to today, `s` studied / `f` frozen / `m` missed / `p` today not yet studied; a missed day is frozen when the day before is studied, no freeze in the 6 days before, and the day after is studied or today; `streak` = trailing `s`/`f` days ending today, or yesterday while today is `p`, starting `streak_start` (null when 0) — spec 024; all per-day fields use local days in `tz` — spec 007) |
 | POST | `/activity` | `{events: [{id, kind, at, tz, session, app_version, build, os, card_id, data}]}` (≤ 500, else 413; each event validated on its own — spec 029; kind `study_latency` is also forwarded to PostHog — spec 037) | `{stored, duplicates, rejected}` |
 | GET | `/activity` | `?since=&until=&card_id=&kind=&session=&limit=` (≤ 1000, default 100) | `[ActivityEvent]` newest first (`ActivityEventRead`, + `local_at`) |
+| POST | `/import/anki` | `?dry_run=true\|false` (default `true`); body = the `.apkg` / `.colpkg` bytes, `Content-Type: application/octet-stream` | `AnkiImportReport` `{dry_run, format, scheduling_included, notes: {found, imported, duplicates, skipped}, cards: {found, imported, duplicates, skipped}, skipped: [{reason, notes, cards}], note_types: [{name, notes, imported, front, back, dropped_fields}], dropped: {images, audio, math, formatting, fields, tags, decks}, scheduling: {fsrs, replayed, sm2, new}, samples: [{front, back, directions}]}`; nothing written when `dry_run`, all or nothing otherwise; over the limit → 413, not an export / unreadable / dummy-only → 422, each `{"detail": …}` — spec 053 |
 
 | GET | `/networks` | — | `[Network]`: bundled networks and the user's (spec 039; `map` flag spec 049) |
 | POST | `/networks` | `{network, angles, lines?, data?}` | `{network, notes_added, notes_removed, cards_added, cards_removed, new, warnings}` (201 created / 200 updated; invalid data → 422) — spec 039 |

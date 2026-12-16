@@ -1,15 +1,20 @@
 """REST API consumed by the iOS app."""
 
+import tempfile
 import time
 from datetime import UTC, datetime
 from functools import partial
+from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
+import anyio.to_thread
 from anyio import from_thread
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi.concurrency import run_in_threadpool
+from sqlmodel import Session
 
-from la_carte_api import analytics, auth, deck, transit
+from la_carte_api import analytics, anki, auth, deck, transit
 from la_carte_api.analytics import Analytics
 from la_carte_api.auth import (
     AccountDeleter,
@@ -24,6 +29,7 @@ from la_carte_api.models import (
     ActivityEventRead,
     ActivityIngest,
     AnalyticsConfig,
+    AnkiImportReport,
     CardCreate,
     CardRead,
     CardUpdate,
@@ -342,6 +348,61 @@ def list_activity(
     limit: int = Query(100, ge=1, le=deck.ACTIVITY_LIST_MAX),
 ):
     return deck.list_activity(session, user, since, until, card_id, kind, session_id, limit)
+
+
+# --- Anki import (spec 053) ---------------------------------------------------------------------
+
+UNPACKED_RATIO = 2.5  # the unpacked collection's limit, relative to the upload's (AnkiWeb's ratio)
+
+
+def _too_large(max_mb: int) -> HTTPException:
+    return HTTPException(
+        status.HTTP_413_CONTENT_TOO_LARGE,
+        f"This file is over {max_mb} MB. Export again with “Include media” unticked.",
+    )
+
+
+async def _receive(request: Request, path: Path, max_mb: int) -> None:
+    """Streams the body to `path`, refusing it past `max_mb`."""
+    limit = max_mb * 1024 * 1024
+    if int(request.headers.get("content-length") or 0) > limit:
+        raise _too_large(max_mb)
+    size = 0
+    with path.open("wb") as file:
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > limit:
+                raise _too_large(max_mb)
+            await anyio.to_thread.run_sync(file.write, chunk)
+
+
+def _import_package(
+    session: Session, user: UUID, package: Path, max_mb: int, dry_run: bool
+) -> AnkiImportReport:
+    try:
+        limit = int(max_mb * 1024 * 1024 * UNPACKED_RATIO)
+        collection = anki.read(package, package.parent, limit)
+    except anki.TooLarge as error:
+        raise _too_large(max_mb) from error
+    except anki.NotAnkiExport as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+    return deck.import_anki(session, user, collection, dry_run)
+
+
+@router.post("/import/anki", response_model=AnkiImportReport)
+async def import_anki(
+    request: Request, session: SessionDep, user: CurrentUser, usage: Usage, dry_run: bool = True
+):
+    """Body: an Anki `.apkg` / `.colpkg`, as is (`application/octet-stream`). The report of what
+    comes over; `dry_run=false` also imports it, all or nothing (spec 053). The file is kept in
+    a temporary folder for the request only, and never logged."""
+    max_mb = request.app.state.settings.import_max_mb
+    with tempfile.TemporaryDirectory(prefix="la-carte-import-") as workdir:
+        package = Path(workdir) / "upload"
+        await _receive(request, package, max_mb)
+        report = await run_in_threadpool(_import_package, session, user, package, max_mb, dry_run)
+    usage.capture(analytics.anki_imported(report), user)
+    return report
 
 
 def _call(operation, *args):

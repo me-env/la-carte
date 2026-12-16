@@ -290,3 +290,37 @@ export interface SessionToken {
 export interface AnalyticsConfig {
   posthog: { key: string; host: string } | null;
 }
+
+/** Why notes or cards of an Anki file don't come over (spec 053). Every reason is listed, 0 when none. */
+export type AnkiSkipReason = "cloze" | "unsupported_note_type" | "media_only" | "empty_field" | "suspended";
+
+/** `POST /import/anki?dry_run=…` (spec 053): what an Anki export brings, or brought. Nothing is written on a dry run;
+ *  `samples` is empty when it isn't. `note_types` and `samples` hold the user's text. */
+export interface AnkiImportReport {
+  dry_run: boolean;
+  format: "anki2" | "anki21" | "anki21b";
+  /** False when the file has no review history and every card is new: exported without scheduling. */
+  scheduling_included: boolean;
+  notes: { found: number; imported: number; duplicates: number; skipped: number };
+  cards: { found: number; imported: number; duplicates: number; skipped: number };
+  skipped: { reason: AnkiSkipReason; notes: number; cards: number }[];
+  note_types: {
+    name: string;
+    notes: number;
+    imported: boolean;
+    front: string | null;
+    back: string | null;
+    dropped_fields: string[];
+  }[];
+  dropped: {
+    images: number;
+    audio: number;
+    math: number;
+    formatting: number;
+    fields: number;
+    tags: number;
+    decks: number;
+  };
+  scheduling: { fsrs: number; replayed: number; sm2: number; new: number };
+  samples: { front: string; back: string; directions: string[] }[];
+}

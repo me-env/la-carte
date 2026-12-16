@@ -45,6 +45,7 @@ test("settings_groups: the gear opens Settings, groups in iOS order, the account
     "settings.tokens",
     "settings.signOut",
     "settings.connect",
+    "settings.import",
     "settings.theme",
     "settings.aiApp",
     "settings.privacy",
@@ -61,7 +62,7 @@ test("settings_groups: the gear opens Settings, groups in iOS order, the account
     "groups in web-app.md §5's order",
   ).toEqual(tops);
   const headings = await page.locator("h3").allTextContents();
-  expect(headings).toEqual(["Account", "Connect an AI App", "Appearance", "Ask AI"]);
+  expect(headings).toEqual(["Account", "Connect an AI App", "Import", "Appearance", "Ask AI"]); // Import: spec 053
   await expect(page.getByText("Let Claude, ChatGPT or Vibe read and add cards in your deck.")).toBeVisible();
   await expect(page.getByText("Deletes your account and all its data from the server.")).toBeVisible();
   await expect(page.getByTestId("settings.privacy")).toHaveAttribute("href", "/privacy");

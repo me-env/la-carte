@@ -2,6 +2,10 @@
 import error404Note from "./fixtures/error-404-note.json";
 import error422Note from "./fixtures/error-422-note.json";
 import error422Tokens from "./fixtures/error-422-tokens.json";
+import ankiError413 from "./fixtures/anki/error-413.json";
+import ankiError422 from "./fixtures/anki/error-422.json";
+import ankiError422Newer from "./fixtures/anki/error-422-newer.json";
+import ankiError422Unreadable from "./fixtures/anki/error-422-unreadable.json";
 import { describe, expect, it, vi } from "vitest";
 import { analyticsConfig, ApiError, createApi } from "../src/lib/api";
 import type { RefreshResult } from "../src/lib/session";
@@ -142,6 +146,38 @@ describe("api", () => {
       kind: "invalid",
       detail: error422Tokens.detail,
     });
+  });
+
+  it("POSTs an Anki file as its bytes, dry run or not (spec 053)", async () => {
+    const file = new File(["PK"], "deck.apkg");
+    const { api, fetch } = setup([ok({}), status(401), ok({})]);
+    await api.importAnki(file, true);
+    await api.importAnki(file, false);
+    const calls = fetch.mock.calls as unknown as [string, RequestInit][];
+    expect(calls.map(([path, init]) => [init.method, path, init.body])).toEqual([
+      ["POST", "/import/anki?dry_run=true", file],
+      ["POST", "/import/anki?dry_run=false", file],
+      ["POST", "/import/anki?dry_run=false", file], // the retry after a refresh sends the file again
+    ]);
+    expect(calls[0]![1].headers).toEqual({ Authorization: "Bearer at-1", "Content-Type": "application/octet-stream" });
+  });
+
+  it("reads an Anki import's 413 and 422 with their detail (spec 053 AC 18)", async () => {
+    const file = new File(["x"], "big.apkg");
+    await expect(setup([status(413, ankiError413)]).api.importAnki(file, true)).rejects.toMatchObject({
+      kind: "tooLarge",
+      detail: ankiError413.detail,
+    });
+    await expect(setup([status(413)]).api.importAnki(file, true)).rejects.toMatchObject({
+      kind: "tooLarge",
+      detail: undefined,
+    });
+    for (const error of [ankiError422, ankiError422Unreadable, ankiError422Newer]) {
+      await expect(setup([status(422, error)]).api.importAnki(file, true)).rejects.toMatchObject({
+        kind: "invalid",
+        detail: error.detail,
+      });
+    }
   });
 
   it("creates deck tokens only", async () => {
