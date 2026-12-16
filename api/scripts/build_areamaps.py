@@ -40,14 +40,14 @@ class Build:
     min_land: float  # smaller land polygons are dropped (frame units squared)
     min_lake: float
     river_rank: int | None  # rivers with scalerank <= this; None = no rivers
-    min_river: float  # shorter river pieces are dropped (frame units)
+    min_river: float = 0.0  # shorter river pieces are dropped (frame units)
 
 
 BUILDS = {
     # 1 unit = 598 km: 0.0008 is about 0.5 km, under a point at the start zoom (3x)
     "france": Build("10m", 0.0008, 0.000002, 0.00002, 6, 0.01),
     # 1 unit = 20,000 km: 0.0004 is about 8 km
-    "world": Build("50m", 0.0004, 0.000004, 0.00003, None, 0.0),
+    "world": Build("50m", 0.0004, 0.000004, 0.00003, None),
 }
 
 

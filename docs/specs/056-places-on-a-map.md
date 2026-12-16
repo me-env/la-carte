@@ -78,7 +78,8 @@ it** (a marker is shown on the map, the user says the name, then reveals and rat
    target ring with the name; a pin that isn't "Right" stays as 051's pick mark (no name). The distance is the
    great-circle (haversine, R = 6371.0088 km) between the unprojected pin and the note's position. Result line under
    the map: `≤ right_km` "Right"; `≤ close_km` "Close · 34 km away"; farther "340 km away"; no pin: nothing.
-   Distances: < 10 km one decimal ("0.4 km"), else whole km with a thousands separator ("1,250 km").
+   Distances: rounded to one decimal first; then < 10 km keeps the decimal ("0.4 km"), else whole
+   km with a thousands separator ("1,250 km"), so 9.96 km is "10 km".
    **The rating stays the user's** (051 decision 7): the verdict is shown, nothing is pre-selected. Why: every card in
    the app is self-rated, a near miss deserves the user's judgement, and auto-rating would need a new flow. See open
    question 1.

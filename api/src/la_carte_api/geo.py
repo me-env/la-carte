@@ -89,6 +89,10 @@ def project(m: GeoMap, lat: float, lon: float) -> XY:
     return (lon - m.lon0) * math.cos(math.radians(m.lat0)) / k, (m.lat0 - lat) / k
 
 
+# --- Reference implementation: the API never calls the functions below. The shared client
+# fixtures (taps.json) are built from them, so the iOS and web GeoMath match these exactly. ------
+
+
 def unproject(m: GeoMap, x: float, y: float) -> tuple[float, float]:
     k = m.deg_per_unit
     return m.lat0 - y * k, m.lon0 + x * k / math.cos(math.radians(m.lat0))
@@ -108,13 +112,14 @@ Tier = Literal["right", "close", "far"]
 
 
 def tier(m: GeoMap, km: float) -> Tier:
-    """How far a pin is from the answer (decision 9). The user still rates the card: if the owner
-    picks automatic grading (open question 1), the clients map these tiers to ratings."""
+    """How far a pin is from the answer (decision 9). The user still rates the card."""
     return "right" if km <= m.right_km else "close" if km <= m.close_km else "far"
 
 
 def distance_text(km: float) -> str:
-    """ "0.4 km" under 10 km, else whole km with a thousands separator ("1,250 km")."""
+    """ "0.4 km" under 10 km, else whole km with a thousands separator ("1,250 km"). Rounds to one
+    decimal first, so 9.96 km is "10 km"."""
+    km = round(km, 1)
     return f"{km:.1f} km" if km < 10 else f"{round(km):,} km"
 
 

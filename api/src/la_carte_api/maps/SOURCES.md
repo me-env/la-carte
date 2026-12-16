@@ -12,11 +12,11 @@ Base maps of `location` cards, served by `GET /maps/{id}` (`geo.area_map`).
 
 | Map | Layer | Dataset | Filter |
 |---|---|---|---|
-| france | land | `ne_10m_admin_0_countries` | one or more polygons per country |
+| france | land | `ne_10m_admin_0_countries` | one or more polygons per country; area ≥ 0.000002 unit² |
 | france | water | `ne_10m_lakes` | area ≥ 0.00002 unit² |
-| france | rivers | `ne_10m_rivers_lake_centerlines` | `scalerank` ≤ 6 |
+| france | rivers | `ne_10m_rivers_lake_centerlines` | `scalerank` ≤ 6; length ≥ 0.01 unit |
 | france | borders | `ne_10m_admin_0_boundary_lines_land` | land borders only (no coasts) |
-| world | land | `ne_50m_admin_0_countries` | one or more polygons per country |
+| world | land | `ne_50m_admin_0_countries` | one or more polygons per country; area ≥ 0.000004 unit² |
 | world | water | `ne_50m_lakes` | area ≥ 0.00003 unit² |
 | world | borders | `ne_50m_admin_0_boundary_lines_land` | land borders only (no coasts) |
 

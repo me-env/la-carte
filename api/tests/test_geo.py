@@ -240,7 +240,7 @@ EDGES = {  # positions at the frames' edges, where the start centre gets clamped
 }
 
 
-def test_start_view(session):  # AC 5
+def test_start_view():  # AC 5
     rng = Random(56)
     for _, fields, _ in FIXTURE_CARDS:
         m = geo.MAPS[fields["map"]]
@@ -459,7 +459,8 @@ def test_haversine_and_verdicts():
     assert geo.verdict(paris, 0.29) == "Right"
     assert geo.verdict(paris, 0.4) == "Close · 0.4 km away"
     assert geo.verdict(geo.MAPS["world"], 1250.4) == "1,250 km away"
-    assert geo.distance_text(9.96) == "10.0 km"  # under 10 km: one decimal, as rounded
+    assert geo.distance_text(9.96) == "10 km"  # rounded to one decimal first: 10.0 is not < 10
+    assert geo.distance_text(9.94) == "9.9 km"
     for m in geo.MAPS.values():
         x, y = geo.project(m, 45.764, 4.8357) if m.id != "paris" else (0.3, -0.2)
         lat, lon = geo.unproject(m, x, y)

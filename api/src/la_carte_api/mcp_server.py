@@ -347,10 +347,10 @@ def build_mcp(
         ["name"]}] (place it on the map) and [{"prompt": ["position"]}] (name it). Use
         coordinates you are sure of; the position must lie on its map.
 
-        Safety net: a note whose type and key (basic: front, person: name, location: name +
-        map; case-insensitive,
-        trimmed) match an existing note or an earlier one in this call is not added; the existing
-        note is returned in `skipped`: edit it (`update_note`, `add_direction`) instead.
+        Safety net: a note whose type and key (basic: front, person: name, location: name + map;
+        case-insensitive, trimmed) match an existing note or an earlier one in this call is not
+        added; the existing note is returned in `skipped`: edit it (`update_note`,
+        `add_direction`) instead.
         allow_duplicates=true adds it anyway: use only when the user explicitly asks.
         All or nothing: if one note is invalid, nothing is added and the error names it.
         New cards are due at once, after due reviews. Tell the user how many new cards wait (`new`).
