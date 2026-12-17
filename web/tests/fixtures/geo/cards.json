@@ -26,7 +26,7 @@
   "geo": {
    "angle": "place",
    "map": "france",
-   "version": "a72a4703b052",
+   "version": "1c7a728281cb",
    "lat": 45.764,
    "lon": 4.8357,
    "start": {
@@ -63,7 +63,7 @@
   "geo": {
    "angle": "name",
    "map": "france",
-   "version": "a72a4703b052",
+   "version": "1c7a728281cb",
    "lat": 48.3904,
    "lon": -4.4861,
    "start": {
@@ -174,7 +174,7 @@
   "geo": {
    "angle": "place",
    "map": "world",
-   "version": "b806f845614a",
+   "version": "f174d6dcf434",
    "lat": 35.6762,
    "lon": 139.6503,
    "start": {

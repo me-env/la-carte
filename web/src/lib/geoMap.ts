@@ -16,7 +16,6 @@ import {
   pxPerUnit,
   toScreen,
   toUnit,
-  type SizeRange,
   type TrackSegment,
   type Viewport,
 } from "./placeMap";
@@ -26,10 +25,6 @@ import type { AreaMap, AreaTrack, Geo, GeoStart, TransitLine } from "./types";
 /** Mean Earth radius (haversine) and km per degree of latitude, as `geo.py`. */
 export const EARTH_KM = 6371.0088;
 export const KM_PER_DEGREE = 111.195;
-/** A river (france): 1 → 2.5 px on the size curve ("Design notes"). */
-export const PLACE_RIVER: SizeRange = [1, 2.5];
-/** A land border (france, world): 0.5 → 1.5 px. */
-export const PLACE_BORDER: SizeRange = [0.5, 1.5];
 
 /** The three maps' display names (decision 14), for rows and the editor, which have no `AreaMap` at hand. */
 const mapNames: Record<string, string> = { paris: "Paris", france: "France", world: "World" };

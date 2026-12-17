@@ -7,13 +7,25 @@
     geoZoomAt,
     hitsPin,
     mapLabel,
-    PLACE_BORDER,
-    PLACE_RIVER,
     revealed as revealedMarks,
     revealViewport,
     startViewport,
     trackCasing,
   } from "../lib/geoMap";
+  import {
+    extent,
+    GEO_BORDER,
+    GEO_COAST,
+    GEO_MIN_ISLAND,
+    GEO_MIN_RIVER,
+    GEO_RIVER,
+    GEO_SHORE,
+    joinLines,
+    shapeLake,
+    shapeLand,
+    shapeLines,
+    zoomBucket,
+  } from "../lib/geoShape";
   import { isShortcut, zoomFor } from "../lib/keys";
   import {
     between,
@@ -26,6 +38,7 @@
     PLACE_STROKE,
     PLACE_TAP_SLOP,
     placeSize,
+    pxPerUnit,
     revealLabels,
     svgTransform,
     toScreen,
@@ -41,9 +54,10 @@
 
   // A location card's map (spec 056 "Web", "Design notes"), drawn as 051's place map (`PlaceMap.svelte`): one inline
   // SVG filling its frame, the base layers in unit coordinates inside one transformed group (strokes
-  // `non-scaling-stroke` at the zoom's width on the map's own size curve), the pin and marks in frame px. Draw order:
-  // sea, land, lakes / water, parks, roads, rivers, borders, tracks (casing, then lines), marks, names. Nothing on it
-  // is text before the reveal, and the place's name is not in the DOM until then.
+  // `non-scaling-stroke`), the pin and marks in frame px. France and world (design notes revision 2, a line map): no
+  // fills, the coast as the one strong line, then borders, rivers and lakes, all at fixed widths and shaped for the
+  // zoom (`lib/geoShape.ts`). Paris (051's base): water, parks, roads, tracks (casing, then lines). Then marks, names.
+  // Nothing on it is text before the reveal, and the place's name is not in the DOM until then.
   // Hidden: a press that moves less than 5 px is a tap, more a pan; two pointers pinch; the wheel and a trackpad pinch
   // zoom at the pointer; `+` / `-` at the centre. A place-it tap drops or moves the pin (`onPin`, unit point), a tap
   // within 22 px of the pin is `onPinTap`; a name-it tap does nothing. Revealed: framed on the answer (and a pick that
@@ -91,14 +105,38 @@
     return () => observer.disconnect();
   });
 
-  /** The base map's path data, once per map. */
-  const hasSea = $derived(map.land.length > 0);
-  const land = $derived(map.land.map((rings) => unitPath(rings, true)));
-  const water = $derived(map.water.map((rings) => unitPath(rings, true)));
+  /** France and world have land; Paris is a city base (water, parks, roads). */
+  const isArea = $derived(map.land.length > 0);
+
+  /** Paris's base map's path data, once per map. */
+  const water = $derived(isArea ? [] : map.water.map((rings) => unitPath(rings, true)));
   const parks = $derived(map.parks.map((rings) => unitPath(rings, true)));
   const roads = $derived(unitPath(map.roads, false));
-  const rivers = $derived(unitPath(map.rivers, false));
-  const borders = $derived(unitPath(map.borders, false));
+
+  /** France and world: shaped in screen pt for the zoom rounded to a half octave, so rebuilt as the zoom crosses a
+   *  bucket, not every frame. The coast is every land ring (islands under `GEO_MIN_ISLAND` pt left out) stroked at
+   *  twice its width; the land, filled with the paper over it, leaves only the sea-side half. */
+  const unitsPerPt = $derived(frame.width > 0 ? 1 / pxPerUnit(frame, zoomBucket(zoom)) : 0);
+  /** Fragments joined into long lines once per map: smoothed as wholes, and a short piece between two long ones
+   *  isn't dropped as a stub. */
+  const joinedBorders = $derived(joinLines(map.borders));
+  const joinedRivers = $derived(joinLines(map.rivers));
+  const shaped = $derived.by(() => {
+    if (!isArea || unitsPerPt === 0) return null;
+    const land = map.land.map((polygon) => shapeLand(polygon, unitsPerPt));
+    return {
+      coasts: land.map((rings) =>
+        unitPath(
+          rings.filter((ring) => extent(ring) >= GEO_MIN_ISLAND * unitsPerPt),
+          true,
+        ),
+      ),
+      land: land.map((rings) => unitPath(rings, true)),
+      borders: unitPath(shapeLines(joinedBorders, unitsPerPt, 0), false),
+      rivers: unitPath(shapeLines(joinedRivers, unitsPerPt, GEO_MIN_RIVER), false),
+      lakes: map.water.map((rings) => unitPath(shapeLake(rings, unitsPerPt), true)),
+    };
+  });
   /** Rebuilt when the zoom changes only (a shared track's offsets are px). */
   const drawn = $derived(geoStrokes(map, frame, zoom));
 
@@ -367,16 +405,53 @@
   {@attach zoomListeners}
 >
   <g aria-hidden="true">
-    {#if hasSea}
-      <!-- The sea is "not land": one fill of the whole canvas, under the land. -->
-      <rect class="fill-map-sea" width="100%" height="100%" />
-    {/if}
     <g transform={svgTransform(viewport, frame)}>
-      {#each land as d, i (i)}
-        <path class="fill-place-paper" fill-rule="evenodd" {d} />
-      {/each}
+      {#if shaped}
+        {#each shaped.coasts as d, i (i)}
+          <path
+            class="fill-transparent stroke-map-coast"
+            vector-effect="non-scaling-stroke"
+            stroke-width={2 * GEO_COAST}
+            stroke-linejoin="round"
+            {d}
+          />
+        {/each}
+        {#each shaped.land as d, i (i)}
+          <path class="fill-place-paper" fill-rule="evenodd" {d} />
+        {/each}
+        {#if shaped.borders}
+          <path
+            class="fill-transparent stroke-map-border"
+            vector-effect="non-scaling-stroke"
+            stroke-width={GEO_BORDER}
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            d={shaped.borders}
+          />
+        {/if}
+        {#if shaped.rivers}
+          <path
+            class="fill-transparent stroke-map-river"
+            vector-effect="non-scaling-stroke"
+            stroke-width={GEO_RIVER}
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            d={shaped.rivers}
+          />
+        {/if}
+        {#each shaped.lakes as d, i (i)}
+          <path
+            class="fill-map-sea stroke-map-coast"
+            vector-effect="non-scaling-stroke"
+            stroke-width={GEO_SHORE}
+            stroke-linejoin="round"
+            fill-rule="evenodd"
+            {d}
+          />
+        {/each}
+      {/if}
       {#each water as d, i (i)}
-        <path class={hasSea ? "fill-map-sea" : "fill-map-water"} fill-rule="evenodd" {d} />
+        <path class="fill-map-water" fill-rule="evenodd" {d} />
       {/each}
       {#each parks as d, i (i)}
         <path class="fill-map-park" fill-rule="evenodd" {d} />
@@ -389,26 +464,6 @@
           stroke-linecap="round"
           stroke-linejoin="round"
           d={roads}
-        />
-      {/if}
-      {#if rivers}
-        <path
-          class="fill-transparent stroke-map-river"
-          vector-effect="non-scaling-stroke"
-          stroke-width={size(PLACE_RIVER)}
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          d={rivers}
-        />
-      {/if}
-      {#if borders}
-        <path
-          class="fill-transparent stroke-ink-secondary"
-          vector-effect="non-scaling-stroke"
-          stroke-width={size(PLACE_BORDER)}
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          d={borders}
         />
       {/if}
       {#each drawn.casings as d, i (i)}

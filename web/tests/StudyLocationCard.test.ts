@@ -87,11 +87,14 @@ describe("a hidden place card (AC 11)", () => {
     for (const id of ["study.geo.marker", "study.geo.pin", "study.geo.answer", "study.back"]) {
       expect(screen.queryByTestId(id)).toBeNull();
     }
-    // Sea, land (one path per polygon), lakes, rivers, borders.
-    expect(geoMap().querySelector("rect.fill-map-sea")).not.toBeNull();
+    // No sea fill (design notes revision 2): the coast (one path per land mass), the land in the paper over it,
+    // borders, rivers, lakes.
+    expect(geoMap().querySelector("rect")).toBeNull();
+    expect(geoMap().querySelectorAll("path.stroke-map-coast.fill-transparent")).toHaveLength(france.land.length);
     expect(geoMap().querySelectorAll("path.fill-place-paper")).toHaveLength(france.land.length);
+    expect(geoMap().querySelector("path.stroke-map-border")).not.toBeNull();
     expect(geoMap().querySelector("path.stroke-map-river")).not.toBeNull();
-    expect(geoMap().querySelector("path.stroke-ink-secondary")).not.toBeNull();
+    expect(geoMap().querySelector("path.fill-map-sea.stroke-map-coast")).not.toBeNull();
     expect(screen.getByTestId("study.reveal")).toBeTruthy();
   });
 
@@ -318,7 +321,7 @@ describe("the Paris map (AC 23)", () => {
   it("water, parks, roads and the metro tracks in their colours; no text before the reveal", async () => {
     await shown([eiffel!, arc!]);
     expect(geoMap().getAttribute("aria-label")).toBe("Map of Paris");
-    expect(geoMap().querySelector("rect.fill-map-sea")).toBeNull();
+    expect(geoMap().querySelector("path.stroke-map-coast")).toBeNull();
     expect(geoMap().querySelectorAll("path.fill-map-water")).toHaveLength(paris.water.length);
     expect(geoMap().querySelectorAll("path.fill-map-park")).toHaveLength(paris.parks.length);
     expect(geoMap().querySelector("path.stroke-map-road")).not.toBeNull();
