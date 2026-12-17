@@ -153,6 +153,8 @@ struct StudyRenders {
 
   /// Spec 056's location cards alone: `-only-testing:ScreenColorTests/StudyRenders/geo()`.
   @Test func geo() throws {
+    let dir = try #require(ProcessInfo.processInfo.environment["LA_CARTE_RENDER_DIR"])
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
     for (name, state) in Self.geoCatalogue {
       for look in Self.looks {
         let view = StudyView(store: Store(initialState: state) { EmptyReducer() })

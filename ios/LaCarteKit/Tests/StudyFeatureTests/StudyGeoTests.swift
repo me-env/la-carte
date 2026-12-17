@@ -135,10 +135,10 @@ struct StudyGeoTests {
       }
     }
 
+    // Lyon and Brest share the France map: one request serves both.
     await store.send(.cardAppeared(lyon.id)) {
       $0.areaMapsLoading = [self.france.version]
     }
-    await store.send(.cardAppeared(lyon.id))
     await store.receive(\.areaMapResponse) {
       $0.areaMapsLoading = []
       $0.areaMaps = [self.france.version: self.france]

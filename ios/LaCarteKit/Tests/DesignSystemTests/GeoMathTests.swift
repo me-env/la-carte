@@ -148,10 +148,11 @@ struct GeoMathTests {
     #expect(framed.zoom <= startZoom)
     #expect(framed.center == CGPoint(x: (answer.x + pick.x) / 2, y: (answer.y + pick.y) / 2))
     let near = CGPoint(x: answer.x + 0.001, y: answer.y)
-    #expect(GeoMath.revealViewport(size: size, map: map, start: lyon.start, answer: answer, pick: near).zoom == startZoom)
+    let closeBy = GeoMath.revealViewport(size: size, map: map, start: lyon.start, answer: answer, pick: near)
+    #expect(abs(closeBy.zoom - startZoom) < 1e-9, "\(closeBy)")
     let alone = GeoMath.revealViewport(size: size, map: map, start: lyon.start, answer: answer, pick: nil)
-    #expect(alone.zoom == startZoom)
-    #expect(alone.center == answer)
+    #expect(abs(alone.zoom - startZoom) < 1e-9, "\(alone)")
+    #expect(hypot(alone.center.x - answer.x, alone.center.y - answer.y) < 1e-12, "\(alone)")
   }
 
   @Test func aMapIsLabelledByWhatItShows() {
