@@ -665,8 +665,6 @@ struct StudyCardView: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .mapCardFrame()
-    // The screen's full width: out through the card's margins.
-    .padding(.horizontal, -Theme.Spacing.m)
     // The screen's left edge stays the back swipe's (spec 038): the map's pan never starts there.
     .overlay(alignment: .leading) {
       Color.clear.frame(width: Self.backSwipeEdge).contentShape(.rect)

@@ -87,10 +87,14 @@ public struct GeoMap: View {
 }
 
 extension View {
-  /// A geo map's slot (spec 056 design notes rev. 1): the screen's full width, fading into the card over
-  /// `mapCardFade` at the top and bottom only, so a sea view never reads as a box. Loading and error states sit in it
-  /// too.
+  /// A geo map's slot (spec 056 design notes rev. 1), the one place its frame is decided: the screen's full width (out
+  /// through the screen's `Spacing.m` margins), fading into the card over `mapCardFade` at the top and bottom only,
+  /// so a sea view never reads as a box. Loading and error states sit in it too.
   public func mapCardFrame() -> some View {
+    mapCardMask().padding(.horizontal, -Theme.Spacing.m)
+  }
+
+  private func mapCardMask() -> some View {
     clipped().mask {
       GeometryReader { proxy in
         let band = Theme.Station.mapCardFade / max(proxy.size.height, 1)
