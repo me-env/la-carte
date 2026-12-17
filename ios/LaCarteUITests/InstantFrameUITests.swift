@@ -387,23 +387,8 @@ final class InstantFrameUITests: XCTestCase {
     return fractional.date(from: withZone) ?? plain.date(from: withZone)
   }
 
+  /// Fresh connection per call (`liveCall`): a reused stale one lost run 49908381223's `POST /cards`.
   private func liveJSON(_ url: String, method: String = "GET", body: String? = nil) -> Any? {
-    var request = URLRequest(url: URL(string: url)!)
-    request.httpMethod = method
-    if let token = ProcessInfo.processInfo.environment["LA_CARTE_API_TOKEN"] {
-      request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-    }
-    if let body {
-      request.httpBody = Data(body.utf8)
-      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    }
-    var result: Data?
-    let done = DispatchSemaphore(value: 0)
-    URLSession.shared.dataTask(with: request) { data, _, _ in
-      result = data
-      done.signal()
-    }.resume()
-    _ = done.wait(timeout: .now() + liveRequestTimeout)
-    return result.flatMap { try? JSONSerialization.jsonObject(with: $0) }
+    liveCall(url, method: method, body: body).1.flatMap { try? JSONSerialization.jsonObject(with: $0) }
   }
 }
