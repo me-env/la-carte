@@ -55,16 +55,14 @@ struct PopLayer: ViewModifier {
       // Background, dim and shadow run under the top bar and the home indicator: no seam where the safe area starts.
       .background {
         ZStack {
-          Rectangle().fill(Theme.background)
-          Rectangle()
-            .fill(Theme.Station.placeTint)
+          ScreenFill(Theme.background)
+          ScreenFill(Theme.Station.placeTint)
             .opacity(isTinted ? 1 : 0)
             .animation(Theme.Motion.standard, value: isTinted)
         }
-        .ignoresSafeArea()
       }
       .overlay {
-        Rectangle().fill(Theme.Pop.dim).ignoresSafeArea().opacity(dim).allowsHitTesting(false)
+        ScreenFill(Theme.Pop.dim).opacity(dim).allowsHitTesting(false)
       }
       .background(alignment: .leading) {
         Rectangle().fill(Theme.Pop.shadow)

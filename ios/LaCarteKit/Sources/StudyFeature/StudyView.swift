@@ -33,7 +33,7 @@ public struct StudyView: View {
         topBar
           .padding(.horizontal, Theme.Spacing.m)
       }
-      .background(Theme.background)
+      .background { ScreenFill(Theme.background) }
       // Spec 051/056 "Pending: Inhale": the whole screen draws in toward a pick waiting for its confirming tap.
       .pendingInhale(isOn: store.isPlacePending, isConfirmed: store.isRevealed)
     .sheet(isPresented: $store.isReportMenuShown) { reportMenu }

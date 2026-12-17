@@ -207,7 +207,7 @@ struct DesignSystemGalleryContent: View {
   /// A small screen holding a pick: drawn in on black (breathing, unless still), or tinted under Reduce Motion.
   private func inhaleTile(theme: AppTheme, scheme: ColorScheme, reduceMotion: Bool = false) -> some View {
     ZStack {
-      Rectangle().fill(reduceMotion ? Theme.Station.placeTint : Theme.background)
+      ScreenFill(reduceMotion ? Theme.Station.placeTint : Theme.background)
       Text("Lyon").font(.meta).foregroundStyle(Theme.ink).frame(maxHeight: .infinity, alignment: .top).padding(.top)
       Circle()
         .fill(Theme.ink)

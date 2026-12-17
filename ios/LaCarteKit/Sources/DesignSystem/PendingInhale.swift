@@ -51,12 +51,11 @@ struct PendingInhale: ViewModifier {
         }
       }
       .modifier(
-        Drawn(scale: scale, ring: isOn ? pick?.point : nil, reduceMotion: reduceMotion, isStill: Self.isStill)
+        Drawn(
+          scale: scale, anchor: anchor, ring: isOn ? pick?.point : nil, reduceMotion: reduceMotion,
+          isStill: Self.isStill
+        )
       )
-      .scaleEffect(scale, anchor: anchor)
-      .background {
-        Rectangle().fill(Theme.Station.placeBackdrop).opacity(scale == 1 ? 0 : 1).ignoresSafeArea()
-      }
       .onChange(of: isOn, initial: true) { _, isOn in
         if isOn { hold() } else { letGo() }
       }
@@ -133,18 +132,23 @@ struct PendingInhale: ViewModifier {
     }
   }
 
-  /// What follows the scale frame by frame: the display-corner silhouette and its rim, and the ring round the pick.
+  /// The scale, frame by frame, and what follows it: the screen's paper takes the display corners (`ScreenFill`) on
+  /// a black backdrop only while drawn in, so a release or cancel never flashes black; the rim and the pick's ring.
   private struct Drawn: ViewModifier, Animatable {
     var scale: CGFloat
+    var anchor: UnitPoint
     /// The pick's point while held.
     let ring: CGPoint?
     let reduceMotion: Bool
     let isStill: Bool
     @Environment(\.colorSchemeContrast) private var contrast
 
-    nonisolated var animatableData: CGFloat {
-      get { scale }
-      set { scale = newValue }
+    nonisolated var animatableData: AnimatablePair<CGFloat, UnitPoint.AnimatableData> {
+      get { AnimatablePair(scale, anchor.animatableData) }
+      set {
+        scale = newValue.first
+        anchor.animatableData = newValue.second
+      }
     }
 
     /// 0 at rest, 1 drawn in; the rim and the ring come in over its first third.
@@ -156,6 +160,7 @@ struct PendingInhale: ViewModifier {
 
     func body(content: Content) -> some View {
       content
+        .environment(\.isInhaled, scale != 1)
         .overlay {
           if let ring {
             let still = reduceMotion || isStill
@@ -172,14 +177,17 @@ struct PendingInhale: ViewModifier {
         }
         .overlay {
           if scale != 1 {
-            silhouette.allowsHitTesting(false).accessibilityHidden(true)
+            rim.allowsHitTesting(false).accessibilityHidden(true)
           }
+        }
+        .scaleEffect(scale, anchor: anchor)
+        .background {
+          Rectangle().fill(Theme.Station.placeBackdrop).opacity(scale == 1 ? 0 : 1).ignoresSafeArea()
         }
     }
 
-    /// A 1 pt rim just inside the display-corner silhouette. The corners themselves aren't cut yet: a
-    /// `destinationOut` cut-out drew as an opaque sheet in the window renders (CALayer.render ignores blend modes).
-    private var silhouette: some View {
+    /// A 1 pt rim just inside the display-corner silhouette.
+    private var rim: some View {
       ConcentricRectangle()
         .stroke(contrast == .increased ? Theme.Station.placeRimHighContrast : Theme.Station.placeRim, lineWidth: 2)
         .clipShape(ConcentricRectangle())
@@ -187,6 +195,34 @@ struct PendingInhale: ViewModifier {
         .ignoresSafeArea()
     }
   }
+}
+
+/// A full-screen fill (paper, tint, dim) for the screen a pending inhale draws in: square at rest, the display's
+/// corners while drawn in, so the black backdrop shows round them. A shape, not a mask or blend mode: window renders
+/// (`CALayer.render`) draw neither.
+public struct ScreenFill<Style: ShapeStyle>: View {
+  let style: Style
+  @Environment(\.isInhaled) private var isInhaled
+
+  public init(_ style: Style) {
+    self.style = style
+  }
+
+  public var body: some View {
+    Group {
+      if isInhaled {
+        ConcentricRectangle().fill(style)
+      } else {
+        Rectangle().fill(style)
+      }
+    }
+    .ignoresSafeArea()
+  }
+}
+
+extension EnvironmentValues {
+  /// The screen is drawn in by a pending inhale (its scale isn't 1).
+  @Entry var isInhaled = false
 }
 
 /// The pick a pending card waits on: its id and its centre, from the map that holds it.
