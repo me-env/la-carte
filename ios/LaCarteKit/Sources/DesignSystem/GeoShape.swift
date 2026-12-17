@@ -187,20 +187,15 @@ enum GeoShape {
     return ring.count >= 3 ? ring : []
   }
 
-  /// A land polygon's rings for the zoom: snapped to `grid`, simplified (a run of one-cell steps becomes one segment,
-  /// so Chaikin doesn't cut a corner every 6 pt), then smoothed. Collapsed rings and islands under `minIsland` across
-  /// are left out.
+  /// A land polygon's rings for the zoom: snapped to `grid`, then smoothed. Collapsed rings and islands under
+  /// `minIsland` across are left out.
   static func land(_ polygon: [[Double]], unitsPerPt: Double) -> [[Double]] {
     let grid = Self.grid * unitsPerPt
     return polygon
       .map { snapRing($0, grid: grid) }
       .filter { !$0.isEmpty }
-      .map { cells in
-        let flat = cells.flatMap { [Double($0.x) * grid, Double($0.y) * grid] }
-        // Closed for Douglas–Peucker (the start kept twice), then open again.
-        return Array(simplify(flat + flat.prefix(2), tolerance: tolerance * unitsPerPt).dropLast(2))
-      }
-      .filter { $0.count >= 6 && extent($0) >= minIsland * unitsPerPt }
+      .map { cells in cells.flatMap { [Double($0.x) * grid, Double($0.y) * grid] } }
+      .filter { extent($0) >= minIsland * unitsPerPt }
       .map { chaikin($0, closed: true, passes: smoothing) }
   }
 

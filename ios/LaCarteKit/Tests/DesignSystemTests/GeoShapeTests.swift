@@ -125,7 +125,7 @@ struct GeoShapeTests {
 
   static let unitsPerPt = 0.001
 
-  @Test func landIsSnappedSimplifiedAndSmoothedSmallRingsLeftOut() throws {
+  @Test func landIsSnappedAndSmoothedSmallRingsLeftOut() throws {
     let island: [Double] = [0, 0, 0.1, 0, 0.1, 0.1, 0, 0.1]
     let speck: [Double] = [0, 0, 0.001, 0, 0.001, 0.001]
     let islet: [Double] = [0.6, 0.6, 0.606, 0.6, 0.606, 0.606, 0.6, 0.606]  // 6 pt across
@@ -134,15 +134,6 @@ struct GeoShapeTests {
     let ring = try #require(shaped.first)
     #expect(ring.count == 4 * 2 * 8)
     #expect(GeoShape.extent(ring) > 0.05)
-  }
-
-  @Test func aStaircaseOfOneCellStepsBecomesOneSegmentBeforeSmoothing() throws {
-    // A right triangle whose 100 pt hypotenuse is a staircase of 6 pt steps: 3 corners, so 3 × 8 points.
-    var triangle: [Double] = []
-    for i in 0...16 { triangle += [Double(i) * 0.006, Double(i) * 0.006, Double(i + 1) * 0.006, Double(i) * 0.006] }
-    triangle += [0.102, 0.102, 0, 0.102]
-    let ring = try #require(GeoShape.land([triangle], unitsPerPt: Self.unitsPerPt).first)
-    #expect(ring.count == 3 * 2 * 8)
   }
 
   @Test func shortRiversAreDroppedTheRestSimplifiedAndSmoothed() throws {
