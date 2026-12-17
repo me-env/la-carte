@@ -10,11 +10,12 @@ After each TestFlight upload, the App Store version waiting for submission (PREP
 editable state; created if there is none) gets:
   1. versionString = --version, and the build attached once App Store Connect has processed it
      (--build, else the newest build of that version);
-  2. What's New = the docs/release-notes.md bullets added since the live App Store version's tag;
+  2. What's New = the listing's What's New block when it says "Version X.Y.Z" for this version (marketing's
+     text), else the docs/release-notes.md bullets added since the live App Store version's tag;
      TestFlight "What to Test" on the build = the bullets added since the previous v* tag;
   3. description, promotional text, keywords and subtitle from docs/marketing/app-store-listing.md;
-  4. with --media DIR (marketing/build-app-store.py's out_dir): the 6.9" screenshots (iphone-6.9-*.png) and the
-     App Preview (app-preview-6.9.mp4) replace the current ones, unless their MD5s already match.
+  4. with --media DIR (marketing/build-app-store.py's out_dir): the 6.9" screenshot set becomes exactly
+     DIR/manifest.json's list, in order, and the App Preview its preview (if any), unless the MD5s already match.
 It never submits for review and never touches pricing, privacy, age rating, URLs or the account.
 A version already submitted (waiting for review, in review, pending release) is left alone.
 
@@ -47,7 +48,7 @@ LISTING = ROOT / "docs/marketing/app-store-listing.md"
 NOTES = "docs/release-notes.md"
 SCREENSHOT_TYPE = "APP_IPHONE_67"  # 6.9" (1320 x 2868); smaller iPhones are scaled from it
 PREVIEW_TYPE = "IPHONE_67"
-POSTER = "00:00:00:09"  # the preview's poster frame (0.3 s, docs/marketing/app-store-media.md)
+POSTER = "00:00:00:09"  # default poster frame (0.3 s); the manifest's poster_frame wins
 # appVersionState values in which the version's metadata and build can still change.
 EDITABLE = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED", "INVALID_BINARY"}
 LIVE = "READY_FOR_DISTRIBUTION"
@@ -151,6 +152,14 @@ def listing() -> dict[str, str]:
             fail(f"{LISTING.relative_to(ROOT)} '{heading}' contains <PUBLIC>: write the text without a URL")
         out[field] = value
     return out
+
+
+def listing_whats_new(version: str) -> str | None:
+    """The listing's What's New block when marketing wrote it for this version ("Version X.Y.Z." under the heading)."""
+    m = re.search(r"^## What's New\b.*?\n(.*?)\n```\n(.*?)\n```", LISTING.read_text(), re.M | re.S)
+    if m and re.search(rf"\bVersion {re.escape(version)}\b", m[1]):
+        return m[2].strip()[:4000]
+    return None
 
 
 def semver(v: str) -> tuple[int, ...]:
@@ -296,7 +305,7 @@ def md5(p: Path) -> str:
     return hashlib.md5(p.read_bytes()).hexdigest()
 
 
-def upload(kind: str, set_rel: str, set_id: str, f: Path, extra: dict | None = None) -> str:
+def upload(kind: str, set_rel: str, set_id: str, f: Path, extra: dict | None = None, poster: str = "") -> str:
     """Reserve, upload the parts, commit. Returns the asset id."""
     data = f.read_bytes()
     attrs = {"fileName": f.name, "fileSize": len(data)} | (extra or {})
@@ -312,7 +321,7 @@ def upload(kind: str, set_rel: str, set_id: str, f: Path, extra: dict | None = N
             fail(f"upload of {f.name}: HTTP {e.code}")
     commit = {"uploaded": True, "sourceFileChecksum": md5(f)}
     if kind == "appPreviews":
-        commit["previewFrameTimeCode"] = POSTER
+        commit["previewFrameTimeCode"] = poster or POSTER
     call("PATCH", f"/v1/{kind}/{res['id']}", {"data": {"type": kind, "id": res["id"], "attributes": commit}})
     return res["id"]
 
@@ -337,18 +346,32 @@ def wait_delivered(kind: str, ids: list[str], minutes: int) -> bool:
     return True
 
 
+def timecode(poster: str) -> str:
+    """The manifest's "HH:MM:SS.ss" → App Store Connect's "HH:MM:SS:FF" (frames at 30 fps)."""
+    h, m, sec = poster.split(":")
+    whole, _, frac = sec.partition(".")
+    return f"{int(h):02d}:{int(m):02d}:{int(whole):02d}:{round(float('0.' + (frac or '0')) * 30):02d}"
+
+
 def sync_media(loc: dict, media: Path) -> tuple[int, bool]:
-    """Replace the 6.9" screenshots and the App Preview when they differ. Returns (screenshots, preview)."""
-    shots = sorted(media.glob("iphone-6.9-*.png"), key=lambda p: int(re.match(r"iphone-6\.9-(\d+)", p.name)[1]))
-    preview = media / "app-preview-6.9.mp4"
-    if not shots:
-        fail(f"{media}: no iphone-6.9-*.png (marketing/build-app-store.py's output)")
-    if len(shots) > 10:
-        fail(f"{media}: {len(shots)} screenshots, App Store Connect takes at most 10")
+    """The 6.9" screenshot set becomes exactly the manifest's list, in order; the App Preview too when the manifest
+    has one (none: the current one stays). Nothing is uploaded when the MD5s already match. Returns (screenshots,
+    preview)."""
+    mf = json.loads((media / "manifest.json").read_text()) if (media / "manifest.json").is_file() else None
+    if not mf:
+        fail(f"{media}: no manifest.json (marketing/build-app-store.py's output, docs/marketing/app-store-media.md)")
+    shots = [media / f for f in mf["screenshots"].get(SCREENSHOT_TYPE, [])]
+    previews = mf.get("previews", {}).get(SCREENSHOT_TYPE, [])
+    preview = [media / x["file"] for x in previews]
+    poster = timecode(previews[0].get("poster_frame", "00:00:00.30")) if previews else POSTER
+    if not shots or not 1 <= len(shots) <= 10:
+        fail(f"{media}/manifest.json: {len(shots)} {SCREENSHOT_TYPE} screenshots (App Store Connect takes 1 to 10)")
+    if missing := [f.name for f in shots + preview if not f.is_file()]:
+        fail(f"{media}: listed in manifest.json but missing: {', '.join(missing)}")
 
     for kind, set_kind, type_attr, type_value, files in [
         ("appScreenshots", "appScreenshotSet", "screenshotDisplayType", SCREENSHOT_TYPE, shots),
-        ("appPreviews", "appPreviewSet", "previewType", PREVIEW_TYPE, [preview] if preview.exists() else []),
+        ("appPreviews", "appPreviewSet", "previewType", PREVIEW_TYPE, preview),
     ]:
         sets = get(f"/v1/appStoreVersionLocalizations/{loc['id']}/{set_kind}s?filter[{type_attr}]={type_value}"
                    f"&include={kind}&limit[{kind}]=10")
@@ -358,10 +381,11 @@ def sync_media(loc: dict, media: Path) -> tuple[int, bool]:
             order = [r["id"] for r in s["relationships"][kind]["data"]]
             existing.sort(key=lambda x: order.index(x["id"]))
         if not files:
-            log(f"= {type_value}: no {kind} in the media set, current ones kept ({len(existing)})")
+            log(f"= {type_value}: no {kind} in the manifest, current ones kept ({len(existing)})")
             continue
         if [x["attributes"]["sourceFileChecksum"] for x in existing] == [md5(f) for f in files] and all(
-                x["attributes"]["assetDeliveryState"]["state"] == "COMPLETE" for x in existing):
+                x["attributes"]["assetDeliveryState"]["state"] == "COMPLETE"
+                and x["attributes"].get("previewFrameTimeCode", poster) == poster for x in existing):
             log(f"= {type_value}: {len(files)} {kind} unchanged")
             continue
         names = ", ".join(f.name for f in files)
@@ -376,12 +400,12 @@ def sync_media(loc: dict, media: Path) -> tuple[int, bool]:
         for x in existing:  # a set holds at most 10: free it first (a failed run is fixed by the next one)
             call("DELETE", f"/v1/{kind}/{x['id']}")
         extra = {"mimeType": "video/mp4"} if kind == "appPreviews" else None
-        ids = [upload(kind, set_kind, s["id"], f, extra) for f in files]
+        ids = [upload(kind, set_kind, s["id"], f, extra, poster) for f in files]
         call("PATCH", f"/v1/{set_kind}s/{s['id']}/relationships/{kind}",
              {"data": [{"type": kind, "id": i} for i in ids]})
         wait_delivered(kind, ids, 20 if kind == "appPreviews" else 10)
         log(f"✓ {type_value}: {len(ids)} {kind} uploaded")
-    return len(shots), preview.exists()
+    return len(shots), bool(preview)
 
 
 def sync_what_to_test(build: dict, locale: str, text: str) -> None:
@@ -422,7 +446,7 @@ def main() -> None:
                key=semver, default=None)
     # Notes: the tag being released (or the working tree for a version not tagged yet).
     ref = tag_ref(version)
-    whats_new = notes_since(tag_ref(live) if live else None, ref)
+    whats_new = listing_whats_new(version) or notes_since(tag_ref(live) if live else None, ref)
     what_to_test = "Thanks for testing! New in this build:\n\n" + notes_since(previous_tag(version), ref) + \
         "\n\nAnything confusing, slow or broken? Send feedback from TestFlight (take a screenshot) and say what " \
         "you expected."

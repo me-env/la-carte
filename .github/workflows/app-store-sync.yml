@@ -58,17 +58,16 @@ jobs:
         run: ci/build-ui-tests.sh "$RUNNER_TEMP/LaCarte.xctestproducts"
       - name: Wait for the simulator
         run: ci/boot-simulator.sh --wait
-      - name: Capture the store stills and the preview session
-        timeout-minutes: 30
+      - name: Capture the store stills and the preview session (one run folder)
+        timeout-minutes: 40
         env:
           UI_TEST_PRODUCTS: ${{ runner.temp }}/LaCarte.xctestproducts
         run: |
-          ci/ui-test.sh scripts/ios-ui-test.sh appstore \
-            -only-testing:LaCarteUITests/MarketingUITests/testMarketing_5_appStore
-          ci/ui-test.sh scripts/ios-ui-test.sh --record appstore-preview \
+          ci/ui-test.sh scripts/ios-ui-test.sh --record appstore \
+            -only-testing:LaCarteUITests/MarketingUITests/testMarketing_5_appStore \
             -only-testing:LaCarteUITests/MarketingUITests/testAppStorePreview
-      - name: Build the screenshots and the App Preview
-        run: uv run marketing/build-app-store.py qa/screenshots build/app-store
+      - name: Build the screenshots, the App Preview and manifest.json
+        run: uv run marketing/build-app-store.py qa/screenshots/appstore build/app-store
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
         with:
           name: app-store-media

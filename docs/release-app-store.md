@@ -138,10 +138,10 @@ done; it runs `ci/asc-sync.py` (uv, ASC REST API, JWT from the `prod` secret `AC
 |---|---|---|
 | Version | the tag (`vX.Y.Z`) | The editable version (`PREPARE_FOR_SUBMISSION`, or rejected) is renamed to it; none → created. A newer pending version, or one already submitted (waiting for review, in review, pending release), is left alone with a warning. |
 | Build | the upload's build number | Waits until `VALID` (up to 30 min), then attached. |
-| What's New | `docs/release-notes.md` | The bullets added since the tag of the version live on the App Store (`READY_FOR_DISTRIBUTION`). None: "Bug fixes and improvements." |
+| What's New | `docs/marketing/app-store-listing.md`, else `docs/release-notes.md` | Marketing's block when the text above it says "Version X.Y.Z" for the synced version; otherwise the release-notes bullets added since the tag of the version live on the App Store (`READY_FOR_DISTRIBUTION`). None: "Bug fixes and improvements." |
 | TestFlight What to Test | `docs/release-notes.md` | The bullets added since the previous `vX.Y.Z` tag, between a thank-you line and the feedback line, on the build. |
 | Description, promotional text, keywords, subtitle | `docs/marketing/app-store-listing.md` | The first code block under each heading (marketing owns the text; a block with `<PUBLIC>` fails the sync). |
-| Screenshots (`APP_IPHONE_67`) and App Preview (`IPHONE_67`, poster `00:00:00:09`) | captured from the tagged commit | Job `media` (`xcode-27`, iPhone 17 Pro Max): the "Reproduce" UI tests of `docs/marketing/app-store-media.md`, then `marketing/build-app-store.py` → artifact `app-store-media` (30 days). The whole set is replaced when the files' MD5s differ from App Store Connect's `sourceFileChecksum`s; a failed media job keeps the current media (warning). |
+| Screenshots (`APP_IPHONE_67`) and App Preview (`IPHONE_67`) | captured from the tagged commit | Job `media` (`xcode-27`, an iPhone 17 Pro Max it creates): `testMarketing_5_appStore` and `testAppStorePreview` in one `--record` run, then `marketing/build-app-store.py` → artifact `app-store-media` (30 days) with `manifest.json` (contract: `docs/marketing/app-store-media.md` "Output contract"). The set becomes exactly the manifest's list, in order; the preview too, with its poster frame (`00:00:00.30` → ASC `00:00:00:09`, 30 fps); no preview in the manifest keeps the current one. Nothing is uploaded when the MD5s match App Store Connect's `sourceFileChecksum`s; a failed media job keeps the current media (warning). |
 
 Never touched: submission for review (the user says go), pricing and availability, App Privacy, age rating, URLs,
 review information, the account. Every field is compared first and only changes are written, so a re-run is safe.
@@ -154,7 +154,8 @@ AC_API_KEY_PATH=…/AuthKey_<KEY_ID>.p8 uv run ci/asc-sync.py --version 1.0.11 [
 ```
 
 Run from the tag so the listing, notes and screenshots are the release's. Locally `--media` takes a folder built
-by `marketing/build-app-store.py`; without it media are left alone (the Mac can't run the simulator today).
+by `marketing/build-app-store.py` (with its `manifest.json`); without it media are left alone (the Mac can't run
+the simulator today).
 
 ## User actions, smallest first
 

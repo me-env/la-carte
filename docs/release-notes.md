@@ -3,7 +3,8 @@
 What users see in the App Store's "What's New" and in TestFlight's "What to Test". `ci/asc-sync.py` builds them
 from the bullets under "Changes" after each TestFlight upload (`docs/release-app-store.md` "Pending version sync").
 What's New gets the bullets added since the tag of the version live on the App Store, What to Test the bullets
-added since the previous `vX.Y.Z` tag.
+added since the previous `vX.Y.Z` tag. Marketing can override What's New for one version with the What's New block
+of `docs/marketing/app-store-listing.md` ("Version X.Y.Z" above it).
 
 When a change users will notice in the iOS app (or the service behind it) merges to main, add **one bullet at the
 top**: plain English, short, what the user can now do. No spec numbers, file names or internal words ("MCP" is
