@@ -581,7 +581,7 @@ struct DecodingTests {
     #expect(cards.map { $0.fields["name"] } == ["Lyon", "Brest", "Eiffel Tower", "Arc de Triomphe", "Tokyo"])
     #expect(cards.map(\.geo?.angle) == [.place, .name, .place, .name, .place])
     let lyon = try #require(cards[0].geo)
-    #expect((lyon.angle, lyon.map, lyon.version) == (.place, "france", "a72a4703b052"))
+    #expect((lyon.angle, lyon.map, lyon.version) == (.place, "france", "1c7a728281cb"))
     #expect(abs(lyon.lat - 45.764) < 1e-9 && abs(lyon.lon - 4.8357) < 1e-9)
     #expect(abs(lyon.start.x - 0.442906) < 1e-9 && abs(lyon.start.y + 0.053967) < 1e-9)
     #expect(abs(lyon.start.halfWidth - 0.334444) < 1e-9)
@@ -615,14 +615,16 @@ struct DecodingTests {
       #expect(map == mock, "\(file)")
     }
     let france = AreaMap.franceFixture
-    #expect(france.version == "a72a4703b052")
+    #expect(france.version == "1c7a728281cb")
     #expect((france.lat0, france.lon0, france.degPerUnit) == (46.2, 2.2, 5.378))
     #expect((france.maxZoom, france.startKm, france.rightKm, france.closeKm) == (24, 200, 20, 60))
     #expect(!france.land.isEmpty && !france.rivers.isEmpty && !france.borders.isEmpty)
     #expect(france.tracks.isEmpty && france.lines.isEmpty)
     let paris = AreaMap.parisFixture
     #expect(paris.land.isEmpty && paris.tracks.count == 380 && paris.lines.count == 16)
-    #expect(AreaMap.worldFixture.maxZoom == 128)
+    #expect(france.land.count == 97)
+    #expect(AreaMap.worldFixture.version == "f174d6dcf434")
+    #expect(AreaMap.worldFixture.maxZoom == 128 && AreaMap.worldFixture.land.count == 316)
   }
 
   /// A card from a server before spec 056 has no `geo`; one with an angle this build doesn't know is skipped.

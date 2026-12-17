@@ -202,8 +202,24 @@ public enum Theme {
     /// Between a mark's outer edge and its revealed name.
     public static let placeLabelGap: CGFloat = 4
     public static let placeResultFont = Font.subheadline
-    /// The card's paper while a dot is selected: one step deeper than `background`, never a hue.
+    /// The card's paper while a pick waits for its confirming tap under Reduce Motion (else the screen inhales): one
+    /// step deeper than `background`, never a hue.
     public static let placeTint = ThemeColor(light: 0xE8EBE1, dark: 0x252525, forest: 0x16241B)
+
+    // Pending: Inhale (spec 051 design notes): while a pick waits, the whole screen draws in toward it and breathes.
+    /// Behind the drawn-in screen in every theme: the black the system shows behind a sheet's parent.
+    public static let placeBackdrop = ThemeColor(light: 0x000000, dark: 0x000000, forest: 0x000000)
+    /// The drawn-in screen's 1 pt edge against the black (none in light, whose paper already separates); white 25 %
+    /// under Increase Contrast.
+    public static let placeRim = ThemeColor(light: .clear, dark: .white.opacity(0.13), forest: .white.opacity(0.13))
+    public static let placeRimHighContrast = ThemeColor(
+      light: .clear, dark: .white.opacity(0.25), forest: .white.opacity(0.25)
+    )
+    /// The screen's scale while held: the breath's deepest and shallowest points.
+    public static let pendingInhaleScale: ClosedRange<CGFloat> = 0.963...0.973
+    /// The ring round the pick that says where to tap: its diameter at the deepest breath, ×1.06 at the shallowest.
+    public static let pendingRing: CGFloat = 34
+    public static let pendingRingWidth: CGFloat = 1.5
 
     /// The place map's size at `zoom`: the range's bottom at 1×, its top at `maxZoom`, log-linear between (4× is
     /// halfway on the Paris network), held at the ends while a pinch rubber-bands past them. A geo map passes its own
@@ -215,16 +231,27 @@ public enum Theme {
       return range.lowerBound + (range.upperBound - range.lowerBound) * t
     }
 
-    // The geo map (spec 056 "Design notes"): a location card's map of France, Paris or the world, with 054's frame.
-    /// The sea and lakes: one step deeper than `mapWater`, so the coast stays readable on `placeTint`.
+    // The geo map (spec 056 "Design notes", revision 2): a line map in the metro language, no fills, fixed widths.
+    /// Lakes on France and the world: the water, with a `geoShore` of `mapCoast` round it.
     public static let mapSea = ThemeColor(light: 0xC2D6E2, dark: 0x263846, forest: 0x18393A)
-    /// Rivers (France): their own blue, a step stronger than the sea in dark and forest, so they read at 1.5 pt.
-    public static let mapRiver = ThemeColor(light: 0x8AAEC4, dark: 0x3E5A70, forest: 0x2F6461)
-    public static let placeRiver: ClosedRange<CGFloat> = 1...2.5
-    /// Land borders only (coasts are the land/sea step), in `secondaryInk`.
-    public static let placeBorder: ClosedRange<CGFloat> = 0.5...1.5
-    /// A geo map runs the screen's full width and fades into the card over this band at its top and bottom only.
-    public static let mapCardFade: CGFloat = 48
+    /// The coast, the one strong line (3.1 / 7.2 / 5.8:1 on `background`).
+    public static let mapCoast = ThemeColor(light: 0x6E93AC, dark: 0x86ABC6, forest: 0x6A9C97)
+    /// Rivers: second to the coast, above the borders (dark lifted to 3.1:1 so a river reads over a border).
+    public static let mapRiver = ThemeColor(light: 0x8AAEC4, dark: 0x4A6C88, forest: 0x2F6461)
+    /// Land borders, the quietest line (1.8 / 2.3 / 2.1:1); `secondaryInk` under Increase Contrast.
+    public static let mapBorder = ThemeColor(light: 0xBDBDB7, dark: 0x555553, forest: 0x3D5044)
+    /// Visible widths, pt, fixed (not on `placeSize`'s curve). The coast is stroked at twice its width under the
+    /// land's paper fill, so only its sea-side half shows.
+    public static let geoCoast: CGFloat = 2.75
+    public static let geoRiver: CGFloat = 1.5
+    public static let geoBorder: CGFloat = 1.25
+    public static let geoShore: CGFloat = 1.5
+    /// A geo map runs the screen's full width and fades into the card on all four sides: this band at the top and
+    /// bottom, `mapCardFadeX` at the sides.
+    public static let mapCardFadeY: CGFloat = 80
+    public static func mapCardFadeX(width: CGFloat) -> CGFloat {
+      min(max(48, 0.1 * width), 112)
+    }
     /// 054's map height, shrinking to the height left (down to `placeMapMinHeight`) on short screens.
     public static let placeMapHeight: CGFloat = 470
     public static let placeMapMinHeight: CGFloat = 240

@@ -43,7 +43,7 @@ struct PopLayer: ViewModifier {
 
   var role: Role
   var width: CGFloat
-  /// A selected dot on a place card shifts the paper one step deeper (spec 051), a fade (Reduce Motion safe).
+  /// A pick waiting for its confirming tap shifts the paper one step deeper under Reduce Motion (spec 051), a fade.
   var isTinted = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 

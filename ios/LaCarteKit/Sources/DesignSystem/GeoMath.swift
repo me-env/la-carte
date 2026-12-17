@@ -47,11 +47,6 @@ public enum GeoMath {
     return "\(distanceText(km)) away"
   }
 
-  /// Whether the pin is "Right": the revealed card keeps no pick mark then (AC 15).
-  public static func isRight(map: AreaMap, target: Geo, pick: CGPoint) -> Bool {
-    haversineKm(unproject(map, pick), (target.lat, target.lon)) <= map.rightKm
-  }
-
   /// A card's first view in a frame of `size`: centred on `start`, `start.halfWidth` units to the nearer edges, so
   /// zoom `1 / halfWidth`; the centre within −1…1, the zoom within 1…`maxZoom`.
   public static func startViewport(_ start: GeoStart, map: AreaMap, size: CGSize) -> PlaceMap.Viewport {

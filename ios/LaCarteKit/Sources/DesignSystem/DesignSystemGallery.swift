@@ -84,6 +84,17 @@ struct DesignSystemGalleryContent: View {
         transitSection
       }
 
+      // Spec 051/056 "Pending: Inhale": a held pick in each theme, and the Reduce Motion tint.
+      section("Pending inhale") {
+        HStack(spacing: Theme.Spacing.s) {
+          inhaleTile(theme: .light, scheme: .light)
+          inhaleTile(theme: .dark, scheme: .dark)
+          inhaleTile(theme: .forest, scheme: .dark)
+          inhaleTile(theme: .light, scheme: .light, reduceMotion: true)
+        }
+        .accessibilityIdentifier("gallery.inhale")
+      }
+
       section("Buttons") {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
           HStack(spacing: Theme.Spacing.m) {
@@ -191,6 +202,24 @@ struct DesignSystemGalleryContent: View {
       Text(name).font(.meta).foregroundStyle(Theme.secondaryInk)
     }
     .accessibilityIdentifier("gallery.logo.\(name)")
+  }
+
+  /// A small screen holding a pick: drawn in on black (breathing, unless still), or tinted under Reduce Motion.
+  private func inhaleTile(theme: AppTheme, scheme: ColorScheme, reduceMotion: Bool = false) -> some View {
+    ZStack {
+      Rectangle().fill(reduceMotion ? Theme.Station.placeTint : Theme.background)
+      Text("Lyon").font(.meta).foregroundStyle(Theme.ink).frame(maxHeight: .infinity, alignment: .top).padding(.top)
+      Circle()
+        .fill(Theme.ink)
+        .frame(width: Theme.Station.placeSelected, height: Theme.Station.placeSelected)
+        .pendingInhalePick(id: "lyon")
+        .offset(x: 12, y: 20)
+    }
+    .pendingInhale(isOn: true, isConfirmed: false)
+    .frame(height: 150)
+    .environment(\._accessibilityReduceMotion, reduceMotion)
+    .environment(\.appTheme, theme)
+    .environment(\.colorScheme, scheme)
   }
 
   private var swatchRow: some View {

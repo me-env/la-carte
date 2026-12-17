@@ -3,8 +3,9 @@ import SwiftUI
 import UIKit
 
 /// A location card's map (spec 056): France, Paris or the world with no text on it, to pan, pinch and, on a place
-/// card, pin. 051's place map manners (constant strokes along `placeSize`, the scroll view's gestures, the pin, its
-/// tint and the reveal framing) on the server's area map; names appear only once revealed.
+/// card, pin. 051's place map manners (the scroll view's gestures, the pin, the pending inhale and the reveal framing)
+/// on the server's area map; France and the world as a line map (design notes revision 2), Paris as 051's base. Names
+/// appear only once revealed.
 public struct GeoMap: View {
   let map: AreaMap
   let start: GeoStart
@@ -48,7 +49,7 @@ public struct GeoMap: View {
     let textSize = min(dynamicTypeSize, .xxxLarge)
     ZStack {
       Drawing(
-        map: map, paths: cache.paths(map), viewport: viewport, target: target, pin: pin, answer: answer,
+        map: map, cache: cache, viewport: viewport, target: target, pin: pin, answer: answer,
         labelsAnswer: labelsAnswer, showsMarker: showsMarker, highContrast: contrast == .increased,
         measure: .system(UIContentSizeCategory(textSize)), reduceMotion: reduceMotion
       )
@@ -68,8 +69,13 @@ public struct GeoMap: View {
       if isFirst { viewport = GeoMath.startViewport(start, map: map, size: size) }
       viewport = answer == nil ? viewport.clamped() : framed(viewport)
     }
-    .onChange(of: answer) {
-      withAnimation(reduceMotion ? nil : Theme.Motion.standard) { viewport = framed(viewport) }
+    // A confirmed pin's framing waits for the inhale's release to peak.
+    .onChange(of: HeldReveal(isHeld: pin != nil && answer == nil, answer: answer)) { old, new in
+      guard old.answer != new.answer else { return }
+      Task {
+        if old.isHeld && !reduceMotion { try? await Task.sleep(for: PendingInhale.reframeDelay) }
+        withAnimation(reduceMotion ? nil : Theme.Motion.standard) { viewport = framed(viewport) }
+      }
     }
     .dynamicTypeSize(textSize)
   }
@@ -87,34 +93,48 @@ public struct GeoMap: View {
 }
 
 extension View {
-  /// A geo map's slot (spec 056 design notes rev. 1), the one place its frame is decided: the screen's full width (out
-  /// through the screen's `Spacing.m` margins), fading into the card over `mapCardFade` at the top and bottom only,
-  /// so a sea view never reads as a box. Loading and error states sit in it too.
+  /// A geo map's slot (spec 056 design notes revision 2), the one place its frame is decided: the screen's full width
+  /// (out through the screen's `Spacing.m` margins), fading into the card on all four sides, so the map never reads as
+  /// a box. Two nested masks, vertical around horizontal. Loading and error states sit in it too.
   public func mapCardFrame() -> some View {
-    mapCardMask().padding(.horizontal, -Theme.Spacing.m)
-  }
-
-  private func mapCardMask() -> some View {
-    clipped().mask {
-      GeometryReader { proxy in
-        let band = Theme.Station.mapCardFade / max(proxy.size.height, 1)
-        LinearGradient(
-          stops: [
-            .init(color: .clear, location: 0), .init(color: .black, location: band),
-            .init(color: .black, location: 1 - band), .init(color: .clear, location: 1),
-          ],
-          startPoint: .top, endPoint: .bottom
-        )
+    clipped()
+      .mask {
+        GeometryReader { proxy in
+          mapCardFade(Theme.Station.mapCardFadeX(width: proxy.size.width), of: proxy.size.width, .leading, .trailing)
+        }
       }
-    }
+      .mask {
+        GeometryReader { proxy in
+          mapCardFade(Theme.Station.mapCardFadeY, of: proxy.size.height, .top, .bottom)
+        }
+      }
+      .padding(.horizontal, -Theme.Spacing.m)
   }
+}
+
+/// Clear at both ends, opaque `band` in from each.
+private func mapCardFade(_ band: CGFloat, of length: CGFloat, _ start: UnitPoint, _ end: UnitPoint) -> LinearGradient {
+  let fraction = min(band / max(length, 1), 0.5)
+  return LinearGradient(
+    stops: [
+      .init(color: .clear, location: 0), .init(color: .black, location: fraction),
+      .init(color: .black, location: 1 - fraction), .init(color: .clear, location: 1),
+    ],
+    startPoint: start, endPoint: end
+  )
+}
+
+/// A map's reveal and whether a pick was held just before it: the framing then waits for the inhale's release.
+struct HeldReveal: Equatable {
+  var isHeld: Bool
+  var answer: String?
 }
 
 extension GeoMap {
   /// Everything drawn, from one viewport: animatable, so the reveal framing moves the map and its marks together.
   private struct Drawing: View, Animatable {
     let map: AreaMap
-    let paths: Paths
+    let cache: PathCache
     nonisolated var viewport: PlaceMap.Viewport
     let target: CGPoint
     let pin: CGPoint?
@@ -134,14 +154,19 @@ extension GeoMap {
       }
     }
 
-    /// The land, casings and halos: the card's paper, tinted while a pin waits for its confirming tap.
-    private var paper: ThemeColor { pin != nil && answer == nil ? Theme.Station.placeTint : Theme.background }
+    /// The land, casings and halos: the card's paper, tinted while a pin waits for its confirming tap under Reduce
+    /// Motion (else the screen inhales).
+    private var paper: ThemeColor {
+      pin != nil && answer == nil && reduceMotion ? Theme.Station.placeTint : Theme.background
+    }
+    private var paths: Paths { cache.paths(map) }
     private var marks: PlaceMarks { PlaceMarks(paper: paper) }
 
     var body: some View {
       ZStack {
-        Canvas { context, size in
-          drawBase(&context, size: size)
+        let shapes = paths.isArea && viewport.scale > 0 ? cache.shapes(map, unitsPerPt: unitsPerPt) : nil
+        Canvas { context, _ in
+          drawBase(&context, shapes: shapes)
           drawTracks(&context)
         }
         .accessibilityHidden(true)
@@ -150,6 +175,7 @@ extension GeoMap {
             .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
             .position(point(pin))
             .id("\(pin.x),\(pin.y)")
+            .pendingInhalePick(id: "\(pin.x),\(pin.y)")
             .accessibilityElement()
             .accessibilityLabel("Your pin")
             .accessibilityIdentifier("study.geo.pin")
@@ -190,40 +216,56 @@ extension GeoMap {
       Theme.Station.placeSize(range, zoom: viewport.zoom, maxZoom: map.maxZoom)
     }
 
-    /// Sea, land, lakes, parks, roads, rivers, borders (the design notes' order). A map with land is an island in the
-    /// sea; Paris (no land) is 051's base on the paper.
-    private func drawBase(_ context: inout GraphicsContext, size frame: CGSize) {
+    /// One screen point in map units at the zoom's half-octave bucket: what France and the world are shaped for.
+    private var unitsPerPt: Double {
+      Double(viewport.zoom / (viewport.scale * GeoShape.zoomBucket(Double(viewport.zoom))))
+    }
+
+    /// France and the world (design notes revision 2): the land's coast stroked at twice its width, the land filled
+    /// with the paper over it, then borders, rivers and lakes. Paris (051's base): water, parks, roads.
+    private func drawBase(_ context: inout GraphicsContext, shapes: Shapes?) {
       let scale = viewport.scale
       let transform = CGAffineTransform(
         a: scale, b: 0, c: 0, d: scale, tx: viewport.size.width / 2 - viewport.center.x * scale,
         ty: viewport.size.height / 2 - viewport.center.y * scale
       )
       let even = FillStyle(eoFill: true)
-      let hasLand = !paths.land.isEmpty
-      if hasLand {
-        context.fill(Path(CGRect(origin: .zero, size: frame)), with: .style(Theme.Station.mapSea))
-        for land in paths.land {
+      func line(_ width: CGFloat) -> StrokeStyle { StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round) }
+      if let shapes {
+        for coast in shapes.land {
+          context.stroke(
+            coast.applying(transform), with: .style(Theme.Station.mapCoast),
+            style: StrokeStyle(lineWidth: 2 * Theme.Station.geoCoast, lineJoin: .round)
+          )
+        }
+        for land in shapes.land {
           context.fill(land.applying(transform), with: .style(paper), style: even)
         }
+        context.stroke(
+          shapes.borders.applying(transform), with: .style(highContrast ? Theme.secondaryInk : Theme.Station.mapBorder),
+          style: line(Theme.Station.geoBorder)
+        )
+        context.stroke(
+          shapes.rivers.applying(transform), with: .style(Theme.Station.mapRiver), style: line(Theme.Station.geoRiver)
+        )
+        for lake in shapes.lakes {
+          let lake = lake.applying(transform)
+          context.fill(lake, with: .style(Theme.Station.mapSea), style: even)
+          context.stroke(
+            lake, with: .style(Theme.Station.mapCoast),
+            style: StrokeStyle(lineWidth: Theme.Station.geoShore, lineJoin: .round)
+          )
+        }
+        return
       }
       for water in paths.water {
-        context.fill(
-          water.applying(transform), with: .style(hasLand ? Theme.Station.mapSea : Theme.Station.mapWater), style: even
-        )
+        context.fill(water.applying(transform), with: .style(Theme.Station.mapWater), style: even)
       }
       for park in paths.parks {
         context.fill(park.applying(transform), with: .style(Theme.Station.mapPark), style: even)
       }
-      func line(_ width: CGFloat) -> StrokeStyle { StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round) }
       context.stroke(
         paths.roads.applying(transform), with: .style(Theme.Station.mapRoadColor), style: line(size(Theme.Station.placeRoad))
-      )
-      context.stroke(
-        paths.rivers.applying(transform), with: .style(Theme.Station.mapRiver), style: line(size(Theme.Station.placeRiver))
-      )
-      context.stroke(
-        paths.borders.applying(transform), with: .style(highContrast ? Theme.ink : Theme.secondaryInk),
-        style: line(size(Theme.Station.placeBorder))
       )
     }
 
@@ -271,49 +313,55 @@ extension GeoMap {
     }
   }
 
-  /// The area map's layers as unit paths, built once per map: a frame only transforms them. One path per polygon, so
-  /// two that overlap don't cut each other (even-odd).
+  /// Paris's layers as unit paths, and France's and the world's borders and rivers joined into long lines, built
+  /// once per map: a frame only transforms them. One path per polygon, so two that overlap don't cut each other
+  /// (even-odd).
   struct Paths {
-    var land: [Path]
+    /// France and the world have land; Paris is a city base.
+    var isArea: Bool
     var water: [Path]
     var parks: [Path]
     var roads: Path
-    var rivers: Path
-    var borders: Path
     var tracks: [(lines: [String], points: [CGPoint])]
+    var borders: [[Double]]
+    var rivers: [[Double]]
 
     init(_ map: AreaMap) {
-      func polygon(_ rings: [[Double]]) -> Path {
-        Path { path in
-          for ring in rings {
-            path.addLines(Self.points(ring))
-            path.closeSubpath()
-          }
-        }
-      }
-      func polylines(_ lines: [[Double]]) -> Path {
-        Path { path in
-          for line in lines { path.addLines(Self.points(line)) }
-        }
-      }
-      land = map.land.map(polygon)
-      water = map.water.map(polygon)
-      parks = map.parks.map(polygon)
-      roads = polylines(map.roads)
-      rivers = polylines(map.rivers)
-      borders = polylines(map.borders)
-      tracks = map.tracks.map { ($0.lines, Self.points($0.points)) }
-    }
-
-    private static func points(_ flat: [Double]) -> [CGPoint] {
-      stride(from: 0, to: flat.count - 1, by: 2).map { CGPoint(x: flat[$0], y: flat[$0 + 1]) }
+      isArea = !map.land.isEmpty
+      water = isArea ? [] : map.water.map { Path(rings: $0, closed: true) }
+      parks = map.parks.map { Path(rings: $0, closed: true) }
+      roads = Path(rings: map.roads, closed: false)
+      tracks = map.tracks.map { ($0.lines, Path.points($0.points)) }
+      // Joined once: smoothed as wholes, and a short piece between two long ones isn't dropped as a stub.
+      borders = GeoShape.joinLines(map.borders)
+      rivers = GeoShape.joinLines(map.rivers)
     }
   }
 
-  /// The last map's paths: thousands of shapes are too many to rebuild on every frame of a pan.
+  /// France's or the world's layers shaped for one zoom bucket (`GeoShape`), as unit paths.
+  struct Shapes {
+    /// Every land ring, stroked as the coast and filled with the paper.
+    var land: [Path]
+    var borders: Path
+    var rivers: Path
+    var lakes: [Path]
+
+    init(_ map: AreaMap, paths: Paths, unitsPerPt: Double) {
+      land = map.land.map { Path(rings: GeoShape.land($0, unitsPerPt: unitsPerPt), closed: true) }
+      borders = Path(rings: GeoShape.lines(paths.borders, unitsPerPt: unitsPerPt, minPt: 0), closed: false)
+      rivers = Path(
+        rings: GeoShape.lines(paths.rivers, unitsPerPt: unitsPerPt, minPt: GeoShape.minRiver), closed: false
+      )
+      lakes = map.water.map { Path(rings: GeoShape.lake($0, unitsPerPt: unitsPerPt), closed: true) }
+    }
+  }
+
+  /// The last map's paths and shapes: thousands of shapes are too many to rebuild on every frame of a pan, so they're
+  /// rebuilt per map and per zoom bucket.
   @MainActor
-  private final class PathCache {
+  final class PathCache {
     private var last: (version: String, paths: Paths)?
+    private var shaped: (version: String, unitsPerPt: Double, shapes: Shapes)?
 
     func paths(_ map: AreaMap) -> Paths {
       if let last, last.version == map.version { return last.paths }
@@ -321,5 +369,27 @@ extension GeoMap {
       last = (map.version, paths)
       return paths
     }
+
+    func shapes(_ map: AreaMap, unitsPerPt: Double) -> Shapes {
+      if let shaped, shaped.version == map.version, shaped.unitsPerPt == unitsPerPt { return shaped.shapes }
+      let shapes = Shapes(map, paths: paths(map), unitsPerPt: unitsPerPt)
+      shaped = (map.version, unitsPerPt, shapes)
+      return shapes
+    }
+  }
+}
+
+extension Path {
+  /// Flat `[x0, y0, x1, y1, …]` lines in one path, each closed or not.
+  fileprivate init(rings: [[Double]], closed: Bool) {
+    self.init()
+    for ring in rings {
+      addLines(Self.points(ring))
+      if closed { closeSubpath() }
+    }
+  }
+
+  fileprivate static func points(_ flat: [Double]) -> [CGPoint] {
+    stride(from: 0, to: flat.count - 1, by: 2).map { CGPoint(x: flat[$0], y: flat[$0 + 1]) }
   }
 }

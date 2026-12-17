@@ -1,11 +1,11 @@
 import APIClient
 import ComposableArchitecture
-import DesignSystem
 import Foundation
 import SwiftUI
 import Testing
 
 @testable import CurvesFeature
+@testable import DesignSystem
 @testable import SettingsFeature
 @testable import StudyFeature
 
@@ -161,6 +161,34 @@ struct StudyRenders {
           .environment(\._accessibilityReduceMotion, true)
         _ = try Screen(view, look, name: "study-geo-\(name)")
       }
+    }
+    try Self.renderInhale(Self.geoCatalogue.first { $0.name == "place-pinned" }!.state, name: "study-geo-place-pinned")
+  }
+
+  /// Spec 051/056 "Pending: Inhale": Châtelet's place card with a dot selected and Lyon's with a pin dropped, held
+  /// still at the breath's deepest point (`screen-study-<card>-inhale-…png`), and the Reduce Motion tint
+  /// (`…-reducemotion-…png`): `-only-testing:ScreenColorTests/StudyRenders/placePending()`.
+  @Test func placePending() throws {
+    let place = Self.catalogue.first { $0.name == "place-selected" }!.state
+    let geo = Self.geoCatalogue.first { $0.name == "place-pinned" }!.state
+    for (name, state) in [("study-place-selected", place), ("study-geo-place-pinned", geo)] {
+      try Self.renderInhale(state, name: name)
+      for look in Self.looks {
+        let view = StudyView(store: Store(initialState: state) { EmptyReducer() })
+          .environment(\._accessibilityReduceMotion, true)
+        _ = try Screen(view, look, name: "\(name)-reducemotion")
+      }
+    }
+  }
+
+  /// A pending state with motion on, the inhale settled.
+  static func renderInhale(_ state: StudyFeature.State, name: String) throws {
+    let dir = try #require(ProcessInfo.processInfo.environment["LA_CARTE_RENDER_DIR"])
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    PendingInhale.isStill = true
+    defer { PendingInhale.isStill = false }
+    for look in Self.looks {
+      _ = try Screen(StudyView(store: Store(initialState: state) { EmptyReducer() }), look, name: "\(name)-inhale")
     }
   }
 

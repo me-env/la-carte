@@ -9,7 +9,8 @@ import UIKit
 /// (spec 052) draws on it too: started on its window, with its target, offered names and roundels.
 public struct PlaceMap: View {
   let map: NetworkMap
-  /// The dot picked on the hidden card: it takes the solid mark, and the paper takes `placeTint`.
+  /// The dot picked on the hidden card: it takes the solid mark, and the screen inhales toward it (the paper takes
+  /// `placeTint` under Reduce Motion).
   let selected: String?
   /// A wrong pick, revealed.
   let pick: String?
@@ -96,8 +97,13 @@ public struct PlaceMap: View {
         viewport = answer == nil ? viewport.clamped() : framed(viewport)
       }
     }
-    .onChange(of: answer) {
-      withAnimation(reduceMotion ? nil : Theme.Motion.standard) { viewport = framed(viewport) }
+    // A confirmed pick's framing waits for the inhale's release to peak.
+    .onChange(of: HeldReveal(isHeld: selected != nil && answer == nil, answer: answer)) { old, new in
+      guard old.answer != new.answer else { return }
+      Task {
+        if old.isHeld && !reduceMotion { try? await Task.sleep(for: PendingInhale.reframeDelay) }
+        withAnimation(reduceMotion ? nil : Theme.Motion.standard) { viewport = framed(viewport) }
+      }
     }
     .onChange(of: viewport) {
       guard !hasMoved, let start = start(viewport.size), viewport.hasMoved(from: start) else { return }
@@ -173,8 +179,9 @@ extension PlaceMap {
       }
     }
 
-    /// The dots' fill, casings and halos: the card's paper, tinted while a dot is selected.
-    private var paper: ThemeColor { selected == nil ? Theme.background : Theme.Station.placeTint }
+    /// The dots' fill, casings and halos: the card's paper, tinted while a dot is selected under Reduce Motion (else
+    /// the screen inhales).
+    private var paper: ThemeColor { selected != nil && reduceMotion ? Theme.Station.placeTint : Theme.background }
 
     var body: some View {
       let labels = labels()
@@ -191,6 +198,7 @@ extension PlaceMap {
             .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
             .position(point(selected))
             .id(selected)
+            .pendingInhalePick(id: "\(selected)")
             .accessibilityElement()
             .accessibilityLabel("Selected station")
             .accessibilityIdentifier("study.place.selected")

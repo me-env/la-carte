@@ -555,8 +555,8 @@ struct StudyCardView: View {
       placeResult(place)
     }
     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-    // Selecting a dot and moving the selection; confirming is felt as the reveal.
-    .sensoryFeedback(.selection, trigger: isPast ? nil : store.placePick) { _, new in new != nil }
+    // Selecting a dot and moving the selection; confirming is felt with the inhale's release (`StudyView`).
+    .sensoryFeedback(.impact(weight: .light), trigger: isPast ? nil : store.placePick) { _, new in new != nil }
     .onAppear {
       if !isPast { store.send(.cardAppeared(card.id)) }
     }
@@ -627,8 +627,8 @@ struct StudyCardView: View {
     }
     .padding(.bottom, 2 * Theme.Station.placeOpticalLift)
     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-    // Dropping and moving the pin; confirming is felt as the reveal.
-    .sensoryFeedback(.selection, trigger: isPast ? nil : store.geoPin) { _, new in new != nil }
+    // Dropping and moving the pin; confirming is felt with the inhale's release (`StudyView`).
+    .sensoryFeedback(.impact(weight: .light), trigger: isPast ? nil : store.geoPin) { _, new in new != nil }
     .onAppear {
       if !isPast { store.send(.cardAppeared(card.id)) }
     }
@@ -639,14 +639,15 @@ struct StudyCardView: View {
 
   /// The map once its area map is here; a spinner until then, or the error and a retry, in the same slot.
   private func geoMap(_ geo: Geo) -> some View {
-    ZStack {
+    let canPin = geo.angle == .place && !isPast
+    return ZStack {
       if let map = store.areaMaps[geo.version] {
         GeoMap(
           map: map, start: geo.start, target: GeoMath.project(map, lat: geo.lat, lon: geo.lon), pin: geoPin(on: map, geo),
           answer: isRevealed ? card.fields["name"] ?? "" : nil, labelsAnswer: geo.angle == .place,
           showsMarker: geo.angle == .name,
-          onTap: geo.angle == .place && !isPast ? { store.send(.geoMapTapped($0)) } : nil,
-          onPinTap: { sendAnimated(.geoPinTapped) }
+          onTap: canPin ? { store.send(.geoMapTapped($0)) } : nil,
+          onPinTap: { if canPin { sendAnimated(.geoPinTapped) } }
         )
       } else if store.areaMapFailed {
         VStack(spacing: Theme.Spacing.s) {
@@ -678,7 +679,7 @@ struct StudyCardView: View {
   /// the answer comes in). A past card shows the answer alone (spec 038).
   private func geoPin(on map: AreaMap, _ geo: Geo) -> CGPoint? {
     guard !isPast, let pin = store.geoPin else { return nil }
-    return isRevealed && GeoMath.isRight(map: map, target: geo, pick: pin) ? nil : pin
+    return isRevealed && GeoMath.verdict(map: map, target: geo, pick: pin) == "Right" ? nil : pin
   }
 
   /// The answer row, once revealed: a place-it card's result ("Right", "Close · 34 km away", "340 km away"; nothing

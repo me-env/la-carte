@@ -46,16 +46,34 @@ struct ScreenColorTests {
     screen.expectNoBlue()
   }
 
-  /// Spec 051: a selected dot tints the whole screen's paper, not only the map's.
+  /// Spec 051 "Pending: Inhale": a selected dot draws the whole screen in toward it, on black, untinted.
   @Test(arguments: looks)
-  func placeSelectedTintsTheScreen(_ look: Look) throws {
-    var state = StudyRenders.studying([Card].placeFixtures[1])
-    state.placePick = "Les Halles"
-    state.networkMaps = [NetworkMap.parisFixture.version: .parisFixture]
-    let screen = try Screen(StudyView(store: Store(initialState: state) { EmptyReducer() }), look)
+  func placeSelectedInhalesTheScreen(_ look: Look) throws {
+    PendingInhale.isStill = true
+    defer { PendingInhale.isStill = false }
+    let screen = try Screen(StudyView(store: Store(initialState: Self.placeSelected) { EmptyReducer() }), look)
+
+    #expect(screen.share(of: 0x000000, in: screen.band(0, 0.005)) > 0.9, "black above the drawn-in screen")
+    #expect(screen.share(of: 0x000000, in: screen.band(0.3, 0.7, x: 0, 0.005)) > 0.9, "black at the left edge")
+    #expect(screen.share(of: screen.palette.placeTint, in: screen.band(0.3, 0.7, x: 0.05, 0.1)) < 0.1, "not tinted")
+  }
+
+  /// Under Reduce Motion a selected dot tints the whole screen's paper instead, not only the map's.
+  @Test(arguments: looks)
+  func placeSelectedTintsTheScreenUnderReduceMotion(_ look: Look) throws {
+    let view = StudyView(store: Store(initialState: Self.placeSelected) { EmptyReducer() })
+      .environment(\._accessibilityReduceMotion, true)
+    let screen = try Screen(view, look)
 
     #expect(screen.share(of: screen.palette.placeTint, in: screen.band(0.95, 1)) > 0.9, "tinted under the home bar")
     #expect(screen.share(of: screen.palette.placeTint, in: screen.band(0.3, 0.7, x: 0, 0.03)) > 0.9, "tinted at the edge")
+  }
+
+  static var placeSelected: StudyFeature.State {
+    var state = StudyRenders.studying([Card].placeFixtures[1])
+    state.placePick = "Les Halles"
+    state.networkMaps = [NetworkMap.parisFixture.version: .parisFixture]
+    return state
   }
 
   @Test(arguments: looks)

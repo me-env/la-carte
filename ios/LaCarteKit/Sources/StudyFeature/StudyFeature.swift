@@ -75,7 +75,8 @@ public struct StudyFeature {
     /// An area map fetch failed: as `networkMapFailed`.
     var areaMapFailed = false
 
-    /// A dot is selected or a pin dropped and waits for its confirming tap: the card takes `placeTint`.
+    /// A dot is selected or a pin dropped and waits for its confirming tap: the screen inhales toward it (`placeTint`
+    /// under Reduce Motion).
     var isPlacePending: Bool { (placePick != nil || geoPin != nil) && !isRevealed && revisiting == nil }
 
     /// A tap on the map drops, moves or confirms a pin: a hidden place-it location card on the live screen.

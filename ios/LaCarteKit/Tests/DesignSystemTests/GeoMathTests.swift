@@ -72,13 +72,22 @@ struct GeoMathTests {
     #expect(GeoMath.project(.worldFixture, lat: 0, lon: 90) == CGPoint(x: 0.5, y: 0))
   }
 
-  /// Decision 9: one decimal under 10 km, rounded first; whole km with a thousands separator above.
-  @Test func distanceText() {
-    #expect(GeoMath.distanceText(0.44) == "0.4 km")
-    #expect(GeoMath.distanceText(9.94) == "9.9 km")
-    #expect(GeoMath.distanceText(9.96) == "10 km")
-    #expect(GeoMath.distanceText(34.4) == "34 km")
-    #expect(GeoMath.distanceText(1_250.2) == "1,250 km")
+  /// One row of `api/tests/fixtures/geo/distances.json`: a distance and its text, as `geo.py` writes it.
+  struct Distance: Decodable {
+    var km: Double
+    var text: String
+  }
+
+  static let distances: [Distance] = {
+    let data = try! Data(contentsOf: fixtures.appending(path: "distances.json"))
+    return try! JSONDecoder().decode([Distance].self, from: data)
+  }()
+
+  /// AC 22: one decimal under 10 km, whole km with a thousands separator above, halves rounded up, like `geo.py`.
+  @Test(arguments: distances.indices)
+  func distanceTextMatchesTheAPI(_ index: Int) {
+    let row = Self.distances[index]
+    #expect(GeoMath.distanceText(row.km) == row.text, "\(row.km) km")
   }
 
   /// No pin, no verdict (gave up).
@@ -86,7 +95,7 @@ struct GeoMathTests {
     let lyon = try #require([Card].geoFixtures[0].geo)
     #expect(GeoMath.verdict(map: .franceFixture, target: lyon, pick: nil) == nil)
     let onTarget = GeoMath.project(.franceFixture, lat: lyon.lat, lon: lyon.lon)
-    #expect(GeoMath.isRight(map: .franceFixture, target: lyon, pick: onTarget))
+    #expect(GeoMath.verdict(map: .franceFixture, target: lyon, pick: onTarget) == "Right")
   }
 
   /// Decision 7, AC 11: a card starts centred on its `start` at zoom `1 / half_width`, so the place-it target lies

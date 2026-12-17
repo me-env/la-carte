@@ -46,7 +46,10 @@ public struct GeoMapGallery: View {
       ("Paris, name", GeoMap(map: paris, start: arc.start, target: arcPoint, showsMarker: true)),
       (
         "Paris, name revealed",
-        GeoMap(map: paris, start: arc.start, target: arcPoint, answer: "Arc de Triomphe", showsMarker: true)
+        GeoMap(
+          map: paris, start: arc.start, target: arcPoint, answer: "Arc de Triomphe", labelsAnswer: false,
+          showsMarker: true
+        )
       ),
       ("World, front", GeoMap(map: world, start: tokyo.start, target: GeoMath.project(world, lat: tokyo.lat, lon: tokyo.lon))),
     ]
