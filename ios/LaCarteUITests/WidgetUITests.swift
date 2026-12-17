@@ -65,18 +65,27 @@ final class WidgetUITests: XCTestCase {
     app.terminate()
   }
 
-  // MARK: - #22/#23 forest via `-theme forest`
+  // MARK: - #22/#23 forest via `-theme forest` (one test per device appearance: both in one took 502 s on a fast
+  // CI runner and went over the 600 s allowance on a slower one, run 49973067050)
 
   @MainActor
   func testWidget_galleryForest() {
-    for appearance in Self.appearances {
-      XCUIDevice.shared.appearance = appearance
-      let app = launch(api: .mock, screen: "widget", theme: "forest")
-      assertGallery(app, palette: "forest", context: "-theme forest, device \(appearance)")
-      snapshot("widget-gallery-forest", appearance: appearance)
-      if appearance == .light { snapshotTiles(app, suffix: "forest") }
-      app.terminate()
-    }
+    galleryForest(device: .light)
+  }
+
+  @MainActor
+  func testWidget_galleryForestDarkDevice() {
+    galleryForest(device: .dark)
+  }
+
+  @MainActor
+  private func galleryForest(device appearance: XCUIDevice.Appearance) {
+    XCUIDevice.shared.appearance = appearance
+    let app = launch(api: .mock, screen: "widget", theme: "forest")
+    assertGallery(app, palette: "forest", context: "-theme forest, device \(appearance)")
+    snapshot("widget-gallery-forest", appearance: appearance)
+    if appearance == .light { snapshotTiles(app, suffix: "forest") }
+    app.terminate()
   }
 
   // MARK: - #22/#23 forced light/dark win over the device (split from the forest test: one test was > 10 min on CI)
