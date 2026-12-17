@@ -1,48 +1,53 @@
 # App Store screenshots and App Preview
 
-**Status (2026-12-05): dark set, with the metro cards (spec 039).** Rendered on the iPhone 17 Pro Max simulator
-(1320 × 2868 native, no scaling). The PNGs and the preview are **not tracked in git** (`marketing/app-store/` is
-git-ignored): build them with "Reproduce" into the external SSD (`<ssd>/la-carte/marketing/app-store-dark/`)
-or a scratch folder, and upload from there. An iPhone 17 Pro run (1206 × 2622) also works: the script scales it up
-to 1320 × 2868 (same aspect, slightly softer).
+**Status (2026-12-17): light set, refreshed for 1.0.11** (station map cards 049, lines map, place on a map 051,
+streak reminder 055). Rebuilt for every TestFlight tag and uploaded to the pending App Store version without the
+user's approval (user, 2026-12-17); see "Output contract" and "Capture on CI". The PNGs and the preview are **not
+tracked in git** (`marketing/app-store/` is git-ignored). The previous dark set (2026-12-05) stays on the SSD
+(`<ssd>/la-carte/marketing/app-store-dark/`).
 
-Real app screens from the simulator, in **dark mode**, on demo data only:
-- words, the people and the deck: the in-process stub deck of `MarketingUITests` (demo deck words, the person card
-  "Hermann Ebbinghaus, Discovered the forgetting curve", and "Ada Lovelace, Mathematician, first programmer" as a row
-  of the deck list and the App Preview's person card; public-domain portraits, see "Person photos" below);
-- the metro cards: the app's `mock-transit` deck (`LA_CARTE_API=mock-transit`), Paris metro stations taken from
-  the bundled network (`api/src/la_carte_api/networks/paris-metro.json`); in the App Preview, the same Châtelet
-  card served by the stub (`withChatelet`);
+Real app screens from the simulator, in **light mode**, on demo data only:
+- words, the people, the report menu, the deck and Settings: the in-process stub deck of `MarketingUITests` (demo
+  deck words, the person card "Hermann Ebbinghaus, Discovered the forgetting curve", "Ada Lovelace, Mathematician,
+  first programmer" as a deck row and the App Preview's person card; public-domain portraits, see "Person photos");
+- the map cards: the app's `mock-station-map` deck (`LA_CARTE_API=mock-station-map`), Paris stations and the Paris
+  network map from the bundle (spec 049/051/052). Nothing from spec 056 (city/landmark maps) until it is on main;
 - the sign-in screen (App Preview only): the app's signed-out state.
 
-No real server, URL, token or person: the stub listens on 127.0.0.1 and no screen shows a URL. The status bar is
-painted over in the colour below it (no `simctl status_bar` override: it needs the user at the Mac). The home
-indicator band is painted over the same way (it shows on some screens only), and the deck list is painted out
-below its last full row, so no text runs under the indicator or the rounded corner.
+No real server, URL, token or person: the stub listens on 127.0.0.1, no screen shows a URL, Settings is launched
+with `-aiApp copyOnly` (no third-party app named as the chosen AI app) and the account row is off-screen. The status
+bar is painted over in the colour below it (no `simctl status_bar` override: it needs the user at the Mac). The home
+indicator band is painted over the same way, and the deck list is painted out below its last full row.
 
-**Frame** (brand kit, dark variant): flat `background` `#1A1A1A`; the screen scaled to 2398 px tall, centred, corners
-rounded at 12% of its width, inside a 5 px `#4A4A4A` edge (a shadow would not show on a dark ground, and the
-README's `#343434` hairline vanished at search-result size); above it one caption line, SF Pro medium 84 px, `ink` `#F2F2F0`, one word in the accent `#ED6E8C`.
+**Frame** (brand kit, light variant, "no frame" device option): flat `background` `#F9FAF5`; the screen scaled to
+2398 px tall, centred, corners rounded at 12% of its width, a 3 px hairline `#E2E2DD` (the app's ground is the
+frame's ground: without it the screen has no edge) and the brand kit's soft shadow (black 6%, blur 8% of the
+width); above it one caption line, SF Pro medium 84 px, `ink` `#1C1C1C`, one word in the accent `#B8325A`.
 
-## Screenshots: 6.9" iPhone, 1320 × 2868
+## Screenshots: 6.9" iPhone, 1320 × 2868 (`APP_IPHONE_67`)
 
 Upload in this order (the first three show in search results). Smaller iPhones are scaled from this set, so no
 6.5" set is needed.
 
-| # | File | Caption (pink word) | Screen |
-|---|---|---|---|
-| 1 | `iphone-6.9-1-study.png` | **Remember** what you learn | petrichor, answer revealed, Forgot / Got it |
-| 2 | `iphone-6.9-2-person.png` | Put names to **faces** | person card revealed: Hermann Ebbinghaus, Discovered the forgetting curve |
-| 3 | `iphone-6.9-3-metro.png` | Learn the **metro**, stop by stop | Châtelet on line 1: the strip, the station a "?" |
-| 4 | `iphone-6.9-4-metro-revealed.png` | Tap, and the **station** appears | the same strip, "Châtelet" revealed in place |
-| 5 | `iphone-6.9-5-interchange.png` | Know which **lines** stop where | République: roundels 3, 5, 8, 9, 11 revealed |
-| 6 | `iphone-6.9-6-menu.png` | Flag it, your AI **fixes** it | Capital of Australia? / Canberra, the Study menu's "Report a problem…" submenu open: the five report reasons (spec 046) |
-| 7 | `iphone-6.9-7-deck.png` | One **deck**, nothing to sort | the deck list, Ada Lovelace's row (photo, name, description) on top |
+| # | File | Caption (pink word) | Test still | Screen |
+|---|---|---|---|---|
+| 1 | `iphone-6.9-1-study.png` | **Remember** what you learn | `store-1-reveal` | petrichor, answer revealed, Forgot / Got it |
+| 2 | `iphone-6.9-2-person.png` | Put names to **faces** | `store-2-person` | Hermann Ebbinghaus revealed, "Discovered the forgetting curve" |
+| 3 | `iphone-6.9-3-metro-map.png` | Learn the **metro**, stop by stop | `store-12-map` | 049 map card: central Paris around Châtelet, the station ringed, "?" |
+| 4 | `iphone-6.9-4-lines.png` | Know which **lines** stop where | `store-13-lines-revealed` | Châtelet's lines map revealed: lines drawn, roundels 1 4 7 11 14 |
+| 5 | `iphone-6.9-5-place.png` | Find every station on the **map** | `store-14-place-right` | 051 place card: La Défense placed on the whole network map, "Right" |
+| 6 | `iphone-6.9-6-reminder.png` | Keep your **streak**, gently | `store-15-reminder` | Settings, Reminder on at 8:00 PM, the footer "you can miss one day a week…"; painted out below the Ask AI footer (no Delete Account on a store shot) and the blurred section header under the bar |
+| 7 | `iphone-6.9-7-deck.png` | One **deck**, nothing to sort | `store-4-deck` | the deck list, Ada Lovelace's row on top, ending on a full row (Jupiter) |
 
-Search results show 1–3: a word, a person, a hidden station (design-critic: hidden and revealed metro both in the
-trio wasted a slot). The metro pair stays adjacent (3–4) so it reads "hidden, then revealed".
-Out of the set: the widget gallery (its tiles carry debug names like "sixtyFrozen"; a clean widget shot needs a
-Home Screen render) and Settings.
+Search results show 1–3: a word, a person, a station map (one card type each). The two other map shots follow
+(lines, place) so the metro story reads in one swipe. Out of the set: the widget gallery (debug tile names; a clean
+widget shot needs a Home Screen render), the zoomed-out map (052: on a still it looks like the place card) and the
+report menu (`store-3-menu`, "Flag it, your AI fixes it": the reasons submenu covers the question; design-critic
+2026-12-17. The test still takes it: put it back with a capture that keeps the question visible). The paint lines
+(`DECK_END`, `SETTINGS_END`, `SHEET_GHOST`) are measured on the CI capture; the script stops if a line crosses
+content, so a layout change asks for a re-measure instead of uploading a cut row.
+To change the set: edit `testMarketing_5_appStore` (qa-validator owns `ios/LaCarteUITests/`) and `STILLS` in
+`marketing/build-app-store.py`; the file names follow `iphone-6.9-<N>-<what>.png`, N = upload order.
 
 **Person photos (user, 2026-12-05: real, long-dead, non-controversial people instead of the silhouette).** Both in
 `marketing/assets/`, 800 × 1000 (the card's 4:5), JPEG quality 85:
@@ -68,7 +73,7 @@ attribution too (spec 039 AC 25).
 
 ## App Preview: 6.9" iPhone, 886 × 1920
 
-`app-preview-6.9.mp4`, dark, **exactly 15.0 s** (Apple: 15–30 s; user, 2026-12-05: as short as allowed). One
+`app-preview-6.9.mp4`, light (dark until 2026-12-17), **exactly 15.0 s** (Apple: 15–30 s; user, 2026-12-05: as short as allowed). One
 recorded session (`testAppStorePreview`), one card of each type, so the counter reads 3, 2, 1 without a jump:
 H.264 High 4.0, 30 fps, ~10 Mbps cap, silent stereo AAC 256 kbps 48 kHz track (App Store Connect has rejected previews
 with no audio track). App footage only, no device frame, plain fades.
@@ -100,7 +105,7 @@ a simulator preference, outside the repo scripts); the dial around the finger sh
 
 ## Creative assets: "Header and Search Results" (iOS 27)
 
-Status (2026-12-06): two directions, waiting for the owner's choice. Built by `marketing/build-creative.py` from the
+Status (2026-12-06): two directions, waiting for the owner's choice; still cut from the dark 2026-12-05 set (not rebuilt from the light set: they are not uploaded until the owner picks one). Built by `marketing/build-creative.py` from the
 approved dark set above (its framed devices, unchanged), flat `background` `#1A1A1A`, RGB PNG (no alpha), not tracked
 in git: `<ssd>/la-carte/marketing/app-store-dark/creative/`.
 
@@ -121,9 +126,41 @@ art reads small in both crops); hero for both slots, triptych if the owner wants
 uv run marketing/build-creative.py <set_dir>   # <set_dir>: the screenshot set's out_dir; writes <set_dir>/creative/
 ```
 
+## Output contract (read by `ci/asc-sync`)
+
+`marketing/build-app-store.py <shots_dir> <out_dir>` writes, and only this goes to App Store Connect:
+
+| File | Use |
+|---|---|
+| `<out_dir>/manifest.json` | What to upload, in order: `{"locale": "en-US", "screenshots": {"APP_IPHONE_67": ["iphone-6.9-1-study.png", …]}, "previews": {"APP_IPHONE_67": [{"file": "app-preview-6.9.mp4", "poster_frame": "00:00:00.30"}]}}`. `previews` is `{}` when the run had no recording: then leave the version's preview as it is |
+| `<out_dir>/iphone-6.9-<N>-<what>.png` | Screenshots, 1320 × 2868 RGB PNG, N = position (1-based). The script deletes older `iphone-6.9-*.png` in out_dir first, so the folder never holds a dropped shot |
+| `<out_dir>/app-preview-6.9.mp4` | App Preview, 886 × 1920, 15.0 s, H.264 + silent AAC |
+| `<out_dir>/app-preview-6.9-poster.png` | Its poster frame, for review only (ASC takes the time code) |
+
+Sync rule: the pending version's `APP_IPHONE_67` screenshot set becomes exactly `manifest.screenshots` in that
+order (delete the others); other display types stay empty (Apple scales the 6.9" set). Locale `en-US` only. Text
+fields (description, promotional text, keywords, What's New) come from the fenced blocks of
+`docs/marketing/app-store-listing.md`, checked by `uv run marketing/build-app-store.py --check-listing`.
+
+## Capture on CI (every tag)
+
+Local simulators don't run on this Mac (Xcode licence), so the stills come from CI's selected UI tests:
+
+```bash
+gh workflow run ui-only.yml --ref <tag or branch> -f record=true \
+  -f tests="LaCarteUITests/MarketingUITests/testMarketing_5_appStore LaCarteUITests/MarketingUITests/testAppStorePreview"
+gh run download <run id> -n screenshots-selected -D <dir>
+uv run marketing/build-app-store.py <dir>/ci-selected <out_dir>   # stills + recording in one run folder
+```
+
+The runner's simulator is `vars.CI_SIMULATOR` (iPhone 17, 1206 × 2622): the script scales it to 1320 × 2868
+(same aspect, slightly softer). A job that sets `SIMULATOR="iPhone 17 Pro Max"` gets native pixels. ~25–30 min
+for both tests. The two tests use stubs only (no API, no secrets).
+
 ## Reproduce
 
 ```bash
+# local (when a simulator works): two runs, out_dir on the SSD or in scratch
 export LACARTE_AGENT=marketing SIMULATOR="iPhone 17 Pro Max" UI_WORKERS=1
 scripts/ios-ui-test.sh appstore -only-testing:LaCarteUITests/MarketingUITests/testMarketing_5_appStore
 scripts/ios-ui-test.sh --record appstore-preview -only-testing:LaCarteUITests/MarketingUITests/testAppStorePreview

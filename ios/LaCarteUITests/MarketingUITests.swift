@@ -7,8 +7,8 @@ import XCTest
 ///   UI_WORKERS=1 scripts/ios-ui-test.sh marketing -only-testing:LaCarteUITests/MarketingUITests
 ///
 /// Shots are named `vNN-<what>-light` (video), `readme-<what>-<light|dark>` (README), `theme-<name>-light`,
-/// `widget-due-<light|dark>`. No real server, token or person appears: the stub listens on 127.0.0.1 and no screen
-/// that shows the URL (Settings) is captured.
+/// `widget-due-<light|dark>`, `store-<N>-<what>-light` (App Store stills). No real server, token or person appears: the stub listens on 127.0.0.1 and no screen
+/// that shows the URL is captured (the App Store's Settings still shows the Reminder section, the account scrolled off).
 final class MarketingUITests: XCTestCase {
   static let base = Date(timeIntervalSince1970: 1_767_225_600)  // 2026-01-01: due now
 
@@ -166,11 +166,14 @@ final class MarketingUITests: XCTestCase {
     }
   }
 
-  // MARK: - App Store screenshots (dark; run on iPhone 17 Pro Max for 1320×2868, `marketing/build-app-store.py`)
+  // MARK: - App Store screenshots (light; run on iPhone 17 Pro Max for 1320×2868, `marketing/build-app-store.py`)
 
+  /// Stills `store-<N>-<what>-light`: a word revealed (1), a person (2), the report menu (3), the deck list (4),
+  /// sign-in (7), then the Paris map cards (12-14, `appStoreMaps`) and Settings with the streak reminder on (15,
+  /// `appStoreReminder`).
   @MainActor
   func testMarketing_5_appStore() throws {
-    let look = XCUIDevice.Appearance.dark
+    let look = XCUIDevice.Appearance.light
     XCUIDevice.shared.appearance = look
     // No wrong fact on the store; Ada Lovelace is a person row in the deck list.
     let (server, _) = try demoDeck(planetBack: "Jupiter", person: .ebbinghaus, listed: .lovelace)
@@ -211,47 +214,148 @@ final class MarketingUITests: XCTestCase {
     snapshot("store-7-signin", appearance: look)  // the App Preview's last 3 s (login disclosure)
     signIn.terminate()
 
-    try appStoreTransit(look)
+    try appStoreMaps(look)
+    try appStoreReminder(look)
   }
 
-  /// Spec 039 station cards from `LA_CARTE_API=mock-transit` (Paris metro data from the bundle): Châtelet on line 1
-  /// hidden then revealed, then République's `lines` card (5 interchange roundels), revealed.
+  /// Specs 049/051 from `LA_CARTE_API=mock-station-map` (Paris metro data from the bundle), served in this order:
+  /// La Défense's place card (placed right: `store-14-place-right`), Châtelet's place card (skipped), Châtelet's map
+  /// card, station hidden (`store-12-map`), then Châtelet's lines map card, revealed (`store-13-lines-revealed`).
+  /// Same navigation as `PlaceMapUITests` / `StationMapUITests`.
   @MainActor
-  private func appStoreTransit(_ look: XCUIDevice.Appearance) throws {
-    let app = launch(api: .mockTransit)
-    let hidden = el(app, "study.strip.hidden")
-    waitForLabel(hidden, "?")
+  private func appStoreMaps(_ look: XCUIDevice.Appearance) throws {
+    let app = launch(api: .mockStationMap)
+    waitForLabel(el(app, "study.place.station"), "La Défense")
+    let place = el(app, "study.place")
+    XCTAssertTrue(place.waitFor(timeout: 10), "La Défense: no place map")
+    settle(1)
+    // Decision 6 (051): a unit point of the network map → screen at 1×; tap once to select, again to confirm.
+    let unit = PlaceMapUITests.stations["La Défense"]!, f = place.frame, s = min(f.width, f.height) / 2
+    let dot = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+      .withOffset(CGVector(dx: f.midX + unit.x * s, dy: f.midY + unit.y * s))
+    dot.tap()
+    XCTAssertTrue(el(app, "study.place.selected").waitFor(timeout: 3), "La Défense not selected")
     settle()
-    snapshot("store-8-strip", appearance: look)
+    dot.tap()
+    waitForLabel(el(app, "study.place.result"), "Right")
+    XCTAssertTrue(el(app, "study.rate.good").waitFor(timeout: 5), "no rating row on the place card")
+    settle(1.2)
+    snapshot("store-14-place-right", appearance: look)
+
+    el(app, "study.rate.good").tap()
+    waitForLabel(el(app, "study.place.station"), "Châtelet")
+    XCTAssertTrue(el(app, "study.place").waitFor(timeout: 10), "Châtelet: no place map")
+    el(app, "study.reveal").tap()
+    XCTAssertTrue(el(app, "study.rate.good").waitFor(timeout: 5), "Châtelet place: no rating row")
+    el(app, "study.rate.good").tap()
+
+    XCTAssertTrue(el(app, "study.map").waitFor(timeout: 10), "no 049 map card after the place cards")
+    let slot = el(app, "study.map.answer")
+    XCTAssertTrue(poll(timeout: 10) {
+      slot.exists && slot.staticTexts.allElementsBoundByIndex.first { $0.exists && !$0.frame.isEmpty }?.label == "?"
+    }, "Châtelet map: no '?'")
+    XCTAssertTrue(el(app, "study.map").label.hasPrefix("Map around the hidden station. Lines 1, 4, 7, 11, 14."),
+                  "not Châtelet's map: \(el(app, "study.map").label)")
+    settle(1.5)
+    snapshot("store-12-map", appearance: look)
+
     el(app, "study.card").tap()
-    waitForLabel(hidden, "Châtelet")
-    settle()
-    snapshot("store-9-strip-revealed", appearance: look)
-    // La Défense, Les Agnettes, Pelleport, then République (Châtelet's own lines card is held back as a sibling).
-    for _ in 0..<5 where !el(app, "study.lines.station").exists {
-      if !el(app, "study.rate.good").exists { el(app, "study.card").tap() }
-      XCTAssertTrue(el(app, "study.rate.good").waitFor(timeout: 5), "no rating row")
-      el(app, "study.rate.good").tap()
-      settle(1)
-    }
-    waitForLabel(el(app, "study.lines.station"), "République")
+    waitForLabel(el(app, "study.back"), "Châtelet")
+    XCTAssertTrue(el(app, "study.rate.good").waitFor(timeout: 5), "Châtelet map: no rating row")
+    el(app, "study.rate.good").tap()
+    waitForLabel(el(app, "study.lines.station"), "Châtelet")
+    XCTAssertTrue(el(app, "study.map").waitFor(timeout: 5), "no map on the lines card")
+    settle(0.8)
     el(app, "study.card").tap()
     let roundels = app.descendants(matching: .any).matching(identifier: "study.lines.roundel")
-    XCTAssertTrue(poll(timeout: 5) { roundels.allElementsBoundByIndex.map(\.label) == ["3", "5", "8", "9", "11"] },
-                  "République roundels not revealed")
-    settle()
-    snapshot("store-11-lines-revealed", appearance: look)
+    XCTAssertTrue(poll(timeout: 5) { roundels.allElementsBoundByIndex.map(\.label) == ["1", "4", "7", "11", "14"] },
+                  "Châtelet roundels not revealed: \(roundels.allElementsBoundByIndex.map(\.label))")
+    XCTAssertTrue(el(app, "study.rate.good").waitFor(timeout: 5), "lines map: no rating row")
+    settle(1.5)  // strokes and roundels fade in
+    snapshot("store-13-lines-revealed", appearance: look)
     app.terminate()
+  }
+
+  /// Spec 055: Settings (deck → gear) with the streak reminder on at its default 8:00 PM, the Reminder section and its
+  /// footer around the middle of the sheet, the Account rows (stub email) scrolled off the top. The fake reminder
+  /// client grants permission (`LA_CARTE_NOTIFICATIONS=allow`, as `SettingsUITests`); `-aiApp copyOnly` so no AI app
+  /// name shows. The switch is stored on the simulator: turned off again here, and in teardown when the test fails.
+  @MainActor
+  private func appStoreReminder(_ look: XCUIDevice.Appearance) throws {
+    addTeardownBlock { @MainActor in
+      guard self.testRun?.hasSucceeded == false else { return }
+      let app = self.openReminderSettings()
+      self.setReminder(app, on: false)
+      app.terminate()
+    }
+    let app = openReminderSettings()
+    setReminder(app, on: true)
+    let time = el(app, "settings.reminderTime")
+    XCTAssertTrue(time.waitFor(timeout: 5), "settings.reminderTime missing after turning on")
+    let footer = app.staticTexts.matching(NSPredicate(format: "label == %@", SettingsUITests.reminderFooter)).firstMatch
+    scrollIntoView(app, footer)
+    // Centre the section (header → footer) in the window with one slow drag (no fling).
+    let header = app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", "Reminder")).firstMatch
+    XCTAssertTrue(header.exists && footer.exists, "Reminder header or footer missing")
+    let window = app.windows.firstMatch
+    let offset = (header.frame.minY + footer.frame.maxY) / 2 - window.frame.midY
+    if abs(offset) > 30 {
+      let from = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+      from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -offset)),
+                 withVelocity: .slow, thenHoldForDuration: 0.4)
+    }
+    settle(1)
+    XCTAssertTrue(header.isHittable && footer.exists && footer.frame.maxY < window.frame.maxY,
+                  "Reminder section not on screen: header \(header.frame), footer \(footer.frame), window \(window.frame)")
+    XCTAssertFalse(el(app, "settings.account.email").isHittable, "the account email is on screen")
+    snapshot("store-15-reminder", appearance: look)
+    setReminder(app, on: false)
+    app.terminate()
+  }
+
+  /// Mock deck → Settings, the fake reminder client allowing notifications, the Reminder switch scrolled in.
+  @MainActor
+  private func openReminderSettings() -> XCUIApplication {
+    let app = launch(api: .mock, arguments: ["-aiApp", "copyOnly"], environment: ["LA_CARTE_NOTIFICATIONS": "allow"])
+    let deck = el(app, "study.deck")
+    XCTAssertTrue(deck.waitFor(timeout: 10), "study.deck missing")
+    deck.tap()
+    waitForDeckTitle(app)
+    let gear = el(app, "deck.settings")
+    XCTAssertTrue(gear.waitFor(timeout: 5), "deck.settings missing")
+    gear.tap()
+    waitForSheet(app, "Settings")
+    let toggle = el(app, "settings.reminder")
+    XCTAssertTrue(toggle.waitFor(timeout: 5), "settings.reminder missing")
+    scrollIntoView(app, toggle)
+    settle(0.5)
+    return app
+  }
+
+  /// Taps the Reminder switch itself (not the row's label) until its value is `on`.
+  @MainActor
+  private func setReminder(_ app: XCUIApplication, on: Bool) {
+    let toggle = el(app, "settings.reminder"), want = on ? "1" : "0"
+    scrollBackIntoView(app, toggle)
+    scrollIntoView(app, toggle)
+    for _ in 0..<2 where (toggle.value as? String) != want {
+      let inner = toggle.switches.firstMatch
+      if inner.exists && inner.isHittable { inner.tap() } else {
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+      }
+      _ = poll(timeout: 10) { (toggle.value as? String) == want }
+    }
+    XCTAssertEqual(toggle.value as? String, want, "settings.reminder not \(want)")
   }
 
   // MARK: - App Preview (recorded with `--record`; `marketing/build-app-store.py` cuts it to 15 s)
 
-  /// One card of each type in one session, dark, so the counter runs on: a word (swiped to Got it), Ada Lovelace
+  /// One card of each type in one session, light, so the counter runs on: a word (swiped to Got it), Ada Lovelace
   /// (swiped), Châtelet on line 1 (Got it button), then "All caught up". Each rest is marked `hold-<name>`: the cut
   /// keeps a set time of each mark's still run and trims every other pause (XCUITest's own waits).
   @MainActor
   func testAppStorePreview() throws {
-    XCUIDevice.shared.appearance = .dark
+    XCUIDevice.shared.appearance = .light
     let server = StubAPIServer()
     try server.start()
     let at = { (i: Double) in Self.base.addingTimeInterval(i * 60) }

@@ -28,7 +28,7 @@ Flashcards your AI agents fill
 ## Promotional text (≤ 170)
 
 ```
-Tell your AI agent "add these to my deck" and the cards are on your phone. One deck, spaced repetition, and nothing else on the screen.
+New: learn the Paris metro on a real map, place each station on the network, and a gentle reminder that keeps your streak alive.
 ```
 
 ## Description (≤ 4000)
@@ -46,16 +46,19 @@ YOUR AI AGENT MAKES THE CARDS
 Making cards is the chore that stops most people. The server speaks MCP, the open protocol AI assistants use to connect to apps. Connect any assistant that supports MCP, then say "add these words to my deck", and the cards are on your phone the next time you look. An agent can add, find, edit and delete cards, quiz you (its reviews count toward the same schedule) and fix the cards you reported. AI assistants are separate apps and services, not part of Alfred la Carte.
 
 METRO LINES
-Ask your agent to add a metro network, then learn it station by station: in Paris, a map of the streets around a station with its name hidden; elsewhere, the line around it. Or name the lines that stop there. Paris, Lyon, Marseille, Lille, Toulouse and Rennes are built in; for another city your agent builds the cards from the transit authority's open data.
+Ask your agent to add a metro network, then learn it station by station: in Paris, a map of the streets around a station with its name hidden (pinch out to see where it sits in the whole network); elsewhere, the line around it. Name the lines that stop there, or find a station on the Paris network map and tap it. Paris, Lyon, Marseille, Lille, Toulouse and Rennes are built in; for another city your agent builds the cards from the transit authority's open data.
 
 FIX IN PLACE
-Tap a revealed answer to edit it. Hold a card to report it as wrong or ask your AI app about it: the card is copied and the AI app you chose (or its website) opens.
+Double-tap or hold a revealed answer to edit it. Double-tap beside it to report it as wrong; hold beside it to ask your AI app about it: the card is copied and the AI app you chose (or its website) opens.
 
 CALM
 Large centered text, native controls, light, dark or forest. Nothing else on screen.
 
-WIDGET
-What is left to review and your streak, on the Home Screen.
+STREAK
+What is left to review and your streak, on a Home Screen widget. Turn on the streak reminder in Settings and pick a time: if you have a streak going and haven't reviewed that day, one notification. Missing one day a week doesn't end your streak.
+
+COMING FROM ANKI
+Import an Anki deck on the web app: basic and reversed cards come over with their review history, so nothing starts from zero.
 
 ACCOUNT AND PRIVACY
 Sign in with Apple or Google. No password. Your deck is stored on our server, encrypted at rest. No ads, no tracking, no third-party analytics. Delete your account and all its data from Settings at any time.
@@ -69,16 +72,20 @@ Metro data: contains data from Île-de-France Mobilités (ODbL, Licence Ouverte 
 
 ## What's New (≤ 4000)
 
-Version 1.0.9 (1.0.8 is on the App Store, so only the new line):
+Version 1.0.11. Everything since 1.0.8, the last version this file records as live on the App Store (git tags
+v1.0.9..v1.0.11). When a later version goes live, the next What's New keeps only what came after it:
 
 ```
+- Streak reminder: turn it on in Settings and pick a time. If you have a streak going and haven't reviewed that day, you get one notification. Missing one day a week doesn't end your streak.
+- Station maps zoom: pinch out to see where the area sits in the whole network, pan around, pinch back in.
 - Place stations on the Paris metro map: zoom and pan, tap a station to pick it, tap again to confirm.
+- On the web app: import your Anki decks, with their review history.
 ```
 
 ## Keywords (≤ 100, comma-separated, no spaces)
 
 ```
-spaced,repetition,fsrs,srs,mcp,vocabulary,memorize,study,review,words,language,quiz,widget,minimal
+spaced,repetition,fsrs,srs,mcp,vocabulary,memorize,study,metro,map,streak,words,language,quiz,widget
 ```
 
 None repeats a word from the name (Alfred, la, Carte) or the subtitle (Flashcards, your, AI, agents, fill).
@@ -129,7 +136,7 @@ No demo account is needed. Sign-up is open: tap "Continue with Apple" (or "Conti
 TRY THE APP
 1. Tap the list button (top left, "Deck"), then + to add a card (for example "petrichor" / "the smell of rain on dry earth").
 2. Go back: the card is in the middle of the screen. Tap it to see the answer, then tap Got it or Forgot (or drag right or left).
-3. Tap the revealed text to edit it in place. Hold a finger still on the card for half a second to report it or "Ask about this card" (copies the card and opens the AI app picked in Settings, or its website in Safari; set it to "Copy only" to stay in the app).
+3. Double-tap the revealed text to edit it in place. Hold a finger still on the card beside the text for half a second to report it or "Ask about this card" (copies the card and opens the AI app picked in Settings, or its website in Safari; set it to "Copy only" to stay in the app).
 4. Widget: add "la carte" from the Home Screen widget gallery. It shows the cards left to review and the streak, and needs a signed-in app.
 5. Account deletion: Deck -> Settings (gear) -> Delete Account. It deletes the account and all its data immediately.
 
@@ -156,9 +163,10 @@ Alfred la Carte is a minimalist flashcard app: one deck, spaced repetition, and 
 ### What to Test
 
 ```
-Thanks for testing! This build puts Paris metro stations on a map.
+Thanks for testing! This build adds a streak reminder and zoomable station maps.
 
-- Ask your AI assistant (over MCP) to add the Paris metro to your deck. A station card shows a real map of the area around the station: name it. On a "lines" card, name the lines that serve it.
+- Settings -> Reminder: turn on the streak reminder and pick a time a few minutes ahead. With a streak going and no review today, one notification should arrive at that time.
+- Ask your AI assistant (over MCP) to add the Paris metro to your deck. A station card shows a real map of the area around the station: pinch out to see the whole network, then name the station. On a "lines" card, name the lines that serve it. On a "place" card, tap the station on the network map.
 - Double-tap or hold a card's text to edit it. Double-tap beside the revealed answer for quick report options. Hold beside the text to open the full menu. A single tap on the text does nothing.
 - Filter your deck by card type.
 - Add the widget to your Home Screen: its count should match the app.
