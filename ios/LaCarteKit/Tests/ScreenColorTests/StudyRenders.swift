@@ -173,6 +173,8 @@ struct StudyRenders {
     let geo = Self.geoCatalogue.first { $0.name == "place-pinned" }!.state
     for (name, state) in [("study-place-selected", place), ("study-geo-place-pinned", geo)] {
       try Self.renderInhale(state, name: name)
+      PendingInhale.isStill = true
+      defer { PendingInhale.isStill = false }
       for look in Self.looks {
         let view = StudyView(store: Store(initialState: state) { EmptyReducer() })
           .environment(\._accessibilityReduceMotion, true)

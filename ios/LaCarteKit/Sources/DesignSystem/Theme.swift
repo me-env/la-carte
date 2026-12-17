@@ -215,6 +215,9 @@ public enum Theme {
     public static let placeRimHighContrast = ThemeColor(
       light: .clear, dark: .white.opacity(0.25), forest: .white.opacity(0.25)
     )
+    /// The drawn-in screen's corners: a display's (iPhone 14 Pro to 17 Pro: 55 to 62 pt). A fixed radius, not
+    /// `ConcentricRectangle`: that one kept to the safe area under `ignoresSafeArea`, square at the top.
+    public static let pendingScreenCorner: CGFloat = 58
     /// The screen's scale while held: the breath's deepest and shallowest points.
     public static let pendingInhaleScale: ClosedRange<CGFloat> = 0.963...0.973
     /// The ring round the pick that says where to tap: its diameter at the deepest breath, ×1.06 at the shallowest.

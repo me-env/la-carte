@@ -26,6 +26,8 @@ struct PendingInhale: ViewModifier {
 
   fileprivate static let deep = Theme.Station.pendingInhaleScale.lowerBound
   fileprivate static let shallow = Theme.Station.pendingInhaleScale.upperBound
+  /// The drawn-in screen's outline.
+  static let screen = RoundedRectangle(cornerRadius: Theme.Station.pendingScreenCorner, style: .continuous)
   private static let retargetSpring = Animation.spring(duration: 0.35, bounce: 0)
 
   /// The pick on screen, resolved in the screen's frame.
@@ -170,7 +172,7 @@ struct PendingInhale: ViewModifier {
               .scaleEffect(still ? 1 : 1 + 0.06 * breath)
               .opacity(still ? 0.55 : (0.55 - 0.15 * breath) * depth)
               .position(ring)
-              .transition(.opacity.animation(.easeOut(duration: 0.15)))
+              .transition(isStill ? .identity : .opacity.animation(.easeOut(duration: 0.15)))
               .allowsHitTesting(false)
               .accessibilityHidden(true)
           }
@@ -188,9 +190,8 @@ struct PendingInhale: ViewModifier {
 
     /// A 1 pt rim just inside the display-corner silhouette.
     private var rim: some View {
-      ConcentricRectangle()
-        .stroke(contrast == .increased ? Theme.Station.placeRimHighContrast : Theme.Station.placeRim, lineWidth: 2)
-        .clipShape(ConcentricRectangle())
+      PendingInhale.screen
+        .strokeBorder(contrast == .increased ? Theme.Station.placeRimHighContrast : Theme.Station.placeRim, lineWidth: 1)
         .opacity(depth)
         .ignoresSafeArea()
     }
@@ -211,7 +212,7 @@ public struct ScreenFill<Style: ShapeStyle>: View {
   public var body: some View {
     Group {
       if isInhaled {
-        ConcentricRectangle().fill(style)
+        PendingInhale.screen.fill(style)
       } else {
         Rectangle().fill(style)
       }
