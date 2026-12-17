@@ -489,6 +489,31 @@ def test_haversine_and_verdicts():
         assert geo.project(m, lat, lon) == pytest.approx((x, y), abs=1e-12)
 
 
+DISTANCES = {  # km -> text; halves round up on every side (AC 22), Python's round() would not
+    0.05: "0.1 km",
+    0.25: "0.3 km",
+    0.35: "0.4 km",
+    0.44: "0.4 km",
+    1.45: "1.5 km",
+    9.94: "9.9 km",
+    9.95: "10 km",
+    9.96: "10 km",
+    10.45: "11 km",  # one decimal first (10.5), then whole km
+    12.5: "13 km",
+    13.5: "14 km",
+    34.4: "34 km",
+    1250.2: "1,250 km",
+    1250.5: "1,251 km",
+}
+
+
+def test_distance_text_rounds_halves_up():
+    rows = [{"km": km, "text": geo.distance_text(km)} for km in DISTANCES]
+    assert [row["text"] for row in rows] == list(DISTANCES.values())
+    text = json.dumps(rows, ensure_ascii=False, indent=1) + "\n"
+    check_fixture(FIXTURES / "distances.json", text)  # the clients' distanceText table
+
+
 # --- Client fixtures (AC 22, 28) ----------------------------------------------------------------
 
 FRAME = {"w": 342.0, "h": 470.0}  # 054's place-card map frame
