@@ -36,13 +36,16 @@ Upload in this order (the first three show in search results). Smaller iPhones a
 | 3 | `iphone-6.9-3-metro-map.png` | Learn the **metro**, stop by stop | `store-12-map` | 049 map card: central Paris around Châtelet, the station ringed, "?" |
 | 4 | `iphone-6.9-4-lines.png` | Know which **lines** stop where | `store-13-lines-revealed` | Châtelet's lines map revealed: lines drawn, roundels 1 4 7 11 14 |
 | 5 | `iphone-6.9-5-place.png` | Find every station on the **map** | `store-14-place-right` | 051 place card: La Défense placed on the whole network map, "Right" |
-| 6 | `iphone-6.9-6-reminder.png` | Keep your **streak**, gently | `store-15-reminder` | Settings, Reminder on at 8:00 PM, the footer "you can miss one day a week…" |
-| 7 | `iphone-6.9-7-menu.png` | Flag it, your AI **fixes** it | `store-3-menu` | Capital of Australia? / Canberra, the report reasons (046/050) |
-| 8 | `iphone-6.9-8-deck.png` | One **deck**, nothing to sort | `store-4-deck` | the deck list, Ada Lovelace's row on top |
+| 6 | `iphone-6.9-6-reminder.png` | Keep your **streak**, gently | `store-15-reminder` | Settings, Reminder on at 8:00 PM, the footer "you can miss one day a week…"; painted out below the Ask AI footer (no Delete Account on a store shot) and the blurred section header under the bar |
+| 7 | `iphone-6.9-7-deck.png` | One **deck**, nothing to sort | `store-4-deck` | the deck list, Ada Lovelace's row on top, ending on a full row (Jupiter) |
 
 Search results show 1–3: a word, a person, a station map (one card type each). The two other map shots follow
 (lines, place) so the metro story reads in one swipe. Out of the set: the widget gallery (debug tile names; a clean
-widget shot needs a Home Screen render) and the zoomed-out map (052: on a still it looks like the place card).
+widget shot needs a Home Screen render), the zoomed-out map (052: on a still it looks like the place card) and the
+report menu (`store-3-menu`, "Flag it, your AI fixes it": the reasons submenu covers the question; design-critic
+2026-12-17. The test still takes it: put it back with a capture that keeps the question visible). The paint lines
+(`DECK_END`, `SETTINGS_END`, `SHEET_GHOST`) are measured on the CI capture; the script stops if a line crosses
+content, so a layout change asks for a re-measure instead of uploading a cut row.
 To change the set: edit `testMarketing_5_appStore` (qa-validator owns `ios/LaCarteUITests/`) and `STILLS` in
 `marketing/build-app-store.py`; the file names follow `iphone-6.9-<N>-<what>.png`, N = upload order.
 
@@ -52,7 +55,7 @@ To change the set: edit `testMarketing_5_appStore` (qa-validator owns `ios/LaCar
 | File | Person (caption) | Source | Licence |
 |---|---|---|---|
 | `hermann-ebbinghaus.jpg` | Hermann Ebbinghaus, "Discovered the forgetting curve" (shot 2) | Wikimedia Commons [File:Ebbinghaus2.jpg](https://commons.wikimedia.org/wiki/File:Ebbinghaus2.jpg) (original <https://upload.wikimedia.org/wikipedia/commons/9/92/Ebbinghaus2.jpg>, 775 × 1024), photographer unknown, before 1909; cropped, scaled up from 700 px | **Public domain** (Commons `PD-old-70`) |
-| `ada-lovelace-chalon.jpg` | Ada Lovelace, "Mathematician, first programmer" (shot 8 row, App Preview person card) | Wikimedia Commons [File:Ada Lovelace portrait.jpg](https://commons.wikimedia.org/wiki/File:Ada_Lovelace_portrait.jpg) (original <https://upload.wikimedia.org/wikipedia/commons/a/a4/Ada_Lovelace_portrait.jpg>), watercolour by Alfred Edward Chalon, c. 1840, Science Museum Group; cropped to head and shoulders (the deck row's circle shows the face) | **Public domain** (Commons `PD-Art`: a faithful reproduction of a 2D work whose author died over 70 years ago) |
+| `ada-lovelace-chalon.jpg` | Ada Lovelace, "Mathematician, first programmer" (shot 7 row, App Preview person card) | Wikimedia Commons [File:Ada Lovelace portrait.jpg](https://commons.wikimedia.org/wiki/File:Ada_Lovelace_portrait.jpg) (original <https://upload.wikimedia.org/wikipedia/commons/a/a4/Ada_Lovelace_portrait.jpg>), watercolour by Alfred Edward Chalon, c. 1840, Science Museum Group; cropped to head and shoulders (the deck row's circle shows the face) | **Public domain** (Commons `PD-Art`: a faithful reproduction of a 2D work whose author died over 70 years ago) |
 
 No living person (guideline 5.2 publicity/endorsement) and no estate licensing their likeness. Demo data only: the
 stub serves the files at `/assets/…` (`DemoPerson.ebbinghaus` / `.lovelace` in `MarketingUITests`); they never go

@@ -48,9 +48,15 @@ EDGE_COLOR = (226, 226, 221)  # hairline: the app's ground is the frame's ground
 PINK = (184, 50, 90)  # accent on light (#B8325A): at most one word per caption (docs/design/brand.md)
 SHADOW = (0.06, 0.08)  # brand kit, device without a frame (light): black 6%, blur 8% of the screen's width
 HOME = 2815  # px @3x: from here down, the home indicator band, painted over (it shows on some screens only)
-DECK_END = 2600  # px @3x: the gap above the deck's last, half-hidden row (stub deck): the list ends there
+DECK_END = 2492  # px @3x: the gap above the deck's "Capital of Australia?" row, cut by the home band: ends on Jupiter
+SETTINGS_END = 2330  # px @3x: under the Ask AI footer: Privacy Policy / Delete Account (off-message) painted out
+# Settings' bar shows the scrolled-away section headers blurred under it (scroll-edge effect): its rows are repainted
+# in their own colour, sampled right of the title (the bar is a soft vertical gradient), except the close button and
+# the title, between the sheet's edges on that row (not the grey behind its rounded top corners).
+SHEET_BAR = {"rows": (238, 462), "sample_x": 1000, "button": (125, 361, 80), "title": (530, 320, 790, 405)}
 DISPLAY_TYPE = "APP_IPHONE_67"  # App Store Connect's 6.9" iPhone slot (1320 x 2868)
-# Screenshot order on the product page: (test still, file name, caption, the caption's pink word[, bottom paint y]).
+# Screenshot order on the product page: (test still, file name, caption, the caption's pink word[, bottom paint y[,
+# a sheet bar to clean (SHEET_BAR)]]). The paint lines are checked against the still (see `still`).
 # The first three show in search results. Captions: one line, at most 6 words, sentence case, no period.
 STILLS = [
     ("store-1-reveal", "1-study", "Remember what you learn", "Remember"),
@@ -58,9 +64,9 @@ STILLS = [
     ("store-12-map", "3-metro-map", "Learn the metro, stop by stop", "metro"),
     ("store-13-lines-revealed", "4-lines", "Know which lines stop where", "lines"),
     ("store-14-place-right", "5-place", "Find every station on the map", "map"),
-    ("store-15-reminder", "6-reminder", "Keep your streak, gently", "streak"),
-    ("store-3-menu", "7-menu", "Flag it, your AI fixes it", "fixes"),
-    ("store-4-deck", "8-deck", "One deck, nothing to sort", "deck", DECK_END),
+    ("store-15-reminder", "6-reminder", "Keep your streak, gently", "streak", SETTINGS_END, SHEET_BAR),
+    ("store-4-deck", "7-deck", "One deck, nothing to sort", "deck", DECK_END),
+    # store-3-menu ("Flag it, your AI fixes it") is out since 2026-12-17: the report submenu hides the question
 ]
 CAPTION_SIZE = 84  # px, SF Pro medium
 CAPTION_Y = 220  # px: the caption's centre line
@@ -99,7 +105,20 @@ def painted(im: Image.Image, bar: int) -> Image.Image:
     return im
 
 
-def still(src: str, bottom: int = HOME) -> Image.Image:
+def clean_bar(im: Image.Image, bar: dict) -> None:
+    """Repaint a sheet's bar row by row in the colour at `sample_x` (see SHEET_BAR)."""
+    cx, cy, r = bar["button"]
+    tx0, ty0, tx1, ty1 = bar["title"]
+    px = im.load()
+    for y in range(*bar["rows"]):
+        fill = px[bar["sample_x"], y]
+        light = [x for x in range(im.width) if min(px[x, y]) > 240]  # the sheet, not the grey behind its corners
+        for x in range(light[0] + 3, light[-1] - 2):
+            if (x - cx) ** 2 + (y - cy) ** 2 > r * r and not (tx0 <= x <= tx1 and ty0 <= y <= ty1):
+                px[x, y] = fill
+
+
+def still(src: str, bottom: int = HOME, bar: dict | None = None) -> Image.Image:
     """A test still at 1320 x 2868, status bar and the band from `bottom` down painted over."""
     im = Image.open(run_dir("appstore") / f"{src}-{SCHEME}.png").convert("RGB")
     if im.size != SCREEN:  # an iPhone 17 / 17 Pro run (1206 x 2622, same aspect within 0.1%, CI): scaled up
@@ -107,7 +126,12 @@ def still(src: str, bottom: int = HOME) -> Image.Image:
         print(f"{src}: {im.width}x{im.height} scaled to {SCREEN[0]}x{SCREEN[1]} (not a Pro Max run)")
         im = im.resize(SCREEN, Image.LANCZOS)
     im = painted(im, BAR)
+    if bottom != HOME:  # a layout change must fail here, not cut a row in half on the store
+        row = [im.getpixel((x, bottom)) for x in range(60, im.width - 60, 4)]
+        assert len(set(row)) == 1, f"{src}: the paint line y {bottom} crosses content: re-measure it"
     ImageDraw.Draw(im).rectangle([0, bottom, im.width, im.height], fill=im.getpixel((8, bottom)))
+    if bar:
+        clean_bar(im, bar)
     return im
 
 
@@ -151,9 +175,9 @@ def caption(draw: ImageDraw.ImageDraw, text: str, pink: str) -> None:
         x += draw.textlength(part, font=f)
 
 
-def framed(src: str, text: str, pink: str, bottom: int = HOME) -> Image.Image:
+def framed(src: str, text: str, pink: str, bottom: int = HOME, bar: dict | None = None) -> Image.Image:
     canvas = Image.new("RGBA", SCREEN, demo.BG[SCHEME] + (255,))
-    phone = rounded(still(src, bottom), SCREEN[1] - PHONE_TOP - PHONE_BOTTOM)
+    phone = rounded(still(src, bottom, bar), SCREEN[1] - PHONE_TOP - PHONE_BOTTOM)
     at = ((SCREEN[0] - phone.width) // 2, PHONE_TOP - EDGE)
     canvas.alpha_composite(shadow(SCREEN, phone, at))
     canvas.alpha_composite(phone, at)
