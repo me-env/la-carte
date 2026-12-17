@@ -11,6 +11,7 @@ import math
 import re
 from dataclasses import dataclass
 from datetime import UTC
+from decimal import ROUND_HALF_UP, Decimal
 from functools import cache
 from pathlib import Path
 from typing import Literal
@@ -118,9 +119,10 @@ def tier(m: GeoMap, km: float) -> Tier:
 
 def distance_text(km: float) -> str:
     """ "0.4 km" under 10 km, else whole km with a thousands separator ("1,250 km"). Rounds to one
-    decimal first, so 9.96 km is "10 km"."""
-    km = round(km, 1)
-    return f"{km:.1f} km" if km < 10 else f"{round(km):,} km"
+    decimal first, so 9.96 km is "10 km". Halves round up, like the clients' `(km * 10).rounded()`
+    / `Math.round(km * 10)` (AC 22): 0.35 is "0.4 km", 12.5 is "13 km" (`round` would give 12)."""
+    tenths = int(Decimal(km * 10).quantize(Decimal(1), ROUND_HALF_UP))
+    return f"{tenths / 10:.1f} km" if tenths < 100 else f"{(tenths + 5) // 10:,} km"
 
 
 def verdict(m: GeoMap, km: float) -> str:
