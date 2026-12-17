@@ -3,12 +3,15 @@ import ComposableArchitecture
 import DeckFeature
 import DesignSystem
 import NoteEditorFeature
+import ReminderClient
 import SettingsFeature
 import SignInFeature
 import StudyFeature
+import SwiftUI
 
 /// Root feature: study is the home; the deck, "add from study" and Settings (specs 008, 046) are sheets over it, and the
-/// sign-in screen covers it all while nobody is signed in (spec 030c).
+/// sign-in screen covers it all while nobody is signed in (spec 030c). Keeps the streak reminder in step with the deck
+/// (spec 055).
 @Reducer
 struct AppFeature {
   @Reducer
@@ -25,6 +28,8 @@ struct AppFeature {
     @Shared(.theme) var theme
     @Shared(.cardTypeface) var cardTypeface
     @Shared(.cardFirstLetter) var cardFirstLetter
+    @Shared(.appStorage(ReminderSettings.enabledKey)) var reminderEnabled = false
+    @Shared(.appStorage(ReminderSettings.minuteKey)) var reminderMinute = ReminderSettings.defaultMinute
     @Presents var destination: Destination.State?
 
     var cardStyle: CardStyle {
@@ -34,12 +39,16 @@ struct AppFeature {
 
   enum Action {
     case onAppear
+    case scenePhaseChanged(ScenePhase)
     case study(StudyFeature.Action)
     case destination(PresentationAction<Destination.Action>)
   }
 
   @Dependency(\.apiClient) var apiClient
   @Dependency(\.authClient) var authClient
+  @Dependency(\.calendar) var calendar
+  @Dependency(\.date) var date
+  @Dependency(\.reminderClient) var reminderClient
 
   var body: some ReducerOf<Self> {
     Scope(\.study, action: \.study) {
@@ -49,6 +58,19 @@ struct AppFeature {
       switch action {
       case .onAppear:
         return .run { [authClient] _ in await authClient.mintWidgetTokenIfMissing() }
+
+      // Back in the app or leaving it after a session: rebuild the reminder from fresh stats.
+      case .scenePhaseChanged(.active), .scenePhaseChanged(.background):
+        guard state.reminderEnabled else { return .none }
+        return .run { [apiClient, calendar, date, reminderClient, minute = state.reminderMinute] _ in
+          await ReminderSync.sync(
+            isOn: true, minuteOfDay: minute, now: date.now, calendar: calendar, apiClient: apiClient,
+            reminderClient: reminderClient
+          )
+        }
+
+      case .scenePhaseChanged:
+        return .none
 
       case .study(.delegate(.deckRequested)):
         state.destination = .deck(DeckFeature.State())
@@ -73,12 +95,13 @@ struct AppFeature {
 
       case let .study(.delegate(.signInRequired(sessionExpired))),
         let .destination(.presented(.deck(.delegate(.signInRequired(sessionExpired))))):
-        presentSignIn(&state, sessionExpired: sessionExpired)
-        return .none
+        return presentSignIn(&state, sessionExpired: sessionExpired)
 
       case .destination(.presented(.settings(.delegate(.signedOut)))):
-        presentSignIn(&state, sessionExpired: false)
-        return .send(.study(.signedOut))
+        return .merge(
+          presentSignIn(&state, sessionExpired: false),
+          .send(.study(.signedOut))
+        )
 
       case .destination(.presented(.signIn(.delegate(.signedIn)))):
         state.destination = nil
@@ -91,12 +114,14 @@ struct AppFeature {
     .ifLet(\.$destination, action: \.destination)
   }
 
-  /// Covers the app unless it already is: a second request mustn't reset a sign-in in progress.
-  private func presentSignIn(_ state: inout State, sessionExpired: Bool) {
-    guard state.destination?.is(\.signIn) != true else { return }
+  /// Covers the app unless it already is (a second request mustn't reset a sign-in in progress) and removes the
+  /// streak reminder: signed out, there is no streak to remind about (spec 055 AC 12).
+  private func presentSignIn(_ state: inout State, sessionExpired: Bool) -> Effect<Action> {
+    guard state.destination?.is(\.signIn) != true else { return .none }
     let message: SignInFeature.State.Message? =
       apiClient.baseURL() == nil ? .noServer : sessionExpired ? .sessionExpired : nil
     state.destination = .signIn(SignInFeature.State(message: message))
+    return .run { [reminderClient] _ in await reminderClient.update(.none) }
   }
 }
 

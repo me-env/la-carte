@@ -4,6 +4,7 @@ import DependenciesTestSupport
 @testable import DeckFeature
 import DesignSystem
 import Foundation
+import ReminderClient
 import Testing
 
 @testable import AppFeature
@@ -194,6 +195,7 @@ struct AppFeatureTests {
       $0.apiClient.stats = { .plain }
       $0.apiClient.dueCards = { _ in [card] }
       $0.authClient.signIn = { _ in signedIn.setValue(true) }
+      $0.reminderClient.update = { _ in }
     }
 
     await store.send(\.study.onAppear) {
@@ -227,6 +229,7 @@ struct AppFeatureTests {
       $0.apiClient.isConfigured = { true }
       $0.apiClient.stats = { .plain }
       $0.apiClient.dueCards = { _ in throw APIError(statusCode: 401, message: "Unauthorized") }
+      $0.reminderClient.update = { _ in }
     }
 
     await store.send(\.study.onAppear)
@@ -244,6 +247,7 @@ struct AppFeatureTests {
     } withDependencies: {
       $0.apiClient.baseURL = { nil }
       $0.apiClient.isConfigured = { false }
+      $0.reminderClient.update = { _ in }
     }
 
     await store.send(\.study.onAppear) {
@@ -281,6 +285,7 @@ struct AppFeatureTests {
       $0.apiClient.baseURL = { URL(string: "https://deck.example.com") }
       $0.apiClient.isConfigured = { true }
       $0.apiClient.notes = { _, _ in throw APIError(statusCode: 401, message: "Unauthorized") }
+      $0.reminderClient.update = { _ in }
     }
 
     await store.send(\.destination.deck.onAppear)
@@ -292,8 +297,10 @@ struct AppFeatureTests {
     }
   }
 
+  /// Also spec 055 AC 12: signing out removes the pending reminder and the refresh request.
   @Test func signingOutInSettingsShowsTheSignInScreen() async {
     let signedOut = LockIsolated(false)
+    let updates = LockIsolated<[ReminderPlan]>([])
     var state = AppFeature.State()
     state.destination = .settings(SettingsFeature.State())
     // Spec 040 AC 12: the last queue leaves with the account.
@@ -304,6 +311,7 @@ struct AppFeatureTests {
     } withDependencies: {
       $0.apiClient.baseURL = { URL(string: "https://deck.example.com") }
       $0.authClient.signOut = { signedOut.setValue(true) }
+      $0.reminderClient.update = { plan in updates.withValue { $0.append(plan) } }
     }
 
     await store.send(\.destination.settings.signOutButtonTapped) {
@@ -315,8 +323,36 @@ struct AppFeatureTests {
     await store.receive(\.study.signedOut) {
       $0.study.phase = .notSetUp
     }
+    await store.finish()
     #expect(signedOut.value)
     #expect(snapshot == nil)
+    #expect(updates.value == [.none])
+  }
+
+  /// Spec 055 AC 12: signing out from the Deck sheet's Settings removes the reminder too.
+  @Test func signingOutFromTheDeckRemovesTheReminder() async {
+    let updates = LockIsolated<[ReminderPlan]>([])
+    var deck = DeckFeature.State()
+    deck.destination = .settings(SettingsFeature.State())
+    var state = AppFeature.State()
+    state.destination = .deck(deck)
+    let store = TestStore(initialState: state) {
+      AppFeature()
+    } withDependencies: {
+      $0.apiClient.baseURL = { URL(string: "https://deck.example.com") }
+      $0.authClient.signOut = {}
+      $0.reminderClient.update = { plan in updates.withValue { $0.append(plan) } }
+    }
+
+    await store.send(\.destination.deck.destination.settings.signOutButtonTapped) {
+      $0.destination?.modify(\.deck) { $0.destination?.modify(\.settings) { $0.isSigningOut = true } }
+    }
+    await store.receive(\.destination.deck.destination.settings.delegate.signedOut)
+    await store.receive(\.destination.deck.delegate.signInRequired, false) {
+      $0.destination = .signIn(SignInFeature.State())
+    }
+    await store.finish()
+    #expect(updates.value == [.none])
   }
 
   @Test func deletingTheAccountShowsTheSignInScreen() async {
@@ -327,6 +363,7 @@ struct AppFeatureTests {
     } withDependencies: {
       $0.apiClient.baseURL = { URL(string: "https://deck.example.com") }
       $0.authClient.deleteAccount = {}
+      $0.reminderClient.update = { _ in }
     }
 
     await store.send(\.destination.settings.deleteAccountButtonTapped) {
@@ -348,6 +385,77 @@ struct AppFeatureTests {
       $0.study.phase = .notSetUp
     }
   }
+
+  /// Spec 055 AC 11: back in the app and leaving it, the reminder is rebuilt from fresh stats.
+  @Test func foregroundAndBackgroundSyncTheReminder() async {
+    let updates = LockIsolated<[ReminderPlan]>([])
+    let stats = Self.reminderStats
+    var state = AppFeature.State()
+    state.$reminderEnabled.withLock { $0 = true }
+    let store = TestStore(initialState: state) {
+      AppFeature()
+    } withDependencies: {
+      $0.apiClient.isConfigured = { true }
+      $0.apiClient.stats = { stats }
+      $0.calendar = Self.paris
+      $0.date.now = Self.now
+      $0.reminderClient.permission = { .authorized }
+      $0.reminderClient.update = { plan in updates.withValue { $0.append(plan) } }
+    }
+
+    await store.send(.scenePhaseChanged(.active))
+    await store.send(.scenePhaseChanged(.inactive))
+    await store.send(.scenePhaseChanged(.background))
+    await store.finish()
+    let plan = ReminderPlan.plan(
+      stats: stats, isOn: true, permission: .authorized, minuteOfDay: 20 * 60, now: Self.now, calendar: Self.paris
+    )
+    let eightPM = Self.paris.date(bySettingHour: 20, minute: 0, second: 0, of: Self.now)!
+    #expect(plan.reminder == StreakReminder(date: eightPM, streak: 12))
+    #expect(updates.value == [plan, plan])
+  }
+
+  /// Spec 055 AC 11: offline, the pending reminder stays as it is; only the next refresh is requested.
+  @Test func aStatsFailureLeavesTheReminderAlone() async {
+    struct Offline: Error {}
+    let refreshes = LockIsolated<[Date]>([])
+    var state = AppFeature.State()
+    state.$reminderEnabled.withLock { $0 = true }
+    let store = TestStore(initialState: state) {
+      AppFeature()
+    } withDependencies: {
+      $0.apiClient.isConfigured = { true }
+      $0.apiClient.stats = { throw Offline() }
+      $0.calendar = Self.paris
+      $0.date.now = Self.now
+      $0.reminderClient.permission = { .authorized }
+      $0.reminderClient.requestRefresh = { date in refreshes.withValue { $0.append(date) } }
+    }
+
+    await store.send(.scenePhaseChanged(.active))
+    await store.finish()
+    #expect(refreshes.value == [Self.paris.date(bySettingHour: 19, minute: 0, second: 0, of: Self.now)!])
+  }
+
+  /// Spec 055 AC 2: with the switch off, launching neither reads the permission nor schedules anything.
+  @Test func withTheReminderOffTheAppDoesNothing() async {
+    let store = TestStore(initialState: AppFeature.State()) { AppFeature() }
+
+    await store.send(.scenePhaseChanged(.active))
+    await store.send(.scenePhaseChanged(.background))
+  }
+
+  static let paris: Calendar = {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "Europe/Paris")!
+    return calendar
+  }()
+  /// 2026-12-16 09:00 in Paris, today pending with a 12-day streak.
+  static let now = paris.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 9))!
+  static let reminderStats = DeckStats(
+    total: 10, due: 2, new: 0, reviewedToday: 0, nextDue: nil, streak: 12, history: "sssp",
+    historyStart: paris.date(from: DateComponents(year: 2026, month: 12, day: 13))!
+  )
 
   @Test func launchRetriesTheWidgetToken() async {
     let retried = LockIsolated(false)
