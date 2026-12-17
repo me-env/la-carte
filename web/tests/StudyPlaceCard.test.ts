@@ -359,6 +359,20 @@ describe("zoom and gestures (ACs 12, 20)", () => {
     expect(Number(dotOf("La Défense").getAttribute("cx"))).toBeCloseTo(p.x, 6);
   });
 
+  it("a press on the map never places the page's caret (WebKit then lagged ~350 ms a frame)", async () => {
+    await shown([chatelet]);
+    expect(await fireEvent.mouseDown(place(), { button: 0, clientX: 10, clientY: 10 })).toBe(false);
+  });
+
+  it("the held pick's ring breathes in its own svg on its own layer, not in the map's", async () => {
+    await shown([chatelet]);
+    await tap(dotAt("La Défense"));
+    expect(place().querySelector(".inhale-ring")).toBeNull();
+    const ring = document.querySelector("circle.inhale-ring")!;
+    expect(Number(ring.getAttribute("cx"))).toBeCloseTo(dotAt("La Défense").x, 6);
+    expect(ring.closest("svg")!.classList.contains("will-change-transform")).toBe(true);
+  });
+
   it("a right-click on the map opens the Study menu and selects nothing", async () => {
     const { store } = await shown([chatelet]);
     const p = dotAt("La Défense");

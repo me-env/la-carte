@@ -184,6 +184,11 @@ describe("the pin (ACs 13, 14)", () => {
     expect(store.isRevealed).toBe(true);
   });
 
+  it("a press on the map never places the page's caret (WebKit then lagged ~350 ms a frame)", async () => {
+    await shown([lyon!]);
+    expect(await fireEvent.mouseDown(geoMap(), { button: 0, clientX: 100, clientY: 100 })).toBe(false);
+  });
+
   it("a long press (right-click) drops no pin", async () => {
     const { store } = await shown([lyon!]);
     await fireEvent.pointerDown(geoMap(), { ...pointer, clientX: 100, clientY: 100 });
@@ -234,8 +239,11 @@ describe("Pending: Inhale (056 design notes)", () => {
     expect(app.classList.contains("inhale")).toBe(true);
     expect(anchor(app).x).toBeCloseTo(at.x, 6);
     expect(anchor(app).y).toBeCloseTo(at.y, 6);
-    // The ring around the held pin.
-    const ring = geoMap().querySelector("circle.inhale-ring")!;
+    // The ring around the held pin: in its own svg on its own layer, not in the map's (WebKit re-rendered the whole
+    // map every breath frame).
+    expect(geoMap().querySelector(".inhale-ring")).toBeNull();
+    const ring = document.querySelector("circle.inhale-ring")!;
+    expect(ring.closest("svg")!.classList.contains("will-change-transform")).toBe(true);
     expect([Number(ring.getAttribute("r")), Number(ring.getAttribute("cx"))]).toEqual([17, at.x]);
     await tap({ x: 20, y: 30 });
     await settle();
@@ -243,7 +251,7 @@ describe("Pending: Inhale (056 design notes)", () => {
     now += 400;
     await tap({ x: 20, y: 30 });
     expect(app.classList.contains("inhale")).toBe(false);
-    expect(geoMap().querySelector("circle.inhale-ring")).toBeNull();
+    await vi.waitFor(() => expect(document.querySelector("circle.inhale-ring")).toBeNull());
   });
 
   it("a pan carries the pin; the anchor follows once the gesture ends, not during it", async () => {

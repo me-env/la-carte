@@ -259,6 +259,12 @@
     });
   });
 
+  /** A press on the map never places the page's caret: after a drag, WebKit (macOS) left it next to the map and then
+   *  walked every map node for the word around it on each frame (text candidates), ~350 ms, so input lagged. */
+  function onmousedown(event: MouseEvent) {
+    event.preventDefault();
+  }
+
   function onkeydown(event: KeyboardEvent) {
     const key = zoomFor(event.key);
     if (!key || still || !isShortcut(event) || document.querySelector("dialog[open], :popover-open")) return;
@@ -453,6 +459,7 @@
   data-testid={testid}
   data-value={zoomText(zoom)}
   {onpointerdown}
+  {onmousedown}
   {onpointermove}
   onpointerup={(event) => release(event, false)}
   onpointercancel={(event) => release(event, true)}
@@ -532,19 +539,6 @@
       </text>
     {/each}
   </g>
-
-  <!-- Pending: Inhale's ring around the held pick, breathing with the screen; kept while the pick moves, so it stays in
-       phase. -->
-  {#if selectedAt}
-    <circle
-      class="pointer-events-none inhale-ring fill-transparent stroke-ink"
-      cx={selectedAt.x}
-      cy={selectedAt.y}
-      r={PLACE_PENDING_RING / 2}
-      stroke-width={PLACE_PENDING_RING_WIDTH}
-      out:fade={{ duration: reducedMotion() ? 0 : 150 }}
-    />
-  {/if}
 
   {#if selectedAt}
     {@const c = selectedAt}
@@ -652,3 +646,22 @@
     {/if}
   </g>
 </svg>
+
+<!-- Pending: Inhale's ring around the held pick, breathing with the screen; kept while the pick moves, so it stays in
+     phase. In its own small svg, on its own layer: breathing inside the map's svg, it had WebKit lay out and repaint the
+     whole map every frame. -->
+{#if selectedAt}
+  <svg
+    class="pointer-events-none absolute inset-0 size-full will-change-transform"
+    aria-hidden="true"
+    out:fade={{ duration: reducedMotion() ? 0 : 150 }}
+  >
+    <circle
+      class="inhale-ring fill-transparent stroke-ink"
+      cx={selectedAt.x}
+      cy={selectedAt.y}
+      r={PLACE_PENDING_RING / 2}
+      stroke-width={PLACE_PENDING_RING_WIDTH}
+    />
+  </svg>
+{/if}
