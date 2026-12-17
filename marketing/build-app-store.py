@@ -7,24 +7,28 @@
     uv run marketing/build-app-store.py [shots_dir] [out_dir]   # screenshots + App Preview
     uv run marketing/build-app-store.py --check-listing         # field lengths of docs/marketing/app-store-listing.md
 
-Inputs (MarketingUITests on the iPhone 17 Pro Max simulator, dark):
-- <shots_dir>/appstore/         testMarketing_5_appStore stills (store-N-<what>-dark.png, 1320 x 2868)
-- <shots_dir>/appstore-preview/ the --record run of testAppStorePreview (its recording + hold-<name> shots)
+Inputs (MarketingUITests, light; iPhone 17 Pro Max gives 1320 x 2868, an iPhone 17 / 17 Pro run is scaled up):
+- testMarketing_5_appStore stills (store-N-<what>-light.png) and the --record run of testAppStorePreview (its
+  recordings/testAppStorePreview.mp4 + hold-<name>.png), either in two local runs, <shots_dir>/appstore/ and
+  <shots_dir>/appstore-preview/, or both in one run folder (CI: the `screenshots-selected` artifact's ci-selected/).
 shots_dir defaults to qa/screenshots; out_dir to marketing/app-store (git-ignored: keep the PNGs out of git).
 
-Outputs: <out_dir>/iphone-6.9-N-<what>.png (1320 x 2868, RGB, no alpha): the screen, status bar painted over,
-rounded with a hairline edge on the dark `background`, a one-line caption above (one word in the accent pink);
-<out_dir>/app-preview-6.9.mp4 (886 x 1920, 30 fps, H.264 High, silent stereo AAC 256 kbps 48 kHz, exactly 15.0 s).
+Outputs (the contract with ci/asc-sync: docs/marketing/app-store-media.md -> "Output contract"):
+<out_dir>/iphone-6.9-N-<what>.png (1320 x 2868, RGB, no alpha), N = upload order: the screen, status bar painted
+over, rounded with a hairline edge and a soft shadow on the light `background`, a one-line caption above (one word in
+the accent pink); <out_dir>/app-preview-6.9.mp4 (886 x 1920, 30 fps, H.264 High, silent stereo AAC 256 kbps 48 kHz,
+exactly 15.0 s) + app-preview-6.9-poster.png; <out_dir>/manifest.json (what to upload, in order).
 """
 
 import importlib.util
+import json
 import re
 import subprocess
 import sys
 from pathlib import Path
 
 import imageio_ffmpeg
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
 _spec = importlib.util.spec_from_file_location("build_demo", ROOT / "marketing/build-demo.py")
@@ -39,26 +43,29 @@ OUT = Path(ARGS[1]) if len(ARGS) > 1 else ROOT / "marketing/app-store"
 
 SCREEN = (1320, 2868)  # 6.9" iPhone portrait
 BAR = 165  # px @3x: the status bar band, painted over (no simctl status-bar override)
-SCHEME = "dark"  # the App Store set is dark: the app in dark mode on the dark `background`
-EDGE_COLOR = (74, 74, 74)  # visible at search-result size (the README hairline #343434 vanished)
-PINK = (237, 110, 140)  # accent on dark (#ED6E8C): at most one word per caption (docs/design/brand.md)
+SCHEME = "light"  # the App Store set is light (2026-12-17): the app in light mode on the light `background`
+EDGE_COLOR = (226, 226, 221)  # hairline: the app's ground is the frame's ground (#F9FAF5), the edge draws the screen
+PINK = (184, 50, 90)  # accent on light (#B8325A): at most one word per caption (docs/design/brand.md)
+SHADOW = (0.06, 0.08)  # brand kit, device without a frame (light): black 6%, blur 8% of the screen's width
 HOME = 2815  # px @3x: from here down, the home indicator band, painted over (it shows on some screens only)
 DECK_END = 2600  # px @3x: the gap above the deck's last, half-hidden row (stub deck): the list ends there
+DISPLAY_TYPE = "APP_IPHONE_67"  # App Store Connect's 6.9" iPhone slot (1320 x 2868)
 # Screenshot order on the product page: (test still, file name, caption, the caption's pink word[, bottom paint y]).
 # The first three show in search results. Captions: one line, at most 6 words, sentence case, no period.
 STILLS = [
     ("store-1-reveal", "1-study", "Remember what you learn", "Remember"),
     ("store-2-person", "2-person", "Put names to faces", "faces"),
-    ("store-8-strip", "3-metro", "Learn the metro, stop by stop", "metro"),
-    ("store-9-strip-revealed", "4-metro-revealed", "Tap, and the station appears", "station"),
-    ("store-11-lines-revealed", "5-interchange", "Know which lines stop where", "lines"),
-    ("store-3-menu", "6-menu", "Flag it, your AI fixes it", "fixes"),
-    ("store-4-deck", "7-deck", "One deck, nothing to sort", "deck", DECK_END),
+    ("store-12-map", "3-metro-map", "Learn the metro, stop by stop", "metro"),
+    ("store-13-lines-revealed", "4-lines", "Know which lines stop where", "lines"),
+    ("store-14-place-right", "5-place", "Find every station on the map", "map"),
+    ("store-15-reminder", "6-reminder", "Keep your streak, gently", "streak"),
+    ("store-3-menu", "7-menu", "Flag it, your AI fixes it", "fixes"),
+    ("store-4-deck", "8-deck", "One deck, nothing to sort", "deck", DECK_END),
 ]
 CAPTION_SIZE = 84  # px, SF Pro medium
 CAPTION_Y = 220  # px: the caption's centre line
 PHONE_TOP, PHONE_BOTTOM = 390, 80  # px: the screen's top edge, margin under it
-EDGE = 5  # px edge around the rounded screen (dark screen on a dark ground: no shadow would show)
+EDGE = 3  # px hairline around the rounded screen (light screen on the same light ground)
 
 PREVIEW = (886, 1920)  # App Preview, 6.9" iPhone portrait
 PRE_H = round(SCREEN[1] * PREVIEW[0] / SCREEN[0])  # 1925: the screen scaled to 886 wide, then cropped to 1920
@@ -75,6 +82,11 @@ PAUSE = 0.2  # s
 MIN_SIGN_IN = 2.5  # s
 
 
+def run_dir(kind: str) -> Path:
+    """<shots_dir>/<kind>/ (two local runs) or <shots_dir> itself (one CI run holding both tests)."""
+    return SHOTS / kind if (SHOTS / kind).is_dir() else SHOTS
+
+
 def shown(path: Path) -> Path:
     """Repo-relative when inside the repo (out_dir may be a scratch folder)."""
     return path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
@@ -89,12 +101,13 @@ def painted(im: Image.Image, bar: int) -> Image.Image:
 
 def still(src: str, bottom: int = HOME) -> Image.Image:
     """A test still at 1320 x 2868, status bar and the band from `bottom` down painted over."""
-    im = painted(Image.open(SHOTS / "appstore" / f"{src}-{SCHEME}.png"), BAR)
-    ImageDraw.Draw(im).rectangle([0, bottom, im.width, im.height], fill=im.getpixel((8, bottom)))
-    if im.size != SCREEN:  # an iPhone 17 Pro run (1206 x 2622, same aspect within 0.1%): scaled up
+    im = Image.open(run_dir("appstore") / f"{src}-{SCHEME}.png").convert("RGB")
+    if im.size != SCREEN:  # an iPhone 17 / 17 Pro run (1206 x 2622, same aspect within 0.1%, CI): scaled up
         assert abs(im.width / im.height - SCREEN[0] / SCREEN[1]) < 0.002, f"{src}: {im.size} is not a 6.3/6.9 screen"
         print(f"{src}: {im.width}x{im.height} scaled to {SCREEN[0]}x{SCREEN[1]} (not a Pro Max run)")
         im = im.resize(SCREEN, Image.LANCZOS)
+    im = painted(im, BAR)
+    ImageDraw.Draw(im).rectangle([0, bottom, im.width, im.height], fill=im.getpixel((8, bottom)))
     return im
 
 
@@ -115,6 +128,17 @@ def rounded(im: Image.Image, height: int) -> Image.Image:
     return out
 
 
+def shadow(size: tuple[int, int], phone: Image.Image, at: tuple[int, int]) -> Image.Image:
+    """The phone's soft shadow (black SHADOW[0], blur SHADOW[1] of its width) as an RGBA layer of `size`."""
+    alpha, blur = SHADOW
+    layer = Image.new("L", size, 0)
+    layer.paste(round(255 * alpha), at, phone.getchannel("A"))
+    layer = layer.filter(ImageFilter.GaussianBlur(phone.width * blur / 2))
+    out = Image.new("RGBA", size, (0, 0, 0, 0))
+    out.putalpha(layer)
+    return out
+
+
 def caption(draw: ImageDraw.ImageDraw, text: str, pink: str) -> None:
     """One centred line in `ink`, the word `pink` in the accent."""
     f = demo.font(CAPTION_SIZE)
@@ -128,19 +152,36 @@ def caption(draw: ImageDraw.ImageDraw, text: str, pink: str) -> None:
 
 
 def framed(src: str, text: str, pink: str, bottom: int = HOME) -> Image.Image:
-    canvas = Image.new("RGB", SCREEN, demo.BG[SCHEME])
+    canvas = Image.new("RGBA", SCREEN, demo.BG[SCHEME] + (255,))
     phone = rounded(still(src, bottom), SCREEN[1] - PHONE_TOP - PHONE_BOTTOM)
-    canvas.paste(phone, ((SCREEN[0] - phone.width) // 2, PHONE_TOP - EDGE), phone)
+    at = ((SCREEN[0] - phone.width) // 2, PHONE_TOP - EDGE)
+    canvas.alpha_composite(shadow(SCREEN, phone, at))
+    canvas.alpha_composite(phone, at)
+    canvas = canvas.convert("RGB")
     caption(ImageDraw.Draw(canvas), text, pink)
     return canvas
 
 
-def screenshots() -> None:
+def screenshots() -> list[str]:
     OUT.mkdir(parents=True, exist_ok=True)
+    for old in OUT.glob("iphone-6.9-*.png"):  # a renamed or dropped shot must not be uploaded again
+        old.unlink()
+    files = []
     for src, name, *look in STILLS:
         path = OUT / f"iphone-6.9-{name}.png"
         framed(src, *look).save(path, optimize=True)
+        files.append(path.name)
         print(f"{shown(path)}: {SCREEN[0]}x{SCREEN[1]}, {path.stat().st_size / 1e6:.2f} MB")
+    return files
+
+
+def manifest(files: list[str], with_preview: bool) -> None:
+    """<out_dir>/manifest.json: what ci/asc-sync uploads (docs/marketing/app-store-media.md -> Output contract)."""
+    data = {"locale": "en-US", "screenshots": {DISPLAY_TYPE: files},
+            "previews": {DISPLAY_TYPE: [{"file": "app-preview-6.9.mp4", "poster_frame": f"00:00:{POSTER:05.2f}"}]}
+            if with_preview else {}}
+    (OUT / "manifest.json").write_text(json.dumps(data, indent=2) + "\n")
+    print(f"{shown(OUT / 'manifest.json')}: {len(files)} screenshots, preview {'yes' if with_preview else 'no'}")
 
 
 def fit(im: Image.Image) -> Image.Image:
@@ -171,7 +212,7 @@ def trimmed(frames: list[Image.Image]) -> list[Image.Image]:
 def session() -> tuple[list[Image.Image], list[tuple[str, float, float]]]:
     """The recorded session cut at preview size: each HOLDS rest for its time, the motion between, pauses trimmed.
     Also returns the timeline: (rest, start s, length s)."""
-    shots = SHOTS / "appstore-preview"
+    shots = run_dir("appstore-preview")
     frames = demo.recording_frames(shots / "recordings" / "testAppStorePreview.mp4")
     load = lambda name: Image.open(shots / f"hold-{name}.png").convert("RGB").resize(
         (demo.CLIP_W, demo.CLIP_H), Image.LANCZOS)
@@ -193,7 +234,7 @@ def preview() -> None:
     demo.CLIP_W, demo.CLIP_H = PREVIEW[0], PRE_H  # build-demo's helpers read its module-level clip size
     cut, timeline = session()
     blank = Image.new("RGB", PREVIEW, demo.BG[SCHEME])
-    sign_in = fit(Image.open(SHOTS / "appstore" / f"store-7-signin-{SCHEME}.png"))
+    sign_in = fit(Image.open(run_dir("appstore") / f"store-7-signin-{SCHEME}.png"))
     frames = cut + demo.seam(cut[-1], sign_in, blank)
     rest = round(PREVIEW_S * FPS) - len(frames)
     assert rest >= MIN_SIGN_IN * FPS, f"sign-in would get {rest / FPS:.2f} s: shorten HOLDS"
@@ -243,8 +284,10 @@ def check_listing() -> None:
 if __name__ == "__main__":
     if "--check-listing" in sys.argv:
         check_listing()
-    screenshots()
-    if (SHOTS / "appstore-preview").is_dir():
+    shots = screenshots()
+    recording = run_dir("appstore-preview") / "recordings" / "testAppStorePreview.mp4"
+    if recording.is_file():
         preview()
     else:
-        print(f"preview skipped: no {SHOTS / 'appstore-preview'}")
+        print(f"preview skipped: no {recording}")
+    manifest(shots, recording.is_file())
