@@ -1,5 +1,17 @@
 import type { Page } from "@playwright/test";
-import { expect, expectedSignedOut401, newUser, rest, shot, signIn, test, type User } from "./helpers";
+import {
+  expect,
+  expectedSignedOut401,
+  expectHeld,
+  expectLetGo,
+  newUser,
+  rest,
+  rootState,
+  shot,
+  signIn,
+  test,
+  type User,
+} from "./helpers";
 
 // Spec 051 (web, 051c): place a station on a zoomable map of the whole network, against the real API. Decks are
 // Paris metro line 1 imported with only the `place` angle (POST /networks): La Défense's place card comes first in
@@ -7,7 +19,9 @@ import { expect, expectedSignedOut401, newUser, rest, shot, signIn, test, type U
 // `study.place.dot[data-index]` (the `stations` index of GET /networks/{id}/map: La Défense 133, Châtelet 63, Les
 // Halles 145, Esplanade de La Défense 91, Pont de Neuilly 213). Chromium and WebKit, 390 × 844 (touch) and 1280 × 800,
 // light and dark; forest at 390 light. Names: web-<screen>-<state>-<width>-<scheme>.png. The viewport model, hit test,
-// framing and distance text are the web engineer's vitest (AC 22); here: the screen, the tint, input on real browsers.
+// framing and distance text are the web engineer's vitest (AC 22); here: the screen, the pending state, input on real
+// browsers. Pending = "Pending: Inhale" (051 design notes, 2026-12-17: #app.inhale, scaled about the pick, black
+// backdrop); the paper tint only under Reduce Motion.
 
 const DOT = { laDefense: 133, esplanade: 91, pontDeNeuilly: 213, chatelet: 63, lesHalles: 145 };
 const PAPER = {
@@ -116,6 +130,14 @@ async function expectSelectedAt(page: Page, index: number, what: string) {
     .toBeLessThanOrEqual(2);
 }
 
+/** Held about the pick: the selected mark stays put through the breath (it is the scale's origin). */
+async function expectStill(page: Page, what: string) {
+  const a = await boxCentre(page, "study.place.selected");
+  await page.waitForTimeout(900);
+  const b = await boxCentre(page, "study.place.selected");
+  expect(Math.hypot(a.x - b.x, a.y - b.y), `${what}: the pick drifts with the breath`).toBeLessThanOrEqual(0.75);
+}
+
 async function expectHidden(page: Page, what: string) {
   await expect(id(page, "study.place.answer"), `${what}: answer shown`).toHaveCount(0);
   await expect(id(page, "study.place.result"), `${what}: result shown`).toHaveCount(0);
@@ -206,7 +228,8 @@ for (const size of sizes) {
         await tapDot(page, DOT.pontDeNeuilly);
         await expectSelectedAt(page, DOT.pontDeNeuilly, "Pont de Neuilly");
         await expectHidden(page, "selected");
-        await expectPaper(page, paper.tint, "selected");
+        await expectHeld(page, "selected", scheme);
+        await expectStill(page, "selected");
         await capture("study-place-selected-ladefense");
 
         // AC 12 / 14: at 1× a drag doesn't pan, and keeps the selection.
@@ -216,7 +239,9 @@ for (const size of sizes) {
         await page.mouse.move(map.x + map.width * 0.5, map.y + map.height * 0.5, { steps: 8 });
         await page.mouse.up();
         await page.waitForTimeout(300);
-        expect(await centre(page, DOT.laDefense), "the map panned at 1×").toEqual(before);
+        // Held, the screen breathes about the pick: other dots drift by < 1 px; a pan would move them far more.
+        const after = await centre(page, DOT.laDefense);
+        expect(Math.hypot(after.x - before.x, after.y - before.y), "the map panned at 1×").toBeLessThan(1);
         await expectSelectedAt(page, DOT.pontDeNeuilly, "after a drag at 1×");
 
         // AC 15: a double tap / double-click on another dot = select, then nothing.
@@ -240,6 +265,7 @@ for (const size of sizes) {
         await expect(id(page, "study.place.selected")).toHaveCount(0);
         await expect(id(page, "study.rate.good")).toBeVisible();
         await expect(id(page, "study.rate.again")).toBeVisible();
+        await expectLetGo(page, "confirmed");
         await expectPaper(page, paper.background, "revealed");
         await page.waitForTimeout(600);
         await capture("study-place-right-ladefense");
@@ -324,14 +350,14 @@ for (const size of sizes) {
         // AC 13 / 17: select Les Halles (zoomed), confirm ≥ 0.3 s later → wrong, framed, distance.
         await tapDot(page, DOT.lesHalles);
         await expectSelectedAt(page, DOT.lesHalles, "Les Halles");
-        await expectPaper(page, paper.tint, "Châtelet selected");
+        await expectHeld(page, "Châtelet selected", scheme);
         await capture("study-place-selected");
         await page.waitForTimeout(450);
         await tapDot(page, DOT.lesHalles);
         await expect(id(page, "study.place.result")).toHaveText("You picked Les Halles · 0.4 km away");
         await expect(id(page, "study.place.answer")).toHaveAttribute("aria-label", "Châtelet");
         await expect(id(page, "study.place.pick")).toHaveAttribute("aria-label", "Your pick: Les Halles");
-        await page.waitForTimeout(700);
+        await expectLetGo(page, "wrong confirmed");
         const frame = (await id(page, "study.place").boundingBox())!;
         for (const which of ["study.place.answer", "study.place.pick"]) {
           const b = (await id(page, which).boundingBox())!;
@@ -448,7 +474,7 @@ test.describe(() => {
     allowConsole: { patterns: [...webkitShot.patterns, /status of 503 .*\/networks\/[^/]+\/map$/] },
   });
 
-  test("place_forest_390: selected tint and Right in forest (AC 23)", async ({ page, browserName }) => {
+  test("place_forest_390: held (rim) and Right in forest (AC 23, Inhale)", async ({ page, browserName }) => {
     test.skip(browserName === "webkit", "forest: Chromium only");
     const user = await importPlace();
     await page.addInitScript(() => localStorage.setItem("theme", "forest"));
@@ -457,14 +483,65 @@ test.describe(() => {
     await expectPaper(page, PAPER.forest.background, "forest front");
     await tapDot(page, DOT.laDefense);
     await expectSelectedAt(page, DOT.laDefense, "forest");
-    await expectPaper(page, PAPER.forest.tint, "forest selected");
+    await expectHeld(page, "forest selected", "dark");
     await shot(page, browserName, "web-study-place-selected-390-forest");
     await page.waitForTimeout(400);
     await tapDot(page, DOT.laDefense);
     await expect(id(page, "study.place.result")).toHaveText("Right");
+    await expectLetGo(page, "forest confirmed");
     await expectPaper(page, PAPER.forest.background, "forest revealed");
-    await page.waitForTimeout(600);
     await shot(page, browserName, "web-study-place-right-390-forest");
+  });
+
+  test("place_reduceMotion_390: Reduce Motion: no inhale, the screen takes placeTint, static ring (AC 13)", async ({
+    page,
+    browserName,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const user = await importPlace();
+    await signIn(page, user);
+    await expect(id(page, "study.place")).toBeVisible();
+    await page.waitForTimeout(400);
+    await tapDot(page, DOT.pontDeNeuilly);
+    await expectSelectedAt(page, DOT.pontDeNeuilly, "reduced");
+    await page.waitForTimeout(450);
+    const s = await rootState(page);
+    expect(s.scale, "Reduce Motion: scaled").toBe(1);
+    expect(s.ring, "Reduce Motion: no ring around the pick").toBe(true);
+    await expectPaper(page, PAPER.light.tint, "reduced selected");
+    await shot(page, browserName, "web-study-place-selected-reduced-390-light");
+    await tapDot(page, DOT.laDefense);
+    await expectSelectedAt(page, DOT.laDefense, "reduced moved");
+    await page.waitForTimeout(400);
+    await tapDot(page, DOT.laDefense);
+    await expect(id(page, "study.place.result")).toHaveText("Right");
+    await expectPaper(page, PAPER.light.background, "reduced revealed");
+    expect((await rootState(page)).scale).toBe(1);
+  });
+
+  test("place_inhaleBack_390: back to the past card lets the held screen go; the next card starts unheld (Inhale cancel)", async ({
+    page,
+    browserName,
+  }) => {
+    const user = await importPlace();
+    await signIn(page, user);
+    await expect(id(page, "study.place")).toBeVisible();
+    await page.keyboard.press("Space");
+    await id(page, "study.rate.good").click();
+    await expect(id(page, "study.place.station")).not.toHaveText("La Défense");
+    await page.waitForTimeout(400);
+    expect((await rootState(page)).inhale, "next card starts held").toBe(false);
+    await tapDot(page, DOT.laDefense);
+    await expectHeld(page, "held", "light");
+    // Taps land under the finger while held: another dot is selected where it is drawn now (scaled).
+    await tapDot(page, DOT.esplanade);
+    await expectSelectedAt(page, DOT.esplanade, "moved while held");
+    await page.waitForTimeout(450);
+    await expectSelectedAt(page, DOT.esplanade, "moved while held, re-targeted");
+    await page.keyboard.press("b");
+    await expect(id(page, "study.rated")).toBeVisible();
+    await expectLetGo(page, "back");
+    await shot(page, browserName, "web-study-place-inhale-back-390-light");
   });
 
   test("place_loadError_390: spinner while the map loads, error + Try again on failure (AC 11)", async ({

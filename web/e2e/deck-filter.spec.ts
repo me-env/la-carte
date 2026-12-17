@@ -144,11 +144,17 @@ for (const layout of layouts) {
         expect(await color("deck.filter")).toBe(ink);
         await capture("idle");
 
-        // AC 2: All, Questions, People, Stations; checkmark on All.
+        // AC 2: All, Questions, People, Stations, Places (spec 056 AC 27); checkmark on All.
         await filter.click();
         await expect(id(page, "deck.filter.all")).toBeVisible();
         expect(await menuState(page)).toEqual({
-          order: ["deck.filter.all", "deck.filter.basic", "deck.filter.person", "deck.filter.station"],
+          order: [
+            "deck.filter.all",
+            "deck.filter.basic",
+            "deck.filter.person",
+            "deck.filter.station",
+            "deck.filter.location",
+          ],
           checked: ["deck.filter.all"],
         });
         await expect(page.locator('[role="menuitemradio"]:visible')).toHaveText([
@@ -156,6 +162,7 @@ for (const layout of layouts) {
           "Questions",
           "People",
           "Stations",
+          "Places",
         ]);
         await capture("menu");
 
@@ -354,7 +361,7 @@ for (const layout of layouts) {
         await filter.click();
         await expect(all).toBeVisible();
         await expect(filter).toHaveAttribute("aria-expanded", "true");
-        expect(await page.locator('[role="menuitemradio"]:visible').count()).toBe(4);
+        expect(await page.locator('[role="menuitemradio"]:visible').count()).toBe(5);
         await expect(page.locator('[role="menu"]:visible')).toHaveCount(1);
       };
       const closed = async (how: string, focusBack = true) => {

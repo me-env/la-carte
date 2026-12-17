@@ -319,3 +319,46 @@ export function lineStats(lines: TextLine[]): LineStats {
   const widths = lines.map((l) => Math.round(l.width));
   return { widths, last: widths[widths.length - 1] ?? 0, widest: Math.max(0, ...widths) };
 }
+
+// ---------- Pending: Inhale (spec 051 design notes, spec 056) ----------
+
+/** The app root's held look (051 "Pending: Inhale"). */
+export async function rootState(page: Page) {
+  return page.evaluate(() => {
+    const app = document.getElementById("app")!;
+    const s = getComputedStyle(app);
+    return {
+      inhale: app.classList.contains("inhale"),
+      out: app.classList.contains("inhale-out"),
+      scale: s.scale === "none" ? 1 : Number(s.scale),
+      radius: s.borderTopLeftRadius,
+      outline: s.outlineColor,
+      body: getComputedStyle(document.body).backgroundColor,
+      ring: !!document.querySelector("svg .inhale-ring"),
+    };
+  });
+}
+
+/** Held: class on, scale in the breath (0.963–0.973), black backdrop, the ring around the pick, corners per width. */
+export async function expectHeld(page: Page, what: string, rim: "dark" | "light") {
+  await expect.poll(async () => (await rootState(page)).inhale, { message: `${what}: #app not .inhale` }).toBe(true);
+  await page.waitForTimeout(450); // the 350 ms build
+  const s = await rootState(page);
+  expect(s.scale, `${what}: held scale ${s.scale}`).toBeGreaterThanOrEqual(0.962);
+  expect(s.scale, `${what}: held scale ${s.scale}`).toBeLessThanOrEqual(0.974);
+  expect(s.body, `${what}: backdrop`).toBe("rgb(0, 0, 0)");
+  expect(s.ring, `${what}: no ring around the pick`).toBe(true);
+  expect(s.radius, `${what}: corners`).toBe(page.viewportSize()!.width < 640 ? "55px" : "16px");
+  if (rim === "dark") expect(s.outline.replace(/\s/g, ""), `${what}: rim`).toMatch(/0\.13\)$/);
+  return s;
+}
+
+/** Let go: no class (after the 560 ms release / 250 ms cancel), scale 1, paper back on the body. */
+export async function expectLetGo(page: Page, what: string) {
+  await expect.poll(async () => (await rootState(page)).inhale, { message: `${what}: #app still .inhale` }).toBe(false);
+  await page.waitForTimeout(700);
+  const s = await rootState(page);
+  expect(s.out, `${what}: .inhale-out left on`).toBe(false);
+  expect(s.scale, `${what}: scale after letting go`).toBe(1);
+  expect(s.body, `${what}: backdrop left on`).not.toBe("rgb(0, 0, 0)");
+}
