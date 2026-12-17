@@ -177,19 +177,14 @@ struct PendingInhale: ViewModifier {
         }
     }
 
-    /// Black outside the display's corners, and a 1 pt rim just inside them.
+    /// A 1 pt rim just inside the display-corner silhouette. The corners themselves aren't cut yet: a
+    /// `destinationOut` cut-out drew as an opaque sheet in the window renders (CALayer.render ignores blend modes).
     private var silhouette: some View {
-      ZStack {
-        Rectangle()
-          .fill(Theme.Station.placeBackdrop)
-          .overlay { ConcentricRectangle().blendMode(.destinationOut) }
-          .compositingGroup()
-        ConcentricRectangle()
-          .stroke(contrast == .increased ? Theme.Station.placeRimHighContrast : Theme.Station.placeRim, lineWidth: 2)
-          .clipShape(ConcentricRectangle())
-          .opacity(depth)
-      }
-      .ignoresSafeArea()
+      ConcentricRectangle()
+        .stroke(contrast == .increased ? Theme.Station.placeRimHighContrast : Theme.Station.placeRim, lineWidth: 2)
+        .clipShape(ConcentricRectangle())
+        .opacity(depth)
+        .ignoresSafeArea()
     }
   }
 }
