@@ -349,6 +349,35 @@ card and Apple Maps' muted style; brand-new card type, so no blind A/B. First ch
 blue box on the Tokyo front (sea leaves at the sides, fades top and bottom), reveal never zooms in past the start,
 rivers readable in dark and forest, one "Brest" on the name card.
 
+### Revision 2 (design-lead, 2026-12-17): a line map in the metro language
+Owner feedback on revision 1: no crisp line around the map, it should fade in; and "the lines are too precise, same
+aesthetic as the Metro lines". **This replaces revision 1's frame and the Sea, Rivers and Borders rows above for
+france and world.** Paris (051's base, tracks) is unchanged apart from the frame. Blind A/B vs the previous line-map
+proposal (thin grey coasts, even fade): proposed **4/5** vs **2/5** (design-critic, round 8; earlier rounds at
+3–3.5 drove the fixes below).
+
+| Part | Decision | iOS (`Theme.Station`) | Web |
+|---|---|---|---|
+| Frame | Full width, 470 tall as before, fading to the paper **on all four sides**: 80 pt top and bottom, `clamp(48, 10 % of width, 112)` left and right. Two nested masks (vertical, then horizontal), not one composited mask (WebKit ignored `mask-composite` in our renders: the sides stayed hard on desktop). No border, radius or fill | `.mapCardFrame()`: a vertical `LinearGradient` mask (`mapCardFadeY` = 80) around a horizontal one (`mapCardFadeX` = min(max(48, 0.1·w), 112)) | `geo-fade` as two nested wrappers: `linear-gradient(to bottom, transparent, #000 80px, #000 calc(100% - 80px), transparent)` and `linear-gradient(to right, transparent, #000 clamp(48px, 10%, 112px), #000 calc(100% - clamp(48px, 10%, 112px)), transparent)` |
+| Sea and land | **No fills.** Land and sea are both the paper: any tone spanning the frame read as a feathered box under the fade (tried 3–7 % land tints and a 40 % sea tint). The coast line alone says where the water is | no `mapSea` canvas fill on geo maps | no sea `<rect>` |
+| Coast | The one strong line, like a metro line. New token `mapCoast` light `#6E93AC`, dark `#86ABC6`, forest `#6A9C97` (3.1 / 7.2 / 5.8:1 on `background`, 2.7 / 6.3 / 5.2 on `placeTint`), **2.75 pt visible, fixed** (not on the size curve: the critic read curve-scaled weights as two styles), round joins. Only the outer edge of land, never a shared country edge. Drawing rule (no new data needed): stroke every land ring at 2 × 2.75 = 5.5 pt, then fill every land ring with the paper on top, so only the sea-side half shows and each neighbour's fill hides shared edges. This needs land geometry whose shared edges stay identical in both polygons (see Geometry) | `mapCoast = ThemeColor(light: 0x6E93AC, dark: 0x86ABC6, forest: 0x6A9C97)`; `geoCoast: CGFloat = 2.75` | `--map-coast: light-dark(#6E93AC, #86ABC6)`, forest `#6A9C97`; `GEO_COAST = 2.75` |
+| Rivers | `mapRiver` (unchanged token), **1.5 pt fixed**, round caps and joins: clearly second to the coast (lighter, ~55 % of its width). Drop river pieces shorter than 40 pt on screen at the current zoom (a stub mid-map reads as a leftover) | `geoRiver: CGFloat = 1.5` | `GEO_RIVER = 1.5` (replaces `PLACE_RIVER` on geo maps) |
+| Borders | The quietest line. New token `mapBorder` light `#BDBDB7`, dark `#555553`, forest `#3D5044` (1.8 / 2.3 / 2.1:1 on `background`), **1.25 pt fixed**, solid, round caps and joins, above rivers and under lakes. Border fragments are **joined end to end into long lines before smoothing** (France has 506 pieces: smoothed one by one they zigzag). Increase Contrast: `secondaryInk` | `mapBorder = ThemeColor(light: 0xBDBDB7, dark: 0x555553, forest: 0x3D5044)`; `geoBorder: CGFloat = 1.25` | `--map-border: light-dark(#BDBDB7, #555553)`, forest `#3D5044`; `GEO_BORDER = 1.25` (replaces `PLACE_BORDER`) |
+| Lakes | `mapSea` fill with a 1.5 pt `mapCoast` shore from the same smoothed ring, drawn last of the base layers (borders and rivers pass under the water). Drop lakes under 12 pt across | reuse `mapSea` | reuse |
+| Geometry | "Smooth, rounded, confident": simplified and smoothed **in screen pt for the current zoom** (recomputed per half-octave of zoom, not per frame): tolerance ≈ 5–6 pt, then Chaikin corner cutting (3 passes), round joins everywhere; drop islands under 10 pt across. Land must keep shared country edges identical after simplification (the coast rule depends on it): topology-aware simplification of shared arcs (preferred, e.g. once per zoom level when the API builds the map), or a client rule that is purely local to each vertex (the prototype snaps to a 6 pt grid, drops A-B-A spikes and sub-cell saw-teeth with a coordinate-based rule, then runs Chaikin). Where it runs is the engineers' call; the visual contract: no notch or saw-tooth under ~6 pt on screen, no blue sliver where two countries meet, Japan, Korea and the China coast read as long soft curves at the world start zoom on phone and desktop | | |
+| Draw order | land coast stroke → land paper fill → borders → rivers → lakes (fill + shore) → (Paris: water, parks, roads, tracks as 051) → marks → names | | |
+
+Unchanged: pin, marker, answer ring, pick, labels, tint, reveal framing, result line, gestures. Reduce Motion: n/a
+(static). The approved renders came from a client-side prototype (`GeoMap.svelte` plus a small helper module); it is
+not committed, design-lead hands it to the web engineer as a starting point, who owns the final code and its tests.
+iOS mirrors the tokens, fixed widths, frame masks and draw order in `Theme.Station` and the geo `Canvas`, with the
+same geometry rule (shared with web if the API does the simplification).
+
+**Review (rev 2).** QA renders Tokyo (world), Lyon front and answered (France), Eiffel Tower (Paris) on phone 390×844
+and desktop 1280×900, light and dark (plus forest on iOS). design-critic checks: no visible box or hard edge on any
+side (including the desktop sidebar side), coast > river > border at a glance, no saw-teeth or slivers at 1:1, lakes
+read as water.
+
 ## Out of scope
 - Free-text answers or automatic grading (decision 9; open question 1).
 - Areas as polygons, a `kind` field, regions/departments borders, overseas France on the `france` map.
