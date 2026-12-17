@@ -26,6 +26,8 @@ our map data (`map: true`, Paris today).
   around in it, zoom in and out, and we have to place a subway station on it. We click on one of the stations to
   assign it; once clicked, the background tint slightly changes so it's clear that clicking again validates the
   answer."
+- 2026-12-17: for the pending state the owner picked "Inhale" (of four tension prototypes) over the background
+  tint: the screen draws in toward the pick until the confirming tap lets it go. Design notes, "Pending: Inhale".
 
 ## Decisions
 1. **New angle `place`**, one card per station on the chosen lines, `prompt` = `["place"]`, `answer` = `[]`,
@@ -74,10 +76,10 @@ our map data (`map: true`, Paris today).
    - **Tap = hit test**: the nearest station dot whose centre is within 22 pt (half a 44 pt target) of the tap, in
      screen points at the current zoom; none → nothing (the selection stays). Dense areas need zooming in first:
      that is the exercise.
-   - First tap on a dot selects it (`placePick`, the time noted); the card background takes `placeTint`.
-   - Tapping another dot moves the selection (same tint, timer restarted).
+   - First tap on a dot selects it (`placePick`, the time noted); the screen goes pending ("Pending: Inhale").
+   - Tapping another dot moves the selection (still pending, timer restarted).
    - Tapping the selected dot again **confirms**, unless it lands less than 0.3 s after that dot was selected
-     (then it does nothing): a quick double tap must not confirm before the tint was visible.
+     (then it does nothing): a quick double tap must not confirm before the pending state was visible.
    - `study.reveal` ("Show answer", web Space/Enter) also reveals: with a selection it confirms it, without one it
      reveals with no pick (gave up). One reveal path, the existing `revealTapped`.
    - **Revealed**: the map animates (`Motion.standard`; Reduce Motion: no animation) to frame the answer and the
@@ -85,7 +87,7 @@ our map data (`map: true`, Paris today).
      answer alone when right or no pick, at the current zoom); then it is **frozen** (no pan, no zoom, no selection). The answer dot is
      the 049 target (ink ring) with its name; a wrong pick gets the pick mark with its name. Under the map a result
      line: "Right" / "You picked Les Halles · 0.4 km away" (straight-line distance, 1 decimal) / nothing (no pick).
-     The tint goes back to normal.
+     The screen lets go (release, then the framing 260 ms later).
    - **Rating: unchanged.** The rating row appears as on every card; nothing is pre-selected or automatic. Why: a
      near miss (one stop off) and a far miss deserve different ratings and the user already judges that on every
      other card; auto-rating would need a distance rule and a new flow for one card type.
@@ -142,7 +144,7 @@ our map data (`map: true`, Paris today).
 | | **iOS (051b) and web (051c)** | |
 | 11 | A hidden place card shows, top to bottom: the station name (`study.place.station`), its filled line roundels (`study.lines.roundel`), and the map (`study.place`) in the fitted view (decision 6): base layers, every line along its tracks in colour, one neutral dot per station, **no station name anywhere**, no roundel on the map, `study.reveal` under it; while the network map loads, the map slot shows a spinner (`study.place.loading`); on failure an error line with `study.place.retry`, which refetches | UI (both) + unit (load/retry) |
 | 12 | Pinch (iOS; web: pinch, trackpad pinch and mouse wheel, anchored at the pointer; `+`/`=` and `-` keys) zooms between 1× and `placeMaxZoom`; one-finger / mouse drag pans, clamped (decision 6); the zoom is exposed as `study.place`'s value ("Zoom 100%") | UI (both) + unit (viewport model) |
-| 13 | Tapping at a station's dot selects it: `study.place.selected` appears at that dot (frame centre within 2 pt), the card background changes to `placeTint`; nothing is revealed and no request is sent | UI (both, screenshot light + dark) + unit |
+| 13 | Tapping at a station's dot selects it: `study.place.selected` appears at that dot (frame centre within 2 pt), the screen goes pending ("Pending: Inhale"; Reduce Motion: the card background takes `placeTint`); nothing is revealed and no request is sent | UI (both, screenshot light + dark) + unit |
 | 14 | Tapping another dot moves `study.place.selected` there; tapping empty map (no dot within 22 pt) changes nothing; a pan or pinch never changes the selection | UI + unit |
 | 15 | Tapping the selected dot again ≥ 0.3 s after selecting it reveals the card; within 0.3 s it does nothing (unit with a controlled clock; UI: `doubleTap()` on a dot leaves it selected and hidden) | unit + UI |
 | 16 | Right pick revealed: `study.place.answer` at the station's dot with its name, `study.place.result` reads "Right", no `study.place.pick`, normal background, the rating row appears; pan, pinch and taps on the map change nothing anymore | UI (both) |
@@ -235,7 +237,7 @@ No new feature module; the map is a `DesignSystem` view, the state lives in `Stu
   zoomed, selected, right, wrong.
 - **StudyFeature State**: `placePick: String?` (selected, then confirmed station), `placePickedAt: Date?`,
   `networkMaps: [String: NetworkMap]` (by `version`), `networkMapFailed = false`. Derived `isPlacePending`
-  (`placePick != nil && !isRevealed`, drives the tint). Reset `placePick`/`placePickedAt` when the current card
+  (`placePick != nil && !isRevealed`, drives the pending state). Reset `placePick`/`placePickedAt` when the current card
   changes. The viewport is view state (`@State`, reset per card id; set to the framing on reveal).
 - **Actions**: `placeStationTapped(String)` (the view hit-tests and sends the name; guards: studying, place card,
   hidden, not editing, nothing in flight; same name and ≥ 0.3 s → the `revealTapped` path, < 0.3 s → nothing; else
@@ -263,7 +265,7 @@ pan; two pointers pinch; `wheel` listener non-passive, zooming at the pointer; d
 attributes, no `style=`, CSP); `TransitCard.svelte` branch `place`; `state/study.svelte.ts` (`placePick`,
 `placePickedAt`, `networkMaps` by version, `selectPlace(name)`, `reveal()` keeps the pick); `lib/keys.ts`
 (`zoomIn` = `+`/`=`, `zoomOut` = `-`, active on a hidden place card only; listed in the shortcuts sheet);
-`lib/transit.ts` card label "Place"; the tint as a class on the study stage. Space/Enter = reveal (confirms the
+`lib/transit.ts` card label "Place"; the pending state as a class on the app root ("Pending: Inhale", Web). Space/Enter = reveal (confirms the
 selection if any). On the web, a double-click on the map is two clicks (select, then nothing within 0.3 s);
 050's dblclick rules apply unchanged once revealed. Same test ids as iOS.
 
@@ -304,8 +306,8 @@ web `placeSize(range, zoom)` in `lib/placeMap.ts` (unit-tested with the viewport
 | Zoom | 1× … 16× (Paris ≈ 14 pt/km at 1× on a 390 pt phone, ≈ 220 pt/km at 16×: the closest stations, ≈ 0.2 km, are then ≥ 44 pt apart, so every station becomes tappable on its own). iOS rubber-bands to 0.85× and 18× and settles back. Landmarks from 3× | `placeMaxZoom: CGFloat = 16`, `placeMinPlaceZoom: CGFloat = 3` | `PLACE_MAX_ZOOM = 16`, `PLACE_MIN_PLACE_ZOOM = 3` |
 | Strokes | Line width 2 → 5 pt (`mapStroke` at 16×); a shared edge's lines sit one width apart, centre to centre (049 rule); paper casing 1 → 1.5 pt on each side; roads 0.75 → 3 pt in `mapRoadColor` (at 1× they are texture, not detail); water, parks as 049 | `placeStroke: ClosedRange<CGFloat> = 2...5`, `placeCasing = 1...1.5`, `placeRoad = 0.75...3` | same names in `placeMap.ts`, `vector-effect="non-scaling-stroke"` with the width set per zoom |
 | Dots | Diameter 3 → 12 pt (`mapDot` at 16×; 3 pt at 1× so the centre reads as beads on coloured lines, not a grey mesh: critic 2026-12-14, 5 pt chained into mush). Fill = the current paper (`background`, `placeTint` while selected), ring `secondaryInk` 0.75 → 2.5 pt (`mapNeutralRing`). All alike: no interchange size, no colour. Drawn above every stroke. Hit target always the 22 pt radius (decision 7), whatever the drawn size | `placeDot = 3...12`, `placeDotRing = 0.75...2.5` | `PLACE_DOT`, `PLACE_DOT_RING`; `fill="var(--color-place-paper)"` |
-| Selected | A solid `ink` dot, 16 pt, with a 3 pt paper halo (so it lifts off the lines under it), fixed size at every zoom. Appears with a scale 0.6 → 1 + fade (`Motion.standard`; Reduce Motion: fade only). Moving the selection: the old mark fades out, the new one comes in the same way. Haptic: `.sensoryFeedback(.selection, trigger: placePick)` on select and move; none on confirm (the reveal is feedback enough) | `placeSelected: CGFloat = 16`, `placeSelectedHalo: CGFloat = 3` | `PLACE_SELECTED`, `PLACE_SELECTED_HALO` |
-| Tint | While a dot is selected (`isPlacePending`), the whole card background, map paper included, cross-fades to `placeTint` (`Motion.standard`; a fade is already Reduce Motion safe). One step deeper than the paper, never a hue (pink stays small-amounts-only): light `#E8EBE1` (1.15:1 on `#F9FAF5`, ΔL* 5.5, the same step as dark; `#EEF0E8` read as "slightly grey", not pending), dark `#252525` (= `surface`, 1.14:1 on `#1A1A1A`), forest `#16241B` (= forest `surface`, 1.12:1 on `#0E1913`). Light goes deeper rather than whiter because white is 1.02:1 on the paper. Casings, dot fills and halos use the same paper, so no stripes. Back to `background` on reveal. Not the only signal: the solid selected dot carries it under Increase Contrast | `placeTint = ThemeColor(light: 0xE8EBE1, dark: 0x252525, forest: 0x16241B)` | `--place-tint: light-dark(#E8EBE1, #252525)`, forest `#16241B`; `--color-place-tint`; the stage sets `--place-paper` to it while pending (`--color-place-paper: var(--place-paper, var(--background))`) |
+| Selected | A solid `ink` dot, 16 pt, with a 3 pt paper halo (so it lifts off the lines under it), fixed size at every zoom. Appears with a scale 0.6 → 1 + fade (`Motion.standard`; Reduce Motion: fade only). Moving the selection: the old mark fades out, the new one comes in the same way. Haptics: see "Pending: Inhale" (light impact on select and move, a firmer one on confirm) | `placeSelected: CGFloat = 16`, `placeSelectedHalo: CGFloat = 3` | `PLACE_SELECTED`, `PLACE_SELECTED_HALO` |
+| Tint | **Reduce Motion only since 2026-12-17** (otherwise "Pending: Inhale" below). While a dot is selected (`isPlacePending`), the whole card background, map paper included, cross-fades to `placeTint` (`Motion.standard`; a fade is already Reduce Motion safe). One step deeper than the paper, never a hue (pink stays small-amounts-only): light `#E8EBE1` (1.15:1 on `#F9FAF5`, ΔL* 5.5, the same step as dark; `#EEF0E8` read as "slightly grey", not pending), dark `#252525` (= `surface`, 1.14:1 on `#1A1A1A`), forest `#16241B` (= forest `surface`, 1.12:1 on `#0E1913`). Light goes deeper rather than whiter because white is 1.02:1 on the paper. Casings, dot fills and halos use the same paper, so no stripes. Back to `background` on reveal. Not the only signal: the solid selected dot carries it under Increase Contrast | `placeTint = ThemeColor(light: 0xE8EBE1, dark: 0x252525, forest: 0x16241B)` | `--place-tint: light-dark(#E8EBE1, #252525)`, forest `#16241B`; `--color-place-tint`; the stage sets `--place-paper` to it while pending (`--color-place-paper: var(--place-paper, var(--background))`) |
 | Answer | 049 target: 26 pt, 4 pt `ink` ring, paper fill; name in `mapLabelFont` (`.footnote`), `ink`, `mapHalo` 2 pt paper halo, beside the dot (right, else left, else above / below, inside the frame) | reuse `mapTarget`, `mapTargetRing`, `mapLabelFont`, `mapHalo` | `text-footnote`, same sizes |
 | Pick (wrong) | The selected mark kept, receded: a solid `recededInk` dot, 16 pt, with a paper × (7 pt, 1.5 pt round caps) and the 3 pt halo; name `.footnote` in `secondaryInk`, same halo, placed on the side away from the answer's label. Never red: the rating is the user's judgement, not a verdict | `placePickCross: CGFloat = 7`, `placePickCrossWidth: CGFloat = 1.5` | same, `--color-ink-receded` |
 | Result line | Centred under the map, `.subheadline`, `ink` for "Right", `secondaryInk` for "You picked Les Halles · 0.4 km away"; empty (row still reserved) when there was no pick | `placeResultFont = Font.subheadline` | `text-subheadline` |
@@ -334,6 +336,39 @@ paper halo across line 1 (iOS) and lines 1 + 11 (web 1280), notching them. Chang
 
 `docs/design-system.md` gets a "Place map" entry from this table with 051b (design-lead), plus the gallery entries
 (fitted, zoomed, selected, right, wrong) in light, dark and forest.
+
+### Pending: Inhale (design-lead 2026-12-17, owner's pick; replaces the background tint)
+
+While a pick is pending (`isPlacePending`: a station dot here, a free pin on 056 location cards), the **whole
+screen** draws in slightly toward the pick, like the screen behind a sheet, and breathes; the confirming tap lets
+it go with a small overshoot, then the reveal reframes. Chosen over the tint because a 1.1:1 background step read
+as "slightly grey", not "tap again"; the inhale says "held, waiting for you" and points at the pick. Blind critic:
+Inhale 7.5 of four prototypes (round 1); tuned rounds 2–4 blind against it: the version below scored **7.5 vs 5**
+(round 4), plus the critic's three must-fixes from that round (release overshoot, rim strength, inhale = breath
+deepest). Prototype: design-lead scratch `final-make.py` (post-processed real renders); engineers build it natively,
+not from video.
+
+| Part | Decision | iOS (`DesignSystem`) | Web |
+|---|---|---|---|
+| What scales | The app's root content as one layer: toolbar, title, map, `study.reveal`, everything the user sees (the status bar stays system). Not the card alone: the whole-screen inset is what reads as "held" | a `PendingInhale` modifier on the study root (`.pendingInhale(anchor:isOn:)`, DesignSystem), applied by StudyFeature's root view | `.inhale` class on the app root `<div>` |
+| Anchor | The pick's point on screen (station dot centre / pin centre), as a `UnitPoint` of the screen. The pick therefore never moves and the margin is narrowest on its side, which gives the shrink its direction; the confirming tap lands where the pin is (hit test unchanged). Moving the pick re-targets the anchor with `.spring(duration: 0.35, bounce: 0)`; after a pan / pinch while held, the anchor re-targets to the pick's new point (same spring) when the gesture ends, never during it | `UnitPoint(x: pick.x / screen.width, y: pick.y / screen.height)` | `transform-origin: <x>px <y>px` (viewport px) |
+| Held scale | **0.968** at rest of the breath (0.963 deepest, 0.973 shallowest), uniform (an even scale, never a warp: critic round 2 rejected a pinch that squeezed the type) | `pendingInhaleScale: ClosedRange<CGFloat> = 0.963...0.973` | `--inhale-deep: 0.963`, `--inhale-shallow: 0.973` |
+| Build | `.spring(duration: 0.35, bounce: 0)` from 1 **to 0.963, the breath's deepest point** (so the first inhale is never shallower than later breaths), settled by ≈ 0.4 s like a sheet presentation (no overshoot going in) | `.spring(duration: 0.35, bounce: 0)` | `transition: scale 350ms cubic-bezier(0.22, 1, 0.36, 1)` |
+| Silhouette | The scaled screen is clipped to the display's own rounded shape; the radius ramps 0 → full over the first third of the build, the rim with it (no visible rounding at rest) | `ConcentricRectangle()` (iOS 26, follows the display corners; 55 pt on iPhone 17 Pro) | `border-radius: 55px` under 640 px wide, `16px` above (no device corners on desktop); `overflow: hidden` |
+| Backdrop | Black behind the scaled screen in **every theme** (light, dark, forest): the same black the system shows behind a sheet's parent | `placeBackdrop = ThemeColor(light: 0x000000, dark: 0x000000, forest: 0x000000)` | `--place-backdrop: #000` on `<body>` while `.inhale` is on |
+| Rim | Dark and forest: a 1 pt inside stroke on the silhouette in white 13 % (`placeRim`; ≥ 1.5:1 against the black, critic: white 8 % read 1.3:1 and the card disappeared), fading in with the build, so the inset reads against the black. Light: none (the light paper already separates). Increase Contrast: white 25 % | `.strokeBorder(Theme.placeRim, lineWidth: 1)` on the same shape; `placeRim` = white 13 % (dark, forest), clear (light); Increase Contrast white 25 % | `box-shadow: inset 0 0 0 1px rgb(255 255 255 / .13)` in dark/forest (`--place-rim`); `prefers-contrast: more` → `.25` |
+| Breath | While held, the scale breathes **0.963 ↔ 0.973** (0.968 ± 0.5 %, ≈ 3.5 pt at the top edge), ease-in-out sine, **period 3.6 s** (a resting breath), starting from the deep end when the build ends. Anchor unchanged | `PhaseAnimator` over `[0.963, 0.973]` with `.easeInOut(duration: 1.8)` | `@keyframes inhale-breath { from { scale: 0.963 } to { scale: 0.973 } }`, `1.8s ease-in-out infinite alternate`, `animation-delay: 350ms`; build transition ends on 0.963 |
+| Tap affordance | While held, a ring around the pick says where to tap: 34 pt diameter, 1.5 pt stroke, `ink` at 40–55 % (≥ 3:1 on the paper at the low end, clearly above the coast: critic, 15 % was 1.04:1), breathing in phase with the screen: 55 % and 34 pt when the screen is deepest, 40 % and 36 pt (×1.06) when it is shallowest; fades in with the build, and on confirm it is replaced by the reveal's marks (fade out over 0.15 s). Reduce Motion: static at 55 %, 34 pt, together with the tint | `pendingRing: CGFloat = 34`, `pendingRingWidth: CGFloat = 1.5`, `ink.opacity(0.4...0.55)` | same in px, `--color-ink` at 40–55 %, `scale` 1 ↔ 1.06 on the same keyframes |
+| Release (confirm) | On the confirming tap (or `study.reveal` with a pick): keyframes **current scale → 1.004 in 0.26 s ease-in-out, then `.spring(duration: 0.3, bounce: 0)` to 1.0** (overshoot ≈ 10 % of the travel, ≈ 1.5 pt at the top edge; settled ≈ 0.5 s after the tap). Ease-in-out so the first 100 ms don't collapse (a 70 ms snap read as abrupt; a 170 ms release with 21 % overshoot read springy); one overshoot, no wobble. Rim, radius and ring go to 0 over the first 0.26 s; the backdrop is covered as the screen passes 1.0 | `KeyframeAnimator`: `CubicKeyframe(1.004, duration: 0.26)` (ease-in-out tangents), `SpringKeyframe(1.0, duration: 0.3, spring: .init(duration: 0.3, bounce: 0))` | Web Animations: `[{scale: <current>}, {scale: 1.004, offset: .46, easing: "cubic-bezier(.45,0,.55,1)"}, {scale: 1, easing: "cubic-bezier(.22,1,.36,1)"}]`, 560 ms |
+| Reframe | The reveal framing (decision 7, `Motion.standard`) starts **260 ms after the confirming tap**, at the overshoot's peak (180 ms in earlier notes, with a faster release), so the let-go reads before the map moves | `Task.sleep(for: .milliseconds(260))` in the view before animating the viewport (view state, not a reducer effect) | `setTimeout(…, 260)` |
+| Cancel | Card change, skip, undo or leaving the screen while pending: back to 1 with `Motion.standard`, no overshoot, no haptic | | |
+| Haptics | Select / move the pick: **light impact**. Confirm: **a firmer impact** at the release start. Nothing on cancel | `.sensoryFeedback(.impact(weight: .light), trigger: placePick)`; `.sensoryFeedback(.impact(weight: .medium, intensity: 1), trigger: confirmCount)` | `navigator.vibrate?.(10)` on drop, `(18)` on confirm (Android only; Safari ignores it) |
+| Reduce Motion | No scale, breath, overshoot or backdrop. The pending signal is the background tint (`placeTint` cross-fade, the "Tint" row above, unchanged values) plus the static ring; reveal framing jumps (as before). Haptics unchanged | `@Environment(\.accessibilityReduceMotion)` | `@media (prefers-reduced-motion: reduce)`: no `.inhale` transform, the stage gets the tint class instead |
+| VoiceOver | Unchanged (the inhale is visual only; accessibility labels and values as in "Accessibility identifiers") | | |
+
+Gallery (`LA_CARTE_SCREEN=design-system`): "Pending inhale" held still (light, dark, forest) and the Reduce Motion
+tint variant. QA screenshots of the held state are taken with animations settled (breath paused at 0.963 under
+`-uiTesting`).
 
 ## Out of scope
 - `place` on networks without our base map, or on agent `data` (backlog 134 for other cities).
