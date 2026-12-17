@@ -1,0 +1,18 @@
+# Release notes
+
+What users see in the App Store's "What's New" and in TestFlight's "What to Test". `ci/asc-sync.py` builds them
+from the bullets under "Changes" after each TestFlight upload (`docs/release-app-store.md` "Pending version sync").
+What's New gets the bullets added since the tag of the version live on the App Store, What to Test the bullets
+added since the previous `vX.Y.Z` tag.
+
+When a change users will notice in the iOS app (or the service behind it) merges to main, add **one bullet at the
+top**: plain English, short, what the user can now do. No spec numbers, file names or internal words ("MCP" is
+fine: it's in the listing). Bug fixes only when users noticed the bug. Don't edit bullets already released: a
+reworded bullet counts as new.
+
+## Changes
+
+- Get a daily streak reminder: turn it on in Settings › Reminder and pick the time.
+- Station map cards: zoom out and move around the map to find the station.
+- Import your Anki deck from the web app (Settings › Import from Anki): your cards keep their schedule.
+- Place stations on the Paris metro map: zoom and pan, tap a station to pick it, tap again to confirm.
