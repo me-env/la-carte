@@ -17,10 +17,13 @@ export const GEO_GRID = 6;
 /** Douglas–Peucker tolerance for rivers and borders, and for lakes, pt. */
 export const GEO_TOLERANCE = 6;
 export const GEO_LAKE_TOLERANCE = 1.5;
+/** Land's smoothed outline is thinned to this tolerance, pt: below what the eye sees in a 2.75 pt line. */
+export const GEO_LAND_TOLERANCE = 0.25;
 /** Chaikin corner-cutting passes. */
 export const GEO_SMOOTHING = 3;
-/** Smaller pieces are dropped, pt: an island or a lake across, a river along. */
+/** An island at least this across is always drawn, even when the grid snap collapses it, pt. */
 export const GEO_MIN_ISLAND = 10;
+/** Smaller pieces are dropped, pt: a lake across, a river along. */
 export const GEO_MIN_LAKE = 12;
 export const GEO_MIN_RIVER = 40;
 
@@ -176,21 +179,24 @@ export function snapRing(flat: number[], grid: number): Cell[] {
   return ring.length >= 3 ? ring : [];
 }
 
-/** A land polygon's rings for the zoom: snapped to `GEO_GRID`, simplified (a run of one-cell steps becomes one
- *  segment, so Chaikin doesn't cut a corner every 6 pt), then smoothed. Collapsed rings and islands under
- *  `GEO_MIN_ISLAND` across are left out. */
+/** A land polygon's rings for the zoom: snapped to `GEO_GRID`, smoothed, then thinned by Douglas–Peucker at
+ *  `GEO_LAND_TOLERANCE` (the smoothing's flattest points: about a third of them kept, no visible change). A ring the snap collapses is left out, unless it's `GEO_MIN_ISLAND` across or more
+ *  (a thin island, Shikoku seen from far): that one is drawn like a lake, its own outline lightly simplified. */
 export function shapeLand(polygon: number[][], unitsPerPt: number): number[][] {
   const grid = GEO_GRID * unitsPerPt;
-  return polygon
-    .map((ring) => snapRing(ring, grid))
-    .filter((cells) => cells.length > 0)
-    .map((cells) => {
-      const flat = cells.flatMap(([x, y]) => [x * grid, y * grid]);
-      // Closed for Douglas–Peucker (the start kept twice), then open again.
-      return simplify([...flat, flat[0]!, flat[1]!], GEO_TOLERANCE * unitsPerPt).slice(0, -2);
-    })
-    .filter((flat) => flat.length >= 6 && extent(flat) >= GEO_MIN_ISLAND * unitsPerPt)
-    .map((flat) => chaikin(flat, true, GEO_SMOOTHING));
+  return polygon.flatMap((ring) => {
+    const cells = snapRing(ring, grid);
+    const outline =
+      cells.length > 0
+        ? cells.flatMap(([x, y]) => [x * grid, y * grid])
+        : extent(ring) >= GEO_MIN_ISLAND * unitsPerPt
+          ? simplify(ring, GEO_LAKE_TOLERANCE * unitsPerPt)
+          : [];
+    if (outline.length < 6) return [];
+    const smooth = chaikin(outline, true, GEO_SMOOTHING);
+    // Closed for Douglas–Peucker (the start kept twice), then open again.
+    return [simplify([...smooth, smooth[0]!, smooth[1]!], GEO_LAND_TOLERANCE * unitsPerPt).slice(0, -2)];
+  });
 }
 
 /** Lines (rivers, borders) for the zoom: simplified, pieces shorter than `minPt` dropped, smoothed. */

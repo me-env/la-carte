@@ -86,6 +86,19 @@ describe("the root", () => {
     expect(animate).toHaveBeenCalledWith(cancelFrames(held), { duration: 250, easing: "ease-in-out" });
   });
 
+  it("a hold during the let-go cancels it and drops inhale-out", () => {
+    const { root, animate } = setup(false);
+    const cancel = vi.fn();
+    animate.mockReturnValueOnce({ finished: new Promise(() => {}), cancel } as unknown as Animation);
+    holdAt(root, { x: 40, y: 80 });
+    letGo(root, false);
+    expect(root.classList.contains("inhale-out")).toBe(true);
+    holdAt(root, { x: 60, y: 90 });
+    expect(cancel).toHaveBeenCalled();
+    expect(root.classList.contains("inhale-out")).toBe(false);
+    expect(root.classList.contains("inhale")).toBe(true);
+  });
+
   it("Reduce Motion: letting go is immediate, nothing animates", () => {
     const { root, animate } = setup(true);
     holdAt(root, { x: 40, y: 80 });

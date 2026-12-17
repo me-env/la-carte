@@ -54,7 +54,9 @@
   let held = false;
   let retargetTimer = 0;
 
-  /** The pending pick's mark on screen: the selected station's dot or the dropped pin, at its centre. */
+  /** The pending pick's mark on screen: the selected station's dot or the dropped pin, at its centre. A document query
+   *  is safe: Study draws one card's map at a time, so at most one of these test ids is in the page, and it's read
+   *  after `tick()` (or a settled gesture), once the mark is drawn where the map put it. */
   function holdOnPick() {
     const mark = document.querySelector('[data-testid="study.place.selected"], [data-testid="study.geo.pin"]');
     if (!app || !held || !mark) return;

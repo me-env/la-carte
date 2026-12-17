@@ -6,6 +6,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Study from "../src/components/Study.svelte";
 import { ApiError } from "../src/lib/api";
+import { CANCEL_MS, cancelFrames } from "../src/lib/inhale";
 import { kmPerUnit, project, startViewport } from "../src/lib/geoMap";
 import { toScreen, type Viewport } from "../src/lib/placeMap";
 import type { AreaMap, Card } from "../src/lib/types";
@@ -280,6 +281,39 @@ describe("Pending: Inhale (056 design notes)", () => {
     expect(app.classList.contains("inhale")).toBe(true);
     cleanup();
     expect(app.classList.contains("inhale")).toBe(false);
+  });
+
+  it("going back from a held pick cancels the hold: eased back, no confirm haptic", async () => {
+    const app = withApp();
+    const { store } = await shown([lyon!, tokyo!]);
+    const at = startPoint(lyon!, france, 0, 0);
+    await tap(at);
+    now += 400;
+    await tap(at);
+    await fireEvent.click(screen.getByTestId("study.rate.good"));
+    await settle();
+    // Tokyo is up: hold its pick with motion on, the held look read from the root's computed style.
+    vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+    const held = { scale: "0.963", radius: "55px", rim: "transparent" };
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, "getComputedStyle").mockImplementation((el) =>
+      el === app
+        ? ({ scale: held.scale, borderTopLeftRadius: held.radius, outlineColor: held.rim } as CSSStyleDeclaration)
+        : real(el),
+    );
+    const animate = vi.fn(() => ({ finished: new Promise(() => {}), cancel() {} }) as unknown as Animation);
+    app.animate = animate;
+    const vibrate = vi.fn();
+    Object.defineProperty(navigator, "vibrate", { value: vibrate, configurable: true });
+    await tap({ x: 100, y: 200 });
+    await settle();
+    expect(app.classList.contains("inhale")).toBe(true);
+    store.back();
+    await settle();
+    expect(app.classList.contains("inhale")).toBe(false);
+    expect(animate).toHaveBeenCalledWith(cancelFrames(held), { duration: CANCEL_MS, easing: "ease-in-out" });
+    expect(vibrate).not.toHaveBeenCalledWith(18);
+    Reflect.deleteProperty(navigator, "vibrate");
   });
 });
 

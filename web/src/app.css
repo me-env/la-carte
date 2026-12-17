@@ -259,11 +259,13 @@
 /* Pending: Inhale (spec 051 design notes), on the app root while a pick waits for its confirming tap: the whole screen
    draws in to --inhale-deep about the pick (a sheet-like 350 ms ease, the corners rounding over its first third, the
    rim fading in), then breathes to --inhale-shallow and back every 3.6 s. Corners: the phone's display (55 px), 16 px
-   from 640 px wide. `lib/inhale.ts` adds it and plays the release; Reduce Motion: none of it (the tint instead). */
+   from 640 px wide. It carries the paper, so the backdrop only shows around it (the desktop sidebar is translucent).
+   `lib/inhale.ts` adds it and plays the release; Reduce Motion: none of it (the tint instead). */
 @utility inhale {
   @media (prefers-reduced-motion: no-preference) {
     min-height: 100dvh;
     overflow: hidden;
+    background: var(--background);
     scale: var(--inhale-deep);
     border-radius: 55px;
     outline: 1px solid var(--place-rim);
@@ -282,6 +284,7 @@
   @media (prefers-reduced-motion: no-preference) {
     min-height: 100dvh;
     overflow: hidden;
+    background: var(--background);
     outline: 1px solid transparent;
     outline-offset: -1px;
   }

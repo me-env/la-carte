@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   chaikin,
   extent,
+  GEO_GRID,
   GEO_MIN_LAKE,
   GEO_MIN_RIVER,
+  GEO_SMOOTHING,
   joinLines,
   lineLength,
   shapeLake,
@@ -14,9 +16,15 @@ import {
   zoomBucket,
 } from "../src/lib/geoShape";
 import franceJson from "./fixtures/geo/france.json";
-import type { AreaMap } from "../src/lib/types";
+import worldJson from "./fixtures/geo/world.json";
+import cardsJson from "./fixtures/geo/cards.json";
+import { startViewport } from "../src/lib/geoMap";
+import { pxPerUnit } from "../src/lib/placeMap";
+import type { AreaMap, Card } from "../src/lib/types";
 
 const france = franceJson as AreaMap;
+const world = worldJson as AreaMap;
+const tokyo = (cardsJson as unknown as Card[]).find((card) => card.geo?.map === "world");
 
 /** A ring's points as a set of "x,y" strings (start and direction don't matter). */
 const pointSet = (flat: number[]) => new Set(flat.flatMap((_, i) => (i % 2 ? [] : [`${flat[i]},${flat[i + 1]}`])));
@@ -135,23 +143,67 @@ describe("snapRing", () => {
 describe("shaping for the zoom", () => {
   const unitsPerPt = 0.001;
 
-  it("land: snapped, simplified and smoothed; collapsed rings and islands under GEO_MIN_ISLAND pt left out", () => {
-    const island = [0, 0, 0.1, 0, 0.1, 0.1, 0, 0.1];
+  it("land: snapped and smoothed, then its flattest points thinned; a ring the snap collapses left out", () => {
     const speck = [0, 0, 0.001, 0, 0.001, 0.001];
-    const islet = [0.6, 0.6, 0.606, 0.6, 0.606, 0.606, 0.6, 0.606]; // 6 pt across
-    const [ring, ...rest] = shapeLand([island, speck, islet], unitsPerPt);
-    expect(rest).toEqual([]);
-    expect(ring!.length).toBe(4 * 2 * 8);
-    expect(extent(ring!)).toBeGreaterThan(0.05);
+    const islet = [0.6, 0.6, 0.606, 0.6, 0.606, 0.606, 0.6, 0.606]; // 6 pt across: still 4 cells, kept
+    expect(shapeLand([speck, islet], unitsPerPt)).toHaveLength(1);
+    // France's mainland at about its start (0.004 units a point).
+    const mainland = france.land.map((polygon) => polygon[0]!).sort((a, b) => b.length - a.length)[0]!;
+    const [shaped] = shapeLand([mainland], 0.004 / GEO_GRID);
+    const grid = 0.004;
+    const smooth = chaikin(
+      snapRing(mainland, grid).flatMap(([x, y]) => [x * grid, y * grid]),
+      true,
+      GEO_SMOOTHING,
+    );
+    // Only points of the smoothed ring, under half of them, its size unchanged.
+    const all = pointSet(smooth);
+    expect([...pointSet(shaped!)].every((p) => all.has(p))).toBe(true);
+    expect(shaped!.length).toBeLessThan(smooth.length / 2);
+    expect(extent(shaped!)).toBeCloseTo(extent(smooth), 9);
   });
 
-  it("land: a staircase of one-cell steps becomes one segment before smoothing", () => {
-    // A right triangle whose 100 pt hypotenuse is a staircase of 6 pt steps: 3 corners, so 3 × 8 points.
-    const stairs: number[] = [];
-    for (let i = 0; i <= 16; i++) stairs.push(i * 0.006, i * 0.006, (i + 1) * 0.006, i * 0.006);
-    const triangle = [...stairs, 0.102, 0.102, 0, 0.102];
-    const [ring] = shapeLand([triangle], unitsPerPt);
-    expect(ring!.length).toBe(3 * 2 * 8);
+  it(`land: an island GEO_MIN_ISLAND pt across or more is kept even when the snap collapses it`, () => {
+    const sliver = [0, 0, 0.03, 0, 0.03, 0.001, 0, 0.001]; // 30 × 1 pt: one row of cells
+    const splinter = [0, 0, 0.008, 0, 0.008, 0.001, 0, 0.001]; // 8 × 1 pt
+    expect(snapRing(sliver, GEO_GRID * unitsPerPt)).toEqual([]);
+    const shaped = shapeLand([sliver, splinter], unitsPerPt);
+    expect(shaped).toHaveLength(1);
+    expect(extent(shaped[0]!)).toBeGreaterThan(0.02);
+  });
+
+  it("land: Japan's main islands survive at Tokyo's start, phone and desktop, and at every zoom in", () => {
+    // Rings by their bounds (lon, lat): Hokkaido, Honshu, Shikoku, Kyushu.
+    const islands = {
+      hokkaido: [139.8, 145.8, 41.4, 45.5],
+      honshu: [130.9, 142, 33.5, 41.5],
+      shikoku: [132, 134.7, 32.8, 34.4],
+      kyushu: [129.6, 132, 31, 33.9],
+    };
+    const ring = ([west, east, south, north]: number[]) =>
+      world.land.find((polygon) => {
+        const flat = polygon[0]!;
+        const lons = flat.filter((_, i) => i % 2 === 0).map((x) => x * world.deg_per_unit);
+        const lats = flat.filter((_, i) => i % 2 === 1).map((y) => -y * world.deg_per_unit);
+        const near = (a: number, b: number) => Math.abs(a - b) < 0.1;
+        return (
+          near(Math.min(...lons), west!) &&
+          near(Math.max(...lons), east!) &&
+          near(Math.min(...lats), south!) &&
+          near(Math.max(...lats), north!)
+        );
+      })!;
+    const start = startViewport(tokyo!.geo!.start, world.max_zoom);
+    for (const frame of [
+      { width: 342, height: 470 },
+      { width: 390, height: 560 },
+      { width: 1040, height: 700 },
+    ])
+      for (let zoom = start.zoom; zoom <= world.max_zoom; zoom *= Math.SQRT2) {
+        const unitsPerPt = 1 / pxPerUnit(frame, zoomBucket(zoom));
+        for (const [name, bounds] of Object.entries(islands))
+          expect(shapeLand(ring(bounds), unitsPerPt), `${name} at ${frame.width} px, zoom ${zoom}`).toHaveLength(1);
+      }
   });
 
   it("lines: river pieces shorter than GEO_MIN_RIVER pt dropped, the rest simplified and smoothed", () => {

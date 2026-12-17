@@ -79,7 +79,10 @@ export function letGo(root: HTMLElement, confirmed: boolean): void {
   );
   leaving = animation;
   animation.finished.then(
-    () => root.classList.remove("inhale-out"),
+    () => {
+      root.classList.remove("inhale-out");
+      leaving = null;
+    },
     () => {}, // cancelled by a new hold, which cleared the class itself
   );
 }
