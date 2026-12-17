@@ -36,7 +36,7 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 60
     env:
-      SIMULATOR: iPhone 17 Pro Max  # 1320 x 2868, the 6.9" size (created by scripts/_ios-env.sh if missing)
+      SIMULATOR: iPhone 17 Pro Max  # 1320 x 2868, the 6.9" size (created below: the image only has the default devices)
       UI_WORKERS: '1'
     steps:
       - uses: actions/checkout@v5
@@ -44,6 +44,14 @@ jobs:
         with:
           xcode-version: latest-stable
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78  # v7.6.0
+      - name: Create the 6.9" simulator
+        run: |
+          xcrun simctl list devices available | grep -q "$SIMULATOR (" && exit 0
+          RUNTIME="$(xcrun simctl list runtimes available -j | python3 -I -c '
+          import json, sys
+          rts = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS"]
+          print(max(rts, key=lambda r: [int(x) for x in r["version"].split(".")])["identifier"])')"
+          xcrun simctl create "$SIMULATOR" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro-Max "$RUNTIME"
       - name: Boot simulator (background, during the build)
         run: ci/boot-simulator.sh --start
       - name: Build app + UI tests
