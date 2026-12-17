@@ -403,6 +403,26 @@ def test_world_map(client):  # AC 8
     check_size(client, "world", 600_000, 200_000)
 
 
+@pytest.mark.parametrize("map_id", ["france", "world"])
+def test_land_is_dissolved(map_id):  # design notes rev 2: coast = stroke every land ring
+    """Countries are merged into one polygon per land mass: no two land polygons share a vertex
+    or have vertices one rounding step (0.0001) apart, so no country edge is drawn twice and
+    client simplification can't part two copies of it into a sliver of coast."""
+    owners: dict[tuple[int, int], int] = {}
+    for i, polygon in enumerate(geo.area_map(map_id).land):
+        for ring in polygon:
+            for x, y in zip(ring[::2], ring[1::2], strict=True):
+                owners.setdefault((round(x * 10_000), round(y * 10_000)), i)
+    near = [
+        (x, y)
+        for (x, y), i in owners.items()
+        for dx, dy in ((0, 1), (1, 0), (0, -1), (-1, 0))
+        if owners.get((x + dx, y + dy), i) != i
+    ]
+    shared = sum(len(r) // 2 for p in geo.area_map(map_id).land for r in p) - len(owners)
+    assert near == [] and shared == 0  # a ring never repeats a vertex (closed implicitly)
+
+
 def test_unknown_map_and_auth(client):  # AC 8
     assert client.get("/maps/mars").status_code == 404
     settings = Settings(database_url="sqlite://", _env_file=None)
