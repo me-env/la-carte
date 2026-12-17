@@ -561,13 +561,15 @@ final class StudyLengthsUITests: XCTestCase {
   /// Most changed points in `strip` over frames taken from the start of `action` (`afterRelease`: only once it
   /// returns, for a drag whose finger moves the card through the strip), versus a screenshot 3 s later.
   /// From the start, not from when a tap returns: on a loaded CI runner the tap's idle wait outlasted the flash
-  /// (CI: "no scroll bar flash on revealing a long card"). 2.5 s window: the flash fades within ≈ 1.5 s.
+  /// (CI: "no scroll bar flash on revealing a long card"). 2.5 s window: the flash fades within ≈ 1.5 s. The window
+  /// also runs 2.5 s past the action's return: a loaded runner drew the reveal (and its flash) 2.6 s after the tap,
+  /// past a window counted from the start only (CI 49973067050: worst 0 points, the recording shows the flash).
   @MainActor
   private func barPoints(_ app: XCUIApplication, _ strip: CGRect, _ name: String, afterRelease: Bool = false,
                          _ action: () -> Void) -> Int {
     var pressed: TimeInterval = 0, released: TimeInterval = 0
     let start = Date()
-    let frames = captureFrames(during: 2.5) {
+    let frames = captureFrames(during: 2.5, afterReturn: 2.5) {
       pressed = Date().timeIntervalSince(start)
       action()
       released = Date().timeIntervalSince(start)
@@ -715,15 +717,19 @@ final class StudyLengthsUITests: XCTestCase {
   /// A loaded CI runner takes ~0.33 s per screenshot (4 frames in 1.4 s, CI 47593239036), so capture goes on past
   /// `duration` until there are `minFrames` (at most `4 × duration`): the sequence still starts before the tap and
   /// covers the transition plus the settled screen.
+  /// `afterReturn` > 0: also capture until `action` has returned plus that many seconds (the app can react to a
+  /// tap seconds after it was synthesized on a loaded runner: CI 49973067050 drew the reveal 2.6 s after the tap).
   @MainActor
-  private func captureFrames(during duration: TimeInterval, minFrames: Int = 5,
+  private func captureFrames(during duration: TimeInterval, minFrames: Int = 5, afterReturn: TimeInterval = 0,
                              _ action: () -> Void) -> [(t: TimeInterval, png: Data)] {
     let box = FrameBox()
     let start = Date()
     let thread = Thread {
       while true {
         let elapsed = Date().timeIntervalSince(start)
-        guard elapsed < duration || (box.frames.count < minFrames && elapsed < duration * 4) else { break }
+        let followsAction = afterReturn > 0 && box.until.map { Date() < $0 } ?? true
+        guard elapsed < duration || (box.frames.count < minFrames && elapsed < duration * 4) || followsAction
+        else { break }
         if let png = screenshotPNGOffMain() { box.append((Date().timeIntervalSince(start), png)) }
       }
       box.finish()
@@ -731,6 +737,7 @@ final class StudyLengthsUITests: XCTestCase {
     thread.start()
     Thread.sleep(forTimeInterval: 0.15)
     action()
+    box.until = Date().addingTimeInterval(afterReturn)
     let deadline = Date().addingTimeInterval(duration * 4 + 10)
     while !box.isDone, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
     return box.frames
@@ -745,4 +752,10 @@ private final class FrameBox: @unchecked Sendable {
   nonisolated func finish() { lock.withLock { done = true } }
   nonisolated var isDone: Bool { lock.withLock { done } }
   nonisolated var frames: [(t: TimeInterval, png: Data)] { lock.withLock { _frames } }
+  private var _until: Date?
+  /// When capture may stop at the latest once the action has returned (`captureFrames(afterReturn:)`).
+  nonisolated var until: Date? {
+    get { lock.withLock { _until } }
+    set { lock.withLock { _until = newValue } }
+  }
 }
