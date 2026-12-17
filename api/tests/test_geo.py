@@ -403,6 +403,26 @@ def test_world_map(client):  # AC 8
     check_size(client, "world", 600_000, 200_000)
 
 
+@pytest.mark.parametrize("map_id", ["france", "world"])
+def test_land_is_dissolved(map_id):  # design notes rev 2: coast = stroke every land ring
+    """Countries are merged into one polygon per land mass: no two land polygons share a vertex
+    or have vertices one rounding step (0.0001) apart, so no country edge is drawn twice and
+    client simplification can't part two copies of it into a sliver of coast."""
+    owners: dict[tuple[int, int], int] = {}
+    for i, polygon in enumerate(geo.area_map(map_id).land):
+        for ring in polygon:
+            for x, y in zip(ring[::2], ring[1::2], strict=True):
+                owners.setdefault((round(x * 10_000), round(y * 10_000)), i)
+    near = [
+        (x, y)
+        for (x, y), i in owners.items()
+        for dx, dy in ((0, 1), (1, 0), (0, -1), (-1, 0))
+        if owners.get((x + dx, y + dy), i) != i
+    ]
+    shared = sum(len(r) // 2 for p in geo.area_map(map_id).land for r in p) - len(owners)
+    assert near == [] and shared == 0  # a ring never repeats a vertex (closed implicitly)
+
+
 def test_unknown_map_and_auth(client):  # AC 8
     assert client.get("/maps/mars").status_code == 404
     settings = Settings(database_url="sqlite://", _env_file=None)
@@ -487,6 +507,31 @@ def test_haversine_and_verdicts():
         x, y = geo.project(m, 45.764, 4.8357) if m.id != "paris" else (0.3, -0.2)
         lat, lon = geo.unproject(m, x, y)
         assert geo.project(m, lat, lon) == pytest.approx((x, y), abs=1e-12)
+
+
+DISTANCES = {  # km -> text; halves round up on every side (AC 22), Python's round() would not
+    0.05: "0.1 km",
+    0.25: "0.3 km",
+    0.35: "0.4 km",
+    0.44: "0.4 km",
+    1.45: "1.5 km",
+    9.94: "9.9 km",
+    9.95: "10 km",
+    9.96: "10 km",
+    10.45: "11 km",  # one decimal first (10.5), then whole km
+    12.5: "13 km",
+    13.5: "14 km",
+    34.4: "34 km",
+    1250.2: "1,250 km",
+    1250.5: "1,251 km",
+}
+
+
+def test_distance_text_rounds_halves_up():
+    rows = [{"km": km, "text": geo.distance_text(km)} for km in DISTANCES]
+    assert [row["text"] for row in rows] == list(DISTANCES.values())
+    text = json.dumps(rows, ensure_ascii=False, indent=1) + "\n"
+    check_fixture(FIXTURES / "distances.json", text)  # the clients' distanceText table
 
 
 # --- Client fixtures (AC 22, 28) ----------------------------------------------------------------

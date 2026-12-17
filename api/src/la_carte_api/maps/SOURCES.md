@@ -16,16 +16,18 @@ Base maps of `location` cards, served by `GET /maps/{id}` (`geo.area_map`).
 
 | Map | Layer | Dataset | Filter |
 |---|---|---|---|
-| france | land | `ne_10m_admin_0_countries` | one or more polygons per country; area ≥ 0.000002 unit² |
+| france | land | `ne_10m_admin_0_countries` | countries dissolved into one polygon per land mass; area ≥ 0.000002 unit² (holes too) |
 | france | water | `ne_10m_lakes` | area ≥ 0.00002 unit² |
 | france | rivers | `ne_10m_rivers_lake_centerlines`, `ne_10m_rivers_europe` | `scalerank` ≤ 6, plus by name: Saône (`Sane` below the Doubs, `Saône` above it in the europe file), Doubs, Dordogne; pieces joined end to end (ends ≤ 1 km apart closed); length ≥ 0.01 unit; rounded off (2 Chaikin passes) |
 | france | borders | `ne_10m_admin_0_boundary_lines_land` | land borders only (no coasts) |
-| world | land | `ne_50m_admin_0_countries` | one or more polygons per country; area ≥ 0.000004 unit² |
+| world | land | `ne_50m_admin_0_countries` | countries dissolved into one polygon per land mass; area ≥ 0.000004 unit² (holes too: the Caspian stays) |
 | world | water | `ne_50m_lakes` | area ≥ 0.00003 unit² |
 | world | borders | `ne_50m_admin_0_boundary_lines_land` | land borders only (no coasts) |
 
 Borders come from Natural Earth's land-boundary lines rather than from the country polygons, so
-coasts are never drawn as borders.
+coasts are never drawn as borders. Land is dissolved because the clients draw the coast by
+stroking every land ring and filling land on top: an edge shared by two countries, simplified
+per zoom on each side, would leak a sliver of coast (Swiss/Italian border, Indochina).
 
 ## paris (no file)
 
