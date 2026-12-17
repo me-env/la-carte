@@ -29,6 +29,7 @@ import {
 import { placeSize, PLACE_STROKE, pxPerUnit, toScreen, toUnit, wheelZoom } from "../src/lib/placeMap";
 import type { AreaMap, Card } from "../src/lib/types";
 import cardsJson from "./fixtures/geo/cards.json";
+import distances from "./fixtures/geo/distances.json";
 import france from "./fixtures/geo/france.json";
 import paris from "./fixtures/geo/paris.json";
 import taps from "./fixtures/geo/taps.json";
@@ -278,5 +279,11 @@ describe("Paris tracks (AC 23)", () => {
     expect(casings).toHaveLength(map.tracks.length);
     expect(strokes).toHaveLength(map.tracks.reduce((n, track) => n + track.lines.length, 0));
     expect(new Set(strokes.map((s) => s.line.color))).toEqual(new Set(map.lines.map((l) => l.color)));
+  });
+});
+
+describe("distanceText matches the API's distance_text (shared fixture)", () => {
+  it.each(distances)("$km km → $text", ({ km, text }) => {
+    expect(distanceText(km)).toBe(text);
   });
 });

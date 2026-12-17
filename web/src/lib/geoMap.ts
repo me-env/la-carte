@@ -97,8 +97,10 @@ export function tier(map: Pick<AreaMap, "right_km" | "close_km">, km: number): T
 /** "0.4 km" under 10 km, else whole km with a thousands separator ("1,250 km"); rounded to one decimal first, so
  *  9.96 km is "10 km". `toFixed` rounds binary halves, so an exact tie (x.x5) may differ from the API's `round`. */
 export function distanceText(km: number): string {
-  const rounded = Number(km.toFixed(1));
-  return rounded < 10 ? `${rounded.toFixed(1)} km` : `${Math.round(rounded).toLocaleString("en-US")} km`;
+  const tenths = Math.round(km * 10); // halves up, like geo.py (toFixed rounds the binary value: 0.35 → 0.3)
+  return tenths < 100
+    ? `${(tenths / 10).toFixed(1)} km`
+    : `${Math.floor((tenths + 5) / 10).toLocaleString("en-US")} km`;
 }
 
 /** The result line, in its two inks ("Design notes"): "Right" all ink; "Close" ink + " · 34 km away" secondary;
