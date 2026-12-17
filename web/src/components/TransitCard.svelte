@@ -17,7 +17,7 @@
   // the lines block under it; no inline edit (CardFace), the Study menu carries the map's attribution. A map card
   // without its `map` falls back to the card's text sides. `place` (spec 051): the name and its filled roundels, the
   // network's map filling the rest of the stage, the result line's row under it (reserved on both faces); while the map
-  // loads a spinner, on failure "Try again". The study stage owns the tint (`place-pending`). A `map` card asking for
+  // loads a spinner, on failure "Try again". Study owns the pending state (the inhale; the tint under Reduce Motion). A `map` card asking for
   // the station with `map.zoom` (spec 052): once the network's map is loaded, the place map in 049's square, started on
   // the card's window, a tap on it reveals; until then (or on failure, or without `zoom`) 049's static map.
   let {

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   chaikin,
   extent,
-  GEO_GRID,
   GEO_MIN_LAKE,
   GEO_MIN_RIVER,
   joinLines,
@@ -136,14 +135,23 @@ describe("snapRing", () => {
 describe("shaping for the zoom", () => {
   const unitsPerPt = 0.001;
 
-  it("land: snapped to GEO_GRID pt and smoothed; a collapsed ring left out", () => {
+  it("land: snapped, simplified and smoothed; collapsed rings and islands under GEO_MIN_ISLAND pt left out", () => {
     const island = [0, 0, 0.1, 0, 0.1, 0.1, 0, 0.1];
     const speck = [0, 0, 0.001, 0, 0.001, 0.001];
-    const [ring, ...rest] = shapeLand([island, speck], unitsPerPt);
+    const islet = [0.6, 0.6, 0.606, 0.6, 0.606, 0.606, 0.6, 0.606]; // 6 pt across
+    const [ring, ...rest] = shapeLand([island, speck, islet], unitsPerPt);
     expect(rest).toEqual([]);
     expect(ring!.length).toBe(4 * 2 * 8);
     expect(extent(ring!)).toBeGreaterThan(0.05);
-    expect(GEO_GRID).toBe(6);
+  });
+
+  it("land: a staircase of one-cell steps becomes one segment before smoothing", () => {
+    // A right triangle whose 100 pt hypotenuse is a staircase of 6 pt steps: 3 corners, so 3 × 8 points.
+    const stairs: number[] = [];
+    for (let i = 0; i <= 16; i++) stairs.push(i * 0.006, i * 0.006, (i + 1) * 0.006, i * 0.006);
+    const triangle = [...stairs, 0.102, 0.102, 0, 0.102];
+    const [ring] = shapeLand([triangle], unitsPerPt);
+    expect(ring!.length).toBe(3 * 2 * 8);
   });
 
   it("lines: river pieces shorter than GEO_MIN_RIVER pt dropped, the rest simplified and smoothed", () => {

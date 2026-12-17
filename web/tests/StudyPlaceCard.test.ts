@@ -281,7 +281,10 @@ describe("revealed (ACs 16–19)", () => {
     now += 400;
     await tap(dotAt("Les Halles"));
     expect(place().getAttribute("data-value")).toBe("Zoom 100%");
-    await runFrames(125);
+    // The framing waits 260 ms for the held screen's release (Pending: Inhale), then takes 250 ms.
+    await runFrames(250);
+    expect(place().getAttribute("data-value")).toBe("Zoom 100%");
+    await runFrames(135);
     const halfway = Number(place().getAttribute("data-value")!.match(/\d+/)![0]);
     expect(halfway).toBeGreaterThan(100);
     expect(halfway).toBeLessThan(1600);

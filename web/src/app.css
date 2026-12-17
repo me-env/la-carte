@@ -141,10 +141,16 @@
     --map-park:      light-dark(#E3EBD9, #202A20);
     --map-road:      light-dark(#ECECE6, #2A2A2A);
     --map-sea:       light-dark(#C2D6E2, #263846);  /* location maps' sea and lakes (spec 056), iOS mapSea */
-    --map-river:     light-dark(#8AAEC4, #3E5A70);  /* location maps' rivers (spec 056), iOS mapRiver */
+    --map-river:     light-dark(#8AAEC4, #4A6C88);  /* location maps' rivers (spec 056), iOS mapRiver: dark 3.1:1, over the borders */
     --map-coast:     light-dark(#6E93AC, #86ABC6);  /* location maps' coast (056 rev 2): 3.1 / 7.2:1, iOS mapCoast */
     --map-border:    light-dark(#BDBDB7, #555553);  /* location maps' borders (056 rev 2): 1.8 / 2.3:1, iOS mapBorder */
     --place-tint:    light-dark(#E8EBE1, #252525);  /* a selected place card: one step deeper than the paper (1.15 / 1.14:1) */
+    /* Pending: Inhale (spec 051 design notes): the held screen's scale breathes between these, over a black backdrop,
+       with a 1 px white rim in dark and forest (≥ 1.5:1 on the black; Increase Contrast 25 %). */
+    --inhale-deep: 0.963;
+    --inhale-shallow: 0.973;
+    --place-backdrop: #000;
+    --place-rim: light-dark(transparent, rgb(255 255 255 / 0.13));
     --card-scale: 1;
     --person-text: calc(7rem * var(--card-scale));  /* room a person card keeps under its photo: name + description */
     /* Room a station map card keeps under its map (spec 049): the 24 px gap, then two lines of card-3 (the name, which
@@ -165,8 +171,11 @@
     --map-coast: #6A9C97; --map-border: #3D5044;
     --place-tint: #16241B;  /* = forest surface, 1.12:1 */
   }
-  @media (prefers-contrast: more) { :root, :root[data-theme] { --ink-secondary: var(--ink); } }  /* receded stays: 4.5:1, carries 017 #17 */
-  /* Increase Contrast: a location map's borders take the usual secondary ink (056 rev 2). */
+  @media (prefers-contrast: more) {
+    :root, :root[data-theme] { --ink-secondary: var(--ink); --place-rim: light-dark(transparent, rgb(255 255 255 / 0.25)); }
+  }  /* receded stays: 4.5:1, carries 017 #17 */
+  /* Increase Contrast: a location map's borders take secondary ink's normal values (056 rev 2; under Increase
+     Contrast --ink-secondary itself becomes --ink, too strong for the quietest line). */
   @media (prefers-contrast: more) {
     :root, :root[data-theme] { --map-border: light-dark(#6B6B69, #8E8E8C); }
     :root[data-theme="forest"] { --map-border: #83938A; }
@@ -179,6 +188,9 @@
     html { font: -apple-system-body; line-height: 1.5; }  /* iPhone Safari: follow Dynamic Type */
   }
   body { background: var(--background); color: var(--ink); -webkit-font-smoothing: antialiased; }
+  /* The held screen scales about the pick (`lib/inhale.ts` sets the point); always set, so holding never moves it. */
+  #app { transform-origin: var(--inhale-x, 50%) var(--inhale-y, 50%); }
+  @media (prefers-reduced-motion: no-preference) { body:has(> .inhale, > .inhale-out) { background: var(--place-backdrop); } }
   ::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
   input, textarea { caret-color: var(--accent); }  /* accent rule: the text caret */
   /* <dialog> UA defaults cleared once (§6 "<dialog> note"): sheets and alerts carry their own recipes. */
@@ -236,14 +248,62 @@
    it (never under 200 px: below that the stage scrolls), and never wider than the column. */
 @utility map-fit { width: min(100%, clamp(200px, 100cqh - var(--map-answer), var(--map-max))); }
 @utility map-fit-lines { width: min(100%, clamp(200px, 100cqh - var(--map-lines), var(--map-max))); }
-/* A place card with a dot selected (spec 051): its paper, map included, takes the tint. */
-@utility place-pending { --place-paper: var(--place-tint); }
+/* A place card with a dot selected or a pin dropped (specs 051, 056), Reduce Motion only: its paper, map included,
+   takes the tint. Otherwise the app root inhales (below). */
+@utility place-pending {
+  @media (prefers-reduced-motion: reduce) { --place-paper: var(--place-tint); }
+}
+/* Pending: Inhale's breath (below), and the ring around the pick in phase with it. */
+@keyframes inhale-breath { from { scale: var(--inhale-deep); } to { scale: var(--inhale-shallow); } }
+@keyframes inhale-ring { from { opacity: 0.55; scale: 1; } to { opacity: 0.4; scale: 1.06; } }
+/* Pending: Inhale (spec 051 design notes), on the app root while a pick waits for its confirming tap: the whole screen
+   draws in to --inhale-deep about the pick (a sheet-like 350 ms ease, the corners rounding over its first third, the
+   rim fading in), then breathes to --inhale-shallow and back every 3.6 s. Corners: the phone's display (55 px), 16 px
+   from 640 px wide. `lib/inhale.ts` adds it and plays the release; Reduce Motion: none of it (the tint instead). */
+@utility inhale {
+  @media (prefers-reduced-motion: no-preference) {
+    min-height: 100dvh;
+    overflow: hidden;
+    scale: var(--inhale-deep);
+    border-radius: 55px;
+    outline: 1px solid var(--place-rim);
+    outline-offset: -1px;
+    transition:
+      scale 350ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform-origin 350ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-radius 117ms linear,
+      outline-color 350ms linear;
+    animation: inhale-breath 1.8s ease-in-out 350ms infinite alternate;
+    @media (min-width: 40rem) { border-radius: 16px; }
+  }
+}
+/* Letting go (release or cancel): still clipped while `lib/inhale.ts` animates the scale, corners and rim back. */
+@utility inhale-out {
+  @media (prefers-reduced-motion: no-preference) {
+    min-height: 100dvh;
+    overflow: hidden;
+    outline: 1px solid transparent;
+    outline-offset: -1px;
+  }
+}
+/* The ring around a held pick (34 px, 1.5 px ink): fades in with the inhale, then breathes with it, 55 % and 1× when
+   the screen is deepest, 40 % and 1.06× when shallowest. Reduce Motion: static at 55 %. */
+@utility inhale-ring {
+  opacity: 0.55;
+  transform-box: fill-box;
+  transform-origin: center;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: fade-in 350ms ease-out, inhale-ring 1.8s ease-in-out 350ms infinite alternate;
+  }
+}
 /* A location card's map frame (spec 056 design notes revision 2): full width, fading to the paper on all four sides,
    80 px at the top and bottom, clamp(48, 10 %, 112) px at the sides. Two nested wrappers, one mask each: WebKit
    ignored mask-composite (the sides stayed hard on desktop). */
 @utility geo-fade-y {
-  mask-image: linear-gradient(to bottom, transparent, #000 80px, #000 calc(100% - 80px), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--geo-fade-top, 80px), #000 calc(100% - 80px), transparent);
 }
+/* Paris on a wide window: its dense, saturated tracks need a longer top fade to dissolve before the name. */
+@utility geo-fade-top-long { --geo-fade-top: 128px; }
 @utility geo-fade-x {
   mask-image: linear-gradient(
     to right,
@@ -254,7 +314,7 @@
   );
 }
 /* A location card's stage (spec 056): its bottom 48 px fade to the paper, so a window too short for the 470 px map
-   (it scrolls; the map keeps its height and so its scale) never cuts the sea in a hard line above the rating row. */
+   (it scrolls; the map keeps its height and so its scale) never ends the map in a hard line above the rating row. */
 @utility stage-fade { mask-image: linear-gradient(to top, transparent, #000 48px); }
 /* A place map mark scales from its own centre. */
 @utility place-mark { transform-box: fill-box; transform-origin: center; }

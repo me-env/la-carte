@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { fade } from "svelte/transition";
   import {
     geoPinned,
     geoStrokes,
@@ -13,10 +14,8 @@
     trackCasing,
   } from "../lib/geoMap";
   import {
-    extent,
     GEO_BORDER,
     GEO_COAST,
-    GEO_MIN_ISLAND,
     GEO_MIN_RIVER,
     GEO_RIVER,
     GEO_SHORE,
@@ -30,6 +29,8 @@
   import {
     between,
     PLACE_KEY_ZOOM,
+    PLACE_PENDING_RING,
+    PLACE_PENDING_RING_WIDTH,
     PLACE_PICK_CROSS,
     PLACE_PICK_CROSS_WIDTH,
     PLACE_ROAD,
@@ -48,6 +49,7 @@
     zoomText,
     type Viewport,
   } from "../lib/placeMap";
+  import { REFRAME_DELAY_MS } from "../lib/inhale";
   import { isContextPress } from "../lib/pointer";
   import { mapMetrics, type Point, type Size } from "../lib/transitMap";
   import type { AreaMap, Geo } from "../lib/types";
@@ -114,8 +116,8 @@
   const roads = $derived(unitPath(map.roads, false));
 
   /** France and world: shaped in screen pt for the zoom rounded to a half octave, so rebuilt as the zoom crosses a
-   *  bucket, not every frame. The coast is every land ring (islands under `GEO_MIN_ISLAND` pt left out) stroked at
-   *  twice its width; the land, filled with the paper over it, leaves only the sea-side half. */
+   *  bucket, not every frame. The coast is every land ring stroked at twice its width; the same rings, filled with the
+   *  paper over it, leave only the sea-side half. */
   const unitsPerPt = $derived(frame.width > 0 ? 1 / pxPerUnit(frame, zoomBucket(zoom)) : 0);
   /** Fragments joined into long lines once per map: smoothed as wholes, and a short piece between two long ones
    *  isn't dropped as a stub. */
@@ -123,15 +125,8 @@
   const joinedRivers = $derived(joinLines(map.rivers));
   const shaped = $derived.by(() => {
     if (!isArea || unitsPerPt === 0) return null;
-    const land = map.land.map((polygon) => shapeLand(polygon, unitsPerPt));
     return {
-      coasts: land.map((rings) =>
-        unitPath(
-          rings.filter((ring) => extent(ring) >= GEO_MIN_ISLAND * unitsPerPt),
-          true,
-        ),
-      ),
-      land: land.map((rings) => unitPath(rings, true)),
+      land: map.land.map((polygon) => unitPath(shapeLand(polygon, unitsPerPt), true)),
       borders: unitPath(shapeLines(joinedBorders, unitsPerPt, 0), false),
       rivers: unitPath(shapeLines(joinedRivers, unitsPerPt, GEO_MIN_RIVER), false),
       lakes: map.water.map((rings) => unitPath(shapeLake(rings, unitsPerPt), true)),
@@ -180,18 +175,18 @@
     target = null;
   }
 
-  /** Motion "standard" (0.25 s, ease-in-out); Reduce Motion: a jump. */
-  function animateTo(to: Viewport) {
+  /** Motion "standard" (0.25 s, ease-in-out), after `delay` ms; Reduce Motion: a jump. */
+  function animateTo(to: Viewport, delay = 0) {
     stopAnimation();
     if (reducedMotion()) {
       viewport = to;
       return;
     }
     const from = viewport;
-    const start = performance.now();
+    const start = performance.now() + delay;
     target = to;
     const step = (now: number) => {
-      const t = Math.min((now - start) / 250, 1);
+      const t = Math.min(Math.max(now - start, 0) / 250, 1);
       const eased = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
       viewport = between(from, to, eased);
       if (t < 1) animation = requestAnimationFrame(step);
@@ -215,7 +210,8 @@
     framed = true;
     untrack(() => {
       const to = revealViewport(frame, geo.start, marks.answer, marks.pick, maxZoom);
-      if (wasHidden) animateTo(to);
+      // A held screen releases first: the framing starts at the overshoot's peak.
+      if (wasHidden) animateTo(to, pin ? REFRAME_DELAY_MS : 0);
       else viewport = to;
     });
   });
@@ -245,9 +241,11 @@
   let hiddenAtDown = false;
   let sequenceHidden = false;
 
+  /** The event's point in frame px; the box on screen is scaled while the screen is held (Pending: Inhale). */
   function local(event: { clientX: number; clientY: number }): Point {
     const box = svg!.getBoundingClientRect();
-    return { x: event.clientX - box.left, y: event.clientY - box.top };
+    const scale = frame.width > 0 && box.width > 0 ? box.width / frame.width : 1;
+    return { x: (event.clientX - box.left) / scale, y: (event.clientY - box.top) / scale };
   }
 
   function twoPointers(): { distance: number; mid: Point } {
@@ -407,7 +405,7 @@
   <g aria-hidden="true">
     <g transform={svgTransform(viewport, frame)}>
       {#if shaped}
-        {#each shaped.coasts as d, i (i)}
+        {#each shaped.land as d, i (i)}
           <path
             class="fill-transparent stroke-map-coast"
             vector-effect="non-scaling-stroke"
@@ -502,6 +500,19 @@
         <circle class="fill-ink" cx={leavingAt.x} cy={leavingAt.y} r={PLACE_SELECTED / 2} />
       </g>
     {/key}
+  {/if}
+
+  <!-- Pending: Inhale's ring around the held pick, breathing with the screen; kept while the pick moves, so it stays in
+       phase. -->
+  {#if pinAt}
+    <circle
+      class="pointer-events-none inhale-ring fill-transparent stroke-ink"
+      cx={pinAt.x}
+      cy={pinAt.y}
+      r={PLACE_PENDING_RING / 2}
+      stroke-width={PLACE_PENDING_RING_WIDTH}
+      out:fade={{ duration: reducedMotion() ? 0 : 150 }}
+    />
   {/if}
 
   {#if pinAt && pin}

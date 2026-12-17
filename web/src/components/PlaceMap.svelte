@@ -20,6 +20,8 @@
     PLACE_ROAD,
     PLACE_SELECTED,
     PLACE_SELECTED_HALO,
+    PLACE_PENDING_RING,
+    PLACE_PENDING_RING_WIDTH,
     PLACE_STROKE,
     PLACE_TAP_SLOP,
     placeSize,
@@ -38,6 +40,7 @@
     zoomText,
     type Viewport,
   } from "../lib/placeMap";
+  import { REFRAME_DELAY_MS } from "../lib/inhale";
   import { isContextPress } from "../lib/pointer";
   import { mapMetrics, placeText, type MapRoundel, type Point, type Size } from "../lib/transitMap";
   import type { NetworkMap } from "../lib/types";
@@ -104,6 +107,7 @@
   const targetStation = $derived(targetName === undefined ? undefined : stationNamed(map, targetName));
   const wrongPick = $derived(pick !== null && pick !== station ? stationNamed(map, pick) : undefined);
   const selected = $derived(pick === null || revealed ? undefined : stationNamed(map, pick));
+  const selectedAt = $derived(selected ? toScreen(viewport, frame, selected) : null);
   const zoom = $derived(viewport.zoom);
   /** Rebuilt when the zoom changes only (a shared edge's offsets are px). */
   const drawn = $derived(placeStrokes(map, frame, zoom));
@@ -214,18 +218,18 @@
     target = null;
   }
 
-  /** Motion "standard" (0.25 s, ease-in-out); Reduce Motion: a jump. */
-  function animateTo(to: Viewport) {
+  /** Motion "standard" (0.25 s, ease-in-out), after `delay` ms; Reduce Motion: a jump. */
+  function animateTo(to: Viewport, delay = 0) {
     stopAnimation();
     if (reducedMotion()) {
       viewport = to;
       return;
     }
     const from = viewport;
-    const start = performance.now();
+    const start = performance.now() + delay;
     target = to;
     const step = (now: number) => {
-      const t = Math.min((now - start) / 250, 1);
+      const t = Math.min(Math.max(now - start, 0) / 250, 1);
       const eased = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
       viewport = between(from, to, eased);
       if (t < 1) animation = requestAnimationFrame(step);
@@ -249,7 +253,8 @@
     framed = true;
     untrack(() => {
       const to = framing(viewport, frame, answer, wrongPick ?? null);
-      if (wasHidden) animateTo(to);
+      // A held screen releases first: the framing starts at the overshoot's peak.
+      if (wasHidden) animateTo(to, pick !== null ? REFRAME_DELAY_MS : 0);
       else viewport = to;
     });
   });
@@ -280,9 +285,11 @@
   let hiddenAtDown = false;
   let sequenceHidden = false;
 
+  /** The event's point in frame px; the box on screen is scaled while the screen is held (Pending: Inhale). */
   function local(event: { clientX: number; clientY: number }): Point {
     const box = svg!.getBoundingClientRect();
-    return { x: event.clientX - box.left, y: event.clientY - box.top };
+    const scale = frame.width > 0 && box.width > 0 ? box.width / frame.width : 1;
+    return { x: (event.clientX - box.left) / scale, y: (event.clientY - box.top) / scale };
   }
 
   function twoPointers(): { distance: number; mid: Point } {
@@ -526,8 +533,21 @@
     {/each}
   </g>
 
-  {#if selected}
-    {@const c = toScreen(viewport, frame, selected)}
+  <!-- Pending: Inhale's ring around the held pick, breathing with the screen; kept while the pick moves, so it stays in
+       phase. -->
+  {#if selectedAt}
+    <circle
+      class="pointer-events-none inhale-ring fill-transparent stroke-ink"
+      cx={selectedAt.x}
+      cy={selectedAt.y}
+      r={PLACE_PENDING_RING / 2}
+      stroke-width={PLACE_PENDING_RING_WIDTH}
+      out:fade={{ duration: reducedMotion() ? 0 : 150 }}
+    />
+  {/if}
+
+  {#if selectedAt}
+    {@const c = selectedAt}
     {#key pick}
       <g
         class="pointer-events-none place-mark motion-safe:animate-place-mark-in motion-reduce:animate-fade-in"

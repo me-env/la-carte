@@ -25,6 +25,9 @@ export const PLACE_DOT_RING: SizeRange = [0.75, 2.5];
 /** The selected (and the wrong pick's) mark: a solid dot with a paper halo, fixed at every zoom. */
 export const PLACE_SELECTED = 16;
 export const PLACE_SELECTED_HALO = 3;
+/** The ring around a held pick (Pending: Inhale), fixed: its diameter and stroke. */
+export const PLACE_PENDING_RING = 34;
+export const PLACE_PENDING_RING_WIDTH = 1.5;
 export const PLACE_PICK_CROSS = 7;
 export const PLACE_PICK_CROSS_WIDTH = 1.5;
 /** A tap selects the nearest dot whose centre is this close (half a 44 px target), whatever the drawn size. */

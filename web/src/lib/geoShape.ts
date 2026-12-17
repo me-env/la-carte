@@ -176,19 +176,21 @@ export function snapRing(flat: number[], grid: number): Cell[] {
   return ring.length >= 3 ? ring : [];
 }
 
-/** A land polygon's rings for the zoom: snapped to `GEO_GRID`, then smoothed. Collapsed rings are left out. */
+/** A land polygon's rings for the zoom: snapped to `GEO_GRID`, simplified (a run of one-cell steps becomes one
+ *  segment, so Chaikin doesn't cut a corner every 6 pt), then smoothed. Collapsed rings and islands under
+ *  `GEO_MIN_ISLAND` across are left out. */
 export function shapeLand(polygon: number[][], unitsPerPt: number): number[][] {
   const grid = GEO_GRID * unitsPerPt;
   return polygon
     .map((ring) => snapRing(ring, grid))
     .filter((cells) => cells.length > 0)
-    .map((cells) =>
-      chaikin(
-        cells.flatMap(([x, y]) => [x * grid, y * grid]),
-        true,
-        GEO_SMOOTHING,
-      ),
-    );
+    .map((cells) => {
+      const flat = cells.flatMap(([x, y]) => [x * grid, y * grid]);
+      // Closed for Douglas–Peucker (the start kept twice), then open again.
+      return simplify([...flat, flat[0]!, flat[1]!], GEO_TOLERANCE * unitsPerPt).slice(0, -2);
+    })
+    .filter((flat) => flat.length >= 6 && extent(flat) >= GEO_MIN_ISLAND * unitsPerPt)
+    .map((flat) => chaikin(flat, true, GEO_SMOOTHING));
 }
 
 /** Lines (rivers, borders) for the zoom: simplified, pieces shorter than `minPt` dropped, smoothed. */

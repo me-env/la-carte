@@ -10,7 +10,7 @@
   // the answer row hangs 24 px under the map, out of the pair's layout, so nothing moves on reveal. Place it: the
   // result line ("Right", "Close · 34 km away", "340 km away"; empty without a pin). Name it: the map alone (the marker
   // asks the question), then the name in the answer row. While the map loads a spinner, on failure "Try again"; no sea
-  // until it is loaded. The study stage owns the tint (`place-pending`).
+  // until it is loaded. Study owns the pending state (the inhale; the tint under Reduce Motion).
   let {
     card,
     geo,
@@ -52,7 +52,7 @@
   {/if}
   <div class="relative -mx-6 h-place-map shrink-0">
     <!-- Two nested masks, one per axis (no mask-composite: WebKit ignores it). -->
-    <div class="absolute inset-0 geo-fade-y">
+    <div class={["absolute inset-0 geo-fade-y", map?.id === "paris" && "md:geo-fade-top-long"]}>
       <div class="absolute inset-0 geo-fade-x">
         {#if map}
           {#key card.id}

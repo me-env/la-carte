@@ -192,6 +192,97 @@ describe("the pin (ACs 13, 14)", () => {
   });
 });
 
+describe("Pending: Inhale (056 design notes)", () => {
+  /** The app root Study holds, and the pin's box on screen (jsdom has no layout): 16 px with its halo… 22 px. */
+  function withApp() {
+    const app = document.createElement("div");
+    app.id = "app";
+    document.body.append(app);
+    const map = vi.mocked(Element.prototype.getBoundingClientRect).getMockImplementation()!;
+    vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(function (this: Element) {
+      const id = this.getAttribute("data-testid");
+      if (id !== "study.geo.pin") return map.call(this);
+      const c = centre(this as HTMLElement);
+      return {
+        x: c.x - 11,
+        y: c.y - 11,
+        left: c.x - 11,
+        top: c.y - 11,
+        width: 22,
+        height: 22,
+        right: c.x + 11,
+        bottom: c.y + 11,
+        toJSON() {},
+      };
+    });
+    return app;
+  }
+  afterEach(() => document.getElementById("app")?.remove());
+  const anchor = (app: HTMLElement) => ({
+    x: parseFloat(app.style.getPropertyValue("--inhale-x")),
+    y: parseFloat(app.style.getPropertyValue("--inhale-y")),
+  });
+
+  it("a dropped pin holds the app root about the pin; a moved pin re-targets it; confirming lets it go", async () => {
+    const app = withApp();
+    await shown([lyon!]);
+    expect(app.classList.contains("inhale")).toBe(false);
+    const at = startPoint(lyon!, france, 40, 0);
+    await tap(at);
+    await settle();
+    expect(app.classList.contains("inhale")).toBe(true);
+    expect(anchor(app).x).toBeCloseTo(at.x, 6);
+    expect(anchor(app).y).toBeCloseTo(at.y, 6);
+    // The ring around the held pin.
+    const ring = geoMap().querySelector("circle.inhale-ring")!;
+    expect([Number(ring.getAttribute("r")), Number(ring.getAttribute("cx"))]).toEqual([17, at.x]);
+    await tap({ x: 20, y: 30 });
+    await settle();
+    expect(anchor(app)).toEqual({ x: 20, y: 30 });
+    now += 400;
+    await tap({ x: 20, y: 30 });
+    expect(app.classList.contains("inhale")).toBe(false);
+    expect(geoMap().querySelector("circle.inhale-ring")).toBeNull();
+  });
+
+  it("a pan carries the pin; the anchor follows once the gesture ends, not during it", async () => {
+    const app = withApp();
+    await shown([lyon!]);
+    await tap({ x: 100, y: 200 });
+    await settle();
+    await fireEvent.pointerDown(geoMap(), { ...pointer, clientX: 150, clientY: 150 });
+    await fireEvent.pointerMove(geoMap(), { ...pointer, clientX: 130, clientY: 140 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(anchor(app).x).toBeCloseTo(100, 6);
+    await fireEvent.pointerUp(geoMap(), { ...pointer, clientX: 130, clientY: 140 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(anchor(app).x).toBeCloseTo(80, 6);
+    expect(anchor(app).y).toBeCloseTo(190, 6);
+  });
+
+  it("a tap on the held (scaled) screen lands on the map point under the finger", async () => {
+    await shown([lyon!]);
+    // The map's box on screen at 0.963 about its top-left corner.
+    vi.mocked(Element.prototype.getBoundingClientRect).mockImplementation(() => {
+      const [width, height] = [frame.width * 0.963, frame.height * 0.963];
+      return { x: 0, y: 0, left: 0, top: 0, width, height, right: width, bottom: height, toJSON() {} };
+    });
+    await tap({ x: 96.3, y: 192.6 });
+    expect(centre(screen.getByTestId("study.geo.pin")).x).toBeCloseTo(100, 6);
+    expect(centre(screen.getByTestId("study.geo.pin")).y).toBeCloseTo(200, 6);
+  });
+
+  it("leaving the screen cancels the hold", async () => {
+    const app = withApp();
+    await shown([lyon!]);
+    await tap({ x: 100, y: 200 });
+    await settle();
+    expect(app.classList.contains("inhale")).toBe(true);
+    cleanup();
+    expect(app.classList.contains("inhale")).toBe(false);
+  });
+});
+
 describe("revealed (ACs 15–17, 20)", () => {
   async function confirmed(card: Card, map: AreaMap, eastKm: number, southKm: number) {
     const setup = await shown([card, tokyo!]);
