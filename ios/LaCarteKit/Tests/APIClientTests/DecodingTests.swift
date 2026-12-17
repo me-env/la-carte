@@ -580,13 +580,11 @@ struct DecodingTests {
     #expect(cards.map(\.type) == Array(repeating: .location, count: 5))
     #expect(cards.map { $0.fields["name"] } == ["Lyon", "Brest", "Eiffel Tower", "Arc de Triomphe", "Tokyo"])
     #expect(cards.map(\.geo?.angle) == [.place, .name, .place, .name, .place])
-    #expect(
-      cards[0].geo
-        == Geo(
-          angle: .place, map: "france", version: "7dfcc9644eb3", lat: 45.764, lon: 4.8357,
-          start: GeoStart(x: 0.442906, y: -0.053967, halfWidth: 0.334444)
-        )
-    )
+    let lyon = try #require(cards[0].geo)
+    #expect((lyon.angle, lyon.map, lyon.version) == (.place, "france", "a72a4703b052"))
+    #expect(abs(lyon.lat - 45.764) < 1e-9 && abs(lyon.lon - 4.8357) < 1e-9)
+    #expect(abs(lyon.start.x - 0.442906) < 1e-9 && abs(lyon.start.y + 0.053967) < 1e-9)
+    #expect(abs(lyon.start.halfWidth - 0.334444) < 1e-9)
     #expect(cards[0].prompt == ["name"] && cards[0].answer == ["position", "map"])
     #expect(cards[1].prompt == ["position"] && cards[1].back == "Brest")
     #expect(cards.allSatisfy { $0.transit == nil })
@@ -617,7 +615,7 @@ struct DecodingTests {
       #expect(map == mock, "\(file)")
     }
     let france = AreaMap.franceFixture
-    #expect(france.version == "7dfcc9644eb3")
+    #expect(france.version == "a72a4703b052")
     #expect((france.lat0, france.lon0, france.degPerUnit) == (46.2, 2.2, 5.378))
     #expect((france.maxZoom, france.startKm, france.rightKm, france.closeKm) == (24, 200, 20, 60))
     #expect(!france.land.isEmpty && !france.rivers.isEmpty && !france.borders.isEmpty)

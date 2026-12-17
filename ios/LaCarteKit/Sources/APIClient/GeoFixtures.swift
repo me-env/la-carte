@@ -11,13 +11,13 @@ extension [Card] {
       "position":"45.7640, 4.8357","map":"france"},"front":"Place on the map (France): Lyon","back":"45.7640, 4.8357",
       "state":"new","due":"2026-12-16T09:00:00Z","last_review":null,"created_at":"2026-12-16T09:00:00Z",
       "updated_at":"2026-12-16T09:00:00Z","transit":null,"geo":{"angle":"place","map":"france",
-      "version":"7dfcc9644eb3","lat":45.764,"lon":4.8357,"start":{"x":0.442906,"y":-0.053967,"half_width":0.334444}}},
+      "version":"a72a4703b052","lat":45.764,"lon":4.8357,"start":{"x":0.442906,"y":-0.053967,"half_width":0.334444}}},
       {"id":"00000000-0000-4056-8000-000000000001","note_id":"00000000-0000-4056-8000-000000000101","type":"location",
       "prompt":["position"],"answer":["name","map"],"fields":{"name":"Brest","position":"48.3904, -4.4861",
       "map":"france"},"front":"Name the place at 48.3904, -4.4861 (France)","back":"Brest","state":"new",
       "due":"2026-12-16T09:00:00Z","last_review":null,"created_at":"2026-12-16T09:00:00Z",
       "updated_at":"2026-12-16T09:00:00Z","transit":null,"geo":{"angle":"name","map":"france",
-      "version":"7dfcc9644eb3","lat":48.3904,"lon":-4.4861,"start":{"x":-0.860494,"y":-0.407289,
+      "version":"a72a4703b052","lat":48.3904,"lon":-4.4861,"start":{"x":-0.860494,"y":-0.407289,
       "half_width":0.334444}}},{"id":"00000000-0000-4056-8000-000000000002",
       "note_id":"00000000-0000-4056-8000-000000000102","type":"location","prompt":["name"],"answer":["position",
       "map"],"fields":{"name":"Eiffel Tower","position":"48.8584, 2.2945","map":"paris"},
@@ -37,7 +37,7 @@ extension [Card] {
       "map":"world"},"front":"Place on the map (World): Tokyo","back":"35.6762, 139.6503","state":"new",
       "due":"2026-12-16T09:00:00Z","last_review":null,"created_at":"2026-12-16T09:00:00Z",
       "updated_at":"2026-12-16T09:00:00Z","transit":null,"geo":{"angle":"place","map":"world",
-      "version":"8bc3b10ba5c8","lat":35.6762,"lon":139.6503,"start":{"x":0.74764,"y":-0.161777,
+      "version":"b806f845614a","lat":35.6762,"lon":139.6503,"start":{"x":0.74764,"y":-0.161777,
       "half_width":0.099925}}}]
       """#
     return try! JSONDecoder.api.decode([Card].self, from: Data(json.utf8))
