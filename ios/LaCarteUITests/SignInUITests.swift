@@ -217,11 +217,14 @@ final class SignInUITests: SettingsTestCase {
     failed.buttons["OK"].tap()
     waitForAbsence(failed)
     XCTAssertTrue(sheetBar(app, "Settings").exists, "Settings gone after a failed delete")
+    // Since 055's Reminder section the form is long enough that the Account rows leave the hierarchy down here.
+    scrollBackIntoView(app, el(app, "settings.account.email"))
     waitForLabel(el(app, "settings.account.email"), StubAccountServer.email)
     XCTAssertFalse(el(app, "signIn.google").exists, "signed out after a failed delete")
 
     // Privacy policy opens <base>/privacy in Safari.
     let privacyBefore = stub.requests("GET", "/privacy").count
+    scrollIntoView(app, el(app, "settings.privacy"))
     el(app, "settings.privacy").tap()
     let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
     XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15), "Safari not opened by settings.privacy")
