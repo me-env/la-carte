@@ -19,6 +19,9 @@ if [ -n "${UI_TEST_DEADLINE:-}" ]; then
   ME=$$
   (
     sleep "$UI_TEST_DEADLINE"
+    # Tests already over, only the export left: nothing to stop (run 50000782574: transit-maps was failed here 0.3 s
+    # after "** TEST EXECUTE SUCCEEDED **", all 16 tests green).
+    grep -qE '^\*\* TEST( EXECUTE)? (SUCCEEDED|FAILED) \*\*' "$LOG" && exit 0
     touch "$STOPPED"
     echo "::error title=UI tests stopped at the deadline::still running after ${UI_TEST_DEADLINE} s: interrupted to keep the screenshots and logs (docs/ci-cd.md → Shards)"
     pids=$(xcodebuilds "$ME"); [ -z "$pids" ] || kill -INT $pids 2>/dev/null
