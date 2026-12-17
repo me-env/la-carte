@@ -12,6 +12,8 @@ enum GeoShape {
   /// Douglas–Peucker tolerance for rivers and borders, and for lakes, pt.
   static let tolerance = 6.0
   static let lakeTolerance = 1.5
+  /// Land's thinning after smoothing, pt: drops the smoothed ring's flattest points, never its shape.
+  static let landTolerance = 0.25
   /// Chaikin corner-cutting passes.
   static let smoothing = 3
   /// Smaller pieces are dropped, pt: an island or a lake across, a river along.
@@ -187,16 +189,21 @@ enum GeoShape {
     return ring.count >= 3 ? ring : []
   }
 
-  /// A land polygon's rings for the zoom: snapped to `grid`, then smoothed. Collapsed rings and islands under
-  /// `minIsland` across are left out.
+  /// A land polygon's rings for the zoom: snapped to `grid` (a ring the snap collapses kept as its lightly simplified
+  /// outline when `minIsland` across or more, else left out), smoothed, then thinned of its flattest points.
   static func land(_ polygon: [[Double]], unitsPerPt: Double) -> [[Double]] {
     let grid = Self.grid * unitsPerPt
-    return polygon
-      .map { snapRing($0, grid: grid) }
-      .filter { !$0.isEmpty }
-      .map { cells in cells.flatMap { [Double($0.x) * grid, Double($0.y) * grid] } }
-      .filter { extent($0) >= minIsland * unitsPerPt }
-      .map { chaikin($0, closed: true, passes: smoothing) }
+    return polygon.compactMap { ring in
+      let cells = snapRing(ring, grid: grid)
+      let outline =
+        !cells.isEmpty
+        ? cells.flatMap { [Double($0.x) * grid, Double($0.y) * grid] }
+        : extent(ring) >= minIsland * unitsPerPt ? simplify(ring, tolerance: lakeTolerance * unitsPerPt) : []
+      guard outline.count >= 6 else { return nil }
+      let smooth = chaikin(outline, closed: true, passes: smoothing)
+      // Closed for Douglas–Peucker (the start kept twice), then open again.
+      return Array(simplify(smooth + smooth.prefix(2), tolerance: landTolerance * unitsPerPt).dropLast(2))
+    }
   }
 
   /// Lines (rivers, borders) for the zoom: simplified, pieces shorter than `minPt` dropped, smoothed.

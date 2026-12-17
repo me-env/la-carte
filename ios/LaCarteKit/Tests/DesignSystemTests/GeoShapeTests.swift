@@ -1,4 +1,5 @@
 import APIClient
+import CoreGraphics
 import Foundation
 import Testing
 
@@ -125,15 +126,64 @@ struct GeoShapeTests {
 
   static let unitsPerPt = 0.001
 
-  @Test func landIsSnappedAndSmoothedSmallRingsLeftOut() throws {
-    let island: [Double] = [0, 0, 0.1, 0, 0.1, 0.1, 0, 0.1]
+  @Test func landIsSnappedSmoothedAndThinnedACollapsedRingLeftOut() throws {
     let speck: [Double] = [0, 0, 0.001, 0, 0.001, 0.001]
-    let islet: [Double] = [0.6, 0.6, 0.606, 0.6, 0.606, 0.606, 0.6, 0.606]  // 6 pt across
-    let shaped = GeoShape.land([island, speck, islet], unitsPerPt: Self.unitsPerPt)
+    let islet: [Double] = [0.6, 0.6, 0.606, 0.6, 0.606, 0.606, 0.6, 0.606]  // 6 pt across: still 4 cells, kept
+    #expect(GeoShape.land([speck, islet], unitsPerPt: Self.unitsPerPt).count == 1)
+    // France's mainland at about its start (0.004 units a point).
+    let mainland = try #require(AreaMap.franceFixture.land.compactMap(\.first).max { $0.count < $1.count })
+    let shaped = try #require(GeoShape.land([mainland], unitsPerPt: 0.004 / GeoShape.grid).first)
+    let grid = 0.004
+    let smooth = GeoShape.chaikin(
+      GeoShape.snapRing(mainland, grid: grid).flatMap { [Double($0.x) * grid, Double($0.y) * grid] }, closed: true,
+      passes: GeoShape.smoothing
+    )
+    // Only points of the smoothed ring, under half of them, its size unchanged.
+    #expect(Self.pointSet(shaped).isSubset(of: Self.pointSet(smooth)))
+    #expect(shaped.count < smooth.count / 2)
+    #expect(abs(GeoShape.extent(shaped) - GeoShape.extent(smooth)) < 1e-9)
+  }
+
+  @Test func anIslandTenPointsAcrossIsKeptEvenWhenTheSnapCollapsesIt() throws {
+    let sliver: [Double] = [0, 0, 0.03, 0, 0.03, 0.001, 0, 0.001]  // 30 × 1 pt: one row of cells
+    let splinter: [Double] = [0, 0, 0.008, 0, 0.008, 0.001, 0, 0.001]  // 8 × 1 pt
+    #expect(GeoShape.snapRing(sliver, grid: GeoShape.grid * Self.unitsPerPt).isEmpty)
+    let shaped = GeoShape.land([sliver, splinter], unitsPerPt: Self.unitsPerPt)
     #expect(shaped.count == 1)
-    let ring = try #require(shaped.first)
-    #expect(ring.count == 4 * 2 * 8)
-    #expect(GeoShape.extent(ring) > 0.05)
+    #expect(GeoShape.extent(try #require(shaped.first)) > 0.02)
+  }
+
+  /// Japan's main islands survive at Tokyo's start, phone and desktop, and at every zoom in.
+  @Test func japansMainIslandsSurviveAtEveryZoom() throws {
+    let world = AreaMap.worldFixture
+    // Rings by their bounds (west, east, south, north).
+    let islands: [(String, [Double])] = [
+      ("Hokkaido", [139.8, 145.8, 41.4, 45.5]), ("Honshu", [130.9, 142, 33.5, 41.5]),
+      ("Shikoku", [132, 134.7, 32.8, 34.4]), ("Kyushu", [129.6, 132, 31, 33.9]),
+    ]
+    func ring(_ bounds: [Double]) -> [[Double]]? {
+      world.land.first { polygon in
+        guard let flat = polygon.first else { return false }
+        let lons = stride(from: 0, to: flat.count, by: 2).map { flat[$0] * world.degPerUnit }
+        let lats = stride(from: 1, to: flat.count, by: 2).map { -flat[$0] * world.degPerUnit }
+        func near(_ a: Double?, _ b: Double) -> Bool { a.map { abs($0 - b) < 0.1 } ?? false }
+        return near(lons.min(), bounds[0]) && near(lons.max(), bounds[1]) && near(lats.min(), bounds[2])
+          && near(lats.max(), bounds[3])
+      }
+    }
+    let tokyo = try #require([Card].geoFixtures[4].geo)
+    for frame in [CGSize(width: 342, height: 470), CGSize(width: 390, height: 560), CGSize(width: 1040, height: 700)] {
+      let start = GeoMath.startViewport(tokyo.start, map: world, size: frame)
+      var zoom = Double(start.zoom)
+      while zoom <= world.maxZoom {
+        let unitsPerPt = 1 / (Double(min(frame.width, frame.height)) / 2 * GeoShape.zoomBucket(zoom))
+        for (name, bounds) in islands {
+          let polygon = try #require(ring(bounds), "\(name)")
+          #expect(GeoShape.land(polygon, unitsPerPt: unitsPerPt).count == 1, "\(name) at \(frame.width) pt, zoom \(zoom)")
+        }
+        zoom *= 2.squareRoot()
+      }
+    }
   }
 
   @Test func shortRiversAreDroppedTheRestSimplifiedAndSmoothed() throws {
