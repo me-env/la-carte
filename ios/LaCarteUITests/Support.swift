@@ -702,6 +702,9 @@ extension XCTestCase {
 let liveRequestTimeout: TimeInterval = 60
 
 /// One authenticated REST call to the live API (`LA_CARTE_API_TOKEN`): (status, body), status 0 when no response.
+/// Each call opens its own session, so its own connection: `URLSession.shared` reuses keep-alive connections the API
+/// (uvicorn, 5 s idle timeout) may have closed meanwhile, and URLSession doesn't retry a POST that hits one: run
+/// 49908381223's `POST /cards` failed with -1005 "network connection lost" and never reached the API.
 nonisolated func liveCall(_ url: String, method: String = "GET", body: String? = nil) -> (Int, Data?) {
   var request = URLRequest(url: URL(string: url)!, timeoutInterval: liveRequestTimeout)
   request.httpMethod = method
@@ -714,11 +717,13 @@ nonisolated func liveCall(_ url: String, method: String = "GET", body: String? =
   }
   nonisolated(unsafe) var result: (Int, Data?) = (0, nil)
   let done = DispatchSemaphore(value: 0)
-  URLSession.shared.dataTask(with: request) { data, response, _ in
+  let session = URLSession(configuration: .ephemeral)
+  session.dataTask(with: request) { data, response, _ in
     result = ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
     done.signal()
   }.resume()
   _ = done.wait(timeout: .now() + liveRequestTimeout + 5)
+  session.finishTasksAndInvalidate()
   return result
 }
 
