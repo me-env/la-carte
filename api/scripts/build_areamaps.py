@@ -12,9 +12,11 @@ the output and `maps/SOURCES.md`:
 
 Writes `src/la_carte_api/maps/{france,world}.json`: the layers of `AreaMap` (land, water, rivers,
 borders, attribution), projected with `geo.MAPS` (so the frame is defined once), clipped to
-+/-1.6, simplified and rounded to 4 decimals. Rivers are joined end to end first (Natural Earth
-splits them into pieces), then rounded off (Chaikin) so its 2-4 km segments don't show as straight
-runs when zoomed in. Never any name. Prints each file's size.
++/-1.6, simplified and rounded to 4 decimals. Borders are clipped to land: Natural Earth's
+"land" boundary file also holds disputed lines drawn across straits (Hokkaido-Kunashir). Rivers
+are joined end to end first (Natural Earth splits them into pieces), then rounded off (Chaikin)
+so its 2-4 km segments don't show as straight runs when zoomed in. Never any name. Prints each
+file's size.
 """
 
 import gzip
@@ -117,12 +119,15 @@ def polygon_layer(m: geo.GeoMap, features: list[dict], tolerance: float, min_are
     return out
 
 
-def line_layer(m: geo.GeoMap, features: list[dict], tolerance: float, min_length: float):
+def border_layer(m: geo.GeoMap, features: list[dict], land, tolerance: float):
+    """Borders over land only (`land`: the countries, projected, grown a hair so a border
+    reaching the coast keeps its last point); a stub shorter than the tolerance left at a coast
+    is dropped."""
     out = []
     for feature in features:
-        clipped = projected(m, shape(feature["geometry"]))
+        clipped = projected(m, shape(feature["geometry"])).intersection(land)
         for line in lines(clipped.simplify(tolerance)):
-            if line.length >= min_length and len(points := flat(line.coords)) >= 4:
+            if line.length >= tolerance and len(points := flat(line.coords)) >= 4:
                 out.append(points)
     return out
 
@@ -201,14 +206,17 @@ def build(folder: Path, map_id: str) -> dict:
         if b.river_names:
             features += read(folder, f"{b.scale}_rivers_europe")
         rivers = river_layer(m, [f for f in features if keep_river(f["properties"], b)], b)
+    countries = read(folder, f"{b.scale}_admin_0_countries")
+    land = shapely.union_all([projected(m, shape(f["geometry"])) for f in countries])
     return {
-        "land": polygon_layer(
-            m, read(folder, f"{b.scale}_admin_0_countries"), b.simplify, b.min_land
-        ),
+        "land": polygon_layer(m, countries, b.simplify, b.min_land),
         "water": polygon_layer(m, read(folder, f"{b.scale}_lakes"), b.simplify, b.min_lake),
         "rivers": rivers,
-        "borders": line_layer(
-            m, read(folder, f"{b.scale}_admin_0_boundary_lines_land"), b.simplify, 0.0
+        "borders": border_layer(
+            m,
+            read(folder, f"{b.scale}_admin_0_boundary_lines_land"),
+            land.buffer(b.simplify / 4),
+            b.simplify,
         ),
         "attribution": ATTRIBUTION,
     }
