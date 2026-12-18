@@ -6,8 +6,8 @@
 #   image: API image (docker compose; it contains the web build) and, on main, the deploy
 #   app: iOS unit, UI smoke (PR) or UI shards + E2E (main)   ci: actionlint (`.github/` or `ci/` changed)
 # Compared with: a PR → its base. A push to main → the newest main commit with a green CI run, so the changes of
-# every commit whose run was cancelled (or failed) since then are covered too. Nightly, manual run or no usable
-# base → everything.
+# every commit whose run was cancelled (or failed) since then are covered too. Nightly → nothing when HEAD already has
+# a green run, else everything. Manual run or no usable base → everything.
 #   env: EVENT (github.event_name), PR_BASE (PR base sha), GH_TOKEN + GITHUB_REPOSITORY (push: reads run history)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -24,6 +24,18 @@ case "${EVENT:?}" in
     base=$(gh run list -R "${GITHUB_REPOSITORY:?}" -w ci.yml -b main -s success -L 50 --json headSha,event \
       --jq '[.[] | select(.event != "pull_request")][0].headSha // empty') || everything "cannot read the run history"
     [[ -n "$base" ]] || everything "no green run on main in the last 50"
+    ;;
+  schedule)
+    # Nightly: nothing runs when this commit already has a green (non-PR) run: re-running a green commit only costs
+    # a scarce macOS runner. Green only, not "still running": this run ends green, so a push run of the same
+    # commit that then failed would leave it as the base of the next push, and that push would skip the failed changes.
+    sha=$(git rev-parse HEAD)
+    green=$(gh run list -R "${GITHUB_REPOSITORY:?}" -w ci.yml -c "$sha" -s success -L 20 --json databaseId,event \
+      --jq '[.[] | select(.event != "pull_request")][0].databaseId // empty') || everything "cannot read the run history"
+    [[ -n "$green" ]] || everything "nightly, $sha has no green run yet"
+    echo "Nothing runs: $sha already passed in run $green" >&2
+    printf '%s\n' api=false web=false image=false app=false ci=false base="$sha"
+    exit 0
     ;;
   *) everything "$EVENT run" ;;
 esac

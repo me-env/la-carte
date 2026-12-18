@@ -2,7 +2,8 @@ name: CI
 # Pipeline map, gates and timings: docs/ci-cd.md.
 #   pull_request            API + web + API image + iOS unit + UI smoke (≈10 min)
 #   push to main            API + web + API image + E2E → Deploy API; iOS unit; UI build once → full UI suite (16 shards) + E2E
-#   nightly, manual run     everything, same as a push to main (manual run on main also re-tries the deploy)
+#   nightly                 everything, unless main's HEAD already has a green run (then nothing; ci/changes.sh)
+#   manual run              everything, same as a push to main (on main also re-tries the deploy)
 #   manual run + web_e2e_args  Web E2E only (Linux, those Playwright args), branches only: docs/ci-cd.md → Web E2E
 # Path filters (job "changes", ci/changes.sh): PRs and pushes run only what their changes need. docs-only: nothing;
 # api-only: API, web and image jobs (+ on main: UI build, E2E, deploy), no iOS unit or UI shards; web-only: web + image
@@ -507,12 +508,13 @@ jobs:
       # The runner's Spotlight indexes the unpacked build and the simulator's files (as in the E2E job)
       - name: Stop Spotlight indexing on the runner
         run: sudo mdutil -a -i off >/dev/null || true
-      - name: Boot simulator (background; appearance switching for dark UI tests; lean except the widget shard)
+      - name: Boot simulator (background; appearance switching for dark UI tests; lean)
         env:
           # Lean (ci/boot-simulator.sh LEAN_JOBS) frees the 3-vCPU runner from simulator services the app never uses;
           # "Timed out while evaluating UI query" stalls come from a starved runner (docs/ci-cd.md → UI query stalls).
-          # The widget shard needs chronod (widget extensions).
-          SIM_LEAN: ${{ matrix.shard.name != 'widget' && '1' || '' }}
+          # The widget shard too: WidgetUITests drive the in-app gallery (LA_CARTE_SCREEN=widget), not chronod; left
+          # non-lean, it was the one shard that stalled on run 50025731058.
+          SIM_LEAN: "1"
         run: ci/boot-simulator.sh --start
       # download-artifact has no retry: a second try after 30 s (ETIMEDOUT failed a shard, 2026-12-04)
       - id: products

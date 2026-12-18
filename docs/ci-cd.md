@@ -28,7 +28,9 @@ push to main ──┬─ API ────────────────�
                          connect-ai-agents │ connect-ai-guides │ settings-tokens │ settings-reminder │ signin-notes │ curves-lines │
                          transit-maps │ rest
 
-nightly 03:00 UTC (schedule) and manual run (workflow_dispatch): same jobs as a push to main.
+nightly 03:00 UTC (schedule) and manual run (workflow_dispatch): same jobs as a push to main. The nightly runs
+nothing when `main`'s HEAD already passed (a push run or its re-run): on 2026-12-18 it re-tested green 20132d6 and took
+a macOS runner for 2.4 h (*Path filters*).
 The deploy job runs only on push and on a manual run of main.
 manual run with web_e2e_args, on a branch: What changed → Web E2E (Playwright) only (see Web E2E).
 ```
@@ -192,7 +194,7 @@ job turns off the runner's Spotlight (`mdutil -a -i off`). Measured locally on a
 simulator refuses `log config` for the system mode, so the live log stream stays. The disables outlive `simctl
 erase`, and with 7 more jobs disabled (Watch/Wallet companions, account sync) the next boot never finished: CI only,
 on its fresh device. Local check: the 17 live tests passed on a simulator trimmed after boot (all 42 jobs; `CI=1 scripts/e2e.sh`,
-7.6 min). Since 2026-12-17 also in the mock shards except `widget` (needs chronod; see *UI query stalls*). Compare a run's `host-load.log` with the numbers
+7.6 min). Since 2026-12-17 also in every mock shard (see *UI query stalls*). Compare a run's `host-load.log` with the numbers
 above before extending it.
 
 ## UI query stalls
@@ -209,11 +211,14 @@ runner with ≈ 290 simulator processes.
 In place before: one simulator per runner, no Xcode parallel clones; the keyboard's "slide to type" intro marked
 shown; one system-app launch after boot; one retry of a failed test (`-retry-tests-on-failure -test-iterations 2`);
 600 s per-test allowance (`scripts/ios-ui-test.sh`); the 36 min deadline. Added 2026-12-17:
-- **Lean simulator in every mock shard but `widget`** (`SIM_LEAN`, the 35 `LEAN_JOBS` E2E has run with since
+- **Lean simulator in every mock shard** (`SIM_LEAN`, the 35 `LEAN_JOBS` E2E has run with since
   2026-12-06: −28 % simulator CPU and RSS; E2E was green in the last 3 full runs of `main`).
   No other UI test class uses widgets, push, Spotlight, Siri, Health or Screen Time (checked in
   `ios/LaCarteUITests` and `LaCarteKit/Sources`: only `WidgetCenter.reloadAllTimelines()`, harmless without
-  chronod). Smoke stays as it was (it builds on its runner).
+  chronod). `WidgetUITests` drive the in-app gallery (`LA_CARTE_SCREEN=widget`), not the Home Screen, so `widget`
+  is lean too: left non-lean on branch run 50025731058, it was that run's only stall
+  (`testWidget_galleryForcedThemes`, `WidgetUITests.swift:162`, killed at the 600 s allowance). Smoke stays as it
+  was (it builds on its runner).
 - **Runner Spotlight off** in the shards (`mdutil -a -i off`), as in E2E.
 - Pinned Xcode and runtime, and the toolchain at the top of every summary.
 
@@ -259,7 +264,8 @@ That runs `testflight.yml` only (`ci.yml` triggers on branches, so no API deploy
 ## Path filters
 
 `ci/changes.sh` sorts the changed files (a PR: against its base; a push to `main`: against the newest `main` commit
-with a green CI run; nightly and manual runs: everything):
+with a green CI run; manual runs: everything; nightly: nothing when `main`'s HEAD already has a green non-PR run,
+else everything; a skipped nightly is a green run of an already green commit, so it never hides a failure):
 
 | Changed | Runs on a PR | Runs on `main` |
 |---|---|---|
@@ -342,7 +348,7 @@ A class or test split out of its class is named by its tests.
 | notes | Notes without `personCreateEditDelete` 15.1, Refresh 3.3, Transit `studyStrips` 3.9 | 22.3 |
 | deck | Deck without `testDeckLabels_*` 21.7, CardFont `study_forest` 0.7 | 22.4 |
 | edit-study | StudyEdit 9.7, TapEdit 9.9, LaCarte 2.7 | 22.3 |
-| widget | Widget 23.8 (simulator not lean: needs chronod) | 23.8 |
+| widget | Widget 23.8 | 23.8 |
 | study-menu | StudyMenu without `doubleTapNeverOpensFullMenu` 14.8, StudyLengths 7.4 | 22.2 |
 | ratings | Ratings 14.9, Deck `testDeckLabels_*` 6.3, StudyMenu `doubleTapNeverOpensFullMenu` 2.2 | 23.4 |
 | theme-report | Theme without `forcedSchemesAndBackToSystem` 8.4, Report 16.1 | 24.5 |

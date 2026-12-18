@@ -54,11 +54,11 @@ print(next((r["buildversion"] for r in json.load(sys.stdin)["runtimes"] if r["id
 xcrun simctl boot "$UDID" 2>/dev/null || true  # already booted is fine
 xcrun simctl bootstatus "$UDID" -b >/dev/null
 step "booted"
-# SIM_LEAN=1 (E2E and every mock shard but `widget`): stop and disable system services the app never uses, so the
+# SIM_LEAN=1 (E2E and every mock shard): stop and disable system services the app never uses, so the
 # 3-vCPU / 7 GB runner has room for the app, the test runner and the local APIs. A fresh iOS 27 boot runs ≈ 290 processes; these jobs and what they
 # start (Health/Fitness/News/Calendar widget extensions via chronod, Spotlight, Siri and Apple Intelligence, Screen
-# Time, push) took 28 % of its CPU and RSS in the first 4 min (docs/ci-cd.md → E2E host load). Not for the widget
-# shard (needs chronod) nor smoke. A job missing from a runtime is skipped (errors ignored).
+# Time, push) took 28 % of its CPU and RSS in the first 4 min (docs/ci-cd.md → E2E host load). WidgetUITests use the in-app
+# gallery, not chronod. Not for smoke. A job missing from a runtime is skipped (errors ignored).
 # CI only: the disables outlive `simctl erase`, and with more jobs disabled (Watch/Wallet) a later boot never finished.
 LEAN_JOBS=(
   com.apple.chronod com.apple.apsd com.apple.amsengagementd
