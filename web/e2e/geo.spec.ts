@@ -5,6 +5,7 @@ import {
   expectedSignedOut401,
   expectHeld,
   expectLetGo,
+  expectRingOn,
   newUser,
   noteStatus,
   rest,
@@ -12,6 +13,7 @@ import {
   shot,
   signIn,
   test,
+  clickLag,
   type User,
 } from "./helpers";
 
@@ -334,7 +336,8 @@ for (const size of sizes) {
         const shown = Number(
           (await id(page, "study.geo.result").innerText()).match(/· ([0-9.,]+) km/)![1]!.replace(",", ""),
         );
-        expect(Math.abs(shown - km), `Close distance ${shown} vs haversine ${km.toFixed(2)}`).toBeLessThanOrEqual(0.5);
+        // Decision 9 rounds to one decimal, then to whole km (39.45 → 39.5 → 40): up to 0.55 off; the text check is exact.
+        expect(Math.abs(shown - km), `Close distance ${shown} vs haversine ${km.toFixed(2)}`).toBeLessThanOrEqual(0.55);
         await expect(id(page, "study.geo.result")).toHaveText(`Close · ${distanceText(km)} away`);
         await expect(id(page, "study.geo.answer")).toHaveAttribute("aria-label", "Lyon");
         await expect(id(page, "study.geo.pick")).toHaveAttribute("aria-label", "Your pin");
@@ -769,3 +772,61 @@ for (const wide of [false, true]) {
     });
   });
 }
+
+// Regression (QA 056 web bug 1, WebKit desktop): presses stay fast while a pin is held, after a drag on the map; the
+// zoom keys still work after mouse presses on the map.
+test.describe(() => {
+  test.use({
+    viewport: { width: 1280, height: 900 },
+    deviceScaleFactor: 2,
+    colorScheme: "light",
+    allowConsole: webkitShot,
+  });
+
+  test("geo_heldInput_1280: presses stay fast while held after a drag; zoom keys (Inhale, AC 12, 14)", async ({
+    page,
+    browserName,
+  }) => {
+    const user = await newUser();
+    await addLocation(user, PLACES.lyon, "name");
+    await signIn(page, user);
+    await settled(page);
+    const b = await mapBox(page);
+    const mid = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+
+    // A click on the place's name first (as on the station card): before the fix, that caret, carried next to the map
+    // by the drag below, made every held frame slow.
+    await id(page, "study.geo.name").click();
+    await tapAt(page, mid);
+    await expect(id(page, "study.geo.pin")).toBeVisible();
+    await expectHeld(page, "pinned", "light");
+    await expectRingOn(page, "study.geo.pin", "first pin");
+    await page.mouse.move(mid.x + 100, mid.y + 100);
+    await page.mouse.down();
+    await page.mouse.move(mid.x + 40, mid.y + 40, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+
+    // Alternate two points 120 px apart (a move each time, never a confirm): each click handled in < 150 ms.
+    const lags: number[] = [];
+    for (const dx of [-60, 60, -60, 60, -60]) {
+      lags.push(await clickLag(page, { x: mid.x + dx, y: mid.y - 40 }));
+      await page.waitForTimeout(150);
+    }
+    console.log(
+      `click lags ${browserName} ${test.info().title.split(":")[0]}: ${lags.map((l) => l.toFixed(0)).join(", ")} ms`,
+    );
+    test.info().annotations.push({
+      type: `${browserName} click lags (ms)`,
+      description: lags.map((l) => l.toFixed(0)).join(", "),
+    });
+    expect(Math.max(...lags), `mouse click (down + up) while held: ${lags.join(", ")} ms`).toBeLessThan(150);
+    await expectHidden(page, "moves while held");
+    await expectRingOn(page, "study.geo.pin", "moved pin");
+    await shot(page, browserName, "web-study-geo-held-input-1280-light");
+
+    const zoom = await zoomPct(page);
+    await page.keyboard.press("+");
+    await expect.poll(() => zoomPct(page), { message: "+ after mouse presses on the map" }).toBeGreaterThan(zoom);
+  });
+});

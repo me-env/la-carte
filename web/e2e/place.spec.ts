@@ -4,12 +4,14 @@ import {
   expectedSignedOut401,
   expectHeld,
   expectLetGo,
+  expectRingOn,
   newUser,
   rest,
   rootState,
   shot,
   signIn,
   test,
+  clickLag,
   type User,
 } from "./helpers";
 
@@ -246,10 +248,15 @@ for (const size of sizes) {
 
         // AC 15: a double tap / double-click on another dot = select, then nothing.
         const esplanade = await centre(page, DOT.esplanade);
+        const t0 = performance.now();
         if (size.width < 768) {
           await page.touchscreen.tap(esplanade.x, esplanade.y);
           await page.touchscreen.tap(esplanade.x, esplanade.y);
         } else await page.mouse.dblclick(esplanade.x, esplanade.y);
+        // QA 056 web bug 1: held, WebKit desktop took ~790 ms to handle this double-click (4 events); fixed ≈ 70-90 ms.
+        const dbl = performance.now() - t0;
+        console.log(`double tap wall ${browserName} ${size.width} ${scheme}: ${dbl.toFixed(0)} ms`);
+        expect(dbl, "double tap while held: input handled slowly").toBeLessThan(300);
         await expectSelectedAt(page, DOT.esplanade, "double tap");
         await page.waitForTimeout(500);
         await expectHidden(page, "double tap");
@@ -588,5 +595,84 @@ test.describe(() => {
     const cards = (await id(page, "editor.station.cards").innerText()).split("\n").map((t) => t.trim());
     expect(cards).toEqual(["Place"]);
     await shot(page, browserName, "web-editor-station-place-390-light");
+  });
+});
+
+// Regression (QA 056 web bug 1): on WebKit desktop a drag on the map left the caret by its svg, and while a pick was
+// held each event waited ~350 ms, so a double-click on another dot confirmed it. Presses must stay fast while held,
+// after a drag; the map still zooms with the keys, and text off the map stays selectable.
+test.describe(() => {
+  test.use({
+    viewport: { width: 1280, height: 800 },
+    deviceScaleFactor: 2,
+    colorScheme: "light",
+    allowConsole: webkitShot,
+  });
+
+  test("place_heldInput_1280: presses stay fast while held after a drag; zoom keys; text selectable (Inhale, AC 12, 15)", async ({
+    page,
+    browserName,
+  }) => {
+    const user = await importPlace();
+    await signIn(page, user);
+    await expect(id(page, "study.place")).toBeVisible();
+    await page.waitForTimeout(450);
+
+    // place_study's opening clicks first (an empty spot on the map, then the station name): with the drag below they
+    // set up what made every held frame slow before the fix.
+    const map0 = (await id(page, "study.place").boundingBox())!;
+    const s0 = Math.min(map0.width, map0.height) / 2;
+    await page.mouse.click(map0.x + map0.width / 2 - 0.85 * s0, map0.y + map0.height / 2 + 0.85 * s0);
+    await id(page, "study.place.station").click();
+    await page.waitForTimeout(500);
+    await tapDot(page, DOT.pontDeNeuilly);
+    await expectHeld(page, "selected", "light");
+    await expectRingOn(page, "study.place.selected", "Pont de Neuilly");
+    const map = (await id(page, "study.place").boundingBox())!;
+    await page.mouse.move(map.x + map.width * 0.7, map.y + map.height * 0.7);
+    await page.mouse.down();
+    await page.mouse.move(map.x + map.width * 0.5, map.y + map.height * 0.5, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+
+    // Alternate two dots (a move each time, never a confirm): each click is handled in < 150 ms (~400 ms before).
+    const lags: number[] = [];
+    for (const index of [DOT.esplanade, DOT.pontDeNeuilly, DOT.esplanade, DOT.pontDeNeuilly, DOT.esplanade]) {
+      lags.push(await clickLag(page, await centre(page, index)));
+      await expectSelectedAt(page, index, `moved to ${index} while held`);
+      await page.waitForTimeout(150);
+    }
+    console.log(
+      `click lags ${browserName} ${test.info().title.split(":")[0]}: ${lags.map((l) => l.toFixed(0)).join(", ")} ms`,
+    );
+    test.info().annotations.push({
+      type: `${browserName} click lags (ms)`,
+      description: lags.map((l) => l.toFixed(0)).join(", "),
+    });
+    expect(Math.max(...lags), `mouse click (down + up) while held: ${lags.join(", ")} ms`).toBeLessThan(150);
+    await expectRingOn(page, "study.place.selected", "Esplanade");
+
+    // A double-click on another dot still only selects it (the bug's symptom).
+    const laDefense = await centre(page, DOT.laDefense);
+    await page.mouse.dblclick(laDefense.x, laDefense.y);
+    await expectSelectedAt(page, DOT.laDefense, "double-click");
+    await page.waitForTimeout(500);
+    await expectHidden(page, "double-click while held");
+    await shot(page, browserName, "web-study-place-held-input-1280-light");
+
+    // The map's keys still work after mouse presses on it (no focus needed).
+    await page.keyboard.press("+");
+    await expect(id(page, "study.place")).not.toHaveAttribute("data-value", "Zoom 100%");
+    await page.keyboard.press("-");
+    await expect(id(page, "study.place")).toHaveAttribute("data-value", "Zoom 100%");
+
+    // Text off the map is still selectable with the mouse: drag across the station name.
+    const name = (await id(page, "study.place.station").boundingBox())!;
+    await page.mouse.move(name.x + 1, name.y + name.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(name.x + name.width - 1, name.y + name.height / 2, { steps: 5 });
+    await page.mouse.up();
+    const selected = await page.evaluate(() => getSelection()?.toString() ?? "");
+    expect(selected.length, `selected text: '${selected}'`).toBeGreaterThan(3);
   });
 });

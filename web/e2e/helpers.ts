@@ -362,3 +362,23 @@ export async function expectLetGo(page: Page, what: string) {
   expect(s.scale, `${what}: scale after letting go`).toBe(1);
   expect(s.body, `${what}: backdrop left on`).not.toBe("rgb(0, 0, 0)");
 }
+
+/** Wall time (ms) of one mouse click (down + up) at `p`: Playwright waits until the page has handled each event, so
+ *  a page that is slow to process input (QA 056 web bug 1: ~400 ms per event in WebKit while held) shows here. The
+ *  pages' own event timestamps don't: they read 0 ms between down and up even when each event waited ~400 ms. */
+export async function clickLag(page: Page, p: { x: number; y: number }): Promise<number> {
+  const t0 = performance.now();
+  await page.mouse.click(p.x, p.y);
+  return performance.now() - t0;
+}
+
+/** The held ring (Pending: Inhale) is drawn around the pick: its centre within 2 px of the pick's. */
+export async function expectRingOn(page: Page, pickTestId: string, what: string) {
+  const ring = (await page.locator(".inhale-ring").boundingBox())!;
+  const pick = (await page.getByTestId(pickTestId).boundingBox())!;
+  const d = Math.hypot(
+    ring.x + ring.width / 2 - (pick.x + pick.width / 2),
+    ring.y + ring.height / 2 - (pick.y + pick.height / 2),
+  );
+  expect(d, `${what}: ring ${d.toFixed(1)} px off the pick`).toBeLessThanOrEqual(2);
+}

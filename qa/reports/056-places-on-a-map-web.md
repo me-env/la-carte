@@ -1,18 +1,78 @@
 # QA: 056 Places on a map (web, 056c) + 051 "Pending: Inhale" on web place cards
 
-Verdict: **FAIL** (one bug: on WebKit desktop the held state slows input enough that a double-click on another station
-confirms it; everything else passes)
-Date: 2026-12-17 · Branch `feat/056-web` (f39b8d4 + QA tests) · Playwright Chromium + WebKit
-Runs (local, git-ignored): `qa/screenshots/056-web/web/{chromium,webkit}/` (full suite),
-`qa/screenshots/056-web-rerun/web/…` (the changed specs after the test updates)
-Commands: `scripts/web-e2e.sh 056-web` (full suite: 705 passed, 18 failed. 10 were outdated tests, now updated, and
-8 were in place.spec), `scripts/web-e2e.sh 056-web-rerun deck-filter.spec.ts place.spec.ts geo.spec.ts` (69 passed,
-**2 failed**: `place_study_1280_{light,dark}` on WebKit, bug 1)
+Verdict: **PASS**
+Date: 2026-12-19 · Branch `feat/056-web` (app at 8afdd48, + QA tests) · Playwright Chromium + WebKit (the config's
+two projects; each test runs at 390×844 touch and 1280 desktop), light and dark
+
+## Round 2 (r2): re-verification after the fixes
+Fixes under test: map style rev 2 (fac1fc0, f39b8d4), Pending: Inhale (61cf666, f39b8d4), the desktop light sidebar
+turning black while held (f39b8d4), the WebKit desktop input lag while a pick is held (8afdd48).
+
+Run: `scripts/web-e2e.sh 056-web-r2 geo.spec.ts place.spec.ts deck-filter.spec.ts` → **75 passed, 0 failed,
+5 skipped** (2.4 min). The skips are by design and run in Chromium: WebKit skips the load-error route tests
+(`geo_loadError_390`, `place_loadError_390`), `place_forest_390` and two dark deck-filter renders.
+
+### WebKit input lag (bug 1), measured again
+The old lag test was not valid. It measured pointerdown → pointerup with the page's own event timestamps, and that
+reads 0 ms even when the page is slow. Run against the pre-fix commit (acc96bd) with the same tests, it passed.
+Replaced by wall time, measured from Playwright: `clickLag` (`web/e2e/helpers.ts`) times one mouse click
+(down + up). Playwright waits until the page has handled each event. `place_study` now times its double-click on
+another dot while held and asserts < 300 ms.
+
+| Measurement (WebKit, 1280, held) | Pre-fix (acc96bd, control) | Fix (8afdd48) |
+|---|---|---|
+| `place_study_1280` double-click on another dot (4 events) | **819, 830 ms** (also 790, 799 in the probe runs); the test fails 4/4 ("double tap: no selection" → it confirmed) | **54, 59 ms** in the main run; 21–71 ms over 4 more runs (8/8 pass), so **≈ 14–18 ms per event** |
+| `place_heldInput_1280`: 5 clicks that move the pick, after a drag | 32–170 ms per click (it didn't reliably reproduce the bug: 1 of 3 runs failed) | 12–30 ms per click (5/5 runs) |
+| `geo_heldInput_1280`: 5 clicks that move the pin | 5–24 ms | 5–26 ms |
+| Chromium, for reference | – | dblclick 30–31 ms; clicks 4–26 ms |
+
+The engineer's ~20 ms figure holds: about 15 ms per event in WebKit, against about 200 ms per event before the
+fix. The 0.3 s double-tap guard is unchanged. `place_study`'s assertion is the regression guard that tells the two
+builds apart. The `heldInput` tests guard the side effects:
+- `+`/`-` still zoom after mouse presses on the map;
+- text off the map is still selectable;
+- a double-click on another dot only selects it;
+- the ring is centred on the pick (≤ 2 px).
+
+### Desktop light sidebar while held
+In `web-study-geo-place-pinned-1280-light` and `web-study-place-held-input-1280-light`, both browsers, the sidebar
+measures `#F2F3EE` at (100,600). That is the same colour as when nothing is held (`web-study-geo-place-front-1280-light`).
+The stage is `#F9FAF5` and only the margin around the inset is black (`#000000` at (5,450)). PASS.
+
+### Pending: Inhale and Reduce Motion
+`expectHeld`/`expectLetGo` pass on every place and geo test in both browsers. They check:
+- the scale stays within 0.962–0.974;
+- the backdrop is black;
+- the corners are 55 px under 640 px wide and 16 px above;
+- the dark rim is at 13 %;
+- the ring is around the pick, and is gone after the release, the cancel and the back gesture.
+
+Reduce Motion: `web-study-geo-place-pinned-reduced-390-light` measures `placeTint` `#E8EBE1` at (30,780) and
+(200,150), with no inset and a static ring.
+
+### Map style rev 2 (screens opened)
+Screens checked: Lyon front, pinned and close; Tokyo pinned and right; Eiffel Tower front, at 390 and 1280, light
+and dark.
+- The map fades to the paper on all four sides, with no box or hard edge, including the sidebar side on desktop.
+- There are no fills.
+- The coast is the strongest line: blue, 2.75. Rivers come next, thinner and lighter. Borders are the quietest:
+  grey.
+- Lakes read as water: a `mapSea` fill with a shore.
+- Japan, Korea and the China coast are soft curves at the world zoom.
+- Paris keeps its coloured tracks and parks, with no dots or labels.
+
+Runs (local, git-ignored): `qa/screenshots/056-web-r2/web/{chromium,webkit}/` (151 + 133 PNGs),
+`qa/screenshots/056-web-r2-lag/` (the WebKit lag repeat, `--repeat-each=4`, 16/16 passed). The pre-fix control ran
+in a scratch worktree of acc96bd that has since been removed; its numbers are above.
+
+## Round 1 (2026-12-17, kept for history)
+Full suite `scripts/web-e2e.sh 056-web`: 705 passed, 18 failed. 10 of those were outdated tests, since updated, and
+8 were in place.spec. Bug 1 (below) was found then.
 
 Tests: `web/e2e/geo.spec.ts` (new), `web/e2e/place.spec.ts` (tint → Inhale; new forest/Reduce Motion/back tests),
 `web/e2e/deck-filter.spec.ts` (menu now lists Places), `web/e2e/helpers.ts` (`rootState`, `expectHeld`,
-`expectLetGo`). Sizes: 390×844 touch and 1280×900 (geo) / 1280×800 (station), light and dark. Load, error, Reduce
-Motion and cancel run at 390 light.
+`expectLetGo`, `expectRingOn`, `clickLag`). Sizes: 390×844 touch and 1280×900 (geo) / 1280×800 (station), light
+and dark. Load, error, Reduce Motion and cancel run at 390 light.
 
 ## Acceptance criteria (056, web side)
 API ACs 1–10, 21, 22 and 28 are unit tests (pytest, vitest). They are not re-tested here. The real API serves every
@@ -36,7 +96,7 @@ flow below.
 | 26 | PASS | `editor.location`: Lyon, "France", "45.7640° N, 4.8357° E", "Place it" and "Name it" cards, no inputs, no Save. Delete removes the note (404). The Add sheet offers basic and person only. `web-editor-location-{390,1280}-light` |
 | 27 | PASS | The filter lists Places (`deck.filter.location`). Only the location notes are listed, with the map name as subtitle (France / Paris). `web-deck-filter-places-*`, `web-deck-filter-menu-places-*` |
 | 29 | PASS (light/dark) | Coast, river and border tokens read correctly in light and dark (screens above). Forest is iOS-only per the spec's screen list |
-| 30 | **FAIL (WebKit desktop)** | Station place cards: Chromium passes at every size; WebKit passes at 390 and fails at 1280 (bug 1). Strip, map and lines cards: station-map.spec passes |
+| 30 | PASS | Station place cards pass in both browsers at every size (r2); `place_study_1280` on WebKit passed 10/10 in r2. Strip, map and lines cards: station-map.spec passes |
 
 ## Pending: Inhale (051 / 056 design notes), web
 | Check | Result | Evidence |
@@ -62,7 +122,10 @@ flow below.
 - Deferred: accessibility (text sizes, VoiceOver), per the owner's rule.
 
 ## Bugs
-1. **WebKit desktop: held screen delays input ~380 ms → a double-click on another station confirms it (051 AC 15).**
+None open.
+
+1. **FIXED in 8afdd48, verified in r2 (above).** WebKit desktop: while the screen is held, input is delayed about
+   380 ms, so a double-click on another station confirms it (051 AC 15).
    Repro: `scripts/web-e2e.sh <run> place.spec.ts --project=webkit -g place_study_1280_light`. It fails every time
    (4 of 4 runs). Steps: La Défense place card at 1280×800. Select Pont de Neuilly (the screen inhales), then
    double-click Esplanade de La Défense.
