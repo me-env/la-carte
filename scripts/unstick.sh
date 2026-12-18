@@ -17,7 +17,7 @@
 #    pool's boot-failed.<udid> marker), simulator processes (launchd_sim, xpcproxy_sim, CoreSimulatorService,
 #    simdiskimaged) in state U in both samples, and a per-pid ps that hangs twice. U or hung ps -> reboot needed;
 #    otherwise simctl hung or stuck devices -> restart CoreSimulatorService (scripts/_sim-service.sh --restart).
-# Prints at most 6 lines; always exits 0. Cron-safe: no full-table ps (it can hang for good), every ps/pgrep/lsof/simctl
+# 7. Runs scripts/disk-cleanup.sh (2 more lines). Prints at most 8 lines; always exits 0. Cron-safe: no full-table ps (it can hang for good), every ps/pgrep/lsof/simctl
 # is bounded (_proc.sh), the run gives up after UNSTICK_MAX s (200). No sudo, no ~/Library.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -246,4 +246,8 @@ echo "simulators: $(cap "$SIMS" | sed 's/^none$/ok/')"
 if [ -n "$REASON" ]; then echo "reboot needed: yes ($REASON)"
 elif [ -n "$RESTART" ]; then echo "reboot needed: no; restart CoreSimulatorService: yes ($RESTART): scripts/_sim-service.sh --restart"
 else echo "reboot needed: no"; fi
+# 7. Disk: age out old DerivedData, results and merged worktrees, warn when low (scripts/disk-cleanup.sh). Outside the
+# UNSTICK_MAX budget: it doesn't hang, a big first cleanup just takes minutes.
+kill "$BUDGET" 2>/dev/null
+"$ROOT/scripts/disk-cleanup.sh" ${DRY:+--dry-run} 2>/dev/null
 exit 0

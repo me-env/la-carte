@@ -103,6 +103,38 @@ recordings/renders, design-review caches) should read `$LA_CARTE_SCRATCH` the sa
 `scripts/_ios-env.sh` and use the variable when it is non-empty); their owners adopt it when they next touch
 those scripts.
 
+### Disk cleanup: `scripts/disk-cleanup.sh` (2026-12-19)
+
+**Incident 2026-12-19:** the SSD (565 GiB) was full, 1.2 GiB free. Nothing ever deleted old outputs:
+- Xcode DerivedData, 349 GiB in 1,882 `LaCarte-*`/`LaCarteKit-*` folders. One per checkout, and ~200
+  worktrees had piled up. Another 1,600 folders, 38 GiB, held only `Logs/` + `TestResults/`: every
+  `xcodebuild test-without-building -testProductsPath <temp copy>` (ios-ui-test.sh, ios-ui-test-split.sh) gets
+  a fresh DerivedData folder named after that temp path.
+- Simulator images, 99 GiB: the 12 pool devices at their high-water mark (expected, see below).
+- An orphaned copy of 58 old simulator device folders from the 2026-11-21 symlink migration, 73 GiB:
+  `<SSD>/CoreSimulator/Devices`. `simctl` knows none of them.
+- `qa-results`, 16 GiB of xcresults since 2026-11-21. Plus small one-off folders (`dd-*`, `scratch-*`).
+
+`scripts/disk-cleanup.sh [--dry-run]` runs at the end of every `unstick.sh` (hourly cron), or by hand. It deletes
+only la-carte outputs that are old and regenerable. "Unchanged" means no file modified within 3 levels of the folder.
+
+| What | Deleted when | Env (default) |
+|---|---|---|
+| DerivedData `LaCarte-*` / `LaCarteKit-*` (Xcode's DerivedData location, machine-wide) | unchanged for N days, or its checkout no longer exists | `CLEAN_DD_DAYS` (2) |
+| Test-only DerivedData (no `info.plist`) | unchanged for 1 day | |
+| `$LA_CARTE_SCRATCH/qa-results/<checkout>/*` (xcresults, split work) | unchanged for N days | `CLEAN_RESULTS_DAYS` (7) |
+| `$LA_CARTE_SCRATCH/scratch-*`, `dd-*` | unchanged for N days | `CLEAN_DD_DAYS` |
+| Git worktrees | branch merged into `main`, not locked, `git status` clean (no untracked files), no process with its cwd inside, no commit/checkout for N days. `git worktree remove` + `prune`; the branch is kept | `CLEAN_WT_DAYS` (2) |
+
+It also prints `⚠️ low disk` when the scratch disk or the internal disk has less than `CLEAN_WARN_GB` (30) free.
+It leaves alone other projects' DerivedData, Xcode's shared caches (`ModuleCache.noindex`, …), simulator images,
+`ms-playwright`, `osm`, `renders` and `marketing`. One run at a time (lockf). `--dry-run` lists every path it would
+delete. A worktree you still need: commit or lock it (`git worktree lock`). A merged, idle, clean worktree holds
+nothing that `main` lacks.
+
+**Simulator images don't shrink.** Each image stays at its high-water mark (~8 GB each). `hdiutil compact` needs
+the image detached, and that needs CoreSimulatorService to let go of it. Not automated: it would fight running tests.
+
 ### This Mac: DerivedData lives on an external SSD (2026-11-22)
 
 Machine-wide setting, not in the repo (CI and other Macs are unaffected):
@@ -376,4 +408,4 @@ DerivedData 1.7 GB app + 1.0 GB kit, `qa/.results` 1.1 GB. 48 GB RAM, 14 cores. 
 2. **Git worktrees** per engineer (`git worktree add "$LA_CARTE_SCRATCH/worktrees/<agent>" -b
    <agent>/<feature>`). Each brings its own DerivedData (about 2.7 GB, on the scratch disk) and its own
    build locks automatically; the simulator locks stay shared. The manager merges.
-3. **Housekeeping:** prune old `*.xcresult` after screenshots are exported.
+3. ~~Housekeeping~~: done, `scripts/disk-cleanup.sh` (above).
