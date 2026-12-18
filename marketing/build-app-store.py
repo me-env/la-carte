@@ -7,16 +7,16 @@
     uv run marketing/build-app-store.py [shots_dir] [out_dir]   # screenshots + App Preview
     uv run marketing/build-app-store.py --check-listing         # field lengths of docs/marketing/app-store-listing.md
 
-Inputs (MarketingUITests, light; iPhone 17 Pro Max gives 1320 x 2868, an iPhone 17 / 17 Pro run is scaled up):
-- testMarketing_5_appStore stills (store-N-<what>-light.png) and the --record run of testAppStorePreview (its
+Inputs (MarketingUITests, dark; iPhone 17 Pro Max gives 1320 x 2868, an iPhone 17 / 17 Pro run is scaled up):
+- testMarketing_5_appStore stills (store-N-<what>-dark.png) and the --record run of testAppStorePreview (its
   recordings/testAppStorePreview.mp4 + hold-<name>.png), either in two local runs, <shots_dir>/appstore/ and
   <shots_dir>/appstore-preview/, or both in one run folder (CI: the `screenshots-selected` artifact's ci-selected/).
 shots_dir defaults to qa/screenshots; out_dir to marketing/app-store (git-ignored: keep the PNGs out of git).
 
 Outputs (the contract with ci/asc-sync: docs/marketing/app-store-media.md -> "Output contract"):
 <out_dir>/iphone-6.9-N-<what>.png (1320 x 2868, RGB, no alpha), N = upload order: the screen, status bar painted
-over, rounded with a hairline edge and a soft shadow on the light `background`, a one-line caption above (one word in
-the accent pink); <out_dir>/app-preview-6.9.mp4 (886 x 1920, 30 fps, H.264 High, silent stereo AAC 256 kbps 48 kHz,
+over, rounded with a hairline edge on the dark `background` (light set: plus a soft shadow), a one-line caption above
+(one word in the accent pink); <out_dir>/app-preview-6.9.mp4 (886 x 1920, 30 fps, H.264 High, silent stereo AAC 256 kbps 48 kHz,
 exactly 15.0 s) + app-preview-6.9-poster.png; <out_dir>/manifest.json (what to upload, in order).
 """
 
@@ -43,10 +43,16 @@ OUT = Path(ARGS[1]) if len(ARGS) > 1 else ROOT / "marketing/app-store"
 
 SCREEN = (1320, 2868)  # 6.9" iPhone portrait
 BAR = 165  # px @3x: the status bar band, painted over (no simctl status-bar override)
-SCHEME = "light"  # the App Store set is light (2026-12-17): the app in light mode on the light `background`
-EDGE_COLOR = (226, 226, 221)  # hairline: the app's ground is the frame's ground (#F9FAF5), the edge draws the screen
-PINK = (184, 50, 90)  # accent on light (#B8325A): at most one word per caption (docs/design/brand.md)
-SHADOW = (0.06, 0.08)  # brand kit, device without a frame (light): black 6%, blur 8% of the screen's width
+# The App Store set is dark (user, 2026-12-18; light 2026-12-17 only): the app in dark mode on the dark `background`.
+# MarketingUITests' App Store tests shoot the same appearance (`appStoreLook`): switch both together.
+SCHEME = "dark"
+FRAME = {  # per scheme: hairline colour, its width (px), accent pink, the phone's shadow (black alpha, blur of width)
+    # dark: a brighter, wider edge, visible at search-result size; no shadow (it would not show on the dark ground)
+    "dark": {"edge_color": (74, 74, 74), "edge": 5, "pink": (237, 110, 140), "shadow": None},  # pink #ED6E8C
+    # light: the app's ground is the frame's ground (#F9FAF5), the edge draws the screen; brand kit shadow
+    "light": {"edge_color": (226, 226, 221), "edge": 3, "pink": (184, 50, 90), "shadow": (0.06, 0.08)},  # #B8325A
+}[SCHEME]
+EDGE_COLOR, EDGE, PINK, SHADOW = FRAME["edge_color"], FRAME["edge"], FRAME["pink"], FRAME["shadow"]
 HOME = 2815  # px @3x: from here down, the home indicator band, painted over (it shows on some screens only)
 DECK_END = 2492  # px @3x: the gap above the deck's "Capital of Australia?" row, cut by the home band: ends on Jupiter
 SETTINGS_END = 2330  # px @3x: under the Ask AI footer: Privacy Policy / Delete Account (off-message) painted out
@@ -71,7 +77,6 @@ STILLS = [
 CAPTION_SIZE = 84  # px, SF Pro medium
 CAPTION_Y = 220  # px: the caption's centre line
 PHONE_TOP, PHONE_BOTTOM = 390, 80  # px: the screen's top edge, margin under it
-EDGE = 3  # px hairline around the rounded screen (light screen on the same light ground)
 
 PREVIEW = (886, 1920)  # App Preview, 6.9" iPhone portrait
 PRE_H = round(SCREEN[1] * PREVIEW[0] / SCREEN[0])  # 1925: the screen scaled to 886 wide, then cropped to 1920
@@ -112,8 +117,9 @@ def clean_bar(im: Image.Image, bar: dict) -> None:
     px = im.load()
     for y in range(*bar["rows"]):
         fill = px[bar["sample_x"], y]
-        light = [x for x in range(im.width) if min(px[x, y]) > 240]  # the sheet, not the grey behind its corners
-        for x in range(light[0] + 3, light[-1] - 2):
+        # the sheet: pixels of the row's own colour, not the grey behind its rounded corners
+        sheet = [x for x in range(im.width) if max(abs(a - b) for a, b in zip(px[x, y], fill)) <= 12]
+        for x in range(sheet[0] + 3, sheet[-1] - 2):
             if (x - cx) ** 2 + (y - cy) ** 2 > r * r and not (tx0 <= x <= tx1 and ty0 <= y <= ty1):
                 px[x, y] = fill
 
@@ -179,7 +185,8 @@ def framed(src: str, text: str, pink: str, bottom: int = HOME, bar: dict | None 
     canvas = Image.new("RGBA", SCREEN, demo.BG[SCHEME] + (255,))
     phone = rounded(still(src, bottom, bar), SCREEN[1] - PHONE_TOP - PHONE_BOTTOM)
     at = ((SCREEN[0] - phone.width) // 2, PHONE_TOP - EDGE)
-    canvas.alpha_composite(shadow(SCREEN, phone, at))
+    if SHADOW:
+        canvas.alpha_composite(shadow(SCREEN, phone, at))
     canvas.alpha_composite(phone, at)
     canvas = canvas.convert("RGB")
     caption(ImageDraw.Draw(canvas), text, pink)

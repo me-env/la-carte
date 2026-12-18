@@ -1,12 +1,14 @@
 # App Store screenshots and App Preview
 
-**Status (2026-12-17): light set, refreshed for 1.0.11** (station map cards 049, lines map, place on a map 051,
-streak reminder 055). Rebuilt for every TestFlight tag and uploaded to the pending App Store version without the
+**Status (2026-12-18): dark set, refreshed for 1.0.11** (station map cards 049, lines map, place on a map 051,
+streak reminder 055). The user picked dark over the light set of 2026-12-17 (Telegram, 2026-12-18). The appearance
+is one switch on each side: `SCHEME` in `marketing/build-app-store.py` (frame values per scheme in `FRAME`) and
+`MarketingUITests.appStoreLook` (stills and preview). Rebuilt for every TestFlight tag and uploaded to the pending App Store version without the
 user's approval (user, 2026-12-17); see "Output contract" and "Capture on CI". The PNGs and the preview are **not
-tracked in git** (`marketing/app-store/` is git-ignored). The previous dark set (2026-12-05) stays on the SSD
+tracked in git** (`marketing/app-store/` is git-ignored). The first dark set (2026-12-05) stays on the SSD
 (`<ssd>/la-carte/marketing/app-store-dark/`).
 
-Real app screens from the simulator, in **light mode**, on demo data only:
+Real app screens from the simulator, in **dark mode**, on demo data only:
 - words, the people, the report menu, the deck and Settings: the in-process stub deck of `MarketingUITests` (demo
   deck words, the person card "Hermann Ebbinghaus, Discovered the forgetting curve", "Ada Lovelace, Mathematician,
   first programmer" as a deck row and the App Preview's person card; public-domain portraits, see "Person photos");
@@ -19,10 +21,11 @@ with `-aiApp copyOnly` (no third-party app named as the chosen AI app) and the a
 bar is painted over in the colour below it (no `simctl status_bar` override: it needs the user at the Mac). The home
 indicator band is painted over the same way, and the deck list is painted out below its last full row.
 
-**Frame** (brand kit, light variant, "no frame" device option): flat `background` `#F9FAF5`; the screen scaled to
-2398 px tall, centred, corners rounded at 12% of its width, a 3 px hairline `#E2E2DD` (the app's ground is the
-frame's ground: without it the screen has no edge) and the brand kit's soft shadow (black 6%, blur 8% of the
-width); above it one caption line, SF Pro medium 84 px, `ink` `#1C1C1C`, one word in the accent `#B8325A`.
+**Frame** (brand kit, dark variant): flat `background` `#1A1A1A`; the screen scaled to 2398 px tall, centred, corners
+rounded at 12% of its width, inside a 5 px `#4A4A4A` edge (a shadow would not show on a dark ground, and the README's
+`#343434` hairline vanished at search-result size); above it one caption line, SF Pro medium 84 px, `ink` `#F2F2F0`,
+one word in the accent `#ED6E8C`. (Light variant, kept in `FRAME`: `#F9FAF5` ground, 3 px `#E2E2DD` hairline, the
+brand kit's soft shadow, `ink` `#1C1C1C`, accent `#B8325A`.)
 
 ## Screenshots: 6.9" iPhone, 1320 × 2868 (`APP_IPHONE_67`)
 
@@ -73,7 +76,7 @@ attribution too (spec 039 AC 25).
 
 ## App Preview: 6.9" iPhone, 886 × 1920
 
-`app-preview-6.9.mp4`, light (dark until 2026-12-17), **exactly 15.0 s** (Apple: 15–30 s; user, 2026-12-05: as short as allowed). One
+`app-preview-6.9.mp4`, dark (light on 2026-12-17 only), **exactly 15.0 s** (Apple: 15–30 s; user, 2026-12-05: as short as allowed). One
 recorded session (`testAppStorePreview`), one card of each type, so the counter reads 3, 2, 1 without a jump:
 H.264 High 4.0, 30 fps, ~10 Mbps cap, silent stereo AAC 256 kbps 48 kHz track (App Store Connect has rejected previews
 with no audio track). App footage only, no device frame, plain fades.
@@ -105,7 +108,7 @@ a simulator preference, outside the repo scripts); the dial around the finger sh
 
 ## Creative assets: "Header and Search Results" (iOS 27)
 
-Status (2026-12-06): two directions, waiting for the owner's choice; still cut from the dark 2026-12-05 set (not rebuilt from the light set: they are not uploaded until the owner picks one). Built by `marketing/build-creative.py` from the
+Status (2026-12-06): two directions, waiting for the owner's choice; still cut from the dark 2026-12-05 set (not rebuilt from the current dark set: they are not uploaded until the owner picks one). Built by `marketing/build-creative.py` from the
 approved dark set above (its framed devices, unchanged), flat `background` `#1A1A1A`, RGB PNG (no alpha), not tracked
 in git: `<ssd>/la-carte/marketing/app-store-dark/creative/`.
 

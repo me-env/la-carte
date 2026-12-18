@@ -7,7 +7,7 @@ import XCTest
 ///   UI_WORKERS=1 scripts/ios-ui-test.sh marketing -only-testing:LaCarteUITests/MarketingUITests
 ///
 /// Shots are named `vNN-<what>-light` (video), `readme-<what>-<light|dark>` (README), `theme-<name>-light`,
-/// `widget-due-<light|dark>`, `store-<N>-<what>-light` (App Store stills). No real server, token or person appears: the stub listens on 127.0.0.1 and no screen
+/// `widget-due-<light|dark>`, `store-<N>-<what>-dark` (App Store stills). No real server, token or person appears: the stub listens on 127.0.0.1 and no screen
 /// that shows the URL is captured (the App Store's Settings still shows the Reminder section, the account scrolled off).
 final class MarketingUITests: XCTestCase {
   static let base = Date(timeIntervalSince1970: 1_767_225_600)  // 2026-01-01: due now
@@ -166,14 +166,17 @@ final class MarketingUITests: XCTestCase {
     }
   }
 
-  // MARK: - App Store screenshots (light; run on iPhone 17 Pro Max for 1320×2868, `marketing/build-app-store.py`)
+  // MARK: - App Store screenshots (dark; run on iPhone 17 Pro Max for 1320×2868, `marketing/build-app-store.py`)
 
-  /// Stills `store-<N>-<what>-light`: a word revealed (1), a person (2), the report menu (3), the deck list (4),
+  /// The App Store set's appearance (stills and preview). `marketing/build-app-store.py`'s `SCHEME` must match.
+  static let appStoreLook = XCUIDevice.Appearance.dark
+
+  /// Stills `store-<N>-<what>-dark`: a word revealed (1), a person (2), the report menu (3), the deck list (4),
   /// sign-in (7), then the Paris map cards (12-14, `appStoreMaps`) and Settings with the streak reminder on (15,
   /// `appStoreReminder`).
   @MainActor
   func testMarketing_5_appStore() throws {
-    let look = XCUIDevice.Appearance.light
+    let look = Self.appStoreLook
     XCUIDevice.shared.appearance = look
     // No wrong fact on the store; Ada Lovelace is a person row in the deck list.
     let (server, _) = try demoDeck(planetBack: "Jupiter", person: .ebbinghaus, listed: .lovelace)
@@ -350,12 +353,12 @@ final class MarketingUITests: XCTestCase {
 
   // MARK: - App Preview (recorded with `--record`; `marketing/build-app-store.py` cuts it to 15 s)
 
-  /// One card of each type in one session, light, so the counter runs on: a word (swiped to Got it), Ada Lovelace
+  /// One card of each type in one session, in `appStoreLook`, so the counter runs on: a word (swiped to Got it), Ada Lovelace
   /// (swiped), Châtelet on line 1 (Got it button), then "All caught up". Each rest is marked `hold-<name>`: the cut
   /// keeps a set time of each mark's still run and trims every other pause (XCUITest's own waits).
   @MainActor
   func testAppStorePreview() throws {
-    XCUIDevice.shared.appearance = .light
+    XCUIDevice.shared.appearance = Self.appStoreLook
     let server = StubAPIServer()
     try server.start()
     let at = { (i: Double) in Self.base.addingTimeInterval(i * 60) }

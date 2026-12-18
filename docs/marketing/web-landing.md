@@ -19,15 +19,9 @@ App Preview and screenshots, not re-recorded.
 | `metro-dark.webp` | 600×1304, 32 kB | Spec 049 map card, framed and unframed like App Store shot 3 (2026-12-10): a small map of central Paris around Châtelet (lines 1, 4, 7, 11, 14 and their neighbours, the Seine, Louvre, Sainte-Chapelle), the centre station a large ring with no name, "?" under the map, "Show answer". No credit on the card (049 decision 17); see "Map credit" below |
 | `widget-{light,dark}.webp` | 510×510, 8–9 kB each | The small widget: "8 to review", 9-day streak (2026-11-28; the App Store set has no widget) |
 
-**App Store set now light (2026-12-17).** The landing keeps this dark cut: it already shows current screens (the
-person card and the 049 station map), so it is not stale. `build-web-media.py` reads the dark 2026-12-05 set on the
-SSD (`<ssd>/la-carte/marketing/app-store-dark/`), not the new light out_dir: moving the page to the light set means
-light file names in the page template (api-engineer) and a scheme switch in the builder, one change.
-
-**One scheme.** The App Store set existed in dark only, so the page shows the dark demo and screens in both schemes,
+**One scheme.** The App Store set is dark, so the page shows the dark demo and screens in both schemes,
 one file each: on the light page they read as a phone, like Apple's own product pages. Only the widget keeps a light
-and a dark file. A light version would need a light run of `testAppStorePreview` / `testMarketing_5_appStore` (both
-dark-only today).
+and a dark file.
 
 Screens are 2x for a 300 px wide phone, plain rectangles with the status bar painted over (no device frame, no
 transparency): CSS rounds them, 12% of their width per the brand kit. The App Store frame's rounded corners and edge
