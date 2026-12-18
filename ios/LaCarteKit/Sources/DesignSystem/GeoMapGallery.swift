@@ -1,8 +1,8 @@
 import APIClient
 import SwiftUI
 
-/// The location cards' maps (spec 056) on their own screen: the sea is blue, which the design-system gallery's
-/// palette check forbids, and six 470 pt maps would make it too tall. Launch with `LA_CARTE_SCREEN=geo-map`.
+/// The location cards' maps (spec 056) on their own screen: the coast and rivers are blue, which the design-system
+/// gallery's palette check forbids, and six 470 pt maps would make it too tall. Launch with `LA_CARTE_SCREEN=geo-map`.
 public struct GeoMapGallery: View {
   public init() {}
 
