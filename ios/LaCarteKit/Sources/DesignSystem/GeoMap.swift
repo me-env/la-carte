@@ -173,9 +173,10 @@ extension GeoMap {
         if let pin, answer == nil {
           marks.selected
             .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+            // On the mark itself: past `.position` its bounds are the whole map, and the ring went to the map's centre.
+            .pendingInhalePick(id: "\(pin.x),\(pin.y)")
             .position(point(pin))
             .id("\(pin.x),\(pin.y)")
-            .pendingInhalePick(id: "\(pin.x),\(pin.y)")
             .accessibilityElement()
             .accessibilityLabel("Your pin")
             .accessibilityIdentifier("study.geo.pin")

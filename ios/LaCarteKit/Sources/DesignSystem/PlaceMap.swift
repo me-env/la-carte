@@ -196,9 +196,10 @@ extension PlaceMap {
         if let selected {
           selectedMark
             .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+            // On the mark itself: past `.position` its bounds are the whole map, and the ring went to the map's centre.
+            .pendingInhalePick(id: "\(selected)")
             .position(point(selected))
             .id(selected)
-            .pendingInhalePick(id: "\(selected)")
             .accessibilityElement()
             .accessibilityLabel("Selected station")
             .accessibilityIdentifier("study.place.selected")
