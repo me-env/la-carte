@@ -1575,7 +1575,7 @@ extension DeckUITests {
 
   /// AC 8–10: Close from All + "ser", People + "bak" and People + "ephemeral" (no match, message): one step to the
   /// full deck, one unfiltered request each (recordings: `--record`). AC 11: the field's clear button on People + "bak"
-  /// shows the cached People deck at once, one request (People, no query).
+  /// shows the cached People deck at once, one request (the whole deck: no type, no query).
   @MainActor
   func testDeck_closeSearchOneStep() throws {
     continueAfterFailure = true
@@ -1623,7 +1623,7 @@ extension DeckUITests {
       assertOneStepClose(app, server, before: [], messageBefore: true, full: full, "People + ephemeral \(appearance)")
       snapshot("deck-close-nomatch-after", appearance: appearance)
 
-      // AC 11: the field's clear button keeps the search open on People: cached People deck at once, one request.
+      // AC 11: the field's clear button keeps the search open on People: cached People deck at once, one whole-deck request.
       deckSearch(app).tap()
       XCTAssertTrue(deckScopeBar(app).waitFor(timeout: 5), "no scope bar")
       deckScope(app, "People").tap()
@@ -1644,7 +1644,7 @@ extension DeckUITests {
       XCTAssertEqual(sent.count, 1, "GET /notes after clearing the field: \(sent.map(\.path))")
       for r in sent {
         let items = StubDeck.queryItems(r.path)
-        XCTAssertTrue((items["query"] ?? "").isEmpty && items["type"] == "person", "clear sent \(r.path)")
+        XCTAssertTrue((items["query"] ?? "").isEmpty && items["type"] == nil, "clear sent \(r.path)")
       }
       app.terminate()
     }

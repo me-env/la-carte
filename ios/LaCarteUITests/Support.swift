@@ -589,8 +589,15 @@ extension XCTestCase {
     let height = window.frame.height
     let startY = keyboard.frame.minY - 120, endY = max(startY - 200, height * 0.25)
     let point = { (y: CGFloat) in window.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: y / height)) }
-    point(startY).press(forDuration: 0.05, thenDragTo: point(endY))
-    XCTAssertTrue(poll(timeout: 3) { !app.keyboards.firstMatch.exists }, "keyboard still up", file: file, line: line)
+    // Under load the drag can be dropped (058 QA: keyboard still up after 3 s), so one more drag is allowed, as in
+    // tapKeyboardDone.
+    var down = false
+    for attempt in 1...2 where !down {
+      point(startY).press(forDuration: 0.05, thenDragTo: point(endY))
+      down = poll(timeout: 5) { !app.keyboards.firstMatch.exists }
+      if !down && attempt == 1 { print("QA: keyboard-dismiss drag dropped, dragging again") }
+    }
+    XCTAssertTrue(down, "keyboard still up", file: file, line: line)
     XCTAssertTrue(deckTitle(app).exists, "deck sheet closed while dismissing the keyboard", file: file, line: line)
   }
 
