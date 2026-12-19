@@ -81,8 +81,8 @@ public struct DeckView: View {
     new == .offline || new == .unauthorized
   }
 
-  /// The list stays in place under a message or the spinner, so closing a search never swaps views mid-animation
-  /// (spec 058).
+  /// The list stays in place under a message or the spinner, so closing a search never swaps views mid-animation.
+  /// Rows, message, spinner and the top margin change in one step, outside the search bar's own animation (spec 058).
   private var content: some View {
     list
       .overlay {
@@ -93,6 +93,9 @@ public struct DeckView: View {
           messageView(message)
         }
       }
+      .animation(nil, value: store.query)
+      .animation(nil, value: store.isSearching)
+      .animation(nil, value: store.phase)
       .animation(nil, value: store.message)
   }
 

@@ -835,8 +835,9 @@ struct DeckFeatureTests {
   }
 
   /// Spec 058 AC 9: Close with People and a query with no match: the message goes and the deck shows; one request.
-  /// The field first (the app's order) shows the cached People for the same instant: it can't tell a Close from the
-  /// field's clear button (AC 11), and SwiftUI draws both bindings as one change.
+  /// The field first (the app's order) holds the cached People between the two sends: that binding can't tell a Close
+  /// from the field's clear button (AC 11). Both arrive in one run-loop turn, so SwiftUI draws one change: the close
+  /// recordings show the no-match message, then the full deck, with no People-only frame in between.
   @Test(arguments: CloseOrder.allCases)
   func closingAFilteredSearchWithNoMatchShowsTheDeckWithOneRequest(order: CloseOrder) async {
     let clock = TestClock()
@@ -917,7 +918,8 @@ struct DeckFeatureTests {
     #expect(requests.value == [.init(type: .person)])
   }
 
-  /// Spec 058 AC 4-7: the spinner is `phase == .loading`: the first load and a Retry, never with a cached deck.
+  /// Spec 058 AC 4-6: the spinner is `phase == .loading`: the first load, never with a cached deck (AC 7, Retry:
+  /// `retryReloadsAfterGoingOffline`).
   @Test func onlyALoadWithNoRowsToShowIsLoading() async {
     let store = TestStore(initialState: DeckFeature.State()) {
       DeckFeature()

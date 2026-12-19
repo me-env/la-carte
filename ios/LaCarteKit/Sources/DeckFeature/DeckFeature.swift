@@ -327,7 +327,8 @@ public struct DeckFeature {
 extension DeckFeature.Destination.State: Equatable {}
 
 extension NoteType {
-  /// The scope bar's name for the type (spec 045); short enough for five scopes on one bar (spec 058).
+  /// The scope bar's name for the type (spec 045). Short (spec 058): with spec 056's Places the bar holds five scopes,
+  /// and "Questions" was cut to "Questio…" on a 402 pt wide iPhone.
   var filterName: String {
     switch self {
     case .basic: "Q&A"
