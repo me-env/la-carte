@@ -232,6 +232,21 @@ extension XCTestCase {
     XCTAssertTrue(typed, "\(field.identifier) is '\(current())' after typing '\(text)'", file: file, line: line)
   }
 
+  /// Taps the keyboard's Done key until `field` is gone. The keyboard can drop a tap: in CI run 50265530634 the key
+  /// never highlighted and the keyboard stayed up for 10 s (recording, CardFontUITests), so one more tap is allowed.
+  @MainActor
+  func tapKeyboardDone(_ app: XCUIApplication, closing field: XCUIElement,
+                       file: StaticString = #filePath, line: UInt = #line) {
+    let done = app.keyboards.buttons.matching(NSPredicate(format: "label ==[c] 'done'")).firstMatch
+    for attempt in 1...2 {
+      XCTAssertTrue(done.waitFor(timeout: 3), "keyboard has no Done key", file: file, line: line)
+      done.tap()
+      if poll(timeout: 4, { !field.exists }) { return }
+      if attempt == 1 { print("QA: keyboard Done tap dropped (\(field.identifier) still shown), tapping again") }
+    }
+    XCTFail("\(field.identifier) still shown after Done", file: file, line: line)
+  }
+
   /// Waits until `element` no longer exists.
   @MainActor
   func waitForAbsence(_ element: XCUIElement, timeout: TimeInterval = 5, _ message: String = "",

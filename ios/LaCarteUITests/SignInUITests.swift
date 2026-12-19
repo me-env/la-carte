@@ -172,7 +172,13 @@ final class SignInUITests: SettingsTestCase {
     // Signed in.
     stub.authorize = .grant
     google.tap()
-    waitForLabel(el(app, "study.front"), "stub card", timeout: 20)
+    if !el(app, "study.front").waitFor(timeout: 20) {
+      let service = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
+      note("grant: no Study after 20 s; stub requests: "
+           + stub.server.requests.suffix(4).map { "\($0.method) \(StubDeck.route($0.path))" }.joined(separator: ", ")
+           + "; browser sheet up: \(service.buttons["Cancel"].exists || app.buttons["Cancel"].exists)")
+    }
+    waitForLabel(el(app, "study.front"), "stub card", timeout: 1)
     waitForAbsence(el(app, "signIn.google"))
     let token = stub.requests("POST", "/token").last
     XCTAssertTrue(token?.body.contains("grant_type=authorization_code") == true, "no code exchange at /token")
