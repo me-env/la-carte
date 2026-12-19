@@ -69,14 +69,7 @@ public struct GeoMap: View {
       if isFirst { viewport = GeoMath.startViewport(start, map: map, size: size) }
       viewport = answer == nil ? viewport.clamped() : framed(viewport)
     }
-    // A confirmed pin's framing waits for the inhale's release to peak.
-    .onChange(of: HeldReveal(isHeld: pin != nil && answer == nil, answer: answer)) { old, new in
-      guard old.answer != new.answer else { return }
-      Task {
-        if old.isHeld && !reduceMotion { try? await Task.sleep(for: PendingInhale.reframeDelay) }
-        withAnimation(reduceMotion ? nil : Theme.Motion.standard) { viewport = framed(viewport) }
-      }
-    }
+    .revealFraming(isHeld: pin != nil && answer == nil, answer: answer) { viewport = framed(viewport) }
     .dynamicTypeSize(textSize)
   }
 
@@ -130,6 +123,38 @@ struct HeldReveal: Equatable {
   var answer: String?
 }
 
+/// A place or geo map's reveal framing (`frame`, animated) as its answer changes; after a held pick it waits for the
+/// inhale's release to peak. A task, so a newer change or the map going away cancels it.
+private struct RevealFraming: ViewModifier {
+  let reveal: HeldReveal
+  let frame: () -> Void
+  /// The last answer change, `isHeld` as it was just before it.
+  @State private var change: HeldReveal?
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  func body(content: Content) -> some View {
+    content
+      .onChange(of: reveal) { old, new in
+        if old.answer != new.answer { change = HeldReveal(isHeld: old.isHeld, answer: new.answer) }
+      }
+      .task(id: change) {
+        guard let change else { return }
+        if change.isHeld && !reduceMotion {
+          try? await Task.sleep(for: PendingInhale.reframeDelay)
+          guard !Task.isCancelled else { return }
+        }
+        withAnimation(reduceMotion ? nil : Theme.Motion.standard) { frame() }
+      }
+  }
+}
+
+extension View {
+  /// Frames the revealed map once its answer changes (`HeldReveal`): `isHeld` while a pick waits for its confirming tap.
+  func revealFraming(isHeld: Bool, answer: String?, frame: @escaping () -> Void) -> some View {
+    modifier(RevealFraming(reveal: HeldReveal(isHeld: isHeld, answer: answer), frame: frame))
+  }
+}
+
 extension GeoMap {
   /// Everything drawn, from one viewport: animatable, so the reveal framing moves the map and its marks together.
   private struct Drawing: View, Animatable {
@@ -171,12 +196,13 @@ extension GeoMap {
         }
         .accessibilityHidden(true)
         if let pin, answer == nil {
+          let id = "\(pin.x),\(pin.y)"
           marks.selected
             .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
             // On the mark itself: past `.position` its bounds are the whole map, and the ring went to the map's centre.
-            .pendingInhalePick(id: "\(pin.x),\(pin.y)")
+            .pendingInhalePick(id: id)
             .position(point(pin))
-            .id("\(pin.x),\(pin.y)")
+            .id(id)
             .accessibilityElement()
             .accessibilityLabel("Your pin")
             .accessibilityIdentifier("study.geo.pin")
@@ -236,17 +262,20 @@ extension GeoMap {
         for coast in shapes.land {
           context.stroke(
             coast.applying(transform), with: .style(Theme.Station.mapCoast),
-            style: StrokeStyle(lineWidth: 2 * Theme.Station.geoCoast, lineJoin: .round)
+            style: line(2 * Theme.Station.geoCoast)
           )
         }
         for land in shapes.land {
           context.fill(land.applying(transform), with: .style(paper), style: even)
         }
-        context.stroke(
+        // Kept to the land: the coast is snapped and smoothed, the lines that meet it aren't, so an end can overshoot.
+        var inland = context
+        inland.clip(to: shapes.landmass.applying(transform))
+        inland.stroke(
           shapes.borders.applying(transform), with: .style(highContrast ? Theme.secondaryInk : Theme.Station.mapBorder),
           style: line(Theme.Station.geoBorder)
         )
-        context.stroke(
+        inland.stroke(
           shapes.rivers.applying(transform), with: .style(Theme.Station.mapRiver), style: line(Theme.Station.geoRiver)
         )
         for lake in shapes.lakes {
@@ -254,7 +283,7 @@ extension GeoMap {
           context.fill(lake, with: .style(Theme.Station.mapSea), style: even)
           context.stroke(
             lake, with: .style(Theme.Station.mapCoast),
-            style: StrokeStyle(lineWidth: Theme.Station.geoShore, lineJoin: .round)
+            style: line(Theme.Station.geoShore)
           )
         }
         return
@@ -325,6 +354,8 @@ extension GeoMap {
     var roads: Path
     var tracks: [(lines: [String], points: [CGPoint])]
     var borders: [[Double]]
+    /// Each border's ends that run out to a coast or the map's edge.
+    var freeEnds: [GeoShape.Ends]
     var rivers: [[Double]]
 
     init(_ map: AreaMap) {
@@ -335,6 +366,7 @@ extension GeoMap {
       tracks = map.tracks.map { ($0.lines, Path.points($0.points)) }
       // Joined once: smoothed as wholes, and a short piece between two long ones isn't dropped as a stub.
       borders = GeoShape.joinLines(map.borders)
+      freeEnds = GeoShape.freeEnds(borders)
       rivers = GeoShape.joinLines(map.rivers)
     }
   }
@@ -343,13 +375,22 @@ extension GeoMap {
   struct Shapes {
     /// Every land ring, stroked as the coast and filled with the paper.
     var land: [Path]
+    /// All of it in one path, which borders and rivers are clipped to.
+    var landmass: Path
     var borders: Path
     var rivers: Path
     var lakes: [Path]
 
     init(_ map: AreaMap, paths: Paths, unitsPerPt: Double) {
       land = map.land.map { Path(rings: GeoShape.land($0, unitsPerPt: unitsPerPt), closed: true) }
-      borders = Path(rings: GeoShape.lines(paths.borders, unitsPerPt: unitsPerPt, minPt: 0), closed: false)
+      landmass = land.reduce(into: Path()) { $0.addPath($1) }
+      let reach = GeoShape.borderReach * unitsPerPt
+      borders = Path(
+        rings: zip(paths.borders, paths.freeEnds).flatMap { border, free in
+          GeoShape.lines([border], unitsPerPt: unitsPerPt, minPt: 0).map { GeoShape.extended($0, free, by: reach) }
+        },
+        closed: false
+      )
       rivers = Path(
         rings: GeoShape.lines(paths.rivers, unitsPerPt: unitsPerPt, minPt: GeoShape.minRiver), closed: false
       )

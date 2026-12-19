@@ -80,6 +80,8 @@ public enum Theme {
       light: .black.opacity(0.12), dark: .black.opacity(0.45), forest: .black.opacity(0.45)
     )
     public static let shadowWidth: CGFloat = 10
+    /// The strip along the screen's left edge where a pan is the back swipe, never a map's pan.
+    public static let edge: CGFloat = 20
     static let duration = 0.35
 
     /// The release: no bounce. `initialVelocity` is the finger's speed as a share of the distance left per second;

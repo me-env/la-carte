@@ -31,6 +31,39 @@ struct GeoShapeTests {
     pairs.map { Cell(x: $0.0, y: $0.1) }
   }
 
+  /// The web's `geoShape.ts` on France at Brest's start (`Fixtures/make-geoShape-web.ts`).
+  struct Web: Decodable {
+    var unitsPerPt: Double
+    var island: Int
+    var lake: Int
+    var cells: [[Int]]
+    var land: [[Double]]
+    var lakes: [[Double]]
+    var rivers: [[Double]]
+    var joinedRivers: Int
+  }
+
+  static func expectSame(_ swift: [[Double]], _ web: [[Double]], _ what: String) {
+    #expect(swift.map(\.count) == web.map(\.count), "\(what): point counts")
+    for (a, b) in zip(swift, web) where a.count == b.count {
+      #expect(zip(a, b).allSatisfy { abs($0 - $1) < 1e-12 }, "\(what): points")
+    }
+  }
+
+  @Test func theSamePointsAsTheWeb() throws {
+    let url = try #require(Bundle.module.url(forResource: "geoShape-web", withExtension: "json"))
+    let web = try JSONDecoder().decode(Web.self, from: Data(contentsOf: url))
+    let france = AreaMap.franceFixture
+    let island = france.land[web.island]
+    #expect(GeoShape.snapRing(island[0], grid: GeoShape.grid * web.unitsPerPt).map { [$0.x, $0.y] } == web.cells)
+    Self.expectSame(GeoShape.land(island, unitsPerPt: web.unitsPerPt), web.land, "land")
+    Self.expectSame(GeoShape.lake(france.water[web.lake], unitsPerPt: web.unitsPerPt), web.lakes, "lake")
+    let rivers = GeoShape.joinLines(france.rivers)
+    #expect(rivers.count == web.joinedRivers)
+    let shaped = GeoShape.lines(rivers, unitsPerPt: web.unitsPerPt, minPt: GeoShape.minRiver)
+    Self.expectSame(Array(shaped.prefix(web.rivers.count)), web.rivers, "rivers")
+  }
+
   @Test func zoomBucketRoundsTheZoomToAHalfOctave() {
     #expect(GeoShape.zoomBucket(1) == 1)
     #expect(GeoShape.zoomBucket(1.1) == 1)
@@ -126,10 +159,11 @@ struct GeoShapeTests {
 
   static let unitsPerPt = 0.001
 
-  @Test func landIsSnappedSmoothedAndThinnedACollapsedRingLeftOut() throws {
+  @Test func landIsSnappedSmoothedAndThinnedIslandsUnderTenPointsLeftOut() throws {
     let speck: [Double] = [0, 0, 0.001, 0, 0.001, 0.001]
-    let islet: [Double] = [0.6, 0.6, 0.606, 0.6, 0.606, 0.606, 0.6, 0.606]  // 6 pt across: still 4 cells, kept
-    #expect(GeoShape.land([speck, islet], unitsPerPt: Self.unitsPerPt).count == 1)
+    let islet: [Double] = [0.6, 0.6, 0.606, 0.6, 0.606, 0.606, 0.6, 0.606]  // 6 pt across: 4 cells, still dropped
+    let island: [Double] = [0.7, 0.7, 0.712, 0.7, 0.712, 0.712, 0.7, 0.712]  // 12 pt across
+    #expect(GeoShape.land([speck, islet, island], unitsPerPt: Self.unitsPerPt).count == 1)
     // France's mainland at about its start (0.004 units a point).
     let mainland = try #require(AreaMap.franceFixture.land.compactMap(\.first).max { $0.count < $1.count })
     let shaped = try #require(GeoShape.land([mainland], unitsPerPt: 0.004 / GeoShape.grid).first)
@@ -196,6 +230,17 @@ struct GeoShapeTests {
     #expect(line.count == 48)
     #expect(Array(line.prefix(2)) == [0, 0])
     #expect(Array(line.suffix(2)) == [0.06, 0.03])
+  }
+
+  @Test func aBorderRunsOnPastAFreeEndOnly() {
+    // A tri-point at (1, 0): the second line ends on the first, so only the first's ends and the second's far end
+    // are free.
+    let lines: [[Double]] = [[0, 0, 1, 0, 2, 0], [1, 0, 1, 1]]
+    let free = GeoShape.freeEnds(lines)
+    #expect(free.map(\.start) == [true, false])
+    #expect(free.map(\.end) == [true, true])
+    #expect(GeoShape.extended(lines[0], free[0], by: 0.5) == [-0.5, 0, 0, 0, 1, 0, 2, 0, 2.5, 0])
+    #expect(GeoShape.extended(lines[1], free[1], by: 0.5) == [1, 0, 1, 1, 1, 1.5])
   }
 
   @Test func smallLakesAreDropped() {

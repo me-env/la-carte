@@ -444,7 +444,7 @@ public struct StudyFeature {
 
       case .geoPinTapped:
         guard state.canPin, let pinnedAt = state.geoPinnedAt else { return .none }
-        // A quick double tap drops the pin only: the tint must be seen before a tap can confirm.
+        // A quick double tap drops the pin only: the inhale must be seen before a tap can confirm.
         if date.now >= pinnedAt.addingTimeInterval(0.3) { reveal(&state) }
         return .none
 

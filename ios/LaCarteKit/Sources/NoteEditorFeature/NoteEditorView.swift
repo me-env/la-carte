@@ -204,7 +204,7 @@ public struct NoteEditorView: View {
         Text(Self.locationCardLabel(card))
           .foregroundStyle(Theme.ink)
           .listRowBackground(Rectangle().fill(Theme.surface))
-          .accessibilityIdentifier("editor.location.cards")
+          .accessibilityIdentifier("editor.location.cards.\(card.prompt == ["position"] ? "name" : "place")")
       }
     }
   }

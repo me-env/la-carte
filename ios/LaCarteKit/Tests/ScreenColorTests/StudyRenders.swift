@@ -173,11 +173,10 @@ struct StudyRenders {
     let geo = Self.geoCatalogue.first { $0.name == "place-pinned" }!.state
     for (name, state) in [("study-place-selected", place), ("study-geo-place-pinned", geo)] {
       try Self.renderInhale(state, name: name)
-      PendingInhale.isStill = true
-      defer { PendingInhale.isStill = false }
       for look in Self.looks {
         let view = StudyView(store: Store(initialState: state) { EmptyReducer() })
           .environment(\._accessibilityReduceMotion, true)
+          .environment(\.isInhaleStill, true)
         _ = try Screen(view, look, name: "\(name)-reducemotion")
       }
     }
@@ -187,10 +186,9 @@ struct StudyRenders {
   static func renderInhale(_ state: StudyFeature.State, name: String) throws {
     let dir = try #require(ProcessInfo.processInfo.environment["LA_CARTE_RENDER_DIR"])
     try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-    PendingInhale.isStill = true
-    defer { PendingInhale.isStill = false }
     for look in Self.looks {
-      _ = try Screen(StudyView(store: Store(initialState: state) { EmptyReducer() }), look, name: "\(name)-inhale")
+      let view = StudyView(store: Store(initialState: state) { EmptyReducer() }).environment(\.isInhaleStill, true)
+      _ = try Screen(view, look, name: "\(name)-inhale")
     }
   }
 

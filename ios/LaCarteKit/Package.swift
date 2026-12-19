@@ -167,7 +167,10 @@ let package = Package(
     // MARK: UI foundation (no TCA)
     // Resources: Google's "G" and a Google Sans subset for `ContinueWithGoogleButton` (spec 030c).
     .target(name: "DesignSystem", dependencies: ["APIClient"], resources: [.process("Resources")]),
-    .testTarget(name: "DesignSystemTests", dependencies: ["DesignSystem", "APIClient"]),
+    .testTarget(
+      name: "DesignSystemTests", dependencies: ["DesignSystem", "APIClient"],
+      exclude: ["Fixtures/make-geoShape-web.ts"], resources: [.copy("Fixtures/geoShape-web.json")]
+    ),
   ],
   swiftLanguageModes: [.v6]
 )

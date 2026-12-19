@@ -13,14 +13,11 @@ struct PendingInhale: ViewModifier {
   @State private var pick: Pick?
   /// The build has run for this pick (it waits for the pick's point, so it never starts from elsewhere).
   @State private var isHeld = false
-  /// Bumped on every hold and release: a finished breath or release of an older one doesn't chain on.
+  /// Bumped on every hold and release: an older release's overshoot doesn't settle a newer hold.
   @State private var generation = 0
   @State private var retarget: Task<Void, Never>?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-  /// The held state at once, without build, breath or springs: UI tests (launched with `-uiTesting`) and renders
-  /// take their screenshots settled.
-  @MainActor static var isStill = ProcessInfo.processInfo.arguments.contains("-uiTesting")
+  @Environment(\.isInhaleStill) private var isStill
   /// The reveal framing waits for the release's overshoot peak.
   static let reframeDelay = Duration.milliseconds(260)
 
@@ -55,12 +52,13 @@ struct PendingInhale: ViewModifier {
       .modifier(
         Drawn(
           scale: scale, anchor: anchor, ring: isOn ? pick?.point : nil, reduceMotion: reduceMotion,
-          isStill: Self.isStill
+          isStill: isStill
         )
       )
       .onChange(of: isOn, initial: true) { _, isOn in
         if isOn { hold() } else { letGo() }
       }
+      .task(id: isHeld) { await breathe() }
   }
 
   /// A pick moved re-targets at once; one carried by a pan or pinch re-targets once it stops moving, so the screen
@@ -73,8 +71,8 @@ struct PendingInhale: ViewModifier {
     if !isHeld {
       anchor = new.unit
       hold()
-    } else if old?.id != new.id || Self.isStill {
-      withAnimation(Self.isStill ? nil : Self.retargetSpring) { anchor = new.unit }
+    } else if old?.id != new.id || isStill {
+      withAnimation(isStill ? nil : Self.retargetSpring) { anchor = new.unit }
     } else {
       retarget = Task {
         try? await Task.sleep(for: .milliseconds(120))
@@ -84,33 +82,23 @@ struct PendingInhale: ViewModifier {
     }
   }
 
-  /// Draws in to the breath's deepest point, then breathes.
+  /// Draws in to the breath's deepest point; `breathe()` takes it from there.
   private func hold() {
     guard isOn, !isHeld, pick != nil, !reduceMotion else { return }
     isHeld = true
     generation += 1
-    let current = generation
-    guard !Self.isStill else {
-      withTransaction(Transaction(animation: nil)) { scale = Self.deep }
-      return
-    }
-    withAnimation(.spring(duration: 0.35, bounce: 0)) {
-      scale = Self.deep
-    } completion: {
-      breathe(current, to: Self.shallow)
-    }
+    withAnimation(isStill ? nil : .spring(duration: 0.35, bounce: 0)) { scale = Self.deep }
   }
 
-  /// A resting breath: 3.6 s there and back, eased.
-  private func breathe(_ held: Int, to target: CGFloat) {
-    guard held == generation, isHeld else { return }
-    let start = ContinuousClock.now
-    withAnimation(.easeInOut(duration: 1.8)) {
-      scale = target
-    } completion: {
-      // Off screen a breath completes at once: chaining on would spin the main thread.
-      guard ContinuousClock.now - start > .seconds(1) else { return }
-      breathe(held, to: target == Self.deep ? Self.shallow : Self.deep)
+  /// Resting breaths while held, 3.6 s there and back, eased; a task of the hold, so it ends with it or with the view.
+  private func breathe() async {
+    guard isHeld, !isStill else { return }
+    try? await Task.sleep(for: .milliseconds(350))
+    var target = Self.shallow
+    while !Task.isCancelled, isHeld {
+      withAnimation(.easeInOut(duration: 1.8)) { scale = target }
+      try? await Task.sleep(for: .seconds(1.8))
+      target = target == Self.deep ? Self.shallow : Self.deep
     }
   }
 
@@ -121,7 +109,7 @@ struct PendingInhale: ViewModifier {
     isHeld = false
     generation += 1
     let current = generation
-    guard wasHeld, !Self.isStill else {
+    guard wasHeld, !isStill else {
       withTransaction(Transaction(animation: nil)) { scale = 1 }
       return
     }
@@ -180,15 +168,30 @@ struct PendingInhale: ViewModifier {
               .accessibilityHidden(true)
           }
         }
-        .overlay {
-          if scale != 1 {
-            rim.allowsHitTesting(false).accessibilityHidden(true)
-          }
-        }
         .scaleEffect(scale, anchor: anchor)
+        // The display's paper and rim drawn in the same way, outside the scaled content: a scaled view clips what runs
+        // past its frame, so the content alone drew in only its safe area.
+        .background { if scale != 1 { display(PendingInhale.screen.fill(Theme.background)) } }
+        .overlay { if scale != 1 { display(rim).allowsHitTesting(false).accessibilityHidden(true) } }
         .background {
           Rectangle().fill(Theme.Station.placeBackdrop).opacity(scale == 1 ? 0 : 1).ignoresSafeArea()
         }
+    }
+
+    /// `shape` on the whole display, scaled about the anchor as the content is.
+    private func display(_ shape: some View) -> some View {
+      GeometryReader { proxy in
+        let insets = proxy.safeAreaInsets
+        let size = CGSize(
+          width: proxy.size.width + insets.leading + insets.trailing,
+          height: proxy.size.height + insets.top + insets.bottom
+        )
+        let pick = CGPoint(x: anchor.x * proxy.size.width, y: anchor.y * proxy.size.height)
+        let center = CGPoint(x: size.width / 2 - insets.leading, y: size.height / 2 - insets.top)
+        shape
+          .frame(width: size.width * scale, height: size.height * scale)
+          .position(x: pick.x + (center.x - pick.x) * scale, y: pick.y + (center.y - pick.y) * scale)
+      }
     }
 
     /// A 1 pt rim just inside the display-corner silhouette.
@@ -196,7 +199,6 @@ struct PendingInhale: ViewModifier {
       PendingInhale.screen
         .strokeBorder(contrast == .increased ? Theme.Station.placeRimHighContrast : Theme.Station.placeRim, lineWidth: 1)
         .opacity(depth)
-        .ignoresSafeArea()
     }
   }
 }
@@ -227,6 +229,9 @@ public struct ScreenFill<Style: ShapeStyle>: View {
 extension EnvironmentValues {
   /// The screen is drawn in by a pending inhale (its scale isn't 1).
   @Entry var isInhaled = false
+  /// A pending inhale takes its held state at once, without build, breath or springs: UI tests (launched with
+  /// `-uiTesting`) and renders take their screenshots settled.
+  @Entry var isInhaleStill = ProcessInfo.processInfo.arguments.contains("-uiTesting")
 }
 
 /// The pick a pending card waits on: its id and its centre, from the map that holds it.

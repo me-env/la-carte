@@ -57,8 +57,8 @@ public enum GeoMath {
     .clamped()
   }
 
-  /// What a revealed map frames around the answer and the pick (decision 9).
-  static let revealMargin = CGSize(width: 44, height: 64)
+  /// What a revealed map frames around the answer and the pick (decision 9), as the web's `GEO_FRAME_MARGIN`.
+  static let revealMargin = CGSize(width: PlaceMap.Viewport.framingMargin, height: 64)
 
   /// The revealed view (decision 9), whatever the user did while the card was hidden: centred on the box around the
   /// answer and the pick at the largest zoom that keeps it `revealMargin` inside the frame, but never past the start

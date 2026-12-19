@@ -567,7 +567,7 @@ struct StudyCardView: View {
 
   /// The map once its network's map is here; a spinner until then, or the error and a retry, in the same frame.
   private func placeMap(_ place: TransitPlace) -> some View {
-    ZStack {
+    mapSlot(isFailed: store.networkMapFailed, retry: .networkMapRetryTapped, idPrefix: "study.place") {
       if let map = store.networkMaps[place.version] {
         PlaceMap(
           map: map,
@@ -576,23 +576,34 @@ struct StudyCardView: View {
           answer: isRevealed ? place.station : nil,
           hiddenPlaces: place.hiddenPlaces
         ) { store.send(.placeStationTapped($0)) }
-      } else if store.networkMapFailed {
+      }
+    }
+    .placeMapFrame()
+  }
+
+  /// A map's slot: `content` once it has its map, else the error and a retry when it failed, else a spinner.
+  private func mapSlot<Map: View>(
+    isFailed: Bool, retry: StudyFeature.Action, idPrefix: String, @ViewBuilder content: () -> Map?
+  ) -> some View {
+    ZStack {
+      if let map = content() {
+        map
+      } else if isFailed {
         VStack(spacing: Theme.Spacing.s) {
           Text("Couldn't load the map.")
             .font(.footnote)
             .foregroundStyle(Theme.secondaryInk)
-          Button("Try again") { store.send(.networkMapRetryTapped) }
+          Button("Try again") { store.send(retry) }
             .buttonStyle(.bordered)
             .tint(Theme.ink)
-            .accessibilityIdentifier("study.place.retry")
+            .accessibilityIdentifier("\(idPrefix).retry")
         }
       } else {
         ProgressView()
-          .accessibilityIdentifier("study.place.loading")
+          .accessibilityIdentifier("\(idPrefix).loading")
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .placeMapFrame()
   }
 
   /// A location card (spec 056) in 054's layout: on a place-it card the name over the map, on a name-it card the map
@@ -640,7 +651,7 @@ struct StudyCardView: View {
   /// The map once its area map is here; a spinner until then, or the error and a retry, in the same slot.
   private func geoMap(_ geo: Geo) -> some View {
     let canPin = geo.angle == .place && !isPast
-    return ZStack {
+    return mapSlot(isFailed: store.areaMapFailed, retry: .areaMapRetryTapped, idPrefix: "study.geo") {
       if let map = store.areaMaps[geo.version] {
         GeoMap(
           map: map, start: geo.start, target: GeoMath.project(map, lat: geo.lat, lon: geo.lon), pin: geoPin(on: map, geo),
@@ -649,31 +660,14 @@ struct StudyCardView: View {
           onTap: canPin ? { store.send(.geoMapTapped($0)) } : nil,
           onPinTap: { if canPin { sendAnimated(.geoPinTapped) } }
         )
-      } else if store.areaMapFailed {
-        VStack(spacing: Theme.Spacing.s) {
-          Text("Couldn't load the map.")
-            .font(.footnote)
-            .foregroundStyle(Theme.secondaryInk)
-          Button("Try again") { store.send(.areaMapRetryTapped) }
-            .buttonStyle(.bordered)
-            .tint(Theme.ink)
-            .accessibilityIdentifier("study.geo.retry")
-        }
-      } else {
-        ProgressView()
-          .accessibilityIdentifier("study.geo.loading")
       }
     }
-    .frame(maxWidth: .infinity, maxHeight: .infinity)
     .mapCardFrame()
     // The screen's left edge stays the back swipe's (spec 038): the map's pan never starts there.
     .overlay(alignment: .leading) {
-      Color.clear.frame(width: Self.backSwipeEdge).contentShape(.rect)
+      Color.clear.frame(width: Theme.Pop.edge).contentShape(.rect)
     }
   }
-
-  /// The strip along the screen's left edge where a pan is the back swipe, not the map's.
-  static let backSwipeEdge: CGFloat = 20
 
   /// The pin to draw: the user's while hidden; once revealed, the confirmed pick unless it was right (it fades out as
   /// the answer comes in). A past card shows the answer alone (spec 038).

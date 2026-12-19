@@ -97,14 +97,7 @@ public struct PlaceMap: View {
         viewport = answer == nil ? viewport.clamped() : framed(viewport)
       }
     }
-    // A confirmed pick's framing waits for the inhale's release to peak.
-    .onChange(of: HeldReveal(isHeld: selected != nil && answer == nil, answer: answer)) { old, new in
-      guard old.answer != new.answer else { return }
-      Task {
-        if old.isHeld && !reduceMotion { try? await Task.sleep(for: PendingInhale.reframeDelay) }
-        withAnimation(reduceMotion ? nil : Theme.Motion.standard) { viewport = framed(viewport) }
-      }
-    }
+    .revealFraming(isHeld: selected != nil && answer == nil, answer: answer) { viewport = framed(viewport) }
     .onChange(of: viewport) {
       guard !hasMoved, let start = start(viewport.size), viewport.hasMoved(from: start) else { return }
       withAnimation(reduceMotion ? nil : Theme.Motion.standard) { hasMoved = true }

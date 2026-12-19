@@ -49,9 +49,8 @@ struct ScreenColorTests {
   /// Spec 051 "Pending: Inhale": a selected dot draws the whole screen in toward it, on black, untinted.
   @Test(arguments: looks)
   func placeSelectedInhalesTheScreen(_ look: Look) throws {
-    PendingInhale.isStill = true
-    defer { PendingInhale.isStill = false }
-    let screen = try Screen(StudyView(store: Store(initialState: Self.placeSelected) { EmptyReducer() }), look)
+    let view = StudyView(store: Store(initialState: Self.placeSelected) { EmptyReducer() })
+    let screen = try Screen(view.environment(\.isInhaleStill, true), look)
 
     #expect(screen.share(of: 0x000000, in: screen.band(0, 0.005)) > 0.9, "black above the drawn-in screen")
     #expect(screen.share(of: 0x000000, in: screen.band(0.3, 0.7, x: 0, 0.005)) > 0.9, "black at the left edge")
@@ -356,11 +355,11 @@ struct ScreenColorTests {
   /// Spec 000 #4: the gallery on the theme's background, with its circle buttons on `surface`.
   @Test(arguments: looks)
   func gallery(_ look: Look) throws {
-    // Its inhale tiles held still, as in the other renders.
-    PendingInhale.isStill = true
-    defer { PendingInhale.isStill = false }
     let gallery = DesignSystemGalleryContent(showsGoogleButtons: false)  // the G's blue: `googleButton`
-    let screen = try Screen(gallery.background(Theme.background), look, pointHeight: nil)
+    // Its inhale tiles held still, as in the other renders.
+    let screen = try Screen(
+      gallery.background(Theme.background).environment(\.isInhaleStill, true), look, pointHeight: nil
+    )
 
     screen.expect(at: CGPoint(x: 3, y: 3), screen.palette.background, "gallery background top-left")
     screen.expect(at: CGPoint(x: 3, y: screen.size.height - 3), screen.palette.background, "gallery background bottom")
