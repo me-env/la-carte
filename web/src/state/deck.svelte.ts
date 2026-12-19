@@ -19,7 +19,7 @@ export const searchDelay = 300;
 
 /** The filter's options after All, in menu order (spec 045). */
 export const filterNames: Record<NoteType, string> = {
-  basic: "Questions",
+  basic: "Q&A",
   person: "People",
   station: "Stations",
   location: "Places",

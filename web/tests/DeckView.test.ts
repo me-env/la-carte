@@ -232,12 +232,12 @@ describe("Deck filter", () => {
     expect(filterButton().querySelector("circle")?.getAttribute("fill")).toBeNull(); // outline
   });
 
-  it("lists All, Questions, People, Stations, Places as menuitemradios, All checked; People filters, fills, renames (AC 2–4)", async () => {
+  it("lists All, Q&A, People, Stations, Places as menuitemradios, All checked; People filters, fills, renames (AC 2–4)", async () => {
     const { api } = await shown(typed);
     await fireEvent.click(filterButton());
     const sheet = screen.getByTestId("deck.filter.all").closest("dialog") as HTMLDialogElement;
     expect(sheet.open).toBe(true);
-    expect(options.map((id) => text(id))).toEqual(["All", "Questions", "People", "Stations", "Places"]);
+    expect(options.map((id) => text(id))).toEqual(["All", "Q&A", "People", "Stations", "Places"]);
     expect(options.map((id) => screen.getByTestId(id).getAttribute("role"))).toEqual(Array(5).fill("menuitemradio"));
     expect(checked()).toEqual(["deck.filter.all"]);
 

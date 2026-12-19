@@ -387,7 +387,7 @@ describe("DeckStore filter", () => {
     await settle();
     expect(ids(store)).toEqual(["p"]);
     store.setFilter("basic");
-    expect(store.filterLabel).toBe("Filter: Questions");
+    expect(store.filterLabel).toBe("Filter: Q&A");
     expect(api.notes.mock.calls.at(-1)).toEqual([undefined, "basic"]);
     store.setFilter("station");
     expect(store.filterLabel).toBe("Filter: Stations");
@@ -464,12 +464,12 @@ describe("DeckStore filter", () => {
     expect([store.filter, ids(store), store.message]).toEqual([null, ["p", "q"], null]);
   });
 
-  it("No Questions / No People name the type", async () => {
+  it("No Q&A / No People name the type", async () => {
     const { store, answer } = await loaded([station]);
     store.setFilter("basic");
     answer(1);
     await settle();
-    expect(store.message?.title).toBe("No Questions");
+    expect(store.message?.title).toBe("No Q&A");
     store.setFilter("person");
     answer(2);
     await settle();
