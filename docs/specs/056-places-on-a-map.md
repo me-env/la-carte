@@ -7,7 +7,7 @@ Touches: `api/src/la_carte_api/{geo.py (new),deck.py,models.py,rest.py,mcp_serve
 (new, built data), `api/scripts/build_areamaps.py` (new), `api/tests/`, `ios/LaCarteKit/Sources/{APIClient,
 DesignSystem,StudyFeature,NoteEditorFeature,DeckFeature}`, `web/src/{lib,state,components}`, `docs/architecture.md`
 (done in this change), `docs/design-system.md` (design-lead, with 056b).
-Depends on: 051 (place card: viewport, pin/confirm, tint, Paris `NetworkMap`), 054 (place card layout: name + 470 pt
+Depends on: 051 (place card: viewport, selected mark, "Pending: Inhale" and its Reduce Motion tint, Paris `NetworkMap`), 054 (place card layout: name + 470 pt
 borderless map, answer row under the map). Merge 054 and 052 first: 056b/056c touch the same `PlaceMap*` files.
 Design reference: 051's place card as polished by 054 (`docs/specs/054-place-card-polish.md`, its design notes and
 renders), 049's paper map look (`docs/design/renders/049/final-map-chatelet-{front,revealed}-{light,dark,forest}.png`).
@@ -25,6 +25,11 @@ it** (a marker is shown on the map, the user says the name, then reveals and rat
 - 2026-12-16: "Besides a subway station, I might need to be able to place main areas, main things within Paris, like
   the Tour Eiffel, Arc de Triomphe, Parc des Princes, the main things that exist. Can you make it possible to add such
   cards?"
+- 2026-12-17 (in-app feedback): "The tension thingy should only be when we freely place a point on a map. When
+  there are pre-existing dots and you just select one of them, it should directly skip to the answer without asking
+  for validation. Validation is only when you can easily misclick because you are on a free map and you can place
+  anywhere." So the pending state ("Pending: Inhale") and the confirm tap belong to this spec's free pin only;
+  051's station dots now reveal on the first tap (051 decision 7, amended).
 - Earlier, on 051/054 (still binding): the map never prints names before the reveal; no hint beyond the map itself
   ("too much help"); not zoomed out too far; the block centred vertically.
 
@@ -69,7 +74,8 @@ it** (a marker is shown on the map, the user says the name, then reveals and rat
    after each review (so the user can't learn "the answer is up-left"). The **name** card starts centred on the
    target, same `hw`. Geo viewports clamp the centre to −1…1 per axis (not 051's "map covers the view" rule: the
    base layers reach ±1.6). Zoom 1…`max_zoom`; start zoom `1 / hw` (fitted view = 1×, 051 decision 6).
-8. **Place card flow = 051's, with a free pin instead of a station dot.** First tap anywhere on the map drops a pin
+8. **Place card flow: drop a free pin, then confirm it.** The only card with a pending state (owner 2026-12-17: a
+   free map is where a misclick is easy; station dots reveal on one tap, 051). First tap anywhere on the map drops a pin
    (051's selected mark) and the screen goes pending (051 "Pending: Inhale", anchored at the pin); a tap elsewhere moves it; a tap within 22 pt of the pin ≥ 0.3 s
    after it was dropped or moved confirms (< 0.3 s: nothing); `study.reveal` confirms the pin or, without one, gives
    up. Pan and pinch never move the pin.
@@ -111,7 +117,7 @@ it** (a marker is shown on the map, the user says the name, then reveals and rat
 
 ## User stories
 - A card reads "Lyon" above a map of south-eastern France (no names); I pinch out a little, tap near the Rhône below
-  Burgundy, the card tints, I tap the pin again: Lyon is ringed and named, my pin sits beside it, "Close · 34 km
+  Burgundy, the screen draws in around my pin, I tap the pin again: Lyon is ringed and named, my pin sits beside it, "Close · 34 km
   away"; I tap Got it.
 - A card shows Paris (Seine, parks, metro lines, no names) with a ring on the left bank by the river; I say "Eiffel
   Tower", tap Show answer, "Eiffel Tower" appears beside the ring and under the map; I rate.
@@ -135,7 +141,7 @@ it** (a marker is shown on the map, the user says the name, then reveals and rat
 | | **iOS (056b) and web (056c)** | |
 | 11 | Hidden place card: the name (`study.geo.name`) above the map (`study.geo`) in 054's layout; the map at the card's `start` (centre and zoom `1 / half_width`) with the map's base layers and **no text anywhere on it**, no marker; `study.reveal` below; while the area map loads `study.geo.loading`, on failure `study.geo.retry` (refetches) | UI (both) + unit (load/retry) |
 | 12 | Pinch / drag (web: also wheel at the pointer, `+` / `-`) zoom 1…`max_zoom` and pan, centre clamped to −1…1; `study.geo` value "Zoom <n>%" (start = 100 × start zoom) | UI (both) + unit (viewport) |
-| 13 | A tap on the map drops `study.geo.pin` at the tap (centre within 2 pt) and the screen goes pending (Reduce Motion: `placeTint`); no request is sent; a tap elsewhere moves it; pan / pinch never move it | UI (both, light + dark) + unit |
+| 13 | A tap on the map drops `study.geo.pin` at the tap (centre within 2 pt) and the screen goes pending: 051's Inhale, anchored at the pin, with the 34 pt ring around it (Reduce Motion: `placeTint`, no scale); no request is sent; a tap elsewhere moves it; pan / pinch never move it | UI (both, light + dark) + unit |
 | 14 | A tap within 22 pt of the pin ≥ 0.3 s after it was placed reveals; < 0.3 s does nothing (unit with a controlled clock; UI: `doubleTap()` leaves the card hidden with the pin) | unit + UI |
 | 15 | Pin on Lyon's projected point, confirmed: `study.geo.answer` at the target labelled "Lyon", `study.geo.result` "Right", no `study.geo.pick`, pending state off, map frozen (pan / pinch / tap change nothing) | UI (both) |
 | 16 | Pin ≈ 40 km from Lyon: "Close · <d> km away"; ≈ 150 km: "<d> km away"; both show `study.geo.pick` and `study.geo.answer` inside the frame (decision 9 framing), at a zoom ≤ the start zoom; `d` matches the shared fixture's haversine ± 0.5 km | UI (both) + unit (framing, text) |
@@ -152,17 +158,19 @@ it** (a marker is shown on the map, the user says the name, then reveals and rat
 | 27 | The Cards filter (045) offers "Places" and shows only location notes; a row shows the name and the map's display name | UI (both) |
 | 28 | `DecodingTests` / `decoding.test.ts` decode real location `Card`s (both angles), a `Note`, and the `france` and `paris` `AreaMap`s; a card without `geo` still decodes | unit |
 | 29 | Light, dark, forest: land, sea, borders, rivers, pin, marks and labels in tokens; metro line colours unaltered | UI (screenshot) |
-| 30 | Station cards (strip, map, lines, place) render and behave as before | UI (regression) |
+| 30 | Station cards (strip, map, lines, place) render and behave as before, with 051's amended place flow (2026-12-17): one tap on a station dot reveals at once, no pending state (no Inhale, no `placeTint`), no `study.place.selected` | UI (regression) |
 
 ## Screens & states
 iOS light + dark under `qa/screenshots/<run>/`, web 390 + 1280 light under `…/web/`.
-- `study-geo-place-front` (Lyon), `study-geo-place-pinned` (also forest, iOS), `study-geo-place-right`,
+- `study-geo-place-front` (Lyon), `study-geo-place-pinned` (Inhale held around the pin, settled; also forest, iOS), `study-geo-place-right`,
   `study-geo-place-close`, `study-geo-place-far`, `study-geo-place-gaveup`.
 - `study-geo-name-front`, `study-geo-name-revealed` (Brest).
 - `study-geo-paris-place-front` (Eiffel Tower), `study-geo-paris-name-revealed` (Arc de Triomphe).
 - `study-geo-world-front`, `study-geo-world-right` (Tokyo).
 - `study-geo-loading`, `study-geo-error` (iOS light only).
 - `editor-location`, `deck-filter-places`.
+- Regression (AC 30): `study-place-wrong` (Châtelet card, straight after one tap on a neighbouring dot: revealed, no
+  pending frame in between).
 
 ## API changes (056a)
 **Note type** `location` (`NoteType`, `deck.NOTE_TYPES`): fields `("name", "position", "map")`, required all three,
@@ -239,7 +247,8 @@ No new feature module; the map is a `DesignSystem` view, the state lives in `Stu
   `startViewport(start:size:)`. Gestures as 051/054; frame `.mapCardFrame()` (Design notes, revision 1). Gallery: France front, pinned,
   close; Paris name; world front.
 - **StudyFeature State**: `geoPin: GeoPoint?` (unit x, y), `geoPinnedAt: Date?`, `areaMaps: [String: AreaMap]` (by
-  `version`), `areaMapFailed = false`. `isPlacePending` also true when `geoPin != nil && !isRevealed` (one pending state).
+  `version`), `areaMapFailed = false`. `isPlacePending` = `geoPin != nil && !isRevealed` (the only pending state: station cards never pend since
+  2026-12-17).
   Reset pin fields when the current card changes. The viewport is view state (`@State`, reset per card id, set to
   the framing on reveal), as 051.
 - **Actions**: `geoMapTapped(GeoPoint)` (drop or move the pin; guards as 051's `placeStationTapped`: studying, a
@@ -398,7 +407,9 @@ read as water.
 
 ### Pending on a location card (design-lead 2026-12-17, owner's pick "Inhale"; replaces the tint)
 
-Exactly 051's "Pending: Inhale" (same numbers, tokens, modifier and web class); location-card specifics only:
+Exactly 051's "Pending: Inhale" (same numbers, tokens, modifier and web class); location-card specifics only.
+Since 2026-12-17 (owner) this is the **only** use of Inhale: free pin placement on the place-it card. Station dots
+(051) and name cards never pend.
 
 | Part | Decision |
 |---|---|
