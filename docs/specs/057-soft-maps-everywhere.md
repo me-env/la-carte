@@ -6,7 +6,8 @@ Design reference: 056 revision 2 approved renders (design-critic round 8, 4/5), 
 `qa/screenshots/056-web-r2/web/chromium/web-study-geo-paris-place-front-390-light.png` (on `feat/056-web` until 056
 merges); Apple Maps' muted style.
 Depends on: **056 merged** (it brings `GeoShape` / `lib/geoShape.ts`, `.mapCardFrame()` / `geo-fade-*`, `mapSea`,
-`mapCoast`, and 051's "Pending: Inhale" revision). No API change.
+`mapCoast`, and 051's "Pending: Inhale" revision, scoped on 2026-12-17 to 056's free pin: a station dot tap reveals at
+once, 051 decision 7). No API change.
 
 ## Goal
 Every map in the app looks like 056's location maps: no box, no hairline, edges that fade into the paper, and water
@@ -88,14 +89,16 @@ The design-system gallery tiles of A–D follow by themselves.
    pick and answer marks; 049's target, names and roundels; landmarks; the size curve; gestures; 052's start
    framing and zoom limits; the result and answer rows; **051's "Pending: Inhale"** (the pending state, its anchor
    and haptics) and its Reduce Motion fallback, `placeTint` on the whole card: the map paper is the card's, so it
-   tints; water, shores and parks keep their tokens over it.
+   tints; water, shores and parks keep their tokens over it. Since 2026-12-17 (owner) Inhale is for **free pin
+   placement only** (056's place-it card, D here on Paris); the station place card (A) never pends: one tap on a
+   dot reveals (051 decision 7, amended).
 
 ## Tokens (all existing; values per theme)
 
 | Token | Use here | Light | Dark | Forest |
 |---|---|---|---|---|
 | `background` (paper) | map paper, casings, halos | `#F9FAF5` | `#1A1A1A` | `#0E1913` |
-| `placeTint` | paper while pending under Reduce Motion | `#E8EBE1` | `#252525` | `#16241B` |
+| `placeTint` | paper while a 056 pin is pending under Reduce Motion | `#E8EBE1` | `#252525` | `#16241B` |
 | `mapSea` | water fill (was `mapWater`) | `#C2D6E2` | `#263846` | `#18393A` |
 | `mapCoast` | water shore, 1.5 pt | `#6E93AC` | `#86ABC6` | `#6A9C97` |
 | `mapPark` | park fill | `#E3EBD9` | `#202A20` | `#132A1C` |
@@ -124,17 +127,18 @@ Web: `--color-map-sea`, `--color-map-coast`, `--color-map-park`, `--color-map-ro
 | 8 | `cityBase` / `shapeCityBase` on the shared Paris base fixture at buckets 1, 4 and 16: water rings under 12 pt across and park rings under 12 pt across are dropped, the rest are smoothed (no turn sharper than 90° between consecutive points), and iOS and web return the same ring and point counts | unit (both, shared fixture) |
 | 9 | Shapes are rebuilt only when the zoom bucket changes: zooming within one half octave reuses them; crossing into the next rebuilds them once | unit (both) |
 | 10 | Tracks, casings, dots, roads and landmarks are unchanged: line strokes use the payload's colours; the existing 049 / 051 / 052 layout unit tests pass untouched | unit (both, existing) |
-| 11 | Selecting a station on the place card shows 051's Inhale (screenshot while held); under Reduce Motion the whole card, map paper included, takes `placeTint` and the water, shores and parks keep their colours | UI (both, screenshot) |
+| 11 | *(amended 2026-12-17)* One tap on a station dot of the place card reveals at once (no Inhale, no `placeTint`, no `study.place.selected`). A pin dropped on the 056 Paris place-it card (Eiffel Tower) shows 051's Inhale (screenshot while held); under Reduce Motion the whole card, map paper included, takes `placeTint` and the water, shores and parks keep their colours | UI (both, screenshot) |
 | 12 | Place card loading and error: the spinner (`study.place.loading`), or the error text + `study.place.retry`, centred in the slot, no border | UI (both) |
 | 13 | Unchanged screens: a neighbours strip card and a 056 France location card render as before (no regression) | UI (screenshot) |
 
 ## Screens & states
 Screenshots QA captures: iOS light, dark and forest (iPhone 17 Pro); web 390×844 and 1280×900, light and dark.
 - `place-hidden` (Châtelet, fitted), `place-zoomed` (≈ 4× on the Seine near Châtelet: shores, a park),
-  `place-pending` (Inhale held), `place-wrong` (revealed, pick + answer), `place-loading`
+  `place-wrong` (revealed straight after one tap on a dot, pick + answer), `place-loading`
 - `map-zoom-hidden` (052 Châtelet start), `map-zoom-out` (1×), `map-zoom-revealed`
 - `map-lines-revealed` (049 `StationMap`, Paris)
-- `location-paris-hidden` (056 Eiffel Tower front)
+- `location-paris-hidden` (056 Eiffel Tower front), `location-paris-pinned` (same card, a pin dropped, Inhale held;
+  replaces `place-pending`, 2026-12-17)
 - Regression: `strip-neighbours`, `location-france-hidden` (Lyon)
 
 design-critic: blind A/B, current vs proposed, on `place-hidden`, `place-zoomed` and `map-zoom-hidden` (light and
@@ -162,7 +166,7 @@ around `map-fade-x`, map slot: the 20 px square fade on the drawing only; `Locat
 None.
 
 ## Accessibility identifiers
-No new ones. Existing: `study.place`, `study.place.selected`, `study.place.pick`, `study.place.answer`,
+No new ones. Existing: `study.place`, `study.place.pick`, `study.place.answer`, `study.geo.pin`,
 `study.place.loading`, `study.place.retry`, `study.map`, `study.map.target`.
 
 ## Out of scope
