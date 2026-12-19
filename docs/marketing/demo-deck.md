@@ -7,19 +7,21 @@ Seeded over REST into a **local throwaway API** by `marketing/seed-demo.sh`; nev
 
 Everything is in English (project rule). Like the app's own sample cards (`serendipity`, `ephemeral`), the words
 are uncommon but pleasant English words with a definition of a few words, so a broad audience reads front and
-back in under a second. A few short facts add variety. The first card sets the calm tone:
-**petrichor → the smell of rain on dry earth**.
+back in under a second. A few short facts add variety. The first card is the owner's own basic card (backlog 163, their request: "the
+default very basic text card" on the App Store and the website): **State invalidation bug → Mutating underlying
+data without clearing or updating cached/parallel state, leaving them out of sync (a common way to break a safety
+invariant).** Its answer runs three lines on the phone: it shows that a card can hold a real note, not just a word.
 
 ## Cards (17)
 
-12 words, 5 facts. Front = a word or a short question, back = the shortest answer.
+11 words, 5 facts and the owner's note card. Front = a word or a short question, back = the shortest answer (the note card: the owner's own words).
 "Due" cards are studied in this order (creation order). "Reviewed" cards get one `easy` review at seed time, so
 they sit days ahead: the deck list shows a mix of "Due now · new" and "Due in N days · review", and the due count
 lands on **8** (the number the widget spec uses).
 
 | # | Front | Back | At seed |
 |---|---|---|---|
-| 1 | petrichor | the smell of rain on dry earth | due |
+| 1 | State invalidation bug | Mutating underlying data without clearing or updating cached/parallel state, leaving them out of sync (a common way to break a safety invariant). | due |
 | 2 | ubiquitous | found everywhere | reviewed |
 | 3 | luminous | full of light | due |
 | 4 | Capital of Australia? | Canberra | due |

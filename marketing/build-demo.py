@@ -375,6 +375,9 @@ def clips_webp() -> None:
     """marketing/readme/clip-<name>.webp from the --record run `marketing-motion` (light, whole screen)."""
     shots = ROOT / "qa/screenshots/marketing-motion"
     for name, test in CLIPS:
+        if not (shots / "recordings" / f"{test}.mp4").exists():  # a run of only some motion tests rebuilds only theirs
+            print(f"clip-{name}: no {test} recording, kept")
+            continue
         frames = recording_frames(shots / "recordings" / f"{test}.mp4")
         load = lambda what: Image.open(shots / f"clip-{name}-{what}.png").convert("RGB").resize((CLIP_W, CLIP_H), Image.LANCZOS)
         s0, s1 = still_run(frames, load("start"))

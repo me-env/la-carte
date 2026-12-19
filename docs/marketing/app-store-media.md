@@ -34,7 +34,7 @@ Upload in this order (the first three show in search results). Smaller iPhones a
 
 | # | File | Caption (pink word) | Test still | Screen |
 |---|---|---|---|---|
-| 1 | `iphone-6.9-1-study.png` | **Remember** what you learn | `store-1-reveal` | petrichor, answer revealed, Forgot / Got it |
+| 1 | `iphone-6.9-1-study.png` | **Remember** what you learn | `store-1-reveal` | State invalidation bug, its three-line answer revealed (the owner's own card, backlog 163), Forgot / Got it |
 | 2 | `iphone-6.9-2-person.png` | Put names to **faces** | `store-2-person` | Hermann Ebbinghaus revealed, "Discovered the forgetting curve" |
 | 3 | `iphone-6.9-3-metro-map.png` | Learn the **metro**, stop by stop | `store-12-map` | 049 map card: central Paris around Châtelet, the station ringed, "?" |
 | 4 | `iphone-6.9-4-lines.png` | Know which **lines** stop where | `store-13-lines-revealed` | Châtelet's lines map revealed: lines drawn, roundels 1 4 7 11 14 |
@@ -83,18 +83,20 @@ with no audio track). App footage only, no device frame, plain fades.
 
 | Start | Shot | Rest kept |
 |---|---|---|
-| 0.00 s | "petrichor", tap Show answer | 1.0 s |
-| 1.03 s | "the smell of rain on dry earth", thumb swipe to Got it | 1.4 s |
-| 3.30 s | Ada Lovelace's portrait ("Name and description?"), tap | 1.0 s |
-| 4.37 s | "Ada Lovelace, Mathematician, first programmer", thumb swipe | 1.8 s |
-| 7.07 s | Châtelet on line 1, the station a "?", tap | 1.4 s |
-| 8.53 s | "Châtelet" revealed, Got it button | 1.1 s |
-| 10.30 s | "All caught up" (the logo lays itself flat) | 1.3 s |
-| 11.83 s | fade, the sign-in screen (Apple asks previews to disclose a login requirement) | 3.17 s |
+| 0.00 s | "State invalidation bug", tap Show answer | 1.0 s |
+| 1.23 s | its three-line answer ("Mutating underlying data…"), thumb swipe to Got it | 2.2 s |
+| 4.33 s | Ada Lovelace's portrait ("Name and description?"), tap | 1.0 s |
+| 5.40 s | "Ada Lovelace, Mathematician, first programmer", thumb swipe | 1.5 s |
+| 7.80 s | Châtelet on line 1, the station a "?", tap | 1.2 s |
+| 9.03 s | "Châtelet" revealed, Got it button | 1.1 s |
+| 10.83 s | "All caught up" (the logo lays itself flat) | 1.3 s |
+| 12.37 s | fade, the sign-in screen (Apple asks previews to disclose a login requirement) | 2.63 s |
 
 The rests are `HOLDS` in `marketing/build-app-store.py`, found by the test's `hold-<name>` screenshots; every other
 pause in the recording (XCUITest waits, the photo loading) is cut to 0.2 s and the sign-in screen takes what is left
-of the 15 s. Start times move a little with each recording (the motions are real time).
+of the 15 s. Start times move a little with each recording (the motions are real time). The word answer (backlog 163,
+three lines) holds 2.2 s, paid for by the person answer, the station prompt and the sign-in tail (min 2.5 s); the
+test settles 3.0 s before its `hold-word-answer` mark so the recording rests long enough.
 
 **Thumb swipe** (`thumbSwipe`): one synthesized touch path (XCTest's `XCPointerEventPath`, through the Objective-C
 runtime: the public `press(forDuration:thenDragTo:)` only draws a straight line at constant speed). Touch-down low on
@@ -147,7 +149,7 @@ fields (description, promotional text, keywords, What's New) come from the fence
 
 ## Capture on CI (every tag)
 
-Local simulators don't run on this Mac (Xcode licence), so the stills come from CI's selected UI tests:
+Every tag's stills come from CI's selected UI tests (local runs work too since 2026-12-19, see "Reproduce"):
 
 ```bash
 gh workflow run ui-only.yml --ref <tag or branch> -f record=true \

@@ -87,8 +87,8 @@ POSTER = 0.3  # s: the poster frame time (the first card, at rest)
 # glance). Every other pause (XCUITest's waits, a photo loading) is trimmed to PAUSE. The sign-in screen (Apple asks
 # previews to disclose a login requirement) gets what is left, at least MIN_SIGN_IN.
 PREVIEW_S = 15.0
-HOLDS = [("word", 1.0), ("word-answer", 1.4), ("person", 1.0), ("person-answer", 1.8),
-         ("station", 1.4), ("station-answer", 1.1), ("done", 1.3)]
+HOLDS = [("word", 1.0), ("word-answer", 2.2), ("person", 1.0), ("person-answer", 1.5),
+         ("station", 1.2), ("station-answer", 1.1), ("done", 1.3)]  # word-answer: the 3-line answer of backlog 163
 PAUSE = 0.2  # s
 MIN_SIGN_IN = 2.5  # s
 

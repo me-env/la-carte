@@ -9,7 +9,7 @@
 Input: the out_dir of `marketing/build-app-store.py` (docs/marketing/app-store-media.md, dark, 6.9"):
 - app-preview-6.9.mp4          the 15 s App Preview → the demo video, without its sign-in tail
 - iphone-6.9-2-person.png      Hermann Ebbinghaus revealed → person still
-- iphone-6.9-3-metro.png       Châtelet on line 1, the station a "?" → metro still
+- iphone-6.9-3-metro-map.png   the 049 map card around Châtelet, the station a "?" → metro still
 
 Outputs (600 x 1304, 2x of a 300 px wide phone): the H.264 MP4 demo (no audio, faststart) and its WebP poster, the
 WebP stills. The App Store set is dark only, so there is one file each: the page shows the dark screen in both
@@ -42,7 +42,7 @@ BG = demo.BG["dark"]
 PREVIEW_DONE, DONE_HOLD = 1.3, 2.5  # s: "All caught up" rests 1.3 s in the preview, 2.5 s here before the loop
 # build-app-store.py framed each screenshot: the screen 2398 px tall, its top at y 390, centred, 12% corners.
 SCREEN_TOP, SCREEN_H = 390, 2868 - 390 - 80
-STILLS = [("iphone-6.9-2-person.png", "person"), ("iphone-6.9-3-metro.png", "metro")]
+STILLS = [("iphone-6.9-2-person.png", "person"), ("iphone-6.9-3-metro-map.png", "metro")]
 
 
 def save(im: Image.Image, name: str, quality: int = 86) -> None:
@@ -70,7 +70,7 @@ def stills() -> None:
 
 
 def video() -> None:
-    """The App Preview up to the end of its "All caught up" rest, held, then looped to petrichor through the bare
+    """The App Preview up to the end of its "All caught up" rest, held, then looped to the first card through the bare
     background (the preview's sign-in tail is for Apple's login disclosure, not for the page)."""
     frames = demo.recording_frames(SET / "app-preview-6.9.mp4")  # resampled to 600 x 1304
     sign_in, _ = demo.still_run(frames, frames[-1])

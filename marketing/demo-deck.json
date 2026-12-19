@@ -1,7 +1,7 @@
 {
   "_comment": "Demo deck for the launch videos. Seed order = study order for due cards. review: \"easy\" schedules the card days ahead (not due, state review). See docs/marketing/demo-deck.md.",
   "cards": [
-    { "front": "petrichor", "back": "the smell of rain on dry earth" },
+    { "front": "State invalidation bug", "back": "Mutating underlying data without clearing or updating cached/parallel state, leaving them out of sync (a common way to break a safety invariant)." },
     { "front": "ubiquitous", "back": "found everywhere", "review": "easy" },
     { "front": "luminous", "back": "full of light" },
     { "front": "Capital of Australia?", "back": "Canberra" },

@@ -26,7 +26,7 @@ permission dialog interrupts the take. Font: SF Mono 22, light theme background 
 
 | # | s | Left: terminal | Right: phone | Caption |
 |---|---|---|---|---|
-| 1 | 3 | Claude Code prompt, empty | Study, **petrichor**, "8 to review" | Your agent can use your deck |
+| 1 | 3 | Claude Code prompt, empty | Study, **State invalidation bug**, "8 to review" | Your agent can use your deck |
 | 2 | 5 | Types `Add these to my deck: aurora, zenith, solace` ↵ | (still) | Just ask |
 | 3 | 7 | Claude checks `list_cards` for duplicates, then calls `add_cards`; replies "Added 3 cards: aurora (dawn light), zenith (highest point), solace (comfort)" | (still) | It adds them over MCP |
 | 4 | 6 | (frozen, dimmed 40%) | Pull to refresh on Study: count goes **8 → 11 to review** | There they are |
