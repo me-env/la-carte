@@ -57,17 +57,32 @@ public struct StudyFeature {
     /// The cards come from `upcoming` or the snapshot, not yet from a queue load: the next load reconciles them.
     var isProvisional = false
     @ObservationStateIgnored var saved = SavedSnapshot()
-    /// The dot picked on a hidden place card, then the confirmed pick once revealed (spec 051); nil = none yet.
+    /// The dot picked on a place card, which reveals it at once (spec 051): only a free pin waits for a confirming tap.
     var placePick: String?
-    var placePickedAt: Date?
     /// Network maps by `version`: one download serves every place card of a network (spec 051 decision 4).
     var networkMaps: [String: NetworkMap] = [:]
     var networkMapsLoading: Set<String> = []
     /// A map fetch failed: the map slot offers to retry, and nothing is fetched again until it's tapped.
     var networkMapFailed = false
+    /// The pin on a hidden place-it location card, in its map's units, then the confirmed pick once revealed (spec
+    /// 056); nil = none yet.
+    var geoPin: CGPoint?
+    var geoPinnedAt: Date?
+    /// Area maps by `version`: one download serves every location card of a map (spec 056 decision 11).
+    var areaMaps: [String: AreaMap] = [:]
+    var areaMapsLoading: Set<String> = []
+    /// An area map fetch failed: as `networkMapFailed`.
+    var areaMapFailed = false
 
-    /// A dot is selected and waits for its confirming tap: the card takes `placeTint`.
-    var isPlacePending: Bool { placePick != nil && !isRevealed && revisiting == nil }
+    /// A pin dropped on a free map waits for its confirming tap: the screen inhales toward it (`placeTint` under
+    /// Reduce Motion).
+    var isPlacePending: Bool { geoPin != nil && !isRevealed && revisiting == nil }
+
+    /// A tap on the map drops, moves or confirms a pin: a hidden place-it location card on the live screen.
+    var canPin: Bool {
+      phase == .studying && !isRevealed && editing == nil && !isReviewing && revisiting == nil && !isReportMenuShown
+        && cards.first?.geo?.angle == .place
+    }
 
     var revisited: Rated? { revisiting.map { history[$0] } }
 
@@ -132,6 +147,7 @@ public struct StudyFeature {
     var mapAttribution: String? {
       cards.first?.transit?.map?.attribution
         ?? cards.first?.transit?.place.flatMap { networkMaps[$0.version]?.attribution }
+        ?? cards.first?.geo.flatMap { areaMaps[$0.version]?.attribution }
     }
 
     /// Restores the last queue, if any, so the first frame shows it (spec 040 decision 7).
@@ -189,6 +205,12 @@ public struct StudyFeature {
     case placeStationTapped(String)
     case networkMapResponse(version: String, Result<NetworkMap, any Error>)
     case networkMapRetryTapped
+    /// A tap on a hidden place-it location card's map away from its pin (spec 056): drops or moves the pin there.
+    case geoMapTapped(CGPoint)
+    /// A tap on the pin: confirms it, once it has been seen.
+    case geoPinTapped
+    case areaMapResponse(version: String, Result<AreaMap, any Error>)
+    case areaMapRetryTapped
     /// A double tap on the revealed card outside its editable text: the quick report (spec 050).
     case cardDoubleTapped
     /// A double tap, a long press or VoiceOver's "Edit" on a side's editable text (spec 050).
@@ -378,8 +400,8 @@ public struct StudyFeature {
         state.phase = .loading
         return .merge(.cancel(id: CancelID.autoRefresh), fetchQueue(&state))
 
-      case .cardTapped where state.cards.first?.transit?.angle == .place:
-        // A place card reveals by a confirmed pick or Show answer, never by a tap beside its map.
+      case .cardTapped where state.cards.first?.transit?.angle == .place || state.cards.first?.geo != nil:
+        // A place or location card reveals by a confirmed pick or Show answer, never by a tap beside its map.
         return .none
 
       case .revealTapped, .cardTapped:
@@ -390,13 +412,9 @@ public struct StudyFeature {
         guard state.phase == .studying, !state.isRevealed, state.editing == nil, !state.isReviewing,
           state.revisiting == nil, !state.isReportMenuShown, state.cards.first?.transit?.place != nil
         else { return .none }
-        guard name == state.placePick, let pickedAt = state.placePickedAt else {
-          state.placePick = name
-          state.placePickedAt = date.now
-          return .none
-        }
-        // A quick double tap selects only: the tint must be seen before a tap can confirm.
-        if date.now >= pickedAt.addingTimeInterval(0.3) { reveal(&state) }
+        // An existing dot can't be misplaced: no confirming tap, the answer at once.
+        state.placePick = name
+        reveal(&state)
         return .none
 
       case let .networkMapResponse(version, .success(map)):
@@ -411,6 +429,32 @@ public struct StudyFeature {
 
       case .networkMapRetryTapped:
         state.networkMapFailed = false
+        return .none
+
+      case let .geoMapTapped(point):
+        guard state.canPin else { return .none }
+        state.geoPin = point
+        state.geoPinnedAt = date.now
+        return .none
+
+      case .geoPinTapped:
+        guard state.canPin, let pinnedAt = state.geoPinnedAt else { return .none }
+        // A quick double tap drops the pin only: the inhale must be seen before a tap can confirm.
+        if date.now >= pinnedAt.addingTimeInterval(0.3) { reveal(&state) }
+        return .none
+
+      case let .areaMapResponse(version, .success(map)):
+        state.areaMapsLoading.remove(version)
+        state.areaMaps[version] = map
+        return .none
+
+      case let .areaMapResponse(version, .failure):
+        state.areaMapsLoading.remove(version)
+        state.areaMapFailed = true
+        return .none
+
+      case .areaMapRetryTapped:
+        state.areaMapFailed = false
         return .none
 
       case .cardDoubleTapped:
@@ -738,11 +782,12 @@ public struct StudyFeature {
     }
     .onChange(of: \.cards.first?.id) { _, state in
       state.placePick = nil
-      state.placePickedAt = nil
+      state.geoPin = nil
+      state.geoPinnedAt = nil
       return .none
     }
     .ifLet(\.curves, action: \.curves) { CurvesFeature() }
-    Reduce { state, _ in fetchNetworkMaps(&state) }
+    Reduce { state, _ in .merge(fetchNetworkMaps(&state), fetchAreaMaps(&state)) }
     activityLogging
   }
 
@@ -766,6 +811,23 @@ public struct StudyFeature {
       effects.append(
         .run { [apiClient] send in
           await send(.networkMapResponse(version: version, Result { try await apiClient.networkMap(networkId) }))
+        }
+      )
+    }
+    return .merge(effects)
+  }
+
+  /// Fetches the area map of the current and the next card when one is a location card whose map isn't here or on its
+  /// way (spec 056 decision 11), as `fetchNetworkMaps`.
+  private func fetchAreaMaps(_ state: inout State) -> Effect<Action> {
+    guard !state.areaMapFailed else { return .none }
+    var effects: [Effect<Action>] = []
+    for geo in state.cards.prefix(2).compactMap(\.geo)
+    where state.areaMaps[geo.version] == nil && !state.areaMapsLoading.contains(geo.version) {
+      state.areaMapsLoading.insert(geo.version)
+      effects.append(
+        .run { [apiClient, id = geo.map, version = geo.version] send in
+          await send(.areaMapResponse(version: version, Result { try await apiClient.areaMap(id) }))
         }
       )
     }

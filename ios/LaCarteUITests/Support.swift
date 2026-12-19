@@ -14,6 +14,9 @@ enum APIMode {
   /// `LA_CARTE_API=mock-station-map`: Paris map cards (spec 049: Châtelet map, Châtelet lines map, La Défense,
   /// Grands Boulevards, République, Sentier).
   case mockStationMap
+  /// `LA_CARTE_API=mock-geo`: location cards (spec 056: Lyon place, Brest name, Eiffel Tower place, Arc de Triomphe
+  /// name, Tokyo place), one note each.
+  case mockGeo
   case live(String)
   /// No API env at all (neither `LA_CARTE_API` nor `LA_CARTE_API_URL`/`_TOKEN`): the app uses the URL and token
   /// stored by Settings (spec 003 #6, #9).
@@ -76,6 +79,8 @@ extension XCTestCase {
       app.launchEnvironment["LA_CARTE_API"] = "mock-transit"
     case .mockStationMap:
       app.launchEnvironment["LA_CARTE_API"] = "mock-station-map"
+    case .mockGeo:
+      app.launchEnvironment["LA_CARTE_API"] = "mock-geo"
     case let .live(url):
       app.launchEnvironment["LA_CARTE_API_URL"] = url
       // Spec 008 #14: the app needs URL + token to be "set up"; unguarded stubs ignore the header.
@@ -728,4 +733,44 @@ nonisolated func clearLiveDeck(_ url: String) {
   let (_, data) = liveCall(url + "/notes?limit=500")
   let notes = (data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [[String: Any]]) ?? []
   for case let id as String in notes.map({ $0["id"] }) { _ = liveCall(url + "/notes/\(id)", method: "DELETE") }
+}
+
+// MARK: - Pending: Inhale (specs 051 / 056)
+
+extension XCTestCase {
+  /// The four screen corners: paper at rest, the black backdrop while a pick holds the screen drawn in.
+  @MainActor
+  func screenCorners(_ app: XCUIApplication) -> [(String, CGPoint)] {
+    let w = app.windows.firstMatch.frame
+    return [("top-left", CGPoint(x: 2, y: 2)), ("top-right", CGPoint(x: w.maxX - 2, y: 2)),
+            ("bottom-left", CGPoint(x: 2, y: w.maxY - 2)), ("bottom-right", CGPoint(x: w.maxX - 2, y: w.maxY - 2))]
+  }
+
+  /// Held ("Pending: Inhale"): the screen is drawn in on black, so every corner shows the backdrop (#000 in every theme).
+  @MainActor
+  func assertHeld(_ app: XCUIApplication, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+    waitForColors(app, screenCorners(app).map { ($0.0, $0.1, RGB(0, 0, 0)) }, context: "held: \(what)", timeout: 3,
+                  file: file, line: line)
+  }
+
+  /// Let go (or never held): the corners show the screen's own paper again.
+  @MainActor
+  func assertNotHeld(_ app: XCUIApplication, paper: RGB, _ what: String,
+                     file: StaticString = #filePath, line: UInt = #line) {
+    waitForColors(app, screenCorners(app).map { ($0.0, $0.1, paper) }, context: "not held: \(what)", timeout: 3,
+                  file: file, line: line)
+  }
+
+  /// The pending ring (34 pt, ink at 40–55 %) around the pick: of 8 points on a 16–17.5 pt radius around `centre`, how
+  /// many differ from `paper` by more than 60 (sum of channel deltas). The 16 pt pin and its 3 pt halo end at 11 pt.
+  @MainActor
+  func ringHits(_ app: XCUIApplication, around centre: CGPoint, paper: RGB) -> Int {
+    let probe = ColorProbe(screenOf: app)
+    return (0..<8).filter { k in
+      let a = Double(k) * .pi / 4
+      return [16.0, 16.5, 17.0, 17.5].contains { r in
+        probe.color(at: CGPoint(x: centre.x + r * cos(a), y: centre.y + r * sin(a))).distance(to: paper) > 60
+      }
+    }.count
+  }
 }

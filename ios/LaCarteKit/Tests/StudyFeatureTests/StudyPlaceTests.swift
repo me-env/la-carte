@@ -5,7 +5,7 @@ import Testing
 
 @testable import StudyFeature
 
-/// Spec 051: a place card is answered by tapping its station on the network's map: select, move, confirm, reveal.
+/// Spec 051: a place card is answered by tapping its station on the network's map, which reveals it.
 @MainActor
 struct StudyPlaceTests {
   let laDefense = [Card].placeFixtures[0]
@@ -14,66 +14,24 @@ struct StudyPlaceTests {
   let version = "1ed318636b85"
   let now = LockIsolated(Date(timeIntervalSince1970: 1_000))
 
-  /// AC 13: the first tap selects (the card takes the tint); nothing is revealed and nothing is sent.
-  @Test func tappingADotSelectsIt() async {
-    let store = store(studying())
-
-    await store.send(.placeStationTapped("Châtelet")) {
-      $0.placePick = "Châtelet"
-      $0.placePickedAt = Date(timeIntervalSince1970: 1_000)
-    }
-    #expect(store.state.isPlacePending)
-  }
-
-  /// AC 14: another dot moves the selection and restarts its timer.
-  @Test func tappingAnotherDotMovesTheSelection() async {
-    let store = store(studying())
-
-    await store.send(.placeStationTapped("Châtelet")) {
-      $0.placePick = "Châtelet"
-      $0.placePickedAt = Date(timeIntervalSince1970: 1_000)
-    }
-    now.setValue(Date(timeIntervalSince1970: 1_001))
-    await store.send(.placeStationTapped("Les Halles")) {
-      $0.placePick = "Les Halles"
-      $0.placePickedAt = Date(timeIntervalSince1970: 1_001)
-    }
-  }
-
-  /// AC 15: the selected dot again confirms from 0.3 s on; sooner (a double tap) it does nothing.
-  @Test func tappingTheSelectedDotAgainConfirmsAfterAMoment() async {
+  /// AC 13 (owner decision 2026-12-17): an existing dot can't be misplaced, so a tap on one reveals the answer at once,
+  /// with no pending step; the revealed map is frozen.
+  @Test func tappingADotRevealsAtOnce() async {
     let store = store(studying())
 
     await store.send(.placeStationTapped("Les Halles")) {
       $0.placePick = "Les Halles"
-      $0.placePickedAt = Date(timeIntervalSince1970: 1_000)
-    }
-    now.setValue(Date(timeIntervalSince1970: 1_000.29))
-    await store.send(.placeStationTapped("Les Halles"))
-    now.setValue(Date(timeIntervalSince1970: 1_000.3))
-    await store.send(.placeStationTapped("Les Halles")) {
-      $0.isRevealed = true
-      $0.revealedAt = Date(timeIntervalSince1970: 1_000.3)
-    }
-    #expect(!store.state.isPlacePending)
-    // Frozen: a tap on the revealed map changes nothing.
-    await store.send(.placeStationTapped("Châtelet"))
-  }
-
-  /// AC 18: Show answer confirms the selection; without one it reveals with no pick (gave up).
-  @Test func showAnswerConfirmsTheSelectionOrGivesUp() async {
-    let selected = store(studying())
-    await selected.send(.placeStationTapped("Les Halles")) {
-      $0.placePick = "Les Halles"
-      $0.placePickedAt = Date(timeIntervalSince1970: 1_000)
-    }
-    await selected.send(.revealTapped) {
       $0.isRevealed = true
       $0.revealedAt = Date(timeIntervalSince1970: 1_000)
     }
+    #expect(!store.state.isPlacePending)
+    await store.send(.placeStationTapped("Châtelet"))
+  }
 
-    let none = store(studying())
-    await none.send(.revealTapped) {
+  /// AC 18: Show answer without a pick reveals with none (gave up).
+  @Test func showAnswerWithoutAPickGivesUp() async {
+    let store = store(studying())
+    await store.send(.revealTapped) {
       $0.isRevealed = true
       $0.revealedAt = Date(timeIntervalSince1970: 1_000)
     }
@@ -103,7 +61,6 @@ struct StudyPlaceTests {
   @Test func theNextCardStartsUnselected() async {
     var state = studying()
     state.placePick = "Les Halles"
-    state.placePickedAt = Date(timeIntervalSince1970: 1_000)
     state.isRevealed = true
     let store = store(state) { [laDefense] in
       $0.apiClient.review = { id, rating in
@@ -123,7 +80,6 @@ struct StudyPlaceTests {
       $0.cards.removeFirst()
       $0.history = [.init(card: self.laDefense, rating: .again)]
       $0.placePick = nil
-      $0.placePickedAt = nil
     }
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
@@ -153,9 +109,6 @@ struct StudyPlaceTests {
     }
     await store.send(.placeStationTapped("La Défense")) {
       $0.placePick = "La Défense"
-      $0.placePickedAt = Date(timeIntervalSince1970: 1_000)
-    }
-    await store.send(.revealTapped) {
       $0.isRevealed = true
       $0.revealedAt = Date(timeIntervalSince1970: 1_000)
     }
@@ -168,7 +121,6 @@ struct StudyPlaceTests {
       $0.cards.removeFirst()
       $0.history = [.init(card: self.laDefense, rating: .good)]
       $0.placePick = nil
-      $0.placePickedAt = nil
     }
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)

@@ -61,7 +61,9 @@ struct StudyCardView: View {
       )
       // Off unless `canRate` (so never while editing); a pan needs movement, so taps pass through.
       .gesture(
-        RatingPan(isEnabled: canRate, isScrollable: isCardScrollable && card.transit?.place == nil) { start, translation in
+        RatingPan(
+          isEnabled: canRate, isScrollable: isCardScrollable && card.transit?.place == nil && card.geo == nil
+        ) { start, translation in
           touchDown = start
           reward = nil
           store.send(.swipeChanged(fraction: swipeFraction(translation)))
@@ -118,10 +120,12 @@ struct StudyCardView: View {
     }
   }
 
-  /// A place card's own layout (spec 051), else the card in its scroll view.
+  /// A place or location card's own layout (specs 051, 056), else the card in its scroll view.
   @ViewBuilder
   private func cardContent(lift: CGFloat) -> some View {
-    if let transit = card.transit, let place = transit.place {
+    if let geo = card.geo {
+      locationCard(geo)
+    } else if let transit = card.transit, let place = transit.place {
       placeCard(transit, place)
     } else {
       ScrollViewReader { proxy in
@@ -551,8 +555,10 @@ struct StudyCardView: View {
       placeResult(place)
     }
     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-    // Selecting a dot and moving the selection; confirming is felt as the reveal.
-    .sensoryFeedback(.selection, trigger: isPast ? nil : store.placePick) { _, new in new != nil }
+    // The answering tap: picking a dot reveals the card at once.
+    .sensoryFeedback(.impact(weight: .medium, intensity: 1), trigger: isPast ? nil : store.placePick) { _, new in
+      new != nil
+    }
     .onAppear {
       if !isPast { store.send(.cardAppeared(card.id)) }
     }
@@ -563,32 +569,158 @@ struct StudyCardView: View {
 
   /// The map once its network's map is here; a spinner until then, or the error and a retry, in the same frame.
   private func placeMap(_ place: TransitPlace) -> some View {
-    ZStack {
+    mapSlot(isFailed: store.networkMapFailed, retry: .networkMapRetryTapped, idPrefix: "study.place") {
       if let map = store.networkMaps[place.version] {
         PlaceMap(
           map: map,
-          selected: isRevealed ? nil : store.placePick,
           pick: isRevealed && !isPast && store.placePick != place.station ? store.placePick : nil,
           answer: isRevealed ? place.station : nil,
           hiddenPlaces: place.hiddenPlaces
-        ) { store.send(.placeStationTapped($0)) }
-      } else if store.networkMapFailed {
+        ) { sendAnimated(.placeStationTapped($0)) }
+      }
+    }
+    .placeMapFrame()
+  }
+
+  /// A map's slot: `content` once it has its map, else the error and a retry when it failed, else a spinner.
+  private func mapSlot<Map: View>(
+    isFailed: Bool, retry: StudyFeature.Action, idPrefix: String, @ViewBuilder content: () -> Map?
+  ) -> some View {
+    ZStack {
+      if let map = content() {
+        map
+      } else if isFailed {
         VStack(spacing: Theme.Spacing.s) {
           Text("Couldn't load the map.")
             .font(.footnote)
             .foregroundStyle(Theme.secondaryInk)
-          Button("Try again") { store.send(.networkMapRetryTapped) }
+          Button("Try again") { store.send(retry) }
             .buttonStyle(.bordered)
             .tint(Theme.ink)
-            .accessibilityIdentifier("study.place.retry")
+            .accessibilityIdentifier("\(idPrefix).retry")
         }
       } else {
         ProgressView()
-          .accessibilityIdentifier("study.place.loading")
+          .accessibilityIdentifier("\(idPrefix).loading")
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .placeMapFrame()
+  }
+
+  /// A location card (spec 056) in 054's layout: on a place-it card the name over the map, on a name-it card the map
+  /// alone with its marker; the pair centred in the stage and lifted to the optical centre, the answer row hanging
+  /// under the map, so nothing moves on reveal. Out of the card's scroll view: the map pans. `study.front` wraps the
+  /// name and the map; `study.back` is the answer row.
+  private func locationCard(_ geo: Geo) -> some View {
+    VStack(spacing: 0) {
+      Spacer(minLength: 0)
+      // A hidden copy of the answer row above balances the real one under the map: the pair stays centred, and
+      // nothing moves on reveal (both grow alike). Siblings, so `study.back` stays out of `study.front`.
+      geoAnswer(geo)
+        .hidden()
+        .accessibilityHidden(true)
+        .padding(.bottom, Theme.Station.placeAnswerGap)
+      VStack(spacing: Theme.Station.placeMapGap) {
+        if geo.angle == .place {
+          // Recedes on reveal, as every card's question (spec 017 #17).
+          Text(card.fields["name"] ?? "")
+            .font(.cardFace)
+            .animation(Theme.Motion.standard) { $0.foregroundStyle(isRevealed ? Theme.recededInk : Theme.ink) }
+            .multilineTextAlignment(.center)
+            .balancedLines()
+            .accessibilityIdentifier("study.geo.name")
+        }
+        geoMap(geo)
+          .frame(minHeight: Theme.Station.placeMapMinHeight, maxHeight: Theme.Station.placeMapHeight)
+      }
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("study.front")
+      .layoutPriority(1)
+      geoAnswer(geo)
+        .padding(.top, Theme.Station.placeAnswerGap)
+      Spacer(minLength: 0)
+    }
+    .padding(.bottom, 2 * Theme.Station.placeOpticalLift)
+    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    // Dropping and moving the pin; confirming is felt with the inhale's release (`StudyView`).
+    .sensoryFeedback(.impact(weight: .light), trigger: isPast ? nil : store.geoPin) { _, new in new != nil }
+    .onAppear {
+      if !isPast { store.send(.cardAppeared(card.id)) }
+    }
+    // A new card starts from its own start view, and fades in as every card does.
+    .id(card.id)
+    .transition(.asymmetric(insertion: AnyTransition.opacity.animation(Theme.Motion.standard), removal: .identity))
+  }
+
+  /// The map once its area map is here; a spinner until then, or the error and a retry, in the same slot.
+  private func geoMap(_ geo: Geo) -> some View {
+    let canPin = geo.angle == .place && !isPast
+    return mapSlot(isFailed: store.areaMapFailed, retry: .areaMapRetryTapped, idPrefix: "study.geo") {
+      if let map = store.areaMaps[geo.version] {
+        GeoMap(
+          map: map, start: geo.start, target: GeoMath.project(map, lat: geo.lat, lon: geo.lon), pin: geoPin(on: map, geo),
+          answer: isRevealed ? card.fields["name"] ?? "" : nil, labelsAnswer: geo.angle == .place,
+          showsMarker: geo.angle == .name,
+          onTap: canPin ? { store.send(.geoMapTapped($0)) } : nil,
+          onPinTap: { if canPin { sendAnimated(.geoPinTapped) } }
+        )
+      }
+    }
+    .mapCardFrame()
+    // The screen's left edge stays the back swipe's (spec 038): the map's pan never starts there.
+    .overlay(alignment: .leading) {
+      Color.clear.frame(width: Theme.Pop.edge).contentShape(.rect)
+    }
+  }
+
+  /// The pin to draw: the user's while hidden; once revealed, the confirmed pick unless it was right (it fades out as
+  /// the answer comes in). A past card shows the answer alone (spec 038).
+  private func geoPin(on map: AreaMap, _ geo: Geo) -> CGPoint? {
+    guard !isPast, let pin = store.geoPin else { return nil }
+    return isRevealed && GeoMath.verdict(map: map, target: geo, pick: pin) == "Right" ? nil : pin
+  }
+
+  /// The answer row, once revealed: a place-it card's result ("Right", "Close · 34 km away", "340 km away"; nothing
+  /// after a give-up), a name-it card's name in the card's answer style.
+  private func geoAnswer(_ geo: Geo) -> some View {
+    let verdict =
+      isRevealed && !isPast && geo.angle == .place
+      ? store.areaMaps[geo.version].flatMap { GeoMath.verdict(map: $0, target: geo, pick: store.geoPin) } : nil
+    // The empty siblings keep `study.back` a container, as `placeResult`'s: with one child the two would merge.
+    return ZStack {
+      Text("Right").hidden().accessibilityHidden(true)
+      Color.clear.frame(width: 0, height: 0).accessibilityElement().accessibilityHidden(true)
+      if isRevealed {
+        switch geo.angle {
+        case .place:
+          if let verdict {
+            Self.verdictText(verdict)
+              .font(Theme.Station.placeResultFont)
+              .lineLimit(1)
+              .accessibilityIdentifier("study.geo.result")
+          }
+        case .name:
+          Text(card.fields["name"] ?? "")
+            .font(.cardAnswer)
+            .foregroundStyle(Theme.ink)
+            .multilineTextAlignment(.center)
+            .lineLimit(2)
+            .balancedLines()
+            // On the text itself, as `mapAnswer`'s: a container holding one element merges into it.
+            .accessibilityIdentifier("study.back")
+        }
+      }
+    }
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("study.back")
+  }
+
+  /// The verdict word in ink, its distance in secondary ink: "Close · 34 km away" reads as a result and its detail.
+  static func verdictText(_ verdict: String) -> Text {
+    if verdict == "Right" { return Text(verdict).foregroundStyle(Theme.ink) }
+    let close = "Close"
+    guard verdict.hasPrefix(close) else { return Text(verdict).foregroundStyle(Theme.secondaryInk) }
+    return Text("\(Text(close).foregroundStyle(Theme.ink))\(Text(verdict.dropFirst(close.count)).foregroundStyle(Theme.secondaryInk))")
   }
 
   /// "Right" in ink, "You picked … · … km away" in secondary ink, or nothing after a give-up or before the reveal.

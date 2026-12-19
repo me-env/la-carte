@@ -85,7 +85,7 @@ extension StudyFeature {
       events.append(.failed(.queue, error))
     case let .ladderResponse(.failure(error), _):
       events.append(.failed(.stats, error))
-    case .revealTapped, .cardTapped, .placeStationTapped:
+    case .revealTapped, .cardTapped, .placeStationTapped, .geoPinTapped:
       guard state.isRevealed, trail.revealedAt == nil, let cardID = trail.shownCardID else { break }
       state.activityTrail.revealedAt = now
       events.append(.answerRevealed(cardID: cardID, msSinceShown: Self.milliseconds(from: trail.shownAt, to: now)))
