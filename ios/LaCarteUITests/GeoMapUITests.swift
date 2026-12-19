@@ -264,6 +264,7 @@ final class GeoMapUITests: XCTestCase {
       XCTAssertEqual(answer.label, "Lyon", "Right: answer label")
       XCTAssertFalse(el(app, "study.geo.pick").exists, "Right: a pick mark")
       XCTAssertFalse(el(app, "study.geo.pin").exists, "Right: the pin kept")
+      assertResultInBack(app)
       assertRatings(app)
       Thread.sleep(forTimeInterval: 1.2)
       assertNotHeld(app, paper: palette.background, "Right")
@@ -495,6 +496,10 @@ final class GeoMapUITests: XCTestCase {
           return rows == cards
         }
         XCTAssertEqual(rows, cards, "\(place.name): cards")
+        for card in cards {  // AC 26 ids: `editor.location.cards.place` / `.name`
+          let id = "editor.location.cards." + (card == "Place it" ? "place" : "name")
+          XCTAssertEqual(el(app, id).label, card, "\(place.name): \(id)")
+        }
         XCTAssertFalse(el(app, "editor.save").exists, "\(place.name): a Save button on a read-only note")
         XCTAssertEqual(app.textFields.count + app.textViews.count, 0, "\(place.name): editable fields")
         XCTAssertTrue(accessibilityTexts(app, containing: place.name).count >= 1, "\(place.name): name not shown")
@@ -737,6 +742,15 @@ final class GeoMapUITests: XCTestCase {
     }
   }
 
+  /// The place card's result line (`study.geo.result`, spec 056 #15–17) sits in the answer row under the map. AC 19
+  /// names `study.back` for the name card only, so here it is logged, not asserted.
+  @MainActor
+  private func assertResultInBack(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+    let result = el(app, "study.geo.result"), back = el(app, "study.back"), map = el(app, "study.geo").frame
+    note("result row: result \(result.frame), study.back \(back.exists ? "\(back.frame)" : "missing"), map \(map)")
+    XCTAssertGreaterThan(result.frame.midY, map.maxY, "the result line is not under the map", file: file, line: line)
+  }
+
   @MainActor
   private func theme(_ appearance: XCUIDevice.Appearance) -> String {
     // Locally the simulator's dark switch doesn't always reach a freshly launched app (docs/testing.md): force it.
@@ -766,6 +780,7 @@ final class GeoMapUITests: XCTestCase {
     XCTAssertTrue(pick.waitFor(timeout: 3), "no study.geo.pick", file: file, line: line)
     XCTAssertEqual(answer.label, place.name, "answer label", file: file, line: line)
     XCTAssertEqual(pick.label, "Your pin", "pick label", file: file, line: line)
+    assertResultInBack(app, file: file, line: line)
     assertRatings(app, file: file, line: line)
     Thread.sleep(forTimeInterval: 1.2)
     let text = result.label
