@@ -64,8 +64,8 @@ attributes in `TransitCard.svelte`).
   `#62259D` 1.88:1 on dark). Below the floor the fix is a 1 pt `recededInk` edge, never a recolour (none needed in v1).
 - Our own drawing in the system font: never an operator's map artwork or typeface (e.g. RATP's Parisine).
 - Sizes: spec 039 "Design notes" (`TransitStrip`, `LineRoundel`, lines card).
-- Station map (spec 049): strokes, dot rings and roundels in data colours, unaltered; base layers (`mapWater`,
-  `mapPark`, `mapRoadColor`), the line casing (`background`), labels and the target in tokens; same 1.5:1 floor,
+- Station map (spec 049): strokes, dot rings and roundels in data colours, unaltered; base layers (`mapSea` water with a
+  `mapCoast` shore, `mapPark`, `mapRoadColor`; spec 057), the line casing (`background`), labels and the target in tokens; same 1.5:1 floor,
   held over water and parks by the casing.
 
 | Type | Font | Use |
@@ -201,8 +201,11 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
     thickens roads. Marks (selected, pick, answer) and labels keep a fixed size.
   - **Every dot alike and neutral** (paper fill, `secondaryInk` ring): no colour, no interchange size, no name while
     hidden. Landmarks only from `placeMinPlaceZoom` (3×), 049's place style, dropped on collision.
-  - **A hard frame, not a fade.** `Radius.photo` continuous rect + 1 pt `hairline`: a clean edge reads as "move me".
-    The map's paper is the card's paper, so the selection tint shows through it.
+  - **No frame, a fade (spec 057).** The place card's map runs full width and fades on all four sides
+    (`.mapCardFrame()`, 056 revision 2); in 049's square (052) the map drawing fades over `mapFade` (20) with the
+    target, names and roundels opaque. No border, hairline or radius. Water is 056's lake (`mapSea` + 1.5 pt
+    `mapCoast` shore), parks `mapPark`, both shaped by `GeoShape` per zoom half-octave. The map's paper is the
+    card's paper.
   - **Pending = tint + solid dot.** A selected dot is a 16 pt `ink` dot with a 3 pt paper halo; the whole card
     (map included) cross-fades to `placeTint`, one step deeper than the paper, never a hue. The solid dot alone
     carries the state under Increase Contrast.
