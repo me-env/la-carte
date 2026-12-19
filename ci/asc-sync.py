@@ -305,7 +305,7 @@ def md5(p: Path) -> str:
     return hashlib.md5(p.read_bytes()).hexdigest()
 
 
-def upload(kind: str, set_rel: str, set_id: str, f: Path, extra: dict | None = None, poster: str = "") -> str:
+def upload(kind: str, set_rel: str, set_id: str, f: Path, extra: dict | None = None) -> str:
     """Reserve, upload the parts, commit. Returns the asset id."""
     data = f.read_bytes()
     attrs = {"fileName": f.name, "fileSize": len(data)} | (extra or {})
@@ -320,10 +320,15 @@ def upload(kind: str, set_rel: str, set_id: str, f: Path, extra: dict | None = N
         except urllib.error.HTTPError as e:
             fail(f"upload of {f.name}: HTTP {e.code}")
     commit = {"uploaded": True, "sourceFileChecksum": md5(f)}
-    if kind == "appPreviews":
-        commit["previewFrameTimeCode"] = poster or POSTER
     call("PATCH", f"/v1/{kind}/{res['id']}", {"data": {"type": kind, "id": res["id"], "attributes": commit}})
     return res["id"]
+
+
+def set_poster(ids: list[str], poster: str) -> None:
+    """App Store Connect keeps its own poster frame (5 s) until a preview is processed: set ours after."""
+    for i in ids:
+        call("PATCH", f"/v1/appPreviews/{i}",
+             {"data": {"type": "appPreviews", "id": i, "attributes": {"previewFrameTimeCode": poster}}})
 
 
 def wait_delivered(kind: str, ids: list[str], minutes: int) -> bool:
@@ -384,9 +389,15 @@ def sync_media(loc: dict, media: Path) -> tuple[int, bool]:
             log(f"= {type_value}: no {kind} in the manifest, current ones kept ({len(existing)})")
             continue
         if [x["attributes"]["sourceFileChecksum"] for x in existing] == [md5(f) for f in files] and all(
-                x["attributes"]["assetDeliveryState"]["state"] == "COMPLETE"
-                and x["attributes"].get("previewFrameTimeCode", poster) == poster for x in existing):
-            log(f"= {type_value}: {len(files)} {kind} unchanged")
+                x["attributes"]["assetDeliveryState"]["state"] == "COMPLETE" for x in existing):
+            off = [x["id"] for x in existing if x["attributes"].get("previewFrameTimeCode", poster) != poster]
+            if off:  # same files, only the poster frame differs (e.g. the upload run timed out before setting it)
+                CHANGES.append(f"{type_value} poster frame")
+                log(f"{'would ' if DRY else ''}set {type_value} poster frame to {poster}")
+                if not DRY:
+                    set_poster(off, poster)
+            else:
+                log(f"= {type_value}: {len(files)} {kind} unchanged")
             continue
         names = ", ".join(f.name for f in files)
         CHANGES.append(f"replace {type_value}")
@@ -400,10 +411,11 @@ def sync_media(loc: dict, media: Path) -> tuple[int, bool]:
         for x in existing:  # a set holds at most 10: free it first (a failed run is fixed by the next one)
             call("DELETE", f"/v1/{kind}/{x['id']}")
         extra = {"mimeType": "video/mp4"} if kind == "appPreviews" else None
-        ids = [upload(kind, set_kind, s["id"], f, extra, poster) for f in files]
+        ids = [upload(kind, set_kind, s["id"], f, extra) for f in files]
         call("PATCH", f"/v1/{set_kind}s/{s['id']}/relationships/{kind}",
              {"data": [{"type": kind, "id": i} for i in ids]})
-        wait_delivered(kind, ids, 20 if kind == "appPreviews" else 10)
+        if wait_delivered(kind, ids, 20 if kind == "appPreviews" else 10) and kind == "appPreviews":
+            set_poster(ids, poster)  # not delivered yet: the next run sets it
         log(f"✓ {type_value}: {len(ids)} {kind} uploaded")
     return len(shots), bool(preview)
 
