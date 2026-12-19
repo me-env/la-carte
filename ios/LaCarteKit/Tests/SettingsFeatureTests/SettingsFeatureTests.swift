@@ -205,19 +205,20 @@ struct SettingsFeatureTests {
   }
 
   @Test func tappingAThemeStoresItAndANewLaunchReadsItBack() async {
-    let store = TestStore(initialState: SettingsFeature.State()) {
-      SettingsFeature()
-    }
+    await withFreshDefaults { defaults in
+      let store = TestStore(initialState: SettingsFeature.State()) {
+        SettingsFeature()
+      }
 
-    await store.send(.themeTapped(.forest)) {
-      $0.$theme.withLock { $0 = .forest }
+      await store.send(.themeTapped(.forest)) {
+        $0.$theme.withLock { $0 = .forest }
+      }
+      await store.send(.themeTapped(.light)) {
+        $0.$theme.withLock { $0 = .light }
+      }
+      #expect(defaults.string(forKey: AppTheme.storageKey) == "light")
+      #expect(SettingsFeature.State().theme == .light)
     }
-    await store.send(.themeTapped(.light)) {
-      $0.$theme.withLock { $0 = .light }
-    }
-    @Dependency(\.defaultAppStorage) var defaults
-    #expect(defaults.string(forKey: "theme") == "light")
-    #expect(SettingsFeature.State().theme == .light)
   }
 
   /// `-theme forest` lands in UserDefaults as the raw string, which is what the key reads.
@@ -281,20 +282,21 @@ struct SettingsFeatureTests {
   }
 
   @Test func aiAppDefaultsToVibeAndAPickIsStoredForTheNextLaunch() async {
-    #expect(SettingsFeature.State().aiApp == .vibe)
-    let store = TestStore(initialState: SettingsFeature.State()) {
-      SettingsFeature()
-    }
+    await withFreshDefaults { defaults in
+      #expect(SettingsFeature.State().aiApp == .vibe)
+      let store = TestStore(initialState: SettingsFeature.State()) {
+        SettingsFeature()
+      }
 
-    await store.send(.aiAppPicked(.claude)) {
-      $0.$aiApp.withLock { $0 = .claude }
+      await store.send(.aiAppPicked(.claude)) {
+        $0.$aiApp.withLock { $0 = .claude }
+      }
+      await store.send(.aiAppPicked(.copyOnly)) {
+        $0.$aiApp.withLock { $0 = .copyOnly }
+      }
+      #expect(defaults.string(forKey: AIApp.storageKey) == "copyOnly")
+      #expect(SettingsFeature.State().aiApp == .copyOnly)
     }
-    await store.send(.aiAppPicked(.copyOnly)) {
-      $0.$aiApp.withLock { $0 = .copyOnly }
-    }
-    @Dependency(\.defaultAppStorage) var defaults
-    #expect(defaults.string(forKey: "aiApp") == "copyOnly")
-    #expect(SettingsFeature.State().aiApp == .copyOnly)
   }
 
   @Test func thePickerListsTheSixChoicesInOrder() {
@@ -322,5 +324,18 @@ struct SettingsFeatureTests {
     await store.send(.tokensTapped) {
       $0.tokens = AccessTokensFeature.State()
     }
+  }
+
+  /// Runs `body` on a named suite owned by this run: the default test store (a file-path suite, cached per test ID
+  /// so shared by repetitions) once read back the previous pick on CI (run 50025731058).
+  func withFreshDefaults(_ body: @MainActor (UserDefaults) async -> Void) async {
+    let suite = "SettingsFeatureTests-\(UUID().uuidString)"
+    await withDependencies {
+      $0.defaultAppStorage = UserDefaults(suiteName: suite)!
+    } operation: {
+      @Dependency(\.defaultAppStorage) var defaults
+      await body(defaults)
+    }
+    UserDefaults.standard.removePersistentDomain(forName: suite)
   }
 }
