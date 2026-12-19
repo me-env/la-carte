@@ -4,7 +4,8 @@ import XCTest
 /// which serves two place cards first (La Défense, isolated; then Châtelet, dense), then the 049 map cards. Stations are
 /// tapped at 1× from the shared fixture (`api/tests/fixtures/place/paris-network-map.json`, version 1ed318636b85) with
 /// decision 6's formula on `study.place`'s frame. The viewport model, hit test, framing, distance text and fetch-once
-/// rule are the engineers' unit tests (AC 21, 22); here: the screen, the tint, the gestures on real UIKit (AC 11-20, 23).
+/// rule are the engineers' unit tests (AC 21, 22); here: the screen, the pending inhale (tint under Reduce Motion), the
+/// gestures on real UIKit (AC 11-20, 23). Launched with `-uiTesting`: the held screen is still (breath paused).
 /// Dynamic Type and VoiceOver are deferred (docs/testing.md). `_liveAPI` imports Paris line 1 with `place` into the
 /// empty e2e API and removes it again (net zero).
 final class PlaceMapUITests: XCTestCase {
@@ -34,9 +35,8 @@ final class PlaceMapUITests: XCTestCase {
   func testPlace_study() {
     for appearance in [XCUIDevice.Appearance.light, .dark] {
       XCUIDevice.shared.appearance = appearance
-      let scheme = appearance == .dark ? "dark" : "light"
       let palette = Palette.of(appearance)
-      let app = launch(api: .mockStationMap)
+      let app = launch(api: .mockStationMap, arguments: ["-uiTesting"])
 
       // AC 11: name, one filled roundel, the map fitted, Show answer; no selection, no rating, no name on the map.
       waitForStation(app, "La Défense")
@@ -51,11 +51,11 @@ final class PlaceMapUITests: XCTestCase {
       assertHidden(app, "after an empty / off-map tap")
       assertPaper(app, palette.background, "nothing selected")
 
-      // AC 13: tapping a dot selects it, the whole screen takes placeTint, nothing is revealed.
+      // AC 13: tapping a dot selects it, the whole screen draws in on black ("Pending: Inhale"), nothing is revealed.
       tap(app, at: point(app, "Pont de Neuilly"))
       assertSelected(app, at: "Pont de Neuilly")
       assertHidden(app, "after selecting")
-      assertPaper(app, Self.tint[scheme]!, "selected")
+      assertHeld(app, "selected")
       Thread.sleep(forTimeInterval: 0.4)
       snapshot("study-place-selected-ladefense", appearance: appearance)
 
@@ -134,7 +134,7 @@ final class PlaceMapUITests: XCTestCase {
       // AC 13 / 14: select Les Halles at 1× (the dot 6 pt from Châtelet); a pinch keeps the selection.
       tap(app, at: point(app, "Les Halles"))
       assertSelected(app, at: "Les Halles")
-      assertPaper(app, Self.tint[scheme]!, "Châtelet selected")
+      assertHeld(app, "Châtelet selected")
       el(app, "study.place").pinch(withScale: 2, velocity: 2)
       Thread.sleep(forTimeInterval: 1.0)
       XCTAssertTrue(el(app, "study.place.selected").exists, "a pinch dropped the selection")
@@ -199,7 +199,7 @@ final class PlaceMapUITests: XCTestCase {
   func testPlace_gaveUpAndHiddenLongPress() {
     for appearance in [XCUIDevice.Appearance.light, .dark] {
       XCUIDevice.shared.appearance = appearance
-      let app = launch(api: .mockStationMap)
+      let app = launch(api: .mockStationMap, arguments: ["-uiTesting"])
       waitForStation(app, "La Défense")
       Thread.sleep(forTimeInterval: 0.6)
 
@@ -240,7 +240,7 @@ final class PlaceMapUITests: XCTestCase {
   @MainActor
   func testPlace_loadingAndError() {
     XCUIDevice.shared.appearance = .light
-    var app = launch(api: .mockStationMap, environment: ["LA_CARTE_LATENCY_MS": "4000"])
+    var app = launch(api: .mockStationMap, arguments: ["-uiTesting"], environment: ["LA_CARTE_LATENCY_MS": "4000"])
     XCTAssertTrue(el(app, "study.place.loading").waitFor(timeout: 20), "no study.place.loading while the map loads")
     XCTAssertTrue(el(app, "study.place.station").exists, "the name isn't shown while the map loads")
     Thread.sleep(forTimeInterval: 0.3)
@@ -249,7 +249,7 @@ final class PlaceMapUITests: XCTestCase {
     XCTAssertFalse(el(app, "study.place.loading").exists, "spinner still shown with the map")
     app.terminate()
 
-    app = launch(api: .mockStationMap, arguments: ["-mapFails", "1"])
+    app = launch(api: .mockStationMap, arguments: ["-uiTesting", "-mapFails", "1"])
     let retry = el(app, "study.place.retry")
     XCTAssertTrue(retry.waitFor(timeout: 15), "no study.place.retry after a failed map fetch")
     XCTAssertFalse(el(app, "study.place").exists, "a map shown on failure")
@@ -266,14 +266,14 @@ final class PlaceMapUITests: XCTestCase {
   @MainActor
   func testPlace_forest() {
     XCUIDevice.shared.appearance = .light
-    let app = launch(api: .mockStationMap, theme: "forest")
+    let app = launch(api: .mockStationMap, arguments: ["-uiTesting"], theme: "forest")
     waitForStation(app, "La Défense")
     Thread.sleep(forTimeInterval: 0.6)
     assertPaper(app, Palette.forest.background, "forest front")
     snapshot("study-place-front-forest", appearance: .light)
     tap(app, at: point(app, "La Défense"))
     assertSelected(app, at: "La Défense")
-    assertPaper(app, Self.tint["forest"]!, "forest selected")
+    assertHeld(app, "forest selected")
     Thread.sleep(forTimeInterval: 0.4)
     snapshot("study-place-selected-forest", appearance: .light)
     Thread.sleep(forTimeInterval: 0.4)
@@ -285,13 +285,38 @@ final class PlaceMapUITests: XCTestCase {
     app.terminate()
   }
 
+  // MARK: - AC 13 under Reduce Motion
+
+  /// Reduce Motion: no inhale; the selected station's card takes `placeTint`, the ring stays (static); back on reveal.
+  @MainActor
+  func testPlace_reduceMotion() {
+    XCUIDevice.shared.appearance = .light
+    setReduceMotion(true)
+    addTeardownBlock { @MainActor in self.setReduceMotion(false) }
+    let app = launch(api: .mockStationMap, arguments: ["-uiTesting"])
+    waitForStation(app, "La Défense")
+    tap(app, at: point(app, "La Défense"))
+    assertSelected(app, at: "La Défense")
+    assertPaper(app, Self.tint["light"]!, "reduce motion selected")
+    let ring = ringHits(app, around: point(app, "La Défense"), paper: Self.tint["light"]!)
+    note("reduce motion: ring hits \(ring)/8")
+    XCTAssertGreaterThanOrEqual(ring, 6, "reduce motion: no ring around the selected dot")
+    Thread.sleep(forTimeInterval: 0.4)
+    snapshot("study-place-selected-reduced", appearance: .light)
+    tap(app, at: point(app, "La Défense"))
+    waitForLabel(el(app, "study.place.result"), "Right")
+    Thread.sleep(forTimeInterval: 0.8)
+    assertPaper(app, Palette.light.background, "reduce motion revealed")
+    app.terminate()
+  }
+
   // MARK: - AC 24
 
   @MainActor
   func testPlace_editor() {
     for appearance in [XCUIDevice.Appearance.light, .dark] {
       XCUIDevice.shared.appearance = appearance
-      let app = launch(api: .mockStationMap)
+      let app = launch(api: .mockStationMap, arguments: ["-uiTesting"])
       let deck = el(app, "study.deck")
       XCTAssertTrue(deck.waitFor(timeout: 10), "study.deck missing")
       deck.tap()
@@ -340,7 +365,7 @@ final class PlaceMapUITests: XCTestCase {
     note("live map version \(map["version"] ?? "nil"), \(stations.count) stations")
 
     XCUIDevice.shared.appearance = .light
-    let app = launch(api: .live(url))
+    let app = launch(api: .live(url), arguments: ["-uiTesting"])
     waitForStation(app, "La Défense", timeout: 20)
     assertFront(app, "La Défense", roundels: ["1"])
     snapshot("study-place-live-front", appearance: .light)
