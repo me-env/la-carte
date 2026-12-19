@@ -614,6 +614,12 @@ struct StudyCardView: View {
   private func locationCard(_ geo: Geo) -> some View {
     VStack(spacing: 0) {
       Spacer(minLength: 0)
+      // A hidden copy of the answer row above balances the real one under the map: the pair stays centred, and
+      // nothing moves on reveal (both grow alike). Siblings, so `study.back` stays out of `study.front`.
+      geoAnswer(geo)
+        .hidden()
+        .accessibilityHidden(true)
+        .padding(.bottom, Theme.Station.placeAnswerGap)
       VStack(spacing: Theme.Station.placeMapGap) {
         if geo.angle == .place {
           // Recedes on reveal, as every card's question (spec 017 #17).
@@ -629,12 +635,9 @@ struct StudyCardView: View {
       }
       .accessibilityElement(children: .contain)
       .accessibilityIdentifier("study.front")
-      // Hangs under the map (the pair's bottom), out of the pair's layout.
-      .overlay(alignment: .bottom) {
-        geoAnswer(geo)
-          .alignmentGuide(.bottom) { $0[.top] - Theme.Station.placeAnswerGap }
-      }
       .layoutPriority(1)
+      geoAnswer(geo)
+        .padding(.top, Theme.Station.placeAnswerGap)
       Spacer(minLength: 0)
     }
     .padding(.bottom, 2 * Theme.Station.placeOpticalLift)
@@ -683,8 +686,9 @@ struct StudyCardView: View {
     let verdict =
       isRevealed && !isPast && geo.angle == .place
       ? store.areaMaps[geo.version].flatMap { GeoMath.verdict(map: $0, target: geo, pick: store.geoPin) } : nil
-    // The empty sibling keeps `study.back` a container: with one child the two would merge.
+    // The empty siblings keep `study.back` a container, as `placeResult`'s: with one child the two would merge.
     return ZStack {
+      Text("Right").hidden().accessibilityHidden(true)
       Color.clear.frame(width: 0, height: 0).accessibilityElement().accessibilityHidden(true)
       if isRevealed {
         switch geo.angle {
@@ -702,6 +706,8 @@ struct StudyCardView: View {
             .multilineTextAlignment(.center)
             .lineLimit(2)
             .balancedLines()
+            // On the text itself, as `mapAnswer`'s: a container holding one element merges into it.
+            .accessibilityIdentifier("study.back")
         }
       }
     }
