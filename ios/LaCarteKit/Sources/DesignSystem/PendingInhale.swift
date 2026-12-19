@@ -104,9 +104,12 @@ struct PendingInhale: ViewModifier {
   /// A resting breath: 3.6 s there and back, eased.
   private func breathe(_ held: Int, to target: CGFloat) {
     guard held == generation, isHeld else { return }
+    let start = ContinuousClock.now
     withAnimation(.easeInOut(duration: 1.8)) {
       scale = target
     } completion: {
+      // Off screen a breath completes at once: chaining on would spin the main thread.
+      guard ContinuousClock.now - start > .seconds(1) else { return }
       breathe(held, to: target == Self.deep ? Self.shallow : Self.deep)
     }
   }

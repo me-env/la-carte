@@ -356,6 +356,9 @@ struct ScreenColorTests {
   /// Spec 000 #4: the gallery on the theme's background, with its circle buttons on `surface`.
   @Test(arguments: looks)
   func gallery(_ look: Look) throws {
+    // Its inhale tiles held still, as in the other renders.
+    PendingInhale.isStill = true
+    defer { PendingInhale.isStill = false }
     let gallery = DesignSystemGalleryContent(showsGoogleButtons: false)  // the G's blue: `googleButton`
     let screen = try Screen(gallery.background(Theme.background), look, pointHeight: nil)
 
