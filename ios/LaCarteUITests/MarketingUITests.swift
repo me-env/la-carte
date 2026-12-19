@@ -378,7 +378,7 @@ final class MarketingUITests: XCTestCase {
     holdMark("word")
     el(app, "study.reveal").tap()
     waitForLabel(el(app, "study.back"), Self.word.back)
-    holdMark("word-answer", settle: 3.0)  // a long answer: build-app-store holds it 2.2 s
+    holdMark("word-answer", settle: 3.0)  // a long answer: build-app-store holds it 2.8 s
     thumbSwipe(app, variant: 0)
 
     waitForPhoto(el(app, "study.photo"))
@@ -576,6 +576,27 @@ final class MarketingUITests: XCTestCase {
     waitForLabel(el(app, "study.message"), "All caught up")
     settle(3.0)
     clipMark("finish-end")
+    app.terminate()
+    server.stop()
+  }
+
+  /// README still (`marketing/readme/more-light.png`, recorded with `--record`): the word card revealed, a drag held on
+  /// Easy, touched down low on the card so the ring (centred on the touch-down point) frames nothing. The preview hook
+  /// (`-studySwipePreview`) centres the ring on the card, over the answer. `build-demo.py --readme` takes the held
+  /// frame from the recording, after the `clip-ring-start` mark.
+  @MainActor func testMotion_5_ringHeld() throws {
+    let (server, app) = try motionDeck(  // 7 due, near the other README phones' counters
+      .light, [Self.word.front, "halcyon", "person", "Capital of Australia?", "luminous", "Au", "mellifluous"])
+    reveal(app, Self.word.front, Self.word.back)
+    clipMark("ring-start")
+    let card = el(app, "study.card").frame, w = card.width
+    let start = CGPoint(x: card.midX, y: app.frame.height * 0.74)
+    let path = TouchPath(start)
+    for i in 1...20 {  // 0.3 card widths right (Easy: over 0.235) in 0.5 s, after a 0.2 s press
+      path.move(to: CGPoint(x: start.x + 0.3 * w * Double(i) / 20, y: start.y), at: 0.2 + 0.5 * Double(i) / 20)
+    }
+    path.lift(at: 2.2)  // held 1.5 s
+    XCTAssertTrue(path.perform(), "ring drag not synthesized")
     app.terminate()
     server.stop()
   }
