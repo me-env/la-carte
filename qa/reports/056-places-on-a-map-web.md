@@ -1,8 +1,66 @@
-# QA: 056 Places on a map (web, 056c) + 051 "Pending: Inhale" on web place cards
+# QA: 056 Places on a map (web, 056c) + amended 051 place cards (station dot tap reveals at once)
 
 Verdict: **PASS**
-Date: 2026-12-19 · Branch `feat/056-web` (app at 8afdd48, + QA tests) · Playwright Chromium + WebKit (the config's
-two projects; each test runs at 390×844 touch and 1280 desktop), light and dark
+Date: 2026-12-19 · Branch `feat/056-web` (app at 8a4e6ab, + QA tests) · Playwright Chromium + WebKit (each test at
+390×844 touch and 1280 desktop), light and dark; forest and Reduce Motion at 390
+
+## Round 3 (r3): the 2026-12-17 amendment (specs 505aaf8; app aad5809, 8a4e6ab)
+Amended ACs: 051 13–15, 18–20, 23; 056 13 and 30. Inhale (hold, confirm) now applies only to 056's free pin. On a
+station place card, one tap on a dot reveals at once.
+
+Run: `scripts/web-e2e.sh 056-web-r3 geo.spec.ts place.spec.ts deck-filter.spec.ts` → **73 passed, 0 failed,
+5 skipped** (3.1 min). The skips are by design: in WebKit, the two load-error route tests, `place_forest_390` and
+two dark deck-filter renders.
+
+### Test changes (web/e2e)
+- `place.spec.ts`: the selected/held helpers are gone (`expectSelectedAt`, `expectStill`, `expectHeld`). New:
+  - `watchPending` / `expectNoPending` record every animation frame and DOM mutation from just before the tap until
+    the reveal settles. They fail if any of these ever shows: `study.place.selected`, `#app.inhale`, a scaled root,
+    the held ring, or a paper colour other than the background at the stage edge (catches a one-frame `placeTint`).
+  - `place_study`: a tap on empty map or off the map changes nothing; a 1× drag doesn't pan. One tap on La Défense
+    → Right at once. After zoom and pan, one tap on Les Halles → wrong at once, framed, "0.4 km away". Neither tap
+    shows a pending frame.
+  - `place_gaveUp`: Space, and now Enter, with no pick give up. A double tap / double-click on a dot reveals once
+    with that dot as the pick. The second tap opens neither the quick report nor the menu, the pick is unchanged and
+    no pending frame shows (AC 15).
+  - `place_forest_390`, `place_reduceMotion_390`: one tap reveals. Forest and light paper throughout, never the
+    tint.
+  - `place_inhaleBack_390` is removed; its Inhale cancel is covered on the pin by `geo_inhaleCancel_390`.
+  - `place_heldInput_1280` → `place_hiddenInput_1280`: after the same setup that made WebKit slow (empty-spot
+    click, name click, drag), clicks on the hidden station map stay < 150 ms, `+`/`-` zoom, text stays selectable,
+    and a double-click on a dot reveals once, < 500 ms wall (see below).
+- `geo.spec.ts` `geo_heldInput_1280` now holds the held-input regression from the old station test:
+  - a double-click while the pin is held must take < 300 ms wall (819 ms in WebKit before 8afdd48);
+  - it moves the pin, which stays under the pointer apart from the anchor re-target shift (≤ 5 px; theory 3.9 px);
+  - it confirms nothing;
+  - the text stays selectable while held.
+
+### Measurements (wall time from Playwright, `clickLag`)
+| | Chromium | WebKit |
+|---|---|---|
+| `geo_heldInput_1280`: 5 clicks moving the held pin | 7–13 ms | 7–31 ms |
+| `geo_heldInput_1280`: double-click while held | 6–9 ms | 8–24 ms |
+| `place_hiddenInput_1280`: 5 clicks on empty hidden station map | 8–35 ms | 9–78 ms |
+| Double-click on a hidden station dot (reveal + 2nd click) | 31–37 ms | 105–231 ms over 7 runs; 329 ms once under full-suite load |
+
+The WebKit station figure is the reveal render (framing, labels) on the main thread before the second click is
+handled. The result is still right: one reveal and no sheet, in every run. It is not the old held lag. The guard is
+set to 500 ms. See "Observations".
+
+### Screens opened (r3)
+`web-study-place-right-ladefense-{390,1280}-*`, `web-study-place-wrong-390-dark` (WebKit),
+`web-study-place-right-390-forest`, `web-study-place-wrong-reduced-390-light`, `web-study-place-doubletap-*`,
+`web-study-place-doubleclick-1280-light`, `web-study-geo-held-input-1280-light`.
+- Station cards: answer ring, receded pick with ×, both named, distance line and rating row, normal paper, no
+  inset or black margin.
+- The geo pin while held: rounded inset on black with the ring around the pin, as in r2.
+
+### Observations (not blocking)
+- WebKit desktop: a click that reveals a station card costs ≈ 100–230 ms on the main thread (Chromium ≈ 30 ms). The
+  spec sets no budget. It's visible only as a short delay before the second click of a double-click is handled.
+- Pre-existing since r2, 051 not 056: at 1280 the station map's base layer (roads, parks, water) ends in hard
+  vertical edges inside the wider frame, at about x 1015 and 1840 of 2560 in
+  `web-study-place-right-ladefense-1280-light`. The lines and dots are fine. For design-lead / backlog.
 
 ## Round 2 (r2): re-verification after the fixes
 Fixes under test: map style rev 2 (fac1fc0, f39b8d4), Pending: Inhale (61cf666, f39b8d4), the desktop light sidebar
@@ -61,7 +119,7 @@ and dark.
 - Japan, Korea and the China coast are soft curves at the world zoom.
 - Paris keeps its coloured tracks and parks, with no dots or labels.
 
-Runs (local, git-ignored): `qa/screenshots/056-web-r2/web/{chromium,webkit}/` (151 + 133 PNGs),
+Runs (local, git-ignored): r3 `qa/screenshots/056-web-r3/web/{chromium,webkit}/`, `056-web-r3-lag/` (WebKit repeat ×5); r2 `qa/screenshots/056-web-r2/web/{chromium,webkit}/` (151 + 133 PNGs),
 `qa/screenshots/056-web-r2-lag/` (the WebKit lag repeat, `--repeat-each=4`, 16/16 passed). The pre-fix control ran
 in a scratch worktree of acc96bd that has since been removed; its numbers are above.
 
@@ -82,7 +140,7 @@ flow below.
 |---|---|---|
 | 11 | PASS | Hidden place card: `study.geo.name` sits above the map and `study.reveal` below it. Start zoom = 100/half_width. The map's DOM has no `<text>`, marker or pin, and no name. The target sits 30–60 % of the half width from the centre (measured 0.29–0.61 tolerance). Loading spinner and error with Try again → map. `web-study-geo-place-front-*`, `web-study-geo-loading-390-light`, `web-study-geo-error-390-light` |
 | 12 | PASS | `+`/`-` and the wheel zoom (value "Zoom n%"); drag pans (name card); zoom never moves the pin |
-| 13 | PASS | A tap drops `study.geo.pin` at the tap (≤ 2 px, from `data-x/y`). Nothing is revealed and no non-GET request is sent. A tap elsewhere moves the pin. The screen inhales (below). `web-study-geo-place-pinned-*` |
+| 13 | PASS (r3) | A tap drops `study.geo.pin` at the tap (≤ 2 px, from `data-x/y`). Nothing is revealed and no non-GET request is sent. A tap elsewhere moves the pin. The screen inhales (below). `web-study-geo-place-pinned-*` |
 | 14 | PASS | Double tap (touch) / dblclick (desktop) on a geo map: the pin moves there and the card stays hidden. The confirm tap on the pin ≥ 0.3 s later reveals |
 | 15 | PASS | Strasbourg pin on its point → "Right", no pick, the screen let go. Frozen: wheel, `+`, drag and taps change nothing. `web-study-geo-place-right-*` |
 | 16 | PASS | Lyon ~40 km: "Close · 40 km away". Bordeaux ~150 km: "151 km away". The shown distance matches the haversine of the unprojected pin within 0.5 km, and the text matches decision 9's format. Answer and pick sit inside the 44/64 px margins; zoom ≤ start. `web-study-geo-place-close-*`, `web-study-geo-place-far-*` |
@@ -96,17 +154,17 @@ flow below.
 | 26 | PASS | `editor.location`: Lyon, "France", "45.7640° N, 4.8357° E", "Place it" and "Name it" cards, no inputs, no Save. Delete removes the note (404). The Add sheet offers basic and person only. `web-editor-location-{390,1280}-light` |
 | 27 | PASS | The filter lists Places (`deck.filter.location`). Only the location notes are listed, with the map name as subtitle (France / Paris). `web-deck-filter-places-*`, `web-deck-filter-menu-places-*` |
 | 29 | PASS (light/dark) | Coast, river and border tokens read correctly in light and dark (screens above). Forest is iOS-only per the spec's screen list |
-| 30 | PASS | Station place cards pass in both browsers at every size (r2); `place_study_1280` on WebKit passed 10/10 in r2. Strip, map and lines cards: station-map.spec passes |
+| 30 | PASS (r3) | Amended flow: one tap on a station dot reveals at once (Right / wrong), with no `study.place.selected`, no Inhale and no `placeTint` in any frame (`expectNoPending`), in both browsers, at every size, in light, dark, forest and Reduce Motion. A double tap reveals once. `web-study-place-wrong-*`, `-right-ladefense-*`, `-doubletap-*`. Strip, map and lines cards: station-map.spec passed in r2; unaffected by this change |
 
 ## Pending: Inhale (051 / 056 design notes), web
 | Check | Result | Evidence |
 |---|---|---|
-| `#app.inhale` while held; scale 0.962–0.974; black backdrop; corners 55 px under 640 px and 16 px above; dark rim at 13 % white; ring around the pick | PASS (station and location, both browsers) | `expectHeld` in geo/place specs; `web-study-geo-place-pinned-1280-dark`, `web-study-geo-world-pinned-390-dark`, `web-study-place-selected-*` |
-| Pick stays under the finger: the first pin lands at the tap and drifts ≤ 0.75 px over a 0.9 s breath. Taps while held (move, double tap, confirm) land where the finger is (unit point within 2 px) | PASS | `expectPinAt`, `expectStill` |
-| Removed on confirm (and `.inhale-out` gone ≈ 0.6 s later, scale 1), on back to the past card, and when the next card comes up | PASS | `expectLetGo`; `place_inhaleBack_390`, `geo_inhaleCancel_390`, `web-study-geo-inhale-back-390-light` |
+| `#app.inhale` while held; scale 0.962–0.974; black backdrop; corners 55 px under 640 px and 16 px above; dark rim at 13 % white; ring around the pick | PASS (location pin only since r3; station cards never hold) | `expectHeld` in geo.spec; `web-study-geo-place-pinned-1280-dark`, `web-study-geo-world-pinned-390-dark` |
+| Pick stays under the finger: the first pin lands at the tap and drifts ≤ 0.75 px over a 0.9 s breath. Taps while held (move, double tap, confirm) land where the finger is (unit point within 2 px) | PASS (r2; geo pin only now) | `expectPinAt` |
+| Removed on confirm (and `.inhale-out` gone ≈ 0.6 s later, scale 1), on back to the past card, and when the next card comes up | PASS | `expectLetGo`; `geo_inhaleCancel_390`, `web-study-geo-inhale-back-390-light` |
 | Cards sheet (compact) while held: the sheet covers the screen, unscaled. On close the screen is still held, with the pin still pending | PASS (held ⇔ pending) | `web-study-geo-inhale-deck-390-light`, `…-after-deck-…`. The spec's "leaving the screen" cancel isn't triggered by the sheet; it is harmless because the held screen isn't visible behind it |
-| Reduce Motion: no scale or backdrop; the paper takes `placeTint` (#E8EBE1) and goes back to the paper after the reveal; the ring is static at 55 % | PASS (station and location) | `geo_reduceMotion_390`, `place_reduceMotion_390`, `web-study-geo-place-pinned-reduced-390-light`, `web-study-place-selected-reduced-390-light` |
-| Forest: held with the rim, then let go | PASS (Chromium) | `web-study-place-selected-390-forest` |
+| Reduce Motion: no scale or backdrop; the paper takes `placeTint` (#E8EBE1) and goes back to the paper after the reveal; the ring is static at 55 % | PASS (location; station cards never tint, r3) | `geo_reduceMotion_390`, `web-study-geo-place-pinned-reduced-390-light`; `place_reduceMotion_390` asserts no tint frame |
+| Forest station card: one tap reveals Right, forest paper throughout (r3; the held forest rim is iOS-only per 056) | PASS (Chromium) | `web-study-place-right-390-forest` |
 
 ## Visual review
 - [x] Rev 2 line map: no box or hard edge on any side (phone and desktop, sidebar side included); coast reads stronger

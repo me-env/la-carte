@@ -783,7 +783,7 @@ test.describe(() => {
     allowConsole: webkitShot,
   });
 
-  test("geo_heldInput_1280: presses stay fast while held after a drag; zoom keys (Inhale, AC 12, 14)", async ({
+  test("geo_heldInput_1280: presses and a double-click stay fast while held after a drag; zoom keys; text selectable (Inhale, AC 12, 14)", async ({
     page,
     browserName,
   }) => {
@@ -825,8 +825,37 @@ test.describe(() => {
     await expectRingOn(page, "study.geo.pin", "moved pin");
     await shot(page, browserName, "web-study-geo-held-input-1280-light");
 
+    // A double-click while held (the bug's symptom, moved from place_heldInput_1280 since station cards no longer
+    // hold, 051 amended 2026-12-17): handled in < 300 ms wall (819 ms in WebKit before the fix), moves the pin under
+    // the pointer, confirms nothing.
+    const dblAt = { x: mid.x, y: mid.y + 60 };
+    const t0 = performance.now();
+    await page.mouse.dblclick(dblAt.x, dblAt.y);
+    const dbl = performance.now() - t0;
+    console.log(`double-click wall ${browserName} geo_heldInput_1280: ${dbl.toFixed(0)} ms`);
+    test.info().annotations.push({ type: `${browserName} double-click (ms)`, description: dbl.toFixed(0) });
+    expect(dbl, "double-click while held: input handled slowly").toBeLessThan(300);
+    await page.waitForTimeout(500);
+    await expectHidden(page, "double-click while held");
+    expect((await rootState(page)).inhale, "double-click let the screen go").toBe(true);
+    const pinAt = await boxCentre(page, "study.geo.pin");
+    // The pin lands at the pointer; then the anchor re-targets to it (051 "Anchor"), which shifts the held screen by
+    // (1 − s) / s × the anchor's move ≈ 0.033 × 117 px ≈ 3.9 px here: up to 5 px on screen is that re-target.
+    expect(Math.hypot(pinAt.x - dblAt.x, pinAt.y - dblAt.y), "double-click: pin not under the pointer").toBeLessThan(5);
+    await expectRingOn(page, "study.geo.pin", "double-clicked pin");
+
     const zoom = await zoomPct(page);
     await page.keyboard.press("+");
     await expect.poll(() => zoomPct(page), { message: "+ after mouse presses on the map" }).toBeGreaterThan(zoom);
+
+    // Text off the map stays selectable while held: drag across the place's name.
+    const name = (await id(page, "study.geo.name").boundingBox())!;
+    await page.mouse.move(name.x + 1, name.y + name.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(name.x + name.width - 1, name.y + name.height / 2, { steps: 5 });
+    await page.mouse.up();
+    const selected = await page.evaluate(() => getSelection()?.toString() ?? "");
+    expect(selected.length, `selected text: '${selected}'`).toBeGreaterThan(3);
+    await expectHidden(page, "text selection while held");
   });
 });
