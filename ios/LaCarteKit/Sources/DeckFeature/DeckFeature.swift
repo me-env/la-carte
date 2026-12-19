@@ -27,6 +27,9 @@ public struct DeckFeature {
     /// The last load with no search and no filter: clearing the search shows it at once instead of an empty list.
     var deck: IdentifiedArrayOf<Note>?
     var phase: Phase = .loading
+    /// The last load asked for the whole deck while a scope was on (the field emptied during a search): a Close right
+    /// after needs no second load (spec 058).
+    var isWholeDeckRequested = false
     /// Haptic trigger: bumps on every row deleted (spec 009a).
     var deletions = 0
     @Presents var destination: Destination.State?
@@ -125,6 +128,12 @@ public struct DeckFeature {
     var notes: [Note]
     /// The request's time, for the activity log (spec 058).
     var ms: Int
+
+    /// Whether these notes are what the screen asks for: its search and scope, or the whole deck for an empty search
+    /// (the scope's notes are a slice of it).
+    func answers(_ state: State) -> Bool {
+      query == state.query && (filter == state.filter || query.isEmpty && filter == nil)
+    }
   }
 
   @Dependency(\.activity) var activity
@@ -133,7 +142,7 @@ public struct DeckFeature {
 
   private enum CancelID { case load }
 
-  /// How long typing in, clearing or closing the search waits before asking the server.
+  /// How long typing waits before asking the server.
   static let debounce = Duration.seconds(0.3)
 
   public init() {}
@@ -143,22 +152,25 @@ public struct DeckFeature {
     Reduce { state, action in
       switch action {
       case .binding(\.query):
-        if state.query.isEmpty {
-          showCachedDeck(&state)
-        }
-        return loadNotes(&state, after: Self.debounce)
+        guard state.query.isEmpty else { return loadNotes(&state, after: Self.debounce) }
+        showCachedDeck(&state)
+        // Close empties the field before or after ending the search (spec 058), sometimes twice, and the end of the
+        // search can come a second later on a busy device. Emptying the field loads the whole deck whatever the
+        // scope, so a Close that empties the field first needs no second load.
+        guard state.isSearching else { return .none }
+        return loadNotes(&state, wholeDeck: true)
 
       case .binding(\.filter):
         return filterChanged(&state)
 
-      // Close sends the empty field and the end of the search, each twice (spec 058): both go through the typing
-      // debounce, so the last one replaces the others before any request is sent.
+      // Close: back to the whole deck in one step and one load, unless emptying the field already asked for it.
       case .binding(\.isSearching):
-        guard !state.isSearching, state.filter != nil else { return .none }
+        guard !state.isSearching, state.filter != nil || !state.query.isEmpty else { return .none }
+        let isRequested = state.query.isEmpty && state.isWholeDeckRequested
         state.filter = nil
         state.query = ""
         showCachedDeck(&state)
-        return loadNotes(&state, after: Self.debounce)
+        return isRequested ? .none : loadNotes(&state)
 
       case .showAllButtonTapped:
         state.filter = nil
@@ -207,15 +219,20 @@ public struct DeckFeature {
         )
 
       case let .notesResponse(.success(loaded)):
-        guard loaded.query == state.query, loaded.filter == state.filter else {
-          // Loads sent in the same instant (Close sets the field, then the filter) start in any order, so the
-          // cancel-in-flight can keep an older one and cancel the current one: ask again for what the screen shows.
+        guard loaded.answers(state) else {
+          // Loads sent in the same instant start in any order, so the cancel-in-flight can keep an older one and
+          // cancel the current one: ask again for what the screen shows.
           return loadNotes(&state)
         }
-        state.notes = IdentifiedArray(uniqueElements: loaded.notes)
+        // A repeated id would trap `uniqueElements`: keep the first.
+        let notes = IdentifiedArray(loaded.notes, uniquingIDsWith: { first, _ in first })
         state.phase = .loaded
-        if state.query.isEmpty, state.filter == nil {
-          state.deck = state.notes
+        if loaded.filter == nil, state.query.isEmpty {
+          state.deck = notes
+          let filter = state.filter
+          state.notes = notes.filter { $0.isShown(by: filter) }
+        } else {
+          state.notes = notes
         }
         return .none
 
@@ -263,7 +280,7 @@ public struct DeckFeature {
   /// Spec 029: what a deck action tells the activity log; never the search text.
   private func activityEvent(_ action: Action, _ state: State) -> Activity? {
     switch action {
-    case let .notesResponse(.success(loaded)) where loaded.query != state.query || loaded.filter != state.filter: nil
+    case let .notesResponse(.success(loaded)) where !loaded.answers(state): nil
     case let .notesResponse(.success(loaded)):
       .deckLoaded(count: loaded.notes.count, query: !loaded.query.isEmpty, ms: loaded.ms)
     case let .notesResponse(.failure(error)): .failed(.notes, error)
@@ -296,11 +313,13 @@ public struct DeckFeature {
     state.notes = deck.filter { $0.isShown(by: filter) }
   }
 
-  /// Loads the notes matching the search field and the filter; without a server URL and a credential, asks to sign in
-  /// (spec 030c).
+  /// Loads the notes matching the search field and the filter (`wholeDeck`: every type); without a server URL and a
+  /// credential, asks to sign in (spec 030c).
   /// Every load shares one cancel id, so a slow response never overwrites a newer one; loads sent in the same instant
   /// can still cancel the wrong one, which `notesResponse` catches.
-  private func loadNotes(_ state: inout State, after delay: Duration = .zero) -> Effect<Action> {
+  private func loadNotes(
+    _ state: inout State, after delay: Duration = .zero, wholeDeck: Bool = false
+  ) -> Effect<Action> {
     guard apiClient.isConfigured() else {
       state.notes = []
       state.deck = nil
@@ -308,7 +327,8 @@ public struct DeckFeature {
       return .merge(.cancel(id: CancelID.load), .send(.delegate(.signInRequired(sessionExpired: false))))
     }
     let query = state.query
-    let filter = state.filter
+    let filter = wholeDeck ? nil : state.filter
+    state.isWholeDeckRequested = wholeDeck && state.filter != nil
     return .run { [apiClient, clock] send in
       if delay > .zero {
         try await clock.sleep(for: delay)

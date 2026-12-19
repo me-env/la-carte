@@ -123,9 +123,11 @@ public struct DeckView: View {
       }
     }
     .listStyle(.plain)
-    // The first card sits `Spacing.m` under the scope bar, as far as from the screen edge (spec 058). The idle search
-    // field already has the system's own space under it.
-    .contentMargins(.top, store.isSearching ? Theme.Spacing.m - Self.rowInsets.top : 0, for: .scrollContent)
+    // The first card sits `Spacing.m` under the search field or the scope bar, as far as from the screen edge
+    // (spec 058).
+    .contentMargins(
+      .top, Theme.Spacing.m - Self.rowInsets.top - (store.isSearching ? 0 : Self.idleFieldSpace), for: .scrollContent
+    )
     .scrollContentBackground(.hidden)
     .scrollDismissesKeyboard(.immediately)
   }
@@ -148,6 +150,9 @@ public struct DeckView: View {
           .accessibilityIdentifier("deck.row.\(note.id).contextDelete")
       }
   }
+
+  /// The system's own space under the idle search field; the scope bar has none.
+  private static let idleFieldSpace: CGFloat = 10
 
   private static let rowInsets = EdgeInsets(
     top: Theme.Spacing.s / 2, leading: Theme.Spacing.m,
