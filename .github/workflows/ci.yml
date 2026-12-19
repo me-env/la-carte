@@ -134,21 +134,29 @@ jobs:
         run: ci/summary.sh "Web app (checks)" "$RUNNER_TEMP/web-test.log"
 
   web-e2e:
-    name: Web E2E (Playwright)
+    name: Web E2E (Playwright ${{ matrix.shard }}/${{ strategy.job-total }})
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
+    # Two halves of the suite (Playwright --shard: Chromium + WebKit tests split evenly by count) in parallel: ≈ 12 min
+    # each instead of 21–29 min in one job. A manual run with web_e2e_args is one job (its filter could leave a shard
+    # empty). fail-fast off: the other half still reports its failures. deploy-api needs every shard green.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(inputs.web_e2e_args && '[1]' || '[1, 2]') }}
     # Playwright's own image for the lockfile's version: browsers + their system packages + Node 26 baked in, so no
     # apt at run time (`playwright install --with-deps` spent ≈ 17 of 20 min in apt in run 46664871674).
     container:
       image: mcr.microsoft.com/playwright:v${{ needs.changes.outputs.playwright }}-noble
       options: --ipc=host  # Playwright's recommendation for Chromium in Docker
-    timeout-minutes: 30  # tests ≈ 18–19 min since spec 049 (2 workers, Chromium + WebKit) + image pull ≈ 1–2
+    timeout-minutes: 45  # whole suite in one job 21–29 min since spec 056 (a manual run); a shard ≈ 12–15; setup < 1
     defaults:
       run:
         shell: bash -eo pipefail {0}  # the container's default shell is sh; tee never hides the exit code
     env:
       PLAYWRIGHT_DEPS_INSTALLED: "1"  # scripts/web-e2e.sh: browsers only (a no-op here), no apt
+      SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
       - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78  # v7.6.0
@@ -162,17 +170,26 @@ jobs:
           args=()
           [[ -z "$WEB_E2E_ARGS" ]] || mapfile -t args < <(python3 -c \
             'import shlex, sys; print("\n".join(shlex.split(sys.argv[1])))' "$WEB_E2E_ARGS")
-          scripts/web-e2e.sh ci "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/web-e2e.log"
+          scripts/web-e2e.sh ci --shard="$SHARD" "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/web-e2e.log"
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
         with:
-          name: screenshots-web
+          name: screenshots-web-${{ matrix.shard }}
           path: qa/screenshots/
           if-no-files-found: ignore
-      - name: Failure summary (on the run's page)
+      # Failed tests' traces + error contexts alone (scripts/web-e2e.sh copies them there on a failure), a small
+      # download next to the ≈ 200 MB of screenshots: `npx playwright show-trace <test>/trace.zip`.
+      - name: Upload Playwright traces
         if: failure()
-        run: ci/summary.sh "Web E2E" "$RUNNER_TEMP/web-e2e.log"
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
+        with:
+          name: web-e2e-traces-${{ matrix.shard }}
+          path: qa/screenshots/ci/logs/test-results/
+          if-no-files-found: ignore
+      - name: Failure summary (on the run's page)
+        if: failure() || cancelled()  # cancelled includes the job timeout: show what ran until then
+        run: ci/summary.sh "Web E2E $SHARD" "$RUNNER_TEMP/web-e2e.log"
 
   api-image:
     name: API (docker compose)
