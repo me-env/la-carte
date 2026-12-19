@@ -105,7 +105,7 @@ account deletion (030e). Apple's button sits above Google's, same size (030c des
 |---|---|---|
 | App icon | **done** | `AppIcon.appiconset`: light, dark and tinted 1024×1024, no alpha (checked with `sips`). design-lead may move to an Icon Composer icon later (HIG recommendation, not required). |
 | Launch screen | **done** | `INFOPLIST_KEY_UILaunchScreen_Generation = YES` (generated launch screen). Nothing else required. |
-| Screenshots and App Preview | **done** 2026-11-30: 5 screenshots (`APP_IPHONE_67`, 1320×2868, the 6.9" type) and the App Preview (`IPHONE_67`, poster frame 00:01) uploaded with the API, all `COMPLETE` | iPhone only (`TARGETED_DEVICE_FAMILY = 1`). Upload the large Dynamic Island set (6.9", e.g. 1320×2868 portrait); smaller sizes are scaled from it. Then the 6.5" set isn't required. 1 to 10 PNG/JPEG, no alpha. Owner: marketing (demo deck, simulator `iPhone 17 Pro Max`), light mode, no real URLs or tokens. [Screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications) |
+| Screenshots and App Preview | **automated** 2026-12-17 ("Pending version sync"): captured in CI from each release tag and uploaded with the API (`APP_IPHONE_67`, 1320×2868, the 6.9" type; App Preview `IPHONE_67`) | iPhone only (`TARGETED_DEVICE_FAMILY = 1`). Upload the large Dynamic Island set (6.9", e.g. 1320×2868 portrait); smaller sizes are scaled from it. Then the 6.5" set isn't required. 1 to 10 PNG/JPEG, no alpha. Owner: marketing (demo deck, simulator `iPhone 17 Pro Max`), dark mode, no real URLs or tokens. [Screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications) |
 | Name, subtitle, description, keywords, promotional text, URLs, category | **done** 2026-11-30 (API, from `docs/marketing/app-store-listing.md`, approved by the user) | Primary Education, secondary Productivity. Support `<PUBLIC>/support`, marketing `<PUBLIC>/`, privacy policy `<PUBLIC>/privacy`. Copyright left blank. |
 | Age rating | **done** 2026-11-30 (API: every answer None / No, result **4+**) | Answer the updated questionnaire (tiers 4+, 9+, 13+, 16+, 18+; the new questions had a 2026-01-31 deadline). Expected answers: no user-generated content shared with others (each deck is private), no messaging, no ads. "Unrestricted web access": no, because "Ask AI" opens the AI site or app outside la-carte and there's no in-app browser. Likely **4+**. [Age ratings](https://developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions) |
 | Copyright, contact for App Review | **needs the user** (left blank on purpose) | Name, email and phone for App Review ([App Review information](https://developer.apple.com/help/app-store-connect/reference/app-review-information)). |
@@ -122,10 +122,40 @@ account deletion (030e). Apple's button sits above Google's, same size (030c des
 ## CI: TestFlight builds next to Ad Hoc
 
 Done: `scripts/ios-testflight.sh` on the Mac (2026-11-29) and the `iOS TestFlight` workflow
-(`.github/workflows/testflight.yml`, manual dispatch, added 2026-11-30, first run pending). Both archive, export, verify, upload with
+(`.github/workflows/testflight.yml`, `vX.Y.Z` tags or manual dispatch). Both archive, export, verify, upload with
 `xcodebuild -exportArchive` (Admin key, cloud signing) and add the build to every internal TestFlight group.
 How to run them, versions and build numbers: `docs/release.md` "TestFlight". Distribution to an external group
 stays a manual step in App Store Connect (it needs TestFlight App Review first).
+
+## Pending version sync
+
+Since 2026-12-17 (user: "always have an up-to-date version of the equivalent TestFlight version with the correct
+screenshots and the right marketing"), every TestFlight upload also brings the App Store version waiting for
+submission in line with it. `testflight.yml` calls `.github/workflows/app-store-sync.yml` once the upload job is
+done; it runs `ci/asc-sync.py` (uv, ASC REST API, JWT from the `prod` secret `AC_API_KEY_BASE64`, decoded in memory).
+
+| What | From | Rule |
+|---|---|---|
+| Version | the tag (`vX.Y.Z`) | The editable version (`PREPARE_FOR_SUBMISSION`, or rejected) is renamed to it; none → created. A newer pending version, or one already submitted (waiting for review, in review, pending release), is left alone with a warning. |
+| Build | the upload's build number | Waits until `VALID` (up to 30 min), then attached. |
+| What's New | `docs/marketing/app-store-listing.md`, else `docs/release-notes.md` | Marketing's block when the text above it says "Version X.Y.Z" for the synced version; otherwise the release-notes bullets added since the tag of the version live on the App Store (`READY_FOR_DISTRIBUTION`). None: "Bug fixes and improvements." |
+| TestFlight What to Test | `docs/release-notes.md` | The bullets added since the previous `vX.Y.Z` tag, between a thank-you line and the feedback line, on the build. |
+| Description, promotional text, keywords, subtitle | `docs/marketing/app-store-listing.md` | The first code block under each heading (marketing owns the text; a block with `<PUBLIC>` fails the sync). |
+| Screenshots (`APP_IPHONE_67`) and App Preview (`IPHONE_67`) | captured from the tagged commit | Job `media` (`xcode-27`, CI's iPhone 17, scaled up to 1320 × 2868 by the builder: the image's runtimes can't create an iPhone 17 Pro Max): `testMarketing_5_appStore` and `testAppStorePreview` in one `--record` run, then `marketing/build-app-store.py` → artifact `app-store-media` (30 days) with `manifest.json` (contract: `docs/marketing/app-store-media.md` "Output contract"). The set becomes exactly the manifest's list, in order; the preview too, with its poster frame (`00:00:00.30` → ASC `00:00:00:09`, 30 fps), set once App Store Connect has processed the preview (it keeps its own 5 s frame when the frame comes with the upload; a run that times out leaves it to the next run, which only sets the frame); no preview in the manifest keeps the current one. Nothing is uploaded when the MD5s match App Store Connect's `sourceFileChecksum`s; a failed media job keeps the current media (warning). |
+
+Never touched: submission for review (the user says go), pricing and availability, App Privacy, age rating, URLs,
+review information, the account. Every field is compared first and only changes are written, so a re-run is safe.
+
+```bash
+gh workflow run app-store-sync.yml --ref v1.0.11 -f version=1.0.11               # re-sync (e.g. after a listing change)
+gh workflow run app-store-sync.yml --ref v1.0.11 -f version=1.0.11 -f media=false  # text and build only (no macOS runner)
+AC_API_KEY_PATH=…/AuthKey_<KEY_ID>.p8 uv run ci/asc-sync.py --version 1.0.11 --dry-run   # Mac: what would change (reads only)
+AC_API_KEY_PATH=…/AuthKey_<KEY_ID>.p8 uv run ci/asc-sync.py --version 1.0.11 [--media <dir>]  # Mac: sync
+```
+
+Run from the tag so the listing, notes and screenshots are the release's. Locally `--media` takes a folder built
+by `marketing/build-app-store.py` (with its `manifest.json`); without it media are left alone (the Mac can't run
+the simulator today).
 
 ## User actions, smallest first
 

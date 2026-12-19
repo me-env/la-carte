@@ -295,6 +295,9 @@ environment like `adhoc.yml`: same secret `AC_API_KEY_BASE64`, variables `ASC_KE
 `LA_CARTE_DEFAULT_API_URL`, same "Remove API key" `always()` step. It checks out the full history (`fetch-depth: 0`) to
 check a tagged commit is on `main`, runs one upload at a time (`concurrency: testflight`), and uploads no
 artifact (an App Store-signed .ipa doesn't install on the phone directly). No local simulator or Xcode needed.
+Jobs: `gate` (ubuntu: version, UTC build number, tagged commit green on `main`) → `upload` (xcode-27, the steps
+below) → `app-store` (`app-store-sync.yml`: syncs the pending App Store version with the build, its What's New,
+the listing and freshly captured screenshots; `docs/release-app-store.md` "Pending version sync").
 
 Same steps as Ad Hoc, with `EXPORT_METHOD=appstore`:
 - `ci/archive.sh` unchanged (same archive for both).
@@ -364,7 +367,7 @@ feedback email and "What to Test" on the existing build. Media from `marketing/b
 API notes: a new `appAvailabilities` (v2) needs one inline `territoryAvailabilities` per territory with local
 ids like `${ta0}` (ids named after the territory, `${USA}`, are rejected); `betaAppReviewDetails` can't be
 saved without the contact name, email and phone; "What to Test" is per build (`betaBuildLocalizations.whatsNew`),
-so set it on each new upload (done by hand with the API so far, from the listing's "What to Test"). Not possible through the API: App Privacy (web UI only). A build attaches to the
+set on each new upload by `ci/asc-sync.py` from `docs/release-notes.md` (since 2026-12-17). Not possible through the API: App Privacy (web UI only). A build attaches to the
 App Store version only if its marketing version is the same (`1.0.0`).
 
 Submission (2026-11-30): App Review contact and TestFlight beta review contact (name, email, phone; values only

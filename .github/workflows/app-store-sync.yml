@@ -1,0 +1,108 @@
+name: App Store sync
+
+# Brings the pending App Store version (PREPARE_FOR_SUBMISSION; created if none) in line with a TestFlight build:
+# version, build, What's New (docs/release-notes.md), listing text (docs/marketing/app-store-listing.md) and the
+# screenshots + App Preview captured from this commit. Never submits for review. docs/release-app-store.md
+# "Pending version sync". Called by testflight.yml after each upload; run it by hand to re-sync, e.g. after a
+# listing change: gh workflow run app-store-sync.yml --ref v1.0.11 -f version=1.0.11
+on:
+  workflow_call:
+    inputs:
+      version: { type: string, required: true }
+      build: { type: string, required: false, default: '' }
+      media: { type: boolean, required: false, default: true }
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version X.Y.Z already uploaded to TestFlight (run from its tag: --ref vX.Y.Z)'
+        required: true
+      build:
+        description: 'Build number (empty: the newest build of that version)'
+        required: false
+        default: ''
+      media:
+        description: 'Capture and upload the screenshots and App Preview (about 30 min of macOS runner)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  # App Store screenshots + App Preview of this commit (docs/marketing/app-store-media.md "Reproduce"), built by
+  # marketing/build-app-store.py. Demo data only (the UI tests' stub deck): no secret, no server.
+  media:
+    if: inputs.media
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      # CI's device (iPhone 17, 1206 x 2622): build-app-store.py scales it to 1320 x 2868. The image's iOS runtimes are
+      # per device model, so an iPhone 17 Pro Max can't be created there (simctl 403, 2026-12-17).
+      SIMULATOR: ${{ vars.CI_SIMULATOR || 'iPhone 17' }}
+      UI_WORKERS: '1'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78  # v7.6.0
+      - name: Boot simulator (background, during the build)
+        run: ci/boot-simulator.sh --start
+      - name: Build app + UI tests
+        run: ci/build-ui-tests.sh "$RUNNER_TEMP/LaCarte.xctestproducts"
+      - name: Wait for the simulator
+        run: ci/boot-simulator.sh --wait
+      - name: Capture the store stills and the preview session (one run folder)
+        timeout-minutes: 40
+        env:
+          UI_TEST_PRODUCTS: ${{ runner.temp }}/LaCarte.xctestproducts
+        run: |
+          ci/ui-test.sh scripts/ios-ui-test.sh --record appstore \
+            -only-testing:LaCarteUITests/MarketingUITests/testMarketing_5_appStore \
+            -only-testing:LaCarteUITests/MarketingUITests/testAppStorePreview
+      - name: Build the screenshots, the App Preview and manifest.json
+        run: uv run marketing/build-app-store.py qa/screenshots/appstore build/app-store
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f  # v6.0.0
+        with:
+          name: app-store-media
+          path: build/app-store/
+          if-no-files-found: error
+          retention-days: 30
+
+  # The pending App Store version follows this build: version, build, What's New, listing text, media
+  # (ci/asc-sync.py, docs/release-app-store.md "Pending version sync"). Never submits for review.
+  # Runs even if the media job failed or was skipped (then the current media stay).
+  app-store:
+    needs: media
+    if: always()
+    runs-on: ubuntu-latest
+    environment: prod
+    timeout-minutes: 60
+    concurrency:  # one sync at a time (a job-level group: this workflow is also called by testflight.yml)
+      group: app-store-sync
+      cancel-in-progress: false
+    env:
+      ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # the release-notes diff against earlier version tags
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78  # v7.6.0
+      - name: Media from the media job
+        if: needs.media.result == 'success'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
+        with:
+          name: app-store-media
+          path: build/app-store
+      - name: Sync the pending App Store version
+        env:
+          AC_API_KEY_BASE64: ${{ secrets.AC_API_KEY_BASE64 }}  # decoded in memory by the script, never written
+          VERSION: ${{ inputs.version }}
+          BUILD_NUMBER: ${{ inputs.build }}
+          WANT_MEDIA: ${{ inputs.media }}
+        run: |
+          media=()
+          if [ -d build/app-store ]; then media=(--media build/app-store)
+          elif [ "$WANT_MEDIA" = true ]; then echo "::warning::no App Store media (the media job failed): screenshots and preview left as they are"; fi
+          uv run ci/asc-sync.py --version "$VERSION" ${BUILD_NUMBER:+--build "$BUILD_NUMBER"} "${media[@]}"
