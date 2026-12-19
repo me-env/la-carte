@@ -354,8 +354,6 @@ extension GeoMap {
     var roads: Path
     var tracks: [(lines: [String], points: [CGPoint])]
     var borders: [[Double]]
-    /// Each border's ends that run out to a coast or the map's edge.
-    var freeEnds: [GeoShape.Ends]
     var rivers: [[Double]]
 
     init(_ map: AreaMap) {
@@ -366,7 +364,6 @@ extension GeoMap {
       tracks = map.tracks.map { ($0.lines, Path.points($0.points)) }
       // Joined once: smoothed as wholes, and a short piece between two long ones isn't dropped as a stub.
       borders = GeoShape.joinLines(map.borders)
-      freeEnds = GeoShape.freeEnds(borders)
       rivers = GeoShape.joinLines(map.rivers)
     }
   }
@@ -384,13 +381,7 @@ extension GeoMap {
     init(_ map: AreaMap, paths: Paths, unitsPerPt: Double) {
       land = map.land.map { Path(rings: GeoShape.land($0, unitsPerPt: unitsPerPt), closed: true) }
       landmass = land.reduce(into: Path()) { $0.addPath($1) }
-      let reach = GeoShape.borderReach * unitsPerPt
-      borders = Path(
-        rings: zip(paths.borders, paths.freeEnds).flatMap { border, free in
-          GeoShape.lines([border], unitsPerPt: unitsPerPt, minPt: 0).map { GeoShape.extended($0, free, by: reach) }
-        },
-        closed: false
-      )
+      borders = Path(rings: GeoShape.lines(paths.borders, unitsPerPt: unitsPerPt, minPt: 0), closed: false)
       rivers = Path(
         rings: GeoShape.lines(paths.rivers, unitsPerPt: unitsPerPt, minPt: GeoShape.minRiver), closed: false
       )

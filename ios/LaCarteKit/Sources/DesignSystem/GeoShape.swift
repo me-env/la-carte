@@ -19,9 +19,6 @@ enum GeoShape {
   /// An island smaller than this across is dropped, pt; one this size or more is kept even when the grid snap
   /// collapses it.
   static let minIsland = 10.0
-  /// How far a border runs on past an end at a coast, pt: the coast is snapped and smoothed, the border isn't, so it
-  /// can stop short; drawn clipped to the land, it meets the coast again.
-  static let borderReach = 2 * grid
   /// Smaller pieces are dropped, pt: a lake across, a river along.
   static let minLake = 12.0
   static let minRiver = 40.0
@@ -98,39 +95,6 @@ enum GeoShape {
       out.append(line)
     }
     return out
-  }
-
-  /// Which ends of a line meet no other line (a coast or the map's edge, not a point where three countries meet).
-  struct Ends {
-    var start: Bool
-    var end: Bool
-  }
-
-  /// Each line's free ends: its end points found nowhere else in `lines`, as a vertex of any line or its own other end.
-  static func freeEnds(_ lines: [[Double]]) -> [Ends] {
-    struct Point: Hashable {
-      var x: Double
-      var y: Double
-    }
-    var count: [Point: Int] = [:]
-    for line in lines {
-      for i in stride(from: 0, to: line.count - 1, by: 2) { count[Point(x: line[i], y: line[i + 1]), default: 0] += 1 }
-    }
-    func isFree(_ line: [Double], _ at: Int) -> Bool { count[Point(x: line[at], y: line[at + 1])] == 1 }
-    return lines.map { Ends(start: isFree($0, 0), end: isFree($0, $0.count - 2)) }
-  }
-
-  /// The line run on straight for `distance` past each of its `free` ends.
-  static func extended(_ flat: [Double], _ free: Ends, by distance: Double) -> [Double] {
-    // The point `distance` past point `b`, coming from point `a` (offsets into `flat`).
-    func past(_ a: Int, _ b: Int) -> [Double] {
-      let (dx, dy) = (flat[b] - flat[a], flat[b + 1] - flat[a + 1])
-      let length = hypot(dx, dy)
-      guard length > 0 else { return [] }
-      return [flat[b] + dx / length * distance, flat[b + 1] + dy / length * distance]
-    }
-    let n = flat.count
-    return (free.start ? past(2, 0) : []) + flat + (free.end ? past(n - 4, n - 2) : [])
   }
 
   /// Douglas–Peucker: the line with every point within `tolerance` of the kept ones dropped; the ends stay.

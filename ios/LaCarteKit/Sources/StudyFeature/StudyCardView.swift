@@ -555,8 +555,10 @@ struct StudyCardView: View {
       placeResult(place)
     }
     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-    // Selecting a dot and moving the selection; confirming is felt with the inhale's release (`StudyView`).
-    .sensoryFeedback(.impact(weight: .light), trigger: isPast ? nil : store.placePick) { _, new in new != nil }
+    // The answering tap: picking a dot reveals the card at once.
+    .sensoryFeedback(.impact(weight: .medium, intensity: 1), trigger: isPast ? nil : store.placePick) { _, new in
+      new != nil
+    }
     .onAppear {
       if !isPast { store.send(.cardAppeared(card.id)) }
     }
@@ -571,11 +573,10 @@ struct StudyCardView: View {
       if let map = store.networkMaps[place.version] {
         PlaceMap(
           map: map,
-          selected: isRevealed ? nil : store.placePick,
           pick: isRevealed && !isPast && store.placePick != place.station ? store.placePick : nil,
           answer: isRevealed ? place.station : nil,
           hiddenPlaces: place.hiddenPlaces
-        ) { store.send(.placeStationTapped($0)) }
+        ) { sendAnimated(.placeStationTapped($0)) }
       }
     }
     .placeMapFrame()

@@ -308,10 +308,10 @@ extension PlaceMap {
   /// Steps 1–3: the landmarks and the revealed names (`answer` nil while hidden); landmarks also clear the `drawn` boxes
   /// (a station map card's target, roundels and names).
   nonisolated static func placeLabels(
-    _ map: NetworkMap, hidden: [String], viewport: Viewport, measure: (String) -> CGSize, selected: CGRect?,
+    _ map: NetworkMap, hidden: [String], viewport: Viewport, measure: (String) -> CGSize,
     answer: LabelMark?, pick: LabelMark?, marks drawn: [CGRect] = []
   ) -> (places: [PlaceLabel], answer: CGRect?, pick: CGRect?) {
-    let marks = [selected, answer?.box, pick?.box].compactMap(\.self) + drawn
+    let marks = [answer?.box, pick?.box].compactMap(\.self) + drawn
     let candidates = visiblePlaces(map, hidden: hidden, viewport: viewport, measure: measure, marks: marks)
     guard let answer else { return (candidates, nil, nil) }
     let names = revealLabels(

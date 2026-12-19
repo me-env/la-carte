@@ -9,9 +9,6 @@ import UIKit
 /// (spec 052) draws on it too: started on its window, with its target, offered names and roundels.
 public struct PlaceMap: View {
   let map: NetworkMap
-  /// The dot picked on the hidden card: it takes the solid mark, and the screen inhales toward it (the paper takes
-  /// `placeTint` under Reduce Motion).
-  let selected: String?
   /// A wrong pick, revealed.
   let pick: String?
   let answer: String?
@@ -32,11 +29,10 @@ public struct PlaceMap: View {
 
   /// `zoom` and `center` set the view it starts from (the fitted view by default).
   public init(
-    map: NetworkMap, selected: String? = nil, pick: String? = nil, answer: String? = nil, hiddenPlaces: [String] = [],
+    map: NetworkMap, pick: String? = nil, answer: String? = nil, hiddenPlaces: [String] = [],
     zoom: CGFloat = 1, center: CGPoint = .zero, onTap: @escaping (String) -> Void = { _ in }
   ) {
     self.map = map
-    self.selected = selected
     self.pick = pick
     self.answer = answer
     self.hiddenPlaces = hiddenPlaces
@@ -56,7 +52,6 @@ public struct PlaceMap: View {
     onMapTap: @escaping () -> Void = {}
   ) {
     self.map = map
-    self.selected = nil
     self.pick = nil
     self.answer = nil
     self.hiddenPlaces = card.zoom?.hiddenPlaces ?? []
@@ -73,7 +68,7 @@ public struct PlaceMap: View {
     let target = index(card?.stations.first?.name)
     ZStack {
       Drawing(
-        map: map, base: cache.paths(map), viewport: viewport, selected: index(selected), pick: index(pick),
+        map: map, base: cache.paths(map), viewport: viewport, pick: index(pick),
         answer: index(answer), target: target, names: names, roundels: roundels(textSize), hiddenPlaces: hiddenPlaces,
         measure: .system(UIContentSizeCategory(textSize)), reduceMotion: reduceMotion
       )
@@ -97,7 +92,7 @@ public struct PlaceMap: View {
         viewport = answer == nil ? viewport.clamped() : framed(viewport)
       }
     }
-    .revealFraming(isHeld: selected != nil && answer == nil, answer: answer) { viewport = framed(viewport) }
+    .revealFraming(isHeld: false, answer: answer) { viewport = framed(viewport) }
     .onChange(of: viewport) {
       guard !hasMoved, let start = start(viewport.size), viewport.hasMoved(from: start) else { return }
       withAnimation(reduceMotion ? nil : Theme.Motion.standard) { hasMoved = true }
@@ -152,7 +147,6 @@ extension PlaceMap {
     let map: NetworkMap
     let base: BasePaths
     nonisolated var viewport: Viewport
-    let selected: Int?
     let pick: Int?
     let answer: Int?
     /// A station map card's asked station, its offered names and its roundels at this view (spec 052).
@@ -172,9 +166,8 @@ extension PlaceMap {
       }
     }
 
-    /// The dots' fill, casings and halos: the card's paper, tinted while a dot is selected under Reduce Motion (else
-    /// the screen inhales).
-    private var paper: ThemeColor { selected != nil && reduceMotion ? Theme.Station.placeTint : Theme.background }
+    /// The dots' fill, casings and halos: the card's paper.
+    private var paper: ThemeColor { Theme.background }
 
     var body: some View {
       let labels = labels()
@@ -186,17 +179,6 @@ extension PlaceMap {
           drawPlaces(&context, labels.places)
         }
         .accessibilityHidden(true)
-        if let selected {
-          selectedMark
-            .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
-            // On the mark itself: past `.position` its bounds are the whole map, and the ring went to the map's centre.
-            .pendingInhalePick(id: "\(selected)")
-            .position(point(selected))
-            .id(selected)
-            .accessibilityElement()
-            .accessibilityLabel("Selected station")
-            .accessibilityIdentifier("study.place.selected")
-        }
         if let answer, let answerRect = labels.answer {
           Group {
             if let pick, let pickRect = labels.pick {
@@ -235,7 +217,6 @@ extension PlaceMap {
           .transition(.opacity)
         }
       }
-      .animation(Theme.Motion.standard, value: selected)
       .animation(Theme.Motion.standard, value: answer)
     }
 
@@ -323,8 +304,6 @@ extension PlaceMap {
       }
     }
 
-    private var selectedMark: some View { PlaceMarks(paper: paper).selected }
-
     private var pickMark: some View { PlaceMarks(paper: paper).pick }
 
     private var answerMark: some View { PlaceMarks(paper: paper).target }
@@ -359,7 +338,6 @@ extension PlaceMap {
       let marks = target.map { [PlaceMap.markRect(center: point($0), diameter: Theme.Station.mapTarget)] } ?? []
       let labels = PlaceMap.placeLabels(
         map, hidden: hiddenPlaces, viewport: viewport, measure: { measure.place($0.uppercased()) },
-        selected: selected.map { PlaceMap.markRect(center: point($0), diameter: markDiameter) },
         answer: answer.map { mark($0, diameter: Theme.Station.mapTarget) },
         pick: pick.map { mark($0, diameter: markDiameter) }, marks: marks + roundels.map(\.rect) + names.map(\.box)
       )
@@ -543,7 +521,6 @@ extension PlaceMap {
         [
           ("Fitted", PlaceMap(map: map)),
           ("Zoomed", PlaceMap(map: map, zoom: 6, center: chatelet)),
-          ("Selected", PlaceMap(map: map, selected: "Châtelet", zoom: 6, center: chatelet)),
           ("Right", PlaceMap(map: map, answer: "Châtelet", zoom: 6, center: chatelet)),
           ("Wrong", PlaceMap(map: map, pick: "Les Halles", answer: "Châtelet", zoom: 6, center: chatelet)),
         ],

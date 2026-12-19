@@ -41,10 +41,10 @@ struct StudyRenders {
       shots.append(("station-\(name)-q", studying(card), false))
       shots.append(("station-\(name)-rev", studying(card, revealed: true), false))
     }
-    // Spec 051: Châtelet's place card on the Paris map: question, a dot selected (the tint), right, wrong, gave up.
+    // Spec 051: Châtelet's place card on the Paris map: question, right, wrong, gave up (a dot tap reveals at once).
     let place = [Card].placeFixtures[1]
     for (name, pick, revealed) in [
-      ("q", nil, false), ("selected", "Les Halles", false), ("right", "Châtelet", true), ("wrong", "Les Halles", true),
+      ("q", nil, false), ("right", "Châtelet", true), ("wrong", "Les Halles", true),
       ("gaveup", nil, true),
     ] as [(String, String?, Bool)] {
       var state = studying(place, revealed: revealed)
@@ -165,20 +165,17 @@ struct StudyRenders {
     try Self.renderInhale(Self.geoCatalogue.first { $0.name == "place-pinned" }!.state, name: "study-geo-place-pinned")
   }
 
-  /// Spec 051/056 "Pending: Inhale": Châtelet's place card with a dot selected and Lyon's with a pin dropped, held
-  /// still at the breath's deepest point (`screen-study-<card>-inhale-…png`), and the Reduce Motion tint
-  /// (`…-reducemotion-…png`): `-only-testing:ScreenColorTests/StudyRenders/placePending()`.
+  /// Spec 056 "Pending: Inhale": Lyon's card with a pin dropped, held still at the breath's deepest point
+  /// (`screen-study-geo-place-pinned-inhale-…png`), and the Reduce Motion tint (`…-reducemotion-…png`):
+  /// `-only-testing:ScreenColorTests/StudyRenders/placePending()`.
   @Test func placePending() throws {
-    let place = Self.catalogue.first { $0.name == "place-selected" }!.state
-    let geo = Self.geoCatalogue.first { $0.name == "place-pinned" }!.state
-    for (name, state) in [("study-place-selected", place), ("study-geo-place-pinned", geo)] {
-      try Self.renderInhale(state, name: name)
-      for look in Self.looks {
-        let view = StudyView(store: Store(initialState: state) { EmptyReducer() })
-          .environment(\._accessibilityReduceMotion, true)
-          .environment(\.isInhaleStill, true)
-        _ = try Screen(view, look, name: "\(name)-reducemotion")
-      }
+    let state = Self.geoCatalogue.first { $0.name == "place-pinned" }!.state
+    try Self.renderInhale(state, name: "study-geo-place-pinned")
+    for look in Self.looks {
+      let view = StudyView(store: Store(initialState: state) { EmptyReducer() })
+        .environment(\._accessibilityReduceMotion, true)
+        .environment(\.isInhaleStill, true)
+      _ = try Screen(view, look, name: "study-geo-place-pinned-reducemotion")
     }
   }
 

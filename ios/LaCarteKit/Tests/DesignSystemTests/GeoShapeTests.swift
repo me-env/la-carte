@@ -232,17 +232,6 @@ struct GeoShapeTests {
     #expect(Array(line.suffix(2)) == [0.06, 0.03])
   }
 
-  @Test func aBorderRunsOnPastAFreeEndOnly() {
-    // A tri-point at (1, 0): the second line ends on the first, so only the first's ends and the second's far end
-    // are free.
-    let lines: [[Double]] = [[0, 0, 1, 0, 2, 0], [1, 0, 1, 1]]
-    let free = GeoShape.freeEnds(lines)
-    #expect(free.map(\.start) == [true, false])
-    #expect(free.map(\.end) == [true, true])
-    #expect(GeoShape.extended(lines[0], free[0], by: 0.5) == [-0.5, 0, 0, 0, 1, 0, 2, 0, 2.5, 0])
-    #expect(GeoShape.extended(lines[1], free[1], by: 0.5) == [1, 0, 1, 1, 1, 1.5])
-  }
-
   @Test func smallLakesAreDropped() {
     let side = (GeoShape.minLake - 1) * Self.unitsPerPt
     let pond: [Double] = [0, 0, side, 0, 0, side]

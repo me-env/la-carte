@@ -285,11 +285,11 @@ struct PlaceMapViewportTests {
   @Test func revealedNamesAvoidTheLandmarksTheyCanAndALandmarkUnderANameIsDropped() {
     let size = CGSize(width: 60, height: 14)
     let answer = PlaceMap.LabelMark(center: CGPoint(x: 200, y: 200), diameter: 26, size: size)
-    func labels(_ m: NetworkMap, selected: CGRect? = nil, answer: PlaceMap.LabelMark?) -> (
+    func labels(_ m: NetworkMap, marks: [CGRect] = [], answer: PlaceMap.LabelMark?) -> (
       places: [String], answer: CGRect?, pick: CGRect?
     ) {
       let l = PlaceMap.placeLabels(
-        m, hidden: [], viewport: Self.three, measure: Self.measure, selected: selected, answer: answer, pick: nil
+        m, hidden: [], viewport: Self.three, measure: Self.measure, answer: answer, pick: nil, marks: marks
       )
       return (l.places.map(\.name), l.answer, l.pick)
     }
@@ -306,8 +306,8 @@ struct PlaceMapViewportTests {
     let b = labels(all, answer: answer)
     #expect(b.answer?.minX == 217)
     #expect(b.places == ["L", "U", "D"])
-    // Hidden: no names, landmarks clear the selected mark.
-    let c = labels(right, selected: PlaceMap.markRect(center: CGPoint(x: 260, y: 200), diameter: 22), answer: nil)
+    // Hidden: no names, landmarks clear a drawn mark.
+    let c = labels(right, marks: [PlaceMap.markRect(center: CGPoint(x: 260, y: 200), diameter: 22)], answer: nil)
     #expect(c.places == [] && c.answer == nil && c.pick == nil)
   }
 
@@ -322,7 +322,7 @@ struct PlaceMapViewportTests {
       center: viewport.point(chatelet.x, chatelet.y), diameter: Theme.Station.mapTarget, size: measure.label("Châtelet")
     )
     let labels = PlaceMap.placeLabels(
-      map, hidden: [], viewport: viewport, measure: { measure.place($0.uppercased()) }, selected: nil, answer: answer,
+      map, hidden: [], viewport: viewport, measure: { measure.place($0.uppercased()) }, answer: answer,
       pick: nil
     )
     return (answer, labels.answer, PlaceMap.trackSegments(map, viewport))

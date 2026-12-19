@@ -57,9 +57,8 @@ public struct StudyFeature {
     /// The cards come from `upcoming` or the snapshot, not yet from a queue load: the next load reconciles them.
     var isProvisional = false
     @ObservationStateIgnored var saved = SavedSnapshot()
-    /// The dot picked on a hidden place card, then the confirmed pick once revealed (spec 051); nil = none yet.
+    /// The dot picked on a place card, which reveals it at once (spec 051): only a free pin waits for a confirming tap.
     var placePick: String?
-    var placePickedAt: Date?
     /// Network maps by `version`: one download serves every place card of a network (spec 051 decision 4).
     var networkMaps: [String: NetworkMap] = [:]
     var networkMapsLoading: Set<String> = []
@@ -75,9 +74,9 @@ public struct StudyFeature {
     /// An area map fetch failed: as `networkMapFailed`.
     var areaMapFailed = false
 
-    /// A dot is selected or a pin dropped and waits for its confirming tap: the screen inhales toward it (`placeTint`
-    /// under Reduce Motion).
-    var isPlacePending: Bool { (placePick != nil || geoPin != nil) && !isRevealed && revisiting == nil }
+    /// A pin dropped on a free map waits for its confirming tap: the screen inhales toward it (`placeTint` under
+    /// Reduce Motion).
+    var isPlacePending: Bool { geoPin != nil && !isRevealed && revisiting == nil }
 
     /// A tap on the map drops, moves or confirms a pin: a hidden place-it location card on the live screen.
     var canPin: Bool {
@@ -413,13 +412,9 @@ public struct StudyFeature {
         guard state.phase == .studying, !state.isRevealed, state.editing == nil, !state.isReviewing,
           state.revisiting == nil, !state.isReportMenuShown, state.cards.first?.transit?.place != nil
         else { return .none }
-        guard name == state.placePick, let pickedAt = state.placePickedAt else {
-          state.placePick = name
-          state.placePickedAt = date.now
-          return .none
-        }
-        // A quick double tap selects only: the tint must be seen before a tap can confirm.
-        if date.now >= pickedAt.addingTimeInterval(0.3) { reveal(&state) }
+        // An existing dot can't be misplaced: no confirming tap, the answer at once.
+        state.placePick = name
+        reveal(&state)
         return .none
 
       case let .networkMapResponse(version, .success(map)):
@@ -787,7 +782,6 @@ public struct StudyFeature {
     }
     .onChange(of: \.cards.first?.id) { _, state in
       state.placePick = nil
-      state.placePickedAt = nil
       state.geoPin = nil
       state.geoPinnedAt = nil
       return .none
