@@ -566,6 +566,42 @@ extension XCTestCase {
   @MainActor
   func deckSearch(_ app: XCUIApplication) -> XCUIElement { app.searchFields.firstMatch }
 
+  /// The system scope bar under the deck's search field (spec 045; UIKit's own identifier).
+  @MainActor
+  func deckScopeBar(_ app: XCUIApplication) -> XCUIElement {
+    app.segmentedControls.matching(identifier: "scopeBar").firstMatch
+  }
+
+  /// A scope segment, by label (spec 045: segments expose no identifier).
+  @MainActor
+  func deckScope(_ app: XCUIApplication, _ title: String) -> XCUIElement {
+    deckScopeBar(app).buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
+  }
+
+  /// An upward drag on the list drops the keyboard (`.scrollDismissesKeyboard(.immediately)`; search stays active). It
+  /// starts 120 pt above the `keyboards` frame, clear of the suggestion strip drawn above it. Upward, because a downward
+  /// swipe can hand over to the sheet and dismiss it (CI 47555815078: `app.swipeDown()` closed the Cards sheet).
+  @MainActor
+  func dismissDeckKeyboard(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+    let keyboard = app.keyboards.firstMatch
+    guard keyboard.exists else { return }
+    let window = app.windows.firstMatch
+    let height = window.frame.height
+    let startY = keyboard.frame.minY - 120, endY = max(startY - 200, height * 0.25)
+    let point = { (y: CGFloat) in window.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: y / height)) }
+    point(startY).press(forDuration: 0.05, thenDragTo: point(endY))
+    XCTAssertTrue(poll(timeout: 3) { !app.keyboards.firstMatch.exists }, "keyboard still up", file: file, line: line)
+    XCTAssertTrue(deckTitle(app).exists, "deck sheet closed while dismissing the keyboard", file: file, line: line)
+  }
+
+  /// The iOS 26 search bar's Close (x) button, beside the field.
+  @MainActor
+  func closeDeckSearch(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+    let close = deckTitle(app).buttons["Close"]
+    XCTAssertTrue(close.waitFor(timeout: 5), "search Close button missing", file: file, line: line)
+    close.tap()
+  }
+
   /// Waits for the deck sheet ("Cards" navigation bar) to be on screen.
   @MainActor
   func waitForDeckTitle(_ app: XCUIApplication, timeout: TimeInterval = 10,

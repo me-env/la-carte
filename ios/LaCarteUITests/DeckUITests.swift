@@ -160,6 +160,9 @@ final class DeckUITests: XCTestCase {
       XCTAssertFalse(message.exists, "deck.message on screen right after clearing: '\(message.label)'")
       snapshot("deck-search-cleared-reload-held", appearance: appearance)
       XCTAssertTrue(poll(timeout: 5) { unfilteredLoads() > loadsBefore }, "clearing sent no unfiltered GET /notes")
+      // Spec 058 AC 11: one request for the clear (after the 0.3 s debounce), not one per binding.
+      Thread.sleep(forTimeInterval: 1)
+      XCTAssertEqual(unfilteredLoads() - loadsBefore, 1, "unfiltered GET /notes sent for one clear")
       // For 2 s with the reload still held: rows stay, the empty-deck message never shows.
       let until = Date().addingTimeInterval(2)
       while Date() < until {
@@ -231,6 +234,7 @@ final class DeckUITests: XCTestCase {
     openDeck(app)
     waitForLabel(el(app, "deck.message"), "Can't reach your deck", timeout: 20)
     waitForRows(app, [])
+    XCTAssertFalse(el(app, "deck.loading").exists, "spinner over the offline message (spec 058 AC 5)")
     snapshot("deck-offline", appearance: .light)
   }
 
@@ -248,6 +252,7 @@ final class DeckUITests: XCTestCase {
     openDeck(app)
     waitForLabel(el(app, "deck.message"), "Can't reach your deck", timeout: 20)
     XCTAssertTrue(el(app, "deck.retry").waitFor(timeout: 5), "deck.retry missing offline")
+    XCTAssertFalse(el(app, "deck.loading").exists, "spinner over the offline message (spec 058 AC 5)")
     snapshot("deck-offline-retry", appearance: .light)
     try server.start()
     el(app, "deck.retry").tap()
@@ -1291,4 +1296,357 @@ private final class HoldFlag: @unchecked Sendable {
   private let lock = NSLock()
   private var _on = false
   var on: Bool { get { lock.withLock { _on } } set { lock.withLock { _on = newValue } } }
+}
+
+// MARK: - Spec 058: gap under the search bar, loading cue, one-step search close
+
+/// Stub deck (live client, so requests can be held and counted): two people "Ada Example" / "runs the bakery" (newest)
+/// and "Bob Sample" / "plays chess", then the three basics serendipity, la carte, ephemeral.
+extension DeckUITests {
+  static let ada = "dddddddd-0000-0000-0000-000000000011"
+  static let bob = "dddddddd-0000-0000-0000-000000000012"
+
+  private static func deck058() -> StubDeck {
+    let now = Date()
+    let cards = Self.fixtures.enumerated().map { i, f in
+      StubDeck.Card(id: String(format: "cccccccc-0000-0000-0000-%012d", i + 1), front: f.front, back: f.back,
+                    createdAt: now.addingTimeInterval(-Double(i + 1) * 60))
+    }
+    let people = [(ada, "Ada Example", "runs the bakery", now), (bob, "Bob Sample", "plays chess", now.addingTimeInterval(-30))]
+      .map { id, name, description, created in
+        StubDeck.Note(id: id, type: "person", fields: ["name": name, "description": description],
+                      cards: [.init(prompt: ["name"], answer: ["description"])], createdAt: created)
+      }
+    return StubDeck(cards, notes: people)
+  }
+
+  /// Every `GET /notes` the app sent, in order.
+  private func notesGets(_ server: StubAPIServer) -> [StubAPIServer.Request] {
+    server.requests.filter { $0.method == "GET" && StubDeck.route($0.path) == "/notes" }
+  }
+
+  /// One atomic look at the list: row ids (top to bottom), whether `deck.message` / `deck.loading` are on screen.
+  private struct DeckSample: Equatable {
+    var rows: [String] = []
+    var message = false
+    var spinner = false
+  }
+
+  @MainActor
+  private func deckSample(_ app: XCUIApplication) -> DeckSample {
+    guard let root = try? app.snapshot() else { return DeckSample() }
+    var sample = DeckSample(), rows: [(String, CGFloat)] = []
+    func walk(_ node: XCUIElementSnapshot) {
+      let id = node.identifier
+      if id == "deck.message" { sample.message = true }
+      if id == "deck.loading" { sample.spinner = true }
+      if id.hasPrefix("deck.row."), id.dropFirst("deck.row.".count).count == 36, !node.frame.isEmpty,
+         !rows.contains(where: { $0.0 == id }) {
+        rows.append((id, node.frame.minY))
+      }
+      node.children.forEach(walk)
+    }
+    walk(root)
+    sample.rows = rows.sorted { $0.1 < $1.1 }.map { String($0.0.dropFirst("deck.row.".count)).uppercased() }
+    return sample
+  }
+
+  /// Visible gap (pt) between the bar above the list and the first row's card, on pixels: up from the row's middle
+  /// (column 40 pt inside its right edge) to the first background pixel = card top, then on up through background to
+  /// the bar's lowest drawn pixel. Accessibility frames sit a few points off the pixels (engineer's note), so the
+  /// criterion is judged here.
+  @MainActor
+  private func visibleGap(_ app: XCUIApplication, row: CGRect, bar: CGRect, palette: Palette) -> (gap: CGFloat, barBottom: CGFloat, cardTop: CGFloat) {
+    let probe = ColorProbe(screenOf: app)
+    let x = row.maxX - 40, step: CGFloat = 1.0 / 3
+    let isBackground = { (y: CGFloat) in probe.color(at: CGPoint(x: x, y: y)).isClose(to: palette.background, tolerance: 1) }
+    var y = row.midY
+    while y > bar.midY, !isBackground(y) { y -= step }
+    let cardTop = y + step
+    while y > bar.midY, isBackground(y) { y -= step }
+    let barBottom = y + step
+    return (cardTop - barBottom, barBottom, cardTop)
+  }
+
+  @MainActor
+  private func assertListGap(_ app: XCUIApplication, bar: XCUIElement, palette: Palette, _ context: String,
+                             file: StaticString = #filePath, line: UInt = #line) {
+    guard let first = rowIDs(app).first else { return XCTFail("no rows \(context)", file: file, line: line) }
+    Thread.sleep(forTimeInterval: 0.5)  // let the bar finish animating in
+    let r = row(app, first).frame, b = bar.frame
+    let pixels = visibleGap(app, row: r, bar: b, palette: palette)
+    let note = String(format: "QA gap %@: frame gap %.2f (bar maxY %.2f, row minY %.2f); visible gap %.2f (bar bottom %.2f, card top %.2f)",
+                      context, r.minY - b.maxY, b.maxY, r.minY, pixels.gap, pixels.barBottom, pixels.cardTop)
+    XCTContext.runActivity(named: note) { _ in }
+    print(note)
+    XCTAssertEqual(pixels.gap, 16, accuracy: 1, "visible gap under the bar \(context)", file: file, line: line)
+  }
+
+  /// AC 3: rows 16 pt from both screen edges, 8 pt apart.
+  @MainActor
+  private func assertRowGeometry(_ app: XCUIApplication, _ context: String, file: StaticString = #filePath, line: UInt = #line) {
+    let window = app.windows.firstMatch.frame
+    let frames = rowIDs(app).map { row(app, $0).frame }.filter { $0.minY > 0 && $0.maxY < window.maxY }
+    XCTAssertGreaterThanOrEqual(frames.count, 2, "need 2 rows \(context)", file: file, line: line)
+    for f in frames {
+      XCTAssertEqual(f.minX, 16, accuracy: 1, "row left inset \(context): \(f)", file: file, line: line)
+      XCTAssertEqual(window.maxX - f.maxX, 16, accuracy: 1, "row right inset \(context): \(f)", file: file, line: line)
+    }
+    for (a, b) in zip(frames, frames.dropFirst()) {
+      XCTAssertEqual(b.minY - a.maxY, 8, accuracy: 1, "gap between rows \(context): \(a) / \(b)", file: file, line: line)
+    }
+  }
+
+  /// AC 1–3: 16 pt (visible) between the search field / scope bar and the first card, idle, searching on All, on
+  /// People; rows 8 pt apart, 16 pt from the edges; the last row scrolls clear of the bottom edge.
+  @MainActor
+  func testDeck_listGap() throws {
+    continueAfterFailure = true
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      // Five rows first: they fit on screen, so the drag that drops the keyboard can't scroll the list.
+      let deck = Self.deck058()
+      let server = StubAPIServer(handler: deck.handle)
+      try server.start()
+      defer { server.stop() }
+      XCUIDevice.shared.appearance = appearance
+      let palette = Palette.of(appearance)
+      let app = launch(api: .live(server.url))
+      openDeck(app)
+      XCTAssertTrue(poll(timeout: 10) { self.rowIDs(app).first == Self.ada.uppercased() }, "deck rows not loaded")
+
+      // AC 1: idle.
+      assertListGap(app, bar: deckSearch(app), palette: palette, "idle \(appearance)")
+      assertRowGeometry(app, "idle")
+      snapshot("deck-gap-idle", appearance: appearance)
+
+      // AC 2: searching, scope bar on All, keyboard down.
+      deckSearch(app).tap()
+      XCTAssertTrue(deckScopeBar(app).waitFor(timeout: 5), "no scope bar")
+      dismissDeckKeyboard(app)
+      assertListGap(app, bar: deckScopeBar(app), palette: palette, "scopes All \(appearance)")
+      assertRowGeometry(app, "scopes All")
+      snapshot("deck-gap-scopes", appearance: appearance)
+
+      // AC 2: People.
+      deckScope(app, "People").tap()
+      waitForRows(app, [Self.ada, Self.bob])
+      assertListGap(app, bar: deckScopeBar(app), palette: palette, "scopes People \(appearance)")
+      assertRowGeometry(app, "scopes People")
+      snapshot("deck-gap-scopes-people", appearance: appearance)
+
+      // AC 3: 18 more cards arrive with the reload Close sends; scrolled to the end, the last row clears the bottom edge.
+      let now = Date()
+      for i in 4...21 {
+        deck.add(.init(id: String(format: "cccccccc-0000-0000-0000-%012d", i), front: "extra card \(i)", back: "extra back \(i)",
+                       createdAt: now.addingTimeInterval(-Double(i) * 3_600)))
+      }
+      closeDeckSearch(app)
+      XCTAssertTrue(poll(timeout: 5) { self.rowIDs(app).count > 5 }, "the 18 extra cards never showed after Close")
+      let last = row(app, String(format: "cccccccc-0000-0000-0000-%012d", 21))
+      for _ in 0..<8 where !(last.exists && last.isHittable) { app.swipeUp(velocity: .fast) }
+      Thread.sleep(forTimeInterval: 1)  // let the scroll settle
+      let window = app.windows.firstMatch.frame
+      XCTAssertTrue(last.exists, "last row never reached")
+      XCTAssertLessThanOrEqual(last.frame.maxY, window.maxY - 20, "last row not clear of the bottom edge: \(last.frame)")
+      print("QA last row \(appearance): \(last.frame), window \(window)")
+      assertRowGeometry(app, "scrolled to the end")
+      snapshot("deck-gap-bottom", appearance: appearance)
+      app.terminate()
+    }
+  }
+
+  /// AC 4–6: the first load held → `deck.loading` centred, no `deck.message`, no rows; released → rows, no spinner.
+  /// Then with every `/notes` held again: reactivating the scene, a filter change with an empty search, clearing the
+  /// field and closing the search all keep cached rows and never show the spinner.
+  @MainActor
+  func testDeck_firstLoadSpinner() throws {
+    continueAfterFailure = true
+    let deck = Self.deck058()
+    let hold = DispatchGroup(), holding = HoldFlag()
+    let server = StubAPIServer { request in
+      var response = deck.handle(request)
+      if request.method == "GET", StubDeck.route(request.path) == "/notes", holding.on { response.hold = hold }
+      return response
+    }
+    try server.start()
+    var held = false
+    defer {
+      if held { hold.leave() }
+      server.stop()
+    }
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      hold.enter(); held = true; holding.on = true
+      let app = launch(api: .live(server.url))
+      openDeck(app)
+      let spinner = el(app, "deck.loading")
+      XCTAssertTrue(spinner.waitFor(timeout: 10), "no deck.loading while the first /notes is held")
+      XCTAssertTrue(poll(timeout: 5) { !self.notesGets(server).isEmpty }, "no GET /notes sent")
+      // AC 4: centred in the list area, alone, for as long as the request is held.
+      let window = app.windows.firstMatch.frame, search = deckSearch(app).frame, f = spinner.frame
+      let areaMid = (search.maxY + window.maxY) / 2
+      print("QA spinner \(appearance): \(f), list area \(search.maxY)…\(window.maxY) (mid \(areaMid)), window mid \(window.midX)")
+      XCTAssertEqual(f.midX, window.midX, accuracy: 2, "spinner not centred horizontally: \(f)")
+      XCTAssertEqual(f.midY, areaMid, accuracy: 40, "spinner not centred in the list area: \(f)")
+      var samples: [DeckSample] = []
+      let until = Date().addingTimeInterval(1.5)
+      while Date() < until { samples.append(deckSample(app)) }
+      XCTAssertTrue(samples.allSatisfy { $0 == DeckSample(rows: [], message: false, spinner: true) },
+                    "while held: spinner alone expected, got \(Set(samples.map { "\($0)" }))")
+      snapshot("deck-loading", appearance: appearance)
+
+      // AC 5: released → rows, spinner gone.
+      holding.on = false; hold.leave(); held = false
+      XCTAssertTrue(poll(timeout: 10) { self.rowIDs(app).count == 5 }, "rows after the hold: \(rowIDs(app))")
+      let full = rowIDs(app)
+      waitForAbsence(spinner, "deck.loading still shown after the load returned")
+      XCTAssertFalse(el(app, "deck.message").exists, "deck.message after the load returned")
+      snapshot("deck-loading-done", appearance: appearance)
+
+      // AC 6: cached deck, every reload held: never a spinner.
+      hold.enter(); held = true; holding.on = true
+      func assertNoSpinner(_ context: String, rows expected: [String]) {
+        var seen: [DeckSample] = []
+        let end = Date().addingTimeInterval(1.5)
+        while Date() < end { seen.append(deckSample(app)) }
+        XCTAssertFalse(seen.contains { $0.spinner }, "spinner \(context)")
+        XCTAssertTrue(seen.allSatisfy { $0.rows == expected.map { $0.uppercased() } },
+                      "rows \(context): \(Set(seen.map(\.rows)))")
+      }
+      let sent0 = notesGets(server).count
+      backgroundAndReactivate(app)
+      waitForDeckTitle(app)
+      assertNoSpinner("after the scene became active", rows: full)
+      deckSearch(app).tap()
+      XCTAssertTrue(deckScopeBar(app).waitFor(timeout: 5), "no scope bar")
+      deckScope(app, "People").tap()
+      assertNoSpinner("after picking People with an empty search", rows: [Self.ada, Self.bob])
+      deckSearch(app).typeText("bak")
+      Thread.sleep(forTimeInterval: 0.6)  // the query request is held: the People rows stay
+      let field = deckSearch(app)
+      let clear = field.buttons["Clear text"]
+      XCTAssertTrue(poll(timeout: 3) { clear.exists || field.buttons.firstMatch.exists }, "no clear button")
+      (clear.exists ? clear : field.buttons.firstMatch).tap()
+      assertNoSpinner("after clearing the field", rows: [Self.ada, Self.bob])
+      closeDeckSearch(app)
+      assertNoSpinner("after closing the search", rows: full)
+      XCTAssertGreaterThan(notesGets(server).count, sent0, "no reload sent while held (the hold proved nothing)")
+      holding.on = false; hold.leave(); held = false
+      waitForRows(app, full)
+      app.terminate()
+    }
+  }
+
+  /// Closes the search; for 1.5 s samples the list: it must go from `before` (with or without `deck.message`, as in
+  /// the search state) to `full` in one step, never a spinner, blank list or other rows; then exactly one `GET /notes`,
+  /// unfiltered (no query, no type).
+  @MainActor
+  private func assertOneStepClose(_ app: XCUIApplication, _ server: StubAPIServer, before: [String], messageBefore: Bool,
+                                  full: [String], _ context: String, file: StaticString = #filePath, line: UInt = #line) {
+    let sentBefore = notesGets(server).count
+    let search = DeckSample(rows: before.map { $0.uppercased() }, message: messageBefore, spinner: false)
+    let done = DeckSample(rows: full.map { $0.uppercased() }, message: false, spinner: false)
+    let tapped = Date()
+    XCTContext.runActivity(named: "QA close tap: \(context)") { _ in closeDeckSearch(app, file: file, line: line) }
+    var samples: [DeckSample] = []
+    let end = Date().addingTimeInterval(1.5)
+    while Date() < end { samples.append(deckSample(app)) }
+    var steps: [String] = []
+    for s in samples {
+      let name = s == search ? "search" : s == done ? "full" : "other(\(s.rows.count) rows, message \(s.message), spinner \(s.spinner))"
+      if steps.last != name { steps.append(name) }
+    }
+    let note = "QA close \(context): \(samples.count) samples, steps \(steps)"
+    XCTContext.runActivity(named: note) { _ in }
+    print(note)
+    XCTAssertTrue(steps == ["full"] || steps == ["search", "full"], "close \(context) not one step: \(steps)", file: file, line: line)
+    waitForAbsence(deckScopeBar(app), "scope bar still shown after Close (\(context))")
+    Thread.sleep(forTimeInterval: 1)  // past the 0.3 s debounce
+    let sent = notesGets(server).dropFirst(sentBefore)
+    let timed = sent.map { String(format: "%@ at +%.3f s", $0.path, $0.time.timeIntervalSince(tapped)) }
+    XCTContext.runActivity(named: "QA requests after Close (\(context)): \(timed)") { _ in }
+    XCTAssertEqual(sent.count, 1, "GET /notes after Close (\(context)): \(timed)", file: file, line: line)
+    for r in sent {
+      let items = StubDeck.queryItems(r.path)
+      XCTAssertTrue((items["query"] ?? "").isEmpty && (items["type"] ?? "").isEmpty,
+                    "Close (\(context)) sent a filtered request: \(r.path)", file: file, line: line)
+    }
+  }
+
+  /// AC 8–10: Close from All + "ser", People + "bak" and People + "ephemeral" (no match, message): one step to the
+  /// full deck, one unfiltered request each (recordings: `--record`). AC 11: the field's clear button on People + "bak"
+  /// shows the cached People deck at once, one request (People, no query).
+  @MainActor
+  func testDeck_closeSearchOneStep() throws {
+    continueAfterFailure = true
+    let deck = Self.deck058()
+    let server = StubAPIServer(handler: deck.handle)
+    try server.start()
+    defer { server.stop() }
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = launch(api: .live(server.url))
+      openDeck(app)
+      XCTAssertTrue(poll(timeout: 10) { self.rowIDs(app).count == 5 }, "deck rows: \(rowIDs(app))")
+      let full = rowIDs(app)
+      let serendipity = String(format: "cccccccc-0000-0000-0000-%012d", 1)
+
+      // AC 8: All + query.
+      replaceText(deckSearch(app), with: "ser")
+      waitForRows(app, [serendipity])
+      dismissDeckKeyboard(app)
+      snapshot("deck-close-all-before", appearance: appearance)
+      assertOneStepClose(app, server, before: [serendipity], messageBefore: false, full: full, "All + ser \(appearance)")
+
+      // AC 9: People + query.
+      deckSearch(app).tap()
+      XCTAssertTrue(deckScopeBar(app).waitFor(timeout: 5), "no scope bar")
+      deckScope(app, "People").tap()
+      waitForRows(app, [Self.ada, Self.bob])
+      deckSearch(app).typeText("bak")
+      waitForRows(app, [Self.ada])
+      dismissDeckKeyboard(app)
+      snapshot("deck-close-people-before", appearance: appearance)
+      assertOneStepClose(app, server, before: [Self.ada], messageBefore: false, full: full, "People + bak \(appearance)")
+      snapshot("deck-search-closed", appearance: appearance)
+
+      // AC 9: People + no match (message shown).
+      deckSearch(app).tap()
+      XCTAssertTrue(deckScopeBar(app).waitFor(timeout: 5), "no scope bar")
+      deckScope(app, "People").tap()
+      waitForRows(app, [Self.ada, Self.bob])
+      deckSearch(app).typeText("ephemeral")
+      waitForRows(app, [])
+      waitForLabel(el(app, "deck.message"), "No Results for \"ephemeral\"")
+      dismissDeckKeyboard(app)
+      snapshot("deck-close-nomatch-before", appearance: appearance)
+      assertOneStepClose(app, server, before: [], messageBefore: true, full: full, "People + ephemeral \(appearance)")
+      snapshot("deck-close-nomatch-after", appearance: appearance)
+
+      // AC 11: the field's clear button keeps the search open on People: cached People deck at once, one request.
+      deckSearch(app).tap()
+      XCTAssertTrue(deckScopeBar(app).waitFor(timeout: 5), "no scope bar")
+      deckScope(app, "People").tap()
+      waitForRows(app, [Self.ada, Self.bob])
+      deckSearch(app).typeText("bak")
+      waitForRows(app, [Self.ada])
+      Thread.sleep(forTimeInterval: 1)
+      let sentBefore = notesGets(server).count
+      let search = deckSearch(app)
+      let clear = search.buttons["Clear text"]
+      XCTAssertTrue(poll(timeout: 3) { clear.exists || search.buttons.firstMatch.exists }, "no clear button")
+      (clear.exists ? clear : search.buttons.firstMatch).tap()
+      waitForRows(app, [Self.ada, Self.bob], timeout: 0.5)
+      XCTAssertTrue(deckScopeBar(app).exists, "scope bar gone after the field's clear button")
+      snapshot("deck-clear-people", appearance: appearance)
+      Thread.sleep(forTimeInterval: 1)
+      let sent = notesGets(server).dropFirst(sentBefore)
+      XCTAssertEqual(sent.count, 1, "GET /notes after clearing the field: \(sent.map(\.path))")
+      for r in sent {
+        let items = StubDeck.queryItems(r.path)
+        XCTAssertTrue((items["query"] ?? "").isEmpty && items["type"] == "person", "clear sent \(r.path)")
+      }
+      app.terminate()
+    }
+  }
 }
