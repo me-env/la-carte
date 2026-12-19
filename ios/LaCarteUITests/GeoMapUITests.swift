@@ -487,8 +487,13 @@ final class GeoMapUITests: XCTestCase {
         XCTAssertTrue(el(app, "editor.location").waitFor(timeout: 5), "\(place.name): editor.location missing")
         XCTAssertEqual(el(app, "editor.location.map").label, map, "\(place.name): map")
         XCTAssertEqual(el(app, "editor.location.position").label, position, "\(place.name): position")
-        let rows = app.descendants(matching: .any).matching(identifier: "editor.location.cards").allElementsBoundByIndex
-          .map(\.label)
+        var rows: [String] = []
+        _ = poll(timeout: 5) {
+          rows = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH %@", "editor.location.cards.")).allElementsBoundByIndex
+            .map(\.label)
+          return rows == cards
+        }
         XCTAssertEqual(rows, cards, "\(place.name): cards")
         XCTAssertFalse(el(app, "editor.save").exists, "\(place.name): a Save button on a read-only note")
         XCTAssertEqual(app.textFields.count + app.textViews.count, 0, "\(place.name): editable fields")

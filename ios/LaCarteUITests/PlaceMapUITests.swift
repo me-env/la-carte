@@ -4,8 +4,9 @@ import XCTest
 /// which serves two place cards first (La Défense, isolated; then Châtelet, dense), then the 049 map cards. Stations are
 /// tapped at 1× from the shared fixture (`api/tests/fixtures/place/paris-network-map.json`, version 1ed318636b85) with
 /// decision 6's formula on `study.place`'s frame. The viewport model, hit test, framing, distance text and fetch-once
-/// rule are the engineers' unit tests (AC 21, 22); here: the screen, the pending inhale (tint under Reduce Motion), the
-/// gestures on real UIKit (AC 11-20, 23). Launched with `-uiTesting`: the held screen is still (breath paused).
+/// rule are the engineers' unit tests (AC 21, 22); here: the screen, the one-tap reveal, the
+/// gestures on real UIKit (AC 11-20, 23). Owner decision 2026-12-19: a station dot needs no confirm, one tap reveals
+/// (the pending Inhale is for the free pin on location cards only, `GeoMapUITests`).
 /// Dynamic Type and VoiceOver are deferred (docs/testing.md). `_liveAPI` imports Paris line 1 with `place` into the
 /// empty e2e API and removes it again (net zero).
 final class PlaceMapUITests: XCTestCase {
@@ -20,8 +21,6 @@ final class PlaceMapUITests: XCTestCase {
   /// No station within 130 pt of it at 1×.
   static let empty = CGPoint(x: -0.85, y: 0.85)
   static let chateletNote = "00000000-0000-4051-8000-000000000100".uppercased()
-  /// `placeTint` (design notes): light #E8EBE1, dark #252525, forest #16241B.
-  static let tint: [String: RGB] = ["light": RGB(232, 235, 225), "dark": RGB(37, 37, 37), "forest": RGB(22, 36, 27)]
 
   override func setUp() {
     continueAfterFailure = false
@@ -29,8 +28,9 @@ final class PlaceMapUITests: XCTestCase {
 
   // MARK: - AC 11-17, 19, 20 (revealed), 23 (light + dark)
 
-  /// La Défense: fitted front, empty tap, off-map tap, select, move, double tap, pan at 1×, confirm → Right, frozen map,
-  /// rating drag. Châtelet: front, pinch, select, confirm the wrong dot → framed pick, menus, Forgot, past card.
+  /// La Défense: fitted front, empty tap, off-map tap, drag at 1×, one tap on its dot → Right at once (no confirm step,
+  /// no Inhale: owner 2026-12-19), frozen map, rating drag. Châtelet: front, pinch, pan, one tap on Les Halles → framed
+  /// pick, menus, Forgot, past card.
   @MainActor
   func testPlace_study() {
     for appearance in [XCUIDevice.Appearance.light, .dark] {
@@ -51,37 +51,20 @@ final class PlaceMapUITests: XCTestCase {
       assertHidden(app, "after an empty / off-map tap")
       assertPaper(app, palette.background, "nothing selected")
 
-      // AC 13: tapping a dot selects it, the whole screen draws in on black ("Pending: Inhale"), nothing is revealed.
-      tap(app, at: point(app, "Pont de Neuilly"))
-      assertSelected(app, at: "Pont de Neuilly")
-      assertHidden(app, "after selecting")
-      assertHeld(app, "selected")
-      Thread.sleep(forTimeInterval: 0.4)
-      snapshot("study-place-selected-ladefense", appearance: appearance)
-
-      // AC 12 / 14: at 1× a drag doesn't pan (scroll-view clamp) and never changes the selection.
-      let before = el(app, "study.place.selected").frame
+      // AC 12: at 1× a drag doesn't pan (scroll-view clamp) and selects nothing.
       drag(app, from: point(app, CGPoint(x: 0.3, y: 0.3)), by: CGVector(dx: -80, dy: -60))
       Thread.sleep(forTimeInterval: 0.8)
       XCTAssertEqual(el(app, "study.place").value as? String, "Zoom 100%", "a drag zoomed")
-      assertSame(before, el(app, "study.place.selected").frame, "the selection moved on a drag at 1×")
       assertHidden(app, "after a drag")
 
-      // AC 15: a double tap on another dot = select, then nothing (< 0.3 s): selected there, still hidden.
-      tapPoint(app, point(app, "Esplanade de La Défense")).doubleTap()
-      assertSelected(app, at: "Esplanade de La Défense")
-      Thread.sleep(forTimeInterval: 0.8)
-      assertHidden(app, "after a double tap")
-
-      // AC 14: tapping another dot moves the selection; AC 15: the same dot ≥ 0.3 s later confirms.
+      // Owner decision (2026-12-19): no confirm step on a station dot. One tap on a dot reveals at once: no selected
+      // mark, no Inhale (the screen is never drawn in), no tint.
       tap(app, at: point(app, "La Défense"))
-      assertSelected(app, at: "La Défense")
-      Thread.sleep(forTimeInterval: 0.6)
-      tap(app, at: point(app, "La Défense"))
+      assertRevealedAtOnce(app, palette.background, "La Défense")
 
       // AC 16: Right: the answer at its dot, named; no pick; normal paper; rating row.
       let answer = el(app, "study.place.answer")
-      XCTAssertTrue(answer.waitFor(timeout: 5), "no study.place.answer after confirming the right dot")
+      XCTAssertTrue(answer.waitFor(timeout: 5), "no study.place.answer after tapping the right dot")
       waitForLabel(el(app, "study.place.result"), "Right")
       XCTAssertEqual(answer.label, "La Défense", "answer label")
       XCTAssertFalse(el(app, "study.place.pick").exists, "a pick mark on a right answer")
@@ -131,20 +114,11 @@ final class PlaceMapUITests: XCTestCase {
       pinchOut(app)
       Thread.sleep(forTimeInterval: 0.8)
 
-      // AC 13 / 14: select Les Halles at 1× (the dot 6 pt from Châtelet); a pinch keeps the selection.
+      // A tap on Les Halles (the dot 6 pt from Châtelet) reveals at once: the wrong pick.
       tap(app, at: point(app, "Les Halles"))
-      assertSelected(app, at: "Les Halles")
-      assertHeld(app, "Châtelet selected")
-      el(app, "study.place").pinch(withScale: 2, velocity: 2)
-      Thread.sleep(forTimeInterval: 1.0)
-      XCTAssertTrue(el(app, "study.place.selected").exists, "a pinch dropped the selection")
-      pinchOut(app)
-      Thread.sleep(forTimeInterval: 0.8)
-      assertSelected(app, at: "Les Halles")
-      snapshot("study-place-selected", appearance: appearance)
+      assertRevealedAtOnce(app, palette.background, "Les Halles")
 
-      // AC 17: confirm the wrong dot: answer + pick named, both inside the map, the distance.
-      tap(app, at: point(app, "Les Halles"))
+      // AC 17: the wrong dot: answer + pick named, both inside the map, the distance.
       XCTAssertTrue(el(app, "study.place.pick").waitFor(timeout: 5), "no study.place.pick after confirming Les Halles")
       waitForLabel(el(app, "study.place.result"), "You picked Les Halles · 0.4 km away")
       XCTAssertEqual(el(app, "study.place.answer").label, "Châtelet", "answer label")
@@ -223,14 +197,6 @@ final class PlaceMapUITests: XCTestCase {
       XCTAssertTrue(el(app, "study.place").frame.contains(el(app, "study.place.answer").frame), "answer outside the map")
       snapshot("study-place-gaveup", appearance: appearance)
 
-      // AC 18: Show answer with a selection confirms it (Châtelet: select Les Halles, then Show answer).
-      el(app, "study.rate.good").tap()
-      waitForStation(app, "Châtelet")
-      tap(app, at: point(app, "Les Halles"))
-      assertSelected(app, at: "Les Halles")
-      el(app, "study.reveal").tap()
-      waitForLabel(el(app, "study.place.result"), "You picked Les Halles · 0.4 km away")
-      XCTAssertTrue(el(app, "study.place.pick").exists, "Show answer with a selection: no pick")
       app.terminate()
     }
   }
@@ -272,41 +238,11 @@ final class PlaceMapUITests: XCTestCase {
     assertPaper(app, Palette.forest.background, "forest front")
     snapshot("study-place-front-forest", appearance: .light)
     tap(app, at: point(app, "La Défense"))
-    assertSelected(app, at: "La Défense")
-    assertHeld(app, "forest selected")
-    Thread.sleep(forTimeInterval: 0.4)
-    snapshot("study-place-selected-forest", appearance: .light)
-    Thread.sleep(forTimeInterval: 0.4)
-    tap(app, at: point(app, "La Défense"))
+    assertRevealedAtOnce(app, Palette.forest.background, "forest La Défense")
     waitForLabel(el(app, "study.place.result"), "Right")
     Thread.sleep(forTimeInterval: 0.8)
     assertPaper(app, Palette.forest.background, "forest revealed")
     snapshot("study-place-right-forest", appearance: .light)
-    app.terminate()
-  }
-
-  // MARK: - AC 13 under Reduce Motion
-
-  /// Reduce Motion: no inhale; the selected station's card takes `placeTint`, the ring stays (static); back on reveal.
-  @MainActor
-  func testPlace_reduceMotion() {
-    XCUIDevice.shared.appearance = .light
-    setReduceMotion(true)
-    addTeardownBlock { @MainActor in self.setReduceMotion(false) }
-    let app = launch(api: .mockStationMap, arguments: ["-uiTesting"])
-    waitForStation(app, "La Défense")
-    tap(app, at: point(app, "La Défense"))
-    assertSelected(app, at: "La Défense")
-    assertPaper(app, Self.tint["light"]!, "reduce motion selected")
-    let ring = ringHits(app, around: point(app, "La Défense"), paper: Self.tint["light"]!)
-    note("reduce motion: ring hits \(ring)/8")
-    XCTAssertGreaterThanOrEqual(ring, 6, "reduce motion: no ring around the selected dot")
-    Thread.sleep(forTimeInterval: 0.4)
-    snapshot("study-place-selected-reduced", appearance: .light)
-    tap(app, at: point(app, "La Défense"))
-    waitForLabel(el(app, "study.place.result"), "Right")
-    Thread.sleep(forTimeInterval: 0.8)
-    assertPaper(app, Palette.light.background, "reduce motion revealed")
     app.terminate()
   }
 
@@ -369,10 +305,6 @@ final class PlaceMapUITests: XCTestCase {
     waitForStation(app, "La Défense", timeout: 20)
     assertFront(app, "La Défense", roundels: ["1"])
     snapshot("study-place-live-front", appearance: .light)
-    tap(app, at: point(app, try unit("La Défense")))
-    XCTAssertTrue(el(app, "study.place.selected").waitFor(timeout: 5), "live: no selection")
-    assertNear(el(app, "study.place.selected").frame, point(app, try unit("La Défense")), "live selection")
-    Thread.sleep(forTimeInterval: 0.6)
     tap(app, at: point(app, try unit("La Défense")))
     waitForLabel(el(app, "study.place.result"), "Right", timeout: 10)
     XCTAssertEqual(el(app, "study.place.answer").label, "La Défense")
@@ -451,13 +383,17 @@ final class PlaceMapUITests: XCTestCase {
     }
   }
 
-  /// AC 13: `study.place.selected` centred on the station's dot (2 pt).
+  /// Owner decision 2026-12-19: one tap on a dot reveals the card at once. No selected mark, no pending state: the
+  /// screen is never drawn in (corners keep the paper), no tint, the rating row is there.
   @MainActor
-  private func assertSelected(_ app: XCUIApplication, at name: String, file: StaticString = #filePath, line: UInt = #line) {
-    let selected = el(app, "study.place.selected"), target = point(app, name)
-    XCTAssertTrue(poll(timeout: 3) { selected.exists && self.isNear(selected.frame, target) },
-                  "\(name): study.place.selected \(selected.exists ? "\(selected.frame)" : "missing"), dot at \(target)",
+  private func assertRevealedAtOnce(_ app: XCUIApplication, _ paper: RGB, _ what: String,
+                                    file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertTrue(el(app, "study.place.answer").waitFor(timeout: 3), "\(what): a dot tap didn't reveal at once",
                   file: file, line: line)
+    XCTAssertTrue(el(app, "study.place.result").exists, "\(what): no result line", file: file, line: line)
+    XCTAssertFalse(el(app, "study.place.selected").exists, "\(what): a selected (pending) mark", file: file, line: line)
+    assertRatings(app, file: file, line: line)
+    assertNotHeld(app, paper: paper, "\(what): dot tap", file: file, line: line)
   }
 
   /// The paper colour at three points off the map and off every control: left margin, under the map's bottom-left
