@@ -391,7 +391,7 @@ for (const size of sizes) {
         const stras = await toScreen(page, view, project(france, PLACES.strasbourg));
         await tapAt(page, stras);
         await expectHeld(page, "Strasbourg pinned", scheme === "dark" ? "dark" : "light");
-        await page.waitForTimeout(100);
+        await page.waitForTimeout(500); // a pin tap confirms only ≥ 0.3 s after the drop (PLACE_CONFIRM_DELAY)
         await tapAt(page, await boxCentre(page, "study.geo.pin"));
         await expect(id(page, "study.geo.result")).toHaveText("Right");
         await expectLetGo(page, "Right");
@@ -496,7 +496,7 @@ for (const size of sizes) {
         let view = startView(card.geo.start);
         await tapAt(page, await toScreen(page, view, project(paris, PLACES.eiffel)));
         await expectHeld(page, "Eiffel pinned", scheme === "dark" ? "dark" : "light");
-        await page.waitForTimeout(100);
+        await page.waitForTimeout(500); // a pin tap confirms only ≥ 0.3 s after the drop (PLACE_CONFIRM_DELAY)
         await tapAt(page, await boxCentre(page, "study.geo.pin"));
         await expect(id(page, "study.geo.result")).toHaveText("Right");
         await expectLetGo(page, "Eiffel Right");
@@ -527,7 +527,7 @@ for (const size of sizes) {
         await tapAt(page, await toScreen(page, view, project(world, PLACES.tokyo)));
         await expectHeld(page, "Tokyo pinned", scheme === "dark" ? "dark" : "light");
         await capture("study-geo-world-pinned");
-        await page.waitForTimeout(100);
+        await page.waitForTimeout(500); // a pin tap confirms only ≥ 0.3 s after the drop (PLACE_CONFIRM_DELAY)
         await tapAt(page, await boxCentre(page, "study.geo.pin"));
         await expect(id(page, "study.geo.result")).toHaveText("Right");
         await expect(id(page, "study.geo.answer")).toHaveAttribute("aria-label", "Tokyo");
