@@ -11,7 +11,7 @@ Every run starts with `What changed` (`ci/changes.sh`, ≈ 10 s), which decides 
 ```
 pull_request ──┬─ API (ruff + pytest)          ubuntu   ~1 min
                ├─ Web app (checks)             ubuntu   scripts/web-test.sh, ≈ 1 min
-               ├─ Web E2E (Playwright)         ubuntu, Playwright container: scripts/web-e2e.sh
+               ├─ Web E2E (Playwright 1/2, 2/2) ubuntu, Playwright container, 2 shards in parallel: ≈ 13 min
                ├─ API (docker compose + /me + /app/) ubuntu, repo-root build incl. the web app (was ~25 s)
                ├─ iOS unit tests               xcode-27
                └─ iOS UI smoke (light, 9 tests) xcode-27: simulator boots in the background while the app
@@ -32,7 +32,7 @@ nightly 03:00 UTC (schedule) and manual run (workflow_dispatch): same jobs as a 
 nothing when `main`'s HEAD already passed (a push run or its re-run): on 2026-12-18 it re-tested green 20132d6 and took
 a macOS runner for 2.4 h (*Path filters*).
 The deploy job runs only on push and on a manual run of main.
-manual run with web_e2e_args, on a branch: What changed → Web E2E (Playwright) only (see Web E2E).
+manual run with web_e2e_args, on a branch: What changed → Web E2E (Playwright 1/1) only (see Web E2E).
 ```
 
 Concurrency: on a PR, a new push cancels the old run. On `main`, a running run is never cancelled (nor its
@@ -113,8 +113,15 @@ uvx --from shellcheck-py==0.11.0.1 shellcheck -S warning scripts/*.sh ci/*.sh ma
 
 ## Web E2E
 
-`Web E2E (Playwright)` runs `scripts/web-e2e.sh ci` (job timeout 20 min) in parallel with `Web app (checks)`
-(`scripts/web-test.sh`), inside Playwright's official image `mcr.microsoft.com/playwright:v<version>-noble`. The
+`Web E2E (Playwright N/2)` runs `scripts/web-e2e.sh ci --shard=N/2` as two parallel jobs (job timeout 45 min each)
+next to `Web app (checks)` (`scripts/web-test.sh`). Playwright's `--shard` splits the Chromium + WebKit tests evenly
+by count, so a shard is ≈ 12–15 min plus < 1 min of setup (container, vite build, APIs). In one job the suite took
+21–29 min since spec 056 (geo tests), 27.1 min clean, and 2 of 3 main runs hit the old 30 min timeout (50468200333,
+50480332440). Both shards must pass for the deploy (`needs.web-e2e.result` is `success` only when every shard is);
+`fail-fast` is off so the other shard still reports its own failures. Artifacts per shard: `screenshots-web-N`
+(always) and, on a failure, `web-e2e-traces-N` (the failed tests' `trace.zip` + error context:
+`npx playwright show-trace <dir>/trace.zip`). The failure summary also prints when the job is cancelled, which
+includes hitting the timeout. Jobs run inside Playwright's official image `mcr.microsoft.com/playwright:v<version>-noble`. The
 version comes from `web/package-lock.json` (`@playwright/test`, output `playwright` of `What changed`), so a
 Playwright bump moves the image with it. The image holds the browsers, their system packages and Node 26;
 `PLAYWRIGHT_DEPS_INSTALLED=1` makes the script skip `playwright install --with-deps` (apt), and its plain
@@ -129,10 +136,11 @@ Linux, with any Playwright args, without the macOS jobs:
 ```bash
 gh workflow run ci.yml -R me-env/la-carte --ref <branch> -f web_e2e_args='--project=chromium -g "study flow"'
 gh run watch -R me-env/la-carte "$(gh run list -R me-env/la-carte -w ci.yml -b <branch> -e workflow_dispatch -L 1 --json databaseId -q '.[0].databaseId')"
-gh run download -R me-env/la-carte <run id> -n screenshots-web -D /tmp/ci-web
+gh run download -R me-env/la-carte <run id> -p 'screenshots-web-*' -p 'web-e2e-traces-*' -D /tmp/ci-web
 ```
 The args go to `scripts/web-e2e.sh ci …` after a shell-style split (quotes work, nothing is evaluated). The run is
-`What changed` (which only reports `web=true`, no diff) and `Web E2E (Playwright)`: no web checks, API, image,
+`What changed` (which only reports `web=true`, no diff) and one `Web E2E (Playwright 1/1)` job (a filter could
+leave a shard empty, and Playwright fails a run with no tests): no web checks, API, image,
 iOS or deploy job. Branches only: on `main` the run fails at once, because a green run of `main` is the base of
 `ci/changes.sh` and the CI gate of `testflight.yml`, and a web-E2E-only run must never be either (branch runs are
 neither). Concurrency group `ci-web-e2e-only-<ref>`: it never cancels or replaces a full run of that branch, and a
