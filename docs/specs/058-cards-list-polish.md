@@ -6,6 +6,9 @@ Design reference: docs/design/reference/04-list-dark.jpg (the list); Apple Mail 
 system scope bar, spec 045).
 Touches: iOS `DeckFeature/{DeckFeature,DeckView}.swift`, `ActivityClient/Activity.swift` (one field), unit tests;
 QA `LaCarteUITests/DeckUITests.swift`. No API change. Docs: spec 029's `deck_loaded` row (done in this change).
+Also (decision 5): the basic-note filter label "Questions" → "Q&A" on iOS (`DeckFeature.swift` `filterName`), web
+(`web/src/state/deck.svelte.ts` `filterNames`, branch `fix/web-qa-label`) and the UI tests
+(`LaCarteUITests/DeckFilterUITests.swift`, `web/e2e/deck-filter.spec.ts`); spec 045's lines are marked superseded.
 
 ## Owner feedback (2026-12-17, in-app, iOS 27.3, build 1.0.9 202612141850, Cards screen)
 The activity log shows the Cards screen around all three (`deck_loaded` 12:17:49–12:19:43 UTC, 73 notes, a search
@@ -62,6 +65,15 @@ closing a search is one smooth step back to the whole deck.
    message as an `.overlay` on the `List`), so the close never swaps views mid-animation.
 4. **Measure the wait.** `deck_loaded` gains `ms`: the request time (from the request start, after the typing
    debounce, to the response), from `continuousClock`. The next "it was slow" report then says how slow.
+5. **"Questions" becomes "Q&A"** (manager's decision on QA's finding, 2026-12-19). With spec 056's Places as the
+   fifth Cards scope, the system scope bar truncates "Questions" to "Questio…" on iPhone 17 Pro. The basic-note
+   filter is named "Q&A" everywhere spec 045 said "Questions": the iOS scope bar segment, the empty states ("No Q&A",
+   `No Results for "x"` + "in Q&A"), and web (`deck.filter.basic` option "Q&A", `aria-label="Filter: Q&A"`). Only
+   the display name changes: the type stays `basic`, the ids stay `deck.filter.basic`. UI tests match the segment
+   by its new label: `DeckFilterUITests.options` and `web/e2e/deck-filter.spec.ts` (AC 2 order list, the
+   `["basic", …]` empty-state case). Merge order: 056 (iOS + web) lands on main first; then this branch
+   (`feat/058-ios`) and `fix/web-qa-label` rebase on it and merge, so QA checks the five-segment bar with "Q&A"
+   unclipped (AC 13). Neither label branch waits for the other: each side is consistent on its own.
 
 ## Acceptance criteria
 | # | Criterion (observable) | Validated by |
@@ -78,6 +90,7 @@ closing a search is one smooth step back to the whole deck.
 | 10 | The close in AC 8 and 9, recorded: every frame between the tap and 0.5 s after it shows either the search state or the final full deck; no blank list, no message flash, no frame with the filtered-only deck, no row drawn over the search bar | UI (recording, frames checked by QA; design-critic views it) |
 | 11 | The field's clear button (x inside the field, search stays open): the cached deck of the current scope shows at once, one request (unchanged from 045; regression check) | UI |
 | 12 | `deck_loaded` carries `{count, query, ms}`; `ms` is the request time from the clock (TestClock in tests); never the search text | unit |
+| 13 | The basic filter reads "Q&A" (decision 5). iOS: the scope bar reads All, Q&A, People, Stations (+ Places once 056 is merged), every label unclipped (no "…") on iPhone 17 Pro; picking Q&A with no basic notes shows "No Q&A"; Q&A + a no-match query shows "in Q&A". Web: the filter menu lists "Q&A" at the same place; with it picked the button's `aria-label` is "Filter: Q&A" and the empty states read the same as iOS | UI (iOS `DeckFilterUITests` + web `deck-filter.spec.ts`) + unit (iOS `filterName`, web `filterNames`) |
 
 ## Screens & states
 Screenshots (light + dark) under `qa/screenshots/<run>/`:
@@ -87,6 +100,8 @@ Screenshots (light + dark) under `qa/screenshots/<run>/`:
 - `deck-loading`: first load held, spinner.
 - `deck-loading-done`: the rows after the hold.
 - `deck-search-closed`: the full deck after the close (from a People + query search).
+- `deck-filter-scopes-qa`: search active, scope bar with "Q&A" (five segments once 056 is merged), iOS; web
+  `deck-filter-menu-qa`: the filter menu open.
 - Recordings (`--record`): `DeckUITests` close tests, kept in `qa/screenshots/<run>/recordings/`.
 
 ## TCA shape (iOS)
