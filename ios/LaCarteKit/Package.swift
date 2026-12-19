@@ -71,7 +71,10 @@ let package = Package(
     ),
     .testTarget(
       name: "DeckFeatureTests",
-      dependencies: ["DeckFeature", "ActivityClient", "APIClient", "NoteEditorFeature", "SettingsFeature"]
+      dependencies: [
+        "DeckFeature", "ActivityClient", "APIClient", "NoteEditorFeature", "SettingsFeature",
+        .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+      ]
     ),
     .target(
       name: "AccessTokensFeature",

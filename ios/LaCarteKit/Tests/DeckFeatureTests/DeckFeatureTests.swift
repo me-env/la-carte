@@ -1,6 +1,7 @@
 import ActivityClient
 @testable import APIClient
 import ComposableArchitecture
+import DependenciesTestSupport
 import Foundation
 import Testing
 
@@ -9,7 +10,8 @@ import Testing
 @testable import SettingsFeature
 
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+// Loads time their request on the clock (spec 058); tests that care set a TestClock.
+@Suite(.timeLimit(.minutes(1)), .dependency(\.continuousClock, ImmediateClock()))
 struct DeckFeatureTests {
   // Alone in its test bundle; see "Main serial executor" in docs/testing.md.
   init() { uncheckedUseMainSerialExecutor = true }
@@ -140,6 +142,7 @@ struct DeckFeatureTests {
       $0.query = ""
       $0.notes = IdentifiedArray(uniqueElements: self.notes)
     }
+    await clock.advance(by: .seconds(0.3))
     await store.receive(\.notesResponse.success)
     #expect(queries.value == ["ser", nil])
   }
@@ -174,6 +177,7 @@ struct DeckFeatureTests {
       $0.notes = IdentifiedArray(uniqueElements: self.notes)
     }
     #expect(store.state.message == nil)
+    await clock.advance(by: .seconds(0.3))
     reload.continuation.finish()
     await store.receive(\.notesResponse.success)
   }
@@ -207,8 +211,10 @@ struct DeckFeatureTests {
     await clock.advance(by: .seconds(0.29))
     await store.send(\.binding.query, "") {
       $0.query = ""
+      $0.notes = []
       $0.phase = .loading
     }
+    await clock.advance(by: .seconds(0.3))
     await store.receive(\.notesResponse.success) {
       $0.notes = IdentifiedArray(uniqueElements: self.notes)
       $0.deck = IdentifiedArray(uniqueElements: self.notes)
@@ -747,6 +753,7 @@ struct DeckFeatureTests {
 
   /// Spec 045 AC 10, decision 11: cancelling the search resets the hidden filter and shows the cached deck at once.
   @Test func cancellingTheSearchResetsTheFilter() async {
+    let clock = TestClock()
     let reload = AsyncStream.makeStream(of: Void.self)
     let requests = LockIsolated<[Request]>([])
     var state = loaded(notes)
@@ -758,6 +765,7 @@ struct DeckFeatureTests {
       DeckFeature()
     } withDependencies: { [notes] in
       $0.apiClient.isConfigured = { true }
+      $0.continuousClock = clock
       $0.apiClient.notes = { query, type in
         requests.withValue { $0.append(Request(query: query, type: type)) }
         for await _ in reload.stream {}
@@ -771,9 +779,169 @@ struct DeckFeatureTests {
       $0.query = ""
       $0.notes = IdentifiedArray(uniqueElements: self.notes)
     }
+    await clock.advance(by: .seconds(0.3))
     reload.continuation.finish()
     await store.receive(\.notesResponse.success)
     #expect(requests.value == [.init()])
+  }
+
+  /// The order SwiftUI sends Close's two bindings in: the field first, as the app does (twice), or the end of the
+  /// search first.
+  enum CloseOrder: CaseIterable {
+    case fieldFirst, fieldFirstTwice, searchFirst
+  }
+
+  /// Spec 058 AC 8: Close with a query and All: the rows go from the results to the deck once, one request.
+  @Test(arguments: CloseOrder.allCases)
+  func closingASearchShowsTheDeckOnceWithOneRequest(order: CloseOrder) async {
+    let clock = TestClock()
+    let requests = LockIsolated<[Request]>([])
+    var state = loaded(notes)
+    state.isSearching = true
+    state.query = "ser"
+    state.notes = [notes[0]]
+    let store = TestStore(initialState: state) {
+      DeckFeature()
+    } withDependencies: { [notes] in
+      $0.apiClient.isConfigured = { true }
+      $0.continuousClock = clock
+      $0.apiClient.notes = { query, type in
+        requests.withValue { $0.append(Request(query: query, type: type)) }
+        return notes
+      }
+    }
+
+    if order == .searchFirst {
+      await store.send(\.binding.isSearching, false) {
+        $0.isSearching = false
+      }
+    }
+    await store.send(\.binding.query, "") {
+      $0.query = ""
+      $0.notes = IdentifiedArray(uniqueElements: self.notes)
+    }
+    if order != .searchFirst {
+      await store.send(\.binding.isSearching, false) {
+        $0.isSearching = false
+      }
+    }
+    if order == .fieldFirstTwice {
+      await store.send(\.binding.query, "")
+      await store.send(\.binding.isSearching, false)
+    }
+    await clock.advance(by: .seconds(0.3))
+    await store.receive(\.notesResponse.success)
+    #expect(requests.value == [.init()])
+  }
+
+  /// Spec 058 AC 9: Close with People and a query with no match: the message goes and the deck shows; one request.
+  /// The field first (the app's order) shows the cached People for the same instant: it can't tell a Close from the
+  /// field's clear button (AC 11), and SwiftUI draws both bindings as one change.
+  @Test(arguments: CloseOrder.allCases)
+  func closingAFilteredSearchWithNoMatchShowsTheDeckWithOneRequest(order: CloseOrder) async {
+    let clock = TestClock()
+    let requests = LockIsolated<[Request]>([])
+    var state = loaded(notes)
+    state.isSearching = true
+    state.filter = .person
+    state.query = "zzz"
+    state.notes = []
+    #expect(state.message == .noFilteredMatches(.person, query: "zzz"))
+    let store = TestStore(initialState: state) {
+      DeckFeature()
+    } withDependencies: { [notes] in
+      $0.apiClient.isConfigured = { true }
+      $0.continuousClock = clock
+      $0.apiClient.notes = { query, type in
+        requests.withValue { $0.append(Request(query: query, type: type)) }
+        return notes
+      }
+    }
+    let people = notes.filter { $0.type == .person }
+
+    if order == .searchFirst {
+      await store.send(\.binding.isSearching, false) {
+        $0.isSearching = false
+        $0.filter = nil
+        $0.query = ""
+        $0.notes = IdentifiedArray(uniqueElements: self.notes)
+      }
+      await store.send(\.binding.query, "")
+    } else {
+      await store.send(\.binding.query, "") {
+        $0.query = ""
+        $0.notes = IdentifiedArray(uniqueElements: people)
+      }
+      await store.send(\.binding.isSearching, false) {
+        $0.isSearching = false
+        $0.filter = nil
+        $0.notes = IdentifiedArray(uniqueElements: self.notes)
+      }
+    }
+    if order == .fieldFirstTwice {
+      await store.send(\.binding.query, "")
+      await store.send(\.binding.isSearching, false)
+    }
+    #expect(store.state.message == nil)
+    await clock.advance(by: .seconds(0.3))
+    await store.receive(\.notesResponse.success)
+    #expect(requests.value == [.init()])
+  }
+
+  /// Spec 058 AC 11: the field's clear button keeps the scope: its cached notes at once, then one request.
+  @Test func clearingTheFieldKeepsTheScope() async {
+    let clock = TestClock()
+    let requests = LockIsolated<[Request]>([])
+    var state = loaded(notes)
+    state.isSearching = true
+    state.filter = .person
+    state.query = "bak"
+    state.notes = []
+    let store = TestStore(initialState: state) {
+      DeckFeature()
+    } withDependencies: { [notes] in
+      $0.apiClient.isConfigured = { true }
+      $0.continuousClock = clock
+      $0.apiClient.notes = { query, type in
+        requests.withValue { $0.append(Request(query: query, type: type)) }
+        return notes.filter { $0.type == type }
+      }
+    }
+
+    await store.send(\.binding.query, "") {
+      $0.query = ""
+      $0.notes = IdentifiedArray(uniqueElements: self.notes.filter { $0.type == .person })
+    }
+    await clock.advance(by: .seconds(0.3))
+    await store.receive(\.notesResponse.success)
+    #expect(requests.value == [.init(type: .person)])
+  }
+
+  /// Spec 058 AC 4-7: the spinner is `phase == .loading`: the first load and a Retry, never with a cached deck.
+  @Test func onlyALoadWithNoRowsToShowIsLoading() async {
+    let store = TestStore(initialState: DeckFeature.State()) {
+      DeckFeature()
+    } withDependencies: { [notes] in
+      $0.apiClient.isConfigured = { true }
+      $0.apiClient.notes = { _, type in notes.filter { $0.isShown(by: type) } }
+    }
+    #expect(store.state.phase == .loading)
+    #expect(store.state.message == nil)
+
+    await store.send(.onAppear)
+    await store.receive(\.notesResponse.success) {
+      $0.notes = IdentifiedArray(uniqueElements: self.notes)
+      $0.deck = IdentifiedArray(uniqueElements: self.notes)
+      $0.phase = .loaded
+    }
+    await store.send(.scenePhaseChanged(.active))
+    await store.receive(\.notesResponse.success)
+    await store.send(\.binding.filter, .person) {
+      $0.filter = .person
+      $0.notes = IdentifiedArray(uniqueElements: self.notes.filter { $0.type == .person })
+    }
+    await store.receive(\.notesResponse.success)
+    #expect(store.state.phase == .loaded)
   }
 
   /// Spec 045 AC 10: Close sends the empty field (a load of People) and the reset (a load of All) in the same instant;
@@ -795,12 +963,12 @@ struct DeckFeatureTests {
       $0.activity = activity
     }
 
-    await store.send(.notesResponse(.success(.init(query: "", filter: .person, notes: [notes[1]]))))
+    await store.send(.notesResponse(.success(.init(query: "", filter: .person, notes: [notes[1]], ms: 0))))
     await store.receive(\.notesResponse.success) {
       $0.notes = IdentifiedArray(uniqueElements: self.notes)
     }
     #expect(requests.value == [.init()])
-    #expect(logged.value == [.deckLoaded(count: notes.count, query: false)])
+    #expect(logged.value == [.deckLoaded(count: notes.count, query: false, ms: 0)])
   }
 
   /// Spec 045 decision 11: starting a search, or ending one with All, changes nothing and loads nothing.
@@ -824,7 +992,7 @@ struct DeckFeatureTests {
     #expect(state.message == .noCards)
     state.filter = .basic
     #expect(state.message == .noneOfType(.basic))
-    #expect(state.message?.title == "No Questions")
+    #expect(state.message?.title == "No Q&A")
     state.query = "zzz"
     #expect(state.message == .noFilteredMatches(.basic, query: "zzz"))
     state.filter = nil

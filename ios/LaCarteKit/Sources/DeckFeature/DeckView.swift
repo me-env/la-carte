@@ -81,12 +81,19 @@ public struct DeckView: View {
     new == .offline || new == .unauthorized
   }
 
-  @ViewBuilder private var content: some View {
-    if let message = store.message {
-      messageView(message)
-    } else {
-      list
-    }
+  /// The list stays in place under a message or the spinner, so closing a search never swaps views mid-animation
+  /// (spec 058).
+  private var content: some View {
+    list
+      .overlay {
+        if store.phase == .loading {
+          ProgressView()
+            .accessibilityIdentifier("deck.loading")
+        } else if let message = store.message {
+          messageView(message)
+        }
+      }
+      .animation(nil, value: store.message)
   }
 
   // In a scroll view so the message can still scroll at large text sizes.
@@ -113,6 +120,9 @@ public struct DeckView: View {
       }
     }
     .listStyle(.plain)
+    // The first card sits `Spacing.m` under the scope bar, as far as from the screen edge (spec 058). The idle search
+    // field already has the system's own space under it.
+    .contentMargins(.top, store.isSearching ? Theme.Spacing.m - Self.rowInsets.top : 0, for: .scrollContent)
     .scrollContentBackground(.hidden)
     .scrollDismissesKeyboard(.immediately)
   }
@@ -268,6 +278,12 @@ private struct ScopeBarSelection: UIViewControllerRepresentable {
 #Preview("Offline") {
   DeckView(store: Store(initialState: DeckFeature.State()) { DeckFeature() } withDependencies: {
     $0.apiClient.notes = { _, _ in throw URLError(.notConnectedToInternet) }
+  })
+}
+
+#Preview("Loading") {
+  DeckView(store: Store(initialState: DeckFeature.State()) { DeckFeature() } withDependencies: {
+    $0.apiClient.notes = { _, _ in try await Task.never() }
   })
 }
 

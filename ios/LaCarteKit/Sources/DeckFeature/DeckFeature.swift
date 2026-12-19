@@ -123,6 +123,8 @@ public struct DeckFeature {
     var query: String
     var filter: NoteType?
     var notes: [Note]
+    /// The request's time, for the activity log (spec 058).
+    var ms: Int
   }
 
   @Dependency(\.activity) var activity
@@ -131,6 +133,9 @@ public struct DeckFeature {
 
   private enum CancelID { case load }
 
+  /// How long typing in, clearing or closing the search waits before asking the server.
+  static let debounce = Duration.seconds(0.3)
+
   public init() {}
 
   public var body: some ReducerOf<Self> {
@@ -138,19 +143,22 @@ public struct DeckFeature {
     Reduce { state, action in
       switch action {
       case .binding(\.query):
-        guard state.query.isEmpty else { return loadNotes(&state, after: .seconds(0.3)) }
-        showCachedDeck(&state)
-        return loadNotes(&state)
+        if state.query.isEmpty {
+          showCachedDeck(&state)
+        }
+        return loadNotes(&state, after: Self.debounce)
 
       case .binding(\.filter):
         return filterChanged(&state)
 
+      // Close sends the empty field and the end of the search, each twice (spec 058): both go through the typing
+      // debounce, so the last one replaces the others before any request is sent.
       case .binding(\.isSearching):
         guard !state.isSearching, state.filter != nil else { return .none }
         state.filter = nil
         state.query = ""
         showCachedDeck(&state)
-        return loadNotes(&state)
+        return loadNotes(&state, after: Self.debounce)
 
       case .showAllButtonTapped:
         state.filter = nil
@@ -256,7 +264,8 @@ public struct DeckFeature {
   private func activityEvent(_ action: Action, _ state: State) -> Activity? {
     switch action {
     case let .notesResponse(.success(loaded)) where loaded.query != state.query || loaded.filter != state.filter: nil
-    case let .notesResponse(.success(loaded)): .deckLoaded(count: loaded.notes.count, query: !loaded.query.isEmpty)
+    case let .notesResponse(.success(loaded)):
+      .deckLoaded(count: loaded.notes.count, query: !loaded.query.isEmpty, ms: loaded.ms)
     case let .notesResponse(.failure(error)): .failed(.notes, error)
     case let .deleteResponse(.success(id)): .noteDeleted(noteID: id)
     case let .deleteResponse(.failure(error)): .failed(.deleteNote, error)
@@ -276,9 +285,10 @@ public struct DeckFeature {
     return loadNotes(&state)
   }
 
-  /// With an empty search, shows the cached deck of the filter's type at once instead of an empty list.
+  /// With an empty search, shows the cached deck of the filter's type at once; without one, the spinner alone.
   private func showCachedDeck(_ state: inout State) {
     guard let deck = state.deck else {
+      state.notes = []
       state.phase = .loading
       return
     }
@@ -303,13 +313,12 @@ public struct DeckFeature {
       if delay > .zero {
         try await clock.sleep(for: delay)
       }
-      await send(
-        .notesResponse(
-          Result {
-            Loaded(query: query, filter: filter, notes: try await apiClient.notes(query.isEmpty ? nil : query, filter))
-          }
-        )
-      )
+      var notes: Result<[Note], any Error> = .success([])
+      let elapsed = await clock.measure {
+        notes = await Result { try await apiClient.notes(query.isEmpty ? nil : query, filter) }
+      }
+      let ms = Int((elapsed / .milliseconds(1)).rounded())
+      await send(.notesResponse(notes.map { Loaded(query: query, filter: filter, notes: $0, ms: ms) }))
     }
     .cancellable(id: CancelID.load, cancelInFlight: true)
   }
@@ -318,10 +327,10 @@ public struct DeckFeature {
 extension DeckFeature.Destination.State: Equatable {}
 
 extension NoteType {
-  /// The scope bar's name for the type (spec 045).
+  /// The scope bar's name for the type (spec 045); short enough for five scopes on one bar (spec 058).
   var filterName: String {
     switch self {
-    case .basic: "Questions"
+    case .basic: "Q&A"
     case .person: "People"
     case .station: "Stations"
     }
