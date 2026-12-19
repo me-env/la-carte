@@ -361,7 +361,9 @@
         return;
       }
       const index = hitTest(map.stations, viewport, frame, local(event));
-      if (index !== null) onSelect?.(map.stations[index]!.name);
+      if (index === null) return;
+      navigator.vibrate?.(18); // the tap that answers: 056's confirm haptic (Android only; Safari ignores it)
+      onSelect?.(map.stations[index]!.name);
     }
   }
 

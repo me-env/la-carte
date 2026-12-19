@@ -115,15 +115,18 @@ describe("a hidden place card (AC 11)", () => {
 });
 
 describe("picking a dot (ACs 13–15)", () => {
-  it("a tap at a dot reveals at once: the pick, no pending tint, no inhale, nothing sent", async () => {
+  it("a tap at a dot reveals at once: the pick, one firm haptic, no pending tint, no inhale, nothing sent", async () => {
     // Motion on, with the app root Study would hold: a pick on a drawn dot never holds it.
     vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
     const app = document.createElement("div");
     app.id = "app";
     document.body.append(app);
+    const vibrate = vi.fn();
+    vi.stubGlobal("navigator", { ...navigator, vibrate });
     try {
       const { store, api } = await shown([chatelet]);
       await tap(dotAt("La Défense"));
+      expect(vibrate.mock.calls).toEqual([[18]]);
       expect([store.placePick, store.isRevealed, store.isPlacePending]).toEqual(["La Défense", true, false]);
       expect(screen.getByTestId("study.place.pick").getAttribute("aria-label")).toBe("Your pick: La Défense");
       expect(screen.queryByTestId("study.place.selected")).toBeNull();
