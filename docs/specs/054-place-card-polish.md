@@ -9,11 +9,12 @@ Touches: iOS `DesignSystem/{Theme.swift,PlaceMap.swift,PlaceMapViewport.swift}`,
 Depends on: 051 (place card, shipped in 1.0.9). Compatible with 052 (see "052").
 
 ## Owner feedback (2026-12-15, in-app, on the Porte de Clignancourt place card)
+In-app feedback ids (left open until shipped): 1 = `23d1ea7c`, 2 = `a139c5f2`, 3 = `6a74f702`.
 1. "It's too zoomed out, and it centers on what looks like a random point in the middle. There's a line (border)
    around the map that doesn't look good; it should blend into the background, no border."
 2. "The map takes too much vertical space."
 3. "The padding between the top of the app, the station name and its line badge is off, it looks weird."
-(Also: slow to load. Not a design item; tracked separately.)
+(Also: slow to load. Not a design item: backlog row 164.)
 
 Owner decision on revision 2 (2026-12-15): "placing the station should not show the line on which it is, it's too
 much help." So the question side shows the station's name and the map, nothing else about its lines.
