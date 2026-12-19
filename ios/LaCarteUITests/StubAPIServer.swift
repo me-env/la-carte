@@ -94,6 +94,8 @@ final class StubAPIServer: @unchecked Sendable {
       if let request = Self.parse(buffer) {
         self.respond(to: request, on: connection)
       } else if isComplete || error != nil {
+        NSLog("StubAPIServer: connection closed before a full request: %d bytes, complete %d, error %@, head %@", buffer.count,
+              isComplete ? 1 : 0, "\(String(describing: error))", "\(buffer.prefix(16).map { String(format: "%02x", $0) }.joined())")
         connection.cancel()
       } else {
         self.receive(on: connection, buffer: buffer)

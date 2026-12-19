@@ -193,10 +193,7 @@ final class CardFontUITests: XCTestCase {
     note("CF \(appearance) edit: changed points in the answer \(jump)")
     XCTAssertLessThan(jump, 300, "AC 10: the answer text jumped when editing started (\(jump) points changed)")
     snapshot("study-typewriter-editing-long-a", appearance: appearance)
-    let done = app.keyboards.buttons.matching(NSPredicate(format: "label ==[c] 'done'")).firstMatch
-    XCTAssertTrue(done.waitFor(timeout: 3), "keyboard has no Done key")
-    done.tap()
-    waitForAbsence(field, "backField still shown after Done")
+    tapKeyboardDone(app, closing: field)
     waitForLabel(back, Self.long.1)
     XCTAssertTrue(poll(timeout: 3) { !app.keyboards.firstMatch.exists }, "keyboard still up after Done")
     Thread.sleep(forTimeInterval: 1)
