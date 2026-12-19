@@ -15,7 +15,7 @@ struct ActivityLogTests {
 
     let start = ContinuousClock.now
     for count in 0..<1_000 {
-      client.log(.deckLoaded(count: count, query: false))
+      client.log(.deckLoaded(count: count, query: false, ms: 0))
     }
     // A log that waited on the stuck send would never return; the bound only has to survive a loaded CI runner.
     #expect(ContinuousClock.now - start < .seconds(1))
@@ -265,6 +265,12 @@ struct ActivityLogTests {
     #expect(json["card_id"] is NSNull)
     #expect(json["data"] as? NSDictionary == (try JSONSerialization.jsonObject(with: Data(expected.utf8)) as? NSDictionary))
     #expect(Activity.LatencyOutcome.caughtUp.rawValue == "caught_up")
+  }
+
+  /// Spec 058 AC 12: `deck_loaded` carries the count, whether a search was active and the request time.
+  @Test func deckLoadedEncodesTheContractKeys() {
+    #expect(Activity.deckLoaded(count: 73, query: true, ms: 412).data == ["count": .int(73), "query": .bool(true), "ms": .int(412)])
+    #expect(Activity.deckLoaded(count: 0, query: false, ms: 0).kind == "deck_loaded")
   }
 
   /// Spec 038 AC 12: `rerated` carries the card and exactly its three keys.

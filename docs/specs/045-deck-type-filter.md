@@ -11,7 +11,7 @@ and the iOS 26 search bar replaces the toolbar while searching, so the Menu was 
 used. Scopes sit directly under the search field, the Mail / Music pattern. Web unchanged.
 
 ## Goal
-On the Cards screen, next to the search, the user picks which kind of card to see: All, Questions (basic),
+On the Cards screen, next to the search, the user picks which kind of card to see: All, Questions (basic), *(Superseded by spec 058 decision 5: "Questions" is now "Q&A".)*
 People (person) or Stations (station). It narrows a big deck (a whole metro network next to a few questions) without
 typing, and combines with the search text.
 
@@ -31,21 +31,21 @@ typing, and combines with the search text.
 2. **Control (design-lead, amended).** iOS: **search scopes**, no toolbar item. On the existing `.searchable`
    (`.navigationBarDrawer(displayMode: .always)`) add `.searchScopes($store.filter, activation: .onSearchPresentation)`
    with `Text("All").tag(NoteType?.none)` then `Text(type.filterName).tag(Optional(type))` per type. Tapping the
-   search field shows the system scope bar (segmented, All · Questions · People · Stations) under the field; it stays
+   search field shows the system scope bar (segmented, All · Questions · People · Stations) under the field; it stays *(Superseded by spec 058 decision 5: "Questions" is now "Q&A".)*
    while the search is active, keyboard up or dismissed, query empty or not, so the user can browse "People" with no
    text. The toolbar stays **Settings · Add** (unchanged since 009a), so the inline title stays centred. Rejected:
    Menu + scopes (still three buttons, title left), Settings folded into a menu (hides an unrelated action to make
    room), accepting a left title (breaks 009a's calm centred bar for one control). Web: a
    44 px icon button right after the search input on the same row (narrow sheet and wide list pane); narrow opens the
    existing `ActionSheet`, wide the manual `popover` anchored under the button. Not a `<select>`.
-3. **Options, in order:** All, Questions, People, Stations (text only, no icons). The current one has the system
+3. **Options, in order:** All, Questions, People, Stations (text only, no icons). The current one has the system *(Superseded by spec 058 decision 5: "Questions" is now "Q&A".)*
    checkmark (iOS) / an ink checkmark with `role="menuitemradio"` + `aria-checked` (web).
 4. **Active state.** iOS: the selected segment of the system scope bar (system styling, no custom tint: the
    `.tint(Color?.none)` already on the content keeps it neutral; no accent fill). No toolbar glyph. Web: the
    `line.3.horizontal.decrease.circle` glyph in SVG, filled when active (ink circle, lines cut out in
    `--background`), `aria-label="Filter: People"` (`"Filter"` when All).
 5. **Empty states** (iOS `ContentUnavailableView`, ink; web the existing message block, same copy):
-   - Filter on, empty search, nothing of that type: title **"No People"** / **"No Questions"** / **"No Stations"**,
+   - Filter on, empty search, nothing of that type: title **"No People"** / **"No Questions"** / **"No Stations"**, *(Superseded by spec 058 decision 5: "Questions" is now "Q&A".)*
      description **"Show all cards to see the rest of your deck."**, button **"Show All"** (filter → All).
    - Filter on + search, no hits: title **`No Results for "x"`**, description **"in People"** (the active option),
      button **"Search All Cards"** (filter → All, search text kept).
@@ -74,8 +74,8 @@ typing, and combines with the search text.
 | # | Criterion (observable) | Validated by |
 |---|---|---|
 | 1 | iOS: the toolbar is `deck.settings` · `deck.add` only (no filter button). Tapping `deck.search` shows a scope bar under the field. Web: `deck.filter` on the search row after `deck.search` (narrow and wide), outline glyph, label "Filter" | UI (iOS + web) |
-| 2 | iOS: the scope bar reads All, Questions, People, Stations left to right, All selected at first (UI tests match segments by label). Web: tapping `deck.filter` lists the same options in that order (`deck.filter.all/basic/person/station`), checkmark on All | UI (iOS + web) |
-| 3 | Picking People shows only person notes; Questions only basic notes; Stations only station notes. The request is `GET /notes?limit=500&type=person` (no `query` when the search is empty) | unit (both) + UI |
+| 2 | iOS: the scope bar reads All, Questions, People, Stations left to right, All selected at first (UI tests match segments by label). Web: tapping `deck.filter` lists the same options in that order (`deck.filter.all/basic/person/station`), checkmark on All *(Superseded by spec 058 decision 5: "Questions" is now "Q&A".)* | UI (iOS + web) |
+| 3 | Picking People shows only person notes; Questions only basic notes; Stations only station notes. The request is `GET /notes?limit=500&type=person` (no `query` when the search is empty) *(Superseded by spec 058 decision 5: "Questions" is now "Q&A".)* | unit (both) + UI |
 | 4 | iOS: with People picked, the People segment is selected (the list stays filtered after the keyboard is dismissed, query empty). Web: filled glyph, `aria-label` "Filter: People", checkmark on People; back on All: outline glyph | unit (web label) + UI |
 | 5 | Filter + search combine: People + "bak" lists only person notes matching "bak"; the single request carries both `query` and `type`. Typing is still debounced 0.3 s; a filter change loads at once and a slower earlier response never overwrites it | unit (both) + UI |
 | 6 | A filter change removes the non-matching rows at once, before the response; picking All with an empty search shows the cached full deck at once, with no "No cards yet" or blank flash | unit (both) |
@@ -107,7 +107,7 @@ station filtering is covered by unit tests and the web E2E against the live API 
 - Module: `DeckFeature` (existing). No new module, no new dependency.
 - State: `var filter: NoteType?` (nil = All; not persisted, `State.init` leaves it nil). `message` gains two cases:
   `.noneOfType(NoteType)` (filter on, query empty, no rows) and `.noFilteredMatches(NoteType)` (filter on, query set,
-  no rows); `.noCards` / `.noMatches` only when `filter == nil`. A display name per type ("Questions", "People",
+  no rows); `.noCards` / `.noMatches` only when `filter == nil`. A display name per type ("Questions", "People", *(Superseded by spec 058 decision 5: "Questions" is now "Q&A".)*
   "Stations") lives with the view or a `NoteType` extension in DeckFeature.
 - State also: `var isSearching = false` (bound to `.searchable(isPresented:)`); `binding(\.isSearching)` to false
   sets `filter = nil` and loads as decision 11.
@@ -137,7 +137,7 @@ not required.
 ## Accessibility identifiers
 - `deck.filter`: the web filter button. iOS has none (system scope bar).
 - `deck.filter.all`, `deck.filter.basic`, `deck.filter.person`, `deck.filter.station`: the web options. iOS scope
-  segments don't expose identifiers; UI tests match them by label ("All", "Questions", "People", "Stations").
+  segments don't expose identifiers; UI tests match them by label ("All", "Questions", "People", "Stations"). *(Superseded by spec 058 decision 5: "Questions" is now "Q&A".)*
 - `deck.filter.showAll`: "Show All" in the no-notes-of-type state.
 - `deck.filter.searchAll`: "Search All Cards" in the filtered no-results state.
 - `deck.filter.cancel`: web only, the narrow action sheet's Cancel (accepted in review).

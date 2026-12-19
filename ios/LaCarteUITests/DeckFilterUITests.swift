@@ -8,7 +8,7 @@ final class DeckFilterUITests: XCTestCase {
   static let person = "00000000-0000-0000-0000-000000000011"
   static let basics = (1...3).map { "00000000-0000-0000-0000-00000000000\($0)" }
   static let all = [person] + basics
-  static let options = ["All", "Questions", "People", "Stations"]
+  static let options = ["All", "Q&A", "People", "Stations"]
   static let appearances: [XCUIDevice.Appearance] = [.light, .dark]
 
   override func setUp() {
@@ -18,7 +18,7 @@ final class DeckFilterUITests: XCTestCase {
   // MARK: - AC 1–5, 8, 16
 
   /// AC 1: toolbar is Settings · Add only, no scope bar before searching; tapping `deck.search` shows it under the field.
-  /// AC 2: All, Questions, People, Stations left to right, All selected. AC 16: system segmented style, no accent fill.
+  /// AC 2: All, Q&A, People, Stations left to right, All selected. AC 16: system segmented style, no accent fill.
   /// AC 3 + 4: People → the person only; keyboard dismissed → search, scope bar and People stay.
   /// AC 5: People + "bak" → the person; keyboard dismissed again → still filtered. AC 8: People + "ephemeral" →
   /// `No Results for "ephemeral"` / "in People" / Search All Cards; tapping it → All selected, text kept, ephemeral listed.
@@ -37,28 +37,28 @@ final class DeckFilterUITests: XCTestCase {
       XCTAssertLessThan(gear.frame.maxX, add.frame.minX + 1, "deck.settings not left of deck.add")
       XCTAssertFalse(el(app, "deck.filter").exists, "deck.filter still in the toolbar")
       XCTAssertEqual(deckTitle(app).buttons.count, 2, "toolbar is not Settings · Add only: \(deckTitle(app).buttons.debugDescription)")
-      XCTAssertFalse(scopeBar(app).exists, "scope bar shown before the search is tapped")
+      XCTAssertFalse(deckScopeBar(app).exists, "scope bar shown before the search is tapped")
       snapshot("deck-filter-idle", appearance: appearance)
 
       // AC 1 + 2 + 16: the scope bar under the field, in order, All selected, neutral.
       deckSearch(app).tap()
-      XCTAssertTrue(scopeBar(app).waitFor(timeout: 5), "no scope bar after tapping the search field")
-      let field = deckSearch(app).frame, bar = scopeBar(app).frame
+      XCTAssertTrue(deckScopeBar(app).waitFor(timeout: 5), "no scope bar after tapping the search field")
+      let field = deckSearch(app).frame, bar = deckScopeBar(app).frame
       XCTAssertGreaterThanOrEqual(bar.minY, field.maxY - 1, "scope bar not under the search field: \(bar) vs \(field)")
-      let segments = Self.options.map { segment(app, $0) }
+      let segments = Self.options.map { deckScope(app, $0) }
       for (option, s) in zip(Self.options, segments) { XCTAssertTrue(s.exists, "segment \(option) missing") }
       let xs = segments.map(\.frame.minX)
-      XCTAssertEqual(xs, xs.sorted(), "segments not in order All, Questions, People, Stations: \(xs)")
+      XCTAssertEqual(xs, xs.sorted(), "segments not in order All, Q&A, People, Stations: \(xs)")
       assertSelected(app, "All", "at first")
       assertNeutral(app, palette, "idle")
       snapshot("deck-filter-menu", appearance: appearance)
 
       // AC 3 + 4: People, then dismiss the keyboard: search stays active, People stays selected.
-      segment(app, "People").tap()
+      deckScope(app, "People").tap()
       waitForRows(app, [Self.person])
       assertSelected(app, "People", "after picking People")
-      dismissKeyboard(app)
-      XCTAssertTrue(scopeBar(app).exists, "scope bar gone after dismissing the keyboard")
+      dismissDeckKeyboard(app)
+      XCTAssertTrue(deckScopeBar(app).exists, "scope bar gone after dismissing the keyboard")
       assertSelected(app, "People", "after dismissing the keyboard")
       waitForRows(app, [Self.person])
       assertNeutral(app, palette, "People selected")
@@ -70,7 +70,7 @@ final class DeckFilterUITests: XCTestCase {
       waitForRows(app, [Self.person])
       assertSelected(app, "People", "with \"bak\"")
       snapshot("deck-filter-search", appearance: appearance)
-      dismissKeyboard(app)
+      dismissDeckKeyboard(app)
       assertSelected(app, "People", "after dismissing the keyboard with \"bak\"")
       XCTAssertEqual(deckSearch(app).value as? String, "bak", "query lost when dismissing the keyboard")
       waitForRows(app, [Self.person])
@@ -91,7 +91,7 @@ final class DeckFilterUITests: XCTestCase {
       assertSelected(app, "All", "after Search All Cards")
       snapshot("deck-filter-search-all", appearance: appearance)
       // People can be picked again right after Search All Cards.
-      segment(app, "People").tap()
+      deckScope(app, "People").tap()
       waitForRows(app, [], timeout: 5)
       waitForLabel(el(app, "deck.detail"), "in People")
       assertSelected(app, "People", "re-picked after Search All Cards")
@@ -119,7 +119,7 @@ final class DeckFilterUITests: XCTestCase {
       let showAll = el(app, "deck.filter.showAll")
       XCTAssertTrue(showAll.waitFor(timeout: 5), "deck.filter.showAll missing")
       XCTAssertEqual(showAll.label, "Show All")
-      dismissKeyboard(app)
+      dismissDeckKeyboard(app)
       assertQuietInk(app, "deck.filter.showAll", palette)
       snapshot("deck-filter-empty", appearance: appearance)
       showAll.tap()
@@ -127,7 +127,7 @@ final class DeckFilterUITests: XCTestCase {
       assertSelected(app, "All", "after Show All")
       snapshot("deck-filter-show-all", appearance: appearance)
       // Stations can be picked again right after Show All.
-      segment(app, "Stations").tap()
+      deckScope(app, "Stations").tap()
       waitForRows(app, [], timeout: 5)
       XCTAssertTrue(el(app, "deck.message").waitFor(timeout: 3), "re-picking Stations after Show All shows no \"No Stations\"")
       assertSelected(app, "Stations", "re-picked after Show All")
@@ -149,22 +149,22 @@ final class DeckFilterUITests: XCTestCase {
       waitForRows(app, Self.all)
       pick(app, "People")
       waitForRows(app, [Self.person])
-      dismissKeyboard(app)
-      closeSearch(app)
+      dismissDeckKeyboard(app)
+      closeDeckSearch(app)
       assertNoBlankFlash(app, "after Close")
-      waitForAbsence(scopeBar(app), "scope bar still shown after Close")
+      waitForAbsence(deckScopeBar(app), "scope bar still shown after Close")
       waitForRows(app, Self.all)
       snapshot("deck-filter-cancelled", appearance: appearance)
       deckSearch(app).tap()
-      XCTAssertTrue(scopeBar(app).waitFor(timeout: 5), "no scope bar on searching again")
+      XCTAssertTrue(deckScopeBar(app).waitFor(timeout: 5), "no scope bar on searching again")
       assertSelected(app, "All", "on searching again after Close")
 
-      segment(app, "People").tap()
+      deckScope(app, "People").tap()
       deckSearch(app).typeText("bak")
       waitForRows(app, [Self.person])
-      closeSearch(app)
+      closeDeckSearch(app)
       assertNoBlankFlash(app, "after Close with a query")
-      waitForAbsence(scopeBar(app), "scope bar still shown after Close with a query")
+      waitForAbsence(deckScopeBar(app), "scope bar still shown after Close with a query")
       waitForRows(app, Self.all)
       let value = deckSearch(app).value as? String ?? ""
       XCTAssertTrue(value.isEmpty || value == "Search", "search text kept after Close: '\(value)'")
@@ -183,28 +183,66 @@ final class DeckFilterUITests: XCTestCase {
       waitForRows(app, Self.all)
       pick(app, "People")
       waitForRows(app, [Self.person])
-      dismissKeyboard(app)
+      dismissDeckKeyboard(app)
 
       swipeSheetDown(app, from: deckTitle(app))
       waitForAbsence(deckTitle(app), "deck sheet still open after swiping down")
       openDeck(app)
       waitForRows(app, Self.all)
-      XCTAssertFalse(scopeBar(app).exists, "scope bar shown on reopening")
+      XCTAssertFalse(deckScopeBar(app).exists, "scope bar shown on reopening")
       deckSearch(app).tap()
-      XCTAssertTrue(scopeBar(app).waitFor(timeout: 5), "no scope bar after reopening")
+      XCTAssertTrue(deckScopeBar(app).waitFor(timeout: 5), "no scope bar after reopening")
       assertSelected(app, "All", "after reopening the Cards sheet")
       snapshot("deck-filter-reopened", appearance: appearance)
 
-      segment(app, "People").tap()
+      deckScope(app, "People").tap()
       waitForRows(app, [Self.person])
       app.terminate()
       let relaunched = launch(api: .mockNotes)
       openDeck(relaunched)
       waitForRows(relaunched, Self.all)
       deckSearch(relaunched).tap()
-      XCTAssertTrue(scopeBar(relaunched).waitFor(timeout: 5), "no scope bar after a relaunch")
+      XCTAssertTrue(deckScopeBar(relaunched).waitFor(timeout: 5), "no scope bar after a relaunch")
       assertSelected(relaunched, "All", "after a relaunch")
       relaunched.terminate()
+    }
+  }
+
+  // MARK: - Spec 058 AC 13
+
+  /// Spec 058 AC 13: the basic scope reads "Q&A" (labels checked by eye on `deck-filter-qa-*`: no "…"); on a deck
+  /// with no basic notes, Q&A shows "No Q&A"; Q&A + a no-match query shows "in Q&A".
+  @MainActor
+  func testDeckFilter_qaLabel() throws {
+    let deck = StubDeck([], notes: [
+      StubDeck.Note(id: "dddddddd-0000-0000-0000-000000000021", type: "person",
+                    fields: ["name": "Ada Example", "description": "runs the bakery"],
+                    cards: [.init(prompt: ["name"], answer: ["description"])]),
+    ])
+    let server = StubAPIServer(handler: deck.handle)
+    try server.start()
+    defer { server.stop() }
+    for appearance in Self.appearances {
+      XCUIDevice.shared.appearance = appearance
+      let app = launch(api: .live(server.url))
+      openDeck(app)
+      waitForRows(app, ["dddddddd-0000-0000-0000-000000000021"])
+      deckSearch(app).tap()
+      XCTAssertTrue(deckScopeBar(app).waitFor(timeout: 5), "no scope bar")
+      let labels = deckScopeBar(app).buttons.allElementsBoundByIndex.sorted { $0.frame.minX < $1.frame.minX }.map(\.label)
+      XCTAssertEqual(labels, Self.options, "scope bar labels")
+      deckScope(app, "Q&A").tap()
+      waitForRows(app, [])
+      waitForLabel(el(app, "deck.message"), "No Q&A")
+      dismissDeckKeyboard(app)
+      snapshot("deck-filter-qa-empty", appearance: appearance)
+      deckSearch(app).tap()
+      deckSearch(app).typeText("zzz")
+      waitForLabel(el(app, "deck.message"), "No Results for \"zzz\"")
+      waitForLabel(el(app, "deck.detail"), "in Q&A")
+      dismissDeckKeyboard(app)
+      snapshot("deck-filter-qa-nomatch", appearance: appearance)
+      app.terminate()
     }
   }
 
@@ -218,23 +256,11 @@ final class DeckFilterUITests: XCTestCase {
     waitForDeckTitle(app, file: file, line: line)
   }
 
-  /// The system scope bar under the search field (UIKit's own identifier).
-  @MainActor
-  private func scopeBar(_ app: XCUIApplication) -> XCUIElement {
-    app.segmentedControls.matching(identifier: "scopeBar").firstMatch
-  }
-
-  /// A scope segment, by label (spec 045: segments expose no identifier).
-  @MainActor
-  private func segment(_ app: XCUIApplication, _ title: String) -> XCUIElement {
-    scopeBar(app).buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
-  }
-
   /// Taps the search field and picks a scope.
   @MainActor
   private func pick(_ app: XCUIApplication, _ title: String, file: StaticString = #filePath, line: UInt = #line) {
     deckSearch(app).tap()
-    let option = segment(app, title)
+    let option = deckScope(app, title)
     XCTAssertTrue(option.waitFor(timeout: 5), "segment \(title) missing", file: file, line: line)
     option.tap()
     _ = poll(timeout: 3) { option.isSelected }
@@ -244,33 +270,9 @@ final class DeckFilterUITests: XCTestCase {
   @MainActor
   private func assertSelected(_ app: XCUIApplication, _ title: String, _ context: String,
                               file: StaticString = #filePath, line: UInt = #line) {
-    _ = poll(timeout: 3) { self.segment(app, title).isSelected }
-    let selected = Self.options.filter { segment(app, $0).isSelected }
+    _ = poll(timeout: 3) { self.deckScope(app, title).isSelected }
+    let selected = Self.options.filter { deckScope(app, $0).isSelected }
     XCTAssertEqual(selected, [title], "selected segment \(context)", file: file, line: line)
-  }
-
-  /// An upward drag on the list drops the keyboard (`.scrollDismissesKeyboard(.immediately)`; search stays active). It
-  /// starts 120 pt above the `keyboards` frame, clear of the suggestion strip drawn above it. Upward, because a downward
-  /// swipe can hand over to the sheet and dismiss it (CI 47555815078: `app.swipeDown()` closed the Cards sheet).
-  @MainActor
-  private func dismissKeyboard(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-    let keyboard = app.keyboards.firstMatch
-    guard keyboard.exists else { return }
-    let window = app.windows.firstMatch
-    let height = window.frame.height
-    let startY = keyboard.frame.minY - 120, endY = max(startY - 200, height * 0.25)
-    let point = { (y: CGFloat) in window.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: y / height)) }
-    point(startY).press(forDuration: 0.05, thenDragTo: point(endY))
-    XCTAssertTrue(poll(timeout: 3) { !app.keyboards.firstMatch.exists }, "keyboard still up", file: file, line: line)
-    XCTAssertTrue(deckTitle(app).exists, "deck sheet closed while dismissing the keyboard", file: file, line: line)
-  }
-
-  /// The iOS 26 search bar's Close (x) button, beside the field.
-  @MainActor
-  private func closeSearch(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-    let close = deckTitle(app).buttons["Close"]
-    XCTAssertTrue(close.waitFor(timeout: 5), "search Close button missing", file: file, line: line)
-    close.tap()
   }
 
   /// Right after the search closes: the list is never empty and no message shows (decision 8, no blank flash).
@@ -291,7 +293,7 @@ final class DeckFilterUITests: XCTestCase {
   @MainActor
   private func assertNeutral(_ app: XCUIApplication, _ palette: Palette, _ context: String,
                              file: StaticString = #filePath, line: UInt = #line) {
-    let samples = ColorProbe(screenOf: app).colors(in: scopeBar(app).frame, step: 2)
+    let samples = ColorProbe(screenOf: app).colors(in: deckScopeBar(app).frame, step: 2)
     let tinted = samples.filter { max($0.r, $0.g, $0.b) - min($0.r, $0.g, $0.b) > 40 }.count
     let ink = samples.filter { $0.isClose(to: palette.ink, tolerance: 40) }.count
     print("QA scope bar \(context): \(samples.count) samples, tinted=\(tinted), ink=\(ink)")

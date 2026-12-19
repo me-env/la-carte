@@ -81,12 +81,22 @@ public struct DeckView: View {
     new == .offline || new == .unauthorized
   }
 
-  @ViewBuilder private var content: some View {
-    if let message = store.message {
-      messageView(message)
-    } else {
-      list
-    }
+  /// The list stays in place under a message or the spinner, so closing a search never swaps views mid-animation.
+  /// Rows, message, spinner and the top margin change in one step, outside the search bar's own animation (spec 058).
+  private var content: some View {
+    list
+      .overlay {
+        if store.phase == .loading {
+          ProgressView()
+            .accessibilityIdentifier("deck.loading")
+        } else if let message = store.message {
+          messageView(message)
+        }
+      }
+      .animation(nil, value: store.query)
+      .animation(nil, value: store.isSearching)
+      .animation(nil, value: store.phase)
+      .animation(nil, value: store.message)
   }
 
   // In a scroll view so the message can still scroll at large text sizes.
@@ -113,6 +123,11 @@ public struct DeckView: View {
       }
     }
     .listStyle(.plain)
+    // The first card sits `Spacing.m` under the search field or the scope bar, as far as from the screen edge
+    // (spec 058).
+    .contentMargins(
+      .top, Theme.Spacing.m - Self.rowInsets.top - (store.isSearching ? 0 : Self.idleFieldSpace), for: .scrollContent
+    )
     .scrollContentBackground(.hidden)
     .scrollDismissesKeyboard(.immediately)
   }
@@ -135,6 +150,9 @@ public struct DeckView: View {
           .accessibilityIdentifier("deck.row.\(note.id).contextDelete")
       }
   }
+
+  /// The system's own space under the idle search field; the scope bar has none.
+  private static let idleFieldSpace: CGFloat = 10
 
   private static let rowInsets = EdgeInsets(
     top: Theme.Spacing.s / 2, leading: Theme.Spacing.m,
@@ -268,6 +286,12 @@ private struct ScopeBarSelection: UIViewControllerRepresentable {
 #Preview("Offline") {
   DeckView(store: Store(initialState: DeckFeature.State()) { DeckFeature() } withDependencies: {
     $0.apiClient.notes = { _, _ in throw URLError(.notConnectedToInternet) }
+  })
+}
+
+#Preview("Loading") {
+  DeckView(store: Store(initialState: DeckFeature.State()) { DeckFeature() } withDependencies: {
+    $0.apiClient.notes = { _, _ in try await Task.never() }
   })
 }
 

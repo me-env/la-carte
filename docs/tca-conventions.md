@@ -81,6 +81,8 @@ public struct StudyFeature {
   no-op `testValue`; tests that assert what was logged use `ActivityClient.recording()`. Features log from one
   trailing `Reduce` that maps `(action, state)` to an event, so the core reducer stays unchanged. It measures durations with
   `ActivityClient.now` (not `\.date`), and keeps its bookkeeping in state whose `==` is always `true` (`ActivityTrail`).
+  A request time measured inside an effect uses `\.continuousClock` (`clock.measure { … }`), not `ActivityClient.now`
+  (spec 058 decision 4: `deck_loaded.ms`), so tests drive it with a `TestClock`.
 - Shared/persisted state (e.g. user settings): `@Shared(.appStorage(…))` / `@Shared(.fileStorage(…))`.
   Exception: a file that only mirrors state written by effect answers (Study's queue snapshot, spec 040) sits in an
   always-equal wrapper (`SavedSnapshot`, like `ActivityTrail`). `@Shared` is a reference, so an answer the TestStore

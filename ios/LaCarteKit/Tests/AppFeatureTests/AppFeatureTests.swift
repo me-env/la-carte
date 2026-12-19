@@ -14,7 +14,14 @@ import Testing
 @testable import StudyFeature
 
 @MainActor
-@Suite(.timeLimit(.minutes(1)), .dependencies { $0.apiClient.baseURL = { nil } })
+@Suite(
+  .timeLimit(.minutes(1)),
+  .dependencies {
+    $0.apiClient.baseURL = { nil }
+    // The deck times its loads (spec 058).
+    $0.continuousClock = ImmediateClock()
+  }
+)
 struct AppFeatureTests {
   // Alone in its test bundle; see "Main serial executor" in docs/testing.md.
   init() { uncheckedUseMainSerialExecutor = true }

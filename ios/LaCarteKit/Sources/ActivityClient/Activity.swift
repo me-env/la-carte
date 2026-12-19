@@ -15,7 +15,7 @@ public enum Activity: Equatable, Sendable {
   case noteCreated(noteID: Note.ID, type: NoteType, directions: Int)
   case noteEdited(noteID: Note.ID, cardID: Card.ID?, source: EditSource)
   case noteDeleted(noteID: Note.ID)
-  case deckLoaded(count: Int, query: Bool)
+  case deckLoaded(count: Int, query: Bool, ms: Int)
   case apiError(request: Request, cardID: Card.ID?, status: Int, error: String)
   /// One rating's time from tap to the next screen, split into requests, server and rendering (spec 037).
   case studyLatency(
@@ -126,8 +126,8 @@ public enum Activity: Equatable, Sendable {
       ["note_id": .string(noteID.uuidString), "source": .string(source.rawValue)]
     case let .noteDeleted(noteID):
       ["note_id": .string(noteID.uuidString)]
-    case let .deckLoaded(count, query):
-      ["count": .int(count), "query": .bool(query)]
+    case let .deckLoaded(count, query, ms):
+      ["count": .int(count), "query": .bool(query), "ms": .int(ms)]
     case let .apiError(request, _, status, error):
       ["request": .string(request.rawValue), "status": .int(status), "error": .string(error)]
     case let .studyLatency(outcome, totalMs, requestMs, reviewMs, refillMs, serverMs, renderMs):
