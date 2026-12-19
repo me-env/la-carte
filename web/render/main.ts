@@ -15,6 +15,13 @@
 // study-linesmap-front, study-linesmap-revealed, study-map-menu, editor-station-map;
 // place cards (spec 051): study-place-front, study-place-zoomed, study-place-selected, study-place-right,
 // study-place-wrong, study-place-gaveup, study-place-loading, study-place-error, editor-station-place;
+// location cards (spec 056): study-geo-place-front (Lyon), study-geo-place-pinned, study-geo-place-right,
+// study-geo-place-close, study-geo-place-far, study-geo-place-gaveup, study-geo-name-front, study-geo-name-revealed
+// (Brest), study-geo-paris-place-front (Eiffel Tower), study-geo-paris-name-revealed (Arc de Triomphe),
+// study-geo-world-front, study-geo-world-right (Tokyo), study-geo-loading, study-geo-error, editor-location,
+// study-geo-coast-pinned, study-geo-coast-close (Brest as a place card), study-geo-world-pinned, deck-places,
+// deck-filter-places (the Places filter on), deck-filter-places-menu (its menu open), app-study-geo, app-study-geo-world, app-study-geo-coast-pinned,
+// app-study-geo-close, app-study-geo-name;
 // settings, settings-forest, settings-delete, settings-error, tokens-list, tokens-empty, tokens-revoke, tokens-create,
 // tokens-created; Import from Anki (spec 053): import-empty, import-reading, import-preview, import-noschedule,
 // import-nothing (every note already in the deck), import-unimportable (nothing importable), import-importing, import-done, import-error, import-importerror.
@@ -36,8 +43,14 @@ import Study from "../src/components/Study.svelte";
 import { ApiError, type Api } from "../src/lib/api";
 import { navigate } from "../src/lib/router";
 import type { Session } from "../src/lib/session";
+import { kmPerUnit, project, startViewport } from "../src/lib/geoMap";
 import { fittedViewport, stationNamed, toScreen } from "../src/lib/placeMap";
-import type { AnkiImportReport, Card, DeckStats, NetworkMap, Note, PersonalToken } from "../src/lib/types";
+import type { AnkiImportReport, AreaMap, Card, DeckStats, NetworkMap, Note, PersonalToken } from "../src/lib/types";
+import geoCards from "../tests/fixtures/geo/cards.json";
+import franceAreaMap from "../tests/fixtures/geo/france.json";
+import noteLocation from "../tests/fixtures/geo/note-location.json";
+import parisAreaMap from "../tests/fixtures/geo/paris.json";
+import worldAreaMap from "../tests/fixtures/geo/world.json";
 import { AnkiImportStore } from "../src/state/ankiImport.svelte";
 import { CardStyle, cardStyleKey } from "../src/state/cardStyle.svelte";
 import { DeckStore } from "../src/state/deck.svelte";
@@ -132,6 +145,29 @@ const longAnswerLayoutD = card("bd", "Which internal tool owns the service route
 const mapCard = (json: unknown) => json as Card;
 /** Châtelet's place card (spec 051), on 051a's Paris map. */
 const placeCard = chateletPlace as unknown as Card;
+const [lyonCard, brestCard, eiffelCard, arcCard, tokyoCard] = geoCards as unknown as Card[];
+/** Brest as a place card (the fixture's is a name card): a coast, started 0.45 half-widths east and 0.2 south of it,
+ *  as the API's start rule would. */
+const brestPlaceCard = ((): Card => {
+  const geo = brestCard!.geo!;
+  const half = geo.start.half_width;
+  return {
+    ...brestCard!,
+    id: "brest-place",
+    prompt: ["name"],
+    answer: ["position", "map"],
+    geo: {
+      ...geo,
+      angle: "place",
+      start: { x: geo.start.x + 0.45 * half, y: geo.start.y + 0.2 * half, half_width: half },
+    },
+  };
+})();
+const areaMaps: Record<string, AreaMap> = {
+  france: franceAreaMap as AreaMap,
+  paris: parisAreaMap as AreaMap,
+  world: worldAreaMap as AreaMap,
+};
 
 /** A station card from the contract's fixtures (spec 039), by station name and angle. */
 function station(name: string, angle = "neighbours"): Card {
@@ -175,7 +211,12 @@ const ladder: DeckStats = {
   reviews_done: 30,
 };
 
-function store(cards: Card[] | ApiError, stats: Partial<DeckStats> = {}, networkMap: unknown = parisNetworkMap) {
+function store(
+  cards: Card[] | ApiError,
+  stats: Partial<DeckStats> = {},
+  networkMap: unknown = parisNetworkMap,
+  areaMap: "loaded" | "loading" | ApiError = "loaded",
+) {
   const answer = <T>(value: T | ApiError) =>
     value instanceof ApiError ? Promise.reject(value) : Promise.resolve(value);
   const api = {
@@ -185,6 +226,8 @@ function store(cards: Card[] | ApiError, stats: Partial<DeckStats> = {}, network
     updateCard: () => answer(short),
     reportCard: () => answer({}),
     networkMap: () => (networkMap === null ? new Promise(() => {}) : answer(networkMap)),
+    areaMap: (id: string) =>
+      areaMap === "loading" ? new Promise(() => {}) : answer(areaMap === "loaded" ? areaMaps[id] : areaMap),
   };
   const env = { onSignedOut() {}, aiApp: () => "vibe" as const, copy: async () => {}, open() {} };
   return new StudyStore(api as never, env);
@@ -249,7 +292,10 @@ const notes: Note[] = [
 
 function deckStore(answer: Note[] | ApiError, query = "") {
   const api = {
-    notes: () => (answer instanceof ApiError ? Promise.reject(answer) : Promise.resolve(answer)),
+    notes: (_query?: string, type?: string) =>
+      answer instanceof ApiError
+        ? Promise.reject(answer)
+        : Promise.resolve(answer.filter((note) => !type || note.type === type)),
     deleteNote: () => Promise.resolve(),
   };
   const store = new DeckStore(api, { onSignedOut() {}, onChanged() {} });
@@ -415,6 +461,7 @@ async function app(path: string, then?: () => void, select?: string, due: Card[]
     me: async () => ({ id: "u", email: "ada@example.com", provider: "google", created_at: "" }),
     listTokens: async () => tokenList,
     networkMap: async () => parisNetworkMap,
+    areaMap: async (id: string) => areaMaps[id],
     importAnki,
   };
   const session = { refresh: async () => "ok" };
@@ -466,6 +513,26 @@ async function moveStationMap(factor: number, pan = { x: 0, y: 0 }) {
     map.dispatchEvent(new PointerEvent("pointerup", { ...init, clientX: x + pan.x, clientY: y + pan.y }));
   }
   await tick();
+}
+/** A pin `eastKm` / `southKm` from the live location card's place. */
+function pinNear(s: StudyStore, eastKm: number, southKm: number) {
+  const card = s.card!;
+  const map = areaMaps[card.geo!.map]!;
+  const p = project(map, card.geo!);
+  s.pinAt({ x: p.x + eastKm / kmPerUnit(map), y: p.y + southKm / kmPerUnit(map) });
+}
+/** A tap `eastKm` / `southKm` from `card`'s place on its map at the start view, as a pointer does (the desktop shell's
+ *  scenes, where the study store isn't at hand). */
+function tapGeo(card: Card, eastKm: number, southKm: number) {
+  const svg = document.querySelector<SVGSVGElement>('[data-testid="study.geo"]')!;
+  const box = svg.getBoundingClientRect();
+  const map = areaMaps[card.geo!.map]!;
+  const p = project(map, card.geo!);
+  const unit = { x: p.x + eastKm / kmPerUnit(map), y: p.y + southKm / kmPerUnit(map) };
+  const at = toScreen(startViewport(card.geo!.start, map.max_zoom), box, unit);
+  const init = { pointerId: 1, button: 0, isPrimary: true, clientX: box.left + at.x, clientY: box.top + at.y };
+  svg.dispatchEvent(new PointerEvent("pointerdown", { ...init, bubbles: true }));
+  svg.dispatchEvent(new PointerEvent("pointerup", { ...init, bubbles: true }));
 }
 /** Study in the desktop shell with `due` first, revealed by Space as a reader does. */
 const appStudy = (due: Card, reveal = false) => app("/app/", reveal ? () => press(" ") : undefined, undefined, [due]);
@@ -593,6 +660,77 @@ const screens: Record<string, () => unknown> = {
   },
   "editor-station-map": () =>
     editor(() => new EditorStore(editorApi, editorEnv, "station", noteStationMap as unknown as Note)),
+  "study-geo-place-front": () => study(store([lyonCard!])),
+  "study-geo-place-pinned": () => study(store([lyonCard!]), (s) => pinNear(s, 40, 20)),
+  "study-geo-place-right": () =>
+    study(store([lyonCard!]), (s) => {
+      pinNear(s, 3, 2);
+      s.reveal();
+    }),
+  "study-geo-place-close": () =>
+    study(store([lyonCard!]), (s) => {
+      pinNear(s, 30, 25);
+      s.reveal();
+    }),
+  "study-geo-place-far": () =>
+    study(store([lyonCard!]), (s) => {
+      pinNear(s, 110, -100);
+      s.reveal();
+    }),
+  "study-geo-place-gaveup": () => study(store([lyonCard!]), (s) => s.reveal()),
+  "study-geo-coast-pinned": () => study(store([brestPlaceCard]), (s) => pinNear(s, 35, -15)),
+  "study-geo-coast-close": () =>
+    study(store([brestPlaceCard]), (s) => {
+      pinNear(s, 35, -15);
+      s.reveal();
+    }),
+  "study-geo-world-pinned": () => study(store([tokyoCard!]), (s) => pinNear(s, 250, 180)),
+  "study-geo-name-front": () => study(store([brestCard!])),
+  "study-geo-name-revealed": () => study(store([brestCard!]), (s) => s.reveal()),
+  "study-geo-paris-place-front": () => study(store([eiffelCard!])),
+  "study-geo-paris-name-revealed": () => study(store([arcCard!]), (s) => s.reveal()),
+  "study-geo-world-front": () => study(store([tokyoCard!])),
+  "study-geo-world-right": () =>
+    study(store([tokyoCard!]), (s) => {
+      pinNear(s, 0, 0);
+      s.reveal();
+    }),
+  "study-geo-loading": () => study(store([lyonCard!], {}, parisNetworkMap, "loading")),
+  "study-geo-error": () => study(store([lyonCard!], {}, parisNetworkMap, new ApiError("offline"))),
+  "editor-location": () =>
+    editor(() => new EditorStore(editorApi, editorEnv, "location", noteLocation as unknown as Note)),
+  "app-study-geo": () => appStudy(lyonCard!),
+  "app-study-geo-world": () => appStudy(tokyoCard!),
+  "app-study-geo-coast-pinned": () => app("/app/", () => tapGeo(brestPlaceCard, 35, -15), undefined, [brestPlaceCard]),
+  "app-study-geo-close": () =>
+    app(
+      "/app/",
+      () => {
+        tapGeo(lyonCard!, 30, 25);
+        press(" ");
+      },
+      undefined,
+      [lyonCard!],
+    ),
+  "app-study-geo-name": () => app("/app/", undefined, undefined, [brestCard!]),
+  "deck-places": () => deck(deckStore([noteLocation as unknown as Note, ...notes])),
+  // The "Places" filter on: only location rows, the filter button reads "Filter: Places".
+  "deck-filter-places": () => {
+    const brest = { ...(noteLocation as unknown as Note), id: "brest" };
+    brest.fields = { name: "Brest", position: "48.3904, -4.4861", map: "france" };
+    const tokyo = { ...(noteLocation as unknown as Note), id: "tokyo" };
+    tokyo.fields = { name: "Tokyo", position: "35.6762, 139.6503", map: "world" };
+    const store = deckStore([noteLocation as unknown as Note, brest, tokyo, ...notes]);
+    return deck(store, () => store.setFilter("location"));
+  },
+  // The same, with the filter's menu open on "Places" (checked).
+  "deck-filter-places-menu": () => {
+    const store = deckStore([noteLocation as unknown as Note, ...notes]);
+    return deck(store, () => {
+      store.setFilter("location");
+      (document.querySelector('[data-testid="deck.filter"]') as HTMLButtonElement).click();
+    });
+  },
   "study-milestones": () => study(store([short]), () => document.getElementById("milestones")?.showPopover()),
   "study-report": () =>
     study(store([short]), (s) => {

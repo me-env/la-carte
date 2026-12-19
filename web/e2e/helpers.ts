@@ -319,3 +319,66 @@ export function lineStats(lines: TextLine[]): LineStats {
   const widths = lines.map((l) => Math.round(l.width));
   return { widths, last: widths[widths.length - 1] ?? 0, widest: Math.max(0, ...widths) };
 }
+
+// ---------- Pending: Inhale (spec 051 design notes, spec 056) ----------
+
+/** The app root's held look (051 "Pending: Inhale"). */
+export async function rootState(page: Page) {
+  return page.evaluate(() => {
+    const app = document.getElementById("app")!;
+    const s = getComputedStyle(app);
+    return {
+      inhale: app.classList.contains("inhale"),
+      out: app.classList.contains("inhale-out"),
+      scale: s.scale === "none" ? 1 : Number(s.scale),
+      radius: s.borderTopLeftRadius,
+      outline: s.outlineColor,
+      body: getComputedStyle(document.body).backgroundColor,
+      ring: !!document.querySelector("svg .inhale-ring"),
+    };
+  });
+}
+
+/** Held: class on, scale in the breath (0.963–0.973), black backdrop, the ring around the pick, corners per width. */
+export async function expectHeld(page: Page, what: string, rim: "dark" | "light") {
+  await expect.poll(async () => (await rootState(page)).inhale, { message: `${what}: #app not .inhale` }).toBe(true);
+  await page.waitForTimeout(450); // the 350 ms build
+  const s = await rootState(page);
+  expect(s.scale, `${what}: held scale ${s.scale}`).toBeGreaterThanOrEqual(0.962);
+  expect(s.scale, `${what}: held scale ${s.scale}`).toBeLessThanOrEqual(0.974);
+  expect(s.body, `${what}: backdrop`).toBe("rgb(0, 0, 0)");
+  expect(s.ring, `${what}: no ring around the pick`).toBe(true);
+  expect(s.radius, `${what}: corners`).toBe(page.viewportSize()!.width < 640 ? "55px" : "16px");
+  if (rim === "dark") expect(s.outline.replace(/\s/g, ""), `${what}: rim`).toMatch(/0\.13\)$/);
+  return s;
+}
+
+/** Let go: no class (after the 560 ms release / 250 ms cancel), scale 1, paper back on the body. */
+export async function expectLetGo(page: Page, what: string) {
+  await expect.poll(async () => (await rootState(page)).inhale, { message: `${what}: #app still .inhale` }).toBe(false);
+  await page.waitForTimeout(700);
+  const s = await rootState(page);
+  expect(s.out, `${what}: .inhale-out left on`).toBe(false);
+  expect(s.scale, `${what}: scale after letting go`).toBe(1);
+  expect(s.body, `${what}: backdrop left on`).not.toBe("rgb(0, 0, 0)");
+}
+
+/** Wall time (ms) of one mouse click (down + up) at `p`: Playwright waits until the page has handled each event, so
+ *  a page that is slow to process input (QA 056 web bug 1: ~400 ms per event in WebKit while held) shows here. The
+ *  pages' own event timestamps don't: they read 0 ms between down and up even when each event waited ~400 ms. */
+export async function clickLag(page: Page, p: { x: number; y: number }): Promise<number> {
+  const t0 = performance.now();
+  await page.mouse.click(p.x, p.y);
+  return performance.now() - t0;
+}
+
+/** The held ring (Pending: Inhale) is drawn around the pick: its centre within 2 px of the pick's. */
+export async function expectRingOn(page: Page, pickTestId: string, what: string) {
+  const ring = (await page.locator(".inhale-ring").boundingBox())!;
+  const pick = (await page.getByTestId(pickTestId).boundingBox())!;
+  const d = Math.hypot(
+    ring.x + ring.width / 2 - (pick.x + pick.width / 2),
+    ring.y + ring.height / 2 - (pick.y + pick.height / 2),
+  );
+  expect(d, `${what}: ring ${d.toFixed(1)} px off the pick`).toBeLessThanOrEqual(2);
+}

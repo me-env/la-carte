@@ -1,5 +1,6 @@
 <script lang="ts">
   import { addedText } from "../lib/format";
+  import { locationCardLabel, mapName, positionText } from "../lib/geoMap";
   import { angleLabel, isMapCard, mapCredit } from "../lib/transit";
   import { isSaveKey } from "../lib/keys";
   import { noteFields, type NoteType } from "../lib/types";
@@ -18,6 +19,7 @@
   // `wide` (from 1024 px, §14.8): the detail pane beside the list: Revert and Save in the toolbar, no Close, the form
   // left-aligned, "Added <date>" beside Delete; ⌘/Ctrl+S saves too, and Esc in a field goes back to the list (`onEscape`).
   // A station (spec 039 AC 25) is read-only: its name, network, lines, cards and data attribution; no Save, Delete stays.
+  // So is a location (spec 056 AC 26): its name, map, position and cards ("Place it", "Name it").
   let {
     store,
     wide = false,
@@ -88,7 +90,13 @@
   const button =
     "inline-flex h-11 cursor-pointer items-center rounded-thumb px-3 text-subheadline font-medium focus-ring keys:h-8";
   // A station deletes the station note with all its cards (spec 039 user story), so it says so.
-  const deleteLabel = $derived(store.isReadOnly ? "Delete station" : "Delete card");
+  const deleteLabel = $derived(
+    store.note?.type === "station"
+      ? "Delete station"
+      : store.note?.type === "location"
+        ? "Delete place"
+        : "Delete card",
+  );
 </script>
 
 <svelte:window
@@ -130,6 +138,33 @@
         <span class="block">{mapCredit}</span>
       {/if}
     </p>
+  </div>
+{/snippet}
+
+{#snippet location()}
+  <div data-testid="editor.location">
+    <div class="separators-inset mt-4 overflow-hidden rounded-row bg-surface ring-1 ring-hairline">
+      {#each [["name", store.fields.name], ["map", mapName(store.fields.map ?? "")], ["position", positionText(store.fields.position ?? "")]] as [field, value] (field)}
+        <div
+          class="grid min-h-11 gap-0.5 px-4 py-2.75"
+          data-testid={field === "name" ? undefined : `editor.location.${field}`}
+        >
+          <span class="text-footnote text-ink-secondary">{fieldLabels[field!]}</span>
+          <span class="text-ink">{value}</span>
+        </div>
+      {/each}
+    </div>
+    <h3 class="mx-4 mt-6 mb-2 text-body font-semibold">Cards</h3>
+    <div class="separators-inset overflow-hidden rounded-row bg-surface ring-1 ring-hairline">
+      {#each store.note?.cards ?? [] as card (card.id)}
+        <div
+          class={["flex items-center px-4", wide ? "min-h-10 py-2" : "min-h-11 py-2.75"]}
+          data-testid="editor.location.cards"
+        >
+          {locationCardLabel(card.prompt)}
+        </div>
+      {/each}
+    </div>
   </div>
 {/snippet}
 
@@ -203,7 +238,9 @@
           {/if}
         </div>
       {:else if store.phase === "editing"}
-        {#if store.isReadOnly}
+        {#if store.note?.type === "location"}
+          {@render location()}
+        {:else if store.isReadOnly}
           {@render station()}
         {:else}
           {#if !store.note}

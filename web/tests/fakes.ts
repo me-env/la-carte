@@ -1,8 +1,11 @@
 // Test doubles for Study: cards, stats, and a fake `api` whose answers the test queues (the web's TCA dependencies).
 import { vi } from "vitest";
 import { ApiError } from "../src/lib/api";
-import type { Card, DeckStats, NetworkMap, Note, NoteCard } from "../src/lib/types";
+import type { AreaMap, Card, DeckStats, NetworkMap, Note, NoteCard } from "../src/lib/types";
 import { StudyStore, type StudyEnvironment } from "../src/state/study.svelte";
+import franceAreaMap from "./fixtures/geo/france.json";
+import parisAreaMap from "./fixtures/geo/paris.json";
+import worldAreaMap from "./fixtures/geo/world.json";
 import parisNetworkMap from "./fixtures/place/paris-network-map.json";
 
 export function basicCard(id: string, front = `front ${id}`, back = `back ${id}`): Card {
@@ -68,7 +71,12 @@ type Answer<T> = T | ApiError | (() => T | ApiError);
 
 /** Each endpoint answers from its queue (the last answer repeats); every call is recorded. */
 export function fakeApi(
-  init: { cards?: Answer<Card[]>[]; stats?: Answer<DeckStats>[]; networkMap?: Answer<NetworkMap>[] } = {},
+  init: {
+    cards?: Answer<Card[]>[];
+    stats?: Answer<DeckStats>[];
+    networkMap?: Answer<NetworkMap>[];
+    areaMap?: Answer<AreaMap>[];
+  } = {},
 ) {
   const queues = {
     dueCards: init.cards ?? [[]],
@@ -79,6 +87,7 @@ export function fakeApi(
     reportCard: [] as Answer<object>[],
     sendFeedback: [] as Answer<void>[],
     networkMap: init.networkMap ?? [],
+    areaMap: init.areaMap ?? [],
   };
   function answer<T>(queue: Answer<T>[], fallback: () => T): Promise<T> {
     const next = queue.length > 1 ? queue.shift()! : (queue[0] ?? fallback());
@@ -97,9 +106,17 @@ export function fakeApi(
     sendFeedback: vi.fn((message: string) => answer(queues.sendFeedback, () => void message)),
     /** 051a's Paris map, whatever the id (spec 051). */
     networkMap: vi.fn(() => answer(queues.networkMap, () => parisNetworkMap as unknown as NetworkMap)),
+    /** 056a's area map of that id (spec 056). */
+    areaMap: vi.fn((id: string) => answer(queues.areaMap, () => areaMaps[id]!)),
   };
   return { api, queues };
 }
+
+const areaMaps: Record<string, AreaMap> = {
+  france: franceAreaMap as AreaMap,
+  paris: parisAreaMap as AreaMap,
+  world: worldAreaMap as AreaMap,
+};
 
 export function fakeEnvironment() {
   return {

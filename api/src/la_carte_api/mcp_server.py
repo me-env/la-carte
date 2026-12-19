@@ -60,6 +60,13 @@ Note types:
   e.g. "Mistral CEO"). Directions: photo -> name + description, name -> photo + description,
   description -> name + photo. No default: pick directions deliberately (ask the user if they
   haven't said). Each direction is one more card to review.
+- location: a place to find on a map: name (required), position (required, "lat, lon" in decimal
+  degrees, e.g. "45.7640, 4.8357"), map (required: paris, france or world). Directions: name ->
+  position (the app shows the name, the user taps the spot on an unlabelled map) and position ->
+  name (the app marks the spot, the user names it). No directions = both. Use coordinates you are
+  sure of (a city's centre, a landmark's own point); the position must lie on its map (paris:
+  Paris and its inner suburbs; france: mainland France and Corsica; world: 60°S to 85°N).
+  Duplicate key: name + map. Prompt: `add_places`.
 - station: one station of a transit network (fields name, network), made only by `add_network`,
   never by `add_notes` / `update_note` / `add_direction` (they refuse it); `delete_note` works.
   Its cards are angles, not directions. `neighbours` is where the station sits: on a bundled
@@ -77,7 +84,8 @@ Note types:
 
 Edit the note, not loose cards: to fix a typo use `update_note`; to quiz another angle use
 `add_direction`, never a second note with the same content. Check `find_notes` before adding;
-`add_notes` skips a note whose key (basic: front, person: name) already exists and returns it.
+`add_notes` skips a note whose key (basic: front, person: name, location: name + map) already
+exists and returns it.
 
 Cards stay minimalist: front = a word or short question, back = the shortest answer, one fact per
 note. No explanations, no full sentences unless unavoidable.
@@ -91,7 +99,8 @@ failed, is never held back), then `review_card`. If the user corrects a rating, 
 New cards are never held back: all are studyable at once, after due reviews, oldest first. The
 app shows them in steps of `milestone` cards (default 15). After adding, tell the user how many new
 cards wait (`new`). Change the step size with `new_card_milestone` only when the user asks.
-Ready-made prompts: `quiz_me`, `make_cards`, `add_people`, `handle_reports`, `learn_transit`.
+Ready-made prompts: `quiz_me`, `make_cards`, `add_people`, `add_places`, `handle_reports`,
+`learn_transit`.
 
 Reports. While studying, the user flags cards; a reported card is out of study until its report is
 closed. Work through `list_reports`, then close each with `update_report`:
@@ -198,6 +207,14 @@ Rules:
 """
 
 
+ADD_PLACES = """Add location notes on the {map} map for: {text}. Check \
+`find_notes(type="location")` first. Give each place its public name in English as commonly \
+written (e.g. "Eiffel Tower", "Lyon") and coordinates you are sure of, to 4 decimals; skip any you \
+are unsure of and say so. Directions: {directions}. Add them in one `add_notes` call and tell the \
+user how many new cards wait (`new`).
+"""
+
+
 LEARN_TRANSIT = """Help me learn the {network} in my la carte deck.
 
 1. Call `list_networks`.
@@ -211,7 +228,7 @@ LEARN_TRANSIT = """Help me learn the {network} in my la carte deck.
    - lines: one card per station served by 2 or more lines: which lines stop there. (On a
      `map: true` network it is asked on the map, station dots without the lines.)
    - place (only if the network has `map: true`): find each station on a zoomable map of the
-     whole network, tap it, tap again to confirm (one card per station on the chosen lines).
+     whole network and tap it (one card per station on the chosen lines).
    Then ask which lines I ride. Don't add the whole network at once: hundreds of new cards
    overwhelm me. Suggest starting small, with the 1 or 2 lines I ride most (or only the
    "lines" angle, which keeps the big interchange stations), and growing later. Then call
@@ -325,10 +342,15 @@ def build_mcp(
         ["description"]}]: one prompt field, the answer is every other field (`answer` may be
         omitted). The prompt field must be set. Each direction is a separate card with its own
         schedule; for person pick them explicitly (ask the user if they haven't said).
+        location: fields name, position ("lat, lon" in decimal degrees, e.g. "45.7640, 4.8357"),
+        map (paris, france or world), all required; no `directions` = both, [{"prompt":
+        ["name"]}] (place it on the map) and [{"prompt": ["position"]}] (name it). Use
+        coordinates you are sure of; the position must lie on its map.
 
-        Safety net: a note whose type and key (basic: front, person: name; case-insensitive,
-        trimmed) match an existing note or an earlier one in this call is not added; the existing
-        note is returned in `skipped`: edit it (`update_note`, `add_direction`) instead.
+        Safety net: a note whose type and key (basic: front, person: name, location: name + map;
+        case-insensitive, trimmed) match an existing note or an earlier one in this call is not
+        added; the existing note is returned in `skipped`: edit it (`update_note`,
+        `add_direction`) instead.
         allow_duplicates=true adds it anyway: use only when the user explicitly asks.
         All or nothing: if one note is invalid, nothing is added and the error names it.
         New cards are due at once, after due reviews. Tell the user how many new cards wait (`new`).
@@ -346,7 +368,8 @@ def build_mcp(
         query: str | None = None, type: NoteType | None = None, limit: int = 50
     ) -> list[NoteRead]:
         """List notes, newest first, each with its cards (directions and schedule). `query`
-        filters on any field except photo (substring, case-insensitive); `type` on basic/person.
+        filters on any field except photo (substring, case-insensitive); `type` on basic, person,
+        station or location.
         Use it to check whether a note already exists before adding. Read-only.
         Each note has `next` {card_id, ready_at}: the card study serves first for it, and when.
         `next.ready_at` <= now = in the study queue now; `null` = reported (every card held)."""
@@ -690,6 +713,24 @@ def build_mcp(
         """Add a transit network's stations to the deck: a bundled one after asking the user
         which angles and lines, any other from the city's official open data."""
         return UserMessage(LEARN_TRANSIT.format(network=network))
+
+    @mcp.prompt(title="Add places")
+    def add_places(
+        text: Annotated[
+            str,
+            Field(description='The places, e.g. "the 30 biggest French cities".'),
+        ],
+        map: Annotated[str, Field(description="The map they go on: paris, france or world.")],
+        directions: Annotated[
+            str | None,
+            Field(description='Which cards the user wants: "place it", "name it" or "both".'),
+        ] = None,
+    ) -> UserMessage:
+        """Add places (cities, landmarks) as location notes on one map, with coordinates the agent
+        is sure of, asking the user which cards they want (place it, name it, or both) if they
+        haven't said."""
+        wanted = directions or "ask the user: place it, name it, or both"
+        return UserMessage(ADD_PLACES.format(text=text, map=map, directions=wanted))
 
     @mcp.prompt(title="Add people")
     def add_people(

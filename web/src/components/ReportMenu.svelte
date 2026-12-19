@@ -25,9 +25,12 @@
   const step = $derived(
     !store.canReport ? "app" : store.isQuickReport ? "quick" : store.isReportReasonsShown ? "reasons" : "card",
   );
-  /** On a station map or place card: the map data's full notice, a row of its own (spec 049 AC 26, spec 051). */
+  /** On a station map or place card: the map data's full notice, a row of its own (spec 049 AC 26, spec 051). On a
+   *  location card on the Paris map too: the same OpenStreetMap base (spec 056; Natural Earth needs no notice). */
   const mapAttribution = $derived(
-    store.card?.transit?.map?.attribution ?? store.networkMapFor(store.card)?.attribution,
+    store.card?.transit?.map?.attribution ??
+      store.networkMapFor(store.card)?.attribution ??
+      (store.card?.geo?.map === "paris" ? store.areaMapFor(store.card)?.attribution : undefined),
   );
 
   /** Shows the reasons step or the first one. A key user lands on the first reason, or back on "Report a problem…";

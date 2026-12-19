@@ -30,13 +30,24 @@ const answerOrder: Record<NoteType, string[]> = {
   basic: ["front", "back"],
   person: ["name", "photo", "description"],
   station: [],
+  location: [],
 };
 
 /** Basic starts with both directions (spec 027); person with none, to be picked deliberately (014c). */
-const defaultDirections: Record<NoteType, string[]> = { basic: ["front-back", "back-front"], person: [], station: [] };
+const defaultDirections: Record<NoteType, string[]> = {
+  basic: ["front-back", "back-front"],
+  person: [],
+  station: [],
+  location: [],
+};
 
-/** A station is never saved from here (spec 039 decision 7): nothing to require. */
-const requiredFields: Record<NoteType, string[]> = { basic: ["front", "back"], person: ["name"], station: [] };
+/** A station or a location is never saved from here (spec 039 decision 7, spec 056 decision 13): nothing to require. */
+const requiredFields: Record<NoteType, string[]> = {
+  basic: ["front", "back"],
+  person: ["name"],
+  station: [],
+  location: [],
+};
 
 export const fieldLabels: Record<string, string> = {
   front: "Front",
@@ -45,6 +56,8 @@ export const fieldLabels: Record<string, string> = {
   name: "Name",
   description: "Description",
   network: "Network",
+  position: "Position",
+  map: "Map",
 };
 
 export const fieldPlaceholders: Record<string, string> = {
@@ -141,9 +154,10 @@ export class EditorStore {
     this.phase = "editing";
   }
 
-  /** A station comes from its network: shown, deletable, never edited (spec 039 decision 7). */
+  /** A station comes from its network: shown, deletable, never edited (spec 039 decision 7). A location too: agents
+   *  add them, the app has no map picker (spec 056 decision 13). */
   get isReadOnly(): boolean {
-    return this.note?.type === "station";
+    return this.note?.type === "station" || this.note?.type === "location";
   }
 
   /** Saved in the pane (wide): the saved note becomes the one loaded and the editor stays mounted. It is clean,
@@ -161,7 +175,8 @@ export class EditorStore {
 
   get title(): string {
     // An existing note keeps "Edit" while it loads or can't be loaded ("Edit card": its type is unknown then).
-    if (this.isReadOnly) return "Station";
+    if (this.note?.type === "station") return "Station";
+    if (this.note?.type === "location") return "Place";
     return `${this.noteId === null && !this.note ? "New" : "Edit"} ${this.type === "person" ? "person" : "card"}`;
   }
 

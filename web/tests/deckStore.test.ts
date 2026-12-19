@@ -391,6 +391,9 @@ describe("DeckStore filter", () => {
     expect(api.notes.mock.calls.at(-1)).toEqual([undefined, "basic"]);
     store.setFilter("station");
     expect(store.filterLabel).toBe("Filter: Stations");
+    store.setFilter("location");
+    expect(store.filterLabel).toBe("Filter: Places");
+    expect(api.notes.mock.calls.at(-1)).toEqual([undefined, "location"]);
     store.setFilter(null);
     expect(store.filterLabel).toBe("Filter");
   });

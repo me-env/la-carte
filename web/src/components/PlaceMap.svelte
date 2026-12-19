@@ -74,7 +74,7 @@
     hiddenPlaces: string[];
     /** A place card's asked station (the answer). */
     station?: string;
-    /** The selected station while hidden, the confirmed one once revealed; null: none. */
+    /** The station tapped: it reveals the card at once (spec 051, owner 2026-12-17); null: none. */
     pick?: string | null;
     revealed?: boolean;
     onSelect?: (name: string) => void;
@@ -103,7 +103,6 @@
   const answer = $derived(station === undefined ? undefined : stationNamed(map, station));
   const targetStation = $derived(targetName === undefined ? undefined : stationNamed(map, targetName));
   const wrongPick = $derived(pick !== null && pick !== station ? stationNamed(map, pick) : undefined);
-  const selected = $derived(pick === null || revealed ? undefined : stationNamed(map, pick));
   const zoom = $derived(viewport.zoom);
   /** Rebuilt when the zoom changes only (a shared edge's offsets are px). */
   const drawn = $derived(placeStrokes(map, frame, zoom));
@@ -152,12 +151,11 @@
 
   const answerAt = $derived(answer && toScreen(viewport, frame, answer));
   const pickAt = $derived(wrongPick && toScreen(viewport, frame, wrongPick));
-  /** The selected and the pick's mark: the solid dot and its halo. */
+  /** The pick's mark: the solid dot and its halo. */
   const markSize = PLACE_SELECTED + 2 * PLACE_SELECTED_HALO;
   /** Landmarks and the revealed names, placed by the rule in `lib/placeMap.ts`. */
   const labels = $derived(
     placeLabels(map, hiddenPlaces, viewport, frame, (name) => sizeOf("place", placeText(name)), {
-      selected: selected ? { c: toScreen(viewport, frame, selected), diameter: markSize } : null,
       answer:
         revealed && answerAt && station
           ? { c: answerAt, diameter: mapMetrics.target, size: sizeOf("station", station) }
@@ -225,7 +223,7 @@
     const start = performance.now();
     target = to;
     const step = (now: number) => {
-      const t = Math.min((now - start) / 250, 1);
+      const t = Math.min(Math.max(now - start, 0) / 250, 1);
       const eased = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
       viewport = between(from, to, eased);
       if (t < 1) animation = requestAnimationFrame(step);
@@ -254,6 +252,12 @@
     });
   });
 
+  /** A press on the map never places the page's caret: after a drag, WebKit (macOS) left it next to the map and then
+   *  walked every map node for the word around it on each frame (text candidates), ~350 ms, so input lagged. */
+  function onmousedown(event: MouseEvent) {
+    event.preventDefault();
+  }
+
   function onkeydown(event: KeyboardEvent) {
     const key = zoomFor(event.key);
     if (!key || still || !isShortcut(event) || document.querySelector("dialog[open], :popover-open")) return;
@@ -280,9 +284,11 @@
   let hiddenAtDown = false;
   let sequenceHidden = false;
 
+  /** The event's point in frame px, whatever scale the box is drawn at on screen. */
   function local(event: { clientX: number; clientY: number }): Point {
     const box = svg!.getBoundingClientRect();
-    return { x: event.clientX - box.left, y: event.clientY - box.top };
+    const scale = frame.width > 0 && box.width > 0 ? box.width / frame.width : 1;
+    return { x: (event.clientX - box.left) / scale, y: (event.clientY - box.top) / scale };
   }
 
   function twoPointers(): { distance: number; mid: Point } {
@@ -355,7 +361,9 @@
         return;
       }
       const index = hitTest(map.stations, viewport, frame, local(event));
-      if (index !== null) onSelect?.(map.stations[index]!.name);
+      if (index === null) return;
+      navigator.vibrate?.(18); // the tap that answers: 056's confirm haptic (Android only; Safari ignores it)
+      onSelect?.(map.stations[index]!.name);
     }
   }
 
@@ -446,6 +454,7 @@
   data-testid={testid}
   data-value={zoomText(zoom)}
   {onpointerdown}
+  {onmousedown}
   {onpointermove}
   onpointerup={(event) => release(event, false)}
   onpointercancel={(event) => release(event, true)}
@@ -526,21 +535,6 @@
     {/each}
   </g>
 
-  {#if selected}
-    {@const c = toScreen(viewport, frame, selected)}
-    {#key pick}
-      <g
-        class="pointer-events-none place-mark motion-safe:animate-place-mark-in motion-reduce:animate-fade-in"
-        role="img"
-        aria-label="Selected station"
-        data-testid="study.place.selected"
-      >
-        <circle class="fill-place-paper" cx={c.x} cy={c.y} r={PLACE_SELECTED / 2 + PLACE_SELECTED_HALO} />
-        <circle class="fill-ink" cx={c.x} cy={c.y} r={PLACE_SELECTED / 2} />
-      </g>
-    {/key}
-  {/if}
-
   <!-- A station map card: the target (never named), the roundels while at the start framing, the offered names. -->
   {#if targetAt && cardLabels}
     <circle
@@ -584,7 +578,7 @@
     </g>
   {/if}
 
-  <!-- Marks and names let the pointer through to the dots under them (a test taps the selected dot again). -->
+  <!-- Marks and names let the pointer through to the dots under them. -->
   {#if revealed && answerAt && station}
     {#if pickAt && pick}
       {@const h = PLACE_PICK_CROSS / 2}

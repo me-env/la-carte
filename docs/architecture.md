@@ -160,9 +160,10 @@ Rules:
 
 ### Places on a map (spec 056)
 - `geo.py`: three fixed maps (`paris`: the 051 Paris frame, base map + metro tracks, no stations or labels;
-  `france`, `world`: Natural Earth land, water, rivers, borders built by `api/scripts/build_areamaps.py` into
-  `maps/*.json`), each with an equirectangular projection (`lat0`, `lon0`, `deg_per_unit`), `max_zoom`, `start_km`,
-  `right_km` / `close_km` (10 % / 30 % of `start_km`).
+  `france`, `world`: Natural Earth land, lakes, rivers (france only) and land borders, built by
+  `api/scripts/build_areamaps.py` into `maps/*.json`, sources in `maps/SOURCES.md`), each with an
+  equirectangular projection (`lat0`, `lon0`, `deg_per_unit`), `max_zoom`, `start_km`, `right_km` / `close_km`
+  (10 % / 30 % of `start_km`).
 - A `location` card carries `Card.geo` = `{angle: place|name, map, version, lat, lon, start: {x, y, half_width}}`;
   `start` is chosen by the server (place: near the target, 30–60 % of the way to the view's edge, re-seeded after
   each review; name: on the target). Clients fetch the map once per `version` from `GET /maps/{map}` (`AreaMap`),

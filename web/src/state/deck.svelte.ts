@@ -18,7 +18,12 @@ export interface DeckEnvironment {
 export const searchDelay = 300;
 
 /** The filter's options after All, in menu order (spec 045). */
-export const filterNames: Record<NoteType, string> = { basic: "Questions", person: "People", station: "Stations" };
+export const filterNames: Record<NoteType, string> = {
+  basic: "Questions",
+  person: "People",
+  station: "Stations",
+  location: "Places",
+};
 
 /** An empty state's button: both set the filter back to All (spec 045 decision 5). */
 export interface DeckAction {

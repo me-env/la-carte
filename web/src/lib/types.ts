@@ -2,8 +2,9 @@
 // runtime validation: the same origin serves both sides of one commit; tests/decoding.test.ts parses real responses.
 // Dates stay ISO strings on the wire; `format.ts` reads them.
 
-/** `station` notes come from a network (spec 039): read-only here, their cards are angles. */
-export type NoteType = "basic" | "person" | "station";
+/** `station` notes come from a network (spec 039): read-only here, their cards are angles. `location` notes (spec
+ *  056) are added by agents: read-only here too. */
+export type NoteType = "basic" | "person" | "station" | "location";
 export type CardState = "new" | "learning" | "review" | "relearning";
 export type Rating = "again" | "hard" | "good" | "easy";
 /** `broken_photo` is filed by the app only, never offered in the menu (spec 015). */
@@ -14,6 +15,7 @@ export const noteFields: Record<NoteType, string[]> = {
   basic: ["front", "back"],
   person: ["photo", "name", "description"],
   station: ["name", "network"],
+  location: ["name", "position", "map"],
 };
 
 /** A type this client knows: an element of another type is skipped, not shown (spec 039 AC 27). */
@@ -26,9 +28,20 @@ export function isKnownType(type: string): type is NoteType {
  *  (spec 051). */
 export const transitAngles = ["neighbours", "lines", "map", "place"] as const;
 
-/** A card or note this client can show: a known type and, for a card with a `transit`, a known angle. */
-export function isKnown(item: { type: string; transit?: { angle: string } | null }): boolean {
-  return isKnownType(item.type) && (!item.transit || (transitAngles as readonly string[]).includes(item.transit.angle));
+/** A location card's angles (spec 056): `place` (tap the spot on the map) and `name` (name the marked spot). */
+export const geoAngles = ["place", "name"] as const;
+
+/** A card or note this client can show: a known type and, for a card with a `transit` or a `geo`, a known angle. */
+export function isKnown(item: {
+  type: string;
+  transit?: { angle: string } | null;
+  geo?: { angle: string } | null;
+}): boolean {
+  return (
+    isKnownType(item.type) &&
+    (!item.transit || (transitAngles as readonly string[]).includes(item.transit.angle)) &&
+    (!item.geo || (geoAngles as readonly string[]).includes(item.geo.angle))
+  );
 }
 
 /** A line as the server sends it: the official colour and its text colour (content, not UI: spec 039 decision 12). */
@@ -143,6 +156,56 @@ export interface NetworkMap {
   attribution: string;
 }
 
+/** Where a location card's map starts (spec 056 decision 7), in the map's frame units: the centre, and half the view
+ *  on the frame's shorter axis (start zoom = `1 / half_width`). */
+export interface GeoStart {
+  x: number;
+  y: number;
+  half_width: number;
+}
+
+/** What a location card asks (spec 056): `place` shows the name and the user taps the spot, `name` marks the spot and
+ *  the user names it. The map is `GET /maps/{map}`, cached by `version`. */
+export interface Geo {
+  angle: (typeof geoAngles)[number];
+  map: string;
+  version: string;
+  lat: number;
+  lon: number;
+  start: GeoStart;
+}
+
+/** A metro track on the Paris area map: the lines running it (side by side, network order), flat `x, y` points. */
+export interface AreaTrack {
+  lines: string[];
+  points: number[];
+}
+
+/** `GET /maps/{id}` (spec 056): a fixed base map with no name on it. Equirectangular: `x = (lon − lon0)·cos(lat0) /
+ *  deg_per_unit`, `y = (lat0 − lat) / deg_per_unit` (east, down). Polygons are rings of flat `x, y` (even-odd),
+ *  polylines flat `x, y`; `land` is empty on Paris (no sea there). */
+export interface AreaMap {
+  id: string;
+  version: string;
+  name: string;
+  lat0: number;
+  lon0: number;
+  deg_per_unit: number;
+  max_zoom: number;
+  start_km: number;
+  right_km: number;
+  close_km: number;
+  land: number[][][];
+  water: number[][][];
+  rivers: number[][];
+  borders: number[][];
+  parks: number[][][];
+  roads: number[][];
+  tracks: AreaTrack[];
+  lines: TransitLine[];
+  attribution: string;
+}
+
 /** A station note's place in its network, derived by the server (spec 039 decision 3). */
 export interface Station {
   network: string;
@@ -190,6 +253,8 @@ export interface Card {
   updated_at: string;
   /** A station card's strip or lines; null for basic and person. */
   transit: Transit | null;
+  /** A location card's question (spec 056); null for every other type, absent from an older server. */
+  geo?: Geo | null;
 }
 
 /** A card as nested in a `Note`. */

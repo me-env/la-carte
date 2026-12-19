@@ -1,13 +1,15 @@
 // Study (spec 001 and the specs it grew), the web port of iOS `StudyFeature`: the queue of due cards, reveal, rate,
 // the ladder (021), reports and Ask AI (015, 016), inline edit (010), broken photos (014d / 015), auto-refresh (018)
-// going back to a rated card to change its rating (038), and place cards' picks and network maps (051).
+// going back to a rated card to change its rating (038), place cards' picks and network maps (051), and location
+// cards' pins and area maps (056).
 // The API decides everything about scheduling; this only shows what it serves.
 
 import { ApiError, type Api } from "../lib/api";
 import { aiLink, askNotice, askText, type AIApp } from "../lib/askAI";
 import { Ladder } from "../lib/ladder";
 import { PLACE_CONFIRM_DELAY } from "../lib/placeMap";
-import type { Card, NetworkMap, Rating, ReportReason } from "../lib/types";
+import type { Point } from "../lib/transitMap";
+import type { AreaMap, Card, NetworkMap, Rating, ReportReason } from "../lib/types";
 
 export type Phase =
   | { kind: "loading" }
@@ -107,9 +109,18 @@ export class StudyStore {
    *  (spec 051 decision 4, spec 052 decision 8): fetched once each. */
   networkMaps = $state.raw<Record<string, NetworkMap>>({});
   networkMapFailed = $state(false);
+  /** Area maps for location cards, by `Geo.version` (spec 056 decision 11): fetched once each. */
+  areaMaps = $state.raw<Record<string, AreaMap>>({});
+  areaMapFailed = $state(false);
 
-  /** A place card's pick: the dot selected (and when), then the one the reveal confirmed; it belongs to one card. */
-  private pick = $state<{ cardId: string; name: string; at: number } | null>(null);
+  /** A location card's pin (unit point) and when it was dropped or moved; it belongs to one card and stays, once
+   *  revealed, as the confirmed pick (spec 056 decision 8). */
+  private pin = $state<{ cardId: string; point: Point; at: number } | null>(null);
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, never rendered
+  private areaMapsInFlight = new Set<string>();
+
+  /** A place card's pick: the dot tapped, which revealed the card; it belongs to one card. */
+  private pick = $state<{ cardId: string; name: string } | null>(null);
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, never rendered
   private mapsInFlight = new Set<string>();
 
@@ -125,7 +136,15 @@ export class StudyStore {
   constructor(
     private readonly api: Pick<
       Api,
-      "dueCards" | "stats" | "review" | "rerate" | "updateCard" | "reportCard" | "sendFeedback" | "networkMap"
+      | "dueCards"
+      | "stats"
+      | "review"
+      | "rerate"
+      | "updateCard"
+      | "reportCard"
+      | "sendFeedback"
+      | "networkMap"
+      | "areaMap"
     >,
     private readonly env: StudyEnvironment,
   ) {}
@@ -187,14 +206,25 @@ export class StudyStore {
     );
   }
 
-  /** The station picked on the live place card: selected while hidden, confirmed once revealed (spec 051). */
+  /** The station picked on the live place card (spec 051): tapping it revealed the card. */
   get placePick(): string | null {
     return this.pick !== null && this.pick.cardId === this.card?.id ? this.pick.name : null;
   }
 
-  /** A dot is selected and not yet confirmed: the card takes the place tint. */
+  /** The pin on the live location card: dropped while hidden, the confirmed pick once revealed (spec 056). */
+  get geoPin(): Point | null {
+    return this.pin !== null && this.pin.cardId === this.card?.id ? this.pin.point : null;
+  }
+
+  /** A location card's pin is dropped, not yet confirmed: the screen inhales (the place tint under Reduce Motion). */
   get isPlacePending(): boolean {
-    return this.placePick !== null && !this.isRevealed && this.revisiting === null;
+    return this.geoPin !== null && !this.isRevealed && this.revisiting === null;
+  }
+
+  /** The area map a location card is drawn on, once loaded. */
+  areaMapFor(card: Card | undefined): AreaMap | undefined {
+    const version = card?.geo?.version;
+    return version === undefined ? undefined : this.areaMaps[version];
   }
 
   /** The network map a place card or a station map card is drawn on, once loaded. */
@@ -257,7 +287,7 @@ export class StudyStore {
         if (index > 0) cards.unshift(...cards.splice(index, 1));
         if (cards[0]?.id !== visible) this.isRevealed = false;
         this.cards = cards;
-        this.loadNetworkMaps();
+        this.loadMaps();
         if (cards.length > 0) this.phase = { kind: "studying" };
         else if (stats.total === 0) this.phase = { kind: "empty" };
         else this.caughtUp(stats.next_due);
@@ -327,7 +357,13 @@ export class StudyStore {
     this.refreshTimer = undefined;
   }
 
-  // ---------- Network maps (spec 051) ----------
+  // ---------- Network maps (spec 051) and area maps (spec 056) ----------
+
+  /** The maps of the shown, live and next card. */
+  private loadMaps() {
+    this.loadNetworkMaps();
+    this.loadAreaMaps();
+  }
 
   /** Fetches the map of the shown, live and next place or station map card when it isn't cached or on its way
    *  (051 AC 21, 052 AC 12). */
@@ -356,10 +392,36 @@ export class StudyStore {
     this.loadNetworkMaps();
   }
 
+  /** Fetches the area map of the shown, live and next location card when it isn't cached or on its way (AC 21). */
+  private loadAreaMaps() {
+    for (const card of [this.revisited?.card, this.cards[0], this.cards[1]]) {
+      const geo = card?.geo;
+      if (!geo || geo.version in this.areaMaps || this.areaMapsInFlight.has(geo.version)) continue;
+      const version = geo.version;
+      this.areaMapsInFlight.add(version);
+      this.areaMapFailed = false;
+      this.api.areaMap(geo.map).then(
+        (map) => {
+          this.areaMapsInFlight.delete(version);
+          this.areaMaps = { ...this.areaMaps, [version]: map };
+        },
+        () => {
+          this.areaMapsInFlight.delete(version);
+          this.areaMapFailed = true;
+        },
+      );
+    }
+  }
+
+  /** "Try again" under an area map that failed to load. */
+  retryAreaMap() {
+    this.loadAreaMaps();
+  }
+
   // ---------- Studying ----------
 
-  /** A tap on a place card's dot (decision 7): selects it, moves the selection, or, on the selected dot at least
-   *  `PLACE_CONFIRM_DELAY` after selecting it, confirms it (the reveal). A quick double tap only selects. */
+  /** A tap on a place card's dot (decision 7): picks it and reveals at once. Choosing among drawn dots is hard to
+   *  misclick, so there's no confirming tap (owner, 2026-12-17); only a free pin asks for one. */
   selectPlace(name: string) {
     const card = this.card;
     if (
@@ -372,12 +434,32 @@ export class StudyStore {
       this.revisiting !== null
     )
       return;
-    const now = Date.now();
-    if (this.placePick === name) {
-      if (now - this.pick!.at >= PLACE_CONFIRM_DELAY) this.reveal();
-      return;
-    }
-    this.pick = { cardId: card.id, name, at: now };
+    this.pick = { cardId: card.id, name };
+    this.reveal();
+  }
+
+  /** Whether the live card is a hidden location card asking to place it, with nothing else under way. */
+  private get canPin(): boolean {
+    return (
+      this.card?.geo?.angle === "place" &&
+      this.phase.kind === "studying" &&
+      !this.isRevealed &&
+      !this.editing &&
+      !this.isReviewing &&
+      this.revisiting === null
+    );
+  }
+
+  /** A tap on a hidden place-it map, off the pin (decision 8): drops the pin there, or moves it. No request. */
+  pinAt(point: Point) {
+    if (this.canPin) this.pin = { cardId: this.card!.id, point, at: Date.now() };
+  }
+
+  /** A tap on the pin: confirms it (the reveal) at least `PLACE_CONFIRM_DELAY` after it was dropped or moved; a quick
+   *  double tap does nothing. */
+  confirmPin() {
+    if (!this.canPin || this.geoPin === null) return;
+    if (Date.now() - this.pin!.at >= PLACE_CONFIRM_DELAY) this.reveal();
   }
 
   /** With a place card's selection, the reveal confirms it (the pick stays for the result). */
@@ -401,8 +483,9 @@ export class StudyStore {
         this.remember({ card: reviewed, rating });
         this.isRevealed = false;
         this.pick = null;
+        this.pin = null;
         this.cards = this.cards.filter((c) => c.id !== card.id);
-        this.loadNetworkMaps();
+        this.loadMaps();
         if (this.cards.length === 0) this.fetchQueue(true);
         else this.fetchLadder(true);
       },
@@ -424,7 +507,7 @@ export class StudyStore {
     this.revisiting = (this.revisiting ?? this.history.length) - 1;
     this.notice = null;
     this.editFailed = false;
-    this.loadNetworkMaps();
+    this.loadMaps();
   }
 
   /** Esc: back to the live card. */
@@ -527,8 +610,9 @@ export class StudyStore {
         this.isReviewing = false;
         this.isRevealed = false;
         this.pick = null;
+        this.pin = null;
         this.cards = this.cards.filter((c) => c.id !== card.id);
-        this.loadNetworkMaps();
+        this.loadMaps();
         this.show({ kind: "reported" });
         // The API holds the card: the counter drops it, without a step notice.
         if (this.cards.length === 0) this.fetchQueue(false);
@@ -585,7 +669,7 @@ export class StudyStore {
     if (side === "front" && this.card?.id === cardId) {
       this.cards = this.cards.slice(1);
       this.isRevealed = false;
-      this.loadNetworkMaps();
+      this.loadMaps();
     }
     if (this.reportedBrokenPhotos.has(cardId)) {
       if (this.cards.length === 0 && this.phase.kind === "studying") this.fetchQueue(false);

@@ -28,7 +28,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, case, col, delete, func, select
 
-from la_carte_api import anki, transit
+from la_carte_api import anki, geo, transit
 from la_carte_api.models import (
     ACTIVE_REPORT,
     OWNED,
@@ -131,23 +131,25 @@ Way = tuple[Side, Side]  # (prompt, answer): a direction, normalized
 class NoteKind:
     fields: Side  # display order
     required: frozenset[str]
-    key: str  # duplicate key for `add_notes`
+    key: Side  # duplicate key for `add_notes`
     default_directions: tuple[Way, ...]
     directions_hint: str  # shown when directions are missing
+    prompts: frozenset[str] | None = None  # the allowed prompt fields; None = any field
+    prompts_hint: str = ""  # shown when a prompt isn't allowed
 
 
 NOTE_TYPES: dict[NoteType, NoteKind] = {
     NoteType.basic: NoteKind(
         fields=("front", "back"),
         required=frozenset({"front", "back"}),
-        key="front",
+        key=("front",),
         default_directions=((("front",), ("back",)), (("back",), ("front",))),
         directions_hint="e.g. front -> back",
     ),
     NoteType.person: NoteKind(
         fields=("photo", "name", "description"),
         required=frozenset({"name"}),
-        key="name",
+        key=("name",),
         default_directions=(),
         directions_hint="photo -> name + description, name -> photo + description, "
         "description -> name + photo",
@@ -156,9 +158,19 @@ NOTE_TYPES: dict[NoteType, NoteKind] = {
     NoteType.station: NoteKind(
         fields=("name", "network"),
         required=frozenset({"name", "network"}),
-        key="name",
+        key=("name",),
         default_directions=(),
         directions_hint="",
+    ),
+    # Spec 056: place it (name -> position + map) or name it (position -> name + map).
+    NoteType.location: NoteKind(
+        fields=("name", "position", "map"),
+        required=frozenset({"name", "position", "map"}),
+        key=("name", "map"),
+        default_directions=((("name",), ("position", "map")), (("position",), ("name", "map"))),
+        directions_hint="name -> position + map, position -> name + map",
+        prompts=frozenset({"name", "position"}),
+        prompts_hint="name (place it on the map) or position (name it)",
     ),
 }
 
@@ -261,6 +273,11 @@ def _clean_fields(note_type: NoteType, fields: dict[str, str]) -> dict[str, str]
             raise InvalidNote(f"A {note_type} note needs the field {name!r}.")
     if "photo" in cleaned and not _is_http_url(cleaned["photo"]):
         raise InvalidNote("Field 'photo' must be a public http(s) URL, e.g. https://…/photo.jpg.")
+    if note_type == NoteType.location:
+        try:
+            return geo.clean_fields(cleaned)
+        except ValueError as error:
+            raise InvalidNote(str(error)) from None
     return cleaned
 
 
@@ -297,6 +314,8 @@ def _way(note_type: NoteType, direction: Direction, fields: dict[str, str]) -> W
         raise InvalidNote(
             f"Direction {shown}: the prompt is exactly one field ({kind.directions_hint})."
         )
+    if kind.prompts is not None and direction.prompt[0] not in kind.prompts:
+        raise InvalidNote(f"Direction {shown}: a {note_type}'s prompt is {kind.prompts_hint}.")
     rest = tuple(f for f in kind.fields if f not in direction.prompt)
     way = (tuple(direction.prompt), rest)
     if direction.answer is not None and set(answer) not in (
@@ -442,13 +461,18 @@ def _networks_of(session: Session, user_id: UUID, notes: Iterable[Note]) -> Netw
 
 
 def _card_reads(session: Session, user_id: UUID, rows: list[tuple[Card, Note]]) -> list[CardRead]:
-    """`CardRead`s; a station card also gets `transit` and its text `front` / `back`."""
+    """`CardRead`s; a station card also gets `transit`, a location card `geo` (spec 056), both
+    their text `front` / `back`."""
     networks = _networks_of(session, user_id, (note for _, note in rows))
     return [_card_read(card, note, networks) for card, note in rows]
 
 
 def _card_read(card: Card, note: Note, networks: Networks) -> CardRead:
     read = CardRead.of(card, note)
+    if note.type == NoteType.location:
+        front, back = geo.card_text(card, note)
+        shown = geo.card_geo(card, note)
+        return read.model_copy(update={"geo": shown, "front": front, "back": back})
     if note.type != NoteType.station:
         return read
     name, network = note.fields.get("name", ""), note.fields.get("network", "")
@@ -521,8 +545,9 @@ def _new_card(note: Note, way: Way, now: datetime) -> Card:
     )  # fmt: skip
 
 
-def _duplicate_key(note_type: NoteType, fields: dict[str, str]) -> tuple[NoteType, str]:
-    return note_type, fields.get(NOTE_TYPES[note_type].key, "").strip().casefold()
+def _duplicate_key(note_type: NoteType, fields: dict[str, str]) -> tuple[NoteType, tuple[str, ...]]:
+    key = NOTE_TYPES[note_type].key
+    return note_type, tuple(fields.get(name, "").strip().casefold() for name in key)
 
 
 def _add_notes(
@@ -534,7 +559,7 @@ def _add_notes(
 ) -> tuple[list[Note], list[Note]]:
     """(added, skipped) notes; all or nothing: an invalid note raises before anything is saved."""
     now = now or utcnow()
-    existing: dict[tuple[NoteType, str], Note] = {}  # duplicate key -> oldest note with it
+    existing: dict[tuple[NoteType, tuple[str, ...]], Note] = {}  # duplicate key -> oldest note
     if skip_duplicates:  # one personal deck: matching in Python is fine
         mine = select(Note).where(Note.user_id == user_id).order_by(col(Note.created_at))
         for note in session.exec(mine):
@@ -575,8 +600,9 @@ def add_notes(
     skip_duplicates: bool = False,
 ) -> AddNotesResult:
     """Adds notes with their cards, due immediately. With `skip_duplicates`, a note whose type and
-    duplicate key (basic: front, person: name; trimmed, casefolded) match an existing note or an
-    earlier one of the same call is not added; the matching note is reported in `skipped`."""
+    duplicate key (basic: front, person: name, location: name + map; trimmed, casefolded) match
+    an existing note or an earlier one of the same call is not added; the matching note is
+    reported in `skipped`."""
     added, skipped = _add_notes(session, user_id, notes, now, skip_duplicates)
     return AddNotesResult(
         added=_note_reads(session, user_id, added, now),

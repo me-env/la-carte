@@ -25,8 +25,9 @@ export function storedAIApp(storage: Pick<Storage, "getItem">): AIApp {
 /** The card written out for an AI app: its id, so an agent can look it up, and both sides as shown. */
 export function askText(card: Card): string {
   const header = `This is the card ${card.id.toLowerCase()} in the Alfred la Carte flashcard app.\n`;
-  // A station card's sides are the server's plain text (spec 039 decision 9), not fields.
-  if (card.type === "station") return `${header}Question: ${card.front}\nAnswer: ${card.back}\n\n`;
+  // A station or location card's sides are the server's plain text (spec 039 decision 9, spec 056 decision 14).
+  if (card.type === "station" || card.type === "location")
+    return `${header}Question: ${card.front}\nAnswer: ${card.back}\n\n`;
   const fields = noteFields[card.type];
   const answer = card.type === "person" ? fields.filter((name) => !card.prompt.includes(name)) : card.answer;
   const side = (names: string[]) =>

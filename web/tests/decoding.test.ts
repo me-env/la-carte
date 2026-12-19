@@ -9,8 +9,14 @@
 // anki/: spec 053, POST /import/anki answers of the 053a API, captured through its TestClient from packages built by
 // api/tests/anki_fixture.py: the sample deck (dry run, import, the same file again), a two-note Basic deck already
 // imported, a Cloze-only deck, and the 413 (LA_CARTE_IMPORT_MAX_MB=1) and three 422 details.
+// geo/: spec 056, 056a's committed client fixtures (api/tests/fixtures/geo/): the five location cards and the three
+// GET /maps/{id}; note-location.json is Lyon's GET /notes/{id} (both directions) on the 056a API.
 import { describe, expect, it } from "vitest";
 import type {
+  AreaMap,
+  AreaTrack,
+  Geo,
+  GeoStart,
   AnalyticsConfig,
   AnkiImportReport,
   Card,
@@ -33,7 +39,12 @@ import type {
   TransitMapZoom,
   TransitPlace,
 } from "../src/lib/types";
-import { isKnown } from "../src/lib/types";
+import { isKnown, noteFields } from "../src/lib/types";
+import geoCards from "./fixtures/geo/cards.json";
+import franceMap from "./fixtures/geo/france.json";
+import noteLocation from "./fixtures/geo/note-location.json";
+import parisMap from "./fixtures/geo/paris.json";
+import worldMap from "./fixtures/geo/world.json";
 import analyticsConfig from "./fixtures/analytics-config.json";
 import analyticsConfigOff from "./fixtures/analytics-config-off.json";
 import ankiImportAgain from "./fixtures/anki/import-again.json";
@@ -461,5 +472,105 @@ describe("decoding real API responses", () => {
     expect(sorted(on)).toEqual(keys<AnalyticsConfig>("posthog"));
     expect(sorted(on.posthog!)).toEqual(["host", "key"]);
     expect(decode<AnalyticsConfig>(analyticsConfigOff).posthog).toBeNull();
+  });
+});
+
+describe("location cards and area maps (spec 056 AC 28)", () => {
+  const areaMapKeys = keys<AreaMap>(
+    "id",
+    "version",
+    "name",
+    "lat0",
+    "lon0",
+    "deg_per_unit",
+    "max_zoom",
+    "start_km",
+    "right_km",
+    "close_km",
+    "land",
+    "water",
+    "rivers",
+    "borders",
+    "parks",
+    "roads",
+    "tracks",
+    "lines",
+    "attribution",
+  );
+
+  it("GET /cards: location cards of both angles, with their geo", () => {
+    const cards = decode<Card[]>(geoCards);
+    for (const card of cards) {
+      expect(sorted(card)).toEqual([...cardKeys, "geo"].sort());
+      expect([card.type, card.transit, isKnown(card)]).toEqual(["location", null, true]);
+      expect(sorted(card.geo!)).toEqual(keys<Geo>("angle", "map", "version", "lat", "lon", "start"));
+      expect(sorted(card.geo!.start)).toEqual(keys<GeoStart>("x", "y", "half_width"));
+      expect(Object.keys(card.fields)).toEqual(noteFields.location);
+    }
+    expect(cards.map((card) => [card.fields.name, card.geo!.angle, card.geo!.map])).toEqual([
+      ["Lyon", "place", "france"],
+      ["Brest", "name", "france"],
+      ["Eiffel Tower", "place", "paris"],
+      ["Arc de Triomphe", "name", "paris"],
+      ["Tokyo", "place", "world"],
+    ]);
+    const [lyon, brest] = cards;
+    expect([lyon!.prompt, lyon!.answer, lyon!.front]).toEqual([
+      ["name"],
+      ["position", "map"],
+      "Place on the map (France): Lyon",
+    ]);
+    expect([brest!.prompt, brest!.answer, brest!.back]).toEqual([["position"], ["name", "map"], "Brest"]);
+    expect(lyon!.geo!.version).toBe(decode<AreaMap>(franceMap).version);
+  });
+
+  it("a card without `geo` (an older server) still decodes; a future geo angle is skipped", () => {
+    const cards = decode<Card[]>(cardsDue);
+    expect(cards.every((card) => card.geo === undefined && isKnown(card))).toBe(true);
+    const lyon = decode<Card[]>(geoCards)[0]!;
+    expect(isKnown({ ...lyon, geo: { ...lyon.geo!, angle: "trace" as never } })).toBe(false);
+  });
+
+  it("GET /notes/{id} of a location: its fields and both cards", () => {
+    const note = decode<Note>(noteLocation);
+    expect(sorted(note)).toEqual(noteKeys);
+    for (const card of note.cards) expect(sorted(card)).toEqual(noteCardKeys);
+    expect([note.type, note.fields, note.station]).toEqual([
+      "location",
+      { name: "Lyon", position: "45.7640, 4.8357", map: "france" },
+      null,
+    ]);
+    expect(note.cards.map((card) => card.prompt)).toEqual([["name"], ["position"]]);
+  });
+
+  it("GET /maps/france and /maps/world: land, sea and borders, no tracks", () => {
+    for (const json of [franceMap, worldMap]) {
+      const map = decode<AreaMap>(json);
+      expect(sorted(map)).toEqual(areaMapKeys);
+      expect(map.land.length).toBeGreaterThan(0);
+      expect(map.borders.length).toBeGreaterThan(0);
+      expect([map.tracks, map.lines, map.parks, map.roads]).toEqual([[], [], [], []]);
+      expect(typeof map.land[0]![0]![0]).toBe("number");
+    }
+    const france = decode<AreaMap>(franceMap);
+    expect([france.name, france.max_zoom, france.start_km, france.right_km, france.close_km]).toEqual([
+      "France",
+      24,
+      200,
+      20,
+      60,
+    ]);
+    expect(france.rivers.length).toBeGreaterThanOrEqual(4);
+    expect(decode<AreaMap>(worldMap).max_zoom).toBe(128);
+  });
+
+  it("GET /maps/paris: water, parks, roads and the metro tracks, no land and no names", () => {
+    const map = decode<AreaMap>(parisMap);
+    expect(sorted(map)).toEqual(areaMapKeys);
+    expect([map.land, map.rivers, map.borders, map.max_zoom]).toEqual([[], [], [], 16]);
+    expect(sorted(map.tracks[0]!)).toEqual(keys<AreaTrack>("lines", "points"));
+    expect(map.lines).toHaveLength(16);
+    expect(sorted(map.lines[0]!)).toEqual(["color", "line", "text_color"]);
+    expect(JSON.stringify(map)).not.toMatch(/Châtelet|Eiffel/);
   });
 });

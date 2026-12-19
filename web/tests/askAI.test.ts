@@ -4,6 +4,7 @@ import { aiLink, askNotice, askText, storedAIApp } from "../src/lib/askAI";
 import type { Card } from "../src/lib/types";
 import cards from "./fixtures/cards-due.json";
 import stationCards from "./fixtures/cards-due-station.json";
+import geoCards from "./fixtures/geo/cards.json";
 
 const basic = (cards as unknown as Card[]).find((card) => card.type === "basic")!;
 const person = (cards as unknown as Card[]).find((card) => card.prompt.includes("photo"))!;
@@ -47,6 +48,14 @@ describe("askAI", () => {
     expect(storedAIApp({ getItem: () => null })).toBe("vibe");
     expect(storedAIApp({ getItem: () => "claude" })).toBe("claude");
     expect(storedAIApp({ getItem: () => "nonsense" })).toBe("vibe");
+  });
+
+  it("writes a location card's sides as the server's plain text (spec 056 decision 14)", () => {
+    const lyon = (geoCards as unknown as Card[])[0]!;
+    expect(askText(lyon)).toBe(
+      `This is the card ${lyon.id} in the Alfred la Carte flashcard app.\n` +
+        `Question: Place on the map (France): Lyon\nAnswer: 45.7640, 4.8357\n\n`,
+    );
   });
 
   it("writes a station card's sides as the server's plain text (spec 039)", () => {

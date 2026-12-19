@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { nextDueText } from "../lib/format";
+  import { holdAt, letGo } from "../lib/inhale";
   import { commandFor, isShortcut, RatingKeys } from "../lib/keys";
   import { hasSelection, isContextPress } from "../lib/pointer";
   import type { Rating } from "../lib/types";
@@ -37,10 +38,56 @@
   const ratingKeys = new RatingKeys();
   let heldArrow = $state<Rating | null>(null);
   let shortcutsOpen = $state(false);
+  /** A location card's map runs the full content width (spec 056 design notes revision 1): from md the column drops
+   *  its 640 px measure and takes the window's height, the bar keeping the measure. */
+  const geoCard = $derived(!!(store.revisited ? store.revisited.card : store.card)?.geo);
   /** Loading shows nothing for 0.5 s, then the loading mark (009c #4). */
   let showLoadingMark = $state(false);
 
   onMount(() => store.load());
+
+  // Pending: Inhale (spec 056): while a location card's pin waits for its confirming tap the app root draws in about
+  // the pin (`lib/inhale.ts`); a moved pin re-targets it, and so does the end of a pan, pinch, wheel or key zoom (never
+  // during one: the screen mustn't shift under the finger). Confirming releases it, anything else cancels it.
+  // Haptics where the platform has them (Android): light on drop and move, firmer on confirm.
+  const app = document.getElementById("app");
+  let held = false;
+  let retargetTimer = 0;
+
+  /** The dropped pin on screen, at its centre. A document query is safe: Study draws one card's map at a time, so at
+   *  most one pin is in the page, and it's read after `tick()` (or a settled gesture), once drawn where the map put it. */
+  function holdOnPin() {
+    const mark = document.querySelector('[data-testid="study.geo.pin"]');
+    if (!app || !held || !mark) return;
+    const box = mark.getBoundingClientRect();
+    holdAt(app, { x: box.left + box.width / 2, y: box.top + box.height / 2 });
+  }
+
+  /** Re-targets once a gesture has settled. */
+  function retargetAfter(ms: number) {
+    if (!held) return;
+    clearTimeout(retargetTimer);
+    retargetTimer = window.setTimeout(holdOnPin, ms);
+  }
+
+  $effect(() => {
+    if (store.isPlacePending) {
+      void store.geoPin; // a moved pin re-targets
+      held = true;
+      navigator.vibrate?.(10);
+      void tick().then(holdOnPin);
+    } else if (held) {
+      held = false;
+      const confirmed = store.isRevealed;
+      if (app) letGo(app, confirmed);
+      if (confirmed) navigator.vibrate?.(18);
+    }
+  });
+
+  $effect(() => () => {
+    clearTimeout(retargetTimer);
+    if (held && app) letGo(app, false);
+  });
 
   $effect(() => {
     showLoadingMark = false;
@@ -117,6 +164,7 @@
   }
 
   function onkeyup(event: KeyboardEvent) {
+    retargetAfter(300); // a `+` / `-` zoom animates for 250 ms
     const rating = ratingKeys.release(event.key);
     heldArrow = ratingKeys.heldArrow;
     if (rating) store.rate(rating);
@@ -159,7 +207,15 @@
   }
 </script>
 
-<svelte:window {onkeydown} {onkeyup} {onpointerdown} {onmousedown} />
+<svelte:window
+  {onkeydown}
+  {onkeyup}
+  {onpointerdown}
+  {onmousedown}
+  onpointerup={() => retargetAfter(0)}
+  onpointercancel={() => retargetAfter(0)}
+  onwheel={() => retargetAfter(150)}
+/>
 <svelte:document {onvisibilitychange} />
 
 {#snippet message(title: string, detail?: string)}
@@ -167,16 +223,24 @@
   {#if detail}<p class="text-subheadline text-ink-secondary">{detail}</p>{/if}
 {/snippet}
 
-<!-- On a place card the screen is the card's paper: it takes the place tint while a dot is selected (spec 051). -->
+<!-- On a place or location card the screen is the card's paper. While a location card's pin waits (spec 056) the app
+     root inhales (above); under Reduce Motion the paper takes the place tint instead (`place-pending`). -->
 <div
   class={[
     "h-dvh md:grid md:place-items-center",
-    !store.revisited && store.card?.transit?.angle === "place" && "bg-place-paper transition-colors",
+    !store.revisited &&
+      (store.card?.transit?.angle === "place" || store.card?.geo) &&
+      "bg-place-paper transition-colors",
     store.isPlacePending && "place-pending",
   ]}
 >
-  <div class="flex h-dvh flex-col safe-area md:h-study md:max-h-dvh md:w-full md:max-w-measure">
-    <header id="study-bar" class="flex items-center justify-between gap-2 p-4 lg:py-6">
+  <div
+    class={[
+      "flex h-dvh flex-col safe-area md:max-h-dvh md:w-full",
+      geoCard ? "md:h-dvh" : "md:h-study md:max-w-measure",
+    ]}
+  >
+    <header id="study-bar" class="flex w-full max-w-measure items-center justify-between gap-2 self-center p-4 lg:py-6">
       {#if onDeck}
         <IconButton icon="list" label="Cards" testid="study.deck" onclick={onDeck} />
       {:else}

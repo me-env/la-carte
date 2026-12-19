@@ -1,5 +1,16 @@
 import type { Page } from "@playwright/test";
-import { expect, expectedSignedOut401, newUser, rest, shot, signIn, test, type User } from "./helpers";
+import {
+  expect,
+  expectedSignedOut401,
+  newUser,
+  rest,
+  rootState,
+  shot,
+  signIn,
+  test,
+  clickLag,
+  type User,
+} from "./helpers";
 
 // Spec 051 (web, 051c): place a station on a zoomable map of the whole network, against the real API. Decks are
 // Paris metro line 1 imported with only the `place` angle (POST /networks): La Défense's place card comes first in
@@ -7,7 +18,10 @@ import { expect, expectedSignedOut401, newUser, rest, shot, signIn, test, type U
 // `study.place.dot[data-index]` (the `stations` index of GET /networks/{id}/map: La Défense 133, Châtelet 63, Les
 // Halles 145, Esplanade de La Défense 91, Pont de Neuilly 213). Chromium and WebKit, 390 × 844 (touch) and 1280 × 800,
 // light and dark; forest at 390 light. Names: web-<screen>-<state>-<width>-<scheme>.png. The viewport model, hit test,
-// framing and distance text are the web engineer's vitest (AC 22); here: the screen, the tint, input on real browsers.
+// framing and distance text are the web engineer's vitest (AC 22); here: the screen and input on real browsers.
+// Amended 2026-12-17 (ACs 13-15, 18): one tap on a station dot reveals at once. No selected mark, no pending frame
+// (no Inhale, no placeTint) ever shows on a station card: `watchPending` records every frame and mutation of the tap.
+// Inhale is 056's free pin only: its held-state checks (incl. WebKit's held input lag) live in geo.spec.ts.
 
 const DOT = { laDefense: 133, esplanade: 91, pontDeNeuilly: 213, chatelet: 63, lesHalles: 145 };
 const PAPER = {
@@ -102,18 +116,78 @@ async function expectPaper(page: Page, colour: string, what: string) {
   }
 }
 
-async function expectSelectedAt(page: Page, index: number, what: string) {
-  await expect(id(page, "study.place.selected"), `${what}: no selection`).toBeVisible();
-  await expect
-    .poll(
-      async () => {
-        const s = await boxCentre(page, "study.place.selected");
-        const d = await centre(page, index);
-        return Math.max(Math.abs(s.x - d.x), Math.abs(s.y - d.y));
-      },
-      { message: `${what}: selected mark not on dot ${index}` },
-    )
-    .toBeLessThanOrEqual(2);
+/** Records, from now on, every frame and DOM mutation: did anything pending ever show (selected mark, `#app.inhale`,
+ *  a scaled root, the held ring, a paper other than the background at the stage's left edge)? */
+async function watchPending(page: Page) {
+  const { width, height } = page.viewportSize()!;
+  await page.evaluate(
+    ([x, y]) => {
+      const seen = { frames: 0, selected: false, inhale: false, scaled: false, ring: false, papers: [] as string[] };
+      const paper = () => {
+        let el: Element | null = document.elementFromPoint(x!, y!);
+        while (el) {
+          const c = getComputedStyle(el).backgroundColor;
+          if (c && !(c.includes("/") || c.startsWith("rgba") || c === "transparent")) return c;
+          el = el.parentElement;
+        }
+        return getComputedStyle(document.body).backgroundColor;
+      };
+      const look = () => {
+        const app = document.getElementById("app")!;
+        if (document.querySelector('[data-testid="study.place.selected"]')) seen.selected = true;
+        if (app.classList.contains("inhale")) seen.inhale = true;
+        const sc = getComputedStyle(app).scale;
+        if (sc !== "none" && Number(sc) !== 1) seen.scaled = true;
+        if (document.querySelector(".inhale-ring")) seen.ring = true;
+        const c = paper();
+        if (!seen.papers.includes(c)) seen.papers.push(c);
+      };
+      const mo = new MutationObserver(look);
+      mo.observe(document.body, { subtree: true, childList: true, attributes: true });
+      let on = true;
+      const tick = () => {
+        seen.frames++;
+        look();
+        if (on) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+      (window as unknown as { __pending: unknown }).__pending = { seen, stop: () => ((on = false), mo.disconnect()) };
+    },
+    [width >= 1024 ? 260 : 2, height / 2],
+  );
+}
+
+/** Stops `watchPending` (after the reveal settled) and expects no pending frame, the background paper throughout. */
+async function expectNoPending(page: Page, background: string, what: string) {
+  await page.waitForTimeout(600);
+  const seen = await page.evaluate(() => {
+    const w = (window as unknown as { __pending: { stop: () => void; seen: unknown } }).__pending;
+    w.stop();
+    return w.seen as {
+      frames: number;
+      selected: boolean;
+      inhale: boolean;
+      scaled: boolean;
+      ring: boolean;
+      papers: string[];
+    };
+  });
+  expect(seen.frames, `${what}: frames watched`).toBeGreaterThan(5);
+  expect(seen.selected, `${what}: a study.place.selected mark showed`).toBe(false);
+  expect(seen.inhale, `${what}: #app went .inhale`).toBe(false);
+  expect(seen.scaled, `${what}: the root scaled`).toBe(false);
+  expect(seen.ring, `${what}: a held ring showed`).toBe(false);
+  expect(seen.papers, `${what}: paper colours seen`).toEqual([background]);
+}
+
+/** Wall time of a double tap (390, touch) / double-click (1280) at `p`. */
+async function doubleTap(page: Page, p: { x: number; y: number }) {
+  const t0 = performance.now();
+  if (page.viewportSize()!.width < 768) {
+    await page.touchscreen.tap(p.x, p.y);
+    await page.touchscreen.tap(p.x, p.y);
+  } else await page.mouse.dblclick(p.x, p.y);
+  return performance.now() - t0;
 }
 
 async function expectHidden(page: Page, what: string) {
@@ -177,7 +251,7 @@ for (const size of sizes) {
         allowConsole: webkitShot,
       });
 
-      test(`place_study_${size.width}_${scheme}: select, move, double tap, Right; zoom, pan, wrong pick framed; menus; past card (AC 11-17, 19, 20, 23)`, async ({
+      test(`place_study_${size.width}_${scheme}: empty taps, one tap reveals Right; zoom, pan, one tap reveals wrong framed; menus; past card (AC 11-14, 16, 17, 19, 20, 23)`, async ({
         page,
         browserName,
       }) => {
@@ -202,46 +276,27 @@ for (const size of sizes) {
         await expect(id(page, "study.place.selected")).toHaveCount(0);
         await expectHidden(page, "empty / off-map tap");
 
-        // AC 13: a dot selects it; the screen takes placeTint; nothing revealed.
-        await tapDot(page, DOT.pontDeNeuilly);
-        await expectSelectedAt(page, DOT.pontDeNeuilly, "Pont de Neuilly");
-        await expectHidden(page, "selected");
-        await expectPaper(page, paper.tint, "selected");
-        await capture("study-place-selected-ladefense");
-
-        // AC 12 / 14: at 1× a drag doesn't pan, and keeps the selection.
+        // AC 12 / 14: at 1× a drag doesn't pan, and answers nothing.
         const before = await centre(page, DOT.laDefense);
         await page.mouse.move(map.x + map.width * 0.7, map.y + map.height * 0.7);
         await page.mouse.down();
         await page.mouse.move(map.x + map.width * 0.5, map.y + map.height * 0.5, { steps: 8 });
         await page.mouse.up();
         await page.waitForTimeout(300);
-        expect(await centre(page, DOT.laDefense), "the map panned at 1×").toEqual(before);
-        await expectSelectedAt(page, DOT.pontDeNeuilly, "after a drag at 1×");
+        const after = await centre(page, DOT.laDefense);
+        expect(Math.hypot(after.x - before.x, after.y - before.y), "the map panned at 1×").toBeLessThan(0.5);
+        await expectHidden(page, "after a drag at 1×");
 
-        // AC 15: a double tap / double-click on another dot = select, then nothing.
-        const esplanade = await centre(page, DOT.esplanade);
-        if (size.width < 768) {
-          await page.touchscreen.tap(esplanade.x, esplanade.y);
-          await page.touchscreen.tap(esplanade.x, esplanade.y);
-        } else await page.mouse.dblclick(esplanade.x, esplanade.y);
-        await expectSelectedAt(page, DOT.esplanade, "double tap");
-        await page.waitForTimeout(500);
-        await expectHidden(page, "double tap");
-
-        // AC 14 / 15 / 16: move to La Défense, confirm ≥ 0.3 s later → Right.
-        await tapDot(page, DOT.laDefense);
-        await expectSelectedAt(page, DOT.laDefense, "La Défense");
-        await page.waitForTimeout(450);
+        // AC 13 / 16: one tap on La Défense's dot reveals at once: Right, no pick, no pending frame.
+        await watchPending(page);
         await tapDot(page, DOT.laDefense);
         await expect(id(page, "study.place.result")).toHaveText("Right");
         await expect(id(page, "study.place.answer")).toHaveAttribute("aria-label", "La Défense");
         await expect(id(page, "study.place.pick")).toHaveCount(0);
-        await expect(id(page, "study.place.selected")).toHaveCount(0);
         await expect(id(page, "study.rate.good")).toBeVisible();
         await expect(id(page, "study.rate.again")).toBeVisible();
+        await expectNoPending(page, paper.background, "La Défense tap");
         await expectPaper(page, paper.background, "revealed");
-        await page.waitForTimeout(600);
         await capture("study-place-right-ladefense");
 
         // AC 16: frozen: wheel, + and taps change nothing.
@@ -262,7 +317,6 @@ for (const size of sizes) {
         await id(page, "study.rate.good").click();
         await expect(id(page, "study.place.station")).not.toHaveText("La Défense");
         await expect(id(page, "study.place")).toHaveAttribute("data-value", "Zoom 100%");
-        await expect(id(page, "study.place.selected")).toHaveCount(0);
         const reviewed = (await rest(user, "GET", "/cards")).filter(
           (c: { fields: { name: string }; last_review: string | null }) =>
             c.fields.name === "La Défense" && c.last_review,
@@ -321,17 +375,13 @@ for (const size of sizes) {
         ).toBeGreaterThan(20);
         await expect(id(page, "study.place.selected"), "a pan selected a station").toHaveCount(0);
 
-        // AC 13 / 17: select Les Halles (zoomed), confirm ≥ 0.3 s later → wrong, framed, distance.
-        await tapDot(page, DOT.lesHalles);
-        await expectSelectedAt(page, DOT.lesHalles, "Les Halles");
-        await expectPaper(page, paper.tint, "Châtelet selected");
-        await capture("study-place-selected");
-        await page.waitForTimeout(450);
+        // AC 13 / 17: one tap on Les Halles (zoomed) → wrong at once, framed, distance; no pending frame.
+        await watchPending(page);
         await tapDot(page, DOT.lesHalles);
         await expect(id(page, "study.place.result")).toHaveText("You picked Les Halles · 0.4 km away");
         await expect(id(page, "study.place.answer")).toHaveAttribute("aria-label", "Châtelet");
         await expect(id(page, "study.place.pick")).toHaveAttribute("aria-label", "Your pick: Les Halles");
-        await page.waitForTimeout(700);
+        await expectNoPending(page, paper.background, "Les Halles tap");
         const frame = (await id(page, "study.place").boundingBox())!;
         for (const which of ["study.place.answer", "study.place.pick"]) {
           const b = (await id(page, which).boundingBox())!;
@@ -384,7 +434,7 @@ for (const size of sizes) {
         await capture("study-place-past");
       });
 
-      test(`place_gaveUp_${size.width}_${scheme}: right-click / long press on the hidden map, Space gives up, Enter confirms (AC 18, 20)`, async ({
+      test(`place_gaveUp_${size.width}_${scheme}: right-click on the hidden map, Space / Enter give up, double tap reveals once (AC 15, 18, 20)`, async ({
         page,
         browserName,
       }) => {
@@ -419,20 +469,34 @@ for (const size of sizes) {
         await page.waitForTimeout(600);
         await capture("study-place-gaveup");
 
-        // AC 18: Enter with a selection confirms it.
+        // AC 18: Enter with no pick gives up too.
         await id(page, "study.rate.good").click();
         await expect(id(page, "study.place.station")).not.toHaveText("La Défense");
-        const station = (await id(page, "study.place.station").textContent())!.trim();
-        const next = await rest(user, "GET", "/cards/due?limit=1");
-        const stationsMap = await rest(user, "GET", `/networks/${next[0].transit.place.network_id}/map`);
-        const other = stationsMap.stations.findIndex((s: { name: string }) => s.name === "La Défense");
-        await tapDot(page, other);
-        await expectSelectedAt(page, other, "Enter test");
+        const second = (await id(page, "study.place.station").textContent())!.trim();
+        await page.waitForTimeout(400);
         await page.keyboard.press("Enter");
-        await expect(id(page, "study.place.result")).toHaveText(
-          new RegExp(`^You picked La Défense · [0-9]+\\.[0-9] km away$`),
-        );
-        await expect(id(page, "study.place.answer")).toHaveAttribute("aria-label", station);
+        await expect(id(page, "study.place.answer")).toHaveAttribute("aria-label", second);
+        await expect(id(page, "study.place.pick")).toHaveCount(0);
+        await expect(id(page, "study.place.result")).toHaveText("");
+
+        // AC 15: a double tap on a dot reveals once with that dot as the pick; the second tap changes nothing (no quick
+        // report, same pick), and nothing pending shows in between.
+        await id(page, "study.rate.good").click();
+        await expect(id(page, "study.place.station")).not.toHaveText(second);
+        const third = (await id(page, "study.place.station").textContent())!.trim();
+        expect(third, "the La Défense dot would be the right answer").not.toBe("La Défense");
+        await page.waitForTimeout(400);
+        await watchPending(page);
+        const ms = await doubleTap(page, await centre(page, DOT.laDefense));
+        console.log(`double tap on a hidden dot ${browserName} ${size.width} ${scheme}: ${ms.toFixed(0)} ms`);
+        await expect(id(page, "study.place.result")).toHaveText(/^You picked La Défense · [0-9]+\.[0-9] km away$/);
+        await expect(id(page, "study.place.answer")).toHaveAttribute("aria-label", third);
+        await expect(id(page, "study.place.pick")).toHaveAttribute("aria-label", "Your pick: La Défense");
+        await expectNoPending(page, PAPER[scheme].background, "double tap");
+        await expect(id(page, "study.report.wrong"), "the second tap opened the quick report").toBeHidden();
+        await expect(id(page, "study.menu.settings"), "the second tap opened the menu").toBeHidden();
+        await expect(id(page, "study.place.pick")).toHaveAttribute("aria-label", "Your pick: La Défense");
+        await capture("study-place-doubletap");
       });
     });
   }
@@ -448,23 +512,40 @@ test.describe(() => {
     allowConsole: { patterns: [...webkitShot.patterns, /status of 503 .*\/networks\/[^/]+\/map$/] },
   });
 
-  test("place_forest_390: selected tint and Right in forest (AC 23)", async ({ page, browserName }) => {
+  test("place_forest_390: one tap reveals Right in forest, no pending frame (AC 13, 23)", async ({
+    page,
+    browserName,
+  }) => {
     test.skip(browserName === "webkit", "forest: Chromium only");
     const user = await importPlace();
     await page.addInitScript(() => localStorage.setItem("theme", "forest"));
     await signIn(page, user);
     await expect(id(page, "study.place")).toBeVisible();
     await expectPaper(page, PAPER.forest.background, "forest front");
-    await tapDot(page, DOT.laDefense);
-    await expectSelectedAt(page, DOT.laDefense, "forest");
-    await expectPaper(page, PAPER.forest.tint, "forest selected");
-    await shot(page, browserName, "web-study-place-selected-390-forest");
     await page.waitForTimeout(400);
+    await shot(page, browserName, "web-study-place-front-390-forest");
+    await watchPending(page);
     await tapDot(page, DOT.laDefense);
     await expect(id(page, "study.place.result")).toHaveText("Right");
-    await expectPaper(page, PAPER.forest.background, "forest revealed");
-    await page.waitForTimeout(600);
+    await expectNoPending(page, PAPER.forest.background, "forest tap");
     await shot(page, browserName, "web-study-place-right-390-forest");
+  });
+
+  test("place_reduceMotion_390: Reduce Motion: one tap reveals at once, never the placeTint (AC 13)", async ({
+    page,
+    browserName,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const user = await importPlace();
+    await signIn(page, user);
+    await expect(id(page, "study.place")).toBeVisible();
+    await page.waitForTimeout(400);
+    await watchPending(page);
+    await tapDot(page, DOT.pontDeNeuilly);
+    await expect(id(page, "study.place.result")).toHaveText(/^You picked Pont de Neuilly · [0-9]+\.[0-9] km away$/);
+    await expectNoPending(page, PAPER.light.background, "reduced tap");
+    expect((await rootState(page)).scale).toBe(1);
+    await shot(page, browserName, "web-study-place-wrong-reduced-390-light");
   });
 
   test("place_loadError_390: spinner while the map loads, error + Try again on failure (AC 11)", async ({
@@ -511,5 +592,86 @@ test.describe(() => {
     const cards = (await id(page, "editor.station.cards").innerText()).split("\n").map((t) => t.trim());
     expect(cards).toEqual(["Place"]);
     await shot(page, browserName, "web-editor-station-place-390-light");
+  });
+});
+
+// Regression (QA 056 web bug 1): on WebKit desktop a drag on the map left the caret by its svg and made input slow.
+// Station cards no longer hold (2026-12-17; the held-input check is geo_heldInput_1280 on 056's pin): here presses on
+// the hidden station map stay fast after the same set-up, a double-click on a dot reveals once, keys zoom, text off
+// the map stays selectable.
+test.describe(() => {
+  test.use({
+    viewport: { width: 1280, height: 800 },
+    deviceScaleFactor: 2,
+    colorScheme: "light",
+    allowConsole: webkitShot,
+  });
+
+  test("place_hiddenInput_1280: presses stay fast on the hidden map after a drag; zoom keys; text selectable; double-click reveals once (AC 12, 14, 15)", async ({
+    page,
+    browserName,
+  }) => {
+    const user = await importPlace();
+    await signIn(page, user);
+    await expect(id(page, "study.place")).toBeVisible();
+    await page.waitForTimeout(450);
+
+    // place_study's opening clicks (an empty spot on the map, then the station name) and a drag on the map: the
+    // set-up that made WebKit slow before the fix.
+    const map = (await id(page, "study.place").boundingBox())!;
+    const s = Math.min(map.width, map.height) / 2;
+    const empty = { x: map.x + map.width / 2 - 0.85 * s, y: map.y + map.height / 2 + 0.85 * s };
+    await page.mouse.click(empty.x, empty.y);
+    await id(page, "study.place.station").click();
+    await page.waitForTimeout(300);
+    await page.mouse.move(map.x + map.width * 0.7, map.y + map.height * 0.7);
+    await page.mouse.down();
+    await page.mouse.move(map.x + map.width * 0.5, map.y + map.height * 0.5, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+
+    // Clicks on empty map (no dot within 22 px; 30 px apart): each handled in < 150 ms, and none answers.
+    const lags: number[] = [];
+    for (const dx of [0, 30, 0, 30, 0]) {
+      lags.push(await clickLag(page, { x: empty.x + dx, y: empty.y }));
+      await page.waitForTimeout(150);
+    }
+    console.log(`click lags ${browserName} place_hiddenInput_1280: ${lags.map((l) => l.toFixed(0)).join(", ")} ms`);
+    test.info().annotations.push({
+      type: `${browserName} click lags (ms)`,
+      description: lags.map((l) => l.toFixed(0)).join(", "),
+    });
+    expect(Math.max(...lags), `mouse click (down + up) on the hidden map: ${lags.join(", ")} ms`).toBeLessThan(150);
+    await expectHidden(page, "empty clicks");
+
+    // The map's keys still work after mouse presses on it (no focus needed).
+    await page.keyboard.press("+");
+    await expect(id(page, "study.place")).not.toHaveAttribute("data-value", "Zoom 100%");
+    await page.keyboard.press("-");
+    await expect(id(page, "study.place")).toHaveAttribute("data-value", "Zoom 100%");
+
+    // Text off the map is still selectable with the mouse: drag across the station name.
+    const name = (await id(page, "study.place.station").boundingBox())!;
+    await page.mouse.move(name.x + 1, name.y + name.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(name.x + name.width - 1, name.y + name.height / 2, { steps: 5 });
+    await page.mouse.up();
+    const selected = await page.evaluate(() => getSelection()?.toString() ?? "");
+    expect(selected.length, `selected text: '${selected}'`).toBeGreaterThan(3);
+    await expectHidden(page, "text selection");
+
+    // A double-click on a dot: handled fast, reveals once (wrong pick), the second click opens nothing.
+    await watchPending(page);
+    const ms = await doubleTap(page, await centre(page, DOT.pontDeNeuilly));
+    console.log(`double-click on a hidden dot ${browserName} 1280: ${ms.toFixed(0)} ms`);
+    test.info().annotations.push({ type: `${browserName} double-click (ms)`, description: ms.toFixed(0) });
+    // The first click reveals: WebKit renders the reveal on the main thread (≈ 170-230 ms isolated, up to 330 ms under
+    // a loaded suite; Chromium ≈ 30 ms) before the second click is handled. The pre-fix held lag was 819 ms.
+    expect(ms, "double-click on the hidden map handled slowly").toBeLessThan(500);
+    await expect(id(page, "study.place.pick")).toHaveAttribute("aria-label", "Your pick: Pont de Neuilly");
+    await expectNoPending(page, PAPER.light.background, "double-click");
+    await expect(id(page, "study.report.wrong"), "the second click opened the quick report").toBeHidden();
+    await expect(id(page, "study.menu.settings"), "the second click opened the menu").toBeHidden();
+    await shot(page, browserName, "web-study-place-doubleclick-1280-light");
   });
 });
