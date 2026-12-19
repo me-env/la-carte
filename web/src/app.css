@@ -189,7 +189,8 @@
   }
   body { background: var(--background); color: var(--ink); -webkit-font-smoothing: antialiased; }
   /* The held screen scales about the pick (`lib/inhale.ts` sets the point); always set, so holding never moves it. */
-  #app { transform-origin: var(--inhale-x, 50%) var(--inhale-y, 50%); }
+  /* Its rim starts transparent, so holding fades the rim in (the default, the ink, flashed it from full ink). */
+  #app { transform-origin: var(--inhale-x, 50%) var(--inhale-y, 50%); outline-color: transparent; }
   @media (prefers-reduced-motion: no-preference) { body:has(> .inhale, > .inhale-out) { background: var(--place-backdrop); } }
   ::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
   input, textarea { caret-color: var(--accent); }  /* accent rule: the text caret */

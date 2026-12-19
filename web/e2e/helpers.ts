@@ -342,24 +342,32 @@ export async function rootState(page: Page) {
 /** Held: class on, scale in the breath (0.963–0.973), black backdrop, the ring around the pick, corners per width. */
 export async function expectHeld(page: Page, what: string, rim: "dark" | "light") {
   await expect.poll(async () => (await rootState(page)).inhale, { message: `${what}: #app not .inhale` }).toBe(true);
-  await page.waitForTimeout(450); // the 350 ms build
-  const s = await rootState(page);
+  // Poll until the whole 350 ms build is drawn, not one reading after a fixed wait: WebKit can draw 6–9 fps while held
+  // (CI, 1280 @2x), so a fixed wait read a frame mid-build. Scale alone isn't enough: in light mode it lands before the corners.
+  const corners = page.viewportSize()!.width < 640 ? "55px" : "16px";
+  let s = await rootState(page);
+  await expect(async () => {
+    s = await rootState(page);
+    expect(s.scale, `${what}: held scale ${s.scale}`).toBeLessThanOrEqual(0.974);
+    expect(s.radius, `${what}: corners`).toBe(corners);
+    if (rim === "dark") expect(s.outline.replace(/\s/g, ""), `${what}: rim`).toMatch(/0\.13\)$/);
+  }).toPass({ timeout: 3000, intervals: [50] });
   expect(s.scale, `${what}: held scale ${s.scale}`).toBeGreaterThanOrEqual(0.962);
-  expect(s.scale, `${what}: held scale ${s.scale}`).toBeLessThanOrEqual(0.974);
   expect(s.body, `${what}: backdrop`).toBe("rgb(0, 0, 0)");
   expect(s.ring, `${what}: no ring around the pick`).toBe(true);
-  expect(s.radius, `${what}: corners`).toBe(page.viewportSize()!.width < 640 ? "55px" : "16px");
-  if (rim === "dark") expect(s.outline.replace(/\s/g, ""), `${what}: rim`).toMatch(/0\.13\)$/);
   return s;
 }
 
 /** Let go: no class (after the 560 ms release / 250 ms cancel), scale 1, paper back on the body. */
 export async function expectLetGo(page: Page, what: string) {
   await expect.poll(async () => (await rootState(page)).inhale, { message: `${what}: #app still .inhale` }).toBe(false);
-  await page.waitForTimeout(700);
-  const s = await rootState(page);
-  expect(s.out, `${what}: .inhale-out left on`).toBe(false);
-  expect(s.scale, `${what}: scale after letting go`).toBe(1);
+  // Poll until the release ends (no fixed wait: a slow WebKit frame rate left .inhale-out on after 700 ms).
+  let s = await rootState(page);
+  await expect(async () => {
+    s = await rootState(page);
+    expect(s.out, `${what}: .inhale-out left on`).toBe(false);
+    expect(s.scale, `${what}: scale after letting go`).toBe(1);
+  }).toPass({ timeout: 3000, intervals: [50] });
   expect(s.body, `${what}: backdrop left on`).not.toBe("rgb(0, 0, 0)");
 }
 
