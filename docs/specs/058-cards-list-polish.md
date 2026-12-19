@@ -1,0 +1,114 @@
+# 058 — Cards list polish: gap under the search bar, a loading cue, a clean search close
+
+Status: ready
+Owners: ios-engineer → code-reviewer → qa-validator (design-critic looks at the close recording)
+Design reference: docs/design/reference/04-list-dark.jpg (the list); Apple Mail / Files search with scopes (the
+system scope bar, spec 045).
+Touches: iOS `DeckFeature/{DeckFeature,DeckView}.swift`, `ActivityClient/Activity.swift` (one field), unit tests;
+QA `LaCarteUITests/DeckUITests.swift`. No API change. Docs: spec 029's `deck_loaded` row (done in this change).
+
+## Owner feedback (2026-12-17, in-app, iOS 27.3, build 1.0.9 202612141850, Cards screen)
+The activity log shows the Cards screen around all three (`deck_loaded` 12:17:49–12:19:43 UTC, 73 notes, a search
+active at 12:17:49).
+- `1694b1f0` "The padding between the picker below search and the first option is wrong."
+- `8d24369a` "Clicking on the cross to stop the current search creates a glitchy animation."
+- `5455cebf` "I had to wait some time for cards to load without visual cue." (A new app session started at
+  12:19:18; its first `deck_loaded` came at 12:19:43, after the feedback at 12:19:38: the list was blank meanwhile.)
+
+## Why it looks that way today
+- **Gap.** `DeckView.list` is a `.plain` `List` with no top content margin; each row's top inset is
+  `Theme.Spacing.s / 2` = 4 pt (`DeckView.swift:139-142`). So the first row's card sits 4 pt under the scope bar
+  (searching) or the search field (idle), while the row's leading inset is 16 pt and rows are 8 pt apart. It reads
+  as glued to the picker.
+- **No loading cue.** `State.message` is nil for `.loading` (`DeckFeature.swift:82`), so `DeckView.content`
+  (`DeckView.swift:84-90`) draws the `List` with no rows: a blank screen until the response. `phase` is `.loading`
+  only when there is no cached deck (`showCachedDeck`, `DeckFeature.swift:280-287`): the first load of a session, a
+  Retry, or clearing a search before any full load. A held or slow request (12:19 above) shows nothing.
+- **Glitchy close.** Not reproduced yet (no simulator recording of it exists). Candidates, all in the close path:
+  1. Two state changes for one tap. Close sends `query = ""` and `isSearching = false` as two bindings, in an order
+     SwiftUI chooses. `.binding(\.query)` (`DeckFeature.swift:140-143`) swaps the rows to the cached deck (still
+     filtered by the scope) and starts a load; `.binding(\.isSearching)` (`:148-153`) then resets the filter, swaps
+     the rows again and starts a second load that cancels the first. If the two bindings land in separate
+     transactions, the list redraws twice (results → filtered deck → full deck) while the scope bar collapses.
+  2. A view swap. When the search showed a message (no matches), `content` replaces the `ScrollView` message with
+     the `List` (`DeckView.swift:84-90`, `93-107`) mid-animation; `containerRelativeFrame(.vertical)` also tracks a
+     container whose height is animating (the scope bar going away).
+  3. `ScopeBarSelection` (`DeckView.swift:231-246`) sets the scope bar's index from `updateUIViewController` while
+     UIKit animates the bar out.
+
+## Goal
+The Cards list sits at a clear distance from the search bar and its scopes, says it is loading when it is, and
+closing a search is one smooth step back to the whole deck.
+
+## User stories
+- As the user, I see where the list starts under the search bar, searching or not.
+- As the user, when my cards take a moment to come, I see that they are coming.
+- As the user, closing a search takes me back to my deck without a flicker.
+
+## Decisions
+1. **Gap = `Theme.Spacing.m` (16 pt)** from the bottom of the bar above the list (search field when idle, scope bar
+   when searching) to the first row's card, matching the row's leading inset. Implemented as a top content margin on
+   the list (`.contentMargins(.top, …, for: .scrollContent)`, as Study does at `StudyView.swift:379`), not by changing
+   the row insets (row spacing stays 8 pt). The bottom keeps the system margin. design-lead may change the value
+   before implementation by editing this line; nothing else depends on it.
+2. **Loading cue = the system `ProgressView()`**, centred in the list area, while `phase == .loading` (the
+   AccessTokens pattern, `AccessTokensView.swift:49-52`). It shows at once, no delay: `.loading` only happens with no
+   rows to show, so it never flashes over a list. No spinner during a search request (the previous rows stay, as
+   today) or a background refresh (cached rows stay).
+3. **Close = one change.** The engineer first reproduces the glitch with a recording (QA's `--record`, or a local
+   one) and names the cause among the candidates above in the PR. Whatever the fix, the state after the close is
+   reached in one step: the rows go from the search results to the full deck exactly once, and one load is sent. The
+   list and the message stay in one container whose identity doesn't change when a message appears or goes (e.g. the
+   message as an `.overlay` on the `List`), so the close never swaps views mid-animation.
+4. **Measure the wait.** `deck_loaded` gains `ms`: the request time (from the request start, after the typing
+   debounce, to the response), from `continuousClock`. The next "it was slow" report then says how slow.
+
+## Acceptance criteria
+| # | Criterion (observable) | Validated by |
+|---|---|---|
+| 1 | Cards, idle: the first row's top edge (`deck.row.<id>`) is 16 pt (±1) below the search field's bottom edge | UI |
+| 2 | Cards, searching with the scope bar shown (045): the first row's top edge is 16 pt (±1) below the scope bar's bottom edge; with People picked, the same | UI |
+| 3 | Rows stay 8 pt apart and 16 pt from the screen edges (unchanged); the last row still scrolls clear of the tab bar | UI |
+| 4 | While the first load of a session is in flight (stub holds the `/notes` response), `deck.loading` (a spinner) is shown centred and no `deck.message` is shown | UI |
+| 5 | When the held load returns, `deck.loading` is gone and the rows show; a failed load shows the offline message (unchanged) and no spinner | UI + unit |
+| 6 | With a cached deck (scene becomes active, a filter change with an empty search, clearing the search), no spinner appears at any time | UI + unit |
+| 7 | Retry from the offline message shows the spinner until the response (phase `.loading`, as today) | unit |
+| 8 | Closing a search (the search bar's close button) with a query and All: the rows change once, from the results to the full deck; one `notes` request is sent | unit (TestStore, both binding orders) + UI (request count from the stub) |
+| 9 | Same with a scope picked (People) and with a no-match query (message shown): the scope bar and the message go, the full deck shows; one `notes` request | unit (both orders) + UI |
+| 10 | The close in AC 8 and 9, recorded: every frame between the tap and 0.5 s after it shows either the search state or the final full deck; no blank list, no message flash, no frame with the filtered-only deck, no row drawn over the search bar | UI (recording, frames checked by QA; design-critic views it) |
+| 11 | The field's clear button (x inside the field, search stays open): the cached deck of the current scope shows at once, one request (unchanged from 045; regression check) | UI |
+| 12 | `deck_loaded` carries `{count, query, ms}`; `ms` is the request time from the clock (TestClock in tests); never the search text | unit |
+
+## Screens & states
+Screenshots (light + dark) under `qa/screenshots/<run>/`:
+- `deck-gap-idle`: Cards, idle, top of the list.
+- `deck-gap-scopes`: search active, scope bar, All, keyboard dismissed.
+- `deck-gap-scopes-people`: People picked.
+- `deck-loading`: first load held, spinner.
+- `deck-loading-done`: the rows after the hold.
+- `deck-search-closed`: the full deck after the close (from a People + query search).
+- Recordings (`--record`): `DeckUITests` close tests, kept in `qa/screenshots/<run>/recordings/`.
+
+## TCA shape (iOS)
+- Module: `DeckFeature` (unchanged composition; child of `AppFeature`).
+- State: no new field (the spinner reads `phase == .loading`). The close fix may reorder or merge the existing
+  `.binding(\.query)` / `.binding(\.isSearching)` handling; it adds no stored flag unless the cause needs one (say
+  why in the PR).
+- Actions: none new.
+- `Loaded` gains the request time (e.g. `ms: Int`) for the activity event.
+- Dependencies: `continuousClock` (already there) for `ms`.
+- Delegates: unchanged.
+- `Activity.deckLoaded(count:query:ms:)` → `{"count", "query", "ms"}`.
+
+## API / MCP changes
+None. `deck_loaded`'s data is free-form on the server; spec 029's event table is updated in this change.
+
+## Accessibility identifiers
+- `deck.loading`: the spinner (new).
+- Unchanged: `deck.row.<id>`, `deck.message`, `deck.retry`, the search field and scope bar (system).
+
+## Out of scope
+- Web Cards (`Deck.svelte` also shows nothing while `phase` is loading): backlog row 161.
+- Making `/notes` faster (row 151 covers large decks; 73 notes should be fast, `ms` will tell).
+- A spinner during search requests, skeleton rows, pull-to-refresh (spec 018: none).
+- Changing the scope bar itself (system control, 045) or `ScopeBarSelection` beyond what the close fix needs.

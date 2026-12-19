@@ -90,7 +90,7 @@ card, so the server can index it), `data` (object, kind-specific, below).
 | `note_created` | `NoteEditorFeature.saveResponse(.success)` for a new note | — | `{note_id, type, directions}` (count) |
 | `note_edited` | editor `saveResponse(.success)` for an existing note, and Study `editSaveResponse(.success)` | Study: the card | `{note_id, source: "editor"\|"inline"}` |
 | `note_deleted` | `DeckFeature.deleteResponse(.success)` | — | `{note_id}` |
-| `deck_loaded` | `DeckFeature.notesResponse(.success)` | — | `{count, query: true\|false}` (whether a search was active, never its text) |
+| `deck_loaded` | `DeckFeature.notesResponse(.success)` | — | `{count, query: true\|false, ms}` (whether a search was active, never its text; `ms` = request time, spec 058) |
 | `api_error` | any `.failure` of the responses above (Study queue / ladder / review / report / broken-photo report / inline edit, Deck notes / delete, editor save) | the card when there is one | `{request, status, error}`: `request` one of `queue`, `stats`, `review`, `report`, `update_card`, `notes`, `add_note`, `update_note`, `delete_note`; `status` = HTTP status or 0 without a response; `error` = `URLError` code name or the first 200 chars of the server's string `detail`, else empty (server messages never contain values, architecture.md; other bodies, like a 422's `input`, can) |
 
 Durations are whole milliseconds from `ActivityClient.now` (state keeps `shownAt` / `revealedAt`).

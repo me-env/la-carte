@@ -9,6 +9,9 @@ Depends on: **056 merged** (it brings `GeoShape` / `lib/geoShape.ts`, `.mapCardF
 `mapCoast`, and 051's "Pending: Inhale" revision, scoped on 2026-12-17 to 056's free pin: a station dot tap reveals at
 once, 051 decision 7). No API change.
 
+Owner in-app feedback it answers (left open until shipped): `23d1ea7c` (2026-12-15, the place card's border: "no border,
+blend into the background"); the rest of that item is 054 / row 159.
+
 ## Goal
 Every map in the app looks like 056's location maps: no box, no hairline, edges that fade into the paper, and water
 and park shapes rounded in the metro language. The station place card (051), today a hard rounded box with a
