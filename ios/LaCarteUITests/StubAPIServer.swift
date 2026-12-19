@@ -72,7 +72,6 @@ final class StubAPIServer: @unchecked Sendable {
     }
     listener.newConnectionHandler = { [weak self] connection in
       guard let self else { return }
-      NSLog("QADIAG stub: new connection %@", "\(connection.endpoint)")
       connection.start(queue: self.queue)
       self.receive(on: connection, buffer: Data())
     }
@@ -95,7 +94,7 @@ final class StubAPIServer: @unchecked Sendable {
       if let request = Self.parse(buffer) {
         self.respond(to: request, on: connection)
       } else if isComplete || error != nil {
-        NSLog("QADIAG stub: connection closed before a request: %d bytes, complete %d, error %@, head %@", buffer.count,
+        NSLog("StubAPIServer: connection closed before a full request: %d bytes, complete %d, error %@, head %@", buffer.count,
               isComplete ? 1 : 0, "\(String(describing: error))", "\(buffer.prefix(16).map { String(format: "%02x", $0) }.joined())")
         connection.cancel()
       } else {
@@ -131,7 +130,6 @@ final class StubAPIServer: @unchecked Sendable {
       return _handler
     }
     let response = handler(request)
-    NSLog("QADIAG stub: %@ %@ -> %d", request.method, request.path, response.status)
     let body = response.data ?? Data(response.body.utf8)
     let extra = response.headers.map { "\($0.key): \($0.value)\r\n" }.joined()
     let head = "HTTP/1.1 \(response.status) Stub\r\nContent-Type: \(response.contentType)\r\n" + extra
