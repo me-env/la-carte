@@ -1,7 +1,16 @@
 // Pending: Inhale (spec 056 "Pending on a location card"; free placement only, owner 2026-12-17): the held root's
 // anchor, the release and cancel keyframes, and Reduce Motion letting go at once.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cancelFrames, holdAt, letGo, releaseFrames, RELEASE_MS, rootPoint } from "../src/lib/inhale";
+import {
+  CANCEL_MS,
+  cancelFrames,
+  holdAt,
+  letGo,
+  releaseFrames,
+  RELEASE_MS,
+  rootPoint,
+  SETTLE_SLACK_MS,
+} from "../src/lib/inhale";
 
 const held = { scale: "0.968", radius: "55px", rim: "rgba(255, 255, 255, 0.13)" };
 
@@ -62,7 +71,8 @@ describe("the root", () => {
     return { root, animate };
   }
 
-  it("holds at the point (origin vars, class), re-targets without re-adding, releases with the overshoot", async () => {
+  it("holds at the point (origin vars, class), re-targets without re-adding, releases with the overshoot", () => {
+    vi.useFakeTimers();
     const { root, animate } = setup(false);
     holdAt(root, { x: 40, y: 80 });
     expect(root.classList.contains("inhale")).toBe(true);
@@ -74,9 +84,24 @@ describe("the root", () => {
     expect(root.classList.contains("inhale")).toBe(false);
     expect(root.classList.contains("inhale-out")).toBe(true);
     expect(animate).toHaveBeenCalledWith(releaseFrames(held), RELEASE_MS);
-    await Promise.resolve();
-    await Promise.resolve();
+    vi.advanceTimersByTime(RELEASE_MS + SETTLE_SLACK_MS - 1);
+    expect(root.classList.contains("inhale-out")).toBe(true);
+    vi.advanceTimersByTime(1);
     expect(root.classList.contains("inhale-out")).toBe(false);
+    vi.useRealTimers();
+  });
+
+  it("a let-go whose animation never reports finished still ends on time (WebKit under load)", () => {
+    vi.useFakeTimers();
+    const { root, animate } = setup(false);
+    const cancel = vi.fn();
+    animate.mockReturnValueOnce({ finished: new Promise(() => {}), cancel } as unknown as Animation);
+    holdAt(root, { x: 40, y: 80 });
+    letGo(root, false);
+    vi.advanceTimersByTime(CANCEL_MS + SETTLE_SLACK_MS);
+    expect(root.classList.contains("inhale-out")).toBe(false);
+    expect(cancel).toHaveBeenCalled();
+    vi.useRealTimers();
   });
 
   it("a cancel eases back without the overshoot", () => {

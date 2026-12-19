@@ -49,7 +49,11 @@ export function cancelFrames(from: Held): Keyframe[] {
 
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+/** A let-go ends this long after its animation's duration: a frame or two for it to start. */
+export const SETTLE_SLACK_MS = 40;
+
 let leaving: Animation | null = null;
+let settleTimer = 0;
 
 /** Holds the root drawn in about `screen` (viewport px), or re-targets it there if already held (app.css transitions
  *  the origin). */
@@ -58,8 +62,7 @@ export function holdAt(root: HTMLElement, screen: Point): void {
   root.style.setProperty("--inhale-x", `${point.x}px`);
   root.style.setProperty("--inhale-y", `${point.y}px`);
   if (root.classList.contains("inhale")) return;
-  leaving?.cancel();
-  root.classList.remove("inhale-out");
+  settle(root);
   // Style flushed with the new origin first, so the class's origin transition doesn't slide it in from the centre.
   void getComputedStyle(root).transformOrigin;
   root.classList.add("inhale");
@@ -73,16 +76,19 @@ export function letGo(root: HTMLElement, confirmed: boolean): void {
   root.classList.remove("inhale");
   if (reducedMotion() || !from.scale || from.scale === "none") return;
   root.classList.add("inhale-out");
-  const animation = root.animate(
+  leaving = root.animate(
     confirmed ? releaseFrames(from) : cancelFrames(from),
     confirmed ? RELEASE_MS : { duration: CANCEL_MS, easing: "ease-in-out" },
   );
-  leaving = animation;
-  animation.finished.then(
-    () => {
-      root.classList.remove("inhale-out");
-      leaving = null;
-    },
-    () => {}, // cancelled by a new hold, which cleared the class itself
-  );
+  // Ended by the clock, not by `finished`: WebKit under load (CI, a 1280 px reveal) can resolve it late, which left
+  // `inhale-out` on. Cancelling a finished, unfilled animation changes nothing; a late one snaps to its end state.
+  settleTimer = window.setTimeout(() => settle(root), (confirmed ? RELEASE_MS : CANCEL_MS) + SETTLE_SLACK_MS);
+}
+
+/** Ends a let-go (finished, or cut short by a new hold): the animation gone, the root unclipped. */
+function settle(root: HTMLElement): void {
+  clearTimeout(settleTimer);
+  leaving?.cancel();
+  leaving = null;
+  root.classList.remove("inhale-out");
 }
