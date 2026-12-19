@@ -124,13 +124,23 @@ only la-carte outputs that are old and regenerable. "Unchanged" means no file mo
 | Test-only DerivedData (no `info.plist`) | unchanged for 1 day | |
 | `$LA_CARTE_SCRATCH/qa-results/<checkout>/*` (xcresults, split work) | unchanged for N days | `CLEAN_RESULTS_DAYS` (7) |
 | `$LA_CARTE_SCRATCH/scratch-*`, `dd-*` | unchanged for N days | `CLEAN_DD_DAYS` |
-| Git worktrees | branch merged into `main`, not locked, `git status` clean (no untracked files), no process with its cwd inside, no commit/checkout for N days. `git worktree remove` + `prune`; the branch is kept | `CLEAN_WT_DAYS` (2) |
+| Git worktrees | branch merged into `main`, not locked, `git status` clean (no untracked files), no process with its cwd inside, no commit/checkout for N days. `git worktree remove` + `prune` | `CLEAN_WT_DAYS` (2) |
+| Local branches | merged into `main`, not checked out in any worktree, last commit older than N days (`git branch -d`). Remote branches: by hand (open PRs, running CI) | `CLEAN_BRANCH_DAYS` (14) |
+| Simulator devices whose runtime is gone (`simctl delete unavailable`) | only when every installed runtime is Ready (not mid-update); never a device with an image in `$LA_CARTE_SIM_DEVICES` | |
+| Xcode's shared caches (`ModuleCache.noindex`, `SDKExplicitPrecompiledModules`, `CompilationCache.noindex`) | together over N GB and no `xcodebuild`/`swift-build`/`swift-frontend` runs (any project). Renamed aside, then deleted; the next build of every project is cold | `CLEAN_XCACHE_GB` (50) |
 
 It also prints `⚠️ low disk` when the scratch disk or the internal disk has less than `CLEAN_WARN_GB` (30) free.
-It leaves alone other projects' DerivedData, Xcode's shared caches (`ModuleCache.noindex`, …), simulator images,
+It leaves alone other projects' DerivedData, simulator images and runtimes,
 `ms-playwright`, `osm`, `renders` and `marketing`. One run at a time (lockf). `--dry-run` lists every path it would
 delete. A worktree you still need: commit or lock it (`git worktree lock`). A merged, idle, clean worktree holds
 nothing that `main` lacks.
+
+**Second pass 2026-12-19 (by hand).** Free space, SSD 336 → 420 GiB, internal 79 → 145 GiB: the orphaned device copy
+(41 GiB, none known to `simctl`, nothing open), DerivedData left on the internal disk from before the move to the SSD
+(40 GiB, untouched since 2026-11-23), simulator runtimes no device used (iOS 17.2, 18.2, 18.6: 23 GiB), other
+projects' DerivedData (2.2 GiB), `ModuleCache.noindex` + `SDKExplicitPrecompiledModules` (3.9 GiB), stale ignored
+outputs in the main checkout (`qa/.results`, `build/sim`, `ios/LaCarteKit/.build`: 3.3 GiB), 11 merged worktrees
+(1.6 GiB), 223 merged local and 13 merged remote branches.
 
 **Simulator images don't shrink.** Each image stays at its high-water mark (~8 GB each). `hdiutil compact` needs
 the image detached, and that needs CoreSimulatorService to let go of it. Not automated: it would fight running tests.
