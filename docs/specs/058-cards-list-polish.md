@@ -75,6 +75,26 @@ closing a search is one smooth step back to the whole deck.
    (`feat/058-ios`) and `fix/web-qa-label` rebase on it and merge, so QA checks the five-segment bar with "Q&A"
    unclipped (AC 13). Neither label branch waits for the other: each side is consistent on its own.
 
+## Design notes (design-lead, 2026-12-19): the close animation
+- **Title stays large.** The "Cards" title that swung under the search field and then snapped above it was
+  not a system animation: the List's rows, top margin and message animated along with the search bar's close
+  (fixed in `7b288af` with `.animation(nil, value:)`). The large title stays; no inline title.
+- **Apple comparison.** Files (Recents: large title, search drawer, iOS 27 simulator) closes a search like this:
+  the field slides down from the bar, the title fades in above it, one motion of about 0.3 s, then nothing
+  else moves. Contacts and Settings now put search at the bottom, so they don't compare.
+- **Verdict on `7b288af` (`dev-058-review2/recordings/testClose.mp4`, all four closes): PASS.** Each close
+  is one motion of 265 to 285 ms (luma track, `image-ops.py track`). The full deck is there from the first
+  frame, the title fades in above the field, the rows follow the field down, and nothing moves afterwards.
+  That is the Files choreography.
+- **Accepted details** (mid-motion, smaller than the system's own fades; QA reads AC 10 with this note):
+  - "ser" case: the reused `serendipity` row's slot is empty for about 3 frames (11.445–11.48 s), then the row
+    draws in its new place.
+  - The person row's avatar shows its grey placeholder for about 150 ms before the photo appears. That is the
+    image load, not the close.
+- **Alternative, not adopted:** `.toolbarTitleDisplayMode(.inlineLarge)` (title on the row of the gear and
+  plus, like the reference's 04-list-dark) also closed cleanly in a scratch run. It would be a layout change,
+  so it needs its own blind A/B. Not part of 058.
+
 ## Acceptance criteria
 | # | Criterion (observable) | Validated by |
 |---|---|---|
