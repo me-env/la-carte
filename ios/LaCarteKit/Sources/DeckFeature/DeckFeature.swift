@@ -324,6 +324,7 @@ extension NoteType {
     case .basic: "Questions"
     case .person: "People"
     case .station: "Stations"
+    case .location: "Places"
     }
   }
 }
@@ -335,7 +336,7 @@ extension Note {
     filter == nil || filter == type
   }
 
-  /// The key field: `front`, or a person's or station's `name`.
+  /// The key field: `front`, or a person's, station's or location's `name`.
   var title: String {
     fields[type == .basic ? "front" : "name"] ?? ""
   }
@@ -345,6 +346,7 @@ extension Note {
     case .basic: fields["back"] ?? ""
     case .person: fields["description"] ?? ""
     case .station: fields["network"] ?? ""
+    case .location: Geo.mapName(fields["map"] ?? "")
     }
   }
 

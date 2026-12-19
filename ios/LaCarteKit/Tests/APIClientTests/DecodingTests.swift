@@ -567,4 +567,82 @@ struct DecodingTests {
     ])
     #expect([Note].transitFixtures[0].station?.lines.map(\.line) == ["1", "4", "7", "11", "14"])
   }
+
+  /// `api/tests/fixtures/geo/`, read from the repository (spec 056).
+  static let geoFixtures = URL(filePath: #filePath)
+    .deletingLastPathComponent().appending(path: "../../../../api/tests/fixtures/geo").standardized
+
+  /// Spec 056 AC 28: the API's location cards, both angles, decode and equal the mock's copies.
+  @Test func decodesLocationCards() throws {
+    let data = try Data(contentsOf: Self.geoFixtures.appending(path: "cards.json"))
+    let cards = try JSONDecoder.api.decode(KnownTypes<Card>.self, from: data).elements
+    #expect(cards == [Card].geoFixtures)
+    #expect(cards.map(\.type) == Array(repeating: .location, count: 5))
+    #expect(cards.map { $0.fields["name"] } == ["Lyon", "Brest", "Eiffel Tower", "Arc de Triomphe", "Tokyo"])
+    #expect(cards.map(\.geo?.angle) == [.place, .name, .place, .name, .place])
+    let lyon = try #require(cards[0].geo)
+    #expect((lyon.angle, lyon.map, lyon.version) == (.place, "france", "1c7a728281cb"))
+    #expect(abs(lyon.lat - 45.764) < 1e-9 && abs(lyon.lon - 4.8357) < 1e-9)
+    #expect(abs(lyon.start.x - 0.442906) < 1e-9 && abs(lyon.start.y + 0.053967) < 1e-9)
+    #expect(abs(lyon.start.halfWidth - 0.334444) < 1e-9)
+    #expect(cards[0].prompt == ["name"] && cards[0].answer == ["position", "map"])
+    #expect(cards[1].prompt == ["position"] && cards[1].back == "Brest")
+    #expect(cards.allSatisfy { $0.transit == nil })
+  }
+
+  @Test func decodesALocationNote() throws {
+    let json = """
+      {"id":"00000000-0000-4056-8000-000000000100","type":"location",
+       "fields":{"name":"Lyon","position":"45.7640, 4.8357","map":"france"},
+       "cards":[{"id":"00000000-0000-4056-8000-000000000000","prompt":["name"],"answer":["position","map"],
+                 "state":"new","due":"2026-12-16T09:00:00Z","last_review":null},
+                {"id":"00000000-0000-4056-8000-000000000001","prompt":["position"],"answer":["name","map"],
+                 "state":"new","due":"2026-12-16T09:00:00Z","last_review":null}],
+       "next":null,"station":null,"created_at":"2026-12-16T09:00:00Z","updated_at":"2026-12-16T09:00:00Z"}
+      """
+    let note = try JSONDecoder.api.decode(Note.self, from: Data(json.utf8))
+    #expect(note.type == .location)
+    #expect(note.fields == ["name": "Lyon", "position": "45.7640, 4.8357", "map": "france"])
+    #expect(note.cards.map(\.prompt) == [["name"], ["position"]])
+    #expect(NoteType.location.fields == ["name", "position", "map"])
+  }
+
+  /// AC 28: the API's area maps equal the mock's (France and the world as copied, Paris as built from the network).
+  @Test func decodesTheAreaMaps() throws {
+    for (file, mock) in [("france", AreaMap.franceFixture), ("paris", .parisFixture), ("world", .worldFixture)] {
+      let data = try Data(contentsOf: Self.geoFixtures.appending(path: "\(file).json"))
+      let map = try JSONDecoder.api.decode(AreaMap.self, from: data)
+      #expect(map == mock, "\(file)")
+    }
+    let france = AreaMap.franceFixture
+    #expect(france.version == "1c7a728281cb")
+    #expect((france.lat0, france.lon0, france.degPerUnit) == (46.2, 2.2, 5.378))
+    #expect((france.maxZoom, france.startKm, france.rightKm, france.closeKm) == (24, 200, 20, 60))
+    #expect(!france.land.isEmpty && !france.rivers.isEmpty && !france.borders.isEmpty)
+    #expect(france.tracks.isEmpty && france.lines.isEmpty)
+    let paris = AreaMap.parisFixture
+    #expect(paris.land.isEmpty && paris.tracks.count == 380 && paris.lines.count == 16)
+    #expect(france.land.count == 97)
+    #expect(AreaMap.worldFixture.version == "f174d6dcf434")
+    #expect(AreaMap.worldFixture.maxZoom == 128 && AreaMap.worldFixture.land.count == 316)
+  }
+
+  /// A card from a server before spec 056 has no `geo`; one with an angle this build doesn't know is skipped.
+  @Test func aCardWithoutGeoDecodesWithNoneAndAnUnknownAngleIsSkipped() throws {
+    #expect(try JSONDecoder.api.decode(Card.self, from: Data(Self.stationCard.utf8)).geo == nil)
+    let data = try Data(contentsOf: Self.geoFixtures.appending(path: "cards.json"))
+    let json = String(decoding: data, as: UTF8.self)
+      .replacingOccurrences(of: "\"angle\": \"name\"", with: "\"angle\": \"future\"")
+    #expect(json != String(decoding: data, as: UTF8.self))
+    let cards = try JSONDecoder.api.decode(KnownTypes<Card>.self, from: Data(json.utf8)).elements
+    #expect(cards.map { $0.fields["name"] } == ["Lyon", "Eiffel Tower", "Tokyo"])
+  }
+
+  @Test func theMockServesTheAreaMaps() async throws {
+    let client = APIClient.inMemory(notes: .geoFixtures)
+    #expect(try await client.areaMap("france") == .franceFixture)
+    await #expect(throws: APIError.self) { try await client.areaMap("mars") }
+    let cards = try await client.dueCards(10)
+    #expect(cards == [Card].geoFixtures)
+  }
 }

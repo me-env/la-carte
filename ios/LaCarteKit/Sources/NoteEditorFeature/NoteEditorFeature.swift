@@ -39,8 +39,9 @@ public struct NoteEditorFeature {
       !directions.contains(direction) && !isComplete(direction)
     }
 
-    /// A station comes from its network (spec 039 decision 7): shown, never edited here.
-    var isReadOnly: Bool { note?.type == .station }
+    /// A station comes from its network (spec 039 decision 7), a location from an agent (spec 056 decision 13): shown,
+    /// never edited here.
+    var isReadOnly: Bool { note?.type == .station || note?.type == .location }
 
     /// A station with a map or place card is drawn on OpenStreetMap data (specs 049 AC 27, 051), credited under the
     /// network's.
@@ -217,10 +218,13 @@ public struct NoteEditorFeature {
 }
 
 extension NoteType {
-  /// Basic starts with both directions, like a note an agent adds (spec 027); person starts with nothing.
+  /// Basic and location start with both directions, like a note an agent adds (specs 027, 056); person starts with
+  /// nothing.
   var defaultDirections: [Direction] {
     switch self {
     case .basic: [Direction(prompt: ["front"], answer: ["back"]), Direction(prompt: ["back"], answer: ["front"])]
+    case .location:
+      [Direction(prompt: ["name"], answer: ["position", "map"]), Direction(prompt: ["position"], answer: ["name", "map"])]
     case .person, .station: []
     }
   }
@@ -230,6 +234,7 @@ extension NoteType {
     case .basic: ["front", "back"]
     case .person: ["name"]
     case .station: []
+    case .location: ["name", "position", "map"]
     }
   }
 

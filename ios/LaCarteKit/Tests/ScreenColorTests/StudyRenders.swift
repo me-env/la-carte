@@ -1,11 +1,11 @@
 import APIClient
 import ComposableArchitecture
-import DesignSystem
 import Foundation
 import SwiftUI
 import Testing
 
 @testable import CurvesFeature
+@testable import DesignSystem
 @testable import SettingsFeature
 @testable import StudyFeature
 
@@ -41,10 +41,10 @@ struct StudyRenders {
       shots.append(("station-\(name)-q", studying(card), false))
       shots.append(("station-\(name)-rev", studying(card, revealed: true), false))
     }
-    // Spec 051: Châtelet's place card on the Paris map: question, a dot selected (the tint), right, wrong, gave up.
+    // Spec 051: Châtelet's place card on the Paris map: question, right, wrong, gave up (a dot tap reveals at once).
     let place = [Card].placeFixtures[1]
     for (name, pick, revealed) in [
-      ("q", nil, false), ("selected", "Les Halles", false), ("right", "Châtelet", true), ("wrong", "Les Halles", true),
+      ("q", nil, false), ("right", "Châtelet", true), ("wrong", "Les Halles", true),
       ("gaveup", nil, true),
     ] as [(String, String?, Bool)] {
       var state = studying(place, revealed: revealed)
@@ -116,6 +116,77 @@ struct StudyRenders {
     revisitDone.revisiting = 0
     shots.append(("revisit-caughtup", revisitDone, false))
     return shots
+  }
+
+  /// Spec 056: the location cards (`screen-study-geo-<name>-…png`): Lyon's place card front, pinned 39 km off, then
+  /// revealed close, far, right and given up; Brest's name card hidden and revealed; the Eiffel Tower (Paris) front;
+  /// the Arc de Triomphe revealed; Tokyo (world) front and right; the map loading and failed.
+  static var geoCatalogue: [(name: String, state: StudyFeature.State)] {
+    let cards = [Card].geoFixtures
+    let maps = [AreaMap.franceFixture, .parisFixture, .worldFixture]
+    func geo(_ card: Card, pin: CGPoint? = nil, revealed: Bool = false) -> StudyFeature.State {
+      var state = studying(card, revealed: revealed)
+      state.geoPin = pin
+      state.areaMaps = Dictionary(uniqueKeysWithValues: maps.map { ($0.version, $0) })
+      return state
+    }
+    // taps.json: 39 km, 149 km and 0 km from Lyon.
+    let close = CGPoint(x: 0.389379, y: 0.122876)
+    let far = CGPoint(x: 0.523157, y: -0.086152)
+    let lyon = CGPoint(x: 0.339213, y: 0.08107)
+    var loading = geo(cards[0])
+    loading.areaMaps = [:]
+    var failed = loading
+    failed.areaMapFailed = true
+    return [
+      ("place-front", geo(cards[0])), ("place-pinned", geo(cards[0], pin: close)),
+      ("place-close", geo(cards[0], pin: close, revealed: true)),
+      ("place-far", geo(cards[0], pin: far, revealed: true)),
+      ("place-right", geo(cards[0], pin: lyon, revealed: true)), ("place-gaveup", geo(cards[0], revealed: true)),
+      ("name-front", geo(cards[1])), ("name-revealed", geo(cards[1], revealed: true)),
+      ("paris-place-front", geo(cards[2])), ("paris-name-revealed", geo(cards[3], revealed: true)),
+      ("world-front", geo(cards[4])),
+      ("world-right", geo(cards[4], pin: GeoMath.project(.worldFixture, lat: 35.6762, lon: 139.6503), revealed: true)),
+      ("loading", loading), ("error", failed),
+    ]
+  }
+
+  /// Spec 056's location cards alone: `-only-testing:ScreenColorTests/StudyRenders/geo()`.
+  @Test func geo() throws {
+    let dir = try #require(ProcessInfo.processInfo.environment["LA_CARTE_RENDER_DIR"])
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    for (name, state) in Self.geoCatalogue {
+      for look in Self.looks {
+        let view = StudyView(store: Store(initialState: state) { EmptyReducer() })
+          .environment(\._accessibilityReduceMotion, true)
+        _ = try Screen(view, look, name: "study-geo-\(name)")
+      }
+    }
+    try Self.renderInhale(Self.geoCatalogue.first { $0.name == "place-pinned" }!.state, name: "study-geo-place-pinned")
+  }
+
+  /// Spec 056 "Pending: Inhale": Lyon's card with a pin dropped, held still at the breath's deepest point
+  /// (`screen-study-geo-place-pinned-inhale-…png`), and the Reduce Motion tint (`…-reducemotion-…png`):
+  /// `-only-testing:ScreenColorTests/StudyRenders/placePending()`.
+  @Test func placePending() throws {
+    let state = Self.geoCatalogue.first { $0.name == "place-pinned" }!.state
+    try Self.renderInhale(state, name: "study-geo-place-pinned")
+    for look in Self.looks {
+      let view = StudyView(store: Store(initialState: state) { EmptyReducer() })
+        .environment(\._accessibilityReduceMotion, true)
+        .environment(\.isInhaleStill, true)
+      _ = try Screen(view, look, name: "study-geo-place-pinned-reducemotion")
+    }
+  }
+
+  /// A pending state with motion on, the inhale settled.
+  static func renderInhale(_ state: StudyFeature.State, name: String) throws {
+    let dir = try #require(ProcessInfo.processInfo.environment["LA_CARTE_RENDER_DIR"])
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    for look in Self.looks {
+      let view = StudyView(store: Store(initialState: state) { EmptyReducer() }).environment(\.isInhaleStill, true)
+      _ = try Screen(view, look, name: "\(name)-inhale")
+    }
   }
 
   static func studying(_ card: Card, revealed: Bool = false) -> StudyFeature.State {

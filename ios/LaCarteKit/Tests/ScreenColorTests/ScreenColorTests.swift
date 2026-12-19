@@ -46,16 +46,32 @@ struct ScreenColorTests {
     screen.expectNoBlue()
   }
 
-  /// Spec 051: a selected dot tints the whole screen's paper, not only the map's.
+  /// Spec 056 "Pending: Inhale": a dropped pin draws the whole display in toward it, on black, untinted.
   @Test(arguments: looks)
-  func placeSelectedTintsTheScreen(_ look: Look) throws {
-    var state = StudyRenders.studying([Card].placeFixtures[1])
-    state.placePick = "Les Halles"
-    state.networkMaps = [NetworkMap.parisFixture.version: .parisFixture]
-    let screen = try Screen(StudyView(store: Store(initialState: state) { EmptyReducer() }), look)
+  func pinnedInhalesTheScreen(_ look: Look) throws {
+    let view = StudyView(store: Store(initialState: Self.pinned) { EmptyReducer() })
+    let screen = try Screen(view.environment(\.isInhaleStill, true), look)
+
+    #expect(screen.share(of: 0x000000, in: screen.band(0, 0.005)) > 0.9, "black above the drawn-in screen")
+    // The whole display drawn in, not its safe area: the paper starts within the status bar's height.
+    #expect(screen.share(of: screen.palette.background, in: screen.band(0.04, 0.06, x: 0.4, 0.6)) > 0.9, "paper up top")
+    #expect(screen.share(of: 0x000000, in: screen.band(0.3, 0.7, x: 0, 0.005)) > 0.9, "black at the left edge")
+    #expect(screen.share(of: screen.palette.placeTint, in: screen.band(0.3, 0.7, x: 0.05, 0.1)) < 0.1, "not tinted")
+  }
+
+  /// Under Reduce Motion a dropped pin tints the whole screen's paper instead, not only the map's.
+  @Test(arguments: looks)
+  func pinnedTintsTheScreenUnderReduceMotion(_ look: Look) throws {
+    let view = StudyView(store: Store(initialState: Self.pinned) { EmptyReducer() })
+      .environment(\._accessibilityReduceMotion, true)
+    let screen = try Screen(view, look)
 
     #expect(screen.share(of: screen.palette.placeTint, in: screen.band(0.95, 1)) > 0.9, "tinted under the home bar")
     #expect(screen.share(of: screen.palette.placeTint, in: screen.band(0.3, 0.7, x: 0, 0.03)) > 0.9, "tinted at the edge")
+  }
+
+  static var pinned: StudyFeature.State {
+    StudyRenders.geoCatalogue.first { $0.name == "place-pinned" }!.state
   }
 
   @Test(arguments: looks)
@@ -339,7 +355,10 @@ struct ScreenColorTests {
   @Test(arguments: looks)
   func gallery(_ look: Look) throws {
     let gallery = DesignSystemGalleryContent(showsGoogleButtons: false)  // the G's blue: `googleButton`
-    let screen = try Screen(gallery.background(Theme.background), look, pointHeight: nil)
+    // Its inhale tiles held still, as in the other renders.
+    let screen = try Screen(
+      gallery.background(Theme.background).environment(\.isInhaleStill, true), look, pointHeight: nil
+    )
 
     screen.expect(at: CGPoint(x: 3, y: 3), screen.palette.background, "gallery background top-left")
     screen.expect(at: CGPoint(x: 3, y: screen.size.height - 3), screen.palette.background, "gallery background bottom")

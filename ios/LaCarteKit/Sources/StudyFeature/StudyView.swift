@@ -33,7 +33,9 @@ public struct StudyView: View {
         topBar
           .padding(.horizontal, Theme.Spacing.m)
       }
-      .background(Theme.background)
+      .background { ScreenFill(Theme.background) }
+      // Spec 051/056 "Pending: Inhale": the whole screen draws in toward a pick waiting for its confirming tap.
+      .pendingInhale(isOn: store.isPlacePending, isConfirmed: store.isRevealed)
     .sheet(isPresented: $store.isReportMenuShown) { reportMenu }
     .onAppear { store.send(.onAppear) }
     .onChange(of: scenePhase) { _, phase in
@@ -43,6 +45,10 @@ public struct StudyView: View {
       if failed { AccessibilityNotification.Announcement("Couldn't save the edit").post() }
     }
     .sensoryFeedback(.selection, trigger: store.editing) { _, new in new != nil }
+    // A pick confirmed: firmer than its drop, as the inhale lets go.
+    .sensoryFeedback(.impact(weight: .medium, intensity: 1), trigger: store.isPlacePending) { old, new in
+      old && !new && store.isRevealed
+    }
     .sensoryFeedback(.error, trigger: store.editFailed) { _, new in new }
     .sensoryFeedback(.success, trigger: store.notice) { _, new in
       new == .reported || new == .feedbackSent || new?.isStepDone == true
@@ -180,7 +186,7 @@ public struct StudyView: View {
       }
       if laidOut.contains(store.history.count) {
         content
-          .modifier(PopLayer(role: role(of: store.history.count), width: layersWidth, isTinted: store.isPlacePending))
+          .modifier(PopLayer(role: role(of: store.history.count), width: layersWidth, isTinted: store.isPlacePending && reduceMotion))
       }
     }
     .onGeometryChange(for: CGFloat.self, of: \.size.width) { layersWidth = $0 }
@@ -653,6 +659,12 @@ private struct CapsuleLabel: ViewModifier {
 #Preview("Place cards") {
   StudyView(store: Store(initialState: StudyFeature.State()) { StudyFeature() } withDependencies: {
     $0.apiClient = .inMemory(notes: .placeFixtures)
+  })
+}
+
+#Preview("Location cards") {
+  StudyView(store: Store(initialState: StudyFeature.State()) { StudyFeature() } withDependencies: {
+    $0.apiClient = .inMemory(notes: .geoFixtures)
   })
 }
 

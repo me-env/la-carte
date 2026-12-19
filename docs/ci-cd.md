@@ -359,7 +359,7 @@ A class or test split out of its class is named by its tests.
 | settings-reminder | Settings `testSettings_reminder*` 17.0, Study 1.9, Theme `forcedSchemesAndBackToSystem` 4.0 | 22.9 |
 | signin-notes | SignIn 16.1 (two stalled attempts in 50000782574; ≈ 11 without), Notes `personCreateEditDelete` 5.5, CardFont `study_dark` 2.4 | 24.0 |
 | curves-lines | Curves 9.6, StudyLineBreak 7.5, DeckFilter 7.4 | 24.5 |
-| transit-maps | StationMap 13.1, PlaceMap 8.5 | 21.6 |
+| transit-maps | StationMap 13.1, PlaceMap 8.5, GeoMap ≈ 6 (estimate, spec 056) | ≈ 27.6 |
 | rest | InstantFrame 11.2, Rerate 7.3, StudyRevealLift 1.4, Launch 1.0, StudyLatency (live only, skips) + any new class | 20.9 |
 
 Each shard job ≈ tests + ≈ 2 min (xcodebuild start, export) + ≈ 6–8 min (setup, download, boot, upload): ≈ 25–33
