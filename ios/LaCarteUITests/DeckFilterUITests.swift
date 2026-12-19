@@ -8,7 +8,7 @@ final class DeckFilterUITests: XCTestCase {
   static let person = "00000000-0000-0000-0000-000000000011"
   static let basics = (1...3).map { "00000000-0000-0000-0000-00000000000\($0)" }
   static let all = [person] + basics
-  static let options = ["All", "Q&A", "People", "Stations"]
+  static let options = ["All", "Q&A", "People", "Stations", "Places"]
   static let appearances: [XCUIDevice.Appearance] = [.light, .dark]
 
   override func setUp() {
@@ -18,7 +18,7 @@ final class DeckFilterUITests: XCTestCase {
   // MARK: - AC 1–5, 8, 16
 
   /// AC 1: toolbar is Settings · Add only, no scope bar before searching; tapping `deck.search` shows it under the field.
-  /// AC 2: All, Q&A, People, Stations left to right, All selected. AC 16: system segmented style, no accent fill.
+  /// AC 2: All, Q&A, People, Stations, Places (spec 056 AC 27) left to right, All selected. AC 16: system segmented style, no accent fill.
   /// AC 3 + 4: People → the person only; keyboard dismissed → search, scope bar and People stay.
   /// AC 5: People + "bak" → the person; keyboard dismissed again → still filtered. AC 8: People + "ephemeral" →
   /// `No Results for "ephemeral"` / "in People" / Search All Cards; tapping it → All selected, text kept, ephemeral listed.
@@ -48,7 +48,7 @@ final class DeckFilterUITests: XCTestCase {
       let segments = Self.options.map { deckScope(app, $0) }
       for (option, s) in zip(Self.options, segments) { XCTAssertTrue(s.exists, "segment \(option) missing") }
       let xs = segments.map(\.frame.minX)
-      XCTAssertEqual(xs, xs.sorted(), "segments not in order All, Q&A, People, Stations: \(xs)")
+      XCTAssertEqual(xs, xs.sorted(), "segments not in order All, Q&A, People, Stations, Places: \(xs)")
       assertSelected(app, "All", "at first")
       assertNeutral(app, palette, "idle")
       snapshot("deck-filter-menu", appearance: appearance)

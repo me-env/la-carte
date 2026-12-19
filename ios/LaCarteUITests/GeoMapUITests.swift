@@ -545,7 +545,7 @@ final class GeoMapUITests: XCTestCase {
       deckSearch(app).tap()
       let places = segment(app, "Places")
       XCTAssertTrue(places.waitFor(timeout: 5), "no Places segment")
-      let order = ["All", "Questions", "People", "Stations", "Places"].map { segment(app, $0).frame.minX }
+      let order = ["All", "Q&A", "People", "Stations", "Places"].map { segment(app, $0).frame.minX }
       XCTAssertEqual(order, order.sorted(), "segments not in order: \(order)")
       snapshot("deck-filter-menu-places", appearance: appearance)
       places.tap()
@@ -562,9 +562,9 @@ final class GeoMapUITests: XCTestCase {
       }
       dismissKeyboardIfShown(app)
       snapshot("deck-filter-places", appearance: appearance)
-      segment(app, "Questions").tap()
+      segment(app, "Q&A").tap()
       Thread.sleep(forTimeInterval: 0.8)
-      XCTAssertEqual(rowIDs(app), [], "Questions lists location notes")
+      XCTAssertEqual(rowIDs(app), [], "Q&A lists location notes")
       app.terminate()
 
       // A deck with no location notes: Places lists nothing.

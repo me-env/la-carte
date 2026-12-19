@@ -144,7 +144,7 @@ for (const layout of layouts) {
         expect(await color("deck.filter")).toBe(ink);
         await capture("idle");
 
-        // AC 2: All, Questions, People, Stations, Places (spec 056 AC 27); checkmark on All.
+        // AC 2: All, Q&A, People, Stations, Places (spec 056 AC 27); checkmark on All.
         await filter.click();
         await expect(id(page, "deck.filter.all")).toBeVisible();
         expect(await menuState(page)).toEqual({
@@ -159,7 +159,7 @@ for (const layout of layouts) {
         });
         await expect(page.locator('[role="menuitemradio"]:visible')).toHaveText([
           "All",
-          "Questions",
+          "Q&A",
           "People",
           "Stations",
           "Places",
@@ -259,7 +259,7 @@ for (const layout of layouts) {
       const all = await idsOf(user);
       await expect.poll(async () => sorted(await rowIds(page))).toEqual(sorted(all));
       for (const [type, label] of [
-        ["basic", "Questions"],
+        ["basic", "Q&A"],
         ["person", "People"],
         ["station", "Stations"],
       ] as const) {
@@ -329,7 +329,7 @@ for (const layout of layouts) {
       await release();
       await page.unrouteAll();
 
-      // AC 5: Questions answered late, People picked meanwhile: the late answer never replaces People.
+      // AC 5: Q&A answered late, People picked meanwhile: the late answer never replaces People.
       await hold((p) => p.get("type") === "basic");
       await pick(page, "basic");
       await pick(page, "person");
