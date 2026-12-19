@@ -25,9 +25,12 @@ push to main ──┬─ API ────────────────�
                     ├─ iOS E2E (live API), same build ┘    ≈ 19 min after the run starts
                     └─ iOS UI, 16 shards (light + dark), no build: download, boot, test
                          notes │ deck │ edit-study │ widget │ study-menu │ ratings │ theme-report │ study-logo │
-                         connect-ai-agents │ connect-ai-guides │ settings-tokens │ settings-reminder │ signin-notes │ curves-lines │ rest
+                         connect-ai-agents │ connect-ai-guides │ settings-tokens │ settings-reminder │ signin-notes │ curves-lines │
+                         transit-maps │ rest
 
-nightly 03:00 UTC (schedule) and manual run (workflow_dispatch): same jobs as a push to main.
+nightly 03:00 UTC (schedule) and manual run (workflow_dispatch): same jobs as a push to main. The nightly runs
+nothing when `main`'s HEAD already passed (a push run or its re-run): on 2026-12-18 it re-tested green 20132d6 and took
+a macOS runner for 2.4 h (*Path filters*).
 The deploy job runs only on push and on a manual run of main.
 manual run with web_e2e_args, on a branch: What changed → Web E2E (Playwright) only (see Web E2E).
 ```
@@ -191,8 +194,40 @@ job turns off the runner's Spotlight (`mdutil -a -i off`). Measured locally on a
 simulator refuses `log config` for the system mode, so the live log stream stays. The disables outlive `simctl
 erase`, and with 7 more jobs disabled (Watch/Wallet companions, account sync) the next boot never finished: CI only,
 on its fresh device. Local check: the 17 live tests passed on a simulator trimmed after boot (all 42 jobs; `CI=1 scripts/e2e.sh`,
-7.6 min). Not for the mock shards: the widget shard needs chronod. Compare a run's `host-load.log` with the numbers
+7.6 min). Since 2026-12-17 also in every mock shard (see *UI query stalls*). Compare a run's `host-load.log` with the numbers
 above before extending it.
+
+## UI query stalls
+
+Symptom: a test fails with `Failed to get matching snapshots: Timed out while evaluating UI query` after taking far
+longer than usual: 2026-12-17 `ConnectAIUITests/testConnectAI_listGuidesCopyAndClose_light` 548 s (its `_dark` twin
+310 s, run 49943623023), `StationMapUITests/testStationMap_menuNoEdit` 356 s (136 s on its retry, 50000782574),
+`SignInUITests/testSignIn_browserSheetStub` 455 s then 428 s on its retry (the retry failed an assertion at
+`SignInUITests.swift:169` instead; sent to qa-validator). XCTest asks the app for an accessibility snapshot on each
+query; the request times out when the app or the VM is starved. Both runner images and both Xcodes had them, so
+the pin (above) removes a variable, not the cause. The cause is the one measured in *E2E host load*: a 3-vCPU, 7 GB
+runner with ≈ 290 simulator processes.
+
+In place before: one simulator per runner, no Xcode parallel clones; the keyboard's "slide to type" intro marked
+shown; one system-app launch after boot; one retry of a failed test (`-retry-tests-on-failure -test-iterations 2`);
+600 s per-test allowance (`scripts/ios-ui-test.sh`); the 36 min deadline. Added 2026-12-17:
+- **Lean simulator in every mock shard** (`SIM_LEAN`, the 35 `LEAN_JOBS` E2E has run with since
+  2026-12-06: −28 % simulator CPU and RSS; E2E was green in the last 3 full runs of `main`).
+  No other UI test class uses widgets, push, Spotlight, Siri, Health or Screen Time (checked in
+  `ios/LaCarteUITests` and `LaCarteKit/Sources`: only `WidgetCenter.reloadAllTimelines()`, harmless without
+  chronod). `WidgetUITests` drive the in-app gallery (`LA_CARTE_SCREEN=widget`), not the Home Screen, so `widget`
+  is lean too: left non-lean on branch run 50025731058, it was that run's only stall
+  (`testWidget_galleryForcedThemes`, `WidgetUITests.swift:162`, killed at the 600 s allowance). Smoke stays as it
+  was (it builds on its runner).
+- **Runner Spotlight off** in the shards (`mdutil -a -i off`), as in E2E.
+- Pinned Xcode and runtime, and the toolchain at the top of every summary.
+
+Considered, not done: erasing the simulator between classes (a reboot costs 1–3 min, ≈ 25 classes; the stalls
+happen mid-test, not after a dirty state); a lower allowance (stalled tests took 356–548 s, healthy ones up to
+511 s, `CardFontUITests/testCardFont_settingsControlsLiveAndRelaunch`: a lower global value would kill healthy
+tests; a per-test `executionTimeAllowance` in a test is qa-validator's call); the hardware keyboard (a `simctl boot`
+without Simulator.app has none); more iterations (a real failure would cost 3 attempts). Measure the effect with
+the `### Test time` of the next full runs (table in *Shards*).
 
 ## Runner and Xcode
 
@@ -200,9 +235,23 @@ Every macOS job (`ci.yml`, `ui-only.yml`, `testflight.yml`, `adhoc.yml`) runs on
 Xcode 27 image (macOS 27, GA 2026-10, [runner-images#15397](https://github.com/actions/runner-images/issues/15397);
 [readme](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)). There is no
 `macos-27` label; `macos-26` only has Xcode 26.x, whose iOS 26 SDK App Store Connect flags (ITMS-90725).
-`setup-xcode` with `latest-stable` picks the newest non-beta Xcode on the image: 27.2 (27B52) as of image
-20261123, the same build as the dev Mac. The image's default `Xcode.app` is 27.1, so keep the setup-xcode step.
-Simulators: `iPhone 17` on iOS 27.2 (`OS=latest`); the image also has iPhone 17e, 18 Pro, 18 Pro Max, Air.
+**Pinned toolchain** (`ci.yml`, `ui-only.yml`, `renders.yml`): workflow env `XCODE: "27.2"` (setup-xcode
+`xcode-version: ${{ env.XCODE }}`) and `OS: 27.2` (simulator runtime; repo variable `CI_IOS_VERSION` overrides it),
+so every job of a run builds and tests with the same Xcode and runtime. Why: the `xcode-27` label is served by more
+than one image version at once, and `latest-stable` followed the image. On 2026-12-17 runs 49943623023,
+49973067050 and 50000782574 each mixed image 20261123.0387.2 (Xcode 27.2, 27B52) and 20261216.0451.1 (Xcode 27.3 RC,
+27C47; its slowest shards were 10–25 % slower); the UI build ran on 27.2 and some shards tested it with 27.3. Both
+images have Xcode 27.2 and the iOS 27.2 simulators (27.3 has no iOS 27.3 simulator runtime yet), so 27.2 is the pin.
+The runner image itself cannot be pinned on GitHub-hosted runners. The image's default `Xcode.app` is 27.1, so keep
+the setup-xcode step. **Bump:** when a new Xcode is on every image (check the readme of the image versions the last
+runs got), change `XCODE` and `OS` together in the three workflows, and run `ui-only.yml` on a branch first.
+`testflight.yml` and `adhoc.yml` (release-engineer) still use `latest-stable`.
+Every macOS job runs `ci/toolchain.sh` right after setup-xcode: it prints the runner image (`ImageOS`,
+`ImageVersion`), macOS, CPUs, RAM and Xcode (and fails if Xcode is not `XCODE`), and writes them to
+`$RUNNER_TEMP/toolchain.txt`; `ci/boot-simulator.sh` adds the runtime it booted (identifier, build, UDID). Both
+`ci/summary.sh` modes (failure summary, shard test time) print that file at the top, so a failure or a slow shard
+shows its image and toolchain on the run's page.
+Simulators: `iPhone 17` on iOS 27.2; the image also has iPhone 17e, 18 Pro, 18 Pro Max, Air.
 `testflight.yml` stops before archiving if the iOS SDK is below 27. `.github/actionlint.yaml` declares the
 `xcode-27` label (actionlint 1.7.12 does not know it yet).
 
@@ -215,7 +264,8 @@ That runs `testflight.yml` only (`ci.yml` triggers on branches, so no API deploy
 ## Path filters
 
 `ci/changes.sh` sorts the changed files (a PR: against its base; a push to `main`: against the newest `main` commit
-with a green CI run; nightly and manual runs: everything):
+with a green CI run; manual runs: everything; nightly: nothing when `main`'s HEAD already has a green non-PR run,
+else everything; a skipped nightly is a green run of an already green commit, so it never hides a failure):
 
 | Changed | Runs on a PR | Runs on `main` |
 |---|---|---|
@@ -275,7 +325,9 @@ shard's xcodebuild (SIGINT: it writes the result bundle) and fails the run with 
 error, so the script still exports screenshots + logs (≈ 20 s) and the job uploads them; a failed shard also uploads
 its `xcresult-<shard>` (7 days, open in Xcode). Checked locally (`UI_TEST_DEADLINE=420`, DeckUITests): stopped at
 420 s, 49 screenshots + logs exported, the running test reported `Testing was canceled`. Before (backlog 99), the 40 min timeout killed the export and a
-timed-out shard kept nothing (46737257204 connect-ai: "No files were found"). The `rest` shard runs
+timed-out shard kept nothing (46737257204 connect-ai: "No files were found"). The deadline does nothing once
+xcodebuild has printed `** TEST EXECUTE SUCCEEDED/FAILED **` (until 2026-12-17 it also fired during the export and
+failed a green shard: 50000782574 transit-maps, 16 of 16 tests passed). The `rest` shard runs
 `-only-testing:LaCarteUITests` minus every class the other shards name, so a new class runs there without any change.
 On that warning, move a class to the smallest named shard (and add it to `rest`'s skips). `MarketingUITests` (demo
 frames) never runs on CI. The `*_liveAPI` tests skip in the mock shards and run in E2E.
@@ -287,33 +339,34 @@ download/boot; 138 min of tests): 5 shards end ≈ +48 min after the build, 6 �
 took 39 of its 40 min). Cost: ≈ +20 macOS runner-minutes per run (more `download + boot`), so a queued run behind it
 waits ≈ 4 min longer.
 
-Per-class times below: minutes of test cases on xcode-27 (retries included), median (worst) over the shard jobs of
-runs 47513586720, 47534478622, 47541248008, 47547091973, 47555815078, 47557848118, 47570263474 that ran the whole
-class (cancelled jobs count when the class finished). A class or test split out of its class is named by its tests.
+Per-class times below: minutes of test cases on xcode-27 (retries and stalls included), mean over the shard jobs of
+runs 49943623023, 49973067050 and 50000782574 (attempt 1; 2026-12-17, ≈ 366 min of tests in all, ≈ 22.9 per shard).
+A class or test split out of its class is named by its tests.
 
-| Shard | Classes: median (worst) min of tests | Shard median |
+| Shard | Classes: mean min of tests | Shard mean |
 |---|---|---|
-| notes | Notes without `personCreateEditDelete` 16.7, Refresh 4.1 (5.3) | 20.8 |
-| deck | Deck without `testDeckLabels_*` ≈ 20 (≈ 25.7), CardFont `study_forest` 0.5 | 20.5 |
-| edit-study | StudyEdit 12.7 (16.2), TapEdit ≈ 6 (≈ 9.5; 1 full run: 5.2), LaCarte 1.9 | 20.6 |
-| widget | Widget 14.6 (18.7), DeckFilter 5.5 (8.6) | 20.1 |
-| study-menu | StudyMenu 15.5 (16.7), StudyLengths 5.4 (5.8) | 20.9 |
-| ratings | Ratings 14.1 (17.0), Deck `testDeckLabels_*` 6.2 (7.7) | 20.3 |
-| theme-report | Theme 10.0 (11.7), Report 8.9 (12.3), Study 1.7 | 20.6 |
-| study-logo | StudyMilestones 8.1 (11.6), StudyAnswerAlign 5.3 (6.2), Logo 5.1, CardFont `study_light` 2.3 | 20.8 |
-| connect-ai-agents | ConnectAI `codingAgentGuidesAndToken_*_{light,dark}` 14.0, Activity 5.8 (6.7), Launch 1.1 | 20.9 |
-| connect-ai-guides | ConnectAI, the other tests 16.1, CardFont `settingsControlsLiveAndRelaunch` 4.5 | 20.6 |
-| settings-tokens | Settings without `testSettings_reminder*` 6.2–12.9 (5 tests), AccessTokens 6.7 (9.0) | ≈ 16 |
-| settings-reminder | Settings `testSettings_reminder{OnOff,PickTime,PromptRefused,Denied}` (spec 055) 13.0 on 1 run (ui-only 49908342626; ≈ 9 if as fast as main's Settings) | ≈ 9–13 |
-| signin-notes | SignIn 11.5 (16.4), Notes `personCreateEditDelete` 7.1 (9.6), CardFont `study_dark` 2.5 | 21.1 |
-| curves-lines | Curves 12.1 (13.2), StudyLineBreak 6.9 (10.3), StudyRevealLift 1.8 (3.8) | 20.8 |
-| transit-maps | Transit 5.1 (13.4), StationMap ≈ 6 (estimate: 3.5 min locally, spec 049), PlaceMap ≈ 5 (estimate: 3.5 min locally, spec 051) | ≈ 16 |
-| rest | InstantFrame 7.5 (8.2), Rerate 5.0 (6.0), StudyLatency (live only, skips) + any new class | 12.5 |
+| notes | Notes without `personCreateEditDelete` 15.1, Refresh 3.3, Transit `studyStrips` 3.9 | 22.3 |
+| deck | Deck without `testDeckLabels_*` 21.7, CardFont `study_forest` 0.7 | 22.4 |
+| edit-study | StudyEdit 9.7, TapEdit 9.9, LaCarte 2.7 | 22.3 |
+| widget | Widget 23.8 | 23.8 |
+| study-menu | StudyMenu without `doubleTapNeverOpensFullMenu` 14.8, StudyLengths 7.4 | 22.2 |
+| ratings | Ratings 14.9, Deck `testDeckLabels_*` 6.3, StudyMenu `doubleTapNeverOpensFullMenu` 2.2 | 23.4 |
+| theme-report | Theme without `forcedSchemesAndBackToSystem` 8.4, Report 16.1 | 24.5 |
+| study-logo | StudyAnswerAlign 8.1, StudyMilestones 5.4, Logo 4.3, CardFont `study_light` 3.9 | 21.7 |
+| connect-ai-agents | ConnectAI `codingAgentGuidesAndToken_*_{light,dark}` 19.4, Activity 4.9 | 24.3 |
+| connect-ai-guides | ConnectAI, the other tests 17.4, CardFont `settingsControlsLiveAndRelaunch` 5.2 | 22.6 |
+| settings-tokens | Settings without `testSettings_reminder*` 13.0, AccessTokens 6.4, Transit without `studyStrips` 3.8 | 23.2 |
+| settings-reminder | Settings `testSettings_reminder*` 17.0, Study 1.9, Theme `forcedSchemesAndBackToSystem` 4.0 | 22.9 |
+| signin-notes | SignIn 16.1 (two stalled attempts in 50000782574; ≈ 11 without), Notes `personCreateEditDelete` 5.5, CardFont `study_dark` 2.4 | 24.0 |
+| curves-lines | Curves 9.6, StudyLineBreak 7.5, DeckFilter 7.4 | 24.5 |
+| transit-maps | StationMap 13.1, PlaceMap 8.5 | 21.6 |
+| rest | InstantFrame 11.2, Rerate 7.3, StudyRevealLift 1.4, Launch 1.0, StudyLatency (live only, skips) + any new class | 20.9 |
 
 Each shard job ≈ tests + ≈ 2 min (xcodebuild start, export) + ≈ 6–8 min (setup, download, boot, upload): ≈ 25–33
 min. The step stops at 36 min, which leaves ≈ 33 min of test cases. A class's time varies up to 1.5× from run to run
-(shared runners: app launches 9–18 s, single queries 10–30 s on bad runs), so the rule is **median ≤ ≈ 21 min of tests
-per shard**: its slow run (≤ ≈ 28) plus one retried test still fits. A class over ≈ 15 min is split by test
+(shared runners: app launches 9–18 s, single queries 10–30 s on bad runs), so the rule is **mean ≤ ≈ 24 min of tests
+per shard** (was median ≤ 21 until the suite outgrew 16 × 21 min): its slow run (≤ ≈ 32) still fits under the 36 min
+deadline, a retried long test does not always. A class over ≈ 15 min is split by test
 (`-only-testing` the moved tests in one shard, `-skip-testing` them where the rest of the class runs). A test burning its 600 s allowance and its retry
 does not, by design (it is stopped, its screenshots uploaded).
 
@@ -359,6 +412,12 @@ per shard: no balance fits the ≤ 22 rule. Fix: 14 shards (table above), Deck a
 ≈ +16 macOS job-minutes per full run (2 × ≈ 8 min setup, download, boot, xcodebuild start), ≈ +4 %, against
 shards that burned 36 min and failed the run. Why 14, not 13: 13 averages 21.9 min, no slack at all; 15 (≈ 19)
 would cost another 8 job-minutes for no shard over the rule.
+2026-12-17: the 16 shards ran 17–30 min of tests (mean, table above); theme-report (30.4), transit-maps (29.3),
+curves-lines (25.9), connect-ai-agents (25.3) and study-menu (24.4) were over, settings-reminder (17.0), notes,
+rest and settings-tokens had room. Moved: Study + Theme `forcedSchemesAndBackToSystem` → `settings-reminder`;
+Transit `studyStrips` → `notes`, the rest of Transit → `settings-tokens`; StudyRevealLift and Launch → `rest`;
+StudyMenu `doubleTapNeverOpensFullMenu` → `ratings`. Every shard now 20.9–24.5. A 17th shard would not shorten the
+run (5 macOS slots: the suite runs in waves either way) and costs ≈ 8 job-minutes.
 
 **Quarantine** (`-skip-testing` in the shard, `ci.yml`). A quarantined test still runs locally and in
 `ui-only.yml`; the owner fixes it, then removes the skip.

@@ -27,7 +27,7 @@ step() { echo "[$(printf '%3d' "$SECONDS") s] $*"; }
 source "$(dirname "$0")/../scripts/_ios-env.sh"
 [ "${1:-}" = --udid ] || step "start (CoreSimulator service)"
 
-UDID=$(xcrun simctl list devices available -j | python3 -I -c '
+read -r UDID RUNTIME < <(xcrun simctl list devices available -j | python3 -I -c '
 import json, re, sys
 name, os_ = sys.argv[1], sys.argv[2]
 runtimes = json.load(sys.stdin)["devices"]
@@ -40,20 +40,25 @@ if os_ != "latest":
 for rt in ios:
     for d in runtimes[rt]:
         if d["name"] == name:
-            print(d["udid"]); sys.exit()
+            print(d["udid"], rt.rsplit(".", 1)[1]); sys.exit()
 sys.exit(f"no available simulator named {name!r} for iOS {os_}")
 ' "$SIMULATOR" "$OS")
+[ -n "${UDID:-}" ] || exit 1
 
 if [ "${1:-}" = --udid ]; then echo "$UDID"; exit 0; fi
-step "booting $SIMULATOR ($OS): $UDID"
+step "booting $SIMULATOR ($OS → $RUNTIME): $UDID"
+[ -z "${RUNNER_TEMP:-}" ] || echo "simulator: $SIMULATOR, runtime $RUNTIME ($(xcrun simctl list runtimes -j | python3 -I -c '
+import json, sys
+print(next((r["buildversion"] for r in json.load(sys.stdin)["runtimes"] if r["identifier"].endswith("." + sys.argv[1])), "?"))
+' "$RUNTIME")), $UDID" >> "$RUNNER_TEMP/toolchain.txt"
 xcrun simctl boot "$UDID" 2>/dev/null || true  # already booted is fine
 xcrun simctl bootstatus "$UDID" -b >/dev/null
 step "booted"
-# SIM_LEAN=1 (the E2E job): stop and disable system services the app never uses, so the 3-vCPU / 7 GB runner has room
-# for the app, the test runner and the local APIs. A fresh iOS 27 boot runs ≈ 290 processes; these jobs and what they
+# SIM_LEAN=1 (E2E and every mock shard): stop and disable system services the app never uses, so the
+# 3-vCPU / 7 GB runner has room for the app, the test runner and the local APIs. A fresh iOS 27 boot runs ≈ 290 processes; these jobs and what they
 # start (Health/Fitness/News/Calendar widget extensions via chronod, Spotlight, Siri and Apple Intelligence, Screen
-# Time, push) took 28 % of its CPU and RSS in the first 4 min (docs/ci-cd.md → E2E host load). Not for the mock
-# shards: the widget shard needs chronod. A job missing from a runtime is skipped (errors ignored).
+# Time, push) took 28 % of its CPU and RSS in the first 4 min (docs/ci-cd.md → E2E host load). WidgetUITests use the in-app
+# gallery, not chronod. Not for smoke. A job missing from a runtime is skipped (errors ignored).
 # CI only: the disables outlive `simctl erase`, and with more jobs disabled (Watch/Wallet) a later boot never finished.
 LEAN_JOBS=(
   com.apple.chronod com.apple.apsd com.apple.amsengagementd

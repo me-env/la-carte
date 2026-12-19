@@ -4,6 +4,8 @@
 # block with the lines that explain a failure: our `TESTS:` and `✘` lines, pytest `FAILED` / `E  ` lines,
 # xcodebuild `error:` lines, each with the indented lines right after it. At most 60 lines per log ("… N more").
 # No such line: the log's last 20 lines. Missing log: one line saying so. See docs/ci-cd.md → Failure summary.
+# Both modes start with the job's toolchain ($RUNNER_TEMP/toolchain.txt from ci/toolchain.sh + ci/boot-simulator.sh)
+# when the job wrote one, so a failure or a slow shard can be matched to a runner image, Xcode or runtime.
 #   ci/summary.sh <title> <log>...
 #
 # --timing (UI shards, `if: always()`): a `### Test time: <title>` header with the minutes of tests in <log> (sum of
@@ -12,6 +14,12 @@
 #   ci/summary.sh --timing <title> <log>
 set -euo pipefail
 fence='```'
+toolchain() {
+  local f="${RUNNER_TEMP:-/tmp}/toolchain.txt"
+  [[ -f "$f" ]] || return 0
+  sed 's/^/- /' "$f"
+  echo
+}
 if [[ ${1:-} == --timing ]]; then
   title=${2:?usage: ci/summary.sh --timing <title> <log>} log=${3:?usage: ci/summary.sh --timing <title> <log>}
   WARN_MIN=${WARN_MIN:-30}
@@ -27,6 +35,7 @@ if [[ ${1:-} == --timing ]]; then
   total=$(awk '{ t += $1 } END { printf "%.1f", t }' <<<"$per_class")  # 0.0 when no test finished
   {
     echo "### Test time: $title"
+    toolchain
     echo "**$total min** of tests (warning above $WARN_MIN, step timeout 40). Per class (runs, failed attempts):"
     echo "$fence"
     if [[ -n "$per_class" ]]; then
@@ -47,6 +56,7 @@ MAX=60 TAIL=20
 
 {
   echo "### $title"
+  toolchain
   for log in "$@"; do
     if [[ ! -f "$log" ]]; then
       echo "No log \`${log##*/}\` (the step did not run or wrote nothing)."

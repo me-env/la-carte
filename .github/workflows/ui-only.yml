@@ -20,7 +20,11 @@ permissions:
 
 env:
   SIMULATOR: ${{ vars.CI_SIMULATOR || 'iPhone 17' }}
-  OS: ${{ vars.CI_IOS_VERSION || 'latest' }}
+  # Pinned toolchain: every job of a run builds and tests with the same Xcode and simulator runtime. latest-stable
+  # picked 27.2 or the 27.3 RC depending on the runner image (two images served the same run, 2026-12-17). Both
+  # xcode-27 images have Xcode 27.2 and the iOS 27.2 simulators; bump both together (docs/ci-cd.md → Runner and Xcode).
+  XCODE: "27.2"
+  OS: ${{ vars.CI_IOS_VERSION || '27.2' }}
   BUILD_SLOTS: 1
 
 jobs:
@@ -32,7 +36,9 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90  # v1.7.0
         with:
-          xcode-version: latest-stable
+          xcode-version: ${{ env.XCODE }}
+      - name: Toolchain (runner image, Xcode; the simulator runtime is added at boot)
+        run: ci/toolchain.sh
       - name: Check the test list
         env:
           TESTS: ${{ inputs.tests }}
