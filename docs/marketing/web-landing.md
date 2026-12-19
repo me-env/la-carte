@@ -13,8 +13,8 @@ App Preview and screenshots, not re-recorded.
 
 | File | Size | What |
 |---|---|---|
-| `app-demo-dark.mp4` | 600×1304, 13 s, 285 kB | H.264, no audio, faststart, loops: the App Preview without its sign-in tail. petrichor revealed and swiped to Got it, Ada Lovelace's portrait revealed and swiped, Châtelet on metro line 1 revealed in the strip and rated Got it, "All caught up" with the logo (2.5 s), back to petrichor through the bare background |
-| `app-demo-dark-poster.webp` | 600×1304, 5 kB | The video's first frame (petrichor, "Show answer", 3 to review) |
+| `app-demo-dark.mp4` | 600×1304, 13.5 s, 295 kB | H.264, no audio, faststart, loops: the App Preview without its sign-in tail. "State invalidation bug" (the owner's basic card, backlog 163) revealed and swiped to Got it, Ada Lovelace's portrait revealed and swiped, Châtelet on metro line 1 revealed in the strip and rated Got it, "All caught up" with the logo (2.5 s), back to the first card through the bare background |
+| `app-demo-dark-poster.webp` | 600×1304, 7 kB | The video's first frame ("State invalidation bug", "Show answer", 3 to review) |
 | `person-dark.webp` | 600×1304, 31 kB | App Store shot 2 without its frame: Hermann Ebbinghaus revealed, "Discovered the forgetting curve", Forgot / Got it |
 | `metro-dark.webp` | 600×1304, 32 kB | Spec 049 map card, framed and unframed like App Store shot 3 (2026-12-10): a small map of central Paris around Châtelet (lines 1, 4, 7, 11, 14 and their neighbours, the Seine, Louvre, Sainte-Chapelle), the centre station a large ring with no name, "?" under the map, "Show answer". No credit on the card (049 decision 17); see "Map credit" below |
 | `widget-{light,dark}.webp` | 510×510, 8–9 kB each | The small widget: "8 to review", 9-day streak (2026-11-28; the App Store set has no widget) |
@@ -35,7 +35,7 @@ Reproduce: build the App Store set first (`app-store-media.md`, "Reproduce": its
 in a scratch folder, never in git), then:
 
 ```bash
-uv run marketing/build-web-media.py <app_store_out_dir>   # reads app-preview-6.9.mp4, iphone-6.9-2-person.png, iphone-6.9-3-metro.png
+uv run marketing/build-web-media.py <app_store_out_dir>   # reads app-preview-6.9.mp4, iphone-6.9-2-person.png, iphone-6.9-3-metro-map.png
 ```
 
 **Metro still, until the App Store set has a map shot.** The set on the SSD (2026-12-05) predates spec 049 and
@@ -65,9 +65,9 @@ build-app-store's seam), so a new preview with other timings needs no edit here.
   TestFlight" (`#testflight-link`, `data-attr="testflight_clicked"`) to `{{testflight_url}}`
   (`LA_CARTE_TESTFLIGHT_URL`, only an `https://testflight.apple.com/join/<code>` link); neither: "Coming soon to
   the App Store"
-- Demo video `aria-label`: "la carte in use: a word, a person and a metro station, each revealed with a tap and rated
-  Got it, until All caught up"
-- Demo Reduce Motion still `alt`: "A single word, petrichor, alone on the screen"
+- Demo video `aria-label`: "la carte in use: a basic card, a person and a metro station, each revealed with a tap and
+  rated Got it, until All caught up"
+- Demo Reduce Motion still `alt`: "A basic card, State invalidation bug, alone on the screen"
 - Screenshots (`alt`), in this order, with an optional one-line caption under each:
   1. person (caption: Put names to faces): "A person card, revealed: a portrait of Hermann Ebbinghaus, “Discovered the forgetting curve”, and the
      Forgot and Got it buttons"

@@ -9,14 +9,16 @@ predates the two-button ratings, inline edit, notes, report and ask features).
 ## Reproduce
 
 ```bash
-LACARTE_AGENT=marketing UI_WORKERS=1 scripts/ios-ui-test.sh marketing \
-  -only-testing:LaCarteUITests/MarketingUITests          # ~2 min → qa/screenshots/marketing/
+LACARTE_AGENT=marketing UI_WORKERS=1 scripts/ios-ui-test.sh --record marketing \
+  -only-testing:LaCarteUITests/MarketingUITests          # ~3 min → qa/screenshots/marketing/ (+ recordings/)
 uv run marketing/build-demo.py                            # → $LA_CARTE_MARKETING_OUT (default build/marketing/)
 ```
 
 Outputs: `app-demo.mp4` and `frames/NN.png` (not committed); the README images in `marketing/readme/` (committed:
 `study-{light,dark}`, `more-light`, `widget`; `--readme` rebuilds only those). Second argument changes the
-output folder when the SSD isn't mounted.
+output folder when the SSD isn't mounted. `more-light`'s drag ring is a real held drag, touched down under the answer
+so the ring frames nothing: `testMotion_5_ringHeld`, cut from its recording (hence `--record`; the
+`-studySwipePreview` shots centre the ring over the text).
 
 Data: the in-process stub deck in `ios/LaCarteUITests/MarketingUITests.swift` (demo deck words, one made-up
 person "Nora Vale, runs the corner bakery", the stub's generated silhouette photo). The stub listens on
@@ -29,7 +31,7 @@ GitHub plays committed animated WebP inline (not committed .mp4), so the README'
 
 | File | What | Source |
 |---|---|---|
-| `clip-reveal.webp` | petrichor revealed, Got it, the person card revealed | `MarketingUITests/testMotion_1_reveal` recording |
+| `clip-reveal.webp` | State invalidation bug revealed, Got it, the person card revealed | `MarketingUITests/testMotion_1_reveal` recording |
 | `clip-tap.webp` | Forgot, then Got it, by tapping; the next card fades in | `testMotion_2_tap` |
 | `clip-drag.webp` | Forgot (drag left), Got it (drag right), the dial following | `testMotion_3_drag` |
 | `clip-finish.webp` | the last Got it, "All caught up" with the logo tilt | `testMotion_4_finish` |
@@ -55,7 +57,7 @@ time with 0.25 s fades up to Day 7, then eases; the label counts days, weeks, mo
 | # | s | Source frame | Caption |
 |---|---|---|---|
 | 0 | 3.0 | Title card: "la carte" + "One flashcard deck. Spaced repetition." (text only, no logo) | |
-| 1 | 3.0 | `v01-front`: **petrichor**, "8 to review" | One deck. One card at a time |
+| 1 | 3.0 | `v01-front`: **State invalidation bug**, "8 to review" | One deck. One card at a time |
 | 2 | 3.0 | `v02-reveal`: answer + Forgot / Got it | Tap to see the answer |
 | 3 | 2.2 | `v03-ring-forgot`: drag ring held left (scattered dots) | Forgot or got it: tap, or drag |
 | 4 | 2.2 | `v03-ring-easy`: ring held right (regular circle) | (same) |

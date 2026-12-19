@@ -18,8 +18,8 @@ Simulator, iPhone 17 Pro, theme Light until shot 8. Launch env points the app at
 
 | # | Dur | On screen | Caption |
 |---|---|---|---|
-| 1 | 4 s | Study, front **petrichor** centered, "8 to review" at top. Nothing moves for 1.5 s | One deck. One card at a time. |
-| 2 | 3 s | Tap the card: **the smell of rain on dry earth** fades in below, rating row appears | Tap to see the answer. |
+| 1 | 4 s | Study, front **State invalidation bug** centered, "8 to review" at top. Nothing moves for 1.5 s | One deck. One card at a time. |
+| 2 | 3 s | Tap the card: its three-line answer (**Mutating underlying data…**) fades in below, rating row appears | Tap to see the answer. |
 | 3 | 4 s | Tap **Good** → **luminous** → tap → **full of light** → tap **Easy** → **Capital of Australia?** | Rate it. It comes back just before you forget. |
 | 4 | 4 s | Tap `list.bullet`: the Cards sheet slides up; mixed rows (Due now · new / Due in N days · review) | Your whole deck. |
 | 5 | 3 s | Type **lac** in Search: only *laconic* remains. Clear the field | Search it. |
@@ -47,7 +47,7 @@ Side by side (decided): terminal left (VHS, real Claude Code connected to the th
 
 | # | Dur | Left: terminal | Right: phone | Caption |
 |---|---|---|---|---|
-| 1 | 3 s | Claude Code prompt, empty | Study, **petrichor**, "8 to review" | Your agent can use your deck. |
+| 1 | 3 s | Claude Code prompt, empty | Study, **State invalidation bug**, "8 to review" | Your agent can use your deck. |
 | 2 | 5 s | Types: `Add these to my deck: aurora, zenith, solace` ↵ | (still) | Just ask. |
 | 3 | 7 s | Claude calls `add_cards` on la-carte; replies with the 3 cards added | (still) | It adds them over MCP. |
 | 4 | 6 s | (still, dimmed or frozen) | Tap `list.bullet`, pull down on the list: **solace**, **zenith**, **aurora** appear on top | Pull to refresh. There they are. |
@@ -69,7 +69,7 @@ Notes
 ## README GIF (≤ 8 s)
 
 Cut from Video A shots 1–3, light theme, phone only (no frame, no captions, the README line says it all):
-**petrichor** → reveal **the smell of rain on dry earth** → Good → **luminous** → reveal **full of light**. ~7 s, 600 px wide, 15 fps,
+**State invalidation bug** → reveal its answer → Good → **luminous** → reveal **full of light**. ~7 s, 600 px wide, 15 fps,
 gifski quality 80, target < 5 MB, loops cleanly (starts and ends on a front at rest).
 
 README pitch above it: *One flashcard deck. Spaced repetition. No account. Any agent can add to it over MCP.*

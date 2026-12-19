@@ -11,6 +11,10 @@ import XCTest
 /// that shows the URL is captured (the App Store's Settings still shows the Reminder section, the account scrolled off).
 final class MarketingUITests: XCTestCase {
   static let base = Date(timeIntervalSince1970: 1_767_225_600)  // 2026-01-01: due now
+  /// The demo's word card, first in every session here (the owner's own card, backlog 163; `marketing/demo-deck.json`).
+  static let word = (front: "State invalidation bug",
+                     back: "Mutating underlying data without clearing or updating cached/parallel state, leaving them "
+                       + "out of sync (a common way to break a safety invariant).")
 
   override func setUp() {
     continueAfterFailure = false
@@ -25,11 +29,11 @@ final class MarketingUITests: XCTestCase {
     let app = launch(api: .live(server.url), arguments: ["-aiApp", "copyOnly"])
 
     // Front, then the answer with the two buttons.
-    waitForLabel(el(app, "study.front"), "petrichor")
+    waitForLabel(el(app, "study.front"), Self.word.front)
     settle()
     snapshot("v01-front", appearance: .light)
     el(app, "study.reveal").tap()
-    waitForLabel(el(app, "study.back"), "the smell of rain on dry earth")
+    waitForLabel(el(app, "study.back"), Self.word.back)
     settle()
     snapshot("v02-reveal", appearance: .light)
     next(app)
@@ -96,7 +100,7 @@ final class MarketingUITests: XCTestCase {
     for (name, f) in [("forgot", -0.3), ("gotit", 0.13), ("easy", 0.3)] {
       let (server, _) = try demoDeck()
       let app = launch(api: .live(server.url), arguments: ["-studySwipePreview", " \(f)"])
-      reveal(app, "petrichor", "the smell of rain on dry earth")
+      reveal(app, Self.word.front, Self.word.back)
       let ring = app.descendants(matching: .any)
         .matching(NSPredicate(format: "identifier == 'study.swipeRing' OR label == 'Rating'")).firstMatch
       XCTAssertTrue(ring.waitFor(timeout: 5), "no drag ring (\(name))")
@@ -115,7 +119,7 @@ final class MarketingUITests: XCTestCase {
     for theme in ["light", "dark", "forest"] {
       let (server, _) = try demoDeck()
       let app = launch(api: .live(server.url), theme: theme)
-      reveal(app, "petrichor", "the smell of rain on dry earth")
+      reveal(app, Self.word.front, Self.word.back)
       settle()
       snapshot("theme-\(theme)", appearance: .light)
       app.terminate()
@@ -143,11 +147,11 @@ final class MarketingUITests: XCTestCase {
       XCUIDevice.shared.appearance = appearance
       let (server, _) = try demoDeck()
       let app = launch(api: .live(server.url))
-      waitForLabel(el(app, "study.front"), "petrichor")
+      waitForLabel(el(app, "study.front"), Self.word.front)
       settle()
       snapshot("readme-1-front", appearance: appearance)
       el(app, "study.reveal").tap()
-      waitForLabel(el(app, "study.back"), "the smell of rain on dry earth")
+      waitForLabel(el(app, "study.back"), Self.word.back)
       settle()
       snapshot("readme-2-reveal", appearance: appearance)
       next(app)
@@ -181,7 +185,7 @@ final class MarketingUITests: XCTestCase {
     // No wrong fact on the store; Ada Lovelace is a person row in the deck list.
     let (server, _) = try demoDeck(planetBack: "Jupiter", person: .ebbinghaus, listed: .lovelace)
     let app = launch(api: .live(server.url), arguments: ["-aiApp", "copyOnly"])
-    reveal(app, "petrichor", "the smell of rain on dry earth")
+    reveal(app, Self.word.front, Self.word.back)
     snapshot("store-1-reveal", appearance: look)
     next(app)
     next(app, reveal: "halcyon")
@@ -201,7 +205,7 @@ final class MarketingUITests: XCTestCase {
     app.terminate()
 
     let deckApp = launch(api: .live(server.url))
-    XCTAssertTrue(el(deckApp, "study.front").waitFor(timeout: 10), "no study card")  // next due card, not petrichor
+    XCTAssertTrue(el(deckApp, "study.front").waitFor(timeout: 10), "no study card")  // next due card, not the word card
     el(deckApp, "study.deck").tap()
     waitForDeckTitle(deckApp)
     waitForPhoto(deckApp.descendants(matching: .any).matching(NSPredicate(format: "identifier ENDSWITH '.photo'"))
@@ -362,19 +366,19 @@ final class MarketingUITests: XCTestCase {
     let server = StubAPIServer()
     try server.start()
     let at = { (i: Double) in Self.base.addingTimeInterval(i * 60) }
-    let word = StubDeck.Card(id: UUID().uuidString.lowercased(), front: "petrichor",
-                             back: "the smell of rain on dry earth", due: at(0), createdAt: at(0))
+    let word = StubDeck.Card(id: UUID().uuidString.lowercased(), front: Self.word.front,
+                             back: Self.word.back, due: at(0), createdAt: at(0))
     let station = StubDeck.Note(type: "station", fields: ["name": "Châtelet", "network": "Paris metro"],
                                 cards: [.init(prompt: ["neighbours", "1"], answer: [], due: at(2))], createdAt: at(2))
     let deck = StubDeck([word], notes: [DemoPerson.lovelace.note(server, at: at(1)), station])
     server.handler = DemoPerson.serving(Self.withChatelet(deck.handle))
     let app = launch(api: .live(server.url))
 
-    waitForLabel(el(app, "study.front"), "petrichor")
+    waitForLabel(el(app, "study.front"), Self.word.front)
     holdMark("word")
     el(app, "study.reveal").tap()
-    waitForLabel(el(app, "study.back"), "the smell of rain on dry earth")
-    holdMark("word-answer")
+    waitForLabel(el(app, "study.back"), Self.word.back)
+    holdMark("word-answer", settle: 3.0)  // a long answer: build-app-store holds it 2.8 s
     thumbSwipe(app, variant: 0)
 
     waitForPhoto(el(app, "study.photo"))
@@ -488,11 +492,11 @@ final class MarketingUITests: XCTestCase {
 
   @MainActor
   private func motionReveal(_ appearance: XCUIDevice.Appearance) throws {
-    let (server, app) = try motionDeck(appearance, ["petrichor", "person", "halcyon"])
-    waitForLabel(el(app, "study.front"), "petrichor")
+    let (server, app) = try motionDeck(appearance, [Self.word.front, "person", "halcyon"])
+    waitForLabel(el(app, "study.front"), Self.word.front)
     clipMark("reveal-start")
     el(app, "study.reveal").tap()
-    waitForLabel(el(app, "study.back"), "the smell of rain on dry earth")
+    waitForLabel(el(app, "study.back"), Self.word.back)
     settle(1.6)
     el(app, "study.rate.good").tap()
     waitForPhoto(el(app, "study.photo"))  // + 0.5 s settle
@@ -576,13 +580,34 @@ final class MarketingUITests: XCTestCase {
     server.stop()
   }
 
+  /// README still (`marketing/readme/more-light.png`, recorded with `--record`): the word card revealed, a drag held on
+  /// Easy, touched down low on the card so the ring (centred on the touch-down point) frames nothing. The preview hook
+  /// (`-studySwipePreview`) centres the ring on the card, over the answer. `build-demo.py --readme` takes the held
+  /// frame from the recording, after the `clip-ring-start` mark.
+  @MainActor func testMotion_5_ringHeld() throws {
+    let (server, app) = try motionDeck(  // 7 due, near the other README phones' counters
+      .light, [Self.word.front, "halcyon", "person", "Capital of Australia?", "luminous", "Au", "mellifluous"])
+    reveal(app, Self.word.front, Self.word.back)
+    clipMark("ring-start")
+    let card = el(app, "study.card").frame, w = card.width
+    let start = CGPoint(x: card.midX, y: app.frame.height * 0.74)
+    let path = TouchPath(start)
+    for i in 1...20 {  // 0.3 card widths right (Easy: over 0.235) in 0.5 s, after a 0.2 s press
+      path.move(to: CGPoint(x: start.x + 0.3 * w * Double(i) / 20, y: start.y), at: 0.2 + 0.5 * Double(i) / 20)
+    }
+    path.lift(at: 2.2)  // held 1.5 s
+    XCTAssertTrue(path.perform(), "ring drag not synthesized")
+    app.terminate()
+    server.stop()
+  }
+
   /// The app in `appearance` on a deck of just these due cards (fronts from `demoDeck`; "person" = Nora Vale).
   @MainActor
   private func motionDeck(_ appearance: XCUIDevice.Appearance, _ fronts: [String]) throws -> (StubAPIServer, XCUIApplication) {
     XCUIDevice.shared.appearance = appearance
     let server = StubAPIServer()
     try server.start()
-    let backs = ["petrichor": "the smell of rain on dry earth", "halcyon": "calm and peaceful", "luminous": "full of light",
+    let backs = [Self.word.front: Self.word.back, "halcyon": "calm and peaceful", "luminous": "full of light",
                  "Au": "gold", "mellifluous": "sweet-sounding", "Capital of Australia?": "Canberra"]
     var cards: [StubDeck.Card] = []
     var notes: [StubDeck.Note] = []
@@ -621,7 +646,7 @@ final class MarketingUITests: XCTestCase {
 
   // MARK: - Demo deck (marketing/demo-deck.json, in study order) + one made-up person
 
-  /// Due cards in this order: petrichor, halcyon, the person, Capital of Australia?, Largest planet? (deliberately
+  /// Due cards in this order: the word card (`word`), halcyon, the person, Capital of Australia?, Largest planet? (deliberately
   /// wrong: "Saturn", to be reported), luminous, Au, mellifluous = "8 to review". The rest are reviewed, due later.
   /// `planetBack: "Jupiter"` for stills that show the deck list without the report context (App Store).
   /// `listed`: one more person, reviewed and due later, added last so it heads the deck list.
@@ -630,7 +655,7 @@ final class MarketingUITests: XCTestCase {
     let server = StubAPIServer()
     try server.start()  // first: the photo URL needs its port
     let due: [(String, String)] = [
-      ("petrichor", "the smell of rain on dry earth"), ("halcyon", halcyonBack), ("", ""),
+      (Self.word.front, Self.word.back), ("halcyon", halcyonBack), ("", ""),
       ("Capital of Australia?", "Canberra"), ("Largest planet?", planetBack), ("luminous", "full of light"),
       ("Au", "gold"), ("mellifluous", "sweet-sounding"),
     ]

@@ -12,7 +12,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="marketing/readme/study-dark.png">
-    <img src="marketing/readme/study-light.png" width="840" alt="Three iPhone screens: the word petrichor alone on the screen; the same card with its answer, the smell of rain on dry earth, and Forgot / Got it; a person card with a placeholder portrait, Nora Vale, runs the corner bakery">
+    <img src="marketing/readme/study-light.png" width="840" alt="Three iPhone screens: the card State invalidation bug alone on the screen; the same card with its three-line answer, Mutating underlying data without clearing or updating cached/parallel state, leaving them out of sync, and Forgot / Got it; a person card with a placeholder portrait, Nora Vale, runs the corner bakery">
   </picture>
 </p>
 
@@ -23,7 +23,7 @@ then *Forgot* or *Got it*. Each card is scheduled with [FSRS](https://github.com
 so it comes back just before you would forget it.
 
 <p align="center">
-  <img src="marketing/readme/clip-reveal.webp" width="260" alt="Animation: tap to show the answer of petrichor, then a person card: a placeholder portrait, then Nora Vale, runs the corner bakery">
+  <img src="marketing/readme/clip-reveal.webp" width="260" alt="Animation: tap to show the answer of State invalidation bug, then a person card: a placeholder portrait, then Nora Vale, runs the corner bakery">
   &nbsp;
   <img src="marketing/readme/clip-tap.webp" width="260" alt="Animation: tapping Forgot, then Got it; each card leaves and the next one fades in">
   &nbsp;
