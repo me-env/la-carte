@@ -84,19 +84,21 @@ with no audio track). App footage only, no device frame, plain fades.
 | Start | Shot | Rest kept |
 |---|---|---|
 | 0.00 s | "State invalidation bug", tap Show answer | 1.0 s |
-| 1.23 s | its three-line answer ("Mutating underlying data…"), thumb swipe to Got it | 2.2 s |
-| 4.33 s | Ada Lovelace's portrait ("Name and description?"), tap | 1.0 s |
-| 5.40 s | "Ada Lovelace, Mathematician, first programmer", thumb swipe | 1.5 s |
-| 7.80 s | Châtelet on line 1, the station a "?", tap | 1.2 s |
-| 9.03 s | "Châtelet" revealed, Got it button | 1.1 s |
-| 10.83 s | "All caught up" (the logo lays itself flat) | 1.3 s |
-| 12.37 s | fade, the sign-in screen (Apple asks previews to disclose a login requirement) | 2.63 s |
+| 1.30 s | its three-line answer ("Mutating underlying data…"), thumb swipe to Got it | 2.8 s |
+| 4.73 s | Ada Lovelace's portrait ("Name and description?"), tap | 1.0 s |
+| 5.80 s | "Ada Lovelace, Mathematician, first programmer", thumb swipe | 1.4 s |
+| 8.10 s | Châtelet on line 1, the station a "?", tap | 1.0 s |
+| 9.17 s | "Châtelet" revealed, Got it button | 1.1 s |
+| 10.97 s | "All caught up" (the logo lays itself flat) | 1.0 s |
+| 12.20 s | fade, the sign-in screen (Apple asks previews to disclose a login requirement) | 2.8 s |
 
 The rests are `HOLDS` in `marketing/build-app-store.py`, found by the test's `hold-<name>` screenshots; every other
 pause in the recording (XCUITest waits, the photo loading) is cut to 0.2 s and the sign-in screen takes what is left
 of the 15 s. Start times move a little with each recording (the motions are real time). The word answer (backlog 163,
-three lines) holds 2.2 s, paid for by the person answer, the station prompt and the sign-in tail (min 2.5 s); the
-test settles 3.0 s before its `hold-word-answer` mark so the recording rests long enough.
+three lines, 20 words) holds 2.8 s, paid for by the person answer, the station prompt and "All caught up" (sign-in
+keeps at least 2.5 s); the test settles 3.0 s before its `hold-word-answer` mark so the recording rests long enough.
+Into the portrait (`LOADS`), the cut goes from the word card with the drag ring still on it straight to the first frame
+with the photo at full: the empty screen and the photo fading in as it loads are dropped, the ring's fade-out is kept.
 
 **Thumb swipe** (`thumbSwipe`): one synthesized touch path (XCTest's `XCPointerEventPath`, through the Objective-C
 runtime: the public `press(forDuration:thenDragTo:)` only draws a straight line at constant speed). Touch-down low on
@@ -117,7 +119,7 @@ in git: `<ssd>/la-carte/marketing/app-store-dark/creative/`.
 | Direction | Key art | Text |
 |---|---|---|
 | `hero` | the dark logo (brand kit SVG, unmodified), the phrase beside it (stacked in a tall safe box) | "**Remember** what you learn" (the set's first caption) |
-| `triptych` | three real screens: petrichor, Hermann Ebbinghaus, the metro strip with the station hidden; the rest of the set 85% dimmed beside them, whole devices only | none |
+| `triptych` | three real screens: the basic word card, Hermann Ebbinghaus, the metro strip with the station hidden; the rest of the set 85% dimmed beside them, whole devices only | none |
 
 Each direction in both of App Store Connect's options: A, `<direction>-universal.png` 5244 × 2950 (safe box
 1402 × 962 at x 1921, y 660; Apple crops it to 21:9 and 3:2, previews `-crop-21x9` / `-crop-3x2`, centred, safe

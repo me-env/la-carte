@@ -9,14 +9,16 @@ predates the two-button ratings, inline edit, notes, report and ask features).
 ## Reproduce
 
 ```bash
-LACARTE_AGENT=marketing UI_WORKERS=1 scripts/ios-ui-test.sh marketing \
-  -only-testing:LaCarteUITests/MarketingUITests          # ~2 min → qa/screenshots/marketing/
+LACARTE_AGENT=marketing UI_WORKERS=1 scripts/ios-ui-test.sh --record marketing \
+  -only-testing:LaCarteUITests/MarketingUITests          # ~3 min → qa/screenshots/marketing/ (+ recordings/)
 uv run marketing/build-demo.py                            # → $LA_CARTE_MARKETING_OUT (default build/marketing/)
 ```
 
 Outputs: `app-demo.mp4` and `frames/NN.png` (not committed); the README images in `marketing/readme/` (committed:
 `study-{light,dark}`, `more-light`, `widget`; `--readme` rebuilds only those). Second argument changes the
-output folder when the SSD isn't mounted.
+output folder when the SSD isn't mounted. `more-light`'s drag ring is a real held drag, touched down under the answer
+so the ring frames nothing: `testMotion_5_ringHeld`, cut from its recording (hence `--record`; the
+`-studySwipePreview` shots centre the ring over the text).
 
 Data: the in-process stub deck in `ios/LaCarteUITests/MarketingUITests.swift` (demo deck words, one made-up
 person "Nora Vale, runs the corner bakery", the stub's generated silhouette photo). The stub listens on

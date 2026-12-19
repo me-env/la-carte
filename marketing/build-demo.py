@@ -161,6 +161,30 @@ def widgets(names: list[str], size: int = 420, gap: int = 70) -> Image.Image:
     return out
 
 
+def ring_held() -> str:
+    """FRAMES/v03-ring-held-light.png: the drag held on Easy in testMotion_5_ringHeld (a `--record` run, so its
+    recording is in FRAMES/recordings), the middle frame of the first rest after the `clip-ring-start` mark. The
+    ring sits low on the card, clear of the answer (the `-studySwipePreview` shots centre it over the text)."""
+    rec = FRAMES / "recordings/testMotion_5_ringHeld.mp4"
+    frames = recording_frames(rec)
+    mark = Image.open(FRAMES / "clip-ring-start.png").convert("RGB").resize((CLIP_W, CLIP_H), Image.LANCZOS)
+    i = still_run(frames, mark)[1] + 1
+    while i < len(frames):
+        j = i
+        while j + 1 < len(frames) and matches(frames[j], frames[j + 1]):
+            j += 1
+        if j - i >= MOTION_FPS // 2 and not matches(frames[i], mark):  # a rest of 0.5 s or more: the held ring
+            break
+        i = j + 1
+    else:
+        sys.exit(f"{rec}: no held ring after clip-ring-start")
+    name = "v03-ring-held-light"
+    pick = f"fps={MOTION_FPS},select=eq(n\\,{(i + j) // 2})"  # the frame at full size
+    subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error", "-i", str(rec), "-vf", pick,
+                    "-frames:v", "1", str(FRAMES / f"{name}.png")], check=True)
+    return name
+
+
 def readme() -> None:
     """The README images (committed, small PNGs): marketing/readme/."""
     out = ROOT / "marketing/readme"
@@ -168,8 +192,7 @@ def readme() -> None:
     for scheme in ("light", "dark"):
         names = [f"readme-1-front-{scheme}", f"readme-2-reveal-{scheme}", f"readme-3-person-{scheme}"]
         sheet(names, scheme).save(out / f"study-{scheme}.png", optimize=True)
-    sheet(["v03-ring-easy-light", "v08-menu-light", "theme-forest-light"], "light").save(
-        out / "more-light.png", optimize=True)
+    sheet([ring_held(), "v08-menu-light", "theme-forest-light"], "light").save(out / "more-light.png", optimize=True)
     widgets(["widget-small-nine-light", "widget-small-nine-dark"]).save(out / "widget.png", optimize=True)
 
 

@@ -87,8 +87,10 @@ POSTER = 0.3  # s: the poster frame time (the first card, at rest)
 # glance). Every other pause (XCUITest's waits, a photo loading) is trimmed to PAUSE. The sign-in screen (Apple asks
 # previews to disclose a login requirement) gets what is left, at least MIN_SIGN_IN.
 PREVIEW_S = 15.0
-HOLDS = [("word", 1.0), ("word-answer", 2.2), ("person", 1.0), ("person-answer", 1.5),
-         ("station", 1.2), ("station-answer", 1.1), ("done", 1.3)]  # word-answer: the 3-line answer of backlog 163
+HOLDS = [("word", 1.0), ("word-answer", 2.8), ("person", 1.0), ("person-answer", 1.4),
+         ("station", 1.0), ("station-answer", 1.1), ("done", 1.0)]  # word-answer: 20 words to read (backlog 163)
+LOADS = {"person"}  # rests whose card loads a photo: the cut goes from the last frame of the card before (the drag
+# ring still on it) to the first with the photo at full, so the empty screen and the photo fading in never show
 PAUSE = 0.2  # s
 MIN_SIGN_IN = 2.5  # s
 
@@ -240,6 +242,27 @@ def trimmed(frames: list[Image.Image]) -> list[Image.Image]:
     return out
 
 
+def ink(frame: Image.Image, still: Image.Image, against: Image.Image | None = None) -> float:
+    """How much of `still`'s content (the card's middle band, above the drag ring) `frame` shows: the mean distance
+    of `frame` from the background (or from `against`) over the pixels where `still` is not background, relative to
+    `still`'s own. 1: all of it (0 against `still`); 0: none."""
+    h = still.height
+    band = lambda im: im.crop((0, round(h * 0.2), im.width, round(h * 0.54))).convert("L").resize((111, 80)).tobytes()
+    s, f = band(still), band(frame)
+    bg = band(Image.new("RGB", still.size, still.getpixel((8, h // 2))))
+    mask = [i for i in range(len(s)) if abs(s[i] - bg[i]) > 24]
+    ref = band(against) if against else bg
+    return sum(abs(f[i] - ref[i]) for i in mask) / max(1, sum(abs(s[i] - bg[i]) for i in mask))
+
+
+def loaded(frames: list[Image.Image], start: int, end: int, before: Image.Image, card: Image.Image) -> tuple[int, int]:
+    """In the move frames[start:end] into a photo card: (first frame without the card `before`, first frame showing
+    `card` at full). The cut drops the frames between."""
+    gone = next(i for i in range(start, end) if ink(frames[i], before) < 0.15)
+    full = next(i for i in range(gone, end + 1) if ink(frames[i], card, against=card) < 0.15)
+    return gone, full
+
+
 def session() -> tuple[list[Image.Image], list[tuple[str, float, float]]]:
     """The recorded session cut at preview size: each HOLDS rest for its time, the motion between, pauses trimmed.
     Also returns the timeline: (rest, start s, length s)."""
@@ -248,11 +271,15 @@ def session() -> tuple[list[Image.Image], list[tuple[str, float, float]]]:
     load = lambda name: Image.open(shots / f"hold-{name}.png").convert("RGB").resize(
         (demo.CLIP_W, demo.CLIP_H), Image.LANCZOS)
     out: list[Image.Image] = []
-    timeline, after = [], 0
+    timeline, after, before = [], 0, None
     for name, hold in HOLDS:
         s0, s1 = demo.still_run(frames, load(name), after=after)
-        if after:
+        if after and name in LOADS:
+            gone, full = loaded(frames, after, s0, before, load(name))
+            out += [fit(f) for f in trimmed(frames[after:gone]) + frames[full:s0]]
+        elif after:
             out += [fit(f) for f in trimmed(frames[after:s0])]
+        before = frames[s0]
         n = round(hold * FPS)
         assert s1 - s0 + 1 >= n, f"hold-{name}: the recording rests {(s1 - s0 + 1) / FPS:.2f} s, under {hold} s"
         timeline.append((name, len(out) / FPS, n / FPS))
