@@ -228,7 +228,7 @@ LEARN_TRANSIT = """Help me learn the {network} in my la carte deck.
    - lines: one card per station served by 2 or more lines: which lines stop there. (On a
      `map: true` network it is asked on the map, station dots without the lines.)
    - place (only if the network has `map: true`): find each station on a zoomable map of the
-     whole network, tap it, tap again to confirm (one card per station on the chosen lines).
+     whole network and tap it (one card per station on the chosen lines).
    Then ask which lines I ride. Don't add the whole network at once: hundreds of new cards
    overwhelm me. Suggest starting small, with the 1 or 2 lines I ride most (or only the
    "lines" angle, which keeps the big interchange stations), and growing later. Then call

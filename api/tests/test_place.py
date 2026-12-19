@@ -422,8 +422,7 @@ async def test_agent_texts(engine):  # AC 10
     ) in flat(INSTRUCTIONS)
     assert (
         "- place (only if the network has `map: true`): find each station on a zoomable map of "
-        "the whole network, tap it, tap again to confirm (one card per station on the chosen "
-        "lines)."
+        "the whole network and tap it (one card per station on the chosen lines)."
     ) in flat(LEARN_TRANSIT)
     async with mcp_client(engine) as client:
         tools = {t.name: t for t in (await client.list_tools()).tools}
