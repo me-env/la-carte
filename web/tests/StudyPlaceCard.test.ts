@@ -1,5 +1,5 @@
 // Place cards in Study (spec 051 ACs 11–20, 23): the name, roundels and the network's map with unnamed dots, a tap
-// that selects (tint) and confirms, pan and zoom, the three revealed states, and the 050 gestures around the map.
+// on a dot that reveals at once (no pending state: owner 2026-12-17), pan and zoom, the three revealed states, and the 050 gestures around the map.
 // Driven through the real store and a fake api on 051a's fixtures; the map's frame is stubbed at 342 × 480 px (jsdom
 // has no layout), so dots sit where `lib/placeMap.ts` puts them.
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
@@ -21,7 +21,7 @@ const dotAt = (name: string) => toScreen(fittedViewport, frame, stationNamed(map
 const dotOf = (name: string) =>
   screen.getAllByTestId("study.place.dot")[map.stations.findIndex((s) => s.name === name)]!;
 
-let now = Date.parse("2026-12-14T09:00:00Z");
+const now = Date.parse("2026-12-14T09:00:00Z");
 beforeEach(() => {
   vi.spyOn(Date, "now").mockImplementation(() => now);
   // The map's frame: 342 × 480 at the page's origin.
@@ -114,32 +114,35 @@ describe("a hidden place card (AC 11)", () => {
   });
 });
 
-describe("selecting and confirming (ACs 13–15)", () => {
-  it("a tap at a dot selects it: the mark on the dot, the tint on, nothing revealed or sent", async () => {
-    const { store, api } = await shown([chatelet]);
-    await tap(dotAt("La Défense"));
-    expect(store.placePick).toBe("La Défense");
-    const mark = screen.getByTestId("study.place.selected");
-    expect(mark.getAttribute("aria-label")).toBe("Selected station");
-    const circle = mark.querySelector("circle")!;
-    expect(Number(circle.getAttribute("cx"))).toBeCloseTo(dotAt("La Défense").x, 6);
-    expect(Number(circle.getAttribute("cy"))).toBeCloseTo(dotAt("La Défense").y, 6);
-    expect(tinted()).toBe(true);
-    expect(store.isRevealed).toBe(false);
-    expect(api.review).not.toHaveBeenCalled();
-    expect(drawnTexts()).not.toContain("La Défense");
+describe("picking a dot (ACs 13–15)", () => {
+  it("a tap at a dot reveals at once: the pick, no pending tint, no inhale, nothing sent", async () => {
+    // Motion on, with the app root Study would hold: a pick on a drawn dot never holds it.
+    vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+    const app = document.createElement("div");
+    app.id = "app";
+    document.body.append(app);
+    try {
+      const { store, api } = await shown([chatelet]);
+      await tap(dotAt("La Défense"));
+      expect([store.placePick, store.isRevealed, store.isPlacePending]).toEqual(["La Défense", true, false]);
+      expect(screen.getByTestId("study.place.pick").getAttribute("aria-label")).toBe("Your pick: La Défense");
+      expect(screen.queryByTestId("study.place.selected")).toBeNull();
+      expect(document.querySelector(".inhale-ring")).toBeNull();
+      expect(app.classList.contains("inhale")).toBe(false);
+      expect(tinted()).toBe(false);
+      expect(api.review).not.toHaveBeenCalled();
+    } finally {
+      app.remove();
+    }
   });
 
-  it("another dot moves the selection; empty map changes nothing", async () => {
+  it("a tap off every dot changes nothing", async () => {
     const { store } = await shown([chatelet]);
-    await tap(dotAt("La Défense"));
-    await tap(dotAt("Pont de Sèvres"));
-    expect(store.placePick).toBe("Pont de Sèvres");
     await tap({ x: 10, y: 10 });
-    expect(store.placePick).toBe("Pont de Sèvres");
+    expect([store.placePick, store.isRevealed]).toEqual([null, false]);
   });
 
-  it("a pan or a pinch never selects", async () => {
+  it("a pan or a pinch never picks", async () => {
     const { store } = await shown([chatelet]);
     const p = dotAt("La Défense");
     await fireEvent.pointerDown(place(), { ...pointer, clientX: p.x, clientY: p.y });
@@ -156,7 +159,7 @@ describe("selecting and confirming (ACs 13–15)", () => {
     await fireEvent.pointerUp(place(), { ...pointer, pointerId: 2, clientX: 300, clientY: 200 });
     await fireEvent.pointerUp(place(), { ...pointer, clientX: 100, clientY: 200 });
     expect(store.placePick).toBeNull();
-    // Zoomed in, a drag moves the map with the pointer, and still selects nothing.
+    // Zoomed in, a drag moves the map with the pointer, and still picks nothing.
     const x = Number(dotOf("La Défense").getAttribute("cx"));
     await fireEvent.pointerDown(place(), { ...pointer, clientX: 100, clientY: 300 });
     await fireEvent.pointerMove(place(), { ...pointer, clientX: 130, clientY: 300 });
@@ -165,40 +168,21 @@ describe("selecting and confirming (ACs 13–15)", () => {
     expect(store.placePick).toBeNull();
   });
 
-  it("the selected dot again confirms after 0.3 s; a double-click only selects (AC 15)", async () => {
+  it("a double-click on a dot reveals once: its second click picks nothing else, no quick report", async () => {
     const { store } = await shown([chatelet]);
-    const p = dotAt("La Défense");
-    await tap(p);
-    now += 100;
-    await fireEvent.pointerDown(place(), { ...pointer, clientX: p.x, clientY: p.y });
-    await fireEvent.pointerUp(place(), { ...pointer, clientX: p.x, clientY: p.y });
+    await tap(dotAt("La Défense"));
+    const q = dotAt("Pont de Sèvres");
+    await fireEvent.pointerDown(place(), { ...pointer, clientX: q.x, clientY: q.y });
+    await fireEvent.pointerUp(place(), { ...pointer, clientX: q.x, clientY: q.y });
     await fireEvent.click(place(), { detail: 2 });
     await fireEvent.dblClick(place());
-    expect([store.isRevealed, store.placePick, store.isReportMenuShown]).toEqual([false, "La Défense", false]);
-    now += 300;
-    await tap(p);
-    expect(store.isRevealed).toBe(true);
-  });
-
-  it("a confirming click sequence doesn't open the quick report when it ends in a double-click", async () => {
-    const { store } = await shown([chatelet]);
-    const p = dotAt("La Défense");
-    await tap(p);
-    now += 400;
-    await tap(p);
-    await fireEvent.pointerDown(place(), { ...pointer, clientX: p.x, clientY: p.y });
-    await fireEvent.pointerUp(place(), { ...pointer, clientX: p.x, clientY: p.y });
-    await fireEvent.click(place(), { detail: 2 });
-    await fireEvent.dblClick(place());
-    expect([store.isRevealed, store.isReportMenuShown]).toEqual([true, false]);
+    expect([store.isRevealed, store.placePick, store.isReportMenuShown]).toEqual([true, "La Défense", false]);
   });
 });
 
 describe("revealed (ACs 16–19)", () => {
   async function confirmed(name: string) {
     const setup = await shown([chatelet, laDefense]);
-    await tap(dotAt(name));
-    now += 400;
     await tap(dotAt(name));
     return setup;
   }
@@ -208,7 +192,6 @@ describe("revealed (ACs 16–19)", () => {
     const answer = screen.getByTestId("study.place.answer");
     expect(answer.getAttribute("aria-label")).toBe("Châtelet");
     expect(screen.queryByTestId("study.place.pick")).toBeNull();
-    expect(screen.queryByTestId("study.place.selected")).toBeNull();
     expect(screen.getByTestId("study.place.result").textContent?.trim()).toBe("Right");
     expect(screen.getByTestId("study.back").contains(screen.getByTestId("study.place.result"))).toBe(true);
     expect(drawnTexts()).toContain("Châtelet");
@@ -235,9 +218,9 @@ describe("revealed (ACs 16–19)", () => {
     await fireEvent.click(screen.getByTestId("study.rate.good"));
     await settle();
     expect(api.review).toHaveBeenCalledWith(chatelet.id, "good");
-    // The next card starts unselected, hidden, fitted.
+    // The next card starts with no pick, hidden, fitted.
     expect(store.card?.id).toBe("la-defense");
-    expect(screen.queryByTestId("study.place.selected")).toBeNull();
+    expect(store.placePick).toBeNull();
     expect(place().getAttribute("aria-label")).toBe("Map of Paris metro");
     expect(place().getAttribute("data-value")).toBe("Zoom 100%");
   });
@@ -278,13 +261,9 @@ describe("revealed (ACs 16–19)", () => {
     await shown([chatelet]);
     expect(screen.getByTestId("study.place.station").classList).toContain("text-ink");
     await tap(dotAt("Les Halles"));
-    now += 400;
-    await tap(dotAt("Les Halles"));
     expect(place().getAttribute("data-value")).toBe("Zoom 100%");
-    // The framing waits 260 ms for the held screen's release (Pending: Inhale), then takes 250 ms.
-    await runFrames(250);
-    expect(place().getAttribute("data-value")).toBe("Zoom 100%");
-    await runFrames(135);
+    // The framing starts at once (nothing held to release) and takes 250 ms.
+    await runFrames(125);
     const halfway = Number(place().getAttribute("data-value")!.match(/\d+/)![0]);
     expect(halfway).toBeGreaterThan(100);
     expect(halfway).toBeLessThan(1600);
@@ -318,14 +297,6 @@ describe("revealed (ACs 16–19)", () => {
     expect(Number(target.getAttribute("cx"))).toBeCloseTo(dotAt("Châtelet").x, 6);
     expect(Number(target.getAttribute("cy"))).toBeCloseTo(dotAt("Châtelet").y, 6);
     expect(tinted()).toBe(false);
-  });
-
-  it("Show answer confirms the selection (AC 18)", async () => {
-    const { store } = await shown([chatelet]);
-    await tap(dotAt("La Défense"));
-    await press(" ");
-    expect(store.isRevealed).toBe(true);
-    expect(screen.getByTestId("study.place.pick")).toBeTruthy();
   });
 
   it("Show answer without a selection: the answer, no pick, no result text (AC 18)", async () => {
@@ -364,16 +335,7 @@ describe("zoom and gestures (ACs 12, 20)", () => {
     expect(await fireEvent.mouseDown(place(), { button: 0, clientX: 10, clientY: 10 })).toBe(false);
   });
 
-  it("the held pick's ring breathes in its own svg on its own layer, not in the map's", async () => {
-    await shown([chatelet]);
-    await tap(dotAt("La Défense"));
-    expect(place().querySelector(".inhale-ring")).toBeNull();
-    const ring = document.querySelector("circle.inhale-ring")!;
-    expect(Number(ring.getAttribute("cx"))).toBeCloseTo(dotAt("La Défense").x, 6);
-    expect(ring.closest("svg")!.classList.contains("will-change-transform")).toBe(true);
-  });
-
-  it("a right-click on the map opens the Study menu and selects nothing", async () => {
+  it("a right-click on the map opens the Study menu and picks nothing", async () => {
     const { store } = await shown([chatelet]);
     const p = dotAt("La Défense");
     await fireEvent.pointerDown(place(), { ...pointer, button: 2, clientX: p.x, clientY: p.y });

@@ -22,10 +22,10 @@ export const PLACE_ROAD: SizeRange = [0.75, 3];
 /** A station dot's diameter, ring included, and its ring. */
 export const PLACE_DOT: SizeRange = [3, 12];
 export const PLACE_DOT_RING: SizeRange = [0.75, 2.5];
-/** The selected (and the wrong pick's) mark: a solid dot with a paper halo, fixed at every zoom. */
+/** A pick's mark (a wrong station, a location card's pin): a solid dot with a paper halo, fixed at every zoom. */
 export const PLACE_SELECTED = 16;
 export const PLACE_SELECTED_HALO = 3;
-/** The ring around a held pick (Pending: Inhale), fixed: its diameter and stroke. */
+/** The ring around a location card's held pin (Pending: Inhale), fixed: its diameter and stroke. */
 export const PLACE_PENDING_RING = 34;
 export const PLACE_PENDING_RING_WIDTH = 1.5;
 export const PLACE_PICK_CROSS = 7;
@@ -34,7 +34,7 @@ export const PLACE_PICK_CROSS_WIDTH = 1.5;
 export const PLACE_HIT_RADIUS = 22;
 /** The reveal frames the answer and the pick with this much room to the frame's edges. */
 export const PLACE_FRAME_MARGIN = 44;
-/** Tapping the selected dot again confirms only this long (ms) after it was selected. */
+/** Tapping a location card's dropped pin confirms it only this long (ms) after it was dropped or moved. */
 export const PLACE_CONFIRM_DELAY = 300;
 /** A press that moves less than this (px) is a tap; more is a pan. */
 export const PLACE_TAP_SLOP = 5;
@@ -267,7 +267,7 @@ export function casingWidth(edge: MapEdge, zoom: number): number {
 // The rule, the same on iOS (all in frame px; a box "clears" another when they don't overlap):
 // 1. Landmarks (from `PLACE_MIN_PLACE_ZOOM`, minus `hidden_places`), in server order, each centred on its point: kept
 //    only if its box lies fully inside the frame inset by `PLACE_LABEL_INSET`, clears every station dot's box grown by
-//    `PLACE_DOT_CLEARANCE`, and, grown by `PLACE_LABEL_CLEARANCE`, clears every mark drawn (selected; answer, pick) and
+//    `PLACE_DOT_CLEARANCE`, and, grown by `PLACE_LABEL_CLEARANCE`, clears every mark drawn (answer, pick) and
 //    every landmark kept before it.
 // 2. Revealed names, the answer's then the pick's. Sides in order: the answer's right, left, above, below, then the
 //    diagonals upper-right, upper-left, lower-right, lower-left; the pick's the side opposite the answer's first
@@ -509,9 +509,9 @@ export function placeLabels(
   viewport: Viewport,
   frame: Size,
   measure: (name: string) => Size,
-  marks: { selected: PlaceMark | null; answer: NamedMark | null; pick: NamedMark | null },
+  marks: { answer: NamedMark | null; pick: NamedMark | null },
 ): { places: { name: string; rect: Rect }[]; answer: Rect | null; pick: Rect | null } {
-  const drawn = [marks.selected, marks.answer, marks.pick].filter((m) => m !== null);
+  const drawn = [marks.answer, marks.pick].filter((m) => m !== null);
   const candidates = visiblePlaces(map, hidden, viewport, frame, measure, drawn);
   if (!marks.answer) return { places: candidates, answer: null, pick: null };
   const strokes = trackSegments(map, viewport, frame);

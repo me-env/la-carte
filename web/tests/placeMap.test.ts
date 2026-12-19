@@ -366,21 +366,18 @@ describe("drawing", () => {
     const answer = { c: { x: 200, y: 200 }, diameter: 26, size };
     // A landmark where the answer's right-side name would go: the name goes left, the landmark stays.
     const right = tiny({ R: { x: 260, y: 200 } });
-    const a = placeLabels(right, [], view, frame, measure, { selected: null, answer, pick: null });
+    const a = placeLabels(right, [], view, frame, measure, { answer, pick: null });
     expect(a.answer!.x).toBe(200 - 17 - 60);
     expect(names(a.places)).toEqual(["R"]);
     // Landmarks on every side: the name keeps the right, and the landmark there is dropped.
     const all = tiny({ R: { x: 260, y: 200 }, L: { x: 140, y: 200 }, U: { x: 200, y: 175 }, D: { x: 200, y: 225 } });
-    const b = placeLabels(all, [], view, frame, measure, { selected: null, answer, pick: null });
+    const b = placeLabels(all, [], view, frame, measure, { answer, pick: null });
     expect(b.answer).toEqual(labelRect(answer.c, 26, size, "right"));
     expect(names(b.places)).toEqual(["L", "U", "D"]);
-    // Hidden: no names, landmarks clear the selected mark.
-    const c = placeLabels(right, [], view, frame, measure, {
-      selected: { c: { x: 260, y: 200 }, diameter: 22 },
-      answer: null,
-      pick: null,
-    });
-    expect(c).toEqual({ places: [], answer: null, pick: null });
+    // Hidden: no names, every landmark.
+    const c = placeLabels(right, [], view, frame, measure, { answer: null, pick: null });
+    expect(names(c.places)).toEqual(["R"]);
+    expect(c.answer).toBeNull();
   });
 
   // Châtelet answered, Les Halles picked: the reveal frames both at 16×. "Châtelet" and "Les Halles" in the label font

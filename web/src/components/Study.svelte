@@ -46,19 +46,18 @@
 
   onMount(() => store.load());
 
-  // Pending: Inhale (specs 051, 056): while a pick waits for its confirming tap the app root draws in about the pick's
-  // mark (`lib/inhale.ts`); a new pick re-targets it, and so does the end of a pan, pinch, wheel or key zoom (never
+  // Pending: Inhale (spec 056): while a location card's pin waits for its confirming tap the app root draws in about
+  // the pin (`lib/inhale.ts`); a moved pin re-targets it, and so does the end of a pan, pinch, wheel or key zoom (never
   // during one: the screen mustn't shift under the finger). Confirming releases it, anything else cancels it.
   // Haptics where the platform has them (Android): light on drop and move, firmer on confirm.
   const app = document.getElementById("app");
   let held = false;
   let retargetTimer = 0;
 
-  /** The pending pick's mark on screen: the selected station's dot or the dropped pin, at its centre. A document query
-   *  is safe: Study draws one card's map at a time, so at most one of these test ids is in the page, and it's read
-   *  after `tick()` (or a settled gesture), once the mark is drawn where the map put it. */
-  function holdOnPick() {
-    const mark = document.querySelector('[data-testid="study.place.selected"], [data-testid="study.geo.pin"]');
+  /** The dropped pin on screen, at its centre. A document query is safe: Study draws one card's map at a time, so at
+   *  most one pin is in the page, and it's read after `tick()` (or a settled gesture), once drawn where the map put it. */
+  function holdOnPin() {
+    const mark = document.querySelector('[data-testid="study.geo.pin"]');
     if (!app || !held || !mark) return;
     const box = mark.getBoundingClientRect();
     holdAt(app, { x: box.left + box.width / 2, y: box.top + box.height / 2 });
@@ -68,15 +67,15 @@
   function retargetAfter(ms: number) {
     if (!held) return;
     clearTimeout(retargetTimer);
-    retargetTimer = window.setTimeout(holdOnPick, ms);
+    retargetTimer = window.setTimeout(holdOnPin, ms);
   }
 
   $effect(() => {
     if (store.isPlacePending) {
-      void [store.placePick, store.geoPin]; // a moved pick re-targets
+      void store.geoPin; // a moved pin re-targets
       held = true;
       navigator.vibrate?.(10);
-      void tick().then(holdOnPick);
+      void tick().then(holdOnPin);
     } else if (held) {
       held = false;
       const confirmed = store.isRevealed;
@@ -224,8 +223,8 @@
   {#if detail}<p class="text-subheadline text-ink-secondary">{detail}</p>{/if}
 {/snippet}
 
-<!-- On a place or location card the screen is the card's paper. While a dot is selected or a pin dropped (specs 051,
-     056) the app root inhales (above); under Reduce Motion the paper takes the place tint instead (`place-pending`). -->
+<!-- On a place or location card the screen is the card's paper. While a location card's pin waits (spec 056) the app
+     root inhales (above); under Reduce Motion the paper takes the place tint instead (`place-pending`). -->
 <div
   class={[
     "h-dvh md:grid md:place-items-center",

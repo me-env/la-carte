@@ -1,5 +1,5 @@
-// StudyStore on place cards (spec 051 decisions 4, 7; ACs 13–15, 18, 19, 21): select, move, confirm after 0.3 s,
-// reveal with or without a pick, the network map fetched once per version, retry; station map cards' maps (spec 052
+// StudyStore on place cards (spec 051 decisions 4, 7; ACs 13–15, 18, 19, 21): a tap on a dot picks it and reveals at
+// once, Show answer reveals with no pick, the network map fetched once per version, retry; station map cards' maps (spec 052
 // AC 12). A controlled clock (fake timers).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../src/lib/api";
@@ -28,50 +28,23 @@ async function loaded(cards: Card[], init: Partial<Parameters<typeof studyStore>
   return setup;
 }
 
-describe("selecting and confirming (decision 7)", () => {
-  it("a first tap selects: the tint is on, nothing is revealed or sent (AC 13)", async () => {
+describe("picking a dot (decision 7)", () => {
+  it("a tap picks and reveals at once: no pending state, nothing sent (ACs 13, 15; owner 2026-12-17)", async () => {
     const { store, api } = await loaded([chatelet]);
     store.selectPlace("Les Halles");
-    expect([store.placePick, store.isPlacePending, store.isRevealed]).toEqual(["Les Halles", true, false]);
+    expect([store.placePick, store.isRevealed, store.isPlacePending]).toEqual(["Les Halles", true, false]);
     expect(api.review).not.toHaveBeenCalled();
   });
 
-  it("another dot moves the selection and restarts the timer (AC 14)", async () => {
+  it("Show answer reveals with no pick (AC 18)", async () => {
     const { store } = await loaded([chatelet]);
-    store.selectPlace("Les Halles");
-    vi.advanceTimersByTime(1000);
-    store.selectPlace("Châtelet");
-    expect(store.placePick).toBe("Châtelet");
-    vi.advanceTimersByTime(299);
-    store.selectPlace("Châtelet");
-    expect(store.isRevealed).toBe(false);
-  });
-
-  it("the selected dot again confirms from 0.3 s on, not before (AC 15)", async () => {
-    const { store } = await loaded([chatelet]);
-    store.selectPlace("Châtelet");
-    vi.advanceTimersByTime(299);
-    store.selectPlace("Châtelet");
-    expect([store.isRevealed, store.placePick]).toEqual([false, "Châtelet"]);
-    vi.advanceTimersByTime(1);
-    store.selectPlace("Châtelet");
-    expect([store.isRevealed, store.placePick, store.isPlacePending]).toEqual([true, "Châtelet", false]);
-  });
-
-  it("Show answer confirms the selection, or reveals with no pick (AC 18)", async () => {
-    const withPick = await loaded([chatelet]);
-    withPick.store.selectPlace("Les Halles");
-    withPick.store.reveal();
-    expect([withPick.store.isRevealed, withPick.store.placePick]).toEqual([true, "Les Halles"]);
-    const gaveUp = await loaded([chatelet]);
-    gaveUp.store.reveal();
-    expect([gaveUp.store.isRevealed, gaveUp.store.placePick]).toEqual([true, null]);
+    store.reveal();
+    expect([store.isRevealed, store.placePick]).toEqual([true, null]);
   });
 
   it("once revealed, taps change nothing; on other cards they do nothing at all", async () => {
     const { store } = await loaded([chatelet]);
     store.selectPlace("Les Halles");
-    store.reveal();
     store.selectPlace("Cité");
     expect(store.placePick).toBe("Les Halles");
     const basic = await loaded([basicCard("a")]);
@@ -79,10 +52,9 @@ describe("selecting and confirming (decision 7)", () => {
     expect(basic.store.placePick).toBeNull();
   });
 
-  it("rating is the user's: nothing pre-selected, the next card starts unselected (AC 19)", async () => {
+  it("rating is the user's: nothing pre-selected, the next card starts with no pick (AC 19)", async () => {
     const { store, api } = await loaded([chatelet, laDefense]);
     store.selectPlace("Les Halles");
-    store.reveal();
     expect(api.review).not.toHaveBeenCalled();
     store.rate("hard");
     await settle();
@@ -95,7 +67,7 @@ describe("selecting and confirming (decision 7)", () => {
     ]);
   });
 
-  it("a reload that keeps the card keeps its selection", async () => {
+  it("a reload that keeps the card keeps its pick", async () => {
     const { store } = await loaded([chatelet]);
     store.selectPlace("Les Halles");
     store.refresh();

@@ -1,5 +1,5 @@
-// Pending: Inhale (spec 051 design notes, 056 "Pending on a location card"): the held root's anchor, the release and
-// cancel keyframes, and Reduce Motion letting go at once.
+// Pending: Inhale (spec 056 "Pending on a location card"; free placement only, owner 2026-12-17): the held root's
+// anchor, the release and cancel keyframes, and Reduce Motion letting go at once.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cancelFrames, holdAt, letGo, releaseFrames, RELEASE_MS, rootPoint } from "../src/lib/inhale";
 

@@ -119,8 +119,8 @@ export class StudyStore {
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, never rendered
   private areaMapsInFlight = new Set<string>();
 
-  /** A place card's pick: the dot selected (and when), then the one the reveal confirmed; it belongs to one card. */
-  private pick = $state<{ cardId: string; name: string; at: number } | null>(null);
+  /** A place card's pick: the dot tapped, which revealed the card; it belongs to one card. */
+  private pick = $state<{ cardId: string; name: string } | null>(null);
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping, never rendered
   private mapsInFlight = new Set<string>();
 
@@ -206,7 +206,7 @@ export class StudyStore {
     );
   }
 
-  /** The station picked on the live place card: selected while hidden, confirmed once revealed (spec 051). */
+  /** The station picked on the live place card (spec 051): tapping it revealed the card. */
   get placePick(): string | null {
     return this.pick !== null && this.pick.cardId === this.card?.id ? this.pick.name : null;
   }
@@ -216,9 +216,9 @@ export class StudyStore {
     return this.pin !== null && this.pin.cardId === this.card?.id ? this.pin.point : null;
   }
 
-  /** A dot is selected or a pin dropped, not yet confirmed: the card takes the place tint. */
+  /** A location card's pin is dropped, not yet confirmed: the screen inhales (the place tint under Reduce Motion). */
   get isPlacePending(): boolean {
-    return (this.placePick !== null || this.geoPin !== null) && !this.isRevealed && this.revisiting === null;
+    return this.geoPin !== null && !this.isRevealed && this.revisiting === null;
   }
 
   /** The area map a location card is drawn on, once loaded. */
@@ -420,8 +420,8 @@ export class StudyStore {
 
   // ---------- Studying ----------
 
-  /** A tap on a place card's dot (decision 7): selects it, moves the selection, or, on the selected dot at least
-   *  `PLACE_CONFIRM_DELAY` after selecting it, confirms it (the reveal). A quick double tap only selects. */
+  /** A tap on a place card's dot (decision 7): picks it and reveals at once. Choosing among drawn dots is hard to
+   *  misclick, so there's no confirming tap (owner, 2026-12-17); only a free pin asks for one. */
   selectPlace(name: string) {
     const card = this.card;
     if (
@@ -434,12 +434,8 @@ export class StudyStore {
       this.revisiting !== null
     )
       return;
-    const now = Date.now();
-    if (this.placePick === name) {
-      if (now - this.pick!.at >= PLACE_CONFIRM_DELAY) this.reveal();
-      return;
-    }
-    this.pick = { cardId: card.id, name, at: now };
+    this.pick = { cardId: card.id, name };
+    this.reveal();
   }
 
   /** Whether the live card is a hidden location card asking to place it, with nothing else under way. */
