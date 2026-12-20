@@ -236,15 +236,13 @@ final class MarketingUITests: XCTestCase {
     let place = el(app, "study.place")
     XCTAssertTrue(place.waitFor(timeout: 10), "La Défense: no place map")
     settle(1)
-    // Decision 6 (051): a unit point of the network map → screen at 1×; tap once to select, again to confirm.
+    // Decision 6 (051): a unit point of the network map → screen at 1×. Owner decision 2026-12-19: one tap on a
+    // station dot reveals at once (no selected state, no confirm tap; the Inhale is for location cards' free pin).
     let unit = PlaceMapUITests.stations["La Défense"]!, f = place.frame, s = min(f.width, f.height) / 2
-    let dot = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
-      .withOffset(CGVector(dx: f.midX + unit.x * s, dy: f.midY + unit.y * s))
-    dot.tap()
-    XCTAssertTrue(el(app, "study.place.selected").waitFor(timeout: 3), "La Défense not selected")
-    settle()
-    dot.tap()
+    app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+      .withOffset(CGVector(dx: f.midX + unit.x * s, dy: f.midY + unit.y * s)).tap()
     waitForLabel(el(app, "study.place.result"), "Right")
+    waitForLabel(el(app, "study.place.answer"), "La Défense")
     XCTAssertTrue(el(app, "study.rate.good").waitFor(timeout: 5), "no rating row on the place card")
     settle(1.2)
     snapshot("store-14-place-right", appearance: look)
