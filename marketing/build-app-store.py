@@ -55,7 +55,7 @@ FRAME = {  # per scheme: hairline colour, its width (px), accent pink, the phone
 EDGE_COLOR, EDGE, PINK, SHADOW = FRAME["edge_color"], FRAME["edge"], FRAME["pink"], FRAME["shadow"]
 HOME = 2815  # px @3x: from here down, the home indicator band, painted over (it shows on some screens only)
 DECK_END = 2492  # px @3x: the gap above the deck's "Capital of Australia?" row, cut by the home band: ends on Jupiter
-SETTINGS_END = 2330  # px @3x: under the Ask AI footer: Privacy Policy / Delete Account (off-message) painted out
+SETTINGS_END = 2275  # px @3x: under the Ask AI footer: Privacy Policy / Delete Account (off-message) painted out
 # Settings' bar shows the scrolled-away section headers blurred under it (scroll-edge effect): its rows are repainted
 # in their own colour, sampled right of the title (the bar is a soft vertical gradient), except the close button and
 # the title, between the sheet's edges on that row (not the grey behind its rounded top corners).
