@@ -78,7 +78,7 @@ v1.0.9..v1.0.11). When a later version goes live, the next What's New keeps only
 ```
 - Streak reminder: turn it on in Settings and pick a time. If you have a streak going and haven't reviewed that day, you get one notification. Missing one day a week doesn't end your streak.
 - Station maps zoom: pinch out to see where the area sits in the whole network, pan around, pinch back in.
-- Place stations on the Paris metro map: zoom and pan, tap a station to pick it, tap again to confirm.
+- Place stations on the Paris metro map: zoom and pan, tap a station to place it.
 - On the web app: import your Anki decks, with their review history.
 ```
 
