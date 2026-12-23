@@ -61,7 +61,7 @@ The design-system gallery tiles of A–D follow by themselves.
      station is in the clear area at 1×. The pan clamp keeps 051's formula on that fitted view.
    - Slot cap: at 1× the slot never shows past the base map's ±1.6 units (051 decision 5's clip): each side of the
      slot is at most `3.2 · s`, centred; past it is paper. (A wide desktop stage would otherwise show roads ending
-     on a straight line.)
+     on a straight line.) Exact per-side rule, fades and clamp: Design notes N1.
    - Reveal framing: 051's 44 pt margins, measured from the clear area's edges. Revealed names (051's side order)
      and landmarks (`placeLabelInset`) must be inside the clear area.
    - iOS `PlaceMap.Viewport` and web `Viewport` (`lib/placeMap.ts`) gain `insets` (default zero). B passes zero:
@@ -122,7 +122,7 @@ Web: `--color-map-sea`, `--color-map-coast`, `--color-map-park`, `--color-map-ro
 |---|---|---|
 | 1 | Hidden place card (Châtelet): `study.place` spans the screen's width (iOS 0…screen width ± 1 pt; web the stage width + 48 px, or the cap of AC 3) with no border, hairline or rounded corner; each of its four edges fades to the paper (the pixels on the slot's outermost row and column equal the paper) | UI (both, screenshot) |
 | 2 | Fitted view (1×), Paris fixture, frames 390×500 and 1280×700 (web top fade 128): every station dot centre lies in the clear area | unit (both) |
-| 3 | At 1× the slot shows no point beyond ±1.6 units (slot capped at `3.2·s` per side, centred) on a 1600×700 frame; uncapped on 390×500 | unit (both) |
+| 3 | At 1× and at any zoom/pan the visible slot shows no point beyond ±1.6 units (Design notes N1). 1600×700 frame (fades 80/80, `fadeX` 112): `s` = 270, slot width capped to 864, height uncapped, all fades nominal. 390×500 (fades 80/80/48): `s` = 147, width uncapped, height capped to 470.4 (fades stay 80). 390×440: uncapped both ways. 640×420 with the 128 top fade: `s` = 106, slot 339.2 × 339.2, all four fades 63.6 (= 0.6·s) | unit (both) |
 | 4 | Revealed wrong pick (Châtelet answer, a far pick): the framing keeps answer and pick ≥ 44 pt inside the clear area; both names lie inside the clear area | unit (both) |
 | 5 | On the hidden place card a drag starting in the screen's left 20 pt is the back swipe (038), not a pan | UI (iOS) |
 | 6 | Hidden zoomable map card (052, Châtelet): the 340 square has no border, hairline or radius; the map drawing fades over its outer 20 pt; `study.map.target`, the offered names and edge roundels are fully opaque; 052 AC 5 (start framing) still passes | UI (both, screenshot) + existing unit |
@@ -171,6 +171,50 @@ None.
 ## Accessibility identifiers
 No new ones. Existing: `study.place`, `study.place.pick`, `study.place.answer`, `study.geo.pin`,
 `study.place.loading`, `study.place.retry`, `study.map`, `study.map.target`.
+
+## Design notes (design-lead check, 2026-12-23)
+Checked against main (`GeoMap.swift` `.mapCardFrame()`, `Theme.swift`, `PlaceMap*.swift`, `StationMap.swift`,
+`GeoShape.swift`; web `app.css`, `TransitCard.svelte`, `LocationCard.svelte`, `StationMap.svelte`). Every token
+value in the table above matches both clients today; fade sizes, shaping constants (`GeoShape.lakeTolerance` 1.5,
+`minLake` 12, `grid` 6, `landTolerance` 0.25, `smoothing` 3, `zoomBucket`) are the shipped ones. Three points were
+ambiguous; these notes are binding.
+
+**N1. Slot cap, precisely (A only).** Decision 2's cap applies per side, in this order:
+1. From the frame and its nominal fades (top 80, or 128 on web `md`+; bottom 80; sides `fadeX(frame width)`),
+   compute the clear area, `s = min(clearW, clearH) / 2` and the fitted centre `c` (the clear area's centre). These
+   two never change afterwards.
+2. Each of the four visible-slot edges is the nearer of the frame's edge and the base's edge, `c ± 1.6·s` on that
+   axis. Past it: paper (nothing drawn, no hit testing needed: no station lies there).
+3. A capped side's fade starts at the capped edge and is `min(nominal, 0.6·s)`; an uncapped side keeps its nominal
+   fade. So the base's straight clip at ±1.6 always lies at opacity 0, and the clear area (visible slot minus its
+   actual fades) still holds −1…1: AC 2 holds without recomputing `s`.
+4. Pan clamp: at any zoom the visible slot shows nothing outside what it shows at 1× (051's rule, measured on the
+   visible slot, not the frame).
+5. Reveal framing (44 pt) and label bounds use that clear area.
+Implementation: iOS `.mapCardFrame()` gains optional per-side fade lengths (default = 056's, so D is untouched) and
+the place card frames `PlaceMap` at the visible slot; web sets the visible slot's size/offset and its fades through
+CSS variables on the `map-fade-*` utilities (`--map-fade-top`, `--map-fade-bottom`, `--map-fade-x`, defaults as
+today). Both clients compute N1 in the viewport helper (`PlaceMap.Viewport` / `lib/placeMap.ts`), one function,
+unit-tested by AC 3.
+
+**N2. No shore along the base's clip.** Water rings clipped at ±1.6 (051 decision 5) have a straight edge there; its
+shore must never be stroked. Stroke the shore clipped to the ±1.6 box inset by `GEO_SHORE` (1.5 pt, in units at the
+bucket); the fill is not clipped. Applies to A, B, D (C's square already ends at its own clip, but use the same
+helper). AC 7's screenshots: no straight blue line at any slot edge.
+
+**N3. Square fade on B, layering.** Use C's mechanism, not an outer modifier (a modifier would fade the labels too):
+iOS the `StationMap.fade` pattern (two nested gradient masks on the drawing layers inside `PlaceMap`, only when it
+runs as a map card), web two nested SVG `<mask>`s as in `StationMap.svelte` (CSS `mask-image` on SVG children is
+not reliable in Chromium). Masked on B: parks, water + shores, roads, casings, tracks, dots. Unmasked: target ring,
+offered names, edge roundels, landmark labels. C stays as it is today (its dots unmasked; they sit inside its
+±1.14 clip). B and C both: no clip shape, no stroke, no radius.
+
+**Inhale scope (confirmed).** A never pends: a dot tap answers and reveals at once (`placeStationTapped` →
+reveal, medium impact, as on main). Inhale and its Reduce Motion `placeTint` fallback exist only on a free pin
+(D on Paris; France/world unchanged). Nothing in this spec adds or removes a pending state.
+
+**Not changed here:** label placement rules other than their bounds (051's side order, `placeLabelInset`), line
+colours, dot sizes, the place card's height (still "the height left", not 054's 470), the gesture model.
 
 ## Out of scope
 - 054's other rows (median start view, fixed 470 pt map height on the place card, roundels under the map).
