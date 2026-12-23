@@ -200,6 +200,49 @@ final class StudyUITests: XCTestCase {
     }
   }
 
+  /// Spec 059 AC 2/3 corner case: an inactive-only trip (Control Center, no `.background`) while offline turns the
+  /// screen to loading; the return to `.active` must reload, not stay stuck on loading. The API comes back while
+  /// Control Center is open, so the card must show well before the 30 s offline timer. Light + dark.
+  @MainActor
+  func testStudy_offlineControlCenterPeekReloads() throws {
+    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let card = StubJSON.card(id: "33333333-3333-3333-3333-333333333333", front: "gratitude", back: "thank you")
+      let server = StubAPIServer { request in
+        if request.path.hasPrefix("/cards/due") { return .init(body: StubJSON.cards([card])) }
+        if request.path.hasPrefix("/stats") { return .init(body: StubJSON.stats(total: 1, nextDue: nil)) }
+        return .init(status: 404, body: "{}")
+      }
+      try server.start()
+      server.stop()
+      let app = launch(api: .live(server.url))
+      assertOffline(app)
+
+      // Control Center: drag down from the top-right corner.
+      let top = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.005))
+      top.press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.6)))
+      Thread.sleep(forTimeInterval: 1.5)
+      snapshot("study-control-center", appearance: appearance)
+      try server.start()
+      // Close it: drag up from the bottom of Control Center.
+      let bottom = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97))
+      bottom.press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)))
+
+      // `study.card` also exists on the blank loading screen: wait for the front's text.
+      let requestsBefore = server.requests.count
+      let shown = poll(timeout: 8) { self.el(app, "study.front").exists && self.el(app, "study.front").label == "gratitude" }
+      XCTAssertTrue(shown, "no card 8 s after Control Center closed: stuck in loading? (\(appearance), "
+                    + "\(server.requests.count - requestsBefore) requests since)")
+      XCTAssertEqual(app.state, .runningForeground, "the app is not in front after closing Control Center")
+      assertFront(app, "gratitude", remaining: "1 to review")
+      Thread.sleep(forTimeInterval: 0.5)  // let the card's fade-in finish before the screenshot
+      snapshot("study-control-center-recovered", appearance: appearance)
+      app.terminate()
+      server.stop()
+    }
+  }
+
   // MARK: - Live API (criterion 10)
 
   /// #10: scripts/e2e.sh seeds `greeting`/`hello` then `gratitude`/`thank you`. Reveal + rate good twice →
