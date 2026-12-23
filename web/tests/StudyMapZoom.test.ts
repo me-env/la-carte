@@ -250,6 +250,8 @@ describe("the square fade (spec 057 AC 6, design notes N3, N7)", () => {
     for (const selector of ["path.fill-map-sea", "path.fill-map-park", "path.stroke-map-road"])
       expect(horizontal.querySelector(selector)).not.toBeNull();
     expect(map().querySelector(".stroke-map-coast")).toBeNull();
+    // No base fade (N8) in the square: it never shows the base's ±1.6 edge.
+    expect(map().querySelector(".stop-place-paper")).toBeNull();
     expect(horizontal.querySelectorAll('[data-testid="study.place.stroke"]').length).toBeGreaterThan(0);
     expect(horizontal.querySelectorAll('[data-testid="study.place.dot"]').length).toBeGreaterThan(0);
     // Opaque: the target, the names, the roundels.

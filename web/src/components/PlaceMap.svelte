@@ -145,7 +145,9 @@
   const shaped = $derived(frame.width > 0 ? cityBase(map.base, 1 / pxPerUnit(frame, zoomBucket(zoom))) : null);
   const parks = $derived(shaped ? shaped.parks.map((rings) => unitPath(rings, true)) : []);
   const water = $derived(shaped ? shaped.water.map((rings) => unitPath(rings, true)) : []);
-  /** The base fade (N8), one rect per side in unit coordinates: paper at ±1.6 (`from`), clear at ±1.2 (`to`). */
+  /** The base fade (N8), one rect per side in unit coordinates: paper at ±1.6 (`from`), clear at ±1.2 (`to`). The tall
+   *  frame only: the square never shows the base's edge (its half side is `s`, the edge 1.6·s out, and a pan never
+   *  shows more than 1× does), and in its SVG masks Chromium stalled on the gradient rects (E2E, 4 parallel workers). */
   const [reach, band] = [PLACE_BASE_REACH, PLACE_BASE_REACH - PLACE_BASE_CLEAR];
   const baseFades = [
     { side: "left", x: -reach, y: -reach, width: band, height: 2 * reach, from: [0, 0], to: [1, 0] },
@@ -153,6 +155,7 @@
     { side: "top", x: -reach, y: -reach, width: 2 * reach, height: band, from: [0, 0], to: [0, 1] },
     { side: "bottom", x: -reach, y: reach - band, width: 2 * reach, height: band, from: [0, 1], to: [0, 0] },
   ] as const;
+  const drawnFades = $derived(edge === "tall" ? baseFades : []);
 
   $effect(() => {
     if (!svg) return;
@@ -520,7 +523,7 @@
     {@attach zoomListeners}
   >
     <defs>
-      {#each baseFades as { side, from, to } (side)}
+      {#each drawnFades as { side, from, to } (side)}
         <linearGradient id="{id}-base-{side}" x1={from[0]} y1={from[1]} x2={to[0]} y2={to[1]}>
           <stop offset="0" class="stop-place-paper" />
           <stop offset="1" class="stop-place-paper" stop-opacity="0" />
@@ -565,7 +568,7 @@
             {#each water as d, i (i)}
               <path class="fill-map-sea" fill-rule="evenodd" {d} />
             {/each}
-            {#each baseFades as { side, ...rect } (side)}
+            {#each drawnFades as { side, ...rect } (side)}
               <rect x={rect.x} y={rect.y} width={rect.width} height={rect.height} fill="url(#{id}-base-{side})" />
             {/each}
             {#each drawn.casings as d, i (i)}
