@@ -486,7 +486,9 @@ public struct StudyFeature {
 
       case let .editSaveResponse(result, previous):
         state.isSavingEdit = false
-        guard state.cards[id: previous.id] != nil else { return .none }
+        // `.active` skips its reload while an edit saves: after an offline return, nothing else would load (spec 059).
+        let reload = state.phase == .loading ? fetchQueue(&state) : .none
+        guard state.cards[id: previous.id] != nil else { return reload }
         switch result {
         case let .success(card):
           state.cards[id: card.id] = card
@@ -494,7 +496,7 @@ public struct StudyFeature {
           state.cards[id: previous.id] = previous
           state.editFailed = true
         }
-        return .none
+        return reload
 
       case let .ratingTapped(rating):
         if state.revisiting != nil { return rerate(rating, state: &state) }

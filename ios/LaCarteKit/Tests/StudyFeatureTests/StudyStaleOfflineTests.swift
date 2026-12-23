@@ -392,6 +392,36 @@ struct StudyStaleOfflineTests {
     }
   }
 
+  // AC 2: `.active` skips its reload while an edit saves; the save's response loads instead, so the return never
+  // stays on loading.
+  @Test func anEditSavedDuringTheReturnStartsTheLoad() async {
+    var state = StudyFeature.State()
+    state.cards = [cards[0]]
+    state.phase = .offline
+    state.isSavingEdit = true
+    let store = TestStore(initialState: state) {
+      StudyFeature()
+    } withDependencies: { [cards] in
+      $0.date = .constant(Date(timeIntervalSince1970: 1_767_225_600))
+      $0.apiClient.isConfigured = { true }
+      $0.apiClient.stats = { .plain }
+      $0.apiClient.dueCards = { _ in cards }
+    }
+
+    await store.send(.scenePhaseChanged(.inactive)) {
+      $0.phase = .loading
+    }
+    await store.send(.scenePhaseChanged(.active))
+    await store.send(.editSaveResponse(.success(cards[0]), previous: cards[0])) {
+      $0.isSavingEdit = false
+    }
+    await store.receive(\.queueResponse) {
+      $0.ladder = Ladder(stats: .plain)
+      $0.cards = IdentifiedArray(uniqueElements: self.cards)
+      $0.phase = .studying
+    }
+  }
+
   // AC 2: the full trip through the background.
   @Test func inactiveBackgroundActiveReloadsToTheCard() async {
     var state = StudyFeature.State()
