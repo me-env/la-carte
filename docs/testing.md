@@ -102,6 +102,10 @@ the same as a plain run: screenshots in `qa/screenshots/<run>/`, one merged `<ru
   exit code is non-zero (65 if nothing else failed).
 - **When:** 8+ tests or about 4 min of runtime; below that run plainly (each shard costs ~1 min of fixed overhead).
 - **N** defaults to, and is capped by, the free UI simulators; with one free (busy pool) it is a plain run.
+- **Run name vs N:** a run name starting with `-` is refused (exit 2), here and in a plain run. A number right after
+  `--split` is N unless no run name follows it (end of args or a `-…` token): then it is the run name, so
+  `--split 057 -only-testing:…` is run `057` with the default N. Give both as `--split 3 057 …`. Check the parsing
+  without a simulator: `scripts/test-ui-args.sh` (`UI_PARSE_ONLY=1` prints what the scripts parsed).
 - **`--wait`:** N defaults to `UI_POOL_SIZE` and is capped only by it and the test count; the `🔀 N shards, W waiting`
   line says how many start without a simulator. Those wait for a slot (up to `LOCK_TIMEOUT`, one `[k] 🔒` line each).
   A shard that gets none counts as `N not run (no simulator within <s>s)`, is not retried, and the exit code is 75.
