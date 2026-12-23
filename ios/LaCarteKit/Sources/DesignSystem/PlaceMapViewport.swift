@@ -44,7 +44,7 @@ extension PlaceMap {
 
     /// A tap selects the nearest dot this close: half a 44 pt target, whatever the dot's drawn size.
     static let hitRadius: CGFloat = 22
-    /// What the reveal framing keeps clear around the answer and the pick.
+    /// What the reveal framing keeps clear around the answer and the pick, at most.
     static let framingMargin: CGFloat = 44
 
     /// The frame inset by its fades.
@@ -62,6 +62,9 @@ extension PlaceMap {
     /// One screen point in units at the zoom's half-octave bucket: what base layers are shaped for (spec 056, 057), so
     /// they're rebuilt as the map zooms, never per frame.
     var unitsPerPt: Double { 1 / (fittedScale * GeoShape.zoomBucket(zoom)) }
+    /// The reveal framing's margin (spec 057 N4): `framingMargin`, less in a small clear area, so the room left around
+    /// the centre is never negative.
+    var revealMargin: CGFloat { min(Self.framingMargin, min(clear.width, clear.height) / 4) }
 
     func point(_ x: Double, _ y: Double) -> CGPoint {
       CGPoint(x: mid.x + (x - center.x) * scale, y: mid.y + (y - center.y) * scale)
@@ -107,11 +110,16 @@ extension PlaceMap {
       return next
     }
 
-    /// A place map's visible slot in a `frame` with these nominal `fades` (spec 057 N1), and the slot's own fades. The
-    /// fitted scale `s` and centre `c` come from the frame's clear area; each side of the slot is the nearer of the
+    /// A place map's visible slot in a `frame` with these nominal `fades` (spec 057 N1, N4), and the slot's own fades.
+    /// The top and bottom fades first shrink with a short frame, to `max(placeFadeMin, placeFadeFraction · height)`.
+    /// The fitted scale `s` and centre `c` come from the frame's clear area; each side of the slot is the nearer of the
     /// frame's edge and the base's, `c ± 1.6·s`, past which there is only paper; a side so capped fades over
-    /// `min(nominal, 0.6·s)`, so the base's straight edge lies at opacity 0 and the slot's clear area still holds −1…1.
-    public static func slot(in frame: CGSize, fades: EdgeInsets) -> (frame: CGRect, fades: EdgeInsets) {
+    /// `min(fade, 0.6·s)`, so the base's straight edge lies at opacity 0 and the slot's clear area still holds −1…1.
+    public static func slot(in frame: CGSize, fades nominal: EdgeInsets) -> (frame: CGRect, fades: EdgeInsets) {
+      let short = max(Theme.Station.placeFadeMin, Theme.Station.placeFadeFraction * frame.height)
+      var fades = nominal
+      fades.top = min(fades.top, short)
+      fades.bottom = min(fades.bottom, short)
       let fitted = Viewport(size: frame, insets: fades)
       let s = fitted.fittedScale
       let (c, reach) = (fitted.mid, PlaceMap.baseBound * s)
@@ -161,13 +169,13 @@ extension PlaceMap {
     }
 
     /// The revealed view (spec 051 decision 7, as the manager amended it): centred on the answer and the pick, at the
-    /// largest zoom that keeps both `framingMargin` inside the clear area, so a near miss zooms in until the two marks
+    /// largest zoom that keeps both `revealMargin` inside the clear area, so a near miss zooms in until the two marks
     /// stand apart; the answer alone (no pick, or right) keeps the current zoom. Then clamped.
     func framing(answer: NetworkMapStation, pick: NetworkMapStation?) -> Viewport {
       let other = pick ?? answer
       let middle = CGPoint(x: (answer.x + other.x) / 2, y: (answer.y + other.y) / 2)
       func fit(_ half: CGFloat, _ offset: Double) -> CGFloat {
-        offset == 0 ? .infinity : (half - Self.framingMargin) / (abs(offset) * fittedScale)
+        offset == 0 ? .infinity : (half - revealMargin) / (abs(offset) * fittedScale)
       }
       var next = self
       let fitted = min(fit(clear.width / 2, answer.x - middle.x), fit(clear.height / 2, answer.y - middle.y))

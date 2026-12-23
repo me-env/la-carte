@@ -45,20 +45,43 @@ struct SoftMapTests {
     Self.expectClose(phone.frame.minY, 14.8, "phone top")
     #expect(phone.fades == Self.fades(x: 48))
 
-    // 390 × 440: uncapped both ways.
+    // 390 × 440: fades 79.2/79.2/48 (N4), uncapped both ways.
     let short = Viewport.slot(in: CGSize(width: 390, height: 440), fades: Theme.Station.mapCardFades(width: 390))
     #expect(short.frame == CGRect(x: 0, y: 0, width: 390, height: 440))
-    #expect(short.fades == Self.fades(x: 48))
+    Self.expectClose(short.fades.top, 79.2, "short top")
+    Self.expectClose(short.fades.bottom, 79.2, "short bottom")
+    #expect(short.fades.leading == 48 && short.fades.trailing == 48)
 
-    // 640 × 420 with the web's 128 top fade: s = 106, slot 339.2 × 339.2, all four fades 63.6 (0.6·s).
+    // 640 × 420, the web's 128 top: fades 75.6/75.6/64, s = 134.4, width capped to 430.08 (side fades 64).
     let desk = Viewport.slot(in: CGSize(width: 640, height: 420), fades: Self.fades(top: 128, x: 64))
-    Self.expectClose(desk.frame.width, 339.2, "desk width")
-    Self.expectClose(desk.frame.height, 339.2, "desk height")
-    Self.expectClose(desk.frame.midX, 320, "desk centre x")
-    Self.expectClose(desk.frame.midY, 234, "desk centre y")
-    for fade in [desk.fades.top, desk.fades.leading, desk.fades.bottom, desk.fades.trailing] {
-      Self.expectClose(fade, 63.6, "desk fade")
-    }
+    Self.expectClose(desk.frame.width, 430.08, "desk width")
+    #expect(desk.frame.minY == 0 && desk.frame.height == 420)
+    Self.expectClose(desk.fades.top, 75.6, "desk top")
+    Self.expectClose(desk.fades.bottom, 75.6, "desk bottom")
+    #expect(desk.fades.leading == 64 && desk.fades.trailing == 64)
+
+    // 640 × 273, the web's 128 top: fades 49.14/49.14, s = 87.36, width capped to 279.552 with side fades 52.416
+    // (0.6·s), height uncapped, reveal margin 43.68.
+    let low = Viewport.slot(in: CGSize(width: 640, height: 273), fades: Self.fades(top: 128, x: 64))
+    Self.expectClose(low.frame.width, 279.552, "low width")
+    Self.expectClose(low.frame.midX, 320, "low centre x")
+    #expect(low.frame.minY == 0 && low.frame.height == 273)
+    Self.expectClose(low.fades.top, 49.14, "low top")
+    Self.expectClose(low.fades.bottom, 49.14, "low bottom")
+    Self.expectClose(low.fades.leading, 52.416, "low sides")
+    Self.expectClose(low.fades.trailing, 52.416, "low sides")
+    let lowViewport = Self.slotViewport(CGSize(width: 640, height: 273), fades: Self.fades(top: 128, x: 64))
+    Self.expectClose(lowViewport.revealMargin, 43.68, "low margin")
+  }
+
+  /// N4: an iPhone SE's short place slot (375 × 300) gets 54/54/48 fades and `s` = 96.
+  @Test func aShortSlotShrinksItsTopAndBottomFades() {
+    let viewport = Self.slotViewport(CGSize(width: 375, height: 300), fades: Theme.Station.mapCardFades(width: 375))
+    Self.expectClose(viewport.insets.top, 54, "top")
+    Self.expectClose(viewport.insets.bottom, 54, "bottom")
+    #expect(viewport.insets.leading == 48)
+    Self.expectClose(viewport.fittedScale, 96, "s")
+    #expect(viewport.revealMargin == 44)
   }
 
   /// N1 3: the slot's own clear area keeps the frame's `s` and centre, so −1…1 is still the fitted view.
@@ -68,15 +91,17 @@ struct SoftMapTests {
       Self.expectClose(viewport.fittedScale, s, "s in \(frame)")
     }
     let desk = Self.slotViewport(CGSize(width: 640, height: 420), fades: Self.fades(top: 128, x: 64))
-    Self.expectClose(desk.fittedScale, 106, "s on the desk")
+    Self.expectClose(desk.fittedScale, 134.4, "s on the desk")
     Self.expectClose(desk.point(0, 0).x, desk.size.width / 2, "desk centre")
+    let low = Self.slotViewport(CGSize(width: 640, height: 273), fades: Self.fades(top: 128, x: 64))
+    Self.expectClose(low.fittedScale, 87.36, "s on the low desk")
   }
 
   /// AC 3: at 1× and at any zoom or pan the slot shows nothing beyond ±1.6 units.
   @Test func theSlotNeverShowsPastTheBase() {
     let frames = [
       CGSize(width: 1600, height: 700), CGSize(width: 390, height: 500), CGSize(width: 390, height: 440),
-      CGSize(width: 1280, height: 700),
+      CGSize(width: 1280, height: 700), CGSize(width: 640, height: 273), CGSize(width: 375, height: 300),
     ]
     for frame in frames {
       let fitted = Self.slotViewport(frame, fades: Theme.Station.mapCardFades(width: frame.width))
@@ -106,6 +131,7 @@ struct SoftMapTests {
       (CGSize(width: 390, height: 500), Theme.Station.mapCardFades(width: 390)),
       (CGSize(width: 1280, height: 700), Theme.Station.mapCardFades(width: 1280)),
       (CGSize(width: 1280, height: 700), Self.fades(top: 128, x: Theme.Station.mapCardFadeX(width: 1280))),
+      (CGSize(width: 640, height: 273), Self.fades(top: 128, x: 64)),
     ]
     for (frame, fades) in cases {
       let viewport = Self.slotViewport(frame, fades: fades)
@@ -118,15 +144,21 @@ struct SoftMapTests {
 
   // MARK: AC 4
 
-  /// AC 4: a far wrong pick on Châtelet: the framing keeps both marks 44 pt inside the clear area, and both names lie
-  /// inside it.
+  /// AC 4: a far wrong pick on Châtelet: the framing keeps both marks the reveal margin inside the clear area at a zoom
+  /// of 1 or more, and both names lie inside it.
   @Test func theRevealFramesInTheClearArea() throws {
     let answer = try #require(Self.map.stations.first { $0.name == "Châtelet" })
     let pick = try #require(Self.map.stations.first { $0.name == "Balard" })
-    for frame in [CGSize(width: 390, height: 500), CGSize(width: 1280, height: 700)] {
-      let viewport = Self.slotViewport(frame, fades: Theme.Station.mapCardFades(width: frame.width))
-        .framing(answer: answer, pick: pick)
-      let margin = viewport.clear.insetBy(dx: 44 - 1e-9, dy: 44 - 1e-9)
+    let cases = [
+      (CGSize(width: 390, height: 500), Theme.Station.mapCardFades(width: 390), 44.0),
+      (CGSize(width: 1280, height: 700), Theme.Station.mapCardFades(width: 1280), 44),
+      (CGSize(width: 640, height: 273), Self.fades(top: 128, x: 64), 43.68),
+    ]
+    for (frame, fades, m) in cases {
+      let viewport = Self.slotViewport(frame, fades: fades).framing(answer: answer, pick: pick)
+      Self.expectClose(viewport.revealMargin, m, "margin in \(frame)")
+      #expect(viewport.zoom >= 1)
+      let margin = viewport.clear.insetBy(dx: m - 1e-9, dy: m - 1e-9)
       let a = viewport.point(answer.x, answer.y), p = viewport.point(pick.x, pick.y)
       #expect(margin.contains(a) && margin.contains(p), "\(frame): \(a), \(p) in \(viewport.clear)")
 
@@ -147,28 +179,24 @@ struct SoftMapTests {
     }
   }
 
+  /// AC 4 (N4): on the short 640 × 273 slot a near pick, 0.02 units off, zooms in past 1× until the two stand apart.
+  @Test func aNearPickZoomsInOnAShortSlot() throws {
+    let answer = try #require(Self.map.stations.first { $0.name == "Châtelet" })
+    let pick = NetworkMapStation(name: "Near", x: answer.x + 0.02, y: answer.y)
+    let viewport = Self.slotViewport(CGSize(width: 640, height: 273), fades: Self.fades(top: 128, x: 64))
+      .framing(answer: answer, pick: pick)
+    let a = viewport.point(answer.x, answer.y), p = viewport.point(pick.x, pick.y)
+    #expect(viewport.zoom > 1)
+    #expect(hypot(a.x - p.x, a.y - p.y) >= 20)
+  }
+
   // MARK: AC 8, N2
 
   /// One point of the 390 × 500 phone's fitted view (`s` = 147) at zoom buckets 1, 4 and 16.
   static let buckets: [Double] = [1, 4, 16]
   static func unitsPerPt(_ bucket: Double) -> Double { 1 / (147 * bucket) }
 
-  /// The sharpest turn's shorter segment, pt: 0 when no turn between consecutive segments of the closed ring is over
-  /// 90°.
-  static func sharpTurn(_ ring: [Double], unitsPerPt: Double) -> Double {
-    let points = stride(from: 0, to: ring.count - 1, by: 2).map { CGPoint(x: ring[$0], y: ring[$0 + 1]) }
-    let segments = zip(points, points.dropFirst() + points.prefix(1)).map { CGPoint(x: $1.x - $0.x, y: $1.y - $0.y) }
-    return zip(segments, segments.dropFirst() + segments.prefix(1)).reduce(0) { worst, pair in
-      let (u, v) = pair
-      guard u.x * v.x + u.y * v.y < 0 else { return worst }
-      return max(worst, min(hypot(u.x, u.y), hypot(v.x, v.y)) / unitsPerPt)
-    }
-  }
-
-  /// AC 8: rings under 12 pt across are dropped, the rest smoothed; ring and point counts the web matches. Smoothed:
-  /// no water turn sharper than 90° between segments a grid cell (6 pt) long, since its shore is stroked. Parks aren't
-  /// held to it: the grid snap leaves some zero-width spikes (a strip along a road folded onto itself), which fill
-  /// nothing and have no outline.
+  /// AC 8: rings under 12 pt across are dropped; polygon, ring and point counts as the web's.
   @Test func theCityBaseIsShapedLikeLakesAndLand() {
     let base = Self.map.base
     var counts: [String] = []
@@ -178,26 +206,21 @@ struct SoftMapTests {
       let water = shaped.water.flatMap(\.self), parks = shaped.parks.flatMap(\.self)
       let bigWater = base.water.flatMap(\.self).filter { GeoShape.extent($0) >= GeoShape.minLake * u }
       let bigParks = base.parks.flatMap(\.self).filter { GeoShape.extent($0) >= GeoShape.minLake * u }
-      #expect(water.count <= bigWater.count, "bucket \(bucket): small water dropped")
+      #expect(water.count == bigWater.count, "bucket \(bucket): every water ring 12 pt across kept, the rest dropped")
       #expect(parks.count <= bigParks.count, "bucket \(bucket): small parks dropped")
-      #expect(water.allSatisfy { $0.count >= 6 }, "bucket \(bucket): no water ring flattened to a line")
-      #expect(
-        water.allSatisfy { Self.sharpTurn($0, unitsPerPt: u) < GeoShape.grid }, "bucket \(bucket): water smoothed"
-      )
-      counts.append(
-        "\(Int(bucket)): water \(water.count) rings \(water.map(\.count).reduce(0, +) / 2) points, "
-          + "parks \(parks.count) rings \(parks.map(\.count).reduce(0, +) / 2) points"
-      )
+      func count(_ polygons: [[[Double]]]) -> [Int] {
+        [polygons.count, polygons.map(\.count).reduce(0, +), polygons.flatMap(\.self).map(\.count).reduce(0, +) / 2]
+      }
+      counts.append("\(Int(bucket)): water \(count(shaped.water)), parks \(count(shaped.parks))")
     }
     #expect(counts == Self.webCounts)
   }
 
-  /// AC 8: the counts the web's `shapeCityBase` must return on the same fixture and scales (water rings the lake
-  /// shaping flattens to under 3 points dropped, as here).
+  /// AC 8: the web's `shapeCityBase` on the same fixture and scales, (polygons, rings, points).
   static let webCounts = [
-    "1: water 25 rings 4080 points, parks 39 rings 536 points",
-    "4: water 121 rings 14848 points, parks 246 rings 5081 points",
-    "16: water 206 rings 38808 points, parks 293 rings 15919 points",
+    "1: water [17, 25, 4080], parks [39, 39, 536]",
+    "4: water [86, 123, 14852], parks [242, 246, 5081]",
+    "16: water [117, 206, 38808], parks [269, 293, 15919]",
   ]
 
   /// N2: the shore is kept to the base's clip inset by its own width.

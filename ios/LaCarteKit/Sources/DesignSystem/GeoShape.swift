@@ -226,13 +226,13 @@ enum GeoShape {
   }
 
   /// A city base's water and parks in the metro language (spec 057 decision 3), for every map drawn on 051's or 049's
-  /// base: water shaped as lakes, minus the slivers the simplification flattens to a line (their shore would stroke a
-  /// stray blue dash); parks as land, rings under `minLake` across dropped first. Roads stay raw.
+  /// base: water shaped as lakes (a canal thinner than the simplification folds to zero width and its shore draws it
+  /// as a line, N5); parks as land, rings under `minLake` across dropped first. Roads stay raw.
   static func cityBase(
     water: [[[Double]]], parks: [[[Double]]], unitsPerPt: Double
   ) -> (water: [[[Double]]], parks: [[[Double]]]) {
     (
-      water.map { lake($0, unitsPerPt: unitsPerPt).filter { $0.count >= 6 } }.filter { !$0.isEmpty },
+      water.map { lake($0, unitsPerPt: unitsPerPt) }.filter { !$0.isEmpty },
       parks.map { polygon in
         land(polygon.filter { extent($0) >= minLake * unitsPerPt }, unitsPerPt: unitsPerPt)
       }

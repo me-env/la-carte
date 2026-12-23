@@ -254,6 +254,10 @@ public enum Theme {
     public static func mapCardFadeX(width: CGFloat) -> CGFloat {
       min(max(48, 0.1 * width), 112)
     }
+    /// A short place map's top and bottom fades shrink to this fraction of its height, never under `placeFadeMin`
+    /// (spec 057 N4): the clear area keeps most of the slot.
+    public static let placeFadeFraction: CGFloat = 0.18
+    public static let placeFadeMin: CGFloat = 24
     /// The four nominal fades of a map card `width` wide.
     public static func mapCardFades(width: CGFloat) -> EdgeInsets {
       let x = mapCardFadeX(width: width)
