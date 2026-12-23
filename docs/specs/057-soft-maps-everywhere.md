@@ -42,7 +42,10 @@ The design-system gallery tiles of A–D follow by themselves.
      `clamp(48, 10 % of width, 112)` left and right, two nested masks (vertical around horizontal). Web: on `md` and
      up the top fade is the long one (`geo-fade-top-long`, 128 px), as 056's Paris map: the dense tracks dissolve
      before the station name and roundels. The left 20 pt strip stays the back swipe (038), as on 056 (the same
-     overlay). The place card's height is unchanged (051: the height left down to the result line).
+     overlay). The place card's height is unchanged on iOS and on web below `md` (051: the height left down to the
+     result line). On a short slot the top and bottom fades shrink with the slot (design notes N4). Web `md`+: the
+     place card's stage is 056's location-card stage height, `md:h-dvh` (as `geoCard` in `Study.svelte`; the width
+     stays `md:max-w-measure`), not `md:h-study`: the 640 × 680 column left the map ~273 px at 1280 × 800 (N4).
    - **Square map (B; C already):** 049's fade: 20 pt (`mapFade`) on all four sides of the 340 square, two nested
      masks, on the **map drawing only** (base, casings, tracks, dots). The target ring, offered names, edge roundels
      and landmark labels stay fully opaque (049's rule). Why not 056's depth: the square's whole layout is built on
@@ -62,7 +65,7 @@ The design-system gallery tiles of A–D follow by themselves.
    - Slot cap: at 1× the slot never shows past the base map's ±1.6 units (051 decision 5's clip): each side of the
      slot is at most `3.2 · s`, centred; past it is paper. (A wide desktop stage would otherwise show roads ending
      on a straight line.) Exact per-side rule, fades and clamp: Design notes N1.
-   - Reveal framing: 051's 44 pt margins, measured from the clear area's edges. Revealed names (051's side order)
+   - Reveal framing: 051's 44 pt margins, measured from the clear area's edges (on a short slot, less: N4). Revealed names (051's side order)
      and landmarks (`placeLabelInset`) must be inside the clear area.
    - iOS `PlaceMap.Viewport` and web `Viewport` (`lib/placeMap.ts`) gain `insets` (default zero). B passes zero:
      its 052 start framing and label rules are unchanged.
@@ -121,13 +124,13 @@ Web: `--color-map-sea`, `--color-map-coast`, `--color-map-park`, `--color-map-ro
 | # | Criterion (observable) | Validated by |
 |---|---|---|
 | 1 | Hidden place card (Châtelet): `study.place` spans the screen's width (iOS 0…screen width ± 1 pt; web the stage width + 48 px, or the cap of AC 3) with no border, hairline or rounded corner; each of its four edges fades to the paper (the pixels on the slot's outermost row and column equal the paper) | UI (both, screenshot) |
-| 2 | Fitted view (1×), Paris fixture, frames 390×500 and 1280×700 (web top fade 128): every station dot centre lies in the clear area | unit (both) |
-| 3 | At 1× and at any zoom/pan the visible slot shows no point beyond ±1.6 units (Design notes N1). 1600×700 frame (fades 80/80, `fadeX` 112): `s` = 270, slot width capped to 864, height uncapped, all fades nominal. 390×500 (fades 80/80/48): `s` = 147, width uncapped, height capped to 470.4 (fades stay 80). 390×440: uncapped both ways. 640×420 with the 128 top fade: `s` = 106, slot 339.2 × 339.2, all four fades 63.6 (= 0.6·s) | unit (both) |
-| 4 | Revealed wrong pick (Châtelet answer, a far pick): the framing keeps answer and pick ≥ 44 pt inside the clear area; both names lie inside the clear area | unit (both) |
+| 2 | Fitted view (1×), Paris fixture, frames 390×500, 1280×700 (web `md`: fades 126/80/112, N4) and 640×273 (web `md`: fades 49.14/49.14/64): every station dot centre lies in the clear area | unit (both) |
+| 3 | At 1× and at any zoom/pan the visible slot shows no point beyond ±1.6 units (Design notes N1, N4). 1600×700 frame, 80 top (iOS / narrow web): fades 80/80, `fadeX` 112, `s` = 270, slot width capped to 864, height uncapped, all fades as given. 390×500 (fades 80/80/48): `s` = 147, width uncapped, height capped to 470.4 (fades stay 80). 390×440: fades 79.2/79.2/48, `s` = 140.8, uncapped both ways. 640×420 web `md` (top would be 128): fades 75.6/75.6/64, `s` = 134.4, width capped to 430.08 (side fades 64), height uncapped. 640×273 web `md`: fades 49.14/49.14, `s` = 87.36, width capped to 279.552 with side fades 52.416 (= 0.6·s), height uncapped, reveal margin 43.68 | unit (both) |
+| 4 | Revealed wrong pick (Châtelet answer, a far pick): the framing keeps answer and pick ≥ the reveal margin `m` (N4: 44 on 390×500; 43.68 on 640×273) inside the clear area, and the zoom is ≥ 1; both names lie inside the clear area. On 640×273 a near pick (0.02 units away) zooms in past 1× (answer and pick ≥ 20 px apart on screen) | unit (both) |
 | 5 | On the hidden place card a drag starting in the screen's left 20 pt is the back swipe (038), not a pan | UI (iOS) |
 | 6 | Hidden zoomable map card (052, Châtelet): the 340 square has no border, hairline or radius; the map drawing fades over its outer 20 pt; `study.map.target`, the offered names and edge roundels are fully opaque; 052 AC 5 (start framing) still passes | UI (both, screenshot) + existing unit |
 | 7 | On A, B, C and D the water is `mapSea` with a 1.5 pt `mapCoast` shore, parks are `mapPark` with no outline; no `mapWater` token or `--map-water` variable remains | UI (screenshot, all three themes) + grep in review |
-| 8 | `cityBase` / `shapeCityBase` on the shared Paris base fixture at buckets 1, 4 and 16: water rings under 12 pt across and park rings under 12 pt across are dropped, the rest are smoothed (no turn sharper than 90° between consecutive points), and iOS and web return the same ring and point counts | unit (both, shared fixture) |
+| 8 | *(amended 2026-12-23, N5)* `cityBase` / `shapeCityBase` on the shared Paris base fixture at buckets 1, 4 and 16: water rings under 12 pt across and park rings under 12 pt across are dropped; the rest are smoothed: every turn sharper than 90° between consecutive points is a zero-width fold (its previous and next points are within `GEO_SHORE` 1.5 pt of each other, in pt at that bucket); and iOS and web return the same ring and point counts | unit (both, shared fixture) |
 | 9 | Shapes are rebuilt only when the zoom bucket changes: zooming within one half octave reuses them; crossing into the next rebuilds them once | unit (both) |
 | 10 | Tracks, casings, dots, roads and landmarks are unchanged: line strokes use the payload's colours; the existing 049 / 051 / 052 layout unit tests pass untouched | unit (both, existing) |
 | 11 | *(amended 2026-12-17)* One tap on a station dot of the place card reveals at once (no Inhale, no `placeTint`, no `study.place.selected`). A pin dropped on the 056 Paris place-it card (Eiffel Tower) shows 051's Inhale (screenshot while held); under Reduce Motion the whole card, map paper included, takes `placeTint` and the water, shores and parks keep their colours | UI (both, screenshot) |
@@ -180,7 +183,8 @@ value in the table above matches both clients today; fade sizes, shaping constan
 ambiguous; these notes are binding.
 
 **N1. Slot cap, precisely (A only).** Decision 2's cap applies per side, in this order:
-1. From the frame and its nominal fades (top 80, or 128 on web `md`+; bottom 80; sides `fadeX(frame width)`),
+1. From the frame and its nominal fades (top 80, or 128 on web `md`+; bottom 80; sides `fadeX(frame width)`; top
+   and bottom first shrunk to the frame's height, N4),
    compute the clear area, `s = min(clearW, clearH) / 2` and the fitted centre `c` (the clear area's centre). These
    two never change afterwards.
 2. Each of the four visible-slot edges is the nearer of the frame's edge and the base's edge, `c ± 1.6·s` on that
@@ -190,7 +194,7 @@ ambiguous; these notes are binding.
    actual fades) still holds −1…1: AC 2 holds without recomputing `s`.
 4. Pan clamp: at any zoom the visible slot shows nothing outside what it shows at 1× (051's rule, measured on the
    visible slot, not the frame).
-5. Reveal framing (44 pt) and label bounds use that clear area.
+5. Reveal framing (44 pt, or N4's `m`) and label bounds use that clear area.
 Implementation: iOS `.mapCardFrame()` gains optional per-side fade lengths (default = 056's, so D is untouched) and
 the place card frames `PlaceMap` at the visible slot; web sets the visible slot's size/offset and its fades through
 CSS variables on the `map-fade-*` utilities (`--map-fade-top`, `--map-fade-bottom`, `--map-fade-x`, defaults as
@@ -209,12 +213,47 @@ not reliable in Chromium). Masked on B: parks, water + shores, roads, casings, t
 offered names, edge roundels, landmark labels. C stays as it is today (its dots unmasked; they sit inside its
 ±1.14 clip). B and C both: no clip shape, no stroke, no radius.
 
+**N4. Short slots (amended 2026-12-23, after the web build).** The nominal fades assume a tall slot: at 1280 × 800
+the web place slot was 640 × 273, 128 + 80 of fade left a 65 px clear height (`s` ≈ 32, the network ~65 px across),
+and the 44 px reveal margins left negative room, so a wrong pick stayed at 1× with answer and pick ~1 px apart.
+Rule, both clients, in the viewport helper (`mapSlot` / `PlaceMap.Viewport`), before N1 step 1:
+- **Top and bottom fades shrink with the frame height `H`:** `fade = min(nominal, max(24, 0.18·H))`, for the top
+  (nominal 80, or 128 on web `md`+) and the bottom (80) alike. Side fades unchanged (`fadeX(width)`). So the clear
+  height is never under 64 % of `H` (above `H` = 133), a fade never under 24 (shorter reads as a hard edge; 049's
+  square uses 20), and every slot ≥ 445 tall keeps 80/80 exactly as specified (the iPhone, 390-wide web).
+  Constants: `placeFadeFraction` 0.18, `placeFadeMin` 24 (iOS `Theme.Station`, web `lib/placeMap.ts`).
+- **Reveal margin:** `m = min(44, min(clearW, clearH) / 4)`, so the room around the centre is never negative and a
+  wrong pick always frames at zoom ≥ 1 with the pair inside the clear area. 44 everywhere the clear area is ≥ 176.
+- **Web `md`+ stage:** the place card uses `md:h-dvh` (decision 1), the same stage height as 056's location cards.
+Worked numbers (frame = the slot the map gets; `s` = px/pt per unit at 1×; the network spans `2·s`):
+| Frame | Fades top/bottom/sides | Clear W × H | `s` | Visible slot | `m` |
+|---|---|---|---|---|---|
+| Web 1280 × 800, as built (`md:h-study`): 640 × 273 | 49.14 / 49.14 / 64 (was 128/80) | 512 × 174.72 | 87.36 (was ≈32) | 279.55 × 273, sides cut, side fades 52.42 | 43.68 |
+| Web 1280 × 800 with `md:h-dvh`: 640 × ≈393 (+120; QA confirms) | 70.74 / 70.74 / 64 | 512 × 251.52 | 125.76 | 402.43 × 393, sides cut, side fades 64 | 44 |
+| Web 390 × 844: 390 × ≈540 (≥ 445) | 80 / 80 / 48 (unchanged) | 294 × ≈380 | 147 | 390 × 470.4, height cut | 44 |
+| iPhone 17 Pro place card: 402 × ≈463 (051 baseline, measured) | 80 / 80 / 48 (0.18·463 = 83 → 80, unchanged) | 306 × 303 | 151.5 | 402 × 463, uncut (3.2·s = 484.8) | 44 |
+A short iOS slot (iPhone SE, 375 × ≈300) gets 54/54/48: clear 279 × 192, `s` = 96 (was 70).
+Web 1280 × 900 (QA's size): `md:h-dvh` gives the slot +180 over `h-study` (720 → 900).
+
+**N5. Folds in thin water and parks (AC 8, amended 2026-12-23).** At low zoom a canal or a narrow Seine arm is
+thinner than the 1.5 pt Douglas–Peucker step, and a thin park strip snaps both sides onto one grid line: the ring
+collapses into a zero-width out-and-back, a 180° reversal Chaikin cannot round. No new pipeline step: what this draws
+is right. A collapsed water ring has no fill and its 1.5 pt shore (round joins, round caps) draws it as a 1.5 pt line
+with round ends, which is how a canal should read at that scale (Canal Saint-Martin, de l'Ourcq, Saint-Denis); it
+widens into a filled river with shores as the zoom grows. A collapsed park strip has no area and no outline, so it
+draws nothing. Folding spikes away would erase the canals at 1×, and dropping rings under ~3 pt wide (backlog 165's
+land rule) would drop parts of the Seine at bucket 1: neither ships. AC 8 now checks that every sharp turn is such
+a fold (previous and next points within `GEO_SHORE` of each other), which still fails an unsmoothed real corner
+(after Chaikin × 3 a real corner turns far under 90°, and its neighbours are not within 1.5 pt of each other). Backlog 165: its thin-ring drop stays for land and islands only, not
+the city base's water.
+
 **Inhale scope (confirmed).** A never pends: a dot tap answers and reveals at once (`placeStationTapped` →
 reveal, medium impact, as on main). Inhale and its Reduce Motion `placeTint` fallback exist only on a free pin
 (D on Paris; France/world unchanged). Nothing in this spec adds or removes a pending state.
 
 **Not changed here:** label placement rules other than their bounds (051's side order, `placeLabelInset`), line
-colours, dot sizes, the place card's height (still "the height left", not 054's 470), the gesture model.
+colours, dot sizes, the place card's height on iOS and narrow web (still "the height left", not 054's 470; web
+`md`+ takes the location-card stage height, N4), the gesture model.
 
 ## Out of scope
 - 054's other rows (median start view, fixed 470 pt map height on the place card, roundels under the map).
