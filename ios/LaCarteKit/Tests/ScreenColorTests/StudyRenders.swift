@@ -292,7 +292,6 @@ struct StudyRenders {
       for look in Self.looks {
         let view = placeMap
           .frame(width: Theme.Station.maxWidth, height: Theme.Station.maxWidth)
-          .placeMapFrame()
           .frame(maxWidth: .infinity, maxHeight: .infinity)
           .background(Theme.background)
           .environment(\._accessibilityReduceMotion, true)

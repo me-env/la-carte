@@ -192,7 +192,7 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
     a curve.
   - **Same layout on both faces.** One layout per payload; reveal changes what is drawn (strokes, roundels, receded
     off-line dots on a lines card), never where labels are.
-- **Place map** — `PlaceMap(map:selected:pick:answer:hiddenPlaces:zoom:center:onTap:)` + `.placeMapFrame()` (spec 051,
+- **Place map** — `PlaceMap(map:pick:answer:hiddenPlaces:insets:zoom:center:onTap:)` in a `PlaceMapSlot` (spec 051, 057;
   values in its "Design notes"; web `PlaceMap.svelte`, numbers in `lib/placeMap.ts`): the whole network on 049's
   paper, panned and zoomed with Apple Maps' manners (iOS a `UIScrollView`: pinch at the fingers, momentum,
   rubber-banding; web drag, wheel, pinch). Rules engineers follow:

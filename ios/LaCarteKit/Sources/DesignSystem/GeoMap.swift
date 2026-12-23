@@ -86,34 +86,41 @@ public struct GeoMap: View {
 }
 
 extension View {
-  /// A geo map's slot (spec 056 design notes revision 2), the one place its frame is decided: the screen's full width
-  /// (out through the screen's `Spacing.m` margins), fading into the card on all four sides, so the map never reads as
-  /// a box. Two nested masks, vertical around horizontal. Loading and error states sit in it too.
-  public func mapCardFrame() -> some View {
+  /// A map card's slot (spec 056 design notes revision 2; spec 057 for every tall map), the one place its frame is
+  /// decided: the screen's full width (out through the screen's `Spacing.m` margins), fading into the card on all four
+  /// sides, so the map never reads as a box. Two nested masks, vertical around horizontal. `fades` sets each side's
+  /// band (a capped place map, N1); nil, `mapCardFades` for the width. Loading and error states sit in it too.
+  public func mapCardFrame(fades: EdgeInsets? = nil) -> some View {
     clipped()
       .mask {
         GeometryReader { proxy in
-          mapCardFade(Theme.Station.mapCardFadeX(width: proxy.size.width), of: proxy.size.width, .leading, .trailing)
+          let fades = fades ?? Theme.Station.mapCardFades(width: proxy.size.width)
+          mapCardFade(fades.leading, fades.trailing, of: proxy.size.width, .leading, .trailing)
         }
       }
       .mask {
         GeometryReader { proxy in
-          mapCardFade(Theme.Station.mapCardFadeY, of: proxy.size.height, .top, .bottom)
+          let fades = fades ?? Theme.Station.mapCardFades(width: proxy.size.width)
+          mapCardFade(fades.top, fades.bottom, of: proxy.size.height, .top, .bottom)
         }
       }
       .padding(.horizontal, -Theme.Spacing.m)
   }
 }
 
-/// Clear at both ends, opaque `band` in from each.
-private func mapCardFade(_ band: CGFloat, of length: CGFloat, _ start: UnitPoint, _ end: UnitPoint) -> LinearGradient {
-  let fraction = min(band / max(length, 1), 0.5)
+/// Clear at both ends, opaque `start` and `end` in from them.
+private func mapCardFade(
+  _ start: CGFloat, _ end: CGFloat, of length: CGFloat, _ from: UnitPoint, _ to: UnitPoint
+) -> LinearGradient {
+  let length = max(length, 1)
+  let first = min(start / length, 0.5)
+  let last = max(1 - end / length, first)
   return LinearGradient(
     stops: [
-      .init(color: .clear, location: 0), .init(color: .black, location: fraction),
-      .init(color: .black, location: 1 - fraction), .init(color: .clear, location: 1),
+      .init(color: .clear, location: 0), .init(color: .black, location: first),
+      .init(color: .black, location: last), .init(color: .clear, location: 1),
     ],
-    startPoint: start, endPoint: end
+    startPoint: from, endPoint: to
   )
 }
 
@@ -189,7 +196,7 @@ extension GeoMap {
 
     var body: some View {
       ZStack {
-        let shapes = paths.isArea && viewport.scale > 0 ? cache.shapes(map, unitsPerPt: unitsPerPt) : nil
+        let shapes = viewport.scale > 0 ? cache.shapes(map, unitsPerPt: viewport.unitsPerPt) : nil
         Canvas { context, _ in
           drawBase(&context, shapes: shapes)
           drawTracks(&context)
@@ -243,13 +250,8 @@ extension GeoMap {
       Theme.Station.placeSize(range, zoom: viewport.zoom, maxZoom: map.maxZoom)
     }
 
-    /// One screen point in map units at the zoom's half-octave bucket: what France and the world are shaped for.
-    private var unitsPerPt: Double {
-      Double(viewport.zoom / (viewport.scale * GeoShape.zoomBucket(Double(viewport.zoom))))
-    }
-
     /// France and the world (design notes revision 2): the land's coast stroked at twice its width, the land filled
-    /// with the paper over it, then borders, rivers and lakes. Paris (051's base): water, parks, roads.
+    /// with the paper over it, then borders, rivers and lakes. Paris (051's base, spec 057): parks, water, roads.
     private func drawBase(_ context: inout GraphicsContext, shapes: Shapes?) {
       let scale = viewport.scale
       let transform = CGAffineTransform(
@@ -258,7 +260,13 @@ extension GeoMap {
       )
       let even = FillStyle(eoFill: true)
       func line(_ width: CGFloat) -> StrokeStyle { StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round) }
-      if let shapes {
+      if let city = shapes?.city {
+        city.draw(in: &context, transform: transform)
+        context.stroke(
+          paths.roads.applying(transform), with: .style(Theme.Station.mapRoadColor),
+          style: line(size(Theme.Station.placeRoad))
+        )
+      } else if let shapes {
         for coast in shapes.land {
           context.stroke(
             coast.applying(transform), with: .style(Theme.Station.mapCoast),
@@ -286,17 +294,7 @@ extension GeoMap {
             style: line(Theme.Station.geoShore)
           )
         }
-        return
       }
-      for water in paths.water {
-        context.fill(water.applying(transform), with: .style(Theme.Station.mapWater), style: even)
-      }
-      for park in paths.parks {
-        context.fill(park.applying(transform), with: .style(Theme.Station.mapPark), style: even)
-      }
-      context.stroke(
-        paths.roads.applying(transform), with: .style(Theme.Station.mapRoadColor), style: line(size(Theme.Station.placeRoad))
-      )
     }
 
     /// 051's lines without stations: casings first, every track in paper, then every line's stroke, one width apart
@@ -343,23 +341,15 @@ extension GeoMap {
     }
   }
 
-  /// Paris's layers as unit paths, and France's and the world's borders and rivers joined into long lines, built
-  /// once per map: a frame only transforms them. One path per polygon, so two that overlap don't cut each other
-  /// (even-odd).
+  /// Paris's roads and tracks as unit paths, and France's and the world's borders and rivers joined into long lines,
+  /// built once per map: a frame only transforms them.
   struct Paths {
-    /// France and the world have land; Paris is a city base.
-    var isArea: Bool
-    var water: [Path]
-    var parks: [Path]
     var roads: Path
     var tracks: [(lines: [String], points: [CGPoint])]
     var borders: [[Double]]
     var rivers: [[Double]]
 
     init(_ map: AreaMap) {
-      isArea = !map.land.isEmpty
-      water = isArea ? [] : map.water.map { Path(rings: $0, closed: true) }
-      parks = map.parks.map { Path(rings: $0, closed: true) }
       roads = Path(rings: map.roads, closed: false)
       tracks = map.tracks.map { ($0.lines, Path.points($0.points)) }
       // Joined once: smoothed as wholes, and a short piece between two long ones isn't dropped as a stub.
@@ -368,8 +358,11 @@ extension GeoMap {
     }
   }
 
-  /// France's or the world's layers shaped for one zoom bucket (`GeoShape`), as unit paths.
+  /// France's or the world's layers, or Paris's city base, shaped for one zoom bucket (`GeoShape`), as unit paths. One
+  /// path per polygon, so two that overlap don't cut each other (even-odd).
   struct Shapes {
+    /// Paris: no land, 051's base.
+    var city: CityBase?
     /// Every land ring, stroked as the coast and filled with the paper.
     var land: [Path]
     /// All of it in one path, which borders and rivers are clipped to.
@@ -379,13 +372,18 @@ extension GeoMap {
     var lakes: [Path]
 
     init(_ map: AreaMap, paths: Paths, unitsPerPt: Double) {
+      city =
+        map.land.isEmpty
+        ? CityBase(water: map.water, parks: map.parks, bound: PlaceMap.baseBound, unitsPerPt: unitsPerPt) : nil
       land = map.land.map { Path(rings: GeoShape.land($0, unitsPerPt: unitsPerPt), closed: true) }
       landmass = land.reduce(into: Path()) { $0.addPath($1) }
       borders = Path(rings: GeoShape.lines(paths.borders, unitsPerPt: unitsPerPt, minPt: 0), closed: false)
       rivers = Path(
         rings: GeoShape.lines(paths.rivers, unitsPerPt: unitsPerPt, minPt: GeoShape.minRiver), closed: false
       )
-      lakes = map.water.map { Path(rings: GeoShape.lake($0, unitsPerPt: unitsPerPt), closed: true) }
+      lakes = (city == nil ? map.water : []).map {
+        Path(rings: GeoShape.lake($0, unitsPerPt: unitsPerPt), closed: true)
+      }
     }
   }
 

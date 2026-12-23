@@ -1,14 +1,20 @@
 import APIClient
-import CoreGraphics
-import Foundation
+import SwiftUI
 
 extension PlaceMap {
+  /// How far the network map's base layers reach, ±units (spec 051 decision 5's clip).
+  nonisolated static let baseBound = 1.6
+
   /// What part of the network a place map shows (spec 051 decision 6), pure so the web's `placeMap.ts` can match it
-  /// case for case (AC 22). Unit point `p` is drawn at `mid + (p − center) · scale`, `scale = min(width, height) / 2 ·
-  /// zoom`: at 1× and `center` (0, 0) the whole network fits the frame (the fitted view).
+  /// case for case (AC 22). Unit point `p` is drawn at `mid + (p − center) · scale`, `mid` the clear area's centre,
+  /// `scale = min(clear width, clear height) / 2 · zoom`: at 1× and `center` (0, 0) the whole network fits the clear
+  /// area (the fitted view). The clear area is the frame inset by its fades (spec 057 decision 2), the whole frame
+  /// without them.
   public struct Viewport: Equatable, Sendable {
     /// The map's frame, in points.
     public var size: CGSize
+    /// The frame's fades: drawing and hit testing use the whole frame, the fit and every framing the clear area.
+    public var insets: EdgeInsets
     public var zoom: CGFloat
     /// The unit point at the frame's middle.
     public var center: CGPoint
@@ -25,10 +31,11 @@ extension PlaceMap {
     }
 
     public init(
-      size: CGSize, zoom: CGFloat = 1, center: CGPoint = .zero, maxZoom: CGFloat = Theme.Station.placeMaxZoom,
-      clamp: Clamp = .cover
+      size: CGSize, insets: EdgeInsets = EdgeInsets(), zoom: CGFloat = 1, center: CGPoint = .zero,
+      maxZoom: CGFloat = Theme.Station.placeMaxZoom, clamp: Clamp = .cover
     ) {
       self.size = size
+      self.insets = insets
       self.zoom = zoom
       self.center = center
       self.maxZoom = maxZoom
@@ -40,16 +47,28 @@ extension PlaceMap {
     /// What the reveal framing keeps clear around the answer and the pick.
     static let framingMargin: CGFloat = 44
 
+    /// The frame inset by its fades.
+    var clear: CGRect {
+      CGRect(
+        x: insets.leading, y: insets.top, width: max(size.width - insets.leading - insets.trailing, 0),
+        height: max(size.height - insets.top - insets.bottom, 0)
+      )
+    }
+    /// Where `center` is drawn: the clear area's centre.
+    var mid: CGPoint { CGPoint(x: clear.midX, y: clear.midY) }
     /// Points per unit at 1×.
-    var fittedScale: CGFloat { min(size.width, size.height) / 2 }
+    var fittedScale: CGFloat { min(clear.width, clear.height) / 2 }
     var scale: CGFloat { fittedScale * zoom }
+    /// One screen point in units at the zoom's half-octave bucket: what base layers are shaped for (spec 056, 057), so
+    /// they're rebuilt as the map zooms, never per frame.
+    var unitsPerPt: Double { 1 / (fittedScale * GeoShape.zoomBucket(zoom)) }
 
     func point(_ x: Double, _ y: Double) -> CGPoint {
-      CGPoint(x: size.width / 2 + (x - center.x) * scale, y: size.height / 2 + (y - center.y) * scale)
+      CGPoint(x: mid.x + (x - center.x) * scale, y: mid.y + (y - center.y) * scale)
     }
 
     func unit(_ point: CGPoint) -> CGPoint {
-      CGPoint(x: center.x + (point.x - size.width / 2) / scale, y: center.y + (point.y - size.height / 2) / scale)
+      CGPoint(x: center.x + (point.x - mid.x) / scale, y: center.y + (point.y - mid.y) / scale)
     }
 
     /// Zoomed by `factor`, the unit point under `anchor` staying under it (a pinch's fingers, the web's pointer).
@@ -57,9 +76,7 @@ extension PlaceMap {
       let fixed = unit(anchor)
       var next = self
       next.zoom = min(max(zoom * factor, 1), maxZoom)
-      next.center = CGPoint(
-        x: fixed.x - (anchor.x - size.width / 2) / next.scale, y: fixed.y - (anchor.y - size.height / 2) / next.scale
-      )
+      next.center = CGPoint(x: fixed.x - (anchor.x - mid.x) / next.scale, y: fixed.y - (anchor.y - mid.y) / next.scale)
       return next.clamped()
     }
 
@@ -71,9 +88,9 @@ extension PlaceMap {
       return next.clamped()
     }
 
-    /// Zoom within 1…`maxZoom`; then `cover`: the fitted view's frame always covers the frame, so the map never leaves
-    /// it (as a scroll view's content): at 1× nothing pans, at 16× every station can be brought to the middle; or
-    /// `center`: the centre within −1…1.
+    /// Zoom within 1…`maxZoom`; then `cover`: the frame never shows what the fitted view doesn't (as a scroll view's
+    /// content; spec 057 N1 on a capped place map): at 1× nothing pans, at 16× every station can be brought to the
+    /// middle; or `center`: the centre within −1…1.
     func clamped() -> Viewport {
       var next = self
       next.zoom = min(max(zoom, 1), maxZoom)
@@ -83,10 +100,36 @@ extension PlaceMap {
       }
       guard fittedScale > 0 else { return next }
       let slack = 1 - 1 / next.zoom
-      let limitX = size.width / 2 / fittedScale * slack
-      let limitY = size.height / 2 / fittedScale * slack
-      next.center = CGPoint(x: min(max(center.x, -limitX), limitX), y: min(max(center.y, -limitY), limitY))
+      func limit(_ value: CGFloat, _ mid: CGFloat, _ length: CGFloat) -> CGFloat {
+        min(max(value, -mid / fittedScale * slack), (length - mid) / fittedScale * slack)
+      }
+      next.center = CGPoint(x: limit(center.x, mid.x, size.width), y: limit(center.y, mid.y, size.height))
       return next
+    }
+
+    /// A place map's visible slot in a `frame` with these nominal `fades` (spec 057 N1), and the slot's own fades. The
+    /// fitted scale `s` and centre `c` come from the frame's clear area; each side of the slot is the nearer of the
+    /// frame's edge and the base's, `c ± 1.6·s`, past which there is only paper; a side so capped fades over
+    /// `min(nominal, 0.6·s)`, so the base's straight edge lies at opacity 0 and the slot's clear area still holds −1…1.
+    public static func slot(in frame: CGSize, fades: EdgeInsets) -> (frame: CGRect, fades: EdgeInsets) {
+      let fitted = Viewport(size: frame, insets: fades)
+      let s = fitted.fittedScale
+      let (c, reach) = (fitted.mid, PlaceMap.baseBound * s)
+      let edges = (
+        top: max(c.y - reach, 0), leading: max(c.x - reach, 0), bottom: min(c.y + reach, frame.height),
+        trailing: min(c.x + reach, frame.width)
+      )
+      func fade(_ nominal: CGFloat, capped: Bool) -> CGFloat {
+        capped ? min(nominal, (PlaceMap.baseBound - 1) * s) : nominal
+      }
+      return (
+        CGRect(x: edges.leading, y: edges.top, width: edges.trailing - edges.leading, height: edges.bottom - edges.top),
+        EdgeInsets(
+          top: fade(fades.top, capped: edges.top > 0), leading: fade(fades.leading, capped: edges.leading > 0),
+          bottom: fade(fades.bottom, capped: edges.bottom < frame.height),
+          trailing: fade(fades.trailing, capped: edges.trailing < frame.width)
+        )
+      )
     }
 
     /// A station map card's start framing (spec 052 decision 4): centred on the asked station, at the zoom that puts
@@ -118,8 +161,8 @@ extension PlaceMap {
     }
 
     /// The revealed view (spec 051 decision 7, as the manager amended it): centred on the answer and the pick, at the
-    /// largest zoom that keeps both `framingMargin` inside the frame, so a near miss zooms in until the two marks stand
-    /// apart; the answer alone (no pick, or right) keeps the current zoom. Then clamped.
+    /// largest zoom that keeps both `framingMargin` inside the clear area, so a near miss zooms in until the two marks
+    /// stand apart; the answer alone (no pick, or right) keeps the current zoom. Then clamped.
     func framing(answer: NetworkMapStation, pick: NetworkMapStation?) -> Viewport {
       let other = pick ?? answer
       let middle = CGPoint(x: (answer.x + other.x) / 2, y: (answer.y + other.y) / 2)
@@ -127,7 +170,7 @@ extension PlaceMap {
         offset == 0 ? .infinity : (half - Self.framingMargin) / (abs(offset) * fittedScale)
       }
       var next = self
-      let fitted = min(fit(size.width / 2, answer.x - middle.x), fit(size.height / 2, answer.y - middle.y))
+      let fitted = min(fit(clear.width / 2, answer.x - middle.x), fit(clear.height / 2, answer.y - middle.y))
       next.zoom = fitted.isInfinite ? zoom : fitted
       next.center = middle
       return next.clamped()
@@ -135,12 +178,12 @@ extension PlaceMap {
   }
 
   // The label rule, the same as the web's `placeLabels` (all in frame points; a box "clears" another when they don't
-  // overlap):
+  // overlap; "the clear area" is the frame inset by its fades, spec 057):
   // 1. Landmarks (from `placeMinPlaceZoom`, minus the card's hidden ones), in server order, each centred on its point:
-  //    kept only if its box lies inside the frame inset by `placeLabelInset`, clears every station dot's box grown by
+  //    kept only if its box lies inside the clear area inset by `placeLabelInset`, clears every station dot's box grown by
   //    `placeDotClearance`, and, grown by `placeLabelClearance`, clears every drawn mark and every landmark kept before.
   // 2. Revealed names, the answer's then the pick's, on the first side (right, left, above, below, then the diagonals)
-  //    that is inside the frame and clear of the other marks (and, the pick, the answer's name), of the tracks and of
+  //    that is inside the clear area and clear of the other marks (and, the pick, the answer's name), of the tracks and of
   //    the landmarks; else inside, clear of the marks and with the least track length under it (first on ties); else
   //    inside; else the first side.
   // 3. A landmark whose box, grown by `placeLabelClearance`, overlaps a name is dropped.
@@ -284,7 +327,7 @@ extension PlaceMap {
       let c = viewport.point(place.x, place.y)
       let size = measure(place.name)
       let box = CGRect(x: c.x - size.width / 2, y: c.y - size.height / 2, width: size.width, height: size.height)
-      guard isInside(box, viewport.size, inset: Theme.Station.placeLabelInset),
+      guard isInside(box, viewport.clear, inset: Theme.Station.placeLabelInset),
         !dots.contains(where: { overlaps(box, $0) }),
         isClear(box, of: marks + kept.map(\.box))
       else { continue }
@@ -293,15 +336,18 @@ extension PlaceMap {
     return kept
   }
 
-  /// Step 2: the revealed names (the answer's, and a wrong pick's), each beside its mark.
+  /// Step 2: the revealed names (the answer's, and a wrong pick's), each beside its mark, in the clear area of a
+  /// `frame` with these fades.
   nonisolated static func revealLabels(
-    frame: CGSize, answer: LabelMark, pick: LabelMark?, tracks: [TrackSegment] = [], landmarks: [CGRect] = []
+    frame: CGSize, insets: EdgeInsets = EdgeInsets(), answer: LabelMark, pick: LabelMark?,
+    tracks: [TrackSegment] = [], landmarks: [CGRect] = []
   ) -> (answer: CGRect, pick: CGRect?) {
-    let a = chooseSide(answer, LabelSide.allCases, frame, avoid: pick.map { [$0.box] } ?? [], tracks, landmarks)
+    let bounds = Viewport(size: frame, insets: insets).clear
+    let a = chooseSide(answer, LabelSide.allCases, bounds, avoid: pick.map { [$0.box] } ?? [], tracks, landmarks)
     guard let pick else { return (a.box, nil) }
     let away = a.side.opposite
     let order = [away] + LabelSide.allCases.filter { $0 != away }
-    let p = chooseSide(pick, order, frame, avoid: [answer.box, a.box], tracks, landmarks)
+    let p = chooseSide(pick, order, bounds, avoid: [answer.box, a.box], tracks, landmarks)
     return (a.box, p.box)
   }
 
@@ -315,7 +361,7 @@ extension PlaceMap {
     let candidates = visiblePlaces(map, hidden: hidden, viewport: viewport, measure: measure, marks: marks)
     guard let answer else { return (candidates, nil, nil) }
     let names = revealLabels(
-      frame: viewport.size, answer: answer, pick: pick, tracks: trackSegments(map, viewport),
+      frame: viewport.size, insets: viewport.insets, answer: answer, pick: pick, tracks: trackSegments(map, viewport),
       landmarks: candidates.map(\.box)
     )
     let nameBoxes = [names.answer] + (names.pick.map { [$0] } ?? [])
@@ -324,11 +370,11 @@ extension PlaceMap {
 
   /// Step 2 for one name: the first side by the tiers of the rule.
   private nonisolated static func chooseSide(
-    _ mark: LabelMark, _ order: [LabelSide], _ frame: CGSize, avoid: [CGRect], _ tracks: [TrackSegment],
+    _ mark: LabelMark, _ order: [LabelSide], _ bounds: CGRect, avoid: [CGRect], _ tracks: [TrackSegment],
     _ landmarks: [CGRect]
   ) -> (side: LabelSide, box: CGRect) {
     let options = order.map { (side: $0, box: labelRect(mark, $0)) }
-    let fits = options.filter { isInside($0.box, frame) }
+    let fits = options.filter { isInside($0.box, bounds) }
     let clear = fits.filter { isClear($0.box, of: avoid) }
     let open = clear.filter { option in
       isClear(option.box, of: landmarks)
@@ -378,7 +424,7 @@ extension PlaceMap {
     for name in names {
       let own = dots[name]
       let dotBox = markRect(center: own, diameter: diameter)
-      guard isInside(dotBox, viewport.size), isClear(dotBox, of: [targetBox]) else { continue }
+      guard isInside(dotBox, frame), isClear(dotBox, of: [targetBox]) else { continue }
       let others = nearby.filter { $0 != name }.map { dots[$0] }
       let marks = [targetBox] + roundels + placed.map(\.box) + others.map { markRect(center: $0, diameter: diameter) }
       let mark = LabelMark(center: own, diameter: diameter, size: measure(map.stations[name].name))
@@ -386,7 +432,7 @@ extension PlaceMap {
       let sides = LabelSide.allCases.filter { $0.faces(away) } + LabelSide.allCases.filter { !$0.faces(away) }
       let valid = sides.map { labelRect(mark, $0) }.filter { box in
         let ownRing = distance(own, box) - diameter / 2
-        return isInside(box, viewport.size, inset: Theme.Station.placeLabelInset)
+        return isInside(box, frame, inset: Theme.Station.placeLabelInset)
           && isClear(box, of: marks)
           && others.allSatisfy { distance($0, box) - diameter / 2 >= ownRing + 1 }
           && distance(targetDot, box) - Theme.Station.mapTarget / 2 >= ownRing + Theme.Station.mapNameTargetMargin
@@ -461,8 +507,9 @@ extension PlaceMap {
     r.minX < s.maxX && s.minX < r.maxX && r.minY < s.maxY && s.minY < r.maxY
   }
 
-  private nonisolated static func isInside(_ r: CGRect, _ frame: CGSize, inset: CGFloat = 0) -> Bool {
-    r.minX >= inset && r.minY >= inset && r.maxX <= frame.width - inset && r.maxY <= frame.height - inset
+  private nonisolated static func isInside(_ r: CGRect, _ bounds: CGRect, inset: CGFloat = 0) -> Bool {
+    r.minX >= bounds.minX + inset && r.minY >= bounds.minY + inset && r.maxX <= bounds.maxX - inset
+      && r.maxY <= bounds.maxY - inset
   }
 
   /// Clear of every box, with `placeLabelClearance` between.
