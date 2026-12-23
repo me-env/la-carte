@@ -46,9 +46,11 @@ Search results show 1–3: a word, a person, a station map (one card type each).
 (lines, place) so the metro story reads in one swipe. Out of the set: the widget gallery (debug tile names; a clean
 widget shot needs a Home Screen render), the zoomed-out map (052: on a still it looks like the place card) and the
 report menu (`store-3-menu`, "Flag it, your AI fixes it": the reasons submenu covers the question; design-critic
-2026-12-17. The test still takes it: put it back with a capture that keeps the question visible). The paint lines
-(`DECK_END`, `SETTINGS_END`, `SHEET_GHOST`) are measured on the CI capture; the script stops if a line crosses
-content, so a layout change asks for a re-measure instead of uploading a cut row.
+2026-12-17. The test still takes it: put it back with a capture that keeps the question visible). `DECK_END` and
+`SHEET_BAR` are measured on the CI capture; Settings' paint line is found in the still (`ask_ai_end`: the empty band
+under the Ask AI footer), since its y moves with the device, runtime and the test's centring drag. The script stops if
+a line crosses content or the band isn't found, so a layout change asks for a re-measure instead of uploading a cut
+row.
 To change the set: edit `testMarketing_5_appStore` (qa-validator owns `ios/LaCarteUITests/`) and `STILLS` in
 `marketing/build-app-store.py`; the file names follow `iphone-6.9-<N>-<what>.png`, N = upload order.
 

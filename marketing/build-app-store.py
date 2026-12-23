@@ -55,14 +55,18 @@ FRAME = {  # per scheme: hairline colour, its width (px), accent pink, the phone
 EDGE_COLOR, EDGE, PINK, SHADOW = FRAME["edge_color"], FRAME["edge"], FRAME["pink"], FRAME["shadow"]
 HOME = 2815  # px @3x: from here down, the home indicator band, painted over (it shows on some screens only)
 DECK_END = 2492  # px @3x: the gap above the deck's "Capital of Australia?" row, cut by the home band: ends on Jupiter
-SETTINGS_END = 2275  # px @3x: under the Ask AI footer: Privacy Policy / Delete Account (off-message) painted out
+# Settings ends under the Ask AI footer: Privacy Policy / Delete Account (off-message) painted out. Its y depends on the
+# device, runtime and the test's centring drag (CI landed elsewhere than a local run), so it is found in the still
+# (`ask_ai_end`): the one-row Ask AI card, its footer text, then SETTINGS_GAP px into the empty band under it.
+SETTINGS_CARD = (120, 200)  # px @3x: a one-row grouped card's height (Ask AI: ~155); the others are 2+ rows
+SETTINGS_GAP = 35  # px @3x: the paint line's depth into the band under the Ask AI footer (it is ~75 px)
 # Settings' bar shows the scrolled-away section headers blurred under it (scroll-edge effect): its rows are repainted
 # in their own colour, sampled right of the title (the bar is a soft vertical gradient), except the close button and
 # the title, between the sheet's edges on that row (not the grey behind its rounded top corners).
 SHEET_BAR = {"rows": (238, 462), "sample_x": 1000, "button": (125, 361, 80), "title": (530, 320, 790, 405)}
 DISPLAY_TYPE = "APP_IPHONE_67"  # App Store Connect's 6.9" iPhone slot (1320 x 2868)
-# Screenshot order on the product page: (test still, file name, caption, the caption's pink word[, bottom paint y[,
-# a sheet bar to clean (SHEET_BAR)]]). The paint lines are checked against the still (see `still`).
+# Screenshot order on the product page: (test still, file name, caption, the caption's pink word[, bottom paint y or
+# "ask_ai_end" (found in the still)[, a sheet bar to clean (SHEET_BAR)]]). The paint lines are checked against the still (see `still`).
 # The first three show in search results. Captions: one line, at most 6 words, sentence case, no period.
 STILLS = [
     ("store-1-reveal", "1-study", "Remember what you learn", "Remember"),
@@ -70,7 +74,7 @@ STILLS = [
     ("store-12-map", "3-metro-map", "Learn the metro, stop by stop", "metro"),
     ("store-13-lines-revealed", "4-lines", "Know which lines stop where", "lines"),
     ("store-14-place-right", "5-place", "Find every station on the map", "map"),
-    ("store-15-reminder", "6-reminder", "Keep your streak, gently", "streak", SETTINGS_END, SHEET_BAR),
+    ("store-15-reminder", "6-reminder", "Keep your streak, gently", "streak", "ask_ai_end", SHEET_BAR),
     ("store-4-deck", "7-deck", "One deck, nothing to sort", "deck", DECK_END),
     # store-3-menu ("Flag it, your AI fixes it") is out since 2026-12-17: the report submenu hides the question
 ]
@@ -126,7 +130,41 @@ def clean_bar(im: Image.Image, bar: dict) -> None:
                 px[x, y] = fill
 
 
-def still(src: str, bottom: int = HOME, bar: dict | None = None) -> Image.Image:
+def ask_ai_end(im: Image.Image) -> int:
+    """Settings' paint line: SETTINGS_GAP px into the empty band under the Ask AI footer (see SETTINGS_CARD)."""
+    px = im.load()
+    xs = range(60, im.width - 60, 2)
+
+    def plain(y: int) -> bool:  # the sheet's background only, edge to edge (no card, no text)
+        bg = px[30, y]
+        return all(max(abs(a - b) for a, b in zip(px[x, y], bg)) <= 3 for x in xs)
+
+    def card(y: int) -> bool:  # a grouped card's row: its fill at x 100 (left of its text), the sheet's at x 30
+        return max(abs(a - b) for a, b in zip(px[100, y], px[30, y])) > 6
+
+    top = SHEET_BAR["rows"][1]
+    runs, start = [], None  # card runs (top, bottom), top-down
+    for y in range(top, HOME + 1):
+        if y < HOME and card(y):
+            start = y if start is None else start
+        elif start is not None:
+            runs.append((start, y))
+            start = None
+    ask = [r for r in runs if SETTINGS_CARD[0] <= r[1] - r[0] <= SETTINGS_CARD[1] and r[0] > top and r[1] < HOME]
+    assert len(ask) == 1, f"Settings: no single one-row (Ask AI) card in {runs}: re-measure SETTINGS_CARD"
+    y = ask[0][1]
+    while y < HOME and plain(y):  # the gap above the footer
+        y += 1
+    while y < HOME and not plain(y):  # the footer text (its lines are ~15 px apart: a short plain run is a line gap)
+        y += 1
+        while y < HOME and plain(y) and not all(plain(y + d) for d in range(SETTINGS_GAP + 5)):
+            y += 1
+    band = y
+    assert band + SETTINGS_GAP + 5 < HOME, f"Settings: no empty band under the Ask AI footer (from y {band})"
+    return band + SETTINGS_GAP
+
+
+def still(src: str, bottom: int | str = HOME, bar: dict | None = None) -> Image.Image:
     """A test still at 1320 x 2868, status bar and the band from `bottom` down painted over."""
     im = Image.open(run_dir("appstore") / f"{src}-{SCHEME}.png").convert("RGB")
     if im.size != SCREEN:  # an iPhone 17 / 17 Pro run (1206 x 2622, same aspect within 0.1%, CI): scaled up
@@ -134,6 +172,9 @@ def still(src: str, bottom: int = HOME, bar: dict | None = None) -> Image.Image:
         print(f"{src}: {im.width}x{im.height} scaled to {SCREEN[0]}x{SCREEN[1]} (not a Pro Max run)")
         im = im.resize(SCREEN, Image.LANCZOS)
     im = painted(im, BAR)
+    if bottom == "ask_ai_end":
+        bottom = ask_ai_end(im)
+        print(f"{src}: paint line at y {bottom} (under the Ask AI footer)")
     if bottom != HOME:  # a layout change must fail here, not cut a row in half on the store
         row = [im.getpixel((x, bottom)) for x in range(60, im.width - 60, 4)]
         assert len(set(row)) == 1, f"{src}: the paint line y {bottom} crosses content: re-measure it"
@@ -183,7 +224,7 @@ def caption(draw: ImageDraw.ImageDraw, text: str, pink: str) -> None:
         x += draw.textlength(part, font=f)
 
 
-def framed(src: str, text: str, pink: str, bottom: int = HOME, bar: dict | None = None) -> Image.Image:
+def framed(src: str, text: str, pink: str, bottom: int | str = HOME, bar: dict | None = None) -> Image.Image:
     canvas = Image.new("RGBA", SCREEN, demo.BG[SCHEME] + (255,))
     phone = rounded(still(src, bottom, bar), SCREEN[1] - PHONE_TOP - PHONE_BOTTOM)
     at = ((SCREEN[0] - phone.width) // 2, PHONE_TOP - EDGE)
