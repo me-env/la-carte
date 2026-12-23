@@ -197,7 +197,7 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
     expect(places.length).toBeLessThanOrEqual(mapMetrics.placeLimit);
   });
 
-  it("puts each roundel on its line's stroke; another line's at the window's edge or at most 36 px inside it", () => {
+  it("puts each roundel on its line's stroke; another line's at the feather's inner edge (N7) or at most 36 px inside it", () => {
     const strokes = mapStrokes(map);
     const asked = stationLines(map).map((l) => l.line);
     expect(new Set(layout.roundels.map((r) => r.line.line)).size).toBe(layout.roundels.length);
@@ -205,7 +205,8 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
       const own = strokes.filter((s) => s.line.line === roundel.line.line);
       expect(Math.min(...own.map((s) => toPolyline(roundel.center, s.points)))).toBeLessThan(0.5);
       const { x, y } = roundel.center;
-      const toEdge = Math.min(x - fade, y - fade, side - fade - x, side - fade - y);
+      const { feather } = mapMetrics;
+      const toEdge = Math.min(x - feather, y - feather, side - feather - x, side - feather - y);
       expect(toEdge).toBeGreaterThanOrEqual(-10.5);
       if (!asked.includes(roundel.line.line)) expect(toEdge).toBeLessThanOrEqual(36.5);
     }
@@ -249,8 +250,9 @@ describe("busy stations keep their names (the label revision, real tracks)", () 
     expect(named(grandsBoulevards, "place")).toEqual(["LOUVRE"]);
   });
 
-  it("Sentier names Bourse, Arts et Métiers and the Louvre", () => {
-    expect(named(sentier, "station")).toEqual(["Bourse", "Arts et Métiers"]);
+  // Spec 057 N7: with the roundels 20 px further in, Arts et Métiers finds no slot.
+  it("Sentier names Bourse and the Louvre", () => {
+    expect(named(sentier, "station")).toEqual(["Bourse"]);
     expect(named(sentier, "place")).toEqual(["LOUVRE"]);
   });
 

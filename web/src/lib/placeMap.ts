@@ -5,7 +5,7 @@
 // Coordinates: the server's unit frame (`x` east, `y` down, every station within −1…1). A viewport is a zoom and the
 // unit point drawn at the frame's centre; at zoom 1 centred on 0, 0 (the fitted view) a unit point is drawn at
 // `(midX + x·s, midY + y·s)` with `s = min(width, height) / 2` (decision 6). A tall place card (spec 057) fits it in its
-// clear area instead (the frame inset by its fades), capped at the base's edge: `mapSlot`.
+// clear area instead (the frame inset by its fades): `mapSlot`.
 
 import { mapMetrics, offsetPolyline, type MapRoundel, type Point, type Rect, type Size } from "./transitMap";
 import type { MapEdge, NetworkMap, NetworkMapStation, TransitLine } from "./types";
@@ -63,10 +63,11 @@ export function placeSize([min, max]: SizeRange, zoom: number, maxZoom = PLACE_M
   return min + ((max - min) * Math.log2(clampZoom(zoom, maxZoom))) / Math.log2(maxZoom);
 }
 
-// ---------- The frame: its fades, clear area and visible slot (spec 057 decision 2, design notes N1) ----------
+// ---------- The frame: its fades and clear area (spec 057 decision 2, design notes N1, N4, N8) ----------
 
-/** The base map is clipped at ±1.6 units (051 decision 5): past it a slot shows paper. */
+/** The base map is clipped at ±1.6 units (051 decision 5); the map fades it to the paper from 1.2 (N8). */
 export const PLACE_BASE_REACH = 1.6;
+export const PLACE_BASE_CLEAR = 1.2;
 
 export interface Insets {
   top: number;
@@ -76,7 +77,7 @@ export interface Insets {
 }
 
 /** A map's frame in px. A tall place card (spec 057) also gives its nominal `fades`: its fitted view is then fitted in
- *  the clear area (the frame inset by them), and its visible slot is capped at the base's ±1.6. */
+ *  the clear area (the frame inset by them). The whole frame shows the map (N8: no slot cap). */
 export interface Frame extends Size {
   fades?: Insets;
 }
@@ -93,11 +94,9 @@ export interface MapSlot {
   s: number;
   /** Where the fitted view's unit origin is drawn (frame px): the clear area's centre. */
   center: Point;
-  /** The part of the frame that shows the map (frame px); past it, paper. */
-  slot: Rect;
-  /** The slot's own fades: a side cut at the base's edge fades over at most `0.6·s`. */
+  /** The frame's fades, the top and bottom shrunk on a short frame (N4). */
   fades: Insets;
-  /** The slot inset by its fades: what the reveal framing and the labels must stay inside. */
+  /** The frame inset by its fades: what the reveal framing and the revealed names must stay inside. */
   clear: Rect;
 }
 
@@ -105,7 +104,7 @@ const noInsets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
 
 /** Design notes N4: on a short frame the top and bottom fades shrink to this share of its height… */
 export const PLACE_FADE_FRACTION = 0.18;
-/** …but never under this (shorter reads as a hard edge). */
+/** …but never under this (shorter reads as a hard edge). Also a landmark's inset from a faded frame's edge (N10). */
 export const PLACE_FADE_MIN = 24;
 
 /** A top or bottom fade on a frame `height` tall: `min(nominal, max(24, 0.18·H))`. */
@@ -113,47 +112,19 @@ function shortFade(nominal: number, height: number): number {
   return Math.min(nominal, Math.max(PLACE_FADE_MIN, PLACE_FADE_FRACTION * height));
 }
 
-/** Design notes N1: `s` and the centre from the frame and its nominal fades (never recomputed); each slot edge the
- *  nearer of the frame's and the base's (centre ± 1.6·s); a cut side fades over `min(nominal, 0.6·s)`, so the base's
- *  straight clip is always at opacity 0 and the clear area still holds −1…1. A short frame first shrinks its top and
- *  bottom fades (N4). A frame without fades is its own slot (051, 052, 056 as before). */
+/** The frame's fades (top and bottom shrunk on a short frame, N4), its clear area, and `s` and the fitted centre from
+ *  it. A frame without fades is its own clear area (051, 052, 056 as before). */
 export function mapSlot(frame: Frame): MapSlot {
   const given = frame.fades ?? noInsets;
-  const nominal = {
-    ...given,
-    top: shortFade(given.top, frame.height),
-    bottom: shortFade(given.bottom, frame.height),
+  const fades = { ...given, top: shortFade(given.top, frame.height), bottom: shortFade(given.bottom, frame.height) };
+  const clear = {
+    x: fades.left,
+    y: fades.top,
+    width: frame.width - fades.left - fades.right,
+    height: frame.height - fades.top - fades.bottom,
   };
-  const clearWidth = frame.width - nominal.left - nominal.right;
-  const clearHeight = frame.height - nominal.top - nominal.bottom;
-  const s = Math.max(Math.min(clearWidth, clearHeight), 0) / 2;
-  const center = { x: nominal.left + clearWidth / 2, y: nominal.top + clearHeight / 2 };
-  const whole = { x: 0, y: 0, width: frame.width, height: frame.height };
-  if (!frame.fades) return { s, center, slot: whole, fades: noInsets, clear: whole };
-  const reach = PLACE_BASE_REACH * s;
-  const cutFade = (PLACE_BASE_REACH - 1) * s;
-  const left = Math.max(0, center.x - reach);
-  const right = Math.min(frame.width, center.x + reach);
-  const top = Math.max(0, center.y - reach);
-  const bottom = Math.min(frame.height, center.y + reach);
-  const fades = {
-    top: top > 0 ? Math.min(nominal.top, cutFade) : nominal.top,
-    right: right < frame.width ? Math.min(nominal.right, cutFade) : nominal.right,
-    bottom: bottom < frame.height ? Math.min(nominal.bottom, cutFade) : nominal.bottom,
-    left: left > 0 ? Math.min(nominal.left, cutFade) : nominal.left,
-  };
-  return {
-    s,
-    center,
-    slot: { x: left, y: top, width: right - left, height: bottom - top },
-    fades,
-    clear: {
-      x: left + fades.left,
-      y: top + fades.top,
-      width: right - left - fades.left - fades.right,
-      height: bottom - top - fades.top - fades.bottom,
-    },
-  };
+  const s = Math.max(Math.min(clear.width, clear.height), 0) / 2;
+  return { s, center: { x: clear.x + clear.width / 2, y: clear.y + clear.height / 2 }, fades, clear };
 }
 
 /** How many px one unit spans at this zoom. */
@@ -180,20 +151,19 @@ export function svgTransform(viewport: Viewport, frame: Frame): string {
   return `translate(${origin.x} ${origin.y}) scale(${k})`;
 }
 
-/** Zoom within 1…`PLACE_MAX_ZOOM`, panned like a scroll view (iOS): the visible slot never shows anything it doesn't
- *  show at 1× (N1.4), so nothing pans at 1× and the map is never dragged partly out of view. On each axis the centre
- *  stays within `[lo, hi] · (1 − 1/zoom)` units, `lo` and `hi` being the slot's edges at 1× (in units from the fitted
- *  centre). */
+/** Zoom within 1…`PLACE_MAX_ZOOM`, panned like a scroll view (iOS): the frame never shows anything it doesn't show at
+ *  1×, so nothing pans at 1× and the map is never dragged partly out of view. On each axis the centre stays within
+ *  `[lo, hi] · (1 − 1/zoom)` units, `lo` and `hi` being the frame's edges at 1× (in units from the fitted centre). */
 export function clampViewport(viewport: Viewport, frame: Frame): Viewport {
   const zoom = clampZoom(viewport.zoom);
-  const { s, center: c, slot } = mapSlot(frame);
+  const { s, center: c } = mapSlot(frame);
   const t = 1 - 1 / zoom;
   const within = (n: number, lo: number, hi: number) => Math.min(Math.max(n, (lo / s) * t), (hi / s) * t) || 0; // `|| 0`: 0, not −0, at 1×
   return {
     zoom,
     center: {
-      x: within(viewport.center.x, slot.x - c.x, slot.x + slot.width - c.x),
-      y: within(viewport.center.y, slot.y - c.y, slot.y + slot.height - c.y),
+      x: within(viewport.center.x, -c.x, frame.width - c.x),
+      y: within(viewport.center.y, -c.y, frame.height - c.y),
     },
   };
 }
@@ -374,7 +344,8 @@ export function casingWidth(edge: MapEdge, zoom: number): number {
 //
 // The rule, the same on iOS (all in frame px; a box "clears" another when they don't overlap):
 // 1. Landmarks (from `PLACE_MIN_PLACE_ZOOM`, minus `hidden_places`), in server order, each centred on its point: kept
-//    only if its box lies fully inside the frame inset by `PLACE_LABEL_INSET`, clears every station dot's box grown by
+//    only if its box lies fully inside the frame inset by `PLACE_LABEL_INSET` (a faded frame: `PLACE_FADE_MIN`, spec
+//    057 N10, so a landmark in a fade keeps its label), clears every station dot's box grown by
 //    `PLACE_DOT_CLEARANCE`, and, grown by `PLACE_LABEL_CLEARANCE`, clears every mark drawn (answer, pick) and
 //    every landmark kept before it.
 // 2. Revealed names, the answer's then the pick's. Sides in order: the answer's right, left, above, below, then the
@@ -601,14 +572,15 @@ export function visiblePlaces(
   const dot = placeSize(PLACE_DOT, viewport.zoom) + 2 * PLACE_DOT_CLEARANCE;
   const dots = map.stations.map((s) => markRect({ c: toScreen(viewport, frame, s), diameter: dot }));
   const markBoxes = marks.map((m) => ("c" in m ? markRect(m) : m));
-  const bounds = mapSlot(frame).clear;
+  const whole = { x: 0, y: 0, width: frame.width, height: frame.height };
+  const margin = frame.fades ? PLACE_FADE_MIN : PLACE_LABEL_INSET;
   const kept: { name: string; rect: Rect }[] = [];
   for (const place of map.base.places) {
     if (hidden.includes(place.name)) continue;
     const c = toScreen(viewport, frame, place);
     const size = measure(place.name);
     const rect = { x: c.x - size.width / 2, y: c.y - size.height / 2, ...size };
-    if (!inside(rect, bounds, PLACE_LABEL_INSET)) continue;
+    if (!inside(rect, whole, margin)) continue;
     if (dots.some((d) => intersects(rect, d))) continue;
     if (!clearOf(rect, [...markBoxes, ...kept.map((k) => k.rect)])) continue;
     kept.push({ name: place.name, rect });

@@ -88,7 +88,8 @@ describe("a hidden station map card on the network's map (AC 5)", () => {
     ]);
     const drawn = [...map().querySelectorAll("text")].filter((el) => !el.closest(".invisible"));
     expect(drawn.map((el) => el.textContent).join(" ")).not.toContain("Châtelet");
-    expect(texts("study.map.roundel")).toEqual(["1", "4", "11", "14", "3", "5", "8", "10"]);
+    // At the feather's inner edge (spec 057 N7): 3, 5, 8 and 14 find no room (they did at 20 px).
+    expect(texts("study.map.roundel")).toEqual(["1", "4", "7", "11", "10"]);
     expect(screen.getByTestId("study.map.answer").textContent).toContain("?");
     expect(screen.queryByTestId("study.back")).toBeNull();
   });
@@ -224,8 +225,8 @@ describe("the next card and the fallback (ACs 10, 12)", () => {
   });
 });
 
-describe("the square fade (spec 057 AC 6, design notes N3)", () => {
-  it("no box; the drawing fades over 20 px through two nested masks; target, names and roundels stay opaque", async () => {
+describe("the square fade (spec 057 AC 6, design notes N3, N7)", () => {
+  it("no box; the drawing fades over 40 px of 340 through two nested masks; target, names and roundels stay opaque", async () => {
     await shown([chatelet]);
     const square = map().parentElement!;
     expect(square.getAttribute("class")).not.toMatch(/\b(border|rounded|overflow)[\w-]*\b/);
@@ -240,14 +241,15 @@ describe("the square fade (spec 057 AC 6, design notes N3)", () => {
       const gradient = map().querySelector(`#${CSS.escape(id.replace(/-mask-/, "-"))}`)!;
       expect([...gradient.querySelectorAll("stop")].map((stop) => Number(stop.getAttribute("offset")))).toEqual([
         0,
-        20 / side,
-        1 - 20 / side,
+        40 / 340,
+        1 - 40 / 340,
         1,
       ]);
     }
-    // Masked: the base, its shore, the tracks, the dots.
-    for (const selector of ["path.fill-map-sea", "path.stroke-map-coast", "path.stroke-map-road"])
+    // Masked: the base (flat water, no shore: N6), the tracks, the dots.
+    for (const selector of ["path.fill-map-sea", "path.fill-map-park", "path.stroke-map-road"])
       expect(horizontal.querySelector(selector)).not.toBeNull();
+    expect(map().querySelector(".stroke-map-coast")).toBeNull();
     expect(horizontal.querySelectorAll('[data-testid="study.place.stroke"]').length).toBeGreaterThan(0);
     expect(horizontal.querySelectorAll('[data-testid="study.place.dot"]').length).toBeGreaterThan(0);
     // Opaque: the target, the names, the roundels.

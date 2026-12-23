@@ -11,6 +11,9 @@ export const mapMetrics = {
   side: 340,
   /** The fade band: the window −1…1 maps into the square inset by it (300 px across, 150 px per unit). */
   fade: 20,
+  /** The visible fade (spec 057 N7, iOS `mapFeather`): the drawing fades over the square's outer 40 px, and the
+   *  roundels sit where their line crosses into it. */
+  feather: 40,
   stroke: 5,
   casing: 1.5,
   dot: 12,
@@ -41,7 +44,7 @@ export const mapMetrics = {
   offLineDot: 0.3,
 };
 
-const { side, fade } = mapMetrics;
+const { side, fade, feather } = mapMetrics;
 const unit = (side - 2 * fade) / 2;
 
 export interface Point {
@@ -278,7 +281,8 @@ function slot(c: Point, r: number, d: number, size: Size): Rect {
 export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
   const m = mapMetrics;
   const frame = inset({ x: 0, y: 0, width: side, height: side }, 2);
-  const inner = { x: fade, y: fade, width: side - 2 * fade, height: side - 2 * fade };
+  /** Where the drawing is fully opaque (N7): the roundels sit on its edge. */
+  const inner = { x: feather, y: feather, width: side - 2 * feather, height: side - 2 * feather };
   const linesAt = linesAtStations(map);
 
   // Dots by station index, so a label can ignore its own.
@@ -339,7 +343,7 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
       return sum + (inside * length) / n;
     }, 0);
 
-  // Roundels: where the line's stroke crosses the window's edge, every crossing (at it, then 10 px into the band,
+  // Roundels: where the line's stroke crosses into the feather (`inner`'s edge), every crossing (at it, then 10 px out,
   // clockwise from north) before any slide inward (12, 24, 36 px along the stroke, again clockwise). The asked
   // station's lines go first and are never dropped: they slide on, 12 px at a time, along the line through its dots
   // (onto its next edge there) to the line's end.

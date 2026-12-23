@@ -389,35 +389,70 @@ describe("the soft frame (spec 057)", () => {
     return false;
   };
 
-  it("the map spans the stage (-mx-6) with no box, in two nested masks set to its slot (ACs 1, 3)", async () => {
+  it("the map spans the stage (-mx-6) with no box, the whole frame in two nested masks set to its fades (ACs 1, 3)", async () => {
     await shown([chatelet]);
     expect(boxed(place())).toBe(false);
     const x = place().closest(".map-fade-x") as HTMLElement;
     const y = x.parentElement!.closest(".map-fade-y") as HTMLElement;
     expect(y.parentElement!.classList).toContain("-mx-6");
-    // 342 × 480 on a phone (fades 80 / 80 / 48): s = 123, the height cut at the base's ±1.6 (43.2 px each end), the
-    // cut sides fading over 0.6·s = 73.8 px, the sides uncut at 48.
-    const { slot, fades } = mapSlot(placeFrame);
+    // 342 × 480 on a phone: 056's fades 80 / 80 / 48, no cut (N8).
     const px = (name: string) => parseFloat(y.style.getPropertyValue(name));
-    expect(px("--map-cut-top")).toBeCloseTo(slot.y, 6);
-    expect(px("--map-cut-top")).toBeCloseTo(43.2, 6);
-    expect(px("--map-cut-bottom")).toBeCloseTo(480 - slot.y - slot.height, 6);
-    expect(px("--map-cut-x")).toBe(0);
-    expect(px("--map-fade-top")).toBeCloseTo(73.8, 6);
-    expect(px("--map-fade-bottom")).toBeCloseTo(fades.bottom, 6);
-    expect(px("--map-fade-x")).toBe(48);
+    expect([px("--map-fade-top"), px("--map-fade-bottom"), px("--map-fade-x")]).toEqual([80, 80, 48]);
+    expect(y.getAttribute("style")).not.toMatch(/--map-cut/);
   });
 
-  it("water in the sea's colour with a shore clipped short of the base's cut, parks with no outline (AC 7)", async () => {
+  it("the place card's stage from md is the station cards' (md:h-study, the column's measure), not the window's (N9)", async () => {
     await shown([chatelet]);
-    expect(place().querySelectorAll("path.fill-map-park").length).toBeGreaterThan(0);
+    const column = document.getElementById("study-bar")!.parentElement!;
+    expect(column.classList).toContain("md:h-study");
+    expect(column.classList).toContain("md:max-w-measure");
+    expect(column.classList).not.toContain("md:h-dvh");
+  });
+
+  it("parks, roads, then flat water (no shore) over them, then the base fade, under the tracks (ACs 3, 7; N6, N8)", async () => {
+    await shown([chatelet]);
+    const parks = place().querySelectorAll("path.fill-map-park");
+    const roads = place().querySelectorAll("path.stroke-map-road");
+    const water = place().querySelectorAll("path.fill-map-sea");
+    expect(parks.length).toBeGreaterThan(0);
     expect(place().querySelector("path.fill-map-park[stroke], path.fill-map-park[class*='stroke-']")).toBeNull();
-    expect(place().querySelectorAll("path.fill-map-sea").length).toBeGreaterThan(0);
-    const shore = place().querySelectorAll("path.stroke-map-coast");
-    expect(shore).toHaveLength(1);
-    const clip = shore[0]!.getAttribute("clip-path")!.match(/^url\(#(.+)\)$/)![1]!;
-    expect(Number(document.getElementById(clip)!.querySelector("rect")!.getAttribute("x"))).toBeGreaterThan(-1.6);
+    expect(water.length).toBeGreaterThan(0);
+    expect(place().querySelector(".stroke-map-coast")).toBeNull();
     expect(place().querySelector(".fill-map-water")).toBeNull();
+    const after = (a: Element, b: Element) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(after(parks[parks.length - 1]!, roads[0]!)).toBe(true);
+    expect(after(roads[roads.length - 1]!, water[0]!)).toBe(true);
+    // The base fade: four rects in unit coordinates, paper at ±1.6 to clear at ±1.2, after the water, before the tracks.
+    const fades = [...place().querySelectorAll("rect[fill^='url(#']")];
+    expect(fades).toHaveLength(4);
+    const box = (el: Element) => ["x", "y", "width", "height"].map((k) => Number(el.getAttribute(k)));
+    const [left, right, top, bottom] = fades.map(box);
+    expect(left![0]).toBeCloseTo(-1.6, 9);
+    expect(left![2]).toBeCloseTo(0.4, 9);
+    expect(left![3]).toBeCloseTo(3.2, 9);
+    expect(right![0]).toBeCloseTo(1.2, 9);
+    expect(top![1]).toBeCloseTo(-1.6, 9);
+    expect(top![2]).toBeCloseTo(3.2, 9);
+    expect(bottom![1]).toBeCloseTo(1.2, 9);
+    expect(after(water[water.length - 1]!, fades[0]!)).toBe(true);
+    expect(after(fades[3]!, screen.getAllByTestId("study.place.stroke")[0]!)).toBe(true);
+    for (const rect of fades) {
+      const id = rect.getAttribute("fill")!.match(/^url\(#(.+)\)$/)![1]!;
+      const stops = [...document.getElementById(id)!.querySelectorAll("stop")];
+      expect(stops.map((stop) => stop.getAttribute("class"))).toEqual(["stop-place-paper", "stop-place-paper"]);
+      expect(stops.map((stop) => stop.getAttribute("stop-opacity"))).toEqual([null, "0"]);
+    }
+    // Paper at the outer edge: the gradient starts at the rect's outer side.
+    const vector = (el: Element) => {
+      const g = document.getElementById(el.getAttribute("fill")!.match(/^url\(#(.+)\)$/)![1]!)!;
+      return ["x1", "y1", "x2", "y2"].map((k) => Number(g.getAttribute(k)));
+    };
+    expect(fades.map(vector)).toEqual([
+      [0, 0, 1, 0],
+      [1, 0, 0, 0],
+      [0, 0, 0, 1],
+      [0, 1, 0, 0],
+    ]);
     // No square fade on the tall card: the masks are its wrappers'.
     expect(place().querySelector("[mask]")).toBeNull();
   });

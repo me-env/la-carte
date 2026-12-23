@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { fade } from "svelte/transition";
-  import { cityBaseCache, GEO_SHORE, zoomBucket } from "../lib/geoShape";
+  import { cityBaseCache, zoomBucket } from "../lib/geoShape";
   import { isShortcut, zoomFor } from "../lib/keys";
   import {
     between,
@@ -14,6 +14,8 @@
     mapCardLabels,
     mapSlot,
     pinned,
+    PLACE_BASE_CLEAR,
+    PLACE_BASE_REACH,
     PLACE_DOT,
     PLACE_DOT_RING,
     PLACE_KEY_ZOOM,
@@ -61,10 +63,11 @@
   // first moves. A tap anywhere on it is `onmaptap` (the card reveals); `frozen` once revealed.
   //
   // Its edges fade to the paper (spec 057): `edge="tall"` (a place card) is 056's frame, two nested CSS masks whose
-  // fades and cut (the slot past the base's ±1.6, `mapSlot`) are CSS variables set here; the fitted view sits in the
-  // clear area. `edge="square"` (a station map card) is 049's 20 px fade, two nested SVG masks on the drawing only
-  // (base, tracks, dots): the target, names, roundels and landmarks stay opaque. The base is shaped for the zoom
-  // bucket (`shapeCityBase`), the water's shore clipped short of the base's cut.
+  // fades (`mapSlot`, shorter on a short frame) are CSS variables set here; the fitted view sits in the clear area.
+  // `edge="square"` (a station map card) fades over its outer 40 px (`mapMetrics.feather`, N7), two nested SVG masks on
+  // the drawing only (base, tracks, dots): the target, names, roundels and landmarks stay opaque. The base is shaped
+  // for the zoom bucket (`shapeCityBase`): parks, roads, then flat water over them (N6); its straight ±1.6 clip fades
+  // to the paper from ±1.2 under four gradient rects in unit coordinates, under the tracks (N8).
   let {
     map,
     hiddenPlaces,
@@ -109,20 +112,15 @@
   } = $props();
 
   const still = $derived(frozen ?? revealed);
-  /** The server clips the network map's base here (051 decision 5). */
-  const BASE_BAND = 1.6;
   /** Tailwind's `md`: the tall frame's top fade is 128 px from it (056's Paris map). */
   const WIDE = "(min-width: 48rem)";
   const id = $props.id();
 
-  /** The tall frame's masks: its fades and its cut at the base's edge (N1), as the `map-fade-*` variables. */
+  /** The tall frame's masks: its fades (N4), as the `map-fade-*` variables. */
   function tallMasks(node: HTMLElement) {
     if (!frame.fades) return;
-    const { slot, fades } = mapSlot(frame);
+    const { fades } = mapSlot(frame);
     const px = (name: string, value: number) => node.style.setProperty(name, `${value}px`);
-    px("--map-cut-top", slot.y);
-    px("--map-cut-bottom", frame.height - slot.y - slot.height);
-    px("--map-cut-x", slot.x);
     px("--map-fade-top", fades.top);
     px("--map-fade-bottom", fades.bottom);
     px("--map-fade-x", fades.left);
@@ -144,12 +142,17 @@
    *  zoom stays in its half octave). */
   const roads = $derived(map.base.roads.map((road) => unitPath([road], false)));
   const cityBase = cityBaseCache();
-  const shaped = $derived(
-    frame.width > 0 ? cityBase(map.base, 1 / pxPerUnit(frame, zoomBucket(zoom)), BASE_BAND) : null,
-  );
+  const shaped = $derived(frame.width > 0 ? cityBase(map.base, 1 / pxPerUnit(frame, zoomBucket(zoom))) : null);
   const parks = $derived(shaped ? shaped.parks.map((rings) => unitPath(rings, true)) : []);
   const water = $derived(shaped ? shaped.water.map((rings) => unitPath(rings, true)) : []);
-  const shore = $derived(shaped ? unitPath(shaped.water.flat(), true) : "");
+  /** The base fade (N8), one rect per side in unit coordinates: paper at ±1.6 (`from`), clear at ±1.2 (`to`). */
+  const [reach, band] = [PLACE_BASE_REACH, PLACE_BASE_REACH - PLACE_BASE_CLEAR];
+  const baseFades = [
+    { side: "left", x: -reach, y: -reach, width: band, height: 2 * reach, from: [0, 0], to: [1, 0] },
+    { side: "right", x: reach - band, y: -reach, width: band, height: 2 * reach, from: [1, 0], to: [0, 0] },
+    { side: "top", x: -reach, y: -reach, width: 2 * reach, height: band, from: [0, 0], to: [0, 1] },
+    { side: "bottom", x: -reach, y: reach - band, width: 2 * reach, height: band, from: [0, 1], to: [0, 0] },
+  ] as const;
 
   $effect(() => {
     if (!svg) return;
@@ -157,6 +160,7 @@
     const measure = () => {
       const box = el.getBoundingClientRect();
       const size = { width: box.width, height: box.height };
+      // `md` is read on each resize, never subscribed to: crossing it always resizes the frame too.
       frame = edge === "tall" ? { ...size, fades: tallFades(box.width, matchMedia(WIDE).matches) } : size;
     };
     measure();
@@ -516,20 +520,16 @@
     {@attach zoomListeners}
   >
     <defs>
-      {#if shaped}
-        <!-- The shore stops short of the base's straight cut (N2), in unit coordinates. -->
-        <clipPath id="{id}-shore">
-          <rect
-            x={-shaped.shoreClip}
-            y={-shaped.shoreClip}
-            width={2 * shaped.shoreClip}
-            height={2 * shaped.shoreClip}
-          />
-        </clipPath>
-      {/if}
+      {#each baseFades as { side, from, to } (side)}
+        <linearGradient id="{id}-base-{side}" x1={from[0]} y1={from[1]} x2={to[0]} y2={to[1]}>
+          <stop offset="0" class="stop-place-paper" />
+          <stop offset="1" class="stop-place-paper" stop-opacity="0" />
+        </linearGradient>
+      {/each}
       {#if edge === "square"}
-        {#each [["h", "1", "0", frame.width], ["v", "0", "1", frame.height]] as const as [axis, x2, y2, length] (axis)}
-          {@const f = mapMetrics.fade / Math.max(length, 1)}
+        <!-- 40 px of 340, scaled with the square (N7). -->
+        {#each [["h", "1", "0"], ["v", "0", "1"]] as const as [axis, x2, y2] (axis)}
+          {@const f = mapMetrics.feather / mapMetrics.side}
           <linearGradient id="{id}-{axis}" x1="0" y1="0" {x2} {y2}>
             <stop offset="0" stop-color="black" />
             <stop offset={f} stop-color="white" />
@@ -544,26 +544,13 @@
     </defs>
 
     <g aria-hidden="true">
-      <!-- The drawing: faded over the square's outer 20 px on a station map card. -->
+      <!-- The drawing: faded over the square's outer 40 px on a station map card. -->
       <g mask={edge === "square" ? `url(#${id}-mask-v)` : undefined}>
         <g mask={edge === "square" ? `url(#${id}-mask-h)` : undefined}>
           <g transform={svgTransform(viewport, frame)}>
             {#each parks as d, i (i)}
               <path class="fill-map-park" fill-rule="evenodd" {d} />
             {/each}
-            {#each water as d, i (i)}
-              <path class="fill-map-sea" fill-rule="evenodd" {d} />
-            {/each}
-            {#if shore}
-              <path
-                class="fill-transparent stroke-map-coast"
-                vector-effect="non-scaling-stroke"
-                stroke-width={GEO_SHORE}
-                stroke-linejoin="round"
-                clip-path="url(#{id}-shore)"
-                d={shore}
-              />
-            {/if}
             {#each roads as d, i (i)}
               <path
                 class="fill-transparent stroke-map-road"
@@ -573,6 +560,13 @@
                 stroke-linejoin="round"
                 {d}
               />
+            {/each}
+            <!-- Flat water over the roads (N6): no road crosses a river. -->
+            {#each water as d, i (i)}
+              <path class="fill-map-sea" fill-rule="evenodd" {d} />
+            {/each}
+            {#each baseFades as { side, ...rect } (side)}
+              <rect x={rect.x} y={rect.y} width={rect.width} height={rect.height} fill="url(#{id}-base-{side})" />
             {/each}
             {#each drawn.casings as d, i (i)}
               <path

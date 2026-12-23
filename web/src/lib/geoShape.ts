@@ -220,22 +220,15 @@ export function shapeLake(polygon: number[][], unitsPerPt: number): number[][] {
 
 /** A city's base map shaped for one zoom bucket: polygons as lists of rings, filled even-odd. */
 export interface CityBase {
-  /** Water, shaped as 056's lakes: filled with the sea's colour, then stroked with a `GEO_SHORE` shore. */
+  /** Water, shaped as 056's lakes: flat `mapSea`, no shore (N6). */
   water: number[][][];
   /** Parks, shaped as 056's land, no outline. */
   parks: number[][][];
-  /** The shore's clip, a square ±`shoreClip` units (N2): the base's straight cut at ±`band` is never stroked. */
-  shoreClip: number;
 }
 
 /** 051's (and 049's) base for the zoom, the same on every map of a city: water through `shapeLake`, parks with rings
- *  under `GEO_MIN_LAKE` across dropped then `shapeLand`. `band`: where the server clipped the layers (±1.6 on the
- *  network and Paris maps, ±1.14 on a 049 window). Roads stay raw (they meet the stations). */
-export function shapeCityBase(
-  base: { water: number[][][]; parks: number[][][] },
-  unitsPerPt: number,
-  band: number,
-): CityBase {
+ *  under `GEO_MIN_LAKE` across dropped then `shapeLand`. Roads stay raw (they meet the stations). */
+export function shapeCityBase(base: { water: number[][][]; parks: number[][][] }, unitsPerPt: number): CityBase {
   return {
     water: base.water.map((polygon) => shapeLake(polygon, unitsPerPt)).filter((rings) => rings.length > 0),
     parks: base.parks
@@ -246,17 +239,16 @@ export function shapeCityBase(
         ),
       )
       .filter((rings) => rings.length > 0),
-    shoreClip: band - GEO_SHORE * unitsPerPt,
   };
 }
 
 /** `shapeCityBase`, kept until the base or `unitsPerPt` (the zoom bucket) changes: zooming within a half octave reuses
  *  the shapes, crossing into the next rebuilds them once (AC 9). One per map component. */
 export function cityBaseCache(): typeof shapeCityBase {
-  let last: { base: object; unitsPerPt: number; band: number; shapes: CityBase } | null = null;
-  return (base, unitsPerPt, band) => {
-    if (last?.base !== base || last.unitsPerPt !== unitsPerPt || last.band !== band) {
-      last = { base, unitsPerPt, band, shapes: shapeCityBase(base, unitsPerPt, band) };
+  let last: { base: object; unitsPerPt: number; shapes: CityBase } | null = null;
+  return (base, unitsPerPt) => {
+    if (last?.base !== base || last.unitsPerPt !== unitsPerPt) {
+      last = { base, unitsPerPt, shapes: shapeCityBase(base, unitsPerPt) };
     }
     return last.shapes;
   };

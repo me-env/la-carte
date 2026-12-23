@@ -17,9 +17,10 @@
   // the lines block under it; no inline edit (CardFace), the Study menu carries the map's attribution. A map card
   // without its `map` falls back to the card's text sides. `place` (spec 051): the name and its filled roundels, the
   // network's map filling the rest of the stage at its full width, fading to the paper on all sides (spec 057), the
-  // result line's row under it (reserved on both faces); while the map loads a spinner, on failure "Try again". Study owns the pending state (the inhale; the tint under Reduce Motion). A `map` card asking for
-  // the station with `map.zoom` (spec 052): once the network's map is loaded, the place map in 049's square, started on
-  // the card's window, a tap on it reveals; until then (or on failure, or without `zoom`) 049's static map.
+  // result line's row under it (reserved on both faces); while the map loads a spinner, on failure "Try again". A tap
+  // on a dot answers at once (it never pends). A `map` card asking for the station with `map.zoom` (spec 052): once the
+  // network's map is loaded, the place map in 049's square, started on the card's window, a tap on it reveals; until
+  // then (or on failure, or without `zoom`) 049's static map.
   let {
     card,
     revealed,
@@ -208,7 +209,7 @@
            name are drawn whole, in the same place on both faces. -->
       <div class={transit.map.ask === "lines" ? "map-fit-lines" : "map-fit"}>
         {#if zoom && network && target !== null && network.stations.some((s) => s.name === target)}
-          <!-- 049's square, no border: the drawing fades over its outer 20 px (`edge="square"`), as 049's map. -->
+          <!-- 049's square, no border: the drawing fades over its outer 40 px (`edge="square"`), as 049's map. -->
           <div class="relative aspect-square w-full">
             {#key card.id}
               <PlaceMap

@@ -222,15 +222,23 @@ describe("the station map's labels at another drawn size", () => {
 });
 
 describe("the base in the metro language (spec 057 AC 7)", () => {
-  it("water in the sea's colour with a clipped shore, parks with no outline, faded under two masks", async () => {
+  it("parks, roads, then flat water over them (no shore); all of it and the dots faded over 40 px (AC 7; N6, N7)", async () => {
     await shown(mapCard);
     const map = screen.getByTestId("study.map");
-    expect(map.querySelectorAll("path.fill-map-sea").length).toBeGreaterThan(0);
+    const horizontal = map.querySelector(":scope > g > g[mask] > g[mask]")!;
+    const [park, road, water] = ["path.fill-map-park", "path.stroke-map-road", "path.fill-map-sea"].map((selector) =>
+      horizontal.querySelector(selector)!,
+    );
+    expect(park!.compareDocumentPosition(road!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(road!.compareDocumentPosition(water!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(map.querySelector(".stroke-map-coast")).toBeNull();
     expect(map.querySelector(".fill-map-water")).toBeNull();
-    const shore = map.querySelectorAll("path.stroke-map-coast");
-    expect(shore).toHaveLength(1);
-    expect(shore[0]!.getAttribute("clip-path")).toMatch(/^url\(#.+-shore\)$/);
-    expect(shore[0]!.closest("[mask]")?.parentElement?.closest("[mask]")).not.toBeNull();
     expect(map.querySelector("path.fill-map-park[class*='stroke-']")).toBeNull();
+    // The dots are in the masked group (N7); the roundels and labels are not.
+    expect(horizontal.querySelectorAll("circle").length).toBeGreaterThan(0);
+    expect(map.querySelectorAll(":scope > g > circle")).toHaveLength(0);
+    for (const el of screen.getAllByTestId("study.map.roundel")) expect(el.closest("[mask]")).toBeNull();
+    const stops = [...map.querySelectorAll("linearGradient")[0]!.querySelectorAll("stop")];
+    expect(stops.map((stop) => Number(stop.getAttribute("offset")))).toEqual([0, 40 / 340, 1 - 40 / 340, 1]);
   });
 });

@@ -604,7 +604,8 @@ describe("a station map card on the network's map (spec 052)", () => {
     for (const side of [340, 300]) {
       const frame = square(side);
       const { v, roundels } = drawnSides(chateletCard, frame);
-      expect(roundels.map((r) => r.line.line)).toEqual(["1", "4", "11", "14", "3", "5", "8", "10"]);
+      // At the feather's inner edge (spec 057 N7; was 1, 4, 11, 14, 3, 5, 8, 10 at 20 px).
+      expect(roundels.map((r) => r.line.line)).toEqual(["1", "4", "7", "11", "10"]);
       const strokes = placeStrokes(map, frame, v.zoom);
       expect(strokes.strokes.length).toBeGreaterThan(0);
       for (const r of roundels) {
