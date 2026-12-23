@@ -142,9 +142,10 @@ public enum Theme {
     public static let mapRoundelFont = Font.caption.weight(.semibold)
     /// The fade band around the window: −1…1 maps into the square inset by it.
     public static let mapFade: CGFloat = 20
-    /// How deep a square map's drawing visibly fades (spec 057 N7), and where its roundels sit: past `mapFade`, so a
-    /// roundel rides a fully opaque stroke and the line fades out beyond it.
+    /// A square map's roundel inset (spec 057 N7, N11): its roundels sit where the lines cross this far in.
     public static let mapFeather: CGFloat = 40
+    /// How deep a square map's drawing visibly fades (spec 057 N14): 25 % opaque halfway in, opaque at the end.
+    public static let mapFeatherFade: CGFloat = 48
     /// Between a dot's ring and its label.
     public static let mapLabelGap: CGFloat = 4
     /// What a label keeps clear of other dots, roundels and labels.

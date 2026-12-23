@@ -158,6 +158,17 @@ extension PlaceMap {
       return fades
     }
 
+    /// A place card's start view (spec 057 N15): centred on the fitted centre, zoomed until the base's ±1.6 square
+    /// reaches the frame's longer side, `z0 = max(1, max(W, H) / (3.2 · s))`, so a wide slot starts filled. An iPhone's
+    /// slot starts at 1×, the fitted view.
+    static func placeStart(size: CGSize, insets: EdgeInsets) -> Viewport {
+      let fitted = Viewport(size: size, insets: insets)
+      let reach = 2 * PlaceMap.baseBound * fitted.fittedScale
+      return Viewport(
+        size: size, insets: insets, zoom: reach > 0 ? max(1, max(size.width, size.height) / reach) : 1
+      ).clamped()
+    }
+
     /// A station map card's start framing (spec 052 decision 4): centred on the asked station, at the zoom that puts
     /// the card's window (`halfWidth` units each side of the centre) 049's fade band (20 pt) inside half the frame's
     /// shorter side, `z0 = (s − 20) / (halfWidth · s)`; then clamped, so a terminus at the network's edge starts
@@ -476,51 +487,119 @@ extension PlaceMap {
     return placed
   }
 
-  /// 049's roundels for a card's window (`StationMap.Layout`, in its 340 pt square) on this view of the network map
-  /// (spec 052 "Roundels"): a roundel's centre `p` is the window point `w = (p − 170) / 150`, drawn at
-  /// `viewport.point(origin + w · halfWidth)`, then snapped to the nearest point of its own line's drawn strokes. It is
-  /// dropped when that point is over 4 pt away or the roundel isn't inside the frame inset by 2 pt.
-  nonisolated static func startRoundels(
-    _ roundels: [StationMap.Layout.Roundel], map: NetworkMap, viewport: Viewport, origin: CGPoint, halfWidth: CGFloat
-  ) -> [StationMap.Layout.Roundel] {
+  /// The network's map as drawn at this view, for `StationMap.edgeRoundels` (spec 057 N11): every edge's lines at the
+  /// drawn width (049's offsets), every station's dot and the target's ring; a station is drawn when its point lies in
+  /// the frame.
+  nonisolated static func roundelScene(
+    _ map: NetworkMap, viewport: Viewport, target: Int, inner: CGRect
+  ) -> StationMap.RoundelScene {
     let stroke = Theme.Station.placeSize(Theme.Station.placeStroke, zoom: viewport.zoom)
-    let frame = CGRect(origin: .zero, size: viewport.size).insetBy(dx: 2, dy: 2)
-    return roundels.compactMap { roundel in
-      let w = CGPoint(
-        x: (roundel.rect.midX - StationMap.Layout.center.x) / StationMap.Layout.unit,
-        y: (roundel.rect.midY - StationMap.Layout.center.y) / StationMap.Layout.unit
-      )
-      let p = viewport.point(origin.x + w.x * halfWidth, origin.y + w.y * halfWidth)
-      var nearest: (point: CGPoint, distance: CGFloat)?
-      for edge in map.edges {
-        guard let k = edge.lines.firstIndex(of: roundel.line.line) else { continue }
-        let a = map.stations[edge.a], b = map.stations[edge.b]
-        let flat = [a.x, a.y] + edge.points + [b.x, b.y]
-        let track = stride(from: 0, to: flat.count - 1, by: 2).map { viewport.point(flat[$0], flat[$0 + 1]) }
-        let offset = (CGFloat(k) - CGFloat(edge.lines.count - 1) / 2) * stroke
-        let points = StationMap.Layout.offset(track, by: offset)
-        for (s, t) in zip(points, points.dropFirst()) {
-          let q = closest(p, s, t)
-          let d = hypot(q.x - p.x, q.y - p.y)
-          if d < nearest?.distance ?? .infinity { nearest = (q, d) }
-        }
+    let dot = Theme.Station.placeSize(Theme.Station.placeDot, zoom: viewport.zoom)
+    let frame = CGRect(origin: .zero, size: viewport.size)
+    let colors = Dictionary(map.lines.map { ($0.line, $0) }, uniquingKeysWith: { first, _ in first })
+    let dots = map.stations.map { viewport.point($0.x, $0.y) }
+    var strokes: [StationMap.Layout.Stroke] = []
+    for (index, edge) in map.edges.enumerated() {
+      let a = map.stations[edge.a], b = map.stations[edge.b]
+      let flat = [a.x, a.y] + edge.points + [b.x, b.y]
+      let track = stride(from: 0, to: flat.count - 1, by: 2).map { viewport.point(flat[$0], flat[$0 + 1]) }
+      for (k, line) in edge.lines.enumerated() {
+        strokes.append(
+          StationMap.Layout.Stroke(
+            line: colors[line] ?? TransitLine(line: line, color: "#888888", textColor: "#FFFFFF"), edge: index,
+            points: StationMap.Layout.offset(track, by: (CGFloat(k) - CGFloat(edge.lines.count - 1) / 2) * stroke),
+            isShared: edge.lines.count > 1
+          )
+        )
       }
-      guard let nearest, nearest.distance <= 4 else { return nil }
-      let rect = CGRect(
-        x: nearest.point.x - roundel.rect.width / 2, y: nearest.point.y - roundel.rect.height / 2,
-        width: roundel.rect.width, height: roundel.rect.height
-      )
-      return frame.contains(rect) ? StationMap.Layout.Roundel(line: roundel.line, rect: rect) : nil
     }
+    let rings = dots.map { markRect(center: $0, diameter: dot) }
+    return StationMap.RoundelScene(
+      frame: frame, inner: inner, strokes: strokes, edges: map.edges,
+      dots: rings + [markRect(center: dots[target], diameter: Theme.Station.mapTarget)], target: dots[target],
+      isInside: { frame.contains(dots[$0]) }
+    )
   }
 
-  /// The point of the segment `a`–`b` nearest `p`.
-  private nonisolated static func closest(_ p: CGPoint, _ a: CGPoint, _ b: CGPoint) -> CGPoint {
-    let dx = b.x - a.x, dy = b.y - a.y
-    let length = dx * dx + dy * dy
-    guard length > 0 else { return a }
-    let t = min(max(((p.x - a.x) * dx + (p.y - a.y) * dy) / length, 0), 1)
-    return CGPoint(x: a.x + t * dx, y: a.y + t * dy)
+  /// The lines of the edges at `station`, in `lines` order.
+  private nonisolated static func lines(at station: Int, _ map: NetworkMap, _ lines: [TransitLine]) -> [TransitLine] {
+    let at = Set(map.edges.filter { $0.a == station || $0.b == station }.flatMap(\.lines))
+    return lines.filter { at.contains($0.line) }
+  }
+
+  /// A station map card's roundels at its start framing (spec 057 N11), in placement order: the asked station's lines
+  /// (in the card's `lines` order), then, clear of its offered names and landmarks (placed clear of the first), the
+  /// card's other lines. They sit where the lines cross the frame inset by `mapFeather`, scaled to the frame.
+  nonisolated static func cardRoundels(
+    _ map: NetworkMap, card: TransitMap, target: Int, names: [Int], hidden: [String], viewport: Viewport,
+    measure: StationMap.Layout.Measure
+  ) -> [StationMap.Layout.Roundel] {
+    let side = min(viewport.size.width, viewport.size.height)
+    let inset = Theme.Station.mapFeather * side / StationMap.Layout.side
+    let inner = CGRect(origin: .zero, size: viewport.size).insetBy(dx: inset, dy: inset)
+    let scene = roundelScene(map, viewport: viewport, target: target, inner: inner)
+    let own = lines(at: target, map, card.lines)
+    let served = StationMap.edgeRoundels(scene, lines: own, isServed: true, taken: [])
+    let labels = drawnLabels(
+      map, viewport: viewport, target: target, names: names, answer: nil, pick: nil, hidden: hidden,
+      roundels: served.map(\.rect), measure: measure
+    )
+    let others = StationMap.edgeRoundels(
+      scene, lines: card.lines.filter { !own.contains($0) }, isServed: false,
+      taken: served.map(\.rect) + labels.names.map(\.box) + labels.places.map(\.box)
+    )
+    return served + others
+  }
+
+  /// A revealed place card's roundels (spec 057 N11, N13) at its settled framing: where lines run out of the clear
+  /// area, the answer's lines first, all clear of its labels and marks, which keep their places. None at 1×: no line
+  /// crosses the clear area's edge there.
+  nonisolated static func revealRoundels(
+    _ map: NetworkMap, viewport: Viewport, answer: Int, pick: Int?, hidden: [String],
+    measure: StationMap.Layout.Measure
+  ) -> [StationMap.Layout.Roundel] {
+    let scene = roundelScene(map, viewport: viewport, target: answer, inner: viewport.clear)
+    let labels = drawnLabels(
+      map, viewport: viewport, target: nil, names: [], answer: answer, pick: pick, hidden: hidden, roundels: [],
+      measure: measure
+    )
+    let pickMark = pick.map {
+      markRect(center: viewport.point(map.stations[$0].x, map.stations[$0].y), diameter: pickDiameter)
+    }
+    let taken = [labels.answer, labels.pick, pickMark].compactMap(\.self) + labels.places.map(\.box)
+    let own = lines(at: answer, map, map.lines)
+    let served = StationMap.edgeRoundels(scene, lines: own, isServed: true, taken: taken)
+    let others = StationMap.edgeRoundels(
+      scene, lines: map.lines.filter { !own.contains($0) }, isServed: false, taken: taken + served.map(\.rect)
+    )
+    return served + others
+  }
+
+  /// A wrong pick's mark, its halo included.
+  nonisolated static var pickDiameter: CGFloat { Theme.Station.placeSelected + 2 * Theme.Station.placeSelectedHalo }
+
+  /// What a map draws at this view, by the label rules: its landmarks, a revealed place card's answer and pick names,
+  /// a station map card's offered names. A station map card's target, `roundels` and names go first; landmarks keep
+  /// clear of them.
+  nonisolated static func drawnLabels(
+    _ map: NetworkMap, viewport: Viewport, target: Int?, names: [Int], answer: Int?, pick: Int?, hidden: [String],
+    roundels: [CGRect], measure: StationMap.Layout.Measure
+  ) -> (places: [PlaceLabel], answer: CGRect?, pick: CGRect?, names: [PlaceLabel]) {
+    func point(_ index: Int) -> CGPoint { viewport.point(map.stations[index].x, map.stations[index].y) }
+    func mark(_ index: Int, diameter: CGFloat) -> LabelMark {
+      LabelMark(center: point(index), diameter: diameter, size: measure.label(map.stations[index].name))
+    }
+    let offered =
+      target.map {
+        offeredNames(map, names: names, target: $0, viewport: viewport, roundels: roundels, measure: measure.label)
+      } ?? []
+    let marks = target.map { [markRect(center: point($0), diameter: Theme.Station.mapTarget)] } ?? []
+    let labels = placeLabels(
+      map, hidden: hidden, viewport: viewport, measure: { measure.place($0.uppercased()) },
+      answer: answer.map { mark($0, diameter: Theme.Station.mapTarget) },
+      pick: pick.map { mark($0, diameter: pickDiameter) }, marks: marks + roundels + offered.map(\.box)
+    )
+    return (labels.places, labels.answer, labels.pick, offered)
   }
 
   /// From `p` to the nearest point of the box (0 inside it).

@@ -85,9 +85,17 @@ struct StationMapLayoutTests {
     #expect(names(republique).places == [])
     #expect(names(grandsBoulevards).neighbours == ["Bonne Nouvelle"])
     #expect(names(grandsBoulevards).places == ["LOUVRE"])
-    #expect(names(sentier).neighbours == ["Bourse"])
+    // Spec 057 N12: the served 3, off the target ring, takes Bourse's place.
+    #expect(names(sentier).neighbours == [])
     #expect(names(sentier).places == ["LOUVRE"])
     #expect(names(laDefense).neighbours == ["Pont de Neuilly"])
+  }
+
+  /// Spec 057 N12's Sentier labels (Arts et Métiers, LOUVRE) come with the web's text measure: at iOS sizes Arts et
+  /// Métiers is wider, and a line runs through its last letter.
+  @Test func sentierGetsTheWebsLabelsWithTheWebsMeasure() {
+    let labels = Layout(sentier, measure: StationMapZoomTests.webMeasure).labels
+    #expect(labels.map(\.text) == ["Arts et Métiers", "LOUVRE"])
   }
 
   /// QA bug 1: line 7 ran flush through the last letter of "Louvre–Rivoli", its centreline 0.6 pt past the box. A
@@ -160,16 +168,39 @@ struct StationMapLayoutTests {
     #expect(Array(roundels.prefix(map.stationLines.count)) == map.stationLines.map(\.line))
   }
 
-  /// The web's roundels on the same payloads, in placement order: the asked station's lines first, never dropped. Where
-  /// strokes cross `mapFeather` in (spec 057 N7).
+  /// Spec 057 N12: the roundels on the same payloads, in placement order (the asked station's lines first, never
+  /// dropped), as the web places them. Where strokes cross `mapFeather` in (N7, N11).
   @Test func realPayloadsGetTheWebsRoundels() {
     func roundels(_ map: TransitMap) -> [String] { Self.layout(map).roundels.map(\.line.line) }
     #expect(roundels(chatelet) == ["1", "4", "7", "11", "14", "10"])
     #expect(roundels(chateletLines) == ["1", "4", "7", "11", "14"])
     #expect(roundels(laDefense) == ["1"])
-    #expect(roundels(grandsBoulevards) == ["8", "9", "1", "4", "5", "11", "12", "14"])
+    // 7's inward walk goes on past the dot its stroke ends at (N11).
+    #expect(roundels(grandsBoulevards) == ["8", "9", "1", "4", "5", "7", "11", "12", "14"])
     #expect(roundels(republique) == ["3", "5", "8", "9", "11", "2", "4", "7"])
-    #expect(roundels(sentier) == ["3", "1", "5", "7", "8", "9", "11", "14"])
+    #expect(roundels(sentier) == ["3", "1", "4", "5", "7", "8", "9", "11", "14"])
+  }
+
+  /// Spec 057 N12: République's 2 at (255, 59); Sentier's 3, off the target ring, slides to (98, 148).
+  @Test func roundelsMoveWhereTheWebsDo() throws {
+    func center(_ map: TransitMap, _ line: String) throws -> CGPoint {
+      let rect = try #require(Self.layout(map).roundels.first { $0.line.line == line }).rect
+      return CGPoint(x: rect.midX, y: rect.midY)
+    }
+    for (map, line, x, y) in [(republique, "2", 255.0, 59.0), (sentier, "3", 98.0, 148.0)] {
+      let at = try center(map, line)
+      #expect(abs(at.x - x) < 1 && abs(at.y - y) < 1, "\(line) at \(at)")
+    }
+  }
+
+  /// Spec 057 AC 14: no roundel within a badge's width of the target ring (33 pt from its centre), and none on a label.
+  @Test(arguments: maps.indices)
+  func roundelsKeepOffTheTargetAndTheLabels(_ index: Int) {
+    let layout = Self.layout(Self.maps[index])
+    for roundel in layout.roundels {
+      #expect(Layout.distance(Layout.center, roundel.rect) >= 33, "\(roundel.line.line) by the target")
+      #expect(!layout.labels.contains { StationMap.overlaps($0.rect, roundel.rect) }, "\(roundel.line.line) on a label")
+    }
   }
 
   @Test func sharedTrackRoundelsSitEachOnItsOwnStroke() throws {

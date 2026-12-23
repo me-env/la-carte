@@ -158,13 +158,14 @@ public struct StationMap: View {
     }
   }
 
-  /// Fades its content to clear over the outer `mapFeather` of the square, linearly (spec 049, 057 N7; the zoomable map
-  /// card's drawing too, N3).
+  /// Fades its content to clear over the outer `mapFeatherFade` of the square, on every edge alike: clear, 25 % halfway
+  /// in, opaque (spec 049, 057 N7, N14; the zoomable map card's drawing too, N3).
   static var squareFade: some View {
-    let band = Theme.Station.mapFeather / Layout.side
+    let band = Theme.Station.mapFeatherFade / Layout.side
     let stops: [Gradient.Stop] = [
-      .init(color: .clear, location: 0), .init(color: .black, location: band),
-      .init(color: .black, location: 1 - band), .init(color: .clear, location: 1),
+      .init(color: .clear, location: 0), .init(color: .black.opacity(0.25), location: band / 2),
+      .init(color: .black, location: band), .init(color: .black, location: 1 - band),
+      .init(color: .black.opacity(0.25), location: 1 - band / 2), .init(color: .clear, location: 1),
     ]
     return LinearGradient(stops: stops, startPoint: .leading, endPoint: .trailing)
       .mask(LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom))
@@ -187,8 +188,7 @@ private final class CityCache {
 }
 
 /// The last layout a map was drawn with: placement samples every stroke against every slot, too slow to redo on each
-/// body evaluation (a reveal re-evaluates it), and a reference so the view can fill it while drawing. The zoomable map
-/// (spec 052) keeps one for its start roundels.
+/// body evaluation (a reveal re-evaluates it), and a reference so the view can fill it while drawing.
 @MainActor
 final class LayoutCache {
   private var last: (map: TransitMap, textSize: DynamicTypeSize, layout: StationMap.Layout)?

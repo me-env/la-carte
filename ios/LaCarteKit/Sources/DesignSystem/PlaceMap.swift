@@ -22,18 +22,19 @@ public struct PlaceMap: View {
   let onTap: (String) -> Void
   let onMapTap: () -> Void
   @State private var viewport: Viewport
-  /// A station map card left its start framing: its roundels are gone for the rest of the card.
+  /// The map left its start view: a station map card's roundels are gone for the rest of the card, and a new frame
+  /// size no longer restarts it.
   @State private var hasMoved: Bool
   @State private var cache = BaseCache()
-  @State private var layouts = LayoutCache()
+  @State private var roundelCache = RoundelCache()
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-  /// `zoom` and `center` set the view it starts from (the fitted view by default); `insets` are the slot's fades
+  /// `zoom` and `center` set the view it starts from (`Viewport.placeStart` by default); `insets` are the slot's fades
   /// (`Viewport.fades`), which the fit and the reveal framing keep clear of.
   public init(
     map: NetworkMap, pick: String? = nil, answer: String? = nil, hiddenPlaces: [String] = [],
-    insets: EdgeInsets = EdgeInsets(), zoom: CGFloat = 1, center: CGPoint = .zero,
+    insets: EdgeInsets = EdgeInsets(), zoom: CGFloat? = nil, center: CGPoint = .zero,
     onTap: @escaping (String) -> Void = { _ in }
   ) {
     self.map = map
@@ -45,8 +46,8 @@ public struct PlaceMap: View {
     self.frozen = false
     self.onTap = onTap
     self.onMapTap = {}
-    _viewport = State(initialValue: Viewport(size: .zero, insets: insets, zoom: zoom, center: center))
-    _hasMoved = State(initialValue: false)
+    _viewport = State(initialValue: Viewport(size: .zero, insets: insets, zoom: zoom ?? 1, center: center))
+    _hasMoved = State(initialValue: zoom != nil)
   }
 
   /// A station map card (spec 052): `card`'s window on the network map, its target, its offered names and, until the
@@ -72,11 +73,13 @@ public struct PlaceMap: View {
   public var body: some View {
     let textSize = min(dynamicTypeSize, .xxxLarge)
     let target = index(card?.stations.first?.name)
+    let measure = StationMap.Layout.Measure.system(UIContentSizeCategory(textSize))
+    let roundels = roundels(textSize, measure: measure)
     ZStack {
       Drawing(
-        map: map, cache: cache, viewport: viewport, pick: index(pick),
-        answer: index(answer), target: target, names: names, roundels: roundels(textSize), hiddenPlaces: hiddenPlaces,
-        measure: .system(UIContentSizeCategory(textSize)), reduceMotion: reduceMotion, fadesEdges: card != nil
+        map: map, cache: cache, viewport: viewport, pick: index(pick), answer: index(answer), target: target,
+        names: names, roundels: roundels.roundels, roundelView: roundels.view, hiddenPlaces: hiddenPlaces,
+        measure: measure, reduceMotion: reduceMotion, fadesEdges: card != nil
       )
       Gestures(
         viewport: $viewport, label: card.map { StationMap.accessibilityLabel($0, revealed: frozen) } ?? "Map of \(map.network)",
@@ -92,23 +95,26 @@ public struct PlaceMap: View {
     }
     .onGeometryChange(for: CGSize.self, of: \.size) { size in
       viewport.size = size
-      viewport.insets = insets
-      if !hasMoved, let start = start(size) {
-        viewport = start
-      } else {
-        viewport = answer == nil ? viewport.clamped() : framed(viewport)
-      }
+      relayout()
     }
-    .onChange(of: insets) {
-      viewport.insets = insets
-      viewport = answer == nil ? viewport.clamped() : framed(viewport)
-    }
+    .onChange(of: insets) { relayout() }
     .revealFraming(isHeld: false, answer: answer) { viewport = framed(viewport) }
     .onChange(of: viewport) {
       guard !hasMoved, let start = start(viewport.size), viewport.hasMoved(from: start) else { return }
       withAnimation(reduceMotion ? nil : Theme.Motion.standard) { hasMoved = true }
     }
     .dynamicTypeSize(textSize)
+  }
+
+  /// The view for the current frame and fades: the start view until the map moves, else the same view clamped, or
+  /// the reveal framing.
+  private func relayout() {
+    viewport.insets = insets
+    if answer == nil, !hasMoved, let start = start(viewport.size) {
+      viewport = start
+    } else {
+      viewport = answer == nil ? viewport.clamped() : framed(viewport)
+    }
   }
 
   private func index(_ name: String?) -> Int? {
@@ -120,10 +126,12 @@ public struct PlaceMap: View {
     return viewport.framing(answer: map.stations[answer], pick: index(pick).map { map.stations[$0] })
   }
 
-  /// The station map card's start framing in a frame of `size`; nil on a place card or before the first layout.
+  /// The start view in a frame of `size`: a station map card's start framing, a place card's `placeStart`; nil before
+  /// the first layout.
   private func start(_ size: CGSize) -> Viewport? {
-    guard let zoom = card?.zoom, let target = index(card?.stations.first?.name), size.width > 0, size.height > 0
-    else { return nil }
+    guard size.width > 0, size.height > 0 else { return nil }
+    guard let card else { return .placeStart(size: size, insets: insets) }
+    guard let zoom = card.zoom, let target = index(card.stations.first?.name) else { return nil }
     let station = map.stations[target]
     return .window(center: CGPoint(x: station.x, y: station.y), halfWidth: zoom.halfWidth, size: size)
   }
@@ -133,13 +141,28 @@ public struct PlaceMap: View {
     (card?.stations.dropFirst() ?? []).compactMap { index($0.name) }
   }
 
-  /// 049's roundels on this view, until the map first moves.
-  private func roundels(_ textSize: DynamicTypeSize) -> [StationMap.Layout.Roundel] {
-    guard !hasMoved, let card, let zoom = card.zoom, let target = index(card.stations.first?.name) else { return [] }
-    return PlaceMap.startRoundels(
-      layouts.layout(card, textSize: textSize).roundels, map: map, viewport: viewport,
-      origin: CGPoint(x: map.stations[target].x, y: map.stations[target].y), halfWidth: zoom.halfWidth
-    )
+  /// The edge roundels (spec 057 N11): a station map card's, placed at its start framing, until the map first moves;
+  /// a revealed place card's, placed at its reveal framing (N13), with that view: they show once the framing settles.
+  private func roundels(
+    _ textSize: DynamicTypeSize, measure: StationMap.Layout.Measure
+  ) -> (roundels: [StationMap.Layout.Roundel], view: Viewport?) {
+    if let card {
+      guard !hasMoved, let start = start(viewport.size), let target = index(card.stations.first?.name) else { return ([], nil) }
+      let roundels = roundelCache.roundels(start, textSize: textSize) {
+        PlaceMap.cardRoundels(
+          map, card: card, target: target, names: names, hidden: hiddenPlaces, viewport: start, measure: measure
+        )
+      }
+      return (roundels, nil)
+    }
+    guard let answer = index(answer), viewport.fittedScale > 0 else { return ([], nil) }
+    let settled = framed(viewport)
+    let roundels = roundelCache.roundels(settled, textSize: textSize, pick: index(pick)) {
+      PlaceMap.revealRoundels(
+        map, viewport: settled, answer: answer, pick: index(pick), hidden: hiddenPlaces, measure: measure
+      )
+    }
+    return (roundels, settled)
   }
 }
 
@@ -147,6 +170,7 @@ public struct PlaceMap: View {
 /// four sides as a geo map does. `content` gets the fades: the map's `insets`.
 public struct PlaceMapSlot<Content: View>: View {
   let content: (EdgeInsets) -> Content
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   public init(@ViewBuilder content: @escaping (EdgeInsets) -> Content) {
     self.content = content
@@ -159,12 +183,25 @@ public struct PlaceMapSlot<Content: View>: View {
       content(fades)
         .frame(width: frame.width, height: frame.height)
         .mapCardFrame(fades: fades)
+        .overlayPreferenceValue(PlaceMap.RevealRoundels.self) { roundels in
+          PlaceMarks.roundels(roundels, reduceMotion: reduceMotion)
+            .frame(width: frame.width, height: frame.height)
+        }
         .position(x: frame.width / 2 - Theme.Spacing.m, y: frame.height / 2)
     }
   }
 }
 
 extension PlaceMap {
+  /// A revealed place card's roundels (spec 057 N13), in the map's frame: its slot draws them opaque, above its fades.
+  struct RevealRoundels: PreferenceKey {
+    static let defaultValue: [StationMap.Layout.Roundel] = []
+
+    static func reduce(value: inout [StationMap.Layout.Roundel], nextValue: () -> [StationMap.Layout.Roundel]) {
+      value += nextValue()
+    }
+  }
+
   /// Everything drawn, from one viewport: animatable, so the reveal framing moves the lines, dots and marks together.
   private struct Drawing: View, Animatable {
     let map: NetworkMap
@@ -172,14 +209,17 @@ extension PlaceMap {
     nonisolated var viewport: Viewport
     let pick: Int?
     let answer: Int?
-    /// A station map card's asked station, its offered names and its roundels at this view (spec 052).
+    /// A station map card's asked station and its offered names (spec 052).
     let target: Int?
     let names: [Int]
+    /// The edge roundels (spec 057 N11): a station map card's, which its names and landmarks avoid, or a revealed
+    /// place card's, drawn once the drawing reaches `roundelView` (the reveal framing has settled).
     let roundels: [StationMap.Layout.Roundel]
+    let roundelView: Viewport?
     let hiddenPlaces: [String]
     let measure: StationMap.Layout.Measure
     let reduceMotion: Bool
-    /// A station map card (spec 057 N3, N7): the map drawing fades over the square's `mapFeather`; its marks, names
+    /// A station map card (spec 057 N3, N14): the map drawing fades over the square's `mapFeatherFade`; its marks, names
     /// and roundels don't.
     let fadesEdges: Bool
 
@@ -196,7 +236,11 @@ extension PlaceMap {
     private var paper: ThemeColor { Theme.background }
 
     var body: some View {
-      let labels = labels()
+      let labels = PlaceMap.drawnLabels(
+        map, viewport: viewport, target: target, names: names, answer: answer, pick: pick, hidden: hiddenPlaces,
+        roundels: target == nil ? [] : roundels.map(\.rect), measure: measure
+      )
+      let shownRoundels = roundelView.map { viewport.hasMoved(from: $0) } == true ? [] : roundels
       let city = viewport.fittedScale > 0 ? cache.city(map, unitsPerPt: viewport.unitsPerPt) : nil
       ZStack {
         let drawing = Canvas { context, _ in
@@ -242,15 +286,13 @@ extension PlaceMap {
           drawn(at: name.box) { halo(name.name, color: Theme.ink) }
             .transition(reduceMotion ? .identity : .opacity.animation(Theme.Motion.standard))
         }
-        ForEach(roundels, id: \.line.line) { roundel in
-          drawn(at: roundel.rect) {
-            LineRoundel(line: roundel.line, size: Theme.Station.mapRoundel, font: Theme.Station.mapRoundelFont)
-              .dynamicTypeSize(.large)
-          }
-          .transition(.opacity)
+        if target != nil {
+          PlaceMarks.roundels(shownRoundels, reduceMotion: reduceMotion)
         }
       }
       .animation(Theme.Motion.standard, value: answer)
+      // A place card's slot draws them above its fades.
+      .preference(key: RevealRoundels.self, value: target == nil ? shownRoundels : [])
     }
 
     private func point(_ index: Int) -> CGPoint {
@@ -360,28 +402,6 @@ extension PlaceMap {
     private func drawn<Content: View>(at rect: CGRect, @ViewBuilder _ content: () -> Content) -> some View {
       PlaceMarks.drawn(at: rect, content)
     }
-
-    /// The landmarks and revealed names for this view, by the label rule; on a station map card, the target, roundels
-    /// and offered names go first, and landmarks keep clear of them.
-    private func labels() -> (places: [PlaceLabel], answer: CGRect?, pick: CGRect?, names: [PlaceLabel]) {
-      let markDiameter = Theme.Station.placeSelected + 2 * Theme.Station.placeSelectedHalo
-      func mark(_ index: Int, diameter: CGFloat) -> LabelMark {
-        LabelMark(center: point(index), diameter: diameter, size: measure.label(map.stations[index].name))
-      }
-      let names =
-        target.map {
-          PlaceMap.offeredNames(
-            map, names: self.names, target: $0, viewport: viewport, roundels: roundels.map(\.rect), measure: measure.label
-          )
-        } ?? []
-      let marks = target.map { [PlaceMap.markRect(center: point($0), diameter: Theme.Station.mapTarget)] } ?? []
-      let labels = PlaceMap.placeLabels(
-        map, hidden: hiddenPlaces, viewport: viewport, measure: { measure.place($0.uppercased()) },
-        answer: answer.map { mark($0, diameter: Theme.Station.mapTarget) },
-        pick: pick.map { mark($0, diameter: markDiameter) }, marks: marks + roundels.map(\.rect) + names.map(\.box)
-      )
-      return (labels.places, labels.answer, labels.pick, names)
-    }
   }
 
   /// The last map's base in unit paths: its roads built once per map, its water and parks once per zoom bucket
@@ -410,6 +430,29 @@ extension PlaceMap {
       city = (map.version, unitsPerPt, base)
       shapings += 1
       return base
+    }
+  }
+
+  /// The last roundels placed and the view they were placed on: placing walks every line near the frame, too slow
+  /// for every body evaluation of a map that pans.
+  @MainActor
+  final class RoundelCache {
+    private var last: (key: Key, roundels: [StationMap.Layout.Roundel])?
+
+    private struct Key: Equatable {
+      var viewport: Viewport
+      var textSize: DynamicTypeSize
+      var pick: Int?
+    }
+
+    func roundels(
+      _ viewport: Viewport, textSize: DynamicTypeSize, pick: Int? = nil, place: () -> [StationMap.Layout.Roundel]
+    ) -> [StationMap.Layout.Roundel] {
+      let key = Key(viewport: viewport, textSize: textSize, pick: pick)
+      if let last, last.key == key { return last.roundels }
+      let roundels = place()
+      last = (key, roundels)
+      return roundels
     }
   }
 

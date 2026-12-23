@@ -12,7 +12,7 @@ struct StationMapZoomTests {
   typealias Viewport = PlaceMap.Viewport
 
   static let map = NetworkMap.parisFixture
-  static let cards = [Card].stationMapFixtures.compactMap(\.transit?.map)
+  nonisolated static let cards = [Card].stationMapFixtures.compactMap(\.transit?.map)
   static let chatelet = cards[0]
   static let laDefense = cards[2]
   static let measure = StationMap.Layout.Measure.system(.large)
@@ -34,13 +34,16 @@ struct StationMapZoomTests {
     )
   }
 
+  /// The card's roundels at its start framing (spec 057 N11).
   static func roundels(_ card: TransitMap, _ viewport: Viewport) -> [StationMap.Layout.Roundel] {
-    let target = map.stations[index(card.stations[0].name)]
-    return PlaceMap.startRoundels(
-      StationMap.Layout(card, measure: measure).roundels, map: map, viewport: viewport,
-      origin: CGPoint(x: target.x, y: target.y), halfWidth: card.zoom!.halfWidth
+    PlaceMap.cardRoundels(
+      map, card: card, target: index(card.stations[0].name), names: card.stations.dropFirst().compactMap(\.name).map(index),
+      hidden: card.zoom?.hiddenPlaces ?? [], viewport: viewport, measure: measure
     )
   }
+
+  /// The cards with a start framing (all but the lines card).
+  nonisolated static let zoomCards = cards.indices.filter { cards[$0].zoom != nil }
 
   static func names(
     _ card: TransitMap, _ viewport: Viewport, roundels: [CGRect], measure: (String) -> CGSize = measure.label
@@ -134,8 +137,8 @@ struct StationMapZoomTests {
     )
     #expect(
       Self.sides(Self.chatelet, side: 300) == [
+        // No Pyramides since spec 057 N11: a served roundel (14) beats a name.
         "Hôtel de Ville upperRight", "Pont Neuf lowerLeft", "Cité lowerRight", "Louvre–Rivoli lowerLeft",
-        "Pyramides right",
       ]
     )
     for side: CGFloat in [340, 300] {
@@ -179,22 +182,63 @@ struct StationMapZoomTests {
     #expect(!Self.names(Self.chatelet, viewport.clamped(), roundels: []).isEmpty)
   }
 
-  /// Design notes "Roundels": at the start framing 049's roundels ride their own line's stroke, inside the frame.
-  @Test(arguments: [0, 2])
-  func roundelsRideTheirStrokes(_ card: Int) {
-    let card = Self.cards[card]
-    let viewport = Self.start(card, side: 340)
+  /// Spec 057 N11, AC 14: at the start framing every card's roundels sit on their own line's drawn stroke, inside the
+  /// frame; the asked station's lines all have one and come first; none is within 33 pt of the target's centre or
+  /// on an offered name or a landmark.
+  @Test(arguments: zoomCards, [340, 300] as [CGFloat])
+  func roundelsRideTheirStrokesServedFirstClearOfTheTargetAndLabels(_ index: Int, _ side: CGFloat) {
+    let card = Self.cards[index]
+    let viewport = Self.start(card, side: side)
     let roundels = Self.roundels(card, viewport)
-    #expect(!roundels.isEmpty)
-    let frame = CGRect(x: 0, y: 0, width: 340, height: 340).insetBy(dx: 2, dy: 2)
-    #expect(roundels.allSatisfy { frame.contains($0.rect) })
-    #expect(Set(roundels.map(\.line.line)).isSubset(of: card.lines.map(\.line)))
+    let target = Self.index(card.stations[0].name)
+    let frame = CGRect(x: 0, y: 0, width: side, height: side).insetBy(dx: 2, dy: 2)
+    let scene = PlaceMap.roundelScene(Self.map, viewport: viewport, target: target, inner: frame)
+    let served = card.lines.map(\.line).filter { line in
+      Self.map.edges.contains { ($0.a == target || $0.b == target) && $0.lines.contains(line) }
+    }
+    #expect(Array(roundels.map(\.line.line).prefix(served.count)) == served, "\(card.stations[0].name ?? "")")
+    let labels = PlaceMap.drawnLabels(
+      Self.map, viewport: viewport, target: target, names: card.stations.dropFirst().compactMap(\.name).map(Self.index),
+      answer: nil, pick: nil, hidden: card.zoom?.hiddenPlaces ?? [], roundels: roundels.map(\.rect), measure: Self.measure
+    )
+    for roundel in roundels {
+      let center = CGPoint(x: roundel.rect.midX, y: roundel.rect.midY)
+      #expect(frame.contains(roundel.rect))
+      #expect(Set(card.lines.map(\.line)).contains(roundel.line.line))
+      let onStroke = scene.strokes.filter { $0.line.line == roundel.line.line }.contains { stroke in
+        zip(stroke.points, stroke.points.dropFirst()).contains { StationMapLayoutTests.distance(center, $0, $1) < 0.01 }
+      }
+      #expect(onStroke, "\(roundel.line.line) off its stroke")
+      #expect(StationMap.Layout.distance(scene.target, roundel.rect) >= 33, "\(roundel.line.line) by the target")
+      let boxes = labels.names.map(\.box) + labels.places.map(\.box)
+      #expect(!boxes.contains { StationMap.overlaps($0, roundel.rect) }, "\(roundel.line.line) on a label")
+    }
   }
 
-  /// AC 11: Châtelet's roundels at its start framing, as on the web, in both frames.
-  @Test(arguments: [340, 300] as [CGFloat])
-  func chateletRoundelsMatchTheWeb(_ side: CGFloat) {
+  /// Spec 057 N12: Châtelet's roundels at its start framing, as on the web, in both frames: 14 is placed on the map
+  /// drawn (no longer lost projecting the square's), 4 at 300 by the touching-a-dot fallback.
+  @Test(arguments: [(340, ["1", "4", "7", "11", "14", "3", "10"]), (300, ["1", "4", "7", "11", "14", "9", "10"])] as [(CGFloat, [String])])
+  func chateletRoundelsMatchTheWeb(_ side: CGFloat, _ lines: [String]) {
     let viewport = Self.start(Self.chatelet, side: side)
-    #expect(Self.roundels(Self.chatelet, viewport).map(\.line.line) == ["1", "4", "7", "11", "10"])
+    let roundels = Self.roundels(Self.chatelet, viewport)
+    #expect(roundels.map(\.line.line) == lines)
+    if side == 300, let four = roundels.first(where: { $0.line.line == "4" }) {
+      #expect(abs(four.rect.midX - 203) < 1 && abs(four.rect.midY - 35) < 1, "4 at \(four.rect)")
+    }
+  }
+
+  /// Spec 057 N12, for the record: the other cards' start roundels, as the web places them.
+  @Test func otherCardsRoundelsMatchTheWeb() {
+    let expected: [(Int, CGFloat, [String])] = [
+      (2, 340, ["1"]), (2, 300, ["1"]),
+      (3, 340, ["8", "9", "1", "4", "5", "7", "11", "12", "14"]), (3, 300, ["8", "9", "1", "4", "5", "7", "11", "12", "14"]),
+      (4, 340, ["3", "5", "8", "9", "11", "2", "4", "7"]), (4, 300, ["3", "5", "8", "9", "11", "2", "4", "7"]),
+      (5, 340, ["3", "1", "4", "5", "7", "8", "9", "11", "14"]), (5, 300, ["3", "1", "4", "5", "7", "8", "9", "14"]),
+    ]
+    for (card, side, lines) in expected {
+      let viewport = Self.start(Self.cards[card], side: side)
+      let got = Self.roundels(Self.cards[card], viewport).map(\.line.line)
+      #expect(got == lines, "\(Self.cards[card].stations[0].name ?? "") \(side)")
+    }
   }
 }
