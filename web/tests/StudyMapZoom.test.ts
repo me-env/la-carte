@@ -223,3 +223,40 @@ describe("the next card and the fallback (ACs 10, 12)", () => {
     expect(map().getAttribute("viewBox")).toBe("0 0 340 340");
   });
 });
+
+describe("the square fade (spec 057 AC 6, design notes N3)", () => {
+  it("no box; the drawing fades over 20 px through two nested masks; target, names and roundels stay opaque", async () => {
+    await shown([chatelet]);
+    const square = map().parentElement!;
+    expect(square.getAttribute("class")).not.toMatch(/\b(border|rounded|overflow)[\w-]*\b/);
+    const vertical = map().querySelector(":scope > g > g[mask]")!;
+    const horizontal = vertical.querySelector(":scope > g[mask]")!;
+    for (const [g, axis] of [
+      [vertical, "v"],
+      [horizontal, "h"],
+    ] as const) {
+      const id = g.getAttribute("mask")!.match(/^url\(#(.+)\)$/)![1]!;
+      expect(id.endsWith(`-mask-${axis}`)).toBe(true);
+      const gradient = map().querySelector(`#${CSS.escape(id.replace(/-mask-/, "-"))}`)!;
+      expect([...gradient.querySelectorAll("stop")].map((stop) => Number(stop.getAttribute("offset")))).toEqual([
+        0,
+        20 / side,
+        1 - 20 / side,
+        1,
+      ]);
+    }
+    // Masked: the base, its shore, the tracks, the dots.
+    for (const selector of ["path.fill-map-sea", "path.stroke-map-coast", "path.stroke-map-road"])
+      expect(horizontal.querySelector(selector)).not.toBeNull();
+    expect(horizontal.querySelectorAll('[data-testid="study.place.stroke"]').length).toBeGreaterThan(0);
+    expect(horizontal.querySelectorAll('[data-testid="study.place.dot"]').length).toBeGreaterThan(0);
+    // Opaque: the target, the names, the roundels.
+    for (const id of ["study.map.target", "study.map.label", "study.map.roundel"]) {
+      expect(screen.getAllByTestId(id).length).toBeGreaterThan(0);
+      for (const el of screen.getAllByTestId(id)) expect(el.closest("[mask]")).toBeNull();
+    }
+    // 052's start framing is unchanged (AC 5 above): the target centred at 936 %.
+    expect(target()).toEqual({ x: 170, y: 170 });
+    expect(zoom()).toBe("Zoom 936%");
+  });
+});

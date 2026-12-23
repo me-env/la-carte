@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Study from "../src/components/Study.svelte";
 import { ApiError } from "../src/lib/api";
-import { fittedViewport, stationNamed, toScreen } from "../src/lib/placeMap";
+import { fittedViewport, framing, mapSlot, stationNamed, tallFades, toScreen, zoomText } from "../src/lib/placeMap";
 import type { Card, NetworkMap } from "../src/lib/types";
 import { basicCard, settle, studyStore } from "./fakes";
 import chateletPlace from "./fixtures/place/chatelet-place.json";
@@ -17,7 +17,16 @@ const chatelet = chateletPlace as unknown as Card;
 const laDefense = { ...(laDefensePlace as unknown as Card), id: "la-defense" };
 const map = parisNetworkMap as unknown as NetworkMap;
 const frame = { width: 342, height: 480 };
-const dotAt = (name: string) => toScreen(fittedViewport, frame, stationNamed(map, name)!);
+/** The frame as the map sees it: 056's fades on a phone (spec 057), the fitted view in their clear area. */
+const placeFrame = { ...frame, fades: tallFades(frame.width, false) };
+const clear = mapSlot(placeFrame).clear;
+/** Inside the clear area, at least `margin` px from its edges. */
+const insideClear = ({ x, y }: { x: number; y: number }, margin: number) =>
+  x >= clear.x + margin - 1e-9 &&
+  x <= clear.x + clear.width - margin + 1e-9 &&
+  y >= clear.y + margin - 1e-9 &&
+  y <= clear.y + clear.height - margin + 1e-9;
+const dotAt = (name: string) => toScreen(fittedViewport, placeFrame, stationNamed(map, name)!);
 const dotOf = (name: string) =>
   screen.getAllByTestId("study.place.dot")[map.stations.findIndex((s) => s.name === name)]!;
 
@@ -228,7 +237,7 @@ describe("revealed (ACs 16–19)", () => {
     expect(place().getAttribute("data-value")).toBe("Zoom 100%");
   });
 
-  it("wrong: the answer and the pick, both named, inside the frame; the distance", async () => {
+  it("wrong: the answer and the pick, both named, inside the clear area; the distance", async () => {
     await confirmed("La Défense");
     expect(screen.getByTestId("study.place.pick").getAttribute("aria-label")).toBe("Your pick: La Défense");
     expect(screen.getByTestId("study.place.result").textContent?.trim()).toBe("You picked La Défense · 8.9 km away");
@@ -236,17 +245,14 @@ describe("revealed (ACs 16–19)", () => {
     expect(drawnTexts()).toContain("La Défense");
     for (const id of ["study.place.answer", "study.place.pick"]) {
       const c = screen.getByTestId(id).querySelector("circle")!;
-      const [x, y] = [Number(c.getAttribute("cx")), Number(c.getAttribute("cy"))];
-      expect(x >= 44 - 1e-9 && x <= frame.width - 44 + 1e-9 && y >= 44 - 1e-9 && y <= frame.height - 44 + 1e-9).toBe(
-        true,
-      );
+      expect(insideClear({ x: Number(c.getAttribute("cx")), y: Number(c.getAttribute("cy")) }, 44)).toBe(true);
     }
     // Zoomed in from the fitted view to the zoom that fits both (the width is the tighter side here).
     expect(place().getAttribute("data-value")).not.toBe("Zoom 100%");
     expect(place().getAttribute("aria-label")).toBe("Map of Paris metro: Châtelet. Your pick: La Défense");
   });
 
-  it("a near miss on a phone (342 px frame): animated in to 16×, the pick and the answer well apart (decision 7)", async () => {
+  it("a near miss on a phone (342 px frame): animated in to the zoom that fits both, well apart (decision 7)", async () => {
     // Motion on: the framing runs on animation frames, driven here by hand.
     vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
     let clock = 0;
@@ -269,19 +275,20 @@ describe("revealed (ACs 16–19)", () => {
     await runFrames(125);
     const halfway = Number(place().getAttribute("data-value")!.match(/\d+/)![0]);
     expect(halfway).toBeGreaterThan(100);
-    expect(halfway).toBeLessThan(1600);
+    const end = framing(fittedViewport, placeFrame, stationNamed(map, "Châtelet")!, stationNamed(map, "Les Halles")!);
+    expect(end.zoom).toBe(16);
+    expect(halfway).toBeLessThan(end.zoom * 100);
     await runFrames(150);
-    expect(place().getAttribute("data-value")).toBe("Zoom 1600%");
+    expect(place().getAttribute("data-value")).toBe(zoomText(end.zoom));
     expect(frames).toHaveLength(0);
     const centre = (id: string) => {
       const c = screen.getByTestId(id).querySelector("circle")!;
       return { x: Number(c.getAttribute("cx")), y: Number(c.getAttribute("cy")) };
     };
     const [a, p] = [centre("study.place.answer"), centre("study.place.pick")];
-    // 0.4 km at 16× on a 342 px frame: about 95 px apart (25 px at the fitted view), both inside the frame.
-    expect(Math.hypot(a.x - p.x, a.y - p.y)).toBeGreaterThan(90);
-    for (const c of [a, p])
-      expect(c.x > 44 && c.x < frame.width - 44 && c.y > 44 && c.y < frame.height - 44).toBe(true);
+    // 0.4 km at 16× in the clear area (s = 123 px): about 68 px apart (4 px at the fitted view), both 44 px inside it.
+    expect(Math.hypot(a.x - p.x, a.y - p.y)).toBeGreaterThan(60);
+    for (const c of [a, p]) expect(insideClear(c, 44)).toBe(true);
     expect(screen.getByTestId("study.place.result").textContent?.trim()).toBe("You picked Les Halles · 0.4 km away");
   });
 
@@ -371,5 +378,55 @@ describe("zoom and gestures (ACs 12, 20)", () => {
     await fireEvent.click(screen.getByTestId("study.card"), { detail: 1 });
     expect(store.isRevealed).toBe(true);
     expect(document.querySelector(".bg-place-paper")).toBeNull();
+  });
+});
+
+describe("the soft frame (spec 057)", () => {
+  /** No box: no border, hairline or rounded corner on the map's frame or anything around the map. */
+  const boxed = (el: Element | null) => {
+    for (let at = el; at && at !== document.body; at = at.parentElement)
+      if (/\b(border|rounded)[\w-]*\b/.test(at.getAttribute("class") ?? "")) return true;
+    return false;
+  };
+
+  it("the map spans the stage (-mx-6) with no box, in two nested masks set to its slot (ACs 1, 3)", async () => {
+    await shown([chatelet]);
+    expect(boxed(place())).toBe(false);
+    const x = place().closest(".map-fade-x") as HTMLElement;
+    const y = x.parentElement!.closest(".map-fade-y") as HTMLElement;
+    expect(y.parentElement!.classList).toContain("-mx-6");
+    // 342 × 480 on a phone (fades 80 / 80 / 48): s = 123, the height cut at the base's ±1.6 (43.2 px each end), the
+    // cut sides fading over 0.6·s = 73.8 px, the sides uncut at 48.
+    const { slot, fades } = mapSlot(placeFrame);
+    const px = (name: string) => parseFloat(y.style.getPropertyValue(name));
+    expect(px("--map-cut-top")).toBeCloseTo(slot.y, 6);
+    expect(px("--map-cut-top")).toBeCloseTo(43.2, 6);
+    expect(px("--map-cut-bottom")).toBeCloseTo(480 - slot.y - slot.height, 6);
+    expect(px("--map-cut-x")).toBe(0);
+    expect(px("--map-fade-top")).toBeCloseTo(73.8, 6);
+    expect(px("--map-fade-bottom")).toBeCloseTo(fades.bottom, 6);
+    expect(px("--map-fade-x")).toBe(48);
+  });
+
+  it("water in the sea's colour with a shore clipped short of the base's cut, parks with no outline (AC 7)", async () => {
+    await shown([chatelet]);
+    expect(place().querySelectorAll("path.fill-map-park").length).toBeGreaterThan(0);
+    expect(place().querySelector("path.fill-map-park[stroke], path.fill-map-park[class*='stroke-']")).toBeNull();
+    expect(place().querySelectorAll("path.fill-map-sea").length).toBeGreaterThan(0);
+    const shore = place().querySelectorAll("path.stroke-map-coast");
+    expect(shore).toHaveLength(1);
+    const clip = shore[0]!.getAttribute("clip-path")!.match(/^url\(#(.+)\)$/)![1]!;
+    expect(Number(document.getElementById(clip)!.querySelector("rect")!.getAttribute("x"))).toBeGreaterThan(-1.6);
+    expect(place().querySelector(".fill-map-water")).toBeNull();
+    // No square fade on the tall card: the masks are its wrappers'.
+    expect(place().querySelector("[mask]")).toBeNull();
+  });
+
+  it("loading and error: centred in the slot, no border (AC 12)", async () => {
+    await shown([chatelet], { networkMap: [() => new Promise<never>(() => {}) as never] });
+    expect(boxed(screen.getByTestId("study.place.loading"))).toBe(false);
+    cleanup();
+    await shown([chatelet], { networkMap: [() => new ApiError("offline")] });
+    expect(boxed(screen.getByText("Couldn't load the map.").parentElement)).toBe(false);
   });
 });

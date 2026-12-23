@@ -52,8 +52,8 @@
   {/if}
   <div class="relative -mx-6 h-place-map shrink-0">
     <!-- Two nested masks, one per axis (no mask-composite: WebKit ignores it). -->
-    <div class={["absolute inset-0 geo-fade-y", map?.id === "paris" && "md:geo-fade-top-long"]}>
-      <div class="absolute inset-0 geo-fade-x">
+    <div class={["absolute inset-0 map-fade-y", map?.id === "paris" && "md:map-fade-top-long"]}>
+      <div class="absolute inset-0 map-fade-x">
         {#if map}
           {#key card.id}
             <GeoMap {map} {geo} {name} {pin} {revealed} {onPin} {onPinTap} />

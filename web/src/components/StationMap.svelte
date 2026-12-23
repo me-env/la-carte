@@ -15,10 +15,12 @@
     type Size,
     type TextKind,
   } from "../lib/transitMap";
+  import { GEO_SHORE, shapeCityBase } from "../lib/geoShape";
   import type { TransitMap } from "../lib/types";
 
-  // A station map (spec 049 "Design notes"): one inline 340 px SVG square. Bottom up: parks, water, roads, the lines'
-  // casing then their strokes (all faded over the outer 20 px by one mask), dots, roundels, neighbour labels, places;
+  // A station map (spec 049 "Design notes"): one inline 340 px SVG square. Bottom up: parks, water and its shore (shaped
+  // once at the square's scale, spec 057), roads, the lines' casing then their strokes (all faded over the outer 20 px
+  // by two nested masks), dots, roundels, neighbour labels, places;
   // no corner credit (the Study menu and the station view carry it). `ask` lines: no strokes or roundels on the front,
   // every dot the same neutral ring; on reveal they fade in and dots on none of the lines recede. Labels come from one
   // layout per payload (`layoutMap`), measured here with `getBBox()` at 340 px whatever the drawn size, so both faces
@@ -30,6 +32,10 @@
   const linesAt = $derived(linesAtStations(map));
   const strokes = $derived(mapStrokes(map));
   const colorOf = (line: string | undefined) => map.lines.find((l) => l.line === line)?.color;
+  /** The base in the metro language, at the square's fixed scale (1 px a point), clipped by the server at ±1.14. */
+  const unit = (m.side - 2 * m.fade) / 2;
+  const base = $derived(shapeCityBase(map.base, 1 / unit, 1.14));
+  const shoreFrom = $derived(point(-base.shoreClip, -base.shoreClip));
 
   /** Every text the layout measures, drawn invisibly once to read its box. */
   const texts = $derived<{ kind: TextKind; text: string }[]>([
@@ -88,12 +94,23 @@
     <!-- Faded: the base map, the casing, the strokes. -->
     <g mask="url(#{id}-mask-v)">
       <g mask="url(#{id}-mask-h)">
-        {#each map.base.parks as rings, i (i)}
+        {#each base.parks as rings, i (i)}
           <path class="fill-map-park" fill-rule="evenodd" d={pathData(rings, true)} />
         {/each}
-        {#each map.base.water as rings, i (i)}
-          <path class="fill-map-water" fill-rule="evenodd" d={pathData(rings, true)} />
+        {#each base.water as rings, i (i)}
+          <path class="fill-map-sea" fill-rule="evenodd" d={pathData(rings, true)} />
         {/each}
+        <!-- The shore stops short of the base's straight cut (spec 057 N2). -->
+        <clipPath id="{id}-shore">
+          <rect x={shoreFrom.x} y={shoreFrom.y} width={m.side - 2 * shoreFrom.x} height={m.side - 2 * shoreFrom.y} />
+        </clipPath>
+        <path
+          class="fill-transparent stroke-map-coast"
+          stroke-width={GEO_SHORE}
+          stroke-linejoin="round"
+          clip-path="url(#{id}-shore)"
+          d={pathData(base.water.flat(), true)}
+        />
         {#each map.base.roads as road, i (i)}
           <path
             class="fill-transparent stroke-map-road"

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { fade } from "svelte/transition";
+  import { cityBaseCache, GEO_SHORE, zoomBucket } from "../lib/geoShape";
   import { isShortcut, zoomFor } from "../lib/keys";
   import {
     between,
@@ -11,6 +12,7 @@
     hasMoved,
     hitTest,
     mapCardLabels,
+    mapSlot,
     pinned,
     PLACE_DOT,
     PLACE_DOT_RING,
@@ -22,6 +24,7 @@
     PLACE_SELECTED_HALO,
     PLACE_STROKE,
     PLACE_TAP_SLOP,
+    pxPerUnit,
     placeSize,
     placeLabels,
     placeStrokes,
@@ -29,6 +32,7 @@
     startRoundels,
     stationNamed,
     svgTransform,
+    tallFades,
     toScreen,
     toUnit,
     unitPath,
@@ -36,6 +40,7 @@
     windowViewport,
     zoomAt,
     zoomText,
+    type Frame,
     type Viewport,
   } from "../lib/placeMap";
   import { isContextPress } from "../lib/pointer";
@@ -54,6 +59,12 @@
   // A station map card (spec 052) passes `target` and `halfWidth` instead of `station`: the map starts on the card's
   // 049 window, draws 049's target ring (never named), the offered `names` from 3×, and 049's `roundels` until the view
   // first moves. A tap anywhere on it is `onmaptap` (the card reveals); `frozen` once revealed.
+  //
+  // Its edges fade to the paper (spec 057): `edge="tall"` (a place card) is 056's frame, two nested CSS masks whose
+  // fades and cut (the slot past the base's ±1.6, `mapSlot`) are CSS variables set here; the fitted view sits in the
+  // clear area. `edge="square"` (a station map card) is 049's 20 px fade, two nested SVG masks on the drawing only
+  // (base, tracks, dots): the target, names, roundels and landmarks stay opaque. The base is shaped for the zoom
+  // bucket (`shapeCityBase`), the water's shore clipped short of the base's cut.
   let {
     map,
     hiddenPlaces,
@@ -69,6 +80,7 @@
     onmaptap,
     testid = "study.place",
     label: givenLabel,
+    edge,
   }: {
     map: NetworkMap;
     hiddenPlaces: string[];
@@ -92,12 +104,32 @@
     onmaptap?: () => void;
     testid?: string;
     label?: string;
+    /** How its edges fade to the paper: a place card's tall frame, or a station map card's square. */
+    edge?: "tall" | "square";
   } = $props();
 
   const still = $derived(frozen ?? revealed);
+  /** The server clips the network map's base here (051 decision 5). */
+  const BASE_BAND = 1.6;
+  /** Tailwind's `md`: the tall frame's top fade is 128 px from it (056's Paris map). */
+  const WIDE = "(min-width: 48rem)";
+  const id = $props.id();
+
+  /** The tall frame's masks: its fades and its cut at the base's edge (N1), as the `map-fade-*` variables. */
+  function tallMasks(node: HTMLElement) {
+    if (!frame.fades) return;
+    const { slot, fades } = mapSlot(frame);
+    const px = (name: string, value: number) => node.style.setProperty(name, `${value}px`);
+    px("--map-cut-top", slot.y);
+    px("--map-cut-bottom", frame.height - slot.y - slot.height);
+    px("--map-cut-x", slot.x);
+    px("--map-fade-top", fades.top);
+    px("--map-fade-bottom", fades.bottom);
+    px("--map-fade-x", fades.left);
+  }
 
   let svg: SVGSVGElement | undefined = $state();
-  let frame = $state<Size>({ width: 0, height: 0 });
+  let frame = $state<Frame>({ width: 0, height: 0 });
   let viewport = $state<Viewport>(fittedViewport);
 
   const answer = $derived(station === undefined ? undefined : stationNamed(map, station));
@@ -108,17 +140,24 @@
   const drawn = $derived(placeStrokes(map, frame, zoom));
   const dot = $derived(placeSize(PLACE_DOT, zoom));
   const ring = $derived(placeSize(PLACE_DOT_RING, zoom));
-  /** The base map's path data, once per map. */
-  const parks = $derived(map.base.parks.map((rings) => unitPath(rings, true)));
-  const water = $derived(map.base.water.map((rings) => unitPath(rings, true)));
+  /** The roads' path data, once per map; water and parks shaped for the zoom bucket (the cache keeps them while the
+   *  zoom stays in its half octave). */
   const roads = $derived(map.base.roads.map((road) => unitPath([road], false)));
+  const cityBase = cityBaseCache();
+  const shaped = $derived(
+    frame.width > 0 ? cityBase(map.base, 1 / pxPerUnit(frame, zoomBucket(zoom)), BASE_BAND) : null,
+  );
+  const parks = $derived(shaped ? shaped.parks.map((rings) => unitPath(rings, true)) : []);
+  const water = $derived(shaped ? shaped.water.map((rings) => unitPath(rings, true)) : []);
+  const shore = $derived(shaped ? unitPath(shaped.water.flat(), true) : "");
 
   $effect(() => {
     if (!svg) return;
     const el = svg;
     const measure = () => {
       const box = el.getBoundingClientRect();
-      frame = { width: box.width, height: box.height };
+      const size = { width: box.width, height: box.height };
+      frame = edge === "tall" ? { ...size, fades: tallFades(box.width, matchMedia(WIDE).matches) } : size;
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -445,184 +484,240 @@
   </text>
 {/snippet}
 
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<svg
-  bind:this={svg}
-  class={["absolute inset-0 size-full touch-none select-none", cursor]}
-  role="img"
-  aria-label={label}
-  data-testid={testid}
-  data-value={zoomText(zoom)}
-  {onpointerdown}
-  {onmousedown}
-  {onpointermove}
-  onpointerup={(event) => release(event, false)}
-  onpointercancel={(event) => release(event, true)}
-  onpointerleave={() => (overDot = false)}
-  {oncontextmenu}
-  {onclick}
-  {ondblclick}
-  {@attach zoomListeners}
->
-  <g aria-hidden="true">
-    <g transform={svgTransform(viewport, frame)}>
-      {#each parks as d, i (i)}
-        <path class="fill-map-park" fill-rule="evenodd" {d} />
-      {/each}
-      {#each water as d, i (i)}
-        <path class="fill-map-water" fill-rule="evenodd" {d} />
-      {/each}
-      {#each roads as d, i (i)}
-        <path
-          class="fill-transparent stroke-map-road"
-          vector-effect="non-scaling-stroke"
-          stroke-width={placeSize(PLACE_ROAD, zoom)}
-          stroke-linecap="round"
+{#if edge === "tall"}
+  <!-- Two nested masks, one per axis (no mask-composite: WebKit ignores it). -->
+  <div class="absolute inset-0 map-fade-y" {@attach tallMasks}>
+    <div class="absolute inset-0 map-fade-x">
+      {@render drawing()}
+    </div>
+  </div>
+{:else}
+  {@render drawing()}
+{/if}
+
+{#snippet drawing()}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+  <svg
+    bind:this={svg}
+    class={["absolute inset-0 size-full touch-none select-none", cursor]}
+    role="img"
+    aria-label={label}
+    data-testid={testid}
+    data-value={zoomText(zoom)}
+    {onpointerdown}
+    {onmousedown}
+    {onpointermove}
+    onpointerup={(event) => release(event, false)}
+    onpointercancel={(event) => release(event, true)}
+    onpointerleave={() => (overDot = false)}
+    {oncontextmenu}
+    {onclick}
+    {ondblclick}
+    {@attach zoomListeners}
+  >
+    <defs>
+      {#if shaped}
+        <!-- The shore stops short of the base's straight cut (N2), in unit coordinates. -->
+        <clipPath id="{id}-shore">
+          <rect
+            x={-shaped.shoreClip}
+            y={-shaped.shoreClip}
+            width={2 * shaped.shoreClip}
+            height={2 * shaped.shoreClip}
+          />
+        </clipPath>
+      {/if}
+      {#if edge === "square"}
+        {#each [["h", "1", "0", frame.width], ["v", "0", "1", frame.height]] as const as [axis, x2, y2, length] (axis)}
+          {@const f = mapMetrics.fade / Math.max(length, 1)}
+          <linearGradient id="{id}-{axis}" x1="0" y1="0" {x2} {y2}>
+            <stop offset="0" stop-color="black" />
+            <stop offset={f} stop-color="white" />
+            <stop offset={1 - f} stop-color="white" />
+            <stop offset="1" stop-color="black" />
+          </linearGradient>
+          <mask id="{id}-mask-{axis}" maskUnits="userSpaceOnUse" x="0" y="0" width={frame.width} height={frame.height}>
+            <rect width={frame.width} height={frame.height} fill="url(#{id}-{axis})" />
+          </mask>
+        {/each}
+      {/if}
+    </defs>
+
+    <g aria-hidden="true">
+      <!-- The drawing: faded over the square's outer 20 px on a station map card. -->
+      <g mask={edge === "square" ? `url(#${id}-mask-v)` : undefined}>
+        <g mask={edge === "square" ? `url(#${id}-mask-h)` : undefined}>
+          <g transform={svgTransform(viewport, frame)}>
+            {#each parks as d, i (i)}
+              <path class="fill-map-park" fill-rule="evenodd" {d} />
+            {/each}
+            {#each water as d, i (i)}
+              <path class="fill-map-sea" fill-rule="evenodd" {d} />
+            {/each}
+            {#if shore}
+              <path
+                class="fill-transparent stroke-map-coast"
+                vector-effect="non-scaling-stroke"
+                stroke-width={GEO_SHORE}
+                stroke-linejoin="round"
+                clip-path="url(#{id}-shore)"
+                d={shore}
+              />
+            {/if}
+            {#each roads as d, i (i)}
+              <path
+                class="fill-transparent stroke-map-road"
+                vector-effect="non-scaling-stroke"
+                stroke-width={placeSize(PLACE_ROAD, zoom)}
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                {d}
+              />
+            {/each}
+            {#each drawn.casings as d, i (i)}
+              <path
+                class="fill-transparent stroke-place-paper"
+                vector-effect="non-scaling-stroke"
+                stroke-width={casingWidth(map.edges[i]!, zoom)}
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                {d}
+              />
+            {/each}
+            {#each drawn.strokes as stroke, i (i)}
+              <path
+                class="fill-transparent"
+                vector-effect="non-scaling-stroke"
+                stroke={stroke.line.color}
+                stroke-width={placeSize(PLACE_STROKE, zoom)}
+                stroke-linecap={stroke.shared ? "butt" : "round"}
+                stroke-linejoin="round"
+                d={stroke.d}
+                data-testid="study.place.stroke"
+              />
+            {/each}
+          </g>
+
+          {#each map.stations as s, i (i)}
+            {@const c = toScreen(viewport, frame, s)}
+            <circle
+              class="fill-place-paper stroke-ink-secondary"
+              cx={c.x}
+              cy={c.y}
+              r={(dot - ring) / 2}
+              stroke-width={ring}
+              data-testid="study.place.dot"
+              data-index={i}
+            />
+          {/each}
+        </g>
+      </g>
+
+      {#each places as place (place.name)}
+        <text
+          class={[textClass.place, halo, "pointer-events-none fill-ink-secondary"]}
+          x={place.rect.x}
+          y={place.rect.y + place.rect.height / 2}
+          dominant-baseline="central"
+          paint-order="stroke"
+          stroke-width={2 * mapMetrics.halo}
           stroke-linejoin="round"
-          {d}
-        />
-      {/each}
-      {#each drawn.casings as d, i (i)}
-        <path
-          class="fill-transparent stroke-place-paper"
-          vector-effect="non-scaling-stroke"
-          stroke-width={casingWidth(map.edges[i]!, zoom)}
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          {d}
-        />
-      {/each}
-      {#each drawn.strokes as stroke, i (i)}
-        <path
-          class="fill-transparent"
-          vector-effect="non-scaling-stroke"
-          stroke={stroke.line.color}
-          stroke-width={placeSize(PLACE_STROKE, zoom)}
-          stroke-linecap={stroke.shared ? "butt" : "round"}
-          stroke-linejoin="round"
-          d={stroke.d}
-          data-testid="study.place.stroke"
-        />
+          data-testid="study.place.landmark"
+        >
+          {placeText(place.name)}
+        </text>
       {/each}
     </g>
 
-    {#each map.stations as s, i (i)}
-      {@const c = toScreen(viewport, frame, s)}
+    <!-- A station map card: the target (never named), the roundels while at the start framing, the offered names. -->
+    {#if targetAt && cardLabels}
       <circle
-        class="fill-place-paper stroke-ink-secondary"
-        cx={c.x}
-        cy={c.y}
-        r={(dot - ring) / 2}
-        stroke-width={ring}
-        data-testid="study.place.dot"
-        data-index={i}
+        class="pointer-events-none fill-place-paper stroke-ink"
+        cx={targetAt.x}
+        cy={targetAt.y}
+        r={(mapMetrics.target - mapMetrics.targetRing) / 2}
+        stroke-width={mapMetrics.targetRing}
+        data-testid="{testid}.target"
       />
-    {/each}
-
-    {#each places as place (place.name)}
-      <text
-        class={[textClass.place, halo, "pointer-events-none fill-ink-secondary"]}
-        x={place.rect.x}
-        y={place.rect.y + place.rect.height / 2}
-        dominant-baseline="central"
-        paint-order="stroke"
-        stroke-width={2 * mapMetrics.halo}
-        stroke-linejoin="round"
-        data-testid="study.place.landmark"
-      >
-        {placeText(place.name)}
-      </text>
-    {/each}
-  </g>
-
-  <!-- A station map card: the target (never named), the roundels while at the start framing, the offered names. -->
-  {#if targetAt && cardLabels}
-    <circle
-      class="pointer-events-none fill-place-paper stroke-ink"
-      cx={targetAt.x}
-      cy={targetAt.y}
-      r={(mapMetrics.target - mapMetrics.targetRing) / 2}
-      stroke-width={mapMetrics.targetRing}
-      data-testid="{testid}.target"
-    />
-    {#if shownRoundels.length > 0}
-      <g class="pointer-events-none" aria-hidden="true" out:fade={{ duration: reducedMotion() ? 0 : 250 }}>
-        {#each shownRoundels as roundel (roundel.line.line)}
-          {@const box = roundelRect(roundel)}
-          <g data-testid="{testid}.roundel">
-            <rect {...box} rx={mapMetrics.roundel / 2} fill={roundel.line.color} />
-            <text
-              class="text-caption font-semibold"
-              x={roundel.center.x}
-              y={roundel.center.y}
-              text-anchor="middle"
-              dominant-baseline="central"
-              fill={roundel.line.text_color}
-            >
-              {roundel.line.line}
-            </text>
+      {#if shownRoundels.length > 0}
+        <g class="pointer-events-none" aria-hidden="true" out:fade={{ duration: reducedMotion() ? 0 : 250 }}>
+          {#each shownRoundels as roundel (roundel.line.line)}
+            {@const box = roundelRect(roundel)}
+            <g data-testid="{testid}.roundel">
+              <rect {...box} rx={mapMetrics.roundel / 2} fill={roundel.line.color} />
+              <text
+                class="text-caption font-semibold"
+                x={roundel.center.x}
+                y={roundel.center.y}
+                text-anchor="middle"
+                dominant-baseline="central"
+                fill={roundel.line.text_color}
+              >
+                {roundel.line.line}
+              </text>
+            </g>
+          {/each}
+        </g>
+      {/if}
+      <g class="pointer-events-none" aria-hidden="true">
+        {#each cardLabels.names as placed (placed.name)}
+          <g
+            class="motion-safe:animate-fade-in"
+            data-testid="{testid}.label"
+            out:fade={{ duration: reducedMotion() ? 0 : 250 }}
+          >
+            {@render name(placed.name, placed.rect, "fill-ink")}
           </g>
         {/each}
       </g>
     {/if}
-    <g class="pointer-events-none" aria-hidden="true">
-      {#each cardLabels.names as placed (placed.name)}
-        <g
-          class="motion-safe:animate-fade-in"
-          data-testid="{testid}.label"
-          out:fade={{ duration: reducedMotion() ? 0 : 250 }}
-        >
-          {@render name(placed.name, placed.rect, "fill-ink")}
-        </g>
-      {/each}
-    </g>
-  {/if}
 
-  <!-- Marks and names let the pointer through to the dots under them. -->
-  {#if revealed && answerAt && station}
-    {#if pickAt && pick}
-      {@const h = PLACE_PICK_CROSS / 2}
-      <g class="pointer-events-none" role="img" aria-label="Your pick: {pick}" data-testid="study.place.pick">
-        <circle class="fill-place-paper" cx={pickAt.x} cy={pickAt.y} r={PLACE_SELECTED / 2 + PLACE_SELECTED_HALO} />
-        <circle class="fill-ink-receded" cx={pickAt.x} cy={pickAt.y} r={PLACE_SELECTED / 2} />
-        <path
-          class="stroke-place-paper"
-          stroke-width={PLACE_PICK_CROSS_WIDTH}
-          stroke-linecap="round"
-          d="M{pickAt.x - h} {pickAt.y - h}L{pickAt.x + h} {pickAt.y + h}M{pickAt.x + h} {pickAt.y - h}L{pickAt.x -
-            h} {pickAt.y + h}"
+    <!-- Marks and names let the pointer through to the dots under them. -->
+    {#if revealed && answerAt && station}
+      {#if pickAt && pick}
+        {@const h = PLACE_PICK_CROSS / 2}
+        <g class="pointer-events-none" role="img" aria-label="Your pick: {pick}" data-testid="study.place.pick">
+          <circle class="fill-place-paper" cx={pickAt.x} cy={pickAt.y} r={PLACE_SELECTED / 2 + PLACE_SELECTED_HALO} />
+          <circle class="fill-ink-receded" cx={pickAt.x} cy={pickAt.y} r={PLACE_SELECTED / 2} />
+          <path
+            class="stroke-place-paper"
+            stroke-width={PLACE_PICK_CROSS_WIDTH}
+            stroke-linecap="round"
+            d="M{pickAt.x - h} {pickAt.y - h}L{pickAt.x + h} {pickAt.y + h}M{pickAt.x + h} {pickAt.y - h}L{pickAt.x -
+              h} {pickAt.y + h}"
+          />
+        </g>
+      {/if}
+      <g class="pointer-events-none" role="img" aria-label={station} data-testid="study.place.answer">
+        <circle
+          class="fill-place-paper stroke-ink"
+          cx={answerAt.x}
+          cy={answerAt.y}
+          r={(mapMetrics.target - mapMetrics.targetRing) / 2}
+          stroke-width={mapMetrics.targetRing}
         />
       </g>
+      {#if labels.answer}
+        <g class="pointer-events-none animate-fade-in" aria-hidden="true">
+          {@render name(station, labels.answer, "fill-ink")}
+          {#if labels.pick && pick}
+            {@render name(pick, labels.pick, "fill-ink-secondary")}
+          {/if}
+        </g>
+      {/if}
     {/if}
-    <g class="pointer-events-none" role="img" aria-label={station} data-testid="study.place.answer">
-      <circle
-        class="fill-place-paper stroke-ink"
-        cx={answerAt.x}
-        cy={answerAt.y}
-        r={(mapMetrics.target - mapMetrics.targetRing) / 2}
-        stroke-width={mapMetrics.targetRing}
-      />
-    </g>
-    {#if labels.answer}
-      <g class="pointer-events-none animate-fade-in" aria-hidden="true">
-        {@render name(station, labels.answer, "fill-ink")}
-        {#if labels.pick && pick}
-          {@render name(pick, labels.pick, "fill-ink-secondary")}
-        {/if}
-      </g>
-    {/if}
-  {/if}
 
-  <!-- Each text once, invisible, for its box: the places always, the names only once revealed, so no station name is
+    <!-- Each text once, invisible, for its box: the places always, the names only once revealed, so no station name is
        in the page before the reveal. Inside the map's SVG, so the frame holds one media element. -->
-  <g class="invisible" aria-hidden="true" bind:this={measurer}>
-    {#each placeNames as text, i (i)}
-      <text class={textClass.place} data-kind="place">{text}</text>
-    {/each}
-    {#if revealed || station === undefined}
-      {#each names as text (text)}
-        <text class={textClass.station} data-kind="station">{text}</text>
+    <g class="invisible" aria-hidden="true" bind:this={measurer}>
+      {#each placeNames as text, i (i)}
+        <text class={textClass.place} data-kind="place">{text}</text>
       {/each}
-    {/if}
-  </g>
-</svg>
+      {#if revealed || station === undefined}
+        {#each names as text (text)}
+          <text class={textClass.station} data-kind="station">{text}</text>
+        {/each}
+      {/if}
+    </g>
+  </svg>
+{/snippet}

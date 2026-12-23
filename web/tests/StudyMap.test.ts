@@ -220,3 +220,17 @@ describe("the station map's labels at another drawn size", () => {
     expect(await placementAt(380 / 340)).toEqual(at340);
   });
 });
+
+describe("the base in the metro language (spec 057 AC 7)", () => {
+  it("water in the sea's colour with a clipped shore, parks with no outline, faded under two masks", async () => {
+    await shown(mapCard);
+    const map = screen.getByTestId("study.map");
+    expect(map.querySelectorAll("path.fill-map-sea").length).toBeGreaterThan(0);
+    expect(map.querySelector(".fill-map-water")).toBeNull();
+    const shore = map.querySelectorAll("path.stroke-map-coast");
+    expect(shore).toHaveLength(1);
+    expect(shore[0]!.getAttribute("clip-path")).toMatch(/^url\(#.+-shore\)$/);
+    expect(shore[0]!.closest("[mask]")?.parentElement?.closest("[mask]")).not.toBeNull();
+    expect(map.querySelector("path.fill-map-park[class*='stroke-']")).toBeNull();
+  });
+});
