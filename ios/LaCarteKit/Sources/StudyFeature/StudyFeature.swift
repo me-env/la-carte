@@ -388,7 +388,11 @@ public struct StudyFeature {
       case .scenePhaseChanged(.inactive):
         // On the way back from the background, before `.active`: shows due cards, fetches nothing (spec 018).
         state.promoteUpcoming(now: date.now)
-        return .none
+        // On the way out, before iOS snapshots the app switcher: an old error must not greet the return. `.active`
+        // always reloads, so a peek at Control Center never leaves the loading state (spec 059).
+        guard state.phase == .offline else { return .none }
+        state.phase = .loading
+        return .merge(.cancel(id: CancelID.autoRefresh), .cancel(id: CancelID.load))
 
       case .scenePhaseChanged(.background):
         // A load failing while suspended must not greet the return with an error (spec 059).

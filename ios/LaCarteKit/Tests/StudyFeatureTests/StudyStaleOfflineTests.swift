@@ -321,6 +321,102 @@ struct StudyStaleOfflineTests {
     await store.finish()
     #expect(loads.value == 1)
   }
+
+  // AC 2: `.inactive` comes before the app-switcher snapshot, so the snapshot never shows the error.
+  @Test func inactiveTurnsOfflineIntoLoading() async {
+    var state = StudyFeature.State()
+    state.phase = .offline
+    let store = TestStore(initialState: state) { StudyFeature() }
+
+    await store.send(.scenePhaseChanged(.inactive)) {
+      $0.phase = .loading
+    }
+  }
+
+  // AC 2: Control Center or a banner, no background: the return reloads.
+  @Test func inactiveThenActiveReloadsToTheCard() async {
+    var state = StudyFeature.State()
+    state.phase = .offline
+    let store = TestStore(initialState: state) {
+      StudyFeature()
+    } withDependencies: { [cards] in
+      $0.date = .constant(Date(timeIntervalSince1970: 1_767_225_600))
+      $0.apiClient.isConfigured = { true }
+      $0.apiClient.stats = { .plain }
+      $0.apiClient.dueCards = { _ in cards }
+    }
+
+    await store.send(.scenePhaseChanged(.inactive)) {
+      $0.phase = .loading
+    }
+    await store.send(.scenePhaseChanged(.active))
+    await store.receive(\.queueResponse) {
+      $0.ladder = Ladder(stats: .plain)
+      $0.cards = IdentifiedArray(uniqueElements: self.cards)
+      $0.phase = .studying
+    }
+  }
+
+  // AC 2: still down, the error comes back and the 30 s retry timer runs again.
+  @Test func inactiveThenActiveWhileDownShowsOfflineAndKeepsRetrying() async {
+    let clock = TestClock()
+    let loads = LockIsolated(0)
+    var state = StudyFeature.State()
+    state.phase = .offline
+    let store = TestStore(initialState: state) {
+      StudyFeature()
+    } withDependencies: {
+      $0.continuousClock = clock
+      $0.date = .constant(Date(timeIntervalSince1970: 1_767_225_600))
+      $0.apiClient.isConfigured = { true }
+      $0.apiClient.stats = { .plain }
+      $0.apiClient.dueCards = { _ in
+        loads.withValue { $0 += 1 }
+        throw Offline()
+      }
+    }
+
+    await store.send(.scenePhaseChanged(.inactive)) {
+      $0.phase = .loading
+    }
+    await store.send(.scenePhaseChanged(.active))
+    await store.receive(\.queueResponse) {
+      $0.phase = .offline
+    }
+    await clock.advance(by: StudyFeature.autoRefreshInterval)
+    await store.receive(\.autoRefreshFired)
+    await store.receive(\.queueResponse)
+    #expect(loads.value == 2)
+    await store.send(.scenePhaseChanged(.background)) {
+      $0.phase = .loading
+    }
+  }
+
+  // AC 2: the full trip through the background.
+  @Test func inactiveBackgroundActiveReloadsToTheCard() async {
+    var state = StudyFeature.State()
+    state.phase = .offline
+    let store = TestStore(initialState: state) {
+      StudyFeature()
+    } withDependencies: { [cards] in
+      $0.date = .constant(Date(timeIntervalSince1970: 1_767_225_600))
+      $0.apiClient.isConfigured = { true }
+      $0.apiClient.stats = { .plain }
+      $0.apiClient.dueCards = { _ in cards }
+    }
+
+    await store.send(.scenePhaseChanged(.inactive)) {
+      $0.phase = .loading
+    }
+    await store.send(.scenePhaseChanged(.background))
+    await store.send(.scenePhaseChanged(.inactive))
+    await store.send(.scenePhaseChanged(.active))
+    await store.receive(\.queueResponse) {
+      $0.ladder = Ladder(stats: .plain)
+      $0.cards = IdentifiedArray(uniqueElements: self.cards)
+      $0.phase = .studying
+    }
+  }
 }
 
 extension Activity {
