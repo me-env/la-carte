@@ -142,6 +142,64 @@ final class StudyUITests: XCTestCase {
     server.stop()
   }
 
+  /// Spec 059 AC 8: the mock API is down at launch → "Can't reach your deck"; Home; the API comes back; on return
+  /// `study.message` never reads "Can't reach your deck" (the reload's `/cards/due` is held open ~3 s so a stale
+  /// offline screen would be seen), then the card shows. Light + dark.
+  @MainActor
+  func testStudy_offlineBackgroundForegroundRecovers() throws {
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let card = StubJSON.card(id: "22222222-2222-2222-2222-222222222222", front: "gratitude", back: "thank you")
+      let hold = DispatchGroup()
+      hold.enter()
+      var held = true
+      defer { if held { hold.leave() } }
+      let server = StubAPIServer { request in
+        if request.path.hasPrefix("/cards/due") { return .init(body: StubJSON.cards([card]), hold: hold) }
+        if request.path.hasPrefix("/stats") { return .init(body: StubJSON.stats(total: 1, nextDue: nil)) }
+        return .init(status: 404, body: "{}")
+      }
+      // Down: take an OS-picked port, then close it so it refuses connections.
+      try server.start()
+      server.stop()
+      let app = launch(api: .live(server.url))
+      assertOffline(app)
+      snapshot("study-offline", appearance: appearance)
+
+      XCUIDevice.shared.press(.home)
+      // As backgroundAndReactivate: `app.state` may lag behind Home (the recording shows the Home Screen).
+      _ = poll(timeout: 3) { app.state != .runningForeground }
+      try server.start()  // the API is back while the app is away
+      Thread.sleep(forTimeInterval: 2)
+      app.activate()
+
+      // The reload is held open: sample the screen for ~3 s after the return.
+      var staleSeen: TimeInterval?
+      let activated = Date()
+      while Date().timeIntervalSince(activated) < 3 {
+        let message = el(app, "study.message")
+        if message.exists, message.label == "Can't reach your deck" {
+          staleSeen = Date().timeIntervalSince(activated)
+          break
+        }
+        Thread.sleep(forTimeInterval: 0.1)
+      }
+      XCTAssertNil(staleSeen, "\"Can't reach your deck\" shown \(staleSeen ?? 0) s after the return (\(appearance))")
+      XCTAssertTrue(server.requests.contains { $0.path.hasPrefix("/cards/due") }, "no queue reload on the return")
+      XCTAssertFalse(el(app, "study.card").exists, "card shown while /cards/due was still held")
+      snapshot("study-foreground-loading", appearance: appearance)
+
+      held = false
+      hold.leave()
+      assertFront(app, "gratitude", remaining: "1 to review")
+      XCTAssertFalse(el(app, "study.message").exists, "study.message still shown after the return")
+      XCTAssertFalse(el(app, "study.retry").exists, "study.retry still shown after the return")
+      snapshot("study-foreground-recovered", appearance: appearance)
+      app.terminate()
+      server.stop()
+    }
+  }
+
   // MARK: - Live API (criterion 10)
 
   /// #10: scripts/e2e.sh seeds `greeting`/`hello` then `gratitude`/`thank you`. Reveal + rate good twice →

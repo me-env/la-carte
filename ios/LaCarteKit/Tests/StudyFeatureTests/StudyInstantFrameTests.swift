@@ -274,7 +274,9 @@ struct StudyInstantFrameTests {
     await failingStore.receive(\.queueResponse) {
       $0.phase = .offline
     }
-    await failingStore.send(.scenePhaseChanged(.background))
+    await failingStore.send(.scenePhaseChanged(.background)) {
+      $0.phase = .loading
+    }
     await store.send(.scenePhaseChanged(.background))
   }
 

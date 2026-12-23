@@ -388,10 +388,16 @@ public struct StudyFeature {
       case .scenePhaseChanged(.inactive):
         // On the way back from the background, before `.active`: shows due cards, fetches nothing (spec 018).
         state.promoteUpcoming(now: date.now)
-        return .none
+        // On the way out, before iOS snapshots the app switcher: an old error must not greet the return. `.active`
+        // always reloads, so a peek at Control Center never leaves the loading state (spec 059).
+        guard state.phase == .offline else { return .none }
+        state.phase = .loading
+        return .merge(.cancel(id: CancelID.autoRefresh), .cancel(id: CancelID.load))
 
       case .scenePhaseChanged(.background):
-        return .cancel(id: CancelID.autoRefresh)
+        // A load failing while suspended must not greet the return with an error (spec 059).
+        if state.phase == .offline { state.phase = .loading }
+        return .merge(.cancel(id: CancelID.autoRefresh), .cancel(id: CancelID.load))
 
       case .scenePhaseChanged:
         return .none
@@ -480,7 +486,9 @@ public struct StudyFeature {
 
       case let .editSaveResponse(result, previous):
         state.isSavingEdit = false
-        guard state.cards[id: previous.id] != nil else { return .none }
+        // `.active` skips its reload while an edit saves: after an offline return, nothing else would load (spec 059).
+        let reload = state.phase == .loading ? fetchQueue(&state) : .none
+        guard state.cards[id: previous.id] != nil else { return reload }
         switch result {
         case let .success(card):
           state.cards[id: card.id] = card
@@ -488,7 +496,7 @@ public struct StudyFeature {
           state.cards[id: previous.id] = previous
           state.editFailed = true
         }
-        return .none
+        return reload
 
       case let .ratingTapped(rating):
         if state.revisiting != nil { return rerate(rating, state: &state) }
@@ -970,18 +978,26 @@ public struct StudyFeature {
 
   /// Without a server URL and a credential there is nothing to ask: no request, sign in first (specs 008, 030c).
   /// Every load shares one cancel id, so a slow response never overwrites a newer one; it also cancels a pending
-  /// post-rating ladder, whose older stats would overwrite the load's.
+  /// post-rating ladder, whose older stats would overwrite the load's. A quick transport failure is retried once
+  /// after 1 s, quietly; a timeout already waited long enough (spec 059).
   private func fetchQueue(_ state: inout State, afterRating: Bool = false) -> Effect<Action> {
     guard apiClient.isConfigured() else {
       return .merge(forgetAccount(&state, phase: .notSetUp), .send(.delegate(.signInRequired(sessionExpired: false))))
     }
-    let load: Effect<Action> = .run { [apiClient] send in
-      let queue = await Result {
-        async let cards = apiClient.dueCards(100)
-        async let stats = apiClient.stats()
-        return try await Queue(cards: cards, stats: stats)
+    let load: Effect<Action> = .run { [apiClient, clock] send in
+      @Sendable func queue() async -> Result<Queue, any Error> {
+        await Result {
+          async let cards = apiClient.dueCards(100)
+          async let stats = apiClient.stats()
+          return try await Queue(cards: cards, stats: stats)
+        }
       }
-      await send(.queueResponse(queue, afterRating: afterRating))
+      var result = await queue()
+      if case let .failure(error as URLError) = result, ![.timedOut, .cancelled].contains(error.code) {
+        try await clock.sleep(for: .seconds(1))
+        result = await queue()
+      }
+      await send(.queueResponse(result, afterRating: afterRating))
     }
     .cancellable(id: CancelID.load, cancelInFlight: true)
     return .merge(.cancel(id: CancelID.ladder), load)

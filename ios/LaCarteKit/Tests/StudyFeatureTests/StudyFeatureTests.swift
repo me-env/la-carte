@@ -184,7 +184,9 @@ struct StudyFeatureTests {
     await store.receive(\.queueResponse) {
       $0.phase = .offline
     }
-    await store.send(.scenePhaseChanged(.background))
+    await store.send(.scenePhaseChanged(.background)) {
+      $0.phase = .loading
+    }
   }
 
   @Test func statsFailureShowsOffline() async {
@@ -201,7 +203,9 @@ struct StudyFeatureTests {
     await store.receive(\.queueResponse) {
       $0.phase = .offline
     }
-    await store.send(.scenePhaseChanged(.background))
+    await store.send(.scenePhaseChanged(.background)) {
+      $0.phase = .loading
+    }
   }
 
   @Test func reviewFailureShowsOffline() async {
@@ -223,7 +227,9 @@ struct StudyFeatureTests {
       $0.isReviewing = false
       $0.phase = .offline
     }
-    await store.send(.scenePhaseChanged(.background))
+    await store.send(.scenePhaseChanged(.background)) {
+      $0.phase = .loading
+    }
   }
 
   @Test func ratingIsIgnoredWhileAReviewIsInFlight() async {
@@ -619,7 +625,9 @@ struct StudyFeatureTests {
     await store.receive(\.queueResponse) {
       $0.phase = .offline
     }
-    await store.send(.scenePhaseChanged(.background))
+    await store.send(.scenePhaseChanged(.background)) {
+      $0.phase = .loading
+    }
   }
 
   // MARK: Inline edit (spec 010)
@@ -1268,7 +1276,9 @@ struct StudyFeatureTests {
       $0.phase = .offline
       $0.swipeEase = nil
     }
-    await store.send(.scenePhaseChanged(.background))
+    await store.send(.scenePhaseChanged(.background)) {
+      $0.phase = .loading
+    }
   }
 
   @Test func aReleaseAfterTheDragLostItsCardClearsTheRingWithoutAReview() async {

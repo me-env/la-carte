@@ -147,13 +147,15 @@ struct StudyActivityTests {
   }
 
   @Test func anOfflineQueueFetchLogsAnErrorWithoutStatus() async {
+    let clock = TestClock()
     let (store, logged) = makeStore {
       $0.apiClient.dueCards = { _ in throw URLError(.notConnectedToInternet) }
       $0.apiClient.stats = { .plain }
-      $0.continuousClock = TestClock()
+      $0.continuousClock = clock
     }
 
     await store.send(.onAppear)
+    await clock.advance(by: .seconds(1))
     await store.receive(\.queueResponse) {
       $0.phase = .offline
     }

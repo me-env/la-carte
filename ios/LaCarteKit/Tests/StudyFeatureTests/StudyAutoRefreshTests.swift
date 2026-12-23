@@ -320,7 +320,9 @@ struct StudyAutoRefreshTests {
     await store.send(.autoRefreshFired)
     await clock.advance(by: .seconds(30))
     await store.receive(\.autoRefreshFired)
-    await store.send(.scenePhaseChanged(.background))
+    await store.send(.scenePhaseChanged(.background)) {
+      $0.phase = .loading
+    }
   }
 
   @Test func aTimerFiringWhileEditingIsDropped() async {
@@ -340,7 +342,9 @@ struct StudyAutoRefreshTests {
     await store.send(.autoRefreshFired)
     await clock.advance(by: .seconds(30))
     await store.receive(\.autoRefreshFired)
-    await store.send(.scenePhaseChanged(.background))
+    await store.send(.scenePhaseChanged(.background)) {
+      $0.phase = .loading
+    }
   }
 
   nonisolated static func stats(nextDue: Date?) -> DeckStats {
