@@ -12,7 +12,9 @@
     hasMoved,
     hitTest,
     mapCardLabels,
+    mapCardRoundels,
     mapSlot,
+    markRect,
     pinned,
     PLACE_BASE_CLEAR,
     PLACE_BASE_REACH,
@@ -30,8 +32,8 @@
     placeSize,
     placeLabels,
     placeStrokes,
-    roundelRect,
-    startRoundels,
+    revealRoundels,
+    startViewport,
     stationNamed,
     svgTransform,
     tallFades,
@@ -46,8 +48,16 @@
     type Viewport,
   } from "../lib/placeMap";
   import { isContextPress } from "../lib/pointer";
-  import { mapMetrics, placeText, type MapRoundel, type Point, type Size } from "../lib/transitMap";
-  import type { NetworkMap } from "../lib/types";
+  import {
+    featherStops,
+    mapMetrics,
+    placeText,
+    roundelRect,
+    type MapRoundel,
+    type Point,
+    type Size,
+  } from "../lib/transitMap";
+  import type { NetworkMap, TransitLine } from "../lib/types";
 
   // A place card's map (spec 051 "Web", "Design notes"): one inline SVG filling its frame. The network (base layers,
   // casings, line strokes) is drawn in unit coordinates inside one transformed group, strokes with
@@ -59,13 +69,16 @@
   // The parent keys this component by card, so each card starts in the fitted view.
   //
   // A station map card (spec 052) passes `target` and `halfWidth` instead of `station`: the map starts on the card's
-  // 049 window, draws 049's target ring (never named), the offered `names` from 3×, and 049's `roundels` until the view
-  // first moves. A tap anywhere on it is `onmaptap` (the card reveals); `frozen` once revealed.
+  // 049 window, draws 049's target ring (never named), the offered `names` from 3×, and the edge roundels of its
+  // `lines` (spec 057 N11, placed once on the start framing) until the view first moves. A tap anywhere on it is
+  // `onmaptap` (the card reveals); `frozen` once revealed. A place card starts zoomed to fill a wide slot (N15) and gets
+  // its edge roundels once its reveal framing has settled (N13).
   //
   // Its edges fade to the paper (spec 057): `edge="tall"` (a place card) is 056's frame, two nested CSS masks whose
-  // fades (`mapSlot`, shorter on a short frame) are CSS variables set here; the fitted view sits in the clear area.
-  // `edge="square"` (a station map card) fades over its outer 40 px (`mapMetrics.feather`, N7), two nested SVG masks on
-  // the drawing only (base, tracks, dots): the target, names, roundels and landmarks stay opaque. The base is shaped
+  // fades (`mapSlot`, shorter on a short frame) are CSS variables set here; the fitted view sits in the clear area, and
+  // the roundels sit above the masks in a second SVG. `edge="square"` (a station map card) fades over its outer 48 px
+  // (`mapMetrics.featherFade`, N14), two nested SVG masks on the drawing only (base, tracks, dots): the target, names,
+  // roundels and landmarks stay opaque. The base is shaped
   // for the zoom bucket (`shapeCityBase`): parks, roads, then flat water over them (N6); its straight ±1.6 clip fades
   // to the paper from ±1.2 under four gradient rects in unit coordinates, under the tracks (N8).
   let {
@@ -78,7 +91,7 @@
     target: targetName,
     halfWidth,
     names: offered = [],
-    roundels = [],
+    lines = [],
     frozen,
     onmaptap,
     testid = "study.place",
@@ -99,8 +112,8 @@
     halfWidth?: number;
     /** The names drawn beside their dots, nearest first. */
     names?: string[];
-    /** 049's roundels, laid out in its 340 px square, drawn while the view is at the start framing. */
-    roundels?: MapRoundel[];
+    /** The card's lines (map order): the edge roundels, drawn while the view is at the start framing. */
+    lines?: TransitLine[];
     /** No pan, zoom or tap: by default once revealed. */
     frozen?: boolean;
     /** Any tap on the map (a station map card reveals). */
@@ -210,9 +223,10 @@
     }),
   );
 
-  // ---------- A station map card (spec 052): start framing, roundels until the first move, names ----------
+  // ---------- Roundels until the first move: a station map card (052) from its start, a place card once revealed ----------
 
-  /** The start framing, set once on the first measured size (decision 4); the next card is a new component. */
+  /** The view the roundels are placed on, set once: a station map card's start framing (decision 4), a place card's
+   *  settled reveal framing (N13); the next card is a new component. */
   let start = $state<Viewport | null>(null);
   $effect(() => {
     if (start || !targetStation || halfWidth === undefined || frame.width === 0 || frame.height === 0) return;
@@ -220,15 +234,18 @@
     start = at;
     viewport = at;
   });
-  /** Once the view leaves the start framing the roundels go, for good on this card. */
+  /** Once the view leaves `start` the roundels go, for good on this card. */
   let moved = $state(false);
   $effect(() => {
     if (start && !moved && hasMoved(start, viewport, frame)) moved = true;
   });
-  const shownRoundels = $derived(
-    start && !moved && targetStation && halfWidth !== undefined
-      ? startRoundels(map, roundels, targetStation, halfWidth, viewport, frame)
-      : [],
+  const measureLabel = (kind: "station" | "place", name: string) =>
+    kind === "place" ? sizeOf("place", placeText(name)) : sizeOf("station", name);
+  /** A station map card's roundels, placed once on the start framing (N11): its names avoid the served ones only. */
+  const cardRoundels = $derived(
+    start && !moved && targetStation
+      ? mapCardRoundels(map, lines, hiddenPlaces, start, frame, measureLabel, targetStation, offered)
+      : null,
   );
   const targetAt = $derived(targetStation && toScreen(viewport, frame, targetStation));
   const cardLabels = $derived(
@@ -238,13 +255,27 @@
         hiddenPlaces,
         viewport,
         frame,
-        (kind, name) => (kind === "place" ? sizeOf("place", placeText(name)) : sizeOf("station", name)),
+        measureLabel,
         targetStation,
         offered,
-        shownRoundels,
+        cardRoundels?.served ?? [],
       ),
   );
   const places = $derived(cardLabels ? cardLabels.places : labels.places);
+  /** A revealed place card's roundels, clear of its names, landmarks and pick (N13). */
+  const placeRoundels = $derived(
+    start && !moved && answer && !targetStation && labels.answer
+      ? revealRoundels(map, start, frame, answer, [
+          labels.answer,
+          ...(labels.pick ? [labels.pick] : []),
+          ...(pickAt ? [markRect({ c: pickAt, diameter: markSize })] : []),
+          ...labels.places.map((p) => p.rect),
+        ])
+      : [],
+  );
+  const shownRoundels: MapRoundel[] = $derived(
+    cardRoundels ? [...cardRoundels.served, ...cardRoundels.others] : placeRoundels,
+  );
 
   // ---------- The view: animated framing on reveal and on `+` / `-` ----------
 
@@ -258,11 +289,12 @@
     target = null;
   }
 
-  /** Motion "standard" (0.25 s, ease-in-out); Reduce Motion: a jump. */
-  function animateTo(to: Viewport) {
+  /** Motion "standard" (0.25 s, ease-in-out); Reduce Motion: a jump. Then `done`, unless stopped first. */
+  function animateTo(to: Viewport, done?: () => void) {
     stopAnimation();
     if (reducedMotion()) {
       viewport = to;
+      done?.();
       return;
     }
     const from = viewport;
@@ -273,15 +305,26 @@
       const eased = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
       viewport = between(from, to, eased);
       if (t < 1) animation = requestAnimationFrame(step);
-      else target = null;
+      else {
+        target = null;
+        done?.();
+      }
     };
     animation = requestAnimationFrame(step);
   }
 
   $effect(() => stopAnimation);
 
+  /** A place card starts at its start zoom (N15) on the first measured size. */
+  let opened = false;
+  $effect(() => {
+    if (opened || station === undefined || frame.width === 0 || frame.height === 0) return;
+    opened = true;
+    untrack(() => (viewport = startViewport(frame)));
+  });
+
   /** Frames the answer once revealed: animated from the hidden card, at once on a card shown revealed (038). Waits
-   *  for the frame's size: framing a 0 × 0 frame would keep the fitted view. */
+   *  for the frame's size: framing a 0 × 0 frame would keep the fitted view. Once there, the roundels' view. */
   let wasHidden = false;
   let framed = false;
   $effect(() => {
@@ -293,8 +336,12 @@
     framed = true;
     untrack(() => {
       const to = framing(viewport, frame, answer, wrongPick ?? null);
-      if (wasHidden) animateTo(to);
-      else viewport = to;
+      const settle = () => (start = to);
+      if (wasHidden) animateTo(to, settle);
+      else {
+        viewport = to;
+        settle();
+      }
     });
   });
 
@@ -491,6 +538,29 @@
   </text>
 {/snippet}
 
+{#snippet roundelMarks()}
+  {#if shownRoundels.length > 0}
+    <g class="pointer-events-none" aria-hidden="true" out:fade={{ duration: reducedMotion() ? 0 : 250 }}>
+      {#each shownRoundels as roundel (roundel.line.line)}
+        {@const box = roundelRect(roundel)}
+        <g data-testid="{testid}.roundel">
+          <rect {...box} rx={mapMetrics.roundel / 2} fill={roundel.line.color} />
+          <text
+            class="text-caption font-semibold"
+            x={roundel.center.x}
+            y={roundel.center.y}
+            text-anchor="middle"
+            dominant-baseline="central"
+            fill={roundel.line.text_color}
+          >
+            {roundel.line.line}
+          </text>
+        </g>
+      {/each}
+    </g>
+  {/if}
+{/snippet}
+
 {#if edge === "tall"}
   <!-- Two nested masks, one per axis (no mask-composite: WebKit ignores it). -->
   <div class="absolute inset-0 map-fade-y" {@attach tallMasks}>
@@ -498,6 +568,12 @@
       {@render drawing()}
     </div>
   </div>
+  <!-- A revealed place card's roundels, opaque above the fades (N13). -->
+  {#if shownRoundels.length > 0}
+    <svg class="pointer-events-none absolute inset-0 size-full" aria-hidden="true">
+      {@render roundelMarks()}
+    </svg>
+  {/if}
 {:else}
   {@render drawing()}
 {/if}
@@ -530,14 +606,13 @@
         </linearGradient>
       {/each}
       {#if edge === "square"}
-        <!-- 40 px of 340, scaled with the square (N7). -->
+        <!-- 48 px of 340, scaled with the square: 0, 0.25 at half, 1 (N14). -->
         {#each [["h", "1", "0"], ["v", "0", "1"]] as const as [axis, x2, y2] (axis)}
-          {@const f = mapMetrics.feather / mapMetrics.side}
+          {@const f = mapMetrics.featherFade / mapMetrics.side}
           <linearGradient id="{id}-{axis}" x1="0" y1="0" {x2} {y2}>
-            <stop offset="0" stop-color="black" />
-            <stop offset={f} stop-color="white" />
-            <stop offset={1 - f} stop-color="white" />
-            <stop offset="1" stop-color="black" />
+            {#each featherStops(f) as [offset, opacity], i (i)}
+              <stop {offset} stop-color="white" stop-opacity={opacity} />
+            {/each}
           </linearGradient>
           <mask id="{id}-mask-{axis}" maskUnits="userSpaceOnUse" x="0" y="0" width={frame.width} height={frame.height}>
             <rect width={frame.width} height={frame.height} fill="url(#{id}-{axis})" />
@@ -547,7 +622,7 @@
     </defs>
 
     <g aria-hidden="true">
-      <!-- The drawing: faded over the square's outer 40 px on a station map card. -->
+      <!-- The drawing: faded over the square's outer 48 px on a station map card. -->
       <g mask={edge === "square" ? `url(#${id}-mask-v)` : undefined}>
         <g mask={edge === "square" ? `url(#${id}-mask-h)` : undefined}>
           <g transform={svgTransform(viewport, frame)}>
@@ -636,26 +711,7 @@
         stroke-width={mapMetrics.targetRing}
         data-testid="{testid}.target"
       />
-      {#if shownRoundels.length > 0}
-        <g class="pointer-events-none" aria-hidden="true" out:fade={{ duration: reducedMotion() ? 0 : 250 }}>
-          {#each shownRoundels as roundel (roundel.line.line)}
-            {@const box = roundelRect(roundel)}
-            <g data-testid="{testid}.roundel">
-              <rect {...box} rx={mapMetrics.roundel / 2} fill={roundel.line.color} />
-              <text
-                class="text-caption font-semibold"
-                x={roundel.center.x}
-                y={roundel.center.y}
-                text-anchor="middle"
-                dominant-baseline="central"
-                fill={roundel.line.text_color}
-              >
-                {roundel.line.line}
-              </text>
-            </g>
-          {/each}
-        </g>
-      {/if}
+      {@render roundelMarks()}
       <g class="pointer-events-none" aria-hidden="true">
         {#each cardLabels.names as placed (placed.name)}
           <g

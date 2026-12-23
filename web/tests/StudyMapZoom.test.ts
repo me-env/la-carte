@@ -88,8 +88,8 @@ describe("a hidden station map card on the network's map (AC 5)", () => {
     ]);
     const drawn = [...map().querySelectorAll("text")].filter((el) => !el.closest(".invisible"));
     expect(drawn.map((el) => el.textContent).join(" ")).not.toContain("Châtelet");
-    // At the feather's inner edge (spec 057 N7): 3, 5, 8 and 14 find no room (they did at 20 px).
-    expect(texts("study.map.roundel")).toEqual(["1", "4", "7", "11", "10"]);
+    // Spec 057 N11, N12: the served lines first (14 no longer lost to a projection), then 3 and 10.
+    expect(texts("study.map.roundel")).toEqual(["1", "4", "7", "11", "14", "3", "10"]);
     expect(screen.getByTestId("study.map.answer").textContent).toContain("?");
     expect(screen.queryByTestId("study.back")).toBeNull();
   });
@@ -226,7 +226,7 @@ describe("the next card and the fallback (ACs 10, 12)", () => {
 });
 
 describe("the square fade (spec 057 AC 6, design notes N3, N7)", () => {
-  it("no box; the drawing fades over 40 px of 340 through two nested masks; target, names and roundels stay opaque", async () => {
+  it("no box; the drawing fades over 48 px of 340 through two nested masks (N14); target, names and roundels stay opaque", async () => {
     await shown([chatelet]);
     const square = map().parentElement!;
     expect(square.getAttribute("class")).not.toMatch(/\b(border|rounded|overflow)[\w-]*\b/);
@@ -239,11 +239,19 @@ describe("the square fade (spec 057 AC 6, design notes N3, N7)", () => {
       const id = g.getAttribute("mask")!.match(/^url\(#(.+)\)$/)![1]!;
       expect(id.endsWith(`-mask-${axis}`)).toBe(true);
       const gradient = map().querySelector(`#${CSS.escape(id.replace(/-mask-/, "-"))}`)!;
-      expect([...gradient.querySelectorAll("stop")].map((stop) => Number(stop.getAttribute("offset")))).toEqual([
-        0,
-        40 / 340,
-        1 - 40 / 340,
-        1,
+      const f = 48 / 340;
+      expect(
+        [...gradient.querySelectorAll("stop")].map((stop) => [
+          Number(stop.getAttribute("offset")),
+          Number(stop.getAttribute("stop-opacity")),
+        ]),
+      ).toEqual([
+        [0, 0],
+        [f / 2, 0.25],
+        [f, 1],
+        [1 - f, 1],
+        [1 - f / 2, 0.25],
+        [1, 0],
       ]);
     }
     // Masked: the base (flat water, no shore: N6), the tracks, the dots.

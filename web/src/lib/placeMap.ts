@@ -7,7 +7,17 @@
 // `(midX + x·s, midY + y·s)` with `s = min(width, height) / 2` (decision 6). A tall place card (spec 057) fits it in its
 // clear area instead (the frame inset by its fades): `mapSlot`.
 
-import { mapMetrics, offsetPolyline, type MapRoundel, type Point, type Rect, type Size } from "./transitMap";
+import {
+  edgeRoundels,
+  mapMetrics,
+  offsetPolyline,
+  roundelRect,
+  type MapRoundel,
+  type Point,
+  type Rect,
+  type RoundelScene,
+  type Size,
+} from "./transitMap";
 import type { MapEdge, NetworkMap, NetworkMapStation, TransitLine } from "./types";
 
 /** A size that follows the zoom: `min` at 1×, `max` at `PLACE_MAX_ZOOM` (design notes, "Size curve"). */
@@ -125,6 +135,15 @@ export function mapSlot(frame: Frame): MapSlot {
   };
   const s = Math.max(Math.min(clear.width, clear.height), 0) / 2;
   return { s, center: { x: clear.x + clear.width / 2, y: clear.y + clear.height / 2 }, fades, clear };
+}
+
+/** The place card's start view (spec 057 N15): centred on the fitted centre, zoomed in until the base's ±1.6 square
+ *  reaches the frame's longer side, `z0 = max(1, max(W, H) / (3.2·s))`, so a wide slot starts filled. 1× stays the
+ *  fitted view and stays reachable. */
+export function startViewport(frame: Frame): Viewport {
+  const { s } = mapSlot(frame);
+  const zoom = s > 0 ? Math.max(1, Math.max(frame.width, frame.height) / (2 * PLACE_BASE_REACH * s)) : 1;
+  return clampViewport({ zoom, center: { x: 0, y: 0 } }, frame);
 }
 
 /** How many px one unit spans at this zoom. */
@@ -630,9 +649,6 @@ const AWAY_TOLERANCE = 0.01;
 /** The roundels show until the view moves more than this (px) or zooms by more than this ratio. */
 export const MAP_MOVE_SLOP = 2;
 export const MAP_ZOOM_SLOP = 0.02;
-/** A roundel is dropped when its own line's drawn stroke is farther than this (px) from where it lands. */
-export const MAP_ROUNDEL_SNAP = 4;
-
 /** The start framing (decision 4): centred on the asked station, the window's half-width `halfWidth` (network units)
  *  spanning half the frame's shorter side minus `MAP_WINDOW_INSET`, then 051's clamp (a terminus at the network's
  *  edge starts slightly off-centre). */
@@ -653,57 +669,6 @@ export function hasMoved(start: Viewport, viewport: Viewport, frame: Frame): boo
 /** The distance from a point to a box (0 inside it). */
 function distanceTo(p: Point, r: Rect): number {
   return Math.hypot(Math.max(r.x - p.x, 0, p.x - (r.x + r.width)), Math.max(r.y - p.y, 0, p.y - (r.y + r.height)));
-}
-
-/** The nearest point to `p` on a line's drawn strokes (frame px; a shared edge's lines side by side, as drawn). */
-function nearestOnLine(map: NetworkMap, line: string, viewport: Viewport, frame: Frame, p: Point): Point | null {
-  const width = placeSize(PLACE_STROKE, viewport.zoom);
-  let best: Point | null = null;
-  let bestDistance = Infinity;
-  for (const edge of map.edges) {
-    const k = edge.lines.indexOf(line);
-    if (k < 0) continue;
-    const screen = track(map, edge).map((q) => toScreen(viewport, frame, q));
-    const points = offsetPolyline(screen, (k - (edge.lines.length - 1) / 2) * width);
-    for (let i = 0; i + 1 < points.length; i++) {
-      const [a, b] = [points[i]!, points[i + 1]!];
-      const [dx, dy] = [b.x - a.x, b.y - a.y];
-      const t = Math.min(Math.max(((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1), 0), 1);
-      const q = { x: a.x + dx * t, y: a.y + dy * t };
-      const d = Math.hypot(q.x - p.x, q.y - p.y);
-      if (d < bestDistance) [best, bestDistance] = [q, d];
-    }
-  }
-  return best;
-}
-
-/** 049's roundels (laid out on the card's own payload, in the 340 px square) at this view ("Design notes",
- *  "Roundels"): each centre `p` in window units `(p − 170) / 150`, drawn at the network point
- *  `center + w · halfWidth`, snapped to its own line's drawn stroke; dropped when that stroke is more than
- *  `MAP_ROUNDEL_SNAP` px away or the roundel isn't fully inside the frame inset by 2 px. */
-export function startRoundels(
-  map: NetworkMap,
-  roundels: MapRoundel[],
-  center: Point,
-  halfWidth: number,
-  viewport: Viewport,
-  frame: Frame,
-): MapRoundel[] {
-  const half = mapMetrics.side / 2;
-  const unit = half - mapMetrics.fade;
-  return roundels.flatMap((roundel) => {
-    const w = { x: (roundel.center.x - half) / unit, y: (roundel.center.y - half) / unit };
-    const p = toScreen(viewport, frame, { x: center.x + w.x * halfWidth, y: center.y + w.y * halfWidth });
-    const at = nearestOnLine(map, roundel.line.line, viewport, frame, p);
-    if (!at || Math.hypot(at.x - p.x, at.y - p.y) > MAP_ROUNDEL_SNAP) return [];
-    if (!inside(roundelRect({ ...roundel, center: at }), mapSlot(frame).clear, 2)) return [];
-    return [{ ...roundel, center: at }];
-  });
-}
-
-export function roundelRect(roundel: MapRoundel): Rect {
-  const height = mapMetrics.roundel;
-  return { x: roundel.center.x - roundel.width / 2, y: roundel.center.y - height / 2, width: roundel.width, height };
 }
 
 /** A side's direction on screen (y down). */
@@ -813,4 +778,110 @@ export function mapCardLabels(
   const marks = [targetMark, ...placed.map((p) => p.rect), ...roundelBoxes];
   const places = visiblePlaces(map, hidden, viewport, frame, (name) => measure("place", name), marks);
   return { places, names: placed };
+}
+
+// ---------- Edge roundels on the network's map (spec 057 N11) ----------
+
+/** The network's map as drawn at this view, for `edgeRoundels`: every edge's lines at the drawn width (049's offsets),
+ *  every station's dot plus the target's ring; a station is drawn when its point lies in the frame. */
+export function roundelScene(
+  map: NetworkMap,
+  viewport: Viewport,
+  frame: Frame,
+  target: Point,
+  inner: Rect,
+): RoundelScene {
+  const width = placeSize(PLACE_STROKE, viewport.zoom);
+  const dot = placeSize(PLACE_DOT, viewport.zoom);
+  const whole = { x: 0, y: 0, width: frame.width, height: frame.height };
+  const screen = map.stations.map((s) => toScreen(viewport, frame, s));
+  const strokes = map.edges.flatMap((edge) => {
+    const points = track(map, edge).map((q) => toScreen(viewport, frame, q));
+    const count = edge.lines.length;
+    return edge.lines.map((line, k) => ({
+      line,
+      points: offsetPolyline(points, (k - (count - 1) / 2) * width),
+      a: edge.a,
+      b: edge.b,
+    }));
+  });
+  const t = toScreen(viewport, frame, target);
+  return {
+    frame: whole,
+    inner,
+    strokes,
+    dots: [...screen.map((c) => markRect({ c, diameter: dot })), markRect({ c: t, diameter: mapMetrics.target })],
+    target: t,
+    isInside: (i) => inside(markRect({ c: screen[i]!, diameter: 0 }), whole),
+  };
+}
+
+/** The lines of the edges at `station`, in `lines` order. */
+function linesAt(map: NetworkMap, station: NetworkMapStation, lines: TransitLine[]): string[] {
+  const index = map.stations.indexOf(station);
+  const at = map.edges.filter((e) => e.a === index || e.b === index).flatMap((e) => e.lines);
+  return lines.filter((l) => at.includes(l.line)).map((l) => l.line);
+}
+
+/** A station map card's roundels at its start framing (N11), on the network's map: the asked station's lines (from
+ *  the card's `lines`), then the names and landmarks clear of them (`mapCardLabels`), then the other lines clear of
+ *  all. `served` is what the labels avoid. */
+export function mapCardRoundels(
+  map: NetworkMap,
+  lines: TransitLine[],
+  hidden: string[],
+  start: Viewport,
+  frame: Frame,
+  measure: (kind: "station" | "place", name: string) => Size,
+  target: NetworkMapStation,
+  names: string[],
+): { served: MapRoundel[]; others: MapRoundel[] } {
+  const inner = grow(
+    { x: 0, y: 0, width: frame.width, height: frame.height },
+    (-mapMetrics.feather * frame.width) / mapMetrics.side,
+  );
+  const scene = roundelScene(map, start, frame, target, inner);
+  const own = linesAt(map, target, lines);
+  const served = edgeRoundels(
+    scene,
+    lines.filter((l) => own.includes(l.line)),
+    own,
+    [],
+  );
+  const labels = mapCardLabels(map, hidden, start, frame, measure, target, names, served);
+  const taken = [...served.map(roundelRect), ...labels.names.map((n) => n.rect), ...labels.places.map((p) => p.rect)];
+  const others = edgeRoundels(
+    scene,
+    lines.filter((l) => !own.includes(l.line)),
+    own,
+    taken,
+  );
+  return { served, others };
+}
+
+/** A revealed place card's roundels (N11, N13), once its framing has settled: the lines running out of the clear area,
+ *  the answer's first, all clear of the labels and marks already drawn (`taken`). None at 1× (no line crosses the clear
+ *  area's edge there). */
+export function revealRoundels(
+  map: NetworkMap,
+  viewport: Viewport,
+  frame: Frame,
+  answer: NetworkMapStation,
+  taken: Rect[],
+): MapRoundel[] {
+  const scene = roundelScene(map, viewport, frame, answer, mapSlot(frame).clear);
+  const own = linesAt(map, answer, map.lines);
+  const served = edgeRoundels(
+    scene,
+    map.lines.filter((l) => own.includes(l.line)),
+    own,
+    taken,
+  );
+  const others = edgeRoundels(
+    scene,
+    map.lines.filter((l) => !own.includes(l.line)),
+    own,
+    [...taken, ...served.map(roundelRect)],
+  );
+  return [...served, ...others];
 }

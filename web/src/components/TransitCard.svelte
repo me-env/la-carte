@@ -1,7 +1,7 @@
 <script lang="ts">
   import { resultText } from "../lib/placeMap";
   import { linesLabel, metrics, stripLabel, stripRows } from "../lib/transit";
-  import { mapLabel, mapRoundels } from "../lib/transitMap";
+  import { mapLabel } from "../lib/transitMap";
   import type { Card, NetworkMap } from "../lib/types";
   import LineRoundel from "./LineRoundel.svelte";
   import PlaceMap from "./PlaceMap.svelte";
@@ -209,7 +209,7 @@
            name are drawn whole, in the same place on both faces. -->
       <div class={transit.map.ask === "lines" ? "map-fit-lines" : "map-fit"}>
         {#if zoom && network && target !== null && network.stations.some((s) => s.name === target)}
-          <!-- 049's square, no border: the drawing fades over its outer 40 px (`edge="square"`), as 049's map. -->
+          <!-- 049's square, no border: the drawing fades over its outer 48 px (`edge="square"`), as 049's map. -->
           <div class="relative aspect-square w-full">
             {#key card.id}
               <PlaceMap
@@ -218,7 +218,7 @@
                 {target}
                 halfWidth={zoom.half_width}
                 names={transit.map.stations.slice(1).flatMap((s) => (s.name === null ? [] : [s.name]))}
-                roundels={mapRoundels(transit.map)}
+                lines={transit.map.lines}
                 frozen={revealed}
                 onmaptap={place?.onReveal}
                 testid="study.map"

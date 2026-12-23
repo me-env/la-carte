@@ -1,7 +1,7 @@
 // Place cards in Study (spec 051 ACs 11–20, 23): the name, roundels and the network's map with unnamed dots, a tap
 // on a dot that reveals at once (no pending state: owner 2026-12-17), pan and zoom, the three revealed states, and the 050 gestures around the map.
-// Driven through the real store and a fake api on 051a's fixtures; the map's frame is stubbed at 342 × 480 px (jsdom
-// has no layout), so dots sit where `lib/placeMap.ts` puts them.
+// Driven through the real store and a fake api on 051a's fixtures; the map's frame is stubbed at 402 × 463 px, an
+// iPhone's (jsdom has no layout), so dots sit where `lib/placeMap.ts` puts them.
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Study from "../src/components/Study.svelte";
@@ -16,9 +16,10 @@ import parisNetworkMap from "./fixtures/place/paris-network-map.json";
 const chatelet = chateletPlace as unknown as Card;
 const laDefense = { ...(laDefensePlace as unknown as Card), id: "la-defense" };
 const map = parisNetworkMap as unknown as NetworkMap;
-const frame = { width: 342, height: 480 };
+const phone = { width: 402, height: 463 };
+let frame = phone;
 /** The frame as the map sees it: 056's fades on a phone (spec 057), the fitted view in their clear area. */
-const placeFrame = { ...frame, fades: tallFades(frame.width, false) };
+const placeFrame = { ...phone, fades: tallFades(phone.width, false) };
 const clear = mapSlot(placeFrame).clear;
 /** Inside the clear area, at least `margin` px from its edges. */
 const insideClear = ({ x, y }: { x: number; y: number }, margin: number) =>
@@ -32,8 +33,9 @@ const dotOf = (name: string) =>
 
 const now = Date.parse("2026-12-14T09:00:00Z");
 beforeEach(() => {
+  frame = phone;
   vi.spyOn(Date, "now").mockImplementation(() => now);
-  // The map's frame: 342 × 480 at the page's origin.
+  // The map's frame: 402 × 463 at the page's origin (it starts at 1×, spec 057 N15).
   const real = Element.prototype.getBoundingClientRect;
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     if (this.getAttribute("data-testid") !== "study.place") return real.call(this);
@@ -252,7 +254,7 @@ describe("revealed (ACs 16–19)", () => {
     expect(place().getAttribute("aria-label")).toBe("Map of Paris metro: Châtelet. Your pick: La Défense");
   });
 
-  it("a near miss on a phone (342 px frame): animated in to the zoom that fits both, well apart (decision 7)", async () => {
+  it("a near miss on a phone (402 px frame): animated in to the zoom that fits both, well apart (decision 7)", async () => {
     // Motion on: the framing runs on animation frames, driven here by hand.
     vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
     let clock = 0;
@@ -286,7 +288,7 @@ describe("revealed (ACs 16–19)", () => {
       return { x: Number(c.getAttribute("cx")), y: Number(c.getAttribute("cy")) };
     };
     const [a, p] = [centre("study.place.answer"), centre("study.place.pick")];
-    // 0.4 km at 16× in the clear area (s = 123 px): about 68 px apart (4 px at the fitted view), both 44 px inside it.
+    // 0.4 km at 16× in the clear area (s = 151.5 px): about 84 px apart (5 px at the fitted view), both 44 px inside it.
     expect(Math.hypot(a.x - p.x, a.y - p.y)).toBeGreaterThan(60);
     for (const c of [a, p]) expect(insideClear(c, 44)).toBe(true);
     expect(screen.getByTestId("study.place.result").textContent?.trim()).toBe("You picked Les Halles · 0.4 km away");
@@ -395,7 +397,7 @@ describe("the soft frame (spec 057)", () => {
     const x = place().closest(".map-fade-x") as HTMLElement;
     const y = x.parentElement!.closest(".map-fade-y") as HTMLElement;
     expect(y.parentElement!.classList).toContain("-mx-6");
-    // 342 × 480 on a phone: 056's fades 80 / 80 / 48, no cut (N8).
+    // 402 × 463 on a phone: 056's fades 80 / 80 / 48, no cut (N8).
     const px = (name: string) => parseFloat(y.style.getPropertyValue(name));
     expect([px("--map-fade-top"), px("--map-fade-bottom"), px("--map-fade-x")]).toEqual([80, 80, 48]);
     expect(y.getAttribute("style")).not.toMatch(/--map-cut/);
@@ -463,5 +465,71 @@ describe("the soft frame (spec 057)", () => {
     cleanup();
     await shown([chatelet], { networkMap: [() => new ApiError("offline")] });
     expect(boxed(screen.getByText("Couldn't load the map.").parentElement)).toBe(false);
+  });
+});
+
+describe("the start zoom and the revealed roundels (spec 057 N13, N15; ACs 15, 17)", () => {
+  const roundels = () => screen.queryAllByTestId("study.place.roundel").map((el) => el.textContent?.trim());
+
+  it("a wide (md) 640 × 273 slot starts at Zoom 229%, centred; a 390 × 540 one at 115%; an iPhone's at 100%", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("reduce") || query.includes("min-width"),
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    frame = { width: 640, height: 273 };
+    await shown([chatelet]);
+    expect(place().getAttribute("data-value")).toBe("Zoom 229%");
+    cleanup();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("reduce"),
+      addEventListener() {},
+      removeEventListener() {},
+    }));
+    frame = { width: 390, height: 540 };
+    await shown([chatelet]);
+    expect(place().getAttribute("data-value")).toBe("Zoom 115%");
+    cleanup();
+    frame = phone;
+    await shown([chatelet]);
+    expect(place().getAttribute("data-value")).toBe("Zoom 100%");
+  });
+
+  it("none on the front, none on a 1× reveal; a zoomed reveal labels the lines leaving the clear area, the answer's first, above the fades", async () => {
+    await shown([chatelet, laDefense]);
+    expect(roundels()).toEqual([]);
+    await tap(dotAt("Les Halles"));
+    expect(place().getAttribute("data-value")).toBe("Zoom 1600%");
+    const drawn = roundels();
+    const own = ["1", "4", "7", "11", "14"];
+    expect(drawn.length).toBeGreaterThan(0);
+    // The answer's lines first (payload order), then the others.
+    const firstOther = drawn.findIndex((line) => !own.includes(line!));
+    if (firstOther >= 0) for (const line of drawn.slice(firstOther)) expect(own).not.toContain(line);
+    // Opaque: drawn in their own SVG, outside the fades' masks.
+    const layer = screen.getAllByTestId("study.place.roundel")[0]!.closest("svg")!;
+    expect(layer).not.toBe(place());
+    expect(layer.closest(".map-fade-x, .map-fade-y")).toBeNull();
+    // A badge's width from the answer's ring.
+    const answer = screen.getByTestId("study.place.answer").querySelector("circle")!;
+    const c = { x: Number(answer.getAttribute("cx")), y: Number(answer.getAttribute("cy")) };
+    for (const el of screen.getAllByTestId("study.place.roundel")) {
+      const r = el.querySelector("rect")!;
+      const [x, y, w, h] = ["x", "y", "width", "height"].map((k) => Number(r.getAttribute(k))) as [
+        number,
+        number,
+        number,
+        number,
+      ];
+      const d = Math.hypot(Math.max(x - c.x, 0, c.x - x - w), Math.max(y - c.y, 0, c.y - y - h));
+      expect(d).toBeGreaterThanOrEqual(33);
+    }
+    // The next card (a right answer at 1×) has none.
+    await fireEvent.click(screen.getByTestId("study.rate.good"));
+    await settle();
+    expect(roundels()).toEqual([]);
+    await tap(dotAt("La Défense"));
+    expect(place().getAttribute("data-value")).toBe("Zoom 100%");
+    expect(roundels()).toEqual([]);
   });
 });

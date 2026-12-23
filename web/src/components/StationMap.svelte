@@ -3,6 +3,7 @@
     casingWidth,
     dotDiameter,
     edgePolyline,
+    featherStops,
     layoutMap,
     linesAtStations,
     mapLabel,
@@ -20,7 +21,7 @@
 
   // A station map (spec 049 "Design notes"): one inline 340 px SVG square. Bottom up: parks, roads, water (flat, shaped
   // once at the square's scale, spec 057 N6), the lines' casing then their strokes, dots (all faded over the outer
-  // 40 px, `feather`, by two nested masks, N7), roundels, neighbour labels, places;
+  // 48 px, `featherFade`, by two nested masks, N14), roundels, neighbour labels, places;
   // no corner credit (the Study menu and the station view carry it). `ask` lines: no strokes or roundels on the front,
   // every dot the same neutral ring; on reveal they fade in and dots on none of the lines recede. Labels come from one
   // layout per payload (`layoutMap`), measured here with `getBBox()` at 340 px whatever the drawn size, so both faces
@@ -76,12 +77,11 @@
 >
   <defs>
     {#each [["h", "1", "0"], ["v", "0", "1"]] as [axis, x2, y2] (axis)}
-      {@const f = m.feather / m.side}
+      {@const f = m.featherFade / m.side}
       <linearGradient id="{id}-{axis}" x1="0" y1="0" {x2} {y2}>
-        <stop offset="0" stop-color="black" />
-        <stop offset={f} stop-color="white" />
-        <stop offset={1 - f} stop-color="white" />
-        <stop offset="1" stop-color="black" />
+        {#each featherStops(f) as [offset, opacity], i (i)}
+          <stop {offset} stop-color="white" stop-opacity={opacity} />
+        {/each}
       </linearGradient>
       <mask id="{id}-mask-{axis}" maskUnits="userSpaceOnUse" x="0" y="0" width={m.side} height={m.side}>
         <rect width={m.side} height={m.side} fill="url(#{id}-{axis})" />

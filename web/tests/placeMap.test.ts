@@ -7,6 +7,7 @@ import {
   distanceKm,
   hasMoved,
   mapCardLabels,
+  mapCardRoundels,
   mapNames,
   MAP_NAME_TARGET_MARGIN,
   fittedViewport,
@@ -22,12 +23,14 @@ import {
   placeLabels,
   placeStrokes,
   resultText,
+  revealRoundels,
   revealLabels,
-  roundelRect,
+  roundelScene,
   segmentHitsRect,
   sidesAway,
-  startRoundels,
+  startViewport,
   stationNamed,
+  tallFades,
   toScreen,
   toUnit,
   trackSegments,
@@ -39,11 +42,14 @@ import {
   zoomText,
   type Viewport,
 } from "../src/lib/placeMap";
-import { mapRoundels, type Point, type Rect } from "../src/lib/transitMap";
+import { roundelRect, type Point, type Rect } from "../src/lib/transitMap";
 import type { Card, NetworkMap } from "../src/lib/types";
 import parisNetworkMap from "./fixtures/place/paris-network-map.json";
 import chateletMapCard from "./fixtures/station-map/chatelet-map.json";
+import grandsBoulevardsMapCard from "./fixtures/station-map/grands-boulevards-map.json";
 import laDefenseMapCard from "./fixtures/station-map/la-defense-map.json";
+import republiqueMapCard from "./fixtures/station-map/republique-map.json";
+import sentierMapCard from "./fixtures/station-map/sentier-map.json";
 import { textBox } from "./textBox";
 
 const map = parisNetworkMap as unknown as NetworkMap;
@@ -444,9 +450,20 @@ describe("a station map card on the network's map (spec 052)", () => {
   const cardOf = (json: unknown) => (json as Card).transit!.map!;
   const chateletCard = cardOf(chateletMapCard);
   const laDefenseCard = cardOf(laDefenseMapCard);
+  const grandsBoulevardsCard = cardOf(grandsBoulevardsMapCard);
+  const republiqueCard = cardOf(republiqueMapCard);
+  const sentierCard = cardOf(sentierMapCard);
   const offered = (card: typeof chateletCard) => card.stations.slice(1).flatMap((s) => (s.name ? [s.name] : []));
   const square = (side: number) => ({ width: side, height: side });
   const measure = (name: string) => textBox(name, "station");
+  const measureLabel = (kind: "station" | "place", name: string) =>
+    textBox(kind === "place" ? name.toUpperCase() : name, kind);
+  /** The card's roundels at its start framing (N11): the served ones, the others. */
+  const roundelsOf = (card: typeof chateletCard, frame: { width: number; height: number }) => {
+    const target = at(card.stations[0]!.name!);
+    const v = start(card, frame);
+    return mapCardRoundels(map, card.lines, card.zoom!.hidden_places, v, frame, measureLabel, target, offered(card));
+  };
   const start = (card: typeof chateletCard, frame: { width: number; height: number }) =>
     windowViewport(at(card.stations[0]!.name!), card.zoom!.half_width, frame);
 
@@ -508,8 +525,9 @@ describe("a station map card on the network's map (spec 052)", () => {
   const drawnSides = (card: typeof chateletCard, frame: { width: number; height: number }) => {
     const v = start(card, frame);
     const target = at(card.stations[0]!.name!);
-    const roundels = startRoundels(map, mapRoundels(card), target, card.zoom!.half_width, v, frame);
-    const names = mapNames(map, v, frame, target, offered(card), measure, roundels.map(roundelRect));
+    const { served, others } = roundelsOf(card, frame);
+    const roundels = [...served, ...others];
+    const names = mapNames(map, v, frame, target, offered(card), measure, served.map(roundelRect));
     const dot = placeSize(PLACE_DOT, v.zoom);
     const sides = names.map(({ name, rect }) => {
       const c = toScreen(v, frame, at(name));
@@ -541,7 +559,7 @@ describe("a station map card on the network's map (spec 052)", () => {
       ["Pont Neuf", "lower-left"],
       ["Cité", "lower-right"],
       ["Louvre–Rivoli", "lower-left"],
-      ["Pyramides", "right"],
+      // No Pyramides at 300² since spec 057 N11: a served roundel beats a name.
     ]);
     for (const side of [340, 300]) {
       expect(drawnSides(laDefenseCard, square(side)).sides).toEqual([["Pont de Neuilly", "lower-left"]]);
@@ -600,43 +618,96 @@ describe("a station map card on the network's map (spec 052)", () => {
     expect(mapNames(map, three, frame, target, ["Les Halles"], measure)).toEqual([]);
   });
 
-  it("049's roundels land on their own line's stroke, inside the frame (design notes, Roundels)", () => {
+  it("its roundels equal N12's lists at the start framing, 340² and 300² (spec 057 N11, N12, AC 14)", () => {
+    const lines = (card: typeof chateletCard, side: number) => {
+      const { served, others } = roundelsOf(card, square(side));
+      return [...served, ...others].map((r) => r.line.line);
+    };
+    expect(lines(chateletCard, 340)).toEqual(["1", "4", "7", "11", "14", "3", "10"]);
+    expect(lines(chateletCard, 300)).toEqual(["1", "4", "7", "11", "14", "9", "10"]);
+    // Châtelet's 4 at 300² by the dot-padding-0 fallback.
+    const four = roundelsOf(chateletCard, square(300)).served.find((r) => r.line.line === "4")!;
+    expect([Math.round(four.center.x), Math.round(four.center.y)]).toEqual([203, 35]);
     for (const side of [340, 300]) {
-      const frame = square(side);
-      const { v, roundels } = drawnSides(chateletCard, frame);
-      // At the feather's inner edge (spec 057 N7; was 1, 4, 11, 14, 3, 5, 8, 10 at 20 px).
-      expect(roundels.map((r) => r.line.line)).toEqual(["1", "4", "7", "11", "10"]);
-      const strokes = placeStrokes(map, frame, v.zoom);
-      expect(strokes.strokes.length).toBeGreaterThan(0);
-      for (const r of roundels) {
-        const box = roundelRect(r);
-        expect(box.x >= 2 && box.y >= 2 && box.x + box.width <= side - 2 && box.y + box.height <= side - 2).toBe(true);
-      }
+      expect(lines(grandsBoulevardsCard, side)).toEqual(["8", "9", "1", "4", "5", "7", "11", "12", "14"]);
+      expect(lines(laDefenseCard, side)).toEqual(["1"]);
+      expect(lines(republiqueCard, side)).toEqual(["3", "5", "8", "9", "11", "2", "4", "7"]);
     }
-    // At 340² unclamped, a roundel lands within 4 px of where 049 drew it.
-    const frame = square(340);
-    const v = start(chateletCard, frame);
-    const placed = startRoundels(
-      map,
-      mapRoundels(chateletCard),
-      at("Châtelet"),
-      chateletCard.zoom!.half_width,
-      v,
-      frame,
-    );
-    const from049 = new Map(mapRoundels(chateletCard).map((r) => [r.line.line, r.center]));
-    for (const r of placed) {
-      const p = from049.get(r.line.line)!;
-      // 049's window and the network's map differ by the window's rounding (half_width has 4 decimals).
-      expect(Math.hypot(r.center.x - p.x, r.center.y - p.y)).toBeLessThanOrEqual(6);
-    }
+    expect(lines(sentierCard, 340)).toEqual(["3", "1", "4", "5", "7", "8", "9", "11", "14"]);
+    expect(lines(sentierCard, 300)).toEqual(["3", "1", "4", "5", "7", "8", "9", "14"]);
   });
+
+  it("Grands Boulevards keeps Opéra and the Louvre beside its roundels (N12)", () => {
+    const frame = square(340);
+    const v = start(grandsBoulevardsCard, frame);
+    const target = at(grandsBoulevardsCard.stations[0]!.name!);
+    const { served } = roundelsOf(grandsBoulevardsCard, frame);
+    const labels = mapCardLabels(map, [], v, frame, measureLabel, target, offered(grandsBoulevardsCard), served);
+    expect(labels.names.map((n) => n.name)).toEqual(["Opéra"]);
+    expect(labels.places.map((p) => p.name)).toEqual(["Louvre"]);
+  });
+
+  for (const [name, card] of [
+    ["Châtelet", chateletCard],
+    ["Grands Boulevards", grandsBoulevardsCard],
+    ["La Défense", laDefenseCard],
+    ["République", republiqueCard],
+    ["Sentier", sentierCard],
+  ] as const)
+    for (const side of [340, 300])
+      it(`${name} in ${side}²: served lines first and all there, on their strokes, inside, clear of the ring and every label (N11)`, () => {
+        const frame = square(side);
+        const v = start(card, frame);
+        const target = at(card.stations[0]!.name!);
+        const { served, others } = roundelsOf(card, frame);
+        const scene = roundelScene(map, v, frame, target, { x: 0, y: 0, ...frame });
+        const own = map.edges.filter((e) => [e.a, e.b].includes(map.stations.indexOf(target))).flatMap((e) => e.lines);
+        expect(served.map((r) => r.line.line)).toEqual(
+          card.lines.filter((l) => own.includes(l.line)).map((l) => l.line),
+        );
+        const labels = mapCardLabels(
+          map,
+          card.zoom!.hidden_places,
+          v,
+          frame,
+          measureLabel,
+          target,
+          offered(card),
+          served,
+        );
+        const boxes = [...labels.names.map((n) => n.rect), ...labels.places.map((p) => p.rect)];
+        const overlaps = (a: Rect, b: Rect) =>
+          a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+        const dist = (p: Point, r: Rect) =>
+          Math.hypot(Math.max(r.x - p.x, 0, p.x - r.x - r.width), Math.max(r.y - p.y, 0, p.y - r.y - r.height));
+        for (const r of [...served, ...others]) {
+          const box = roundelRect(r);
+          expect(box.x >= 2 && box.y >= 2 && box.x + box.width <= side - 2 && box.y + box.height <= side - 2).toBe(
+            true,
+          );
+          expect(dist(scene.target, box)).toBeGreaterThanOrEqual(33);
+          for (const label of boxes) expect(overlaps(box, label)).toBe(false);
+          const strokes = scene.strokes.filter((s) => s.line === r.line.line);
+          const onStroke = strokes.some((s) =>
+            s.points.slice(1).some((b, i) => {
+              const a = s.points[i]!;
+              const [dx, dy] = [b.x - a.x, b.y - a.y];
+              const t = Math.min(
+                Math.max(((r.center.x - a.x) * dx + (r.center.y - a.y) * dy) / (dx * dx + dy * dy || 1), 0),
+                1,
+              );
+              return Math.hypot(a.x + t * dx - r.center.x, a.y + t * dy - r.center.y) < 0.5;
+            }),
+          );
+          expect(onStroke).toBe(true);
+        }
+      });
 
   it("landmarks drop where a name or a roundel is, and keep off the target", () => {
     const frame = square(340);
     const v = start(chateletCard, frame);
     const target = at("Châtelet");
-    const roundels = startRoundels(map, mapRoundels(chateletCard), target, chateletCard.zoom!.half_width, v, frame);
+    const roundels = roundelsOf(chateletCard, frame).served;
     const labels = mapCardLabels(
       map,
       [],
@@ -652,5 +723,53 @@ describe("a station map card on the network's map (spec 052)", () => {
     const overlaps = (a: Rect, b: Rect) =>
       a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
     for (const place of labels.places) for (const box of taken) expect(overlaps(place.rect, box)).toBe(false);
+  });
+});
+
+describe("the place card's start view and revealed roundels (spec 057 N13, N15; ACs 15, 17)", () => {
+  const wide = { width: 640, height: 273, fades: tallFades(640, true) };
+
+  it("starts at z0 = max(1, max(W, H) / (3.2·s)), centred: 2.289 on a 640 × 273 md slot, the base across its width", () => {
+    const v = startViewport(wide);
+    expect(v.zoom).toBeCloseTo(2.289, 3);
+    expect(zoomText(v.zoom)).toBe("Zoom 229%");
+    expect(v.center).toEqual({ x: 0, y: 0 });
+    // The base's ±1.6 square reaches both side edges (its own fade overlapping the side fades).
+    expect(toScreen(v, wide, { x: -1.6, y: 0 }).x).toBeLessThanOrEqual(0.5);
+    expect(toScreen(v, wide, { x: 1.6, y: 0 }).x).toBeGreaterThanOrEqual(639.5);
+    expect(startViewport({ width: 402, height: 463, fades: tallFades(402, false) }).zoom).toBe(1);
+    expect(startViewport({ width: 390, height: 540, fades: tallFades(390, false) }).zoom).toBeCloseTo(1.148, 3);
+  });
+
+  it("revealed, framed on Pont de Neuilly and La Défense at 640 × 273: line 1 first, clear of the labels and ring", () => {
+    const answer = at("Pont de Neuilly");
+    const pick = at("La Défense");
+    const v = framing(startViewport(wide), wide, answer, pick);
+    const labels = placeLabels(map, [], v, wide, (name) => textBox(name.toUpperCase(), "place"), {
+      answer: { c: toScreen(v, wide, answer), diameter: 26, size: textBox("Pont de Neuilly", "station") },
+      pick: { c: toScreen(v, wide, pick), diameter: 22, size: textBox("La Défense", "station") },
+    });
+    const taken = [labels.answer!, labels.pick!, ...labels.places.map((p) => p.rect)];
+    const roundels = revealRoundels(map, v, wide, answer, taken);
+    expect(roundels[0]!.line.line).toBe("1");
+    const c = toScreen(v, wide, answer);
+    for (const r of roundels) {
+      const box = roundelRect(r);
+      expect(
+        Math.hypot(
+          Math.max(box.x - c.x, 0, c.x - box.x - box.width),
+          Math.max(box.y - c.y, 0, c.y - box.y - box.height),
+        ),
+      ).toBeGreaterThanOrEqual(33);
+      for (const t of taken)
+        expect(
+          box.x < t.x + t.width && t.x < box.x + box.width && box.y < t.y + t.height && t.y < box.y + box.height,
+        ).toBe(false);
+    }
+  });
+
+  it("none on an overview reveal: at 1× no line crosses the clear area's edge", () => {
+    const frame = { width: 402, height: 463, fades: tallFades(402, false) };
+    expect(revealRoundels(map, fittedViewport, frame, at("Châtelet"), [])).toEqual([]);
   });
 });
