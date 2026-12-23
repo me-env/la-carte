@@ -5,6 +5,38 @@ extension PlaceMap {
   /// How far the network map's base layers reach, ±units (spec 051 decision 5's clip).
   nonisolated static let baseBound = 1.6
 
+  /// One side of the base fade (spec 057 N8), in units: `rect` shades from paper at `paper` to clear at `clear`.
+  struct BaseFadeBand {
+    var rect: CGRect
+    var paper: CGPoint
+    var clear: CGPoint
+  }
+
+  /// Four paper gradients that hide the base's straight clip in map space, clear at 1.2 units, paper at `baseBound`:
+  /// drawn over the water, under the tracks (every station is within ±1), they move with the map at no cost per frame.
+  nonisolated static let baseFade: [BaseFadeBand] = {
+    let (edge, start) = (baseBound, 1.2)
+    let (band, full) = (edge - start, 2 * edge)
+    return [
+      BaseFadeBand(
+        rect: CGRect(x: -edge, y: -edge, width: band, height: full), paper: CGPoint(x: -edge, y: 0),
+        clear: CGPoint(x: -start, y: 0)
+      ),
+      BaseFadeBand(
+        rect: CGRect(x: start, y: -edge, width: band, height: full), paper: CGPoint(x: edge, y: 0),
+        clear: CGPoint(x: start, y: 0)
+      ),
+      BaseFadeBand(
+        rect: CGRect(x: -edge, y: -edge, width: full, height: band), paper: CGPoint(x: 0, y: -edge),
+        clear: CGPoint(x: 0, y: -start)
+      ),
+      BaseFadeBand(
+        rect: CGRect(x: -edge, y: start, width: full, height: band), paper: CGPoint(x: 0, y: edge),
+        clear: CGPoint(x: 0, y: start)
+      ),
+    ]
+  }()
+
   /// What part of the network a place map shows (spec 051 decision 6), pure so the web's `placeMap.ts` can match it
   /// case for case (AC 22). Unit point `p` is drawn at `mid + (p − center) · scale`, `mid` the clear area's centre,
   /// `scale = min(clear width, clear height) / 2 · zoom`: at 1× and `center` (0, 0) the whole network fits the clear
@@ -65,6 +97,12 @@ extension PlaceMap {
     /// The reveal framing's margin (spec 057 N4): `framingMargin`, less in a small clear area, so the room left around
     /// the centre is never negative.
     var revealMargin: CGFloat { min(Self.framingMargin, min(clear.width, clear.height) / 4) }
+    /// Where landmark labels must lie (spec 057 N10): with fades, `placeFadeMin` inside the frame, a fade included (a
+    /// landmark there keeps its label); without, `placeLabelInset` inside it.
+    var landmarkBounds: CGRect {
+      let inset = insets == EdgeInsets() ? Theme.Station.placeLabelInset : Theme.Station.placeFadeMin
+      return CGRect(origin: .zero, size: size).insetBy(dx: inset, dy: inset)
+    }
 
     func point(_ x: Double, _ y: Double) -> CGPoint {
       CGPoint(x: mid.x + (x - center.x) * scale, y: mid.y + (y - center.y) * scale)
@@ -92,7 +130,7 @@ extension PlaceMap {
     }
 
     /// Zoom within 1…`maxZoom`; then `cover`: the frame never shows what the fitted view doesn't (as a scroll view's
-    /// content; spec 057 N1 on a capped place map): at 1× nothing pans, at 16× every station can be brought to the
+    /// content): at 1× nothing pans, at 16× every station can be brought to the
     /// middle; or `center`: the centre within −1…1.
     func clamped() -> Viewport {
       var next = self
@@ -110,34 +148,14 @@ extension PlaceMap {
       return next
     }
 
-    /// A place map's visible slot in a `frame` with these nominal `fades` (spec 057 N1, N4), and the slot's own fades.
-    /// The top and bottom fades first shrink with a short frame, to `max(placeFadeMin, placeFadeFraction · height)`.
-    /// The fitted scale `s` and centre `c` come from the frame's clear area; each side of the slot is the nearer of the
-    /// frame's edge and the base's, `c ± 1.6·s`, past which there is only paper; a side so capped fades over
-    /// `min(fade, 0.6·s)`, so the base's straight edge lies at opacity 0 and the slot's clear area still holds −1…1.
-    public static func slot(in frame: CGSize, fades nominal: EdgeInsets) -> (frame: CGRect, fades: EdgeInsets) {
+    /// A place map's fades in a `frame` with these `nominal` ones (spec 057 N4, N8): the top and bottom shrink with a
+    /// short frame, to `max(placeFadeMin, placeFadeFraction · height)`; the sides stay nominal.
+    public static func fades(in frame: CGSize, nominal: EdgeInsets) -> EdgeInsets {
       let short = max(Theme.Station.placeFadeMin, Theme.Station.placeFadeFraction * frame.height)
       var fades = nominal
       fades.top = min(fades.top, short)
       fades.bottom = min(fades.bottom, short)
-      let fitted = Viewport(size: frame, insets: fades)
-      let s = fitted.fittedScale
-      let (c, reach) = (fitted.mid, PlaceMap.baseBound * s)
-      let edges = (
-        top: max(c.y - reach, 0), leading: max(c.x - reach, 0), bottom: min(c.y + reach, frame.height),
-        trailing: min(c.x + reach, frame.width)
-      )
-      func fade(_ nominal: CGFloat, capped: Bool) -> CGFloat {
-        capped ? min(nominal, (PlaceMap.baseBound - 1) * s) : nominal
-      }
-      return (
-        CGRect(x: edges.leading, y: edges.top, width: edges.trailing - edges.leading, height: edges.bottom - edges.top),
-        EdgeInsets(
-          top: fade(fades.top, capped: edges.top > 0), leading: fade(fades.leading, capped: edges.leading > 0),
-          bottom: fade(fades.bottom, capped: edges.bottom < frame.height),
-          trailing: fade(fades.trailing, capped: edges.trailing < frame.width)
-        )
-      )
+      return fades
     }
 
     /// A station map card's start framing (spec 052 decision 4): centred on the asked station, at the zoom that puts
@@ -188,7 +206,7 @@ extension PlaceMap {
   // The label rule, the same as the web's `placeLabels` (all in frame points; a box "clears" another when they don't
   // overlap; "the clear area" is the frame inset by its fades, spec 057):
   // 1. Landmarks (from `placeMinPlaceZoom`, minus the card's hidden ones), in server order, each centred on its point:
-  //    kept only if its box lies inside the clear area inset by `placeLabelInset`, clears every station dot's box grown by
+  //    kept only if its box lies inside `Viewport.landmarkBounds` (spec 057 N10), clears every station dot's box grown by
   //    `placeDotClearance`, and, grown by `placeLabelClearance`, clears every drawn mark and every landmark kept before.
   // 2. Revealed names, the answer's then the pick's, on the first side (right, left, above, below, then the diagonals)
   //    that is inside the clear area and clear of the other marks (and, the pick, the answer's name), of the tracks and of
@@ -335,7 +353,7 @@ extension PlaceMap {
       let c = viewport.point(place.x, place.y)
       let size = measure(place.name)
       let box = CGRect(x: c.x - size.width / 2, y: c.y - size.height / 2, width: size.width, height: size.height)
-      guard isInside(box, viewport.clear, inset: Theme.Station.placeLabelInset),
+      guard isInside(box, viewport.landmarkBounds),
         !dots.contains(where: { overlaps(box, $0) }),
         isClear(box, of: marks + kept.map(\.box))
       else { continue }

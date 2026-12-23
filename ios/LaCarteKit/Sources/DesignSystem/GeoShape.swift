@@ -226,8 +226,8 @@ enum GeoShape {
   }
 
   /// A city base's water and parks in the metro language (spec 057 decision 3), for every map drawn on 051's or 049's
-  /// base: water shaped as lakes (a canal thinner than the simplification folds to zero width and its shore draws it
-  /// as a line, N5); parks as land, rings under `minLake` across dropped first. Roads stay raw.
+  /// base: water shaped as lakes (a canal thinner than the simplification folds to zero width and draws nothing,
+  /// N5, N6); parks as land, rings under `minLake` across dropped first. Roads stay raw.
   static func cityBase(
     water: [[[Double]]], parks: [[[Double]]], unitsPerPt: Double
   ) -> (water: [[[Double]]], parks: [[[Double]]]) {
@@ -238,12 +238,5 @@ enum GeoShape {
       }
       .filter { !$0.isEmpty }
     )
-  }
-
-  /// Where a city base's shore may be stroked (spec 057 N2): the base's clip, ±`bound` units, inset by the shore's
-  /// width, so the straight edge the clip cuts into a water ring never shows as a blue line.
-  static func shoreBox(bound: Double, unitsPerPt: Double) -> CGRect {
-    let half = bound - Double(Theme.Station.geoShore) * unitsPerPt
-    return CGRect(x: -half, y: -half, width: 2 * half, height: 2 * half)
   }
 }

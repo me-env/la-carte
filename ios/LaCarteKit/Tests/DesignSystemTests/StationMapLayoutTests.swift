@@ -81,9 +81,9 @@ struct StationMapLayoutTests {
     #expect(names(chateletLines).neighbours == chateletNames)
     #expect(names(chateletLines).places == ["SAINTE-CHAPELLE", "LOUVRE"])
     #expect(names(republique).neighbours == ["Temple", "Filles du Calvaire", "Arts et Métiers", "Goncourt", "Parmentier"])
-    // Its ten roundels, 8 and 9 slid in along their line, leave no room for Pompidou Centre at iOS sizes.
+    // Its roundels, 8 and 9 slid in along their line, leave no room for Pompidou Centre at iOS sizes.
     #expect(names(republique).places == [])
-    #expect(names(grandsBoulevards).neighbours == ["Bonne Nouvelle", "Opéra"])
+    #expect(names(grandsBoulevards).neighbours == ["Bonne Nouvelle"])
     #expect(names(grandsBoulevards).places == ["LOUVRE"])
     #expect(names(sentier).neighbours == ["Bourse"])
     #expect(names(sentier).places == ["LOUVRE"])
@@ -160,15 +160,16 @@ struct StationMapLayoutTests {
     #expect(Array(roundels.prefix(map.stationLines.count)) == map.stationLines.map(\.line))
   }
 
-  /// The web's roundels on the same payloads, in placement order: the asked station's lines first, never dropped.
+  /// The web's roundels on the same payloads, in placement order: the asked station's lines first, never dropped. Where
+  /// strokes cross `mapFeather` in (spec 057 N7).
   @Test func realPayloadsGetTheWebsRoundels() {
     func roundels(_ map: TransitMap) -> [String] { Self.layout(map).roundels.map(\.line.line) }
-    #expect(roundels(chatelet) == ["1", "4", "7", "11", "14", "3", "5", "8", "10"])
+    #expect(roundels(chatelet) == ["1", "4", "7", "11", "14", "10"])
     #expect(roundels(chateletLines) == ["1", "4", "7", "11", "14"])
     #expect(roundels(laDefense) == ["1"])
-    #expect(roundels(grandsBoulevards) == ["8", "9", "4", "5", "7", "11", "12", "14"])
-    #expect(roundels(republique) == ["3", "5", "8", "9", "11", "1", "2", "4", "7", "14"])
-    #expect(roundels(sentier) == ["3", "1", "4", "7", "8", "9", "12", "14"])
+    #expect(roundels(grandsBoulevards) == ["8", "9", "1", "4", "5", "11", "12", "14"])
+    #expect(roundels(republique) == ["3", "5", "8", "9", "11", "2", "4", "7"])
+    #expect(roundels(sentier) == ["3", "1", "5", "7", "8", "9", "11", "14"])
   }
 
   @Test func sharedTrackRoundelsSitEachOnItsOwnStroke() throws {

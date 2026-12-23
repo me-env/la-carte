@@ -88,9 +88,9 @@ extension StationMap {
     /// Points per window unit: −1…1 fills the square inside the fade band.
     static let unit = (side - 2 * Theme.Station.mapFade) / 2
     static let center = CGPoint(x: side / 2, y: side / 2)
-    /// The unfaded window.
-    static let inner = CGRect(x: 0, y: 0, width: side, height: side)
-      .insetBy(dx: Theme.Station.mapFade, dy: Theme.Station.mapFade)
+    /// The square inside its visible fade (spec 057 N7): roundels sit on its edge.
+    static let feathered = CGRect(x: 0, y: 0, width: side, height: side)
+      .insetBy(dx: Theme.Station.mapFeather, dy: Theme.Station.mapFeather)
     /// What a label or roundel must stay inside.
     static let frame = CGRect(x: 0, y: 0, width: side, height: side).insetBy(dx: 2, dy: 2)
 
@@ -170,8 +170,8 @@ extension StationMap {
       taken.contains { $0.insetBy(dx: -padding, dy: -padding).intersects(rect) }
     }
 
-    /// (3) One roundel per line where its stroke crosses into the fade band: every crossing (at the edge, then 10 pt
-    /// into the band; clockwise from north) before any slide inward (12, 24, 36 pt). Every offset is walked along the
+    /// (3) One roundel per line where its stroke crosses into the visible fade (`feathered`): every crossing (at its
+    /// edge, then 10 pt out; clockwise from north) before any slide inward (12, 24, 36 pt). Every offset is walked along the
     /// stroke, so a roundel stays on it where it bends. The asked station's lines (`own`) go first and are never
     /// dropped: they slide on, 12 pt at a time, along the line through its dots (onto its next edge there) to its end.
     private mutating func placeRoundels(_ map: TransitMap, strokes: [Stroke], own: [String]) {
@@ -183,8 +183,9 @@ extension StationMap {
           let points = stroke.points
           for s in points.indices.dropFirst() {
             let a = points[s - 1], b = points[s]
-            let aInside = Self.inner.contains(a)
-            guard aInside != Self.inner.contains(b), let (enter, exit) = Self.clip(a, b, Self.inner) else { continue }
+            let aInside = Self.feathered.contains(a)
+            guard aInside != Self.feathered.contains(b), let (enter, exit) = Self.clip(a, b, Self.feathered)
+            else { continue }
             let t = aInside ? exit : enter
             let cross = CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
             let clock = Self.clock(cross)

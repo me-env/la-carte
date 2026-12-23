@@ -142,6 +142,9 @@ public enum Theme {
     public static let mapRoundelFont = Font.caption.weight(.semibold)
     /// The fade band around the window: −1…1 maps into the square inset by it.
     public static let mapFade: CGFloat = 20
+    /// How deep a square map's drawing visibly fades (spec 057 N7), and where its roundels sit: past `mapFade`, so a
+    /// roundel rides a fully opaque stroke and the line fades out beyond it.
+    public static let mapFeather: CGFloat = 40
     /// Between a dot's ring and its label.
     public static let mapLabelGap: CGFloat = 4
     /// What a label keeps clear of other dots, roundels and labels.
@@ -234,7 +237,8 @@ public enum Theme {
     }
 
     // The geo map (spec 056 "Design notes", revision 2): a line map in the metro language, no fills, fixed widths.
-    /// Water on every map (lakes, the Seine, canals), with a `geoShore` of `mapCoast` round it.
+    /// Water on every map (lakes, the Seine, canals): flat on a city base (spec 057 N6), with a `geoShore` of
+    /// `mapCoast` round France's and the world's lakes.
     public static let mapSea = ThemeColor(light: 0xC2D6E2, dark: 0x263846, forest: 0x18393A)
     /// The coast, the one strong line (3.1 / 7.2 / 5.8:1 on `background`).
     public static let mapCoast = ThemeColor(light: 0x6E93AC, dark: 0x86ABC6, forest: 0x6A9C97)

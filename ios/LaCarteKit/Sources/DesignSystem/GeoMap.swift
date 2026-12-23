@@ -251,21 +251,22 @@ extension GeoMap {
     }
 
     /// France and the world (design notes revision 2): the land's coast stroked at twice its width, the land filled
-    /// with the paper over it, then borders, rivers and lakes. Paris (051's base, spec 057): parks, water, roads.
+    /// with the paper over it, then borders, rivers and lakes. Paris (051's base, spec 057 N6): parks, roads, water.
     private func drawBase(_ context: inout GraphicsContext, shapes: Shapes?) {
       let scale = viewport.scale
       let transform = CGAffineTransform(
-        a: scale, b: 0, c: 0, d: scale, tx: viewport.size.width / 2 - viewport.center.x * scale,
-        ty: viewport.size.height / 2 - viewport.center.y * scale
+        a: scale, b: 0, c: 0, d: scale, tx: viewport.mid.x - viewport.center.x * scale,
+        ty: viewport.mid.y - viewport.center.y * scale
       )
       let even = FillStyle(eoFill: true)
       func line(_ width: CGFloat) -> StrokeStyle { StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round) }
       if let city = shapes?.city {
-        city.draw(in: &context, transform: transform)
+        city.drawParks(in: &context, transform: transform)
         context.stroke(
           paths.roads.applying(transform), with: .style(Theme.Station.mapRoadColor),
           style: line(size(Theme.Station.placeRoad))
         )
+        city.drawWater(in: &context, transform: transform)
       } else if let shapes {
         for coast in shapes.land {
           context.stroke(
@@ -374,7 +375,7 @@ extension GeoMap {
     init(_ map: AreaMap, paths: Paths, unitsPerPt: Double) {
       city =
         map.land.isEmpty
-        ? CityBase(water: map.water, parks: map.parks, bound: PlaceMap.baseBound, unitsPerPt: unitsPerPt) : nil
+        ? CityBase(water: map.water, parks: map.parks, unitsPerPt: unitsPerPt) : nil
       land = map.land.map { Path(rings: GeoShape.land($0, unitsPerPt: unitsPerPt), closed: true) }
       landmass = land.reduce(into: Path()) { $0.addPath($1) }
       borders = Path(rings: GeoShape.lines(paths.borders, unitsPerPt: unitsPerPt, minPt: 0), closed: false)

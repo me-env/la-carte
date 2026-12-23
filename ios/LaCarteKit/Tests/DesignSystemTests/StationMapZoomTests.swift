@@ -195,6 +195,6 @@ struct StationMapZoomTests {
   @Test(arguments: [340, 300] as [CGFloat])
   func chateletRoundelsMatchTheWeb(_ side: CGFloat) {
     let viewport = Self.start(Self.chatelet, side: side)
-    #expect(Self.roundels(Self.chatelet, viewport).map(\.line.line) == ["1", "4", "11", "14", "3", "5", "8", "10"])
+    #expect(Self.roundels(Self.chatelet, viewport).map(\.line.line) == ["1", "4", "7", "11", "10"])
   }
 }

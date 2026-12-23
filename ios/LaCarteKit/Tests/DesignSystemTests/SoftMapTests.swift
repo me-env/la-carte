@@ -5,8 +5,9 @@ import Testing
 @testable import APIClient
 @testable import DesignSystem
 
-/// Spec 057: the place map's clear area and slot cap (AC 2–4, N1), the city base's shapes (AC 8, N2) and their cache
-/// (AC 9). The web's `placeMap.ts` / `geoShape.ts` tests check the same cases with the same numbers.
+/// Spec 057: the place map's clear area and fades (AC 2–4, N4, N8), its landmarks (N10), the city base's shapes
+/// (AC 8) and their cache (AC 9). The web's `placeMap.ts` / `geoShape.ts` tests check the same cases with the same
+/// numbers.
 struct SoftMapTests {
   typealias Viewport = PlaceMap.Viewport
 
@@ -16,62 +17,37 @@ struct SoftMapTests {
     EdgeInsets(top: top, leading: x, bottom: bottom, trailing: x)
   }
 
-  /// The place map as the card draws it: in its frame's visible slot, with the slot's fades.
+  /// The place map as the card draws it: the whole frame, with its fades.
   static func slotViewport(_ frame: CGSize, fades: EdgeInsets) -> Viewport {
-    let slot = Viewport.slot(in: frame, fades: fades)
-    return Viewport(size: slot.frame.size, insets: slot.fades)
+    Viewport(size: frame, insets: Viewport.fades(in: frame, nominal: fades))
   }
 
   static func expectClose(_ a: CGFloat, _ b: CGFloat, _ what: String) {
     #expect(abs(a - b) < 1e-9, "\(what): \(a) vs \(b)")
   }
 
-  // MARK: AC 3, N1
+  // MARK: AC 3, N4, N8
 
-  /// AC 3's four worked examples.
-  @Test func theSlotIsCappedAtTheBasesEdgePerSide() {
-    // 1600 × 700, fades 80/80, fadeX 112: s = 270, width capped to 864, height uncapped, all fades nominal.
-    let wide = Viewport.slot(in: CGSize(width: 1600, height: 700), fades: Theme.Station.mapCardFades(width: 1600))
-    #expect(Theme.Station.mapCardFadeX(width: 1600) == 112)
-    Self.expectClose(wide.frame.width, 864, "wide width")
-    Self.expectClose(wide.frame.minX, 368, "wide left")
-    #expect(wide.frame.minY == 0 && wide.frame.height == 700)
-    #expect(wide.fades == Self.fades(x: 112))
-
-    // 390 × 500, fades 80/80/48: s = 147, width uncapped, height capped to 470.4, fades stay 80.
-    let phone = Viewport.slot(in: CGSize(width: 390, height: 500), fades: Theme.Station.mapCardFades(width: 390))
-    #expect(phone.frame.minX == 0 && phone.frame.width == 390)
-    Self.expectClose(phone.frame.height, 470.4, "phone height")
-    Self.expectClose(phone.frame.minY, 14.8, "phone top")
-    #expect(phone.fades == Self.fades(x: 48))
-
-    // 390 × 440: fades 79.2/79.2/48 (N4), uncapped both ways.
-    let short = Viewport.slot(in: CGSize(width: 390, height: 440), fades: Theme.Station.mapCardFades(width: 390))
-    #expect(short.frame == CGRect(x: 0, y: 0, width: 390, height: 440))
-    Self.expectClose(short.fades.top, 79.2, "short top")
-    Self.expectClose(short.fades.bottom, 79.2, "short bottom")
-    #expect(short.fades.leading == 48 && short.fades.trailing == 48)
-
-    // 640 × 420, the web's 128 top: fades 75.6/75.6/64, s = 134.4, width capped to 430.08 (side fades 64).
-    let desk = Viewport.slot(in: CGSize(width: 640, height: 420), fades: Self.fades(top: 128, x: 64))
-    Self.expectClose(desk.frame.width, 430.08, "desk width")
-    #expect(desk.frame.minY == 0 && desk.frame.height == 420)
-    Self.expectClose(desk.fades.top, 75.6, "desk top")
-    Self.expectClose(desk.fades.bottom, 75.6, "desk bottom")
-    #expect(desk.fades.leading == 64 && desk.fades.trailing == 64)
-
-    // 640 × 273, the web's 128 top: fades 49.14/49.14, s = 87.36, width capped to 279.552 with side fades 52.416
-    // (0.6·s), height uncapped, reveal margin 43.68.
-    let low = Viewport.slot(in: CGSize(width: 640, height: 273), fades: Self.fades(top: 128, x: 64))
-    Self.expectClose(low.frame.width, 279.552, "low width")
-    Self.expectClose(low.frame.midX, 320, "low centre x")
-    #expect(low.frame.minY == 0 && low.frame.height == 273)
-    Self.expectClose(low.fades.top, 49.14, "low top")
-    Self.expectClose(low.fades.bottom, 49.14, "low bottom")
-    Self.expectClose(low.fades.leading, 52.416, "low sides")
-    Self.expectClose(low.fades.trailing, 52.416, "low sides")
-    let lowViewport = Self.slotViewport(CGSize(width: 640, height: 273), fades: Self.fades(top: 128, x: 64))
-    Self.expectClose(lowViewport.revealMargin, 43.68, "low margin")
+  /// AC 3's worked examples: fades and `s` on the whole frame (no cap).
+  @Test func theFadesAndScaleOnTheWholeFrame() {
+    let cases: [(CGSize, EdgeInsets, (top: CGFloat, side: CGFloat, s: CGFloat))] = [
+      (CGSize(width: 1600, height: 700), Theme.Station.mapCardFades(width: 1600), (80, 112, 270)),
+      (CGSize(width: 390, height: 500), Theme.Station.mapCardFades(width: 390), (80, 48, 147)),
+      (CGSize(width: 390, height: 440), Theme.Station.mapCardFades(width: 390), (79.2, 48, 140.8)),
+      (CGSize(width: 640, height: 420), Self.fades(top: 128, x: 64), (75.6, 64, 134.4)),
+      (CGSize(width: 640, height: 273), Self.fades(top: 128, x: 64), (49.14, 64, 87.36)),
+    ]
+    for (frame, nominal, expected) in cases {
+      let viewport = Self.slotViewport(frame, fades: nominal)
+      Self.expectClose(viewport.insets.top, expected.top, "top in \(frame)")
+      Self.expectClose(viewport.insets.bottom, expected.top, "bottom in \(frame)")
+      #expect(viewport.insets.leading == expected.side && viewport.insets.trailing == expected.side, "\(frame)")
+      Self.expectClose(viewport.fittedScale, expected.s, "s in \(frame)")
+    }
+    Self.expectClose(
+      Self.slotViewport(CGSize(width: 640, height: 273), fades: Self.fades(top: 128, x: 64)).revealMargin, 43.68,
+      "low margin"
+    )
   }
 
   /// N4: an iPhone SE's short place slot (375 × 300) gets 54/54/48 fades and `s` = 96.
@@ -84,43 +60,37 @@ struct SoftMapTests {
     #expect(viewport.revealMargin == 44)
   }
 
-  /// N1 3: the slot's own clear area keeps the frame's `s` and centre, so −1…1 is still the fitted view.
-  @Test func theSlotKeepsTheFittedScale() {
-    for (frame, s) in [(CGSize(width: 1600, height: 700), 270.0), (CGSize(width: 390, height: 500), 147)] {
-      let viewport = Self.slotViewport(frame, fades: Theme.Station.mapCardFades(width: frame.width))
-      Self.expectClose(viewport.fittedScale, s, "s in \(frame)")
+  /// How much of the base the base fade covers at a unit point: the most of any band over it.
+  static func baseFadeCover(_ p: CGPoint) -> CGFloat {
+    PlaceMap.baseFade.compactMap { band in
+      let r = band.rect
+      guard p.x >= r.minX - 1e-12, p.x <= r.maxX + 1e-12, p.y >= r.minY - 1e-12, p.y <= r.maxY + 1e-12 else {
+        return nil
+      }
+      let along = CGPoint(x: band.clear.x - band.paper.x, y: band.clear.y - band.paper.y)
+      let t = ((p.x - band.paper.x) * along.x + (p.y - band.paper.y) * along.y) / (along.x * along.x + along.y * along.y)
+      return 1 - t
     }
-    let desk = Self.slotViewport(CGSize(width: 640, height: 420), fades: Self.fades(top: 128, x: 64))
-    Self.expectClose(desk.fittedScale, 134.4, "s on the desk")
-    Self.expectClose(desk.point(0, 0).x, desk.size.width / 2, "desk centre")
-    let low = Self.slotViewport(CGSize(width: 640, height: 273), fades: Self.fades(top: 128, x: 64))
-    Self.expectClose(low.fittedScale, 87.36, "s on the low desk")
+    .max() ?? 0
   }
 
-  /// AC 3: at 1× and at any zoom or pan the slot shows nothing beyond ±1.6 units.
-  @Test func theSlotNeverShowsPastTheBase() {
-    let frames = [
-      CGSize(width: 1600, height: 700), CGSize(width: 390, height: 500), CGSize(width: 390, height: 440),
-      CGSize(width: 1280, height: 700), CGSize(width: 640, height: 273), CGSize(width: 375, height: 300),
-    ]
-    for frame in frames {
-      let fitted = Self.slotViewport(frame, fades: Theme.Station.mapCardFades(width: frame.width))
-      let corners = [CGPoint.zero, CGPoint(x: fitted.size.width, y: fitted.size.height)]
-      var views = [fitted]
-      for zoom in [2.0, 6, 16] {
-        let zoomed = fitted.zoomed(by: zoom, at: CGPoint(x: fitted.size.width / 2, y: fitted.size.height / 2))
-        for drag in [CGSize(width: 1e5, height: 1e5), CGSize(width: -1e5, height: -1e5)] {
-          views.append(zoomed.panned(by: drag))
-        }
-      }
-      views.append(fitted.panned(by: CGSize(width: 500, height: -500)))
-      for view in views {
-        for corner in corners {
-          let unit = view.unit(corner)
-          #expect(abs(unit.x) <= 1.6 + 1e-9 && abs(unit.y) <= 1.6 + 1e-9, "\(frame) at \(view.zoom)×: \(unit)")
-        }
-      }
+  /// AC 3 (N8): a base point within ±1.2 is uncovered, one at ±1.6 fully covered, linear between, per axis.
+  @Test func theBaseFadesBetweenOnePointTwoAndOnePointSix() {
+    for p in [CGPoint.zero, CGPoint(x: 1.2, y: 0), CGPoint(x: -1.1, y: 1.19), CGPoint(x: 0.5, y: -1.2)] {
+      Self.expectClose(Self.baseFadeCover(p), 0, "\(p)")
     }
+    for p in [CGPoint(x: 1.6, y: 0), CGPoint(x: -1.6, y: 0.3), CGPoint(x: 0, y: -1.6), CGPoint(x: 1.6, y: 1.6)] {
+      Self.expectClose(Self.baseFadeCover(p), 1, "\(p)")
+    }
+    Self.expectClose(Self.baseFadeCover(CGPoint(x: 1.4, y: 0.5)), 0.5, "halfway right")
+    Self.expectClose(Self.baseFadeCover(CGPoint(x: 0.3, y: -1.5)), 0.75, "most of the way up")
+    #expect(Self.map.stations.allSatisfy { abs($0.x) <= 1 && abs($0.y) <= 1 }, "no track meets the fade")
+  }
+
+  /// N8: the fitted view doesn't pan, on the whole frame.
+  @Test func theFittedViewDoesNotPan() {
+    let fitted = Self.slotViewport(CGSize(width: 390, height: 500), fades: Theme.Station.mapCardFades(width: 390))
+    #expect(fitted.panned(by: CGSize(width: 500, height: -500)).center == .zero)
   }
 
   // MARK: AC 2
@@ -174,7 +144,8 @@ struct SoftMapTests {
         #expect(viewport.clear.contains(name), "\(frame): name \(name) in \(viewport.clear)")
       }
       for place in labels.places {
-        #expect(viewport.clear.insetBy(dx: 8, dy: 8).contains(place.box), "\(frame): \(place.name)")
+        let bounds = CGRect(origin: .zero, size: frame).insetBy(dx: 24, dy: 24)
+        #expect(bounds.contains(place.box), "\(frame): \(place.name)")
       }
     }
   }
@@ -190,7 +161,33 @@ struct SoftMapTests {
     #expect(hypot(a.x - p.x, a.y - p.y) >= 20)
   }
 
-  // MARK: AC 8, N2
+  // MARK: N10
+
+  /// N10: on the place wrong state (Châtelet, pick Les Halles) Notre-Dame keeps its label, in a fade if need be, and
+  /// every landmark stays `placeFadeMin` inside the frame.
+  @MainActor @Test func notreDameIsLabelledOnTheWrongState() throws {
+    let answer = try #require(Self.map.stations.first { $0.name == "Châtelet" })
+    let pick = try #require(Self.map.stations.first { $0.name == "Les Halles" })
+    let frame = CGSize(width: 402, height: 480)
+    let viewport = Self.slotViewport(frame, fades: Theme.Station.mapCardFades(width: frame.width))
+      .framing(answer: answer, pick: pick)
+    let measure = StationMap.Layout.Measure.system(.large)
+    func mark(_ station: NetworkMapStation, _ diameter: CGFloat) -> PlaceMap.LabelMark {
+      PlaceMap.LabelMark(
+        center: viewport.point(station.x, station.y), diameter: diameter, size: measure.label(station.name)
+      )
+    }
+    let labels = PlaceMap.placeLabels(
+      Self.map, hidden: [], viewport: viewport, measure: { measure.place($0.uppercased()) },
+      answer: mark(answer, Theme.Station.mapTarget),
+      pick: mark(pick, Theme.Station.placeSelected + 2 * Theme.Station.placeSelectedHalo)
+    )
+    #expect(labels.places.map(\.name).contains("Notre-Dame"), "\(labels.places.map(\.name))")
+    let bounds = CGRect(origin: .zero, size: frame).insetBy(dx: 24, dy: 24)
+    #expect(labels.places.allSatisfy { bounds.contains($0.box) })
+  }
+
+  // MARK: AC 8
 
   /// One point of the 390 × 500 phone's fitted view (`s` = 147) at zoom buckets 1, 4 and 16.
   static let buckets: [Double] = [1, 4, 16]
@@ -223,18 +220,12 @@ struct SoftMapTests {
     "16: water [117, 206, 38808], parks [269, 293, 15919]",
   ]
 
-  /// N2: the shore is kept to the base's clip inset by its own width.
-  @Test func theShoreStaysOffTheClip() {
-    let box = GeoShape.shoreBox(bound: 1.6, unitsPerPt: 0.01)
-    #expect(abs(box.minX + 1.585) < 1e-12 && abs(box.maxY - 1.585) < 1e-12)
-  }
-
   // MARK: AC 9
 
   /// AC 9: zooming within a half octave reuses the shapes; crossing into the next rebuilds them once.
   @MainActor @Test func theShapesAreRebuiltPerZoomBucket() {
     let cache = PlaceMap.BaseCache()
-    var viewport = Viewport(size: CGSize(width: 390, height: 470.4), insets: Self.fades(x: 48))
+    var viewport = Self.slotViewport(CGSize(width: 390, height: 500), fades: Theme.Station.mapCardFades(width: 390))
     func shape(at zoom: CGFloat) {
       viewport.zoom = zoom
       _ = cache.city(Self.map, unitsPerPt: viewport.unitsPerPt)

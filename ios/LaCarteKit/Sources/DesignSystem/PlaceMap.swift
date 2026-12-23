@@ -30,7 +30,7 @@ public struct PlaceMap: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   /// `zoom` and `center` set the view it starts from (the fitted view by default); `insets` are the slot's fades
-  /// (`Viewport.slot`), which the fit and the reveal framing keep clear of.
+  /// (`Viewport.fades`), which the fit and the reveal framing keep clear of.
   public init(
     map: NetworkMap, pick: String? = nil, answer: String? = nil, hiddenPlaces: [String] = [],
     insets: EdgeInsets = EdgeInsets(), zoom: CGFloat = 1, center: CGPoint = .zero,
@@ -99,6 +99,10 @@ public struct PlaceMap: View {
         viewport = answer == nil ? viewport.clamped() : framed(viewport)
       }
     }
+    .onChange(of: insets) {
+      viewport.insets = insets
+      viewport = answer == nil ? viewport.clamped() : framed(viewport)
+    }
     .revealFraming(isHeld: false, answer: answer) { viewport = framed(viewport) }
     .onChange(of: viewport) {
       guard !hasMoved, let start = start(viewport.size), viewport.hasMoved(from: start) else { return }
@@ -139,9 +143,8 @@ public struct PlaceMap: View {
   }
 }
 
-/// A place card's map slot (spec 057 decision 1, N1): the space it is given, out to the screen's edges, is the
-/// frame; the map sits in the frame's visible slot (`PlaceMap.Viewport.slot`), paper past it, fading on all four
-/// sides as a geo map does. `content` gets the slot's fades: the map's `insets`.
+/// A place card's map slot (spec 057 decision 1, N8): the space it is given, out to the screen's edges, fading on all
+/// four sides as a geo map does. `content` gets the fades: the map's `insets`.
 public struct PlaceMapSlot<Content: View>: View {
   let content: (EdgeInsets) -> Content
 
@@ -152,11 +155,11 @@ public struct PlaceMapSlot<Content: View>: View {
   public var body: some View {
     GeometryReader { proxy in
       let frame = CGSize(width: proxy.size.width + 2 * Theme.Spacing.m, height: proxy.size.height)
-      let slot = PlaceMap.Viewport.slot(in: frame, fades: Theme.Station.mapCardFades(width: frame.width))
-      content(slot.fades)
-        .frame(width: slot.frame.width, height: slot.frame.height)
-        .mapCardFrame(fades: slot.fades)
-        .position(x: slot.frame.midX - Theme.Spacing.m, y: slot.frame.midY)
+      let fades = PlaceMap.Viewport.fades(in: frame, nominal: Theme.Station.mapCardFades(width: frame.width))
+      content(fades)
+        .frame(width: frame.width, height: frame.height)
+        .mapCardFrame(fades: fades)
+        .position(x: frame.width / 2 - Theme.Spacing.m, y: frame.height / 2)
     }
   }
 }
@@ -176,8 +179,8 @@ extension PlaceMap {
     let hiddenPlaces: [String]
     let measure: StationMap.Layout.Measure
     let reduceMotion: Bool
-    /// A station map card (spec 057 N3): the map drawing fades over 049's square band; its marks, names and roundels
-    /// don't.
+    /// A station map card (spec 057 N3, N7): the map drawing fades over the square's `mapFeather`; its marks, names
+    /// and roundels don't.
     let fadesEdges: Bool
 
     /// `nonisolated`: `Animatable` isn't main-actor isolated, but `View` makes the struct `@MainActor`.
@@ -196,15 +199,17 @@ extension PlaceMap {
       let labels = labels()
       let city = viewport.fittedScale > 0 ? cache.city(map, unitsPerPt: viewport.unitsPerPt) : nil
       ZStack {
-        Canvas { context, _ in
+        let drawing = Canvas { context, _ in
           drawBase(&context, city: city)
           drawLines(&context)
           drawDots(&context)
         }
-        .mask {
-          if fadesEdges { StationMap.squareFade } else { Rectangle() }
-        }
         .accessibilityHidden(true)
+        if fadesEdges {
+          drawing.mask(StationMap.squareFade)
+        } else {
+          drawing
+        }
         Canvas { context, _ in drawPlaces(&context, labels.places) }
           .accessibilityHidden(true)
         if let answer, let answerRect = labels.answer {
@@ -256,18 +261,29 @@ extension PlaceMap {
       Theme.Station.placeSize(range, zoom: viewport.zoom)
     }
 
-    /// Parks, water and its shore (spec 057), then the roads.
+    /// Parks, roads, flat water (spec 057 N6), then the base fade over its clip (N8).
     private func drawBase(_ context: inout GraphicsContext, city: CityBase?) {
       let scale = viewport.scale
       let transform = CGAffineTransform(
         a: scale, b: 0, c: 0, d: scale, tx: viewport.mid.x - viewport.center.x * scale,
         ty: viewport.mid.y - viewport.center.y * scale
       )
-      city?.draw(in: &context, transform: transform)
+      city?.drawParks(in: &context, transform: transform)
       context.stroke(
         cache.roads(map).applying(transform), with: .style(Theme.Station.mapRoadColor),
         style: StrokeStyle(lineWidth: size(Theme.Station.placeRoad), lineCap: .round, lineJoin: .round)
       )
+      city?.drawWater(in: &context, transform: transform)
+      let color = paper.resolve(in: context.environment)
+      let gradient = Gradient(colors: [color, color.opacity(0)])
+      for band in PlaceMap.baseFade {
+        context.fill(
+          Path(band.rect).applying(transform),
+          with: .linearGradient(
+            gradient, startPoint: band.paper.applying(transform), endPoint: band.clear.applying(transform)
+          )
+        )
+      }
     }
 
     /// Casings first, every edge in paper, then every line's stroke, one width apart on a shared edge (049's rule).
@@ -374,7 +390,7 @@ extension PlaceMap {
   final class BaseCache {
     private var roads: (version: String, path: Path)?
     private var city: (version: String, unitsPerPt: Double, base: CityBase)?
-    /// How many times it shaped the water and parks.
+    /// How many times it shaped the water and parks, for AC 9's test.
     private(set) var shapings = 0
 
     func roads(_ map: NetworkMap) -> Path {
@@ -390,9 +406,7 @@ extension PlaceMap {
 
     func city(_ map: NetworkMap, unitsPerPt: Double) -> CityBase {
       if let city, city.version == map.version, city.unitsPerPt == unitsPerPt { return city.base }
-      let base = CityBase(
-        water: map.base.water, parks: map.base.parks, bound: PlaceMap.baseBound, unitsPerPt: unitsPerPt
-      )
+      let base = CityBase(water: map.base.water, parks: map.base.parks, unitsPerPt: unitsPerPt)
       city = (map.version, unitsPerPt, base)
       shapings += 1
       return base

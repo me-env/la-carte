@@ -10,7 +10,7 @@ public struct StationMap: View {
   let revealed: Bool
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @State private var cache = LayoutCache()
-  @State private var city = CityCache()
+  @State private var cityCache = CityCache()
 
   public init(map: TransitMap, revealed: Bool) {
     self.map = map
@@ -22,11 +22,14 @@ public struct StationMap: View {
     let layout = cache.layout(map, textSize: textSize)
     let showsLines = map.ask == .station || revealed
     ZStack(alignment: .topLeading) {
-      base.mask(Self.squareFade)
-      strokes(layout).mask(Self.squareFade).opacity(showsLines ? 1 : 0)
-      dots(layout.dots.filter(\.isOnLine))
-      dots(layout.dots.filter { !$0.isOnLine })
-        .opacity(map.ask == .lines && revealed ? Theme.Station.mapOffLineDot : 1)
+      ZStack {
+        base
+        strokes(layout).opacity(showsLines ? 1 : 0)
+        dots(layout.dots.filter(\.isOnLine))
+        dots(layout.dots.filter { !$0.isOnLine })
+          .opacity(map.ask == .lines && revealed ? Theme.Station.mapOffLineDot : 1)
+      }
+      .mask(Self.squareFade)
       drawn(layout.roundels, at: \.rect) { roundel in
         LineRoundel(line: roundel.line, size: Theme.Station.mapRoundel, font: Theme.Station.mapRoundelFont)
           .dynamicTypeSize(.large)
@@ -58,18 +61,19 @@ public struct StationMap: View {
     .compactMap(\.self).joined(separator: ". ")
   }
 
-  /// Parks, water and its shore in the metro language (spec 057), shaped once at the window's scale, then the roads.
+  /// Parks, roads, then flat water in the metro language (spec 057 N6), shaped once at the window's scale.
   private var base: some View {
-    let city = city.base(map)
+    let city = cityCache.base(map)
     return Canvas { context, _ in
       let transform = CGAffineTransform(
         a: Layout.unit, b: 0, c: 0, d: Layout.unit, tx: Layout.center.x, ty: Layout.center.y
       )
-      city.draw(in: &context, transform: transform)
+      city.drawParks(in: &context, transform: transform)
       let road = StrokeStyle(lineWidth: Theme.Station.mapRoad, lineCap: .round, lineJoin: .round)
       for line in map.base.roads {
         context.stroke(Path { $0.addLines(Layout.points(line)) }, with: .style(Theme.Station.mapRoadColor), style: road)
       }
+      city.drawWater(in: &context, transform: transform)
     }
   }
 
@@ -154,10 +158,10 @@ public struct StationMap: View {
     }
   }
 
-  /// Fades its content to clear over the outer `mapFade` of the square (spec 049; the zoomable map card's drawing too,
-  /// spec 057 N3).
+  /// Fades its content to clear over the outer `mapFeather` of the square, linearly (spec 049, 057 N7; the zoomable map
+  /// card's drawing too, N3).
   static var squareFade: some View {
-    let band = Theme.Station.mapFade / Layout.side
+    let band = Theme.Station.mapFeather / Layout.side
     let stops: [Gradient.Stop] = [
       .init(color: .clear, location: 0), .init(color: .black, location: band),
       .init(color: .black, location: 1 - band), .init(color: .clear, location: 1),
@@ -173,12 +177,10 @@ public struct StationMap: View {
 private final class CityCache {
   private var last: (base: TransitMap.Base, city: CityBase)?
 
-  /// The window's base at its fixed scale, clipped by the server at ±1.14 units (049).
+  /// The window's base at its fixed scale.
   func base(_ map: TransitMap) -> CityBase {
     if let last, last.base == map.base { return last.city }
-    let city = CityBase(
-      water: map.base.water, parks: map.base.parks, bound: 1.14, unitsPerPt: Double(1 / StationMap.Layout.unit)
-    )
+    let city = CityBase(water: map.base.water, parks: map.base.parks, unitsPerPt: Double(1 / StationMap.Layout.unit))
     last = (map.base, city)
     return city
   }
