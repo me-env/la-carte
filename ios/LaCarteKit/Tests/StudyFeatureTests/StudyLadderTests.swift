@@ -94,7 +94,9 @@ struct StudyLadderTests {
     await store.receive(\.queueResponse) {
       $0.phase = .offline
     }
-    await store.send(.scenePhaseChanged(.background))
+    await store.send(.scenePhaseChanged(.background)) {
+      $0.phase = .loading
+    }
   }
 
   @Test func aRatingRefreshesTheLadderAndShowsTheStepItCompleted() async {
