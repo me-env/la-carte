@@ -110,7 +110,8 @@ The design-system gallery tiles of A–D follow by themselves.
 | `mapRoadColor` | roads | `#ECECE6` | `#2A2A2A` | `#1A2A21` |
 | `mapCardFadeY` / `mapCardFadeX(w)` | A's fades | 80 | clamp(48, 0.1·w, 112) | same |
 | `mapFade` | B's and C's layout band (unit, ±1.14 clip, insets): unchanged | 20 | 20 | 20 |
-| `mapFeather` (new, N7) | B's and C's visible fade, and their roundel inset | 40 | 40 | 40 |
+| `mapFeather` (new, N7) | B's and C's roundel inset (N11); *(visible fade moved to `mapFeatherFade`, N14)* | 40 | 40 | 40 |
+| `mapFeatherFade` (new, N14) | B's and C's visible fade: 0 → 0.25 at half → 1 | 48 | 48 | 48 |
 
 Web: `--color-map-sea`, `--color-map-coast`, `--color-map-park`, `--color-map-road`; `--map-water` /
 `--color-map-water` removed. Contrast (056): `mapSea` 1.43 / 1.44 / 1.44:1 on `background`, 1.24 / 1.27 / 1.29 on
@@ -136,6 +137,10 @@ Web: `--color-map-sea`, `--color-map-coast`, `--color-map-park`, `--color-map-ro
 | 11 | *(amended 2026-12-17)* One tap on a station dot of the place card reveals at once (no Inhale, no `placeTint`, no `study.place.selected`). A pin dropped on the 056 Paris place-it card (Eiffel Tower) shows 051's Inhale (screenshot while held); under Reduce Motion the whole card, map paper included, takes `placeTint` and the water, shores and parks keep their colours | UI (both, screenshot) |
 | 12 | Place card loading and error: the spinner (`study.place.loading`), or the error text + `study.place.retry`, centred in the slot, no border | UI (both) |
 | 13 | Unchanged screens: a neighbours strip card and a 056 France location card render as before (no regression) | UI (screenshot) |
+| 14 | *(N11, N12)* Roundels on the 049 fixtures and on the 052 start framing (340, 300) equal N12's lists on both clients; every served line has one and comes first; no roundel box is within 33 pt of the target's centre; no non-served roundel overlaps a label | unit (both) |
+| 15 | *(N11, N13)* Revealed place card, web 1280 × 900, Pont de Neuilly answer, La Défense pick: `study.place.roundel` "1" and "3" (the olive line 3 fragment) on their strokes; the front shows none; they go on the first pan | UI (web) + unit (both) |
+| 16 | *(N14)* B and C fade: 50 % opacity at 30–34 pt from each edge, the four edges within 2 pt of each other | UI (both, `screen-sample`) |
+| 17 | *(N15)* Place card front at 1280 × 800 / 900 starts at `Zoom 229%` and the base reaches both side fades; iPhone and 390-wide web start as before (`Zoom 100%`, 115 % on 390 × 540) | UI (web) + unit (both) |
 
 ## Screens & states
 Screenshots QA captures: iOS light, dark and forest (iPhone 17 Pro); web 390×844 and 1280×900, light and dark.
@@ -297,6 +302,127 @@ At 1× the network is a ~175 px island in the strip; accepted, it is the whole n
 `placeFadeMin` (24) on every side, not the clear area: a landmark in a fade keeps its label (opaque, with its halo)
 as long as its box is ≥ 24 from the frame's edge. Revealed station names stay in the clear area (decision 2).
 Check: NOTRE-DAME is labelled on the iOS place wrong state (Châtelet, pick Les Halles), all three themes.
+
+**After blind A/B round 2 (2026-12-23, design-critic: feathered 4/4.5/3/3.5/4 vs boxed 3/2/4/3/3; still fails on
+the items below).** N11–N15 are binding and replace whatever above contradicts them (N7's roundel paragraph, 052's
+"Roundels" projection, N9's last sentence). Checked on a prototype of the rule on web's code and fixtures (scratch,
+not committed): every list in N12 is its output.
+
+**N11. Edge roundels: one rule, one function, placed on what is drawn (B, C, and A revealed; critic item 1).**
+Today C lays its roundels out before any label, and B projects C's roundels onto the network map and drops any that
+lands more than 4 pt off its own stroke: that is how Châtelet loses 14 on every 052 card (C has it at (74, 91); the
+network's 14 is more than 4 pt away there), and why a non-serving roundel can push Opéra out. Replace both with one
+pure function per client, iOS `StationMap.edgeRoundels(_ scene:, lines:, isServed:, taken:)` (in
+`StationMapLayout.swift`), web `edgeRoundels(scene, lines, served, taken)` in `lib/transitMap.ts`, called in the
+space the map is drawn in:
+- **Scene.** `frame` (the drawn rect: C the 340 square; B the card's square, 340 or 300; A the place card's frame),
+  `inner` (where lines "leave the frame": C and B the square inset by `mapFeather · side / 340`; A the clear area,
+  frame minus its N4 fades), the drawn strokes as polylines in that space (one per line per edge, with 049's shared
+  offsets at the drawn stroke width: C `mapStroke`; A and B `placeSize(placeStroke, zoom)`), each with its edge's two
+  station ids, the drawn dots' boxes (C 049's dots; A and B every network station at `placeSize(placeDot, zoom)`, plus
+  the target's `mapTarget` box), the target's centre, and `isInside(station)` (C the payload's `inside`; A and B the
+  station's point inside `frame`).
+- **Candidates, per line** (unchanged from 049/N7 except where marked): every segment of the line's strokes that
+  crosses `inner`'s edge gives a crossing; per crossing, keyed (rank, clock angle of the crossing around `inner`'s
+  centre from north, step): at the crossing (rank 0, step 0), 10 pt out along the stroke (rank 0, step 1), then 12,
+  24, 36 pt inward (ranks 2, 3, 4). **New: the inward walk of every line continues along the same line through its
+  inside stations onto its next edge** (049's `onward`, today only for served lines), so a stroke that ends at a dot
+  near the edge (line 7 on Grands Boulevards) slides past it. Served lines only, after the 36 pt step: **every 4 pt**
+  (was 12) along the onward path to its end, keyed (100 + distance, clock, 0). Sort by key, lexicographically.
+- **Valid candidate** (roundel box: `mapRoundel` 20 high, 20 wide, 26 for a "bis" capsule, centred on the point):
+  inside `frame` inset 2; clear of every dot's box grown by 4; clear of every box in `taken` grown by 6;
+  **new: at least one badge width from the target ring:** distance from the target's centre to the box
+  ≥ `mapTarget / 2 + mapRoundel` (13 + 20 = 33 pt). The first valid candidate wins; it joins `taken`.
+- **A served line is never dropped:** if no candidate is valid, take the first one that passes with the dot
+  padding at 0 (touching a dot's box allowed, never overlapping it), then the first ignoring dots other than the
+  target. Only a line with no crossing at all gets no roundel (none on the fixtures).
+- **Which lines:** the card payload's `lines` (map order) that have at least one crossing. Served = the lines of the
+  edges at the target station (C: `linesAt[0]`; B: the network's edges at the target; A: the answer's), in payload
+  order. Lines of the network that are not in the payload get none (B: they can't reach `inner` at the start framing).
+- **Priority, placement order** (a later item never moves an earlier one):
+  1. the target ring;
+  2. the served lines' roundels, payload order;
+  3. names: C its neighbour labels then its places (049's rules unchanged; the only roundels they avoid are the
+     served ones); B its offered names (`offeredNames` / `mapNames`, `avoid` = the served roundels
+     only), then its landmarks (`visiblePlaces`, marks = target + names + served roundels);
+  4. every other line's roundel, payload order, `taken` = served roundels + every label of step 3.
+  So an offered name or landmark always beats a roundel of a line that doesn't serve the station; a served roundel
+  beats a name.
+- **B (052):** its roundels are computed once at the start framing by this function on the network map (no
+  projection: drop `startRoundels`, `MAP_ROUNDEL_SNAP`, the 4 pt snap). They still go for good on the first move
+  (052 "Roundels"); the names are then recomputed without them, as today. `mapRoundels(map)` (C's roundels without
+  labels) has no user left on B.
+- **A (051 place card), revealed only:** the same function on the revealed view, once the reveal framing has
+  settled: served = the answer's lines. The one exception to the priority above: *A's labels are unchanged* and
+  placed first (answer, pick, landmarks; the answer's lines are already in the header row), then the served
+  roundels, then the others, all with `taken` = those labels. The front never shows roundels. At 1×
+  no line crosses the clear area's edge, so the overview reveal has none; a zoomed reveal labels the lines that run
+  out of it (critic item 3, N13). Gone on the first move, as B's. Identifier `study.place.roundel`, opaque, above
+  the fades, like B's `study.map.roundel`.
+
+**N12. Expected roundels (both clients, unit tests; placement order).** C: `layoutMap` / `Layout` on the 049
+fixtures with the 049 test measure (web `textBox`, iOS `Measure.system(.large)`, equal boxes by 049 AC 24). B: the
+052 start framing on the shared Paris network fixture (web `tests/fixtures/place/paris-network-map.json`, iOS its
+copy), frames 340 and 300. "Today" = the shipped feat branches (4aecd20 / dcb1d5f).
+| Fixture | Today (C) | N11 (C) | Labels (C), N11 |
+|---|---|---|---|
+| chatelet | 1, 4, 7, 11, 14, 10 | 1, 4, 7, 11, 14, 10 | unchanged |
+| chateletLines | 1, 4, 7, 11, 14 | 1, 4, 7, 11, 14 | unchanged |
+| laDefense | 1 | 1 | unchanged |
+| grandsBoulevards | 8, 9, 1, 4, 5, 11, 12, 14 | 8, 9, 1, 4, 5, **7**, 11, 12, 14 | unchanged (Bonne Nouvelle, Opéra, LOUVRE) |
+| republique | 3, 5, 8, 9, 11, 2, 4, 7 | 3, 5, 8, 9, 11, 2, 4, 7 (2 moves to (255, 59)) | unchanged |
+| sentier | 3, 1, 5, 7, 8, 9, 11, 14 | 3, 1, **4**, 5, 7, 8, 9, 11, 14 | Arts et Métiers, LOUVRE (was Bourse, LOUVRE) |
+Sentier's 3 was at (197, 179), touching the target ring (the web73 defect); with the 33 pt clearance it slides to
+(98, 148), where Bourse's label used to be: a served roundel beats a name, by the rule. Accepted.
+| 052 start framing (B) | Today | N11, 340 | N11, 300 |
+|---|---|---|---|
+| Châtelet | 1, 4, 7, 11, 10 (both sizes) | 1, 4, 7, 11, **14**, 3, 10 | 1, 4, 7, 11, **14**, 9, 10 (4 by the dot-padding-0 fallback, at (203, 35)) |
+| Grands Boulevards | 8, 9, 1, 4, 5, 11, 12, 14 (no 7; Opéra lost to a roundel on iOS) | 8, 9, 1, 4, 5, **7**, 11, 12, 14; names: Opéra; landmark: Louvre | same |
+| La Défense | 1 | 1 | 1 |
+| République | 3, 5, 8, 9, 11, 2, 4, 7 | 3, 5, 8, 9, 11, 2, 4, 7 | 3, 5, 8, 9, 11, 2, 4, 7 |
+| Sentier | 3, 1, 5, 7, 8, 9, 11, 14 (3 against the ring) | 3, 1, 4, 5, 7, 8, 9, 11, 14 | 3, 1, 4, 5, 7, 8, 9, 14 |
+Space permitting means: lines that cross `inner` and still get none here are Grands Boulevards 3, Châtelet-300 3,
+Sentier 12 (and 11 at 300). Tests: the six C lists and the B lists for Châtelet at 340 and 300 exactly; for every
+fixture and both sizes, every served line present and first, no roundel box within 33 pt of the target's centre,
+none overlapping a label. If a client differs from a list only through a label width, report it with both boxes;
+don't tune constants to match.
+
+**N13. The olive fragment on web 1280 La Défense / Pont de Neuilly (critic item 3) is real: line 3's west end**
+(Pont de Levallois–Bécon, Anatole France, Louise Michel), 0.18 units north-east of the framing's centre, in view
+because the slot is now the whole 640 px (N8), cut by the top fade. Not a clip or fade artefact: nothing is removed.
+What made it read as an orphan is that A never labels a line; N11's revealed-A roundels give it its 3 where it
+leaves the clear area (and 1 its own). QA: that render shows a `study.place.roundel` "3" on the olive stroke.
+
+**N14. Longer, even feather on B and C (should-fix).** Measured on the iOS 052/049 renders: the linear 40 pt fade
+reaches 50 % at ~60–80 px @3x from the top and left edges (theory: 60 px), which reads as a short edge next to 056's
+80 pt fades. New `mapFeatherFade` = 48 pt (web `48 · side / 340`) for the **visible** fade only, three stops on both
+nested masks, every edge alike: opacity 0 at the edge, 0.25 at 24 pt, 1 at 48 pt (iOS `squareFade` gradient stops
+`[0: clear, f/2: 25 %, f: opaque, 1−f: opaque, 1−f/2: 25 %, 1: clear]` with `f = mapFeatherFade / side`; web the
+same stops in both `<mask>` gradients). 50 % now falls at 32 pt (96 px @3x), 90 % at 45 pt (134 px). `mapFeather`
+(40) stays the roundel inset (N11): a 48 pt inset loses roundels (Châtelet 10, Sentier 9 and 14, République's
+POMPIDOU CENTRE in the prototype). A roundel at 40 pt now sits on a ~75 % stroke; it is opaque itself, so it reads
+the same. N7's "fully opaque stroke" no longer holds and is dropped. AC 6: the fade measured on a straight stroke
+reaches 50 % between 30 and 34 pt from each of the four edges (± 2 pt between edges).
+
+**N15. Web `md`+ place overview fills its slot (critic item 2; replaces N9's last sentence).** Cause: N4/N8's fit,
+`s = min(clearW, clearH) / 2`, on a 640 × 273 slot gives `s` = 87.36, so the base (±1.6 units, its own fade from
+1.2, N8) is a 280 px island in a 640 px band; zoomed states fill because the base then overflows the frame. The
+base can't grow sideways: the bundled basemap itself ends at ±1.7 units (lon 2.06–2.65, lat 48.64–49.03), and
+filling 640 px at `s` = 87 would need ±3.7 (±47 km). So the start view zooms instead:
+- **Start zoom** (A's front and every fresh place card): `z0 = max(1, max(W, H) / (3.2 · s))`, centred on the
+  fitted centre (0, 0), with `W × H` the frame: the base's ±1.6 square reaches the frame's longer side, its own
+  fade (1.2 → 1.6) overlapping the side fades. 1280 × 800 web: `z0` = 640 / 279.55 = **2.289** (the base fills the
+  width; the visible half-height is 0.68 units, the clear one 0.44). iPhone 17 Pro 402 × 463: 463 / 484.8 < 1 →
+  `z0` = 1 (unchanged). Web 390 × 540: 540 / 470.4 = 1.148 (every station still in the clear area:
+  x ±0.73·168.8 = 123 < 147, y ±0.95·168.8 = 161 < 190).
+- 1× stays the fitted island and stays reachable (pinch, wheel, `-`): the minimum zoom, the pan clamp (051's formula
+  on the fitted view), `Zoom n%` (relative to 1×, so the 1280 front reads "Zoom 229%") and the reveal framing are
+  unchanged; "right" keeps the current zoom, so it stays at `z0`.
+- Trade-off, accepted for the landscape slot: at 1280 × 800 stations beyond ±0.44 units vertically (the outer
+  northern and southern stretches) start in the top/bottom fades or past the frame; they are a scroll away. Decision
+  2's "every station in the clear area at 1×" holds at 1×, no longer at the start on `md`+.
+- AC 2 gains: 640 × 273 starts at `z0` 2.289 ± 0.001 and the base covers the frame's full width (a base road or
+  water pixel within 70 px of both side edges at mid-height); 402 × 463 starts at 1.
 
 **Inhale scope (confirmed).** A never pends: a dot tap answers and reveals at once (`placeStationTapped` →
 reveal, medium impact, as on main). Inhale and its Reduce Motion `placeTint` fallback exist only on a free pin
