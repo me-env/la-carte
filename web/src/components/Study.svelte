@@ -40,7 +40,10 @@
   let shortcutsOpen = $state(false);
   /** A location card's map runs the full content width (spec 056 design notes revision 1): from md the column drops
    *  its 640 px measure and takes the window's height, the bar keeping the measure. */
-  const geoCard = $derived(!!(store.revisited ? store.revisited.card : store.card)?.geo);
+  const shown = $derived(store.revisited ? store.revisited.card : store.card);
+  const geoCard = $derived(!!shown?.geo);
+  /** Spec 057 N4: on `md` and up the place card takes the location cards' stage height, keeping the column's width. */
+  const placeCard = $derived(shown?.transit?.angle === "place");
   /** Loading shows nothing for 0.5 s, then the loading mark (009c #4). */
   let showLoadingMark = $state(false);
 
@@ -237,7 +240,7 @@
   <div
     class={[
       "flex h-dvh flex-col safe-area md:max-h-dvh md:w-full",
-      geoCard ? "md:h-dvh" : "md:h-study md:max-w-measure",
+      geoCard ? "md:h-dvh" : placeCard ? "md:h-dvh md:max-w-measure" : "md:h-study md:max-w-measure",
     ]}
   >
     <header id="study-bar" class="flex w-full max-w-measure items-center justify-between gap-2 self-center p-4 lg:py-6">

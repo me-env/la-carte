@@ -103,12 +103,27 @@ export interface MapSlot {
 
 const noInsets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
 
+/** Design notes N4: on a short frame the top and bottom fades shrink to this share of its height… */
+export const PLACE_FADE_FRACTION = 0.18;
+/** …but never under this (shorter reads as a hard edge). */
+export const PLACE_FADE_MIN = 24;
+
+/** A top or bottom fade on a frame `height` tall: `min(nominal, max(24, 0.18·H))`. */
+function shortFade(nominal: number, height: number): number {
+  return Math.min(nominal, Math.max(PLACE_FADE_MIN, PLACE_FADE_FRACTION * height));
+}
+
 /** Design notes N1: `s` and the centre from the frame and its nominal fades (never recomputed); each slot edge the
  *  nearer of the frame's and the base's (centre ± 1.6·s); a cut side fades over `min(nominal, 0.6·s)`, so the base's
- *  straight clip is always at opacity 0 and the clear area still holds −1…1. A frame without fades is its own slot
- *  (051, 052, 056 as before). */
+ *  straight clip is always at opacity 0 and the clear area still holds −1…1. A short frame first shrinks its top and
+ *  bottom fades (N4). A frame without fades is its own slot (051, 052, 056 as before). */
 export function mapSlot(frame: Frame): MapSlot {
-  const nominal = frame.fades ?? noInsets;
+  const given = frame.fades ?? noInsets;
+  const nominal = {
+    ...given,
+    top: shortFade(given.top, frame.height),
+    bottom: shortFade(given.bottom, frame.height),
+  };
   const clearWidth = frame.width - nominal.left - nominal.right;
   const clearHeight = frame.height - nominal.top - nominal.bottom;
   const s = Math.max(Math.min(clearWidth, clearHeight), 0) / 2;
@@ -234,15 +249,21 @@ export function hitTest(stations: NetworkMapStation[], viewport: Viewport, frame
   return best;
 }
 
+/** The reveal margin (N4): 44 px, less on a small clear area so the room around its centre is never negative. */
+export function revealMargin(clear: Rect): number {
+  return Math.min(PLACE_FRAME_MARGIN, Math.min(clear.width, clear.height) / 4);
+}
+
 /** The revealed view (decision 7): the answer alone (right or no pick) keeps the current zoom; with a wrong pick,
- *  centred on their midpoint at the zoom that fits both with `PLACE_FRAME_MARGIN` to the clear area's edges (1…16×),
+ *  centred on their midpoint at the zoom that fits both with `revealMargin` to the clear area's edges (1…16×),
  *  so a near miss zooms in until the pick shows beside the answer. Clamped like a pan, so at 1× it stays the fitted
  *  view. */
 export function framing(viewport: Viewport, frame: Frame, answer: Point, pick: Point | null): Viewport {
   if (!pick) return clampViewport({ zoom: viewport.zoom, center: answer }, frame);
   const { s, center: c, clear } = mapSlot(frame);
+  const margin = revealMargin(clear);
   /** The room on each side of the centre, on one axis, less the margin. */
-  const half = (lo: number, size: number, at: number) => Math.min(at - lo, lo + size - at) - PLACE_FRAME_MARGIN;
+  const half = (lo: number, size: number, at: number) => Math.min(at - lo, lo + size - at) - margin;
   const fit = (room: number, span: number) => (span > 0 ? (2 * room) / (span * s) : Infinity);
   const zoom = Math.min(
     fit(half(clear.x, clear.width, c.x), Math.abs(answer.x - pick.x)),
