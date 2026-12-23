@@ -22,16 +22,22 @@
 # Exit code = xcodebuild's (65 test failure, 70 no such simulator, 75 lock timeout, 124 stalled and killed); 0 only if
 # tests ran: a 0 with no result bundle, 0 tests or an unreadable summary becomes 66, with "Unable to find a device" 70.
 # Export/contact-sheet failures only warn.
+# The run name must not start with `-` (exit 2). UI_PARSE_ONLY=1: print the parsed run/args and exit (scripts/test-ui-args.sh).
 set -euo pipefail
 REST=(); for a in "$@"; do if [ "$a" = --record ]; then export UI_RECORD=1; else REST+=("$a"); fi; done
 set -- ${REST[@]+"${REST[@]}"}
 if [ "${1:-}" = --split ]; then  # --split [N] [--wait] <run> …: one run over several pool simulators (ios-ui-test-split.sh)
   exec "$(dirname "$0")/ios-ui-test-split.sh" "$@"
 fi
+RUN="${1:-$(date +%Y%m%d-%H%M%S)}"; shift || true
+if [[ "$RUN" == -* ]]; then
+  echo "ios-ui-test.sh: run name missing (got '$RUN'). Usage: ios-ui-test.sh [--record] <run> [--smoke] [-only-testing:…]" >&2
+  exit 2
+fi
+if [ -n "${UI_PARSE_ONLY:-}" ]; then printf 'RUN=%s ARGS=%s\n' "$RUN" "$*"; exit 0; fi
 source "$(dirname "$0")/_proc.sh"; stage "ios-ui-test: setup"  # stage lines + "still waiting at" warnings
 source "$(dirname "$0")/_ios-env.sh"
 source "$(dirname "$0")/_ui-retry.sh"
-RUN="${1:-$(date +%Y%m%d-%H%M%S)}"; shift || true
 SMOKE=(
   StudyUITests/testStudy_frontRevealRateNext
   DeckUITests/testDeck_addFromDeck

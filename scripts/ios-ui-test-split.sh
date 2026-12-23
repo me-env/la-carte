@@ -28,9 +28,10 @@
 # `TESTS: …` line (wall time, "not run" count) plus the failed and not-run tests.
 # Exit code = first failing shard's code (xcodebuild's, 75 for no simulator) or the build's, else 65 if a test was
 # still not run; log export/merge/summary failures only warn.
+# Run name: required to not start with `-` (exit 2). A number right after --split is N, unless no run name follows it
+# (end of args or a `-…` token next): then it is the run name, so `--split 057 -only-testing:…` is run 057 with the
+# default N; write `--split 3 057 …` for both. UI_PARSE_ONLY=1 prints the parsed N/RUN/args and exits (scripts/test-ui-args.sh).
 set -euo pipefail
-source "$(dirname "$0")/_ios-env.sh"
-source "$(dirname "$0")/_ui-retry.sh"
 N=""; WAIT=""
 while :; do  # leading options, any order: --split, N, --wait, --record
   case "${1:-}" in
@@ -40,7 +41,16 @@ while :; do  # leading options, any order: --split, N, --wait, --record
     *) if [ -z "$N" ] && [[ "${1:-}" =~ ^[0-9]+$ ]]; then N="$1"; shift; else break; fi ;;
   esac
 done
+# A digits-only run name (`--split 057 -only-testing:…`) was read as N: with no run name after it, it is the run name.
+if [ -n "$N" ] && { [ $# -eq 0 ] || [[ "$1" == -* ]]; }; then set -- "$N" "$@"; N=""; fi
 RUN="${1:-$(date +%Y%m%d-%H%M%S)}"; shift || true
+if [[ "$RUN" == -* ]]; then
+  echo "ios-ui-test.sh --split: run name missing (got '$RUN'). Usage: --split [N] [--wait] <run> [-only-testing:…]" >&2
+  exit 2
+fi
+if [ -n "${UI_PARSE_ONLY:-}" ]; then printf 'N=%s WAIT=%s RUN=%s ARGS=%s\n' "$N" "$WAIT" "$RUN" "$*"; exit 0; fi
+source "$(dirname "$0")/_ios-env.sh"
+source "$(dirname "$0")/_ui-retry.sh"
 ONLY=(); PASS=()
 for a in "$@"; do case "$a" in -only-testing:*) ONLY+=("${a#-only-testing:}") ;; *) PASS+=("$a") ;; esac; done
 plain() { exec "$ROOT/scripts/ios-ui-test.sh" "$RUN" "$@"; }
