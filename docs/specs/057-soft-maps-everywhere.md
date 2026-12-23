@@ -138,7 +138,7 @@ Web: `--color-map-sea`, `--color-map-coast`, `--color-map-park`, `--color-map-ro
 | 12 | Place card loading and error: the spinner (`study.place.loading`), or the error text + `study.place.retry`, centred in the slot, no border | UI (both) |
 | 13 | Unchanged screens: a neighbours strip card and a 056 France location card render as before (no regression) | UI (screenshot) |
 | 14 | *(N11, N12)* Roundels on the 049 fixtures and on the 052 start framing (340, 300) equal N12's lists on both clients; every served line has one and comes first; no roundel box is within 33 pt of the target's centre; no non-served roundel overlaps a label | unit (both) |
-| 15 | *(N11, N13)* Revealed place card, web 1280 × 900, Pont de Neuilly answer, La Défense pick: `study.place.roundel` "1" and "3" (the olive line 3 fragment) on their strokes; the front shows none; they go on the first pan | UI (web) + unit (both) |
+| 15 | *(N11, N13; manager 2026-12-23)* Revealed place card, web 1280 × 900, Pont de Neuilly answer, La Défense pick: `study.place.roundel` "1" on its stroke, served lines first and clear of labels and ring; a line that only clips a corner of the clear area (line 3's west end at 1280) gets no badge under N11's crossing rule, and that is accepted; the front shows none; they go on the first move where the card can move | UI (web) + unit (both) |
 | 16 | *(N14)* B and C fade: 50 % opacity at 30–34 pt from each edge, the four edges within 2 pt of each other | UI (both, `screen-sample`) |
 | 17 | *(N15)* Place card front at 1280 × 800 / 900 starts at `Zoom 229%` and the base reaches both side fades; iPhone and 390-wide web start as before (`Zoom 100%`, 115 % on 390 × 540) | UI (web) + unit (both) |
 
@@ -438,3 +438,6 @@ colours, dot sizes, the place card's height on iOS and narrow web (still "the he
 - Smoothing roads or tracks; dropping parks; new tokens; any change to France/world maps or line strips.
 - Sharing the web gesture helper between `PlaceMap.svelte` and `GeoMap.svelte` (backlog 157).
 - Marketing stills and App Store screenshots (they follow on the next refresh).
+
+
+**Manager decisions, 2026-12-23 (round 3).** (a) AC 15: no badge for a line that only clips a corner of the clear area; N11's crossing rule stands (counting corner clips adds a 5 to Châtelet's C list and breaks N12). (b) 052's Châtelet start framing at 300²: N11 lets a served badge beat a name, so 4 of its 7 names is accepted there (the "≥ 5 of 7" fixture bar holds at 340 and above). (c) N15's start zoom changes every "Zoom 100%" start expectation on web (105–115 % at 390, 229 % at 1280); QA updates those tests.
