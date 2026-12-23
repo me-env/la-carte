@@ -44,9 +44,8 @@ The design-system gallery tiles of A–D follow by themselves.
      before the station name and roundels. The left 20 pt strip stays the back swipe (038), as on 056 (the same
      overlay). The place card's height is unchanged on iOS and on web below `md` (051: the height left down to the
      result line). On a short slot the top and bottom fades shrink with the slot (design notes N4). Web `md`+: the
-     place card's stage is 056's location-card stage height, `md:h-dvh` (as `geoCard` in `Study.svelte`; the width
-     stays `md:max-w-measure`), not `md:h-study`: the 640 × 680 column left the map ~273 px at 1280 × 800 (N4).
-   - **Square map (B; C already):** 049's fade: 20 pt (`mapFade`) on all four sides of the 340 square, two nested
+     place card keeps the station cards' `md:h-study` stage *(amended N9: N4's `md:h-dvh` moved the column ~60 pt)*.
+   - **Square map (B; C already):** *(fade depth, dots and roundels amended by N7: 40 pt feather)* 049's fade: 20 pt (`mapFade`) on all four sides of the 340 square, two nested
      masks, on the **map drawing only** (base, casings, tracks, dots). The target ring, offered names, edge roundels
      and landmark labels stay fully opaque (049's rule). Why not 056's depth: the square's whole layout is built on
      20 pt (049's server clip at ±1.14, edge roundels, 052's window inset "minus 20 pt"), a deeper fade would cut
@@ -66,13 +65,13 @@ The design-system gallery tiles of A–D follow by themselves.
      slot is at most `3.2 · s`, centred; past it is paper. (A wide desktop stage would otherwise show roads ending
      on a straight line.) Exact per-side rule, fades and clamp: Design notes N1.
    - Reveal framing: 051's 44 pt margins, measured from the clear area's edges (on a short slot, less: N4). Revealed names (051's side order)
-     and landmarks (`placeLabelInset`) must be inside the clear area.
+     and landmarks (`placeLabelInset`) must be inside the clear area (landmarks: amended by N10).
    - iOS `PlaceMap.Viewport` and web `Viewport` (`lib/placeMap.ts`) gain `insets` (default zero). B passes zero:
      its 052 start framing and label rules are unchanged.
 3. **Paris base in the metro language (A, B, C, D).** One helper per client shapes 051's/049's base for a scale,
    used by all four renderers: iOS `GeoShape.cityBase(_:unitsPerPt:)`, web `shapeCityBase(base, unitsPerPt)` in
    `lib/geoShape.ts`, returning `{water, parks}` paths. 056's pipeline and constants, no new ones:
-   - **Water** (the Seine, canals, lakes, ponds) is drawn **exactly as 056's lakes**: `shapeLake` (Douglas–Peucker
+   - *(Shore amended by N6: flat water, no shore; roads under water.)* **Water** (the Seine, canals, lakes, ponds) is drawn **exactly as 056's lakes**: `shapeLake` (Douglas–Peucker
      at `GEO_LAKE_TOLERANCE` 1.5 pt, rings under `GEO_MIN_LAKE` 12 pt across dropped, Chaikin × 3), filled
      `mapSea`, with a `GEO_SHORE` 1.5 pt `mapCoast` shore stroked on the same ring, round joins. So water keeps a
      fill and gains 056's shore; there is no sea in Paris. (Lake-light simplification, not the grid snap: the Seine
@@ -106,11 +105,12 @@ The design-system gallery tiles of A–D follow by themselves.
 | `background` (paper) | map paper, casings, halos | `#F9FAF5` | `#1A1A1A` | `#0E1913` |
 | `placeTint` | paper while a 056 pin is pending under Reduce Motion | `#E8EBE1` | `#252525` | `#16241B` |
 | `mapSea` | water fill (was `mapWater`) | `#C2D6E2` | `#263846` | `#18393A` |
-| `mapCoast` | water shore, 1.5 pt | `#6E93AC` | `#86ABC6` | `#6A9C97` |
+| `mapCoast` | ~~water shore~~: not on the city base (N6); France/world coasts and lakes only, unchanged | `#6E93AC` | `#86ABC6` | `#6A9C97` |
 | `mapPark` | park fill | `#E3EBD9` | `#202A20` | `#132A1C` |
 | `mapRoadColor` | roads | `#ECECE6` | `#2A2A2A` | `#1A2A21` |
 | `mapCardFadeY` / `mapCardFadeX(w)` | A's fades | 80 | clamp(48, 0.1·w, 112) | same |
-| `mapFade` | B's (and C's) fades | 20 | 20 | 20 |
+| `mapFade` | B's and C's layout band (unit, ±1.14 clip, insets): unchanged | 20 | 20 | 20 |
+| `mapFeather` (new, N7) | B's and C's visible fade, and their roundel inset | 40 | 40 | 40 |
 
 Web: `--color-map-sea`, `--color-map-coast`, `--color-map-park`, `--color-map-road`; `--map-water` /
 `--color-map-water` removed. Contrast (056): `mapSea` 1.43 / 1.44 / 1.44:1 on `background`, 1.24 / 1.27 / 1.29 on
@@ -123,16 +123,16 @@ Web: `--color-map-sea`, `--color-map-coast`, `--color-map-park`, `--color-map-ro
 ## Acceptance criteria
 | # | Criterion (observable) | Validated by |
 |---|---|---|
-| 1 | Hidden place card (Châtelet): `study.place` spans the screen's width (iOS 0…screen width ± 1 pt; web the stage width + 48 px, or the cap of AC 3) with no border, hairline or rounded corner; each of its four edges fades to the paper (the pixels on the slot's outermost row and column equal the paper) | UI (both, screenshot) |
+| 1 | Hidden place card (Châtelet): `study.place` spans the screen's width (iOS 0…screen width ± 1 pt; web the stage width + 48 px; no cap, N8) with no border, hairline or rounded corner; each of its four edges fades to the paper (the pixels on the slot's outermost row and column equal the paper) | UI (both, screenshot) |
 | 2 | Fitted view (1×), Paris fixture, frames 390×500, 1280×700 (web `md`: fades 126/80/112, N4) and 640×273 (web `md`: fades 49.14/49.14/64): every station dot centre lies in the clear area | unit (both) |
-| 3 | At 1× and at any zoom/pan the visible slot shows no point beyond ±1.6 units (Design notes N1, N4). 1600×700 frame, 80 top (iOS / narrow web): fades 80/80, `fadeX` 112, `s` = 270, slot width capped to 864, height uncapped, all fades as given. 390×500 (fades 80/80/48): `s` = 147, width uncapped, height capped to 470.4 (fades stay 80). 390×440: fades 79.2/79.2/48, `s` = 140.8, uncapped both ways. 640×420 web `md` (top would be 128): fades 75.6/75.6/64, `s` = 134.4, width capped to 430.08 (side fades 64), height uncapped. 640×273 web `md`: fades 49.14/49.14, `s` = 87.36, width capped to 279.552 with side fades 52.416 (= 0.6·s), height uncapped, reveal margin 43.68 | unit (both) |
+| 3 | *(amended 2026-12-23, N8)* The visible slot is the whole frame at every zoom (no cap). The base fade (N8): a base point at `max(|x|,|y|)` ≤ 1.2 units is uncovered, at ≥ 1.6 fully covered by paper, linear between, per axis. Fades and `s` (N4): 1600×700, 80 top (iOS / narrow web): fades 80/80/112, `s` = 270. 390×500: 80/80/48, `s` = 147. 390×440: 79.2/79.2/48, `s` = 140.8. 640×420 web `md` (top would be 128): 75.6/75.6/64, `s` = 134.4. 640×273 web `md`: 49.14/49.14/64, `s` = 87.36, reveal margin 43.68 | unit (both) |
 | 4 | Revealed wrong pick (Châtelet answer, a far pick): the framing keeps answer and pick ≥ the reveal margin `m` (N4: 44 on 390×500; 43.68 on 640×273) inside the clear area, and the zoom is ≥ 1; both names lie inside the clear area. On 640×273 a near pick (0.02 units away) zooms in past 1× (answer and pick ≥ 20 px apart on screen) | unit (both) |
 | 5 | On the hidden place card a drag starting in the screen's left 20 pt is the back swipe (038), not a pan | UI (iOS) |
-| 6 | Hidden zoomable map card (052, Châtelet): the 340 square has no border, hairline or radius; the map drawing fades over its outer 20 pt; `study.map.target`, the offered names and edge roundels are fully opaque; 052 AC 5 (start framing) still passes | UI (both, screenshot) + existing unit |
-| 7 | On A, B, C and D the water is `mapSea` with a 1.5 pt `mapCoast` shore, parks are `mapPark` with no outline; no `mapWater` token or `--map-water` variable remains | UI (screenshot, all three themes) + grep in review |
+| 6 | Hidden zoomable map card (052, Châtelet): the 340 square has no border, hairline or radius; *(amended N7)* the map drawing, dots included, fades linearly over its outer 40 pt (`mapFeather`; web 40/340 of the side); `study.map.target`, the offered names and edge roundels are fully opaque, each roundel centred where its stroke crosses 40 pt in; C (049) the same; 052 AC 5 (start framing) still passes | UI (both, screenshot) + existing unit |
+| 7 | *(amended N6)* On A, B, C and D the water is flat `mapSea` with no shore, roads pass under it (no road across a river), parks are `mapPark` with no outline; no `mapWater` token or `--map-water` variable remains | UI (screenshot, all three themes) + grep in review |
 | 8 | *(amended 2026-12-23, N5, manager)* `cityBase` / `shapeCityBase` on the shared Paris base fixture at buckets 1, 4 and 16: water rings under 12 pt across and park rings under 12 pt across are dropped; the rest go through the pipeline unchanged (no new step); iOS and web return the same ring and point counts per bucket (web, at 147 px/unit, polygons/rings/points: water 17/25/4080, 86/123/14852, 117/206/38808; parks 39/39/536, 242/246/5081, 269/293/15919). No turn-angle check: smoothness is judged on the renders by design-critic's blind A/B | unit (both, shared fixture) + critic |
 | 9 | Shapes are rebuilt only when the zoom bucket changes: zooming within one half octave reuses them; crossing into the next rebuilds them once | unit (both) |
-| 10 | Tracks, casings, dots, roads and landmarks are unchanged: line strokes use the payload's colours; the existing 049 / 051 / 052 layout unit tests pass untouched | unit (both, existing) |
+| 10 | Tracks, casings, dots, roads and landmarks are unchanged: line strokes use the payload's colours; the existing 049 / 051 / 052 layout unit tests pass untouched, except the roundel positions N7 moves (shared fixtures regenerated on both clients, still equal) | unit (both, existing) |
 | 11 | *(amended 2026-12-17)* One tap on a station dot of the place card reveals at once (no Inhale, no `placeTint`, no `study.place.selected`). A pin dropped on the 056 Paris place-it card (Eiffel Tower) shows 051's Inhale (screenshot while held); under Reduce Motion the whole card, map paper included, takes `placeTint` and the water, shores and parks keep their colours | UI (both, screenshot) |
 | 12 | Place card loading and error: the spinner (`study.place.loading`), or the error text + `study.place.retry`, centred in the slot, no border | UI (both) |
 | 13 | Unchanged screens: a neighbours strip card and a 056 France location card render as before (no regression) | UI (screenshot) |
@@ -182,7 +182,7 @@ value in the table above matches both clients today; fade sizes, shaping constan
 `minLake` 12, `grid` 6, `landTolerance` 0.25, `smoothing` 3, `zoomBucket`) are the shipped ones. Three points were
 ambiguous; these notes are binding.
 
-**N1. Slot cap, precisely (A only).** Decision 2's cap applies per side, in this order:
+**N1. Slot cap, precisely (A only).** *(Steps 2–4 superseded by N8: no cap; step 1 and 5 stand.)* Decision 2's cap applies per side, in this order:
 1. From the frame and its nominal fades (top 80, or 128 on web `md`+; bottom 80; sides `fadeX(frame width)`; top
    and bottom first shrunk to the frame's height, N4),
    compute the clear area, `s = min(clearW, clearH) / 2` and the fitted centre `c` (the clear area's centre). These
@@ -201,7 +201,7 @@ CSS variables on the `map-fade-*` utilities (`--map-fade-top`, `--map-fade-botto
 today). Both clients compute N1 in the viewport helper (`PlaceMap.Viewport` / `lib/placeMap.ts`), one function,
 unit-tested by AC 3.
 
-**N2. No shore along the base's clip.** Water rings clipped at ±1.6 (051 decision 5) have a straight edge there; its
+**N2. No shore along the base's clip.** *(Moot since N6: the city base has no shore.)* Water rings clipped at ±1.6 (051 decision 5) have a straight edge there; its
 shore must never be stroked. Stroke the shore clipped to the ±1.6 box inset by `GEO_SHORE` (1.5 pt, in units at the
 bucket); the fill is not clipped. Applies to A, B, D (C's square already ends at its own clip, but use the same
 helper). AC 7's screenshots: no straight blue line at any slot edge.
@@ -210,7 +210,7 @@ helper). AC 7's screenshots: no straight blue line at any slot edge.
 iOS the `StationMap.fade` pattern (two nested gradient masks on the drawing layers inside `PlaceMap`, only when it
 runs as a map card), web two nested SVG `<mask>`s as in `StationMap.svelte` (CSS `mask-image` on SVG children is
 not reliable in Chromium). Masked on B: parks, water + shores, roads, casings, tracks, dots. Unmasked: target ring,
-offered names, edge roundels, landmark labels. C stays as it is today (its dots unmasked; they sit inside its
+offered names, edge roundels, landmark labels. *(Dots: amended by N7, masked on B and C.)* C stays as it is today (its dots unmasked; they sit inside its
 ±1.14 clip). B and C both: no clip shape, no stroke, no radius.
 
 **N4. Short slots (amended 2026-12-23, after the web build).** The nominal fades assume a tall slot: at 1280 × 800
@@ -235,7 +235,7 @@ Worked numbers (frame = the slot the map gets; `s` = px/pt per unit at 1×; the 
 A short iOS slot (iPhone SE, 375 × ≈300) gets 54/54/48: clear 279 × 192, `s` = 96 (was 70).
 Web 1280 × 900 (QA's size): `md:h-dvh` gives the slot +180 over `h-study` (720 → 900).
 
-**N5. Folds in thin water and parks (AC 8, amended 2026-12-23).** At low zoom a canal or a narrow Seine arm is
+**N5. Folds in thin water and parks (AC 8, amended 2026-12-23).** *(The canal-as-a-line reading is superseded by N6: with no shore a collapsed ring draws nothing; the shaping and AC 8 counts are unchanged.)* At low zoom a canal or a narrow Seine arm is
 thinner than the 1.5 pt Douglas–Peucker step, and a thin park strip snaps both sides onto one grid line: the ring
 collapses into a zero-width out-and-back, a 180° reversal Chaikin cannot round. No new pipeline step: what this draws
 is right. A collapsed water ring has no fill and its 1.5 pt shore (round joins, round caps) draws it as a 1.5 pt line
@@ -248,6 +248,55 @@ a fold (previous and next points within `GEO_SHORE` of each other), which still 
 the city base's water.
 
 *Manager, 2026-12-23:* the fold rule above does not hold on the fixture (web measured park folds 6–24 pt wide from the grid snap, real 91–117° park corners from the final DP pass, and 144–173° water spikes with 2–7 pt gaps). A turn-angle proxy is dropped from AC 8: the drawing is right as specified, parity between clients is the count check, and smoothness is judged on the renders (blind A/B). Any visible kink the critic finds goes to backlog 165.
+
+**After the blind A/B (2026-12-23, design-critic: blend 3/4/3/2/4 vs boxed 3/2/4/4/3, failed the ship bar).**
+N6–N10 are binding and replace whatever above contradicts them. Nothing here adds an SVG mask, a per-frame mask
+update or a shaping step (the web reviewer's WebKit cost note): two existing masks change stop values, one CSS
+variable set goes away, and the base fade is four gradient rects.
+
+**N6. City water is flat; roads go under it (A, B, C, D; critic items 4–8 and the water-style question).** One style
+in every theme: water is `mapSea` fill only, **no shore** on the city base (France/world, E, unchanged: they keep
+`mapCoast` coasts and lake shores). Draw order becomes parks → roads → water → (N8 base fade) → casings → tracks →
+dots → marks → names. Why: the shore was the source of the stub/dash "debris" (a collapsed ring stroked), the
+outlined squiggle lakes, the dark-mode clash with the sky-blue lines (3bis, 13), and the lines crossing labels; without it
+a collapsed ring draws nothing and a small lake is a filled blob. Roads under the water remove the white bridge ticks
+and keep the rivers continuous. Shaping (`cityBase` / `shapeCityBase`) is unchanged, so AC 8's counts stand; the
+renderers just skip the shore stroke (iOS: drop the `mapCoast` stroke in the city-base drawing; web: drop the shore
+`<path>`s). N2's shore clip helper can go.
+
+**N7. Square maps (B and C): a 40 pt feather, dots inside it, roundels at its inner edge (critic items 1–2).**
+- New constant `mapFeather` = 40 (iOS `Theme.Station.mapFeather`; web `MAP_FEATHER` = 40, scaled as
+  `40 · side / 340` where the square shrinks). The visible fade is linear, 0 at the square's edge → 1 at 40 in, on
+  all four sides, two nested masks as today (iOS `StationMap.squareFade` band = `mapFeather / side`; web the two
+  `<mask>` gradients' stops at `mapFeather / side`). `mapFade` (20) stays the **layout** band: `unit` (150),
+  `inner`, the ±1.14 server clip, 052's window inset: no scale change.
+- Masked, B and C alike, every state (front, revealed, panned, zoomed): parks, water, roads, casings, tracks **and
+  dots** (C's dots move into the masked group so the C → B swap matches). Unmasked: target ring, offered names,
+  neighbour and place labels, edge roundels.
+- Roundels: the one layout change. "Where its stroke crosses into the fade band" now means the square inset by
+  `mapFeather` (40), not `mapFade` (20); same per-crossing order and 10 pt inward steps, same collision rules. So
+  every roundel sits on a fully opaque stroke and the line fades out beyond it. Regenerate the 049/052 roundel
+  fixtures on both clients (AC 10, AC 24 of 049 still require equal results).
+
+**N8. The place map's base fades itself; no slot cap (A and B; critic item 9, replaces N1 steps 2–4).** The visible
+slot is always the whole frame, at every zoom, with N4's fades (shrunk top/bottom, nominal `fadeX` sides); web drops
+`--map-cut-*`, iOS frames `PlaceMap` at the whole frame again. The base's straight ±1.6 clip is hidden in the map's
+own space instead: right after the water, draw four paper-coloured rects (the card's `background`; A never tints, N
+"Inhale scope") in **unit coordinates**, one per side, each a linear gradient from clear at 1.2 units to paper at 1.6
+(e.g. left: x −1.6…−1.2, y −1.6…1.6, paper at −1.6). They sit under casings, tracks and dots, transform with the map
+(no per-frame work) and cost four fills. Every station is within ±1 at 1× (decision 2), so tracks never meet them;
+the clear area at 1× is unaffected on the iPhone (the base is still ≥ 67 % at the frame's edge, inside its fade).
+Pan clamp: 051's formula on the fitted view (decision 2), measured on the frame.
+
+**N9. Web `md`+ place card: landscape and steady (critic item 9).** Revert N4's `md:h-dvh` to `md:h-study` (no
+column jump between cards). With N8 the slot is the full 640 × 273 (at 1280 × 800) again: fades 49.14/49.14/64,
+`s` = 87.36, `m` = 43.68 (N4's first row, now uncut). The wrong-state reveal zooms in and fills the landscape slot.
+At 1× the network is a ~175 px island in the strip; accepted, it is the whole network on a short stage.
+
+**N10. Landmark labels on A (critic item 3).** Landmark labels' bounds are the visible slot inset by
+`placeFadeMin` (24) on every side, not the clear area: a landmark in a fade keeps its label (opaque, with its halo)
+as long as its box is ≥ 24 from the frame's edge. Revealed station names stay in the clear area (decision 2).
+Check: NOTRE-DAME is labelled on the iOS place wrong state (Châtelet, pick Les Halles), all three themes.
 
 **Inhale scope (confirmed).** A never pends: a dot tap answers and reveals at once (`placeStationTapped` →
 reveal, medium impact, as on main). Inhale and its Reduce Motion `placeTint` fallback exist only on a free pin
