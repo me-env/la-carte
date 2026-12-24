@@ -611,6 +611,16 @@ final class StationMapUITests: XCTestCase {
     let block = el(app, answer)
     XCTAssertTrue(block.exists, "\(what): \(answer) missing", file: file, line: line)
     XCTAssertGreaterThanOrEqual(block.frame.minY, m.maxY + 8, "\(what): \(answer) not under the map", file: file, line: line)
+    // Spec 057 AC 6: no border, hairline or radius: the square's outermost rows and columns are the paper (the drawing
+    // fades to 0 at the edge), 9 points along each side 0.5 pt inside, corners included.
+    let paper = Palette.of(XCUIDevice.shared.appearance).background
+    var checks: [(String, CGPoint, RGB)] = []
+    for k in 0...8 {
+      let t = CGFloat(k) / 8, x = m.minX + 0.5 + t * (m.width - 1), y = m.minY + 0.5 + t * (m.height - 1)
+      checks += [("top \(k)", CGPoint(x: x, y: m.minY + 0.5), paper), ("bottom \(k)", CGPoint(x: x, y: m.maxY - 0.5), paper),
+                 ("left \(k)", CGPoint(x: m.minX + 0.5, y: y), paper), ("right \(k)", CGPoint(x: m.maxX - 0.5, y: y), paper)]
+    }
+    waitForColors(app, checks, context: "\(what): square edges (057 AC 6)", timeout: 2, file: file, line: line)
   }
 
   /// The station's name is nowhere on screen before reveal (only "?" in the slot).

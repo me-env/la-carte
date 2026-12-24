@@ -1,14 +1,52 @@
 import APIClient
-import CoreGraphics
-import Foundation
+import SwiftUI
 
 extension PlaceMap {
+  /// How far the network map's base layers reach, ±units (spec 051 decision 5's clip).
+  nonisolated static let baseBound = 1.6
+
+  /// One side of the base fade (spec 057 N8), in units: `rect` shades from paper at `paper` to clear at `clear`.
+  struct BaseFadeBand {
+    var rect: CGRect
+    var paper: CGPoint
+    var clear: CGPoint
+  }
+
+  /// Four paper gradients that hide the base's straight clip in map space, clear at 1.2 units, paper at `baseBound`:
+  /// drawn over the water, under the tracks (every station is within ±1), they move with the map at no cost per frame.
+  nonisolated static let baseFade: [BaseFadeBand] = {
+    let (edge, start) = (baseBound, 1.2)
+    let (band, full) = (edge - start, 2 * edge)
+    return [
+      BaseFadeBand(
+        rect: CGRect(x: -edge, y: -edge, width: band, height: full), paper: CGPoint(x: -edge, y: 0),
+        clear: CGPoint(x: -start, y: 0)
+      ),
+      BaseFadeBand(
+        rect: CGRect(x: start, y: -edge, width: band, height: full), paper: CGPoint(x: edge, y: 0),
+        clear: CGPoint(x: start, y: 0)
+      ),
+      BaseFadeBand(
+        rect: CGRect(x: -edge, y: -edge, width: full, height: band), paper: CGPoint(x: 0, y: -edge),
+        clear: CGPoint(x: 0, y: -start)
+      ),
+      BaseFadeBand(
+        rect: CGRect(x: -edge, y: start, width: full, height: band), paper: CGPoint(x: 0, y: edge),
+        clear: CGPoint(x: 0, y: start)
+      ),
+    ]
+  }()
+
   /// What part of the network a place map shows (spec 051 decision 6), pure so the web's `placeMap.ts` can match it
-  /// case for case (AC 22). Unit point `p` is drawn at `mid + (p − center) · scale`, `scale = min(width, height) / 2 ·
-  /// zoom`: at 1× and `center` (0, 0) the whole network fits the frame (the fitted view).
+  /// case for case (AC 22). Unit point `p` is drawn at `mid + (p − center) · scale`, `mid` the clear area's centre,
+  /// `scale = min(clear width, clear height) / 2 · zoom`: at 1× and `center` (0, 0) the whole network fits the clear
+  /// area (the fitted view). The clear area is the frame inset by its fades (spec 057 decision 2), the whole frame
+  /// without them.
   public struct Viewport: Equatable, Sendable {
     /// The map's frame, in points.
     public var size: CGSize
+    /// The frame's fades: drawing and hit testing use the whole frame, the fit and every framing the clear area.
+    public var insets: EdgeInsets
     public var zoom: CGFloat
     /// The unit point at the frame's middle.
     public var center: CGPoint
@@ -25,10 +63,11 @@ extension PlaceMap {
     }
 
     public init(
-      size: CGSize, zoom: CGFloat = 1, center: CGPoint = .zero, maxZoom: CGFloat = Theme.Station.placeMaxZoom,
-      clamp: Clamp = .cover
+      size: CGSize, insets: EdgeInsets = EdgeInsets(), zoom: CGFloat = 1, center: CGPoint = .zero,
+      maxZoom: CGFloat = Theme.Station.placeMaxZoom, clamp: Clamp = .cover
     ) {
       self.size = size
+      self.insets = insets
       self.zoom = zoom
       self.center = center
       self.maxZoom = maxZoom
@@ -37,19 +76,40 @@ extension PlaceMap {
 
     /// A tap selects the nearest dot this close: half a 44 pt target, whatever the dot's drawn size.
     static let hitRadius: CGFloat = 22
-    /// What the reveal framing keeps clear around the answer and the pick.
+    /// What the reveal framing keeps clear around the answer and the pick, at most.
     static let framingMargin: CGFloat = 44
 
+    /// The frame inset by its fades.
+    var clear: CGRect {
+      CGRect(
+        x: insets.leading, y: insets.top, width: max(size.width - insets.leading - insets.trailing, 0),
+        height: max(size.height - insets.top - insets.bottom, 0)
+      )
+    }
+    /// Where `center` is drawn: the clear area's centre.
+    var mid: CGPoint { CGPoint(x: clear.midX, y: clear.midY) }
     /// Points per unit at 1×.
-    var fittedScale: CGFloat { min(size.width, size.height) / 2 }
+    var fittedScale: CGFloat { min(clear.width, clear.height) / 2 }
     var scale: CGFloat { fittedScale * zoom }
+    /// One screen point in units at the zoom's half-octave bucket: what base layers are shaped for (spec 056, 057), so
+    /// they're rebuilt as the map zooms, never per frame.
+    var unitsPerPt: Double { 1 / (fittedScale * GeoShape.zoomBucket(zoom)) }
+    /// The reveal framing's margin (spec 057 N4): `framingMargin`, less in a small clear area, so the room left around
+    /// the centre is never negative.
+    var revealMargin: CGFloat { min(Self.framingMargin, min(clear.width, clear.height) / 4) }
+    /// Where landmark labels must lie (spec 057 N10): with fades, `placeFadeMin` inside the frame, a fade included (a
+    /// landmark there keeps its label); without, `placeLabelInset` inside it.
+    var landmarkBounds: CGRect {
+      let inset = insets == EdgeInsets() ? Theme.Station.placeLabelInset : Theme.Station.placeFadeMin
+      return CGRect(origin: .zero, size: size).insetBy(dx: inset, dy: inset)
+    }
 
     func point(_ x: Double, _ y: Double) -> CGPoint {
-      CGPoint(x: size.width / 2 + (x - center.x) * scale, y: size.height / 2 + (y - center.y) * scale)
+      CGPoint(x: mid.x + (x - center.x) * scale, y: mid.y + (y - center.y) * scale)
     }
 
     func unit(_ point: CGPoint) -> CGPoint {
-      CGPoint(x: center.x + (point.x - size.width / 2) / scale, y: center.y + (point.y - size.height / 2) / scale)
+      CGPoint(x: center.x + (point.x - mid.x) / scale, y: center.y + (point.y - mid.y) / scale)
     }
 
     /// Zoomed by `factor`, the unit point under `anchor` staying under it (a pinch's fingers, the web's pointer).
@@ -57,9 +117,7 @@ extension PlaceMap {
       let fixed = unit(anchor)
       var next = self
       next.zoom = min(max(zoom * factor, 1), maxZoom)
-      next.center = CGPoint(
-        x: fixed.x - (anchor.x - size.width / 2) / next.scale, y: fixed.y - (anchor.y - size.height / 2) / next.scale
-      )
+      next.center = CGPoint(x: fixed.x - (anchor.x - mid.x) / next.scale, y: fixed.y - (anchor.y - mid.y) / next.scale)
       return next.clamped()
     }
 
@@ -71,9 +129,9 @@ extension PlaceMap {
       return next.clamped()
     }
 
-    /// Zoom within 1…`maxZoom`; then `cover`: the fitted view's frame always covers the frame, so the map never leaves
-    /// it (as a scroll view's content): at 1× nothing pans, at 16× every station can be brought to the middle; or
-    /// `center`: the centre within −1…1.
+    /// Zoom within 1…`maxZoom`; then `cover`: the frame never shows what the fitted view doesn't (as a scroll view's
+    /// content): at 1× nothing pans, at 16× every station can be brought to the
+    /// middle; or `center`: the centre within −1…1.
     func clamped() -> Viewport {
       var next = self
       next.zoom = min(max(zoom, 1), maxZoom)
@@ -83,10 +141,32 @@ extension PlaceMap {
       }
       guard fittedScale > 0 else { return next }
       let slack = 1 - 1 / next.zoom
-      let limitX = size.width / 2 / fittedScale * slack
-      let limitY = size.height / 2 / fittedScale * slack
-      next.center = CGPoint(x: min(max(center.x, -limitX), limitX), y: min(max(center.y, -limitY), limitY))
+      func limit(_ value: CGFloat, _ mid: CGFloat, _ length: CGFloat) -> CGFloat {
+        min(max(value, -mid / fittedScale * slack), (length - mid) / fittedScale * slack)
+      }
+      next.center = CGPoint(x: limit(center.x, mid.x, size.width), y: limit(center.y, mid.y, size.height))
       return next
+    }
+
+    /// A place map's fades in a `frame` with these `nominal` ones (spec 057 N4, N8): the top and bottom shrink with a
+    /// short frame, to `max(placeFadeMin, placeFadeFraction · height)`; the sides stay nominal.
+    public static func fades(in frame: CGSize, nominal: EdgeInsets) -> EdgeInsets {
+      let short = max(Theme.Station.placeFadeMin, Theme.Station.placeFadeFraction * frame.height)
+      var fades = nominal
+      fades.top = min(fades.top, short)
+      fades.bottom = min(fades.bottom, short)
+      return fades
+    }
+
+    /// A place card's start view (spec 057 N15): centred on the fitted centre, zoomed until the base's ±1.6 square
+    /// reaches the frame's longer side, `z0 = max(1, max(W, H) / (3.2 · s))`, so a wide slot starts filled. An iPhone's
+    /// slot starts at 1×, the fitted view.
+    static func placeStart(size: CGSize, insets: EdgeInsets) -> Viewport {
+      let fitted = Viewport(size: size, insets: insets)
+      let reach = 2 * PlaceMap.baseBound * fitted.fittedScale
+      return Viewport(
+        size: size, insets: insets, zoom: reach > 0 ? max(1, max(size.width, size.height) / reach) : 1
+      ).clamped()
     }
 
     /// A station map card's start framing (spec 052 decision 4): centred on the asked station, at the zoom that puts
@@ -118,16 +198,16 @@ extension PlaceMap {
     }
 
     /// The revealed view (spec 051 decision 7, as the manager amended it): centred on the answer and the pick, at the
-    /// largest zoom that keeps both `framingMargin` inside the frame, so a near miss zooms in until the two marks stand
-    /// apart; the answer alone (no pick, or right) keeps the current zoom. Then clamped.
+    /// largest zoom that keeps both `revealMargin` inside the clear area, so a near miss zooms in until the two marks
+    /// stand apart; the answer alone (no pick, or right) keeps the current zoom. Then clamped.
     func framing(answer: NetworkMapStation, pick: NetworkMapStation?) -> Viewport {
       let other = pick ?? answer
       let middle = CGPoint(x: (answer.x + other.x) / 2, y: (answer.y + other.y) / 2)
       func fit(_ half: CGFloat, _ offset: Double) -> CGFloat {
-        offset == 0 ? .infinity : (half - Self.framingMargin) / (abs(offset) * fittedScale)
+        offset == 0 ? .infinity : (half - revealMargin) / (abs(offset) * fittedScale)
       }
       var next = self
-      let fitted = min(fit(size.width / 2, answer.x - middle.x), fit(size.height / 2, answer.y - middle.y))
+      let fitted = min(fit(clear.width / 2, answer.x - middle.x), fit(clear.height / 2, answer.y - middle.y))
       next.zoom = fitted.isInfinite ? zoom : fitted
       next.center = middle
       return next.clamped()
@@ -135,12 +215,12 @@ extension PlaceMap {
   }
 
   // The label rule, the same as the web's `placeLabels` (all in frame points; a box "clears" another when they don't
-  // overlap):
+  // overlap; "the clear area" is the frame inset by its fades, spec 057):
   // 1. Landmarks (from `placeMinPlaceZoom`, minus the card's hidden ones), in server order, each centred on its point:
-  //    kept only if its box lies inside the frame inset by `placeLabelInset`, clears every station dot's box grown by
+  //    kept only if its box lies inside `Viewport.landmarkBounds` (spec 057 N10), clears every station dot's box grown by
   //    `placeDotClearance`, and, grown by `placeLabelClearance`, clears every drawn mark and every landmark kept before.
   // 2. Revealed names, the answer's then the pick's, on the first side (right, left, above, below, then the diagonals)
-  //    that is inside the frame and clear of the other marks (and, the pick, the answer's name), of the tracks and of
+  //    that is inside the clear area and clear of the other marks (and, the pick, the answer's name), of the tracks and of
   //    the landmarks; else inside, clear of the marks and with the least track length under it (first on ties); else
   //    inside; else the first side.
   // 3. A landmark whose box, grown by `placeLabelClearance`, overlaps a name is dropped.
@@ -284,7 +364,7 @@ extension PlaceMap {
       let c = viewport.point(place.x, place.y)
       let size = measure(place.name)
       let box = CGRect(x: c.x - size.width / 2, y: c.y - size.height / 2, width: size.width, height: size.height)
-      guard isInside(box, viewport.size, inset: Theme.Station.placeLabelInset),
+      guard isInside(box, viewport.landmarkBounds),
         !dots.contains(where: { overlaps(box, $0) }),
         isClear(box, of: marks + kept.map(\.box))
       else { continue }
@@ -293,15 +373,18 @@ extension PlaceMap {
     return kept
   }
 
-  /// Step 2: the revealed names (the answer's, and a wrong pick's), each beside its mark.
+  /// Step 2: the revealed names (the answer's, and a wrong pick's), each beside its mark, in the clear area of a
+  /// `frame` with these fades.
   nonisolated static func revealLabels(
-    frame: CGSize, answer: LabelMark, pick: LabelMark?, tracks: [TrackSegment] = [], landmarks: [CGRect] = []
+    frame: CGSize, insets: EdgeInsets = EdgeInsets(), answer: LabelMark, pick: LabelMark?,
+    tracks: [TrackSegment] = [], landmarks: [CGRect] = []
   ) -> (answer: CGRect, pick: CGRect?) {
-    let a = chooseSide(answer, LabelSide.allCases, frame, avoid: pick.map { [$0.box] } ?? [], tracks, landmarks)
+    let bounds = Viewport(size: frame, insets: insets).clear
+    let a = chooseSide(answer, LabelSide.allCases, bounds, avoid: pick.map { [$0.box] } ?? [], tracks, landmarks)
     guard let pick else { return (a.box, nil) }
     let away = a.side.opposite
     let order = [away] + LabelSide.allCases.filter { $0 != away }
-    let p = chooseSide(pick, order, frame, avoid: [answer.box, a.box], tracks, landmarks)
+    let p = chooseSide(pick, order, bounds, avoid: [answer.box, a.box], tracks, landmarks)
     return (a.box, p.box)
   }
 
@@ -315,7 +398,7 @@ extension PlaceMap {
     let candidates = visiblePlaces(map, hidden: hidden, viewport: viewport, measure: measure, marks: marks)
     guard let answer else { return (candidates, nil, nil) }
     let names = revealLabels(
-      frame: viewport.size, answer: answer, pick: pick, tracks: trackSegments(map, viewport),
+      frame: viewport.size, insets: viewport.insets, answer: answer, pick: pick, tracks: trackSegments(map, viewport),
       landmarks: candidates.map(\.box)
     )
     let nameBoxes = [names.answer] + (names.pick.map { [$0] } ?? [])
@@ -324,11 +407,11 @@ extension PlaceMap {
 
   /// Step 2 for one name: the first side by the tiers of the rule.
   private nonisolated static func chooseSide(
-    _ mark: LabelMark, _ order: [LabelSide], _ frame: CGSize, avoid: [CGRect], _ tracks: [TrackSegment],
+    _ mark: LabelMark, _ order: [LabelSide], _ bounds: CGRect, avoid: [CGRect], _ tracks: [TrackSegment],
     _ landmarks: [CGRect]
   ) -> (side: LabelSide, box: CGRect) {
     let options = order.map { (side: $0, box: labelRect(mark, $0)) }
-    let fits = options.filter { isInside($0.box, frame) }
+    let fits = options.filter { isInside($0.box, bounds) }
     let clear = fits.filter { isClear($0.box, of: avoid) }
     let open = clear.filter { option in
       isClear(option.box, of: landmarks)
@@ -378,7 +461,7 @@ extension PlaceMap {
     for name in names {
       let own = dots[name]
       let dotBox = markRect(center: own, diameter: diameter)
-      guard isInside(dotBox, viewport.size), isClear(dotBox, of: [targetBox]) else { continue }
+      guard isInside(dotBox, frame), isClear(dotBox, of: [targetBox]) else { continue }
       let others = nearby.filter { $0 != name }.map { dots[$0] }
       let marks = [targetBox] + roundels + placed.map(\.box) + others.map { markRect(center: $0, diameter: diameter) }
       let mark = LabelMark(center: own, diameter: diameter, size: measure(map.stations[name].name))
@@ -386,7 +469,7 @@ extension PlaceMap {
       let sides = LabelSide.allCases.filter { $0.faces(away) } + LabelSide.allCases.filter { !$0.faces(away) }
       let valid = sides.map { labelRect(mark, $0) }.filter { box in
         let ownRing = distance(own, box) - diameter / 2
-        return isInside(box, viewport.size, inset: Theme.Station.placeLabelInset)
+        return isInside(box, frame, inset: Theme.Station.placeLabelInset)
           && isClear(box, of: marks)
           && others.allSatisfy { distance($0, box) - diameter / 2 >= ownRing + 1 }
           && distance(targetDot, box) - Theme.Station.mapTarget / 2 >= ownRing + Theme.Station.mapNameTargetMargin
@@ -404,51 +487,119 @@ extension PlaceMap {
     return placed
   }
 
-  /// 049's roundels for a card's window (`StationMap.Layout`, in its 340 pt square) on this view of the network map
-  /// (spec 052 "Roundels"): a roundel's centre `p` is the window point `w = (p − 170) / 150`, drawn at
-  /// `viewport.point(origin + w · halfWidth)`, then snapped to the nearest point of its own line's drawn strokes. It is
-  /// dropped when that point is over 4 pt away or the roundel isn't inside the frame inset by 2 pt.
-  nonisolated static func startRoundels(
-    _ roundels: [StationMap.Layout.Roundel], map: NetworkMap, viewport: Viewport, origin: CGPoint, halfWidth: CGFloat
-  ) -> [StationMap.Layout.Roundel] {
+  /// The network's map as drawn at this view, for `StationMap.edgeRoundels` (spec 057 N11): every edge's lines at the
+  /// drawn width (049's offsets), every station's dot and the target's ring; a station is drawn when its point lies in
+  /// the frame.
+  nonisolated static func roundelScene(
+    _ map: NetworkMap, viewport: Viewport, target: Int, inner: CGRect
+  ) -> StationMap.RoundelScene {
     let stroke = Theme.Station.placeSize(Theme.Station.placeStroke, zoom: viewport.zoom)
-    let frame = CGRect(origin: .zero, size: viewport.size).insetBy(dx: 2, dy: 2)
-    return roundels.compactMap { roundel in
-      let w = CGPoint(
-        x: (roundel.rect.midX - StationMap.Layout.center.x) / StationMap.Layout.unit,
-        y: (roundel.rect.midY - StationMap.Layout.center.y) / StationMap.Layout.unit
-      )
-      let p = viewport.point(origin.x + w.x * halfWidth, origin.y + w.y * halfWidth)
-      var nearest: (point: CGPoint, distance: CGFloat)?
-      for edge in map.edges {
-        guard let k = edge.lines.firstIndex(of: roundel.line.line) else { continue }
-        let a = map.stations[edge.a], b = map.stations[edge.b]
-        let flat = [a.x, a.y] + edge.points + [b.x, b.y]
-        let track = stride(from: 0, to: flat.count - 1, by: 2).map { viewport.point(flat[$0], flat[$0 + 1]) }
-        let offset = (CGFloat(k) - CGFloat(edge.lines.count - 1) / 2) * stroke
-        let points = StationMap.Layout.offset(track, by: offset)
-        for (s, t) in zip(points, points.dropFirst()) {
-          let q = closest(p, s, t)
-          let d = hypot(q.x - p.x, q.y - p.y)
-          if d < nearest?.distance ?? .infinity { nearest = (q, d) }
-        }
+    let dot = Theme.Station.placeSize(Theme.Station.placeDot, zoom: viewport.zoom)
+    let frame = CGRect(origin: .zero, size: viewport.size)
+    let colors = Dictionary(map.lines.map { ($0.line, $0) }, uniquingKeysWith: { first, _ in first })
+    let dots = map.stations.map { viewport.point($0.x, $0.y) }
+    var strokes: [StationMap.Layout.Stroke] = []
+    for (index, edge) in map.edges.enumerated() {
+      let a = map.stations[edge.a], b = map.stations[edge.b]
+      let flat = [a.x, a.y] + edge.points + [b.x, b.y]
+      let track = stride(from: 0, to: flat.count - 1, by: 2).map { viewport.point(flat[$0], flat[$0 + 1]) }
+      for (k, line) in edge.lines.enumerated() {
+        strokes.append(
+          StationMap.Layout.Stroke(
+            line: colors[line] ?? TransitLine(line: line, color: "#888888", textColor: "#FFFFFF"), edge: index,
+            points: StationMap.Layout.offset(track, by: (CGFloat(k) - CGFloat(edge.lines.count - 1) / 2) * stroke),
+            isShared: edge.lines.count > 1
+          )
+        )
       }
-      guard let nearest, nearest.distance <= 4 else { return nil }
-      let rect = CGRect(
-        x: nearest.point.x - roundel.rect.width / 2, y: nearest.point.y - roundel.rect.height / 2,
-        width: roundel.rect.width, height: roundel.rect.height
-      )
-      return frame.contains(rect) ? StationMap.Layout.Roundel(line: roundel.line, rect: rect) : nil
     }
+    let rings = dots.map { markRect(center: $0, diameter: dot) }
+    return StationMap.RoundelScene(
+      frame: frame, inner: inner, strokes: strokes, edges: map.edges,
+      dots: rings + [markRect(center: dots[target], diameter: Theme.Station.mapTarget)], target: dots[target],
+      isInside: { frame.contains(dots[$0]) }
+    )
   }
 
-  /// The point of the segment `a`–`b` nearest `p`.
-  private nonisolated static func closest(_ p: CGPoint, _ a: CGPoint, _ b: CGPoint) -> CGPoint {
-    let dx = b.x - a.x, dy = b.y - a.y
-    let length = dx * dx + dy * dy
-    guard length > 0 else { return a }
-    let t = min(max(((p.x - a.x) * dx + (p.y - a.y) * dy) / length, 0), 1)
-    return CGPoint(x: a.x + t * dx, y: a.y + t * dy)
+  /// The lines of the edges at `station`, in `lines` order.
+  private nonisolated static func lines(at station: Int, _ map: NetworkMap, _ lines: [TransitLine]) -> [TransitLine] {
+    let at = Set(map.edges.filter { $0.a == station || $0.b == station }.flatMap(\.lines))
+    return lines.filter { at.contains($0.line) }
+  }
+
+  /// A station map card's roundels at its start framing (spec 057 N11), in placement order: `served`, the asked
+  /// station's lines (in the card's `lines` order), then, clear of its offered names and landmarks (placed clear of the
+  /// served ones), the card's `others`. They sit where the lines cross the frame inset by `mapFeather`, scaled to the frame.
+  nonisolated static func cardRoundels(
+    _ map: NetworkMap, card: TransitMap, target: Int, names: [Int], hidden: [String], viewport: Viewport,
+    measure: StationMap.Layout.Measure
+  ) -> (served: [StationMap.Layout.Roundel], others: [StationMap.Layout.Roundel]) {
+    let side = min(viewport.size.width, viewport.size.height)
+    let inset = Theme.Station.mapFeather * side / StationMap.Layout.side
+    let inner = CGRect(origin: .zero, size: viewport.size).insetBy(dx: inset, dy: inset)
+    let scene = roundelScene(map, viewport: viewport, target: target, inner: inner)
+    let own = lines(at: target, map, card.lines)
+    let served = StationMap.edgeRoundels(scene, lines: own, isServed: true, taken: [])
+    let labels = drawnLabels(
+      map, viewport: viewport, target: target, names: names, answer: nil, pick: nil, hidden: hidden,
+      roundels: served.map(\.rect), measure: measure
+    )
+    let others = StationMap.edgeRoundels(
+      scene, lines: card.lines.filter { !own.contains($0) }, isServed: false,
+      taken: served.map(\.rect) + labels.names.map(\.box) + labels.places.map(\.box)
+    )
+    return (served, others)
+  }
+
+  /// A revealed place card's roundels (spec 057 N11, N13) at its settled framing: where lines run out of the clear
+  /// area, the answer's lines (`served`) first, all clear of its labels and marks, which keep their places. None at 1×: no line
+  /// crosses the clear area's edge there.
+  nonisolated static func revealRoundels(
+    _ map: NetworkMap, viewport: Viewport, answer: Int, pick: Int?, hidden: [String],
+    measure: StationMap.Layout.Measure
+  ) -> (served: [StationMap.Layout.Roundel], others: [StationMap.Layout.Roundel]) {
+    let scene = roundelScene(map, viewport: viewport, target: answer, inner: viewport.clear)
+    let labels = drawnLabels(
+      map, viewport: viewport, target: nil, names: [], answer: answer, pick: pick, hidden: hidden, roundels: [],
+      measure: measure
+    )
+    let pickMark = pick.map {
+      markRect(center: viewport.point(map.stations[$0].x, map.stations[$0].y), diameter: pickDiameter)
+    }
+    let taken = [labels.answer, labels.pick, pickMark].compactMap(\.self) + labels.places.map(\.box)
+    let own = lines(at: answer, map, map.lines)
+    let served = StationMap.edgeRoundels(scene, lines: own, isServed: true, taken: taken)
+    let others = StationMap.edgeRoundels(
+      scene, lines: map.lines.filter { !own.contains($0) }, isServed: false, taken: taken + served.map(\.rect)
+    )
+    return (served, others)
+  }
+
+  /// A wrong pick's mark, its halo included.
+  nonisolated static var pickDiameter: CGFloat { Theme.Station.placeSelected + 2 * Theme.Station.placeSelectedHalo }
+
+  /// What a map draws at this view, by the label rules: its landmarks, a revealed place card's answer and pick names,
+  /// a station map card's offered names. A station map card's target, `roundels` and names go first; landmarks keep
+  /// clear of them.
+  nonisolated static func drawnLabels(
+    _ map: NetworkMap, viewport: Viewport, target: Int?, names: [Int], answer: Int?, pick: Int?, hidden: [String],
+    roundels: [CGRect], measure: StationMap.Layout.Measure
+  ) -> (places: [PlaceLabel], answer: CGRect?, pick: CGRect?, names: [PlaceLabel]) {
+    func point(_ index: Int) -> CGPoint { viewport.point(map.stations[index].x, map.stations[index].y) }
+    func mark(_ index: Int, diameter: CGFloat) -> LabelMark {
+      LabelMark(center: point(index), diameter: diameter, size: measure.label(map.stations[index].name))
+    }
+    let offered =
+      target.map {
+        offeredNames(map, names: names, target: $0, viewport: viewport, roundels: roundels, measure: measure.label)
+      } ?? []
+    let marks = target.map { [markRect(center: point($0), diameter: Theme.Station.mapTarget)] } ?? []
+    let labels = placeLabels(
+      map, hidden: hidden, viewport: viewport, measure: { measure.place($0.uppercased()) },
+      answer: answer.map { mark($0, diameter: Theme.Station.mapTarget) },
+      pick: pick.map { mark($0, diameter: pickDiameter) }, marks: marks + roundels + offered.map(\.box)
+    )
+    return (labels.places, labels.answer, labels.pick, offered)
   }
 
   /// From `p` to the nearest point of the box (0 inside it).
@@ -461,8 +612,9 @@ extension PlaceMap {
     r.minX < s.maxX && s.minX < r.maxX && r.minY < s.maxY && s.minY < r.maxY
   }
 
-  private nonisolated static func isInside(_ r: CGRect, _ frame: CGSize, inset: CGFloat = 0) -> Bool {
-    r.minX >= inset && r.minY >= inset && r.maxX <= frame.width - inset && r.maxY <= frame.height - inset
+  private nonisolated static func isInside(_ r: CGRect, _ bounds: CGRect, inset: CGFloat = 0) -> Bool {
+    r.minX >= bounds.minX + inset && r.minY >= bounds.minY + inset && r.maxX <= bounds.maxX - inset
+      && r.maxY <= bounds.maxY - inset
   }
 
   /// Clear of every box, with `placeLabelClearance` between.

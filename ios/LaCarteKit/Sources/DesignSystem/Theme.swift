@@ -142,6 +142,10 @@ public enum Theme {
     public static let mapRoundelFont = Font.caption.weight(.semibold)
     /// The fade band around the window: −1…1 maps into the square inset by it.
     public static let mapFade: CGFloat = 20
+    /// A square map's roundel inset (spec 057 N7, N11): its roundels sit where the lines cross this far in.
+    public static let mapFeather: CGFloat = 40
+    /// How deep a square map's drawing visibly fades (spec 057 N14): 25 % opaque halfway in, opaque at the end.
+    public static let mapFeatherFade: CGFloat = 48
     /// Between a dot's ring and its label.
     public static let mapLabelGap: CGFloat = 4
     /// What a label keeps clear of other dots, roundels and labels.
@@ -168,8 +172,7 @@ public enum Theme {
     public static let mapLabelFont = Font.footnote
     /// Landmarks: map furniture, uppercased and tracked.
     public static let mapPlaceFont = Font.caption2.weight(.semibold)
-    /// Base layers: 1.13–1.29:1 against `background`, far below every line colour.
-    public static let mapWater = ThemeColor(light: 0xD5E3EB, dark: 0x22303A, forest: 0x112828)
+    /// Base layers: parks and roads 1.13–1.29:1 against `background`, far below every line colour (water: `mapSea`).
     public static let mapPark = ThemeColor(light: 0xE3EBD9, dark: 0x202A20, forest: 0x132A1C)
     public static let mapRoadColor = ThemeColor(light: 0xECECE6, dark: 0x2A2A2A, forest: 0x1A2A21)
 
@@ -178,8 +181,6 @@ public enum Theme {
     public static let placeMaxZoom: CGFloat = 16
     /// Landmarks show from this zoom on, so the fitted view isn't crowded.
     public static let placeMinPlaceZoom: CGFloat = 3
-    /// A hard clip: a clean edge reads as "move me", where 049's fade hid what can be panned to.
-    public static let placeFrameRadius = Radius.photo
     /// A line's stroke; a shared edge's lines sit this far apart, centre to centre.
     public static let placeStroke: ClosedRange<CGFloat> = 2...5
     /// The paper casing on each side of an edge's strokes.
@@ -237,7 +238,8 @@ public enum Theme {
     }
 
     // The geo map (spec 056 "Design notes", revision 2): a line map in the metro language, no fills, fixed widths.
-    /// Lakes on France and the world: the water, with a `geoShore` of `mapCoast` round it.
+    /// Water on every map (lakes, the Seine, canals): flat on a city base (spec 057 N6), with a `geoShore` of
+    /// `mapCoast` round France's and the world's lakes.
     public static let mapSea = ThemeColor(light: 0xC2D6E2, dark: 0x263846, forest: 0x18393A)
     /// The coast, the one strong line (3.1 / 7.2 / 5.8:1 on `background`).
     public static let mapCoast = ThemeColor(light: 0x6E93AC, dark: 0x86ABC6, forest: 0x6A9C97)
@@ -256,6 +258,15 @@ public enum Theme {
     public static let mapCardFadeY: CGFloat = 80
     public static func mapCardFadeX(width: CGFloat) -> CGFloat {
       min(max(48, 0.1 * width), 112)
+    }
+    /// A short place map's top and bottom fades shrink to this fraction of its height, never under `placeFadeMin`
+    /// (spec 057 N4): the clear area keeps most of the slot.
+    public static let placeFadeFraction: CGFloat = 0.18
+    public static let placeFadeMin: CGFloat = 24
+    /// The four nominal fades of a map card `width` wide.
+    public static func mapCardFades(width: CGFloat) -> EdgeInsets {
+      let x = mapCardFadeX(width: width)
+      return EdgeInsets(top: mapCardFadeY, leading: x, bottom: mapCardFadeY, trailing: x)
     }
     /// 054's map height, shrinking to the height left (down to `placeMapMinHeight`) on short screens.
     public static let placeMapHeight: CGFloat = 470

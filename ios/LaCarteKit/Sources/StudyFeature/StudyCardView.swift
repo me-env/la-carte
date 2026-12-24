@@ -523,7 +523,6 @@ struct StudyCardView: View {
     {
       PlaceMap(map: network, card: map, frozen: isRevealed) { sendAnimated(.cardTapped) }
         .frame(width: Theme.Station.maxWidth, height: Theme.Station.maxWidth)
-        .placeMapFrame()
         .id(card.id)
     } else {
       StationMap(map: map, revealed: isRevealed)
@@ -567,19 +566,26 @@ struct StudyCardView: View {
     .transition(.asymmetric(insertion: AnyTransition.opacity.animation(Theme.Motion.standard), removal: .identity))
   }
 
-  /// The map once its network's map is here; a spinner until then, or the error and a retry, in the same frame.
+  /// The map once its network's map is here; a spinner until then, or the error and a retry, in the same slot
+  /// (spec 057: the screen's width, fading into the card).
   private func placeMap(_ place: TransitPlace) -> some View {
-    mapSlot(isFailed: store.networkMapFailed, retry: .networkMapRetryTapped, idPrefix: "study.place") {
-      if let map = store.networkMaps[place.version] {
-        PlaceMap(
-          map: map,
-          pick: isRevealed && !isPast && store.placePick != place.station ? store.placePick : nil,
-          answer: isRevealed ? place.station : nil,
-          hiddenPlaces: place.hiddenPlaces
-        ) { sendAnimated(.placeStationTapped($0)) }
+    PlaceMapSlot { insets in
+      mapSlot(isFailed: store.networkMapFailed, retry: .networkMapRetryTapped, idPrefix: "study.place") {
+        if let map = store.networkMaps[place.version] {
+          PlaceMap(
+            map: map,
+            pick: isRevealed && !isPast && store.placePick != place.station ? store.placePick : nil,
+            answer: isRevealed ? place.station : nil,
+            hiddenPlaces: place.hiddenPlaces,
+            insets: insets
+          ) { sendAnimated(.placeStationTapped($0)) }
+        }
       }
     }
-    .placeMapFrame()
+    // The screen's left edge stays the back swipe's (spec 038): the map's pan never starts there.
+    .overlay(alignment: .leading) {
+      Color.clear.frame(width: Theme.Pop.edge).contentShape(.rect)
+    }
   }
 
   /// A map's slot: `content` once it has its map, else the error and a retry when it failed, else a spinner.

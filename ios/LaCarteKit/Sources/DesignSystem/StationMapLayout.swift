@@ -5,8 +5,9 @@ import UIKit
 extension StationMap {
   /// Where everything on a map goes (spec 049 "Design notes"), computed from the payload and the label sizes alone,
   /// so both faces of a card share it. Placed in priority order, a later item never moving an earlier one: the
-  /// target, roundels, neighbour labels (nearest the target first), then at most
-  /// `mapPlaceLimit` places. A label that fits nowhere is dropped, never squeezed. Points are in the 340 pt square.
+  /// target, the asked station's roundels, neighbour labels (nearest the target first), at most `mapPlaceLimit`
+  /// places, then the other lines' roundels (spec 057 N11). A label that fits nowhere is dropped, never squeezed.
+  /// Points are in the 340 pt square.
   struct Layout: Equatable {
     var casings: [Casing] = []
     var strokes: [Stroke] = []
@@ -88,9 +89,9 @@ extension StationMap {
     /// Points per window unit: −1…1 fills the square inside the fade band.
     static let unit = (side - 2 * Theme.Station.mapFade) / 2
     static let center = CGPoint(x: side / 2, y: side / 2)
-    /// The unfaded window.
-    static let inner = CGRect(x: 0, y: 0, width: side, height: side)
-      .insetBy(dx: Theme.Station.mapFade, dy: Theme.Station.mapFade)
+    /// The square inside the roundel inset (spec 057 N7, N11): roundels sit on its edge.
+    static let feathered = CGRect(x: 0, y: 0, width: side, height: side)
+      .insetBy(dx: Theme.Station.mapFeather, dy: Theme.Station.mapFeather)
     /// What a label or roundel must stay inside.
     static let frame = CGRect(x: 0, y: 0, width: side, height: side).insetBy(dx: 2, dy: 2)
 
@@ -153,9 +154,18 @@ extension StationMap {
         )
       }
 
-      placeRoundels(map, strokes: strokes, own: linesAt[0] ?? [])
+      // Roundels (spec 057 N11): the asked station's lines, then the labels clear of them, then the other lines.
+      let own = linesAt[0] ?? []
+      let scene = RoundelScene(
+        frame: CGRect(x: 0, y: 0, width: Self.side, height: Self.side), inner: Self.feathered, strokes: strokes,
+        edges: map.edges, dots: dots.map(\.rect), target: Self.center, isInside: { map.stations[$0].inside }
+      )
+      roundels = StationMap.edgeRoundels(scene, lines: map.lines.filter { own.contains($0.line) }, isServed: true, taken: [])
       placeNeighbours(map, measure: measure, segments: segments)
       placePlaces(map, measure: measure, segments: segments)
+      roundels += StationMap.edgeRoundels(
+        scene, lines: map.lines.filter { !own.contains($0.line) }, isServed: false, taken: taken
+      )
     }
 
     // MARK: Placement
@@ -168,72 +178,6 @@ extension StationMap {
 
     private func hitsTaken(_ rect: CGRect, padding: CGFloat) -> Bool {
       taken.contains { $0.insetBy(dx: -padding, dy: -padding).intersects(rect) }
-    }
-
-    /// (3) One roundel per line where its stroke crosses into the fade band: every crossing (at the edge, then 10 pt
-    /// into the band; clockwise from north) before any slide inward (12, 24, 36 pt). Every offset is walked along the
-    /// stroke, so a roundel stays on it where it bends. The asked station's lines (`own`) go first and are never
-    /// dropped: they slide on, 12 pt at a time, along the line through its dots (onto its next edge there) to its end.
-    private mutating func placeRoundels(_ map: TransitMap, strokes: [Stroke], own: [String]) {
-      let lines = map.lines.filter { own.contains($0.line) } + map.lines.filter { !own.contains($0.line) }
-      for line in lines {
-        let isAsked = own.contains(line.line)
-        var candidates: [(key: (Int, Double, Int), center: CGPoint)] = []
-        for stroke in strokes where stroke.line.line == line.line {
-          let points = stroke.points
-          for s in points.indices.dropFirst() {
-            let a = points[s - 1], b = points[s]
-            let aInside = Self.inner.contains(a)
-            guard aInside != Self.inner.contains(b), let (enter, exit) = Self.clip(a, b, Self.inner) else { continue }
-            let t = aInside ? exit : enter
-            let cross = CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
-            let clock = Self.clock(cross)
-            let out = [cross] + (aInside ? Array(points[s...]) : points[..<s].reversed())
-            candidates.append(((0, clock, 0), Self.walk(out, 0)))
-            candidates.append(((0, clock, 1), Self.walk(out, 10)))
-            let inward = [cross] + (aInside ? points[..<s].reversed() : Array(points[s...]))
-            let edge = map.edges[stroke.edge]
-            let path = isAsked ? Self.onward(inward, from: stroke, end: aInside ? edge.a : edge.b, map, strokes) : inward
-            let length = Self.length(path)
-            var k = 1
-            while k <= 3 || (isAsked && CGFloat(12 * k) <= length) {
-              candidates.append(((k + 1, clock, k + 1), Self.walk(path, CGFloat(12 * k))))
-              k += 1
-            }
-          }
-        }
-        let width = Theme.Station.mapRoundel + (line.line.count > 2 ? 6 : 0)
-        let placed = candidates.sorted { $0.key < $1.key }.lazy.map { candidate in
-          CGRect(
-            x: candidate.center.x - width / 2, y: candidate.center.y - Theme.Station.mapRoundel / 2,
-            width: width, height: Theme.Station.mapRoundel
-          )
-        }
-        .first { rect in
-          Self.frame.contains(rect) && !hitsDot(rect, padding: 4) && !hitsTaken(rect, padding: 6)
-        }
-        if let placed { roundels.append(Roundel(line: line, rect: placed)) }
-      }
-    }
-
-    /// `path` (ending at station `end` of `from`'s edge) continued along the same line: at an inside station, onto the
-    /// line's first other edge there (`edges` order) not yet walked, and so on to the line's end.
-    static func onward(
-      _ path: [CGPoint], from: Stroke, end: Int, _ map: TransitMap, _ strokes: [Stroke]
-    ) -> [CGPoint] {
-      var path = path, at = end, walked: Set = [from.edge]
-      while map.stations[at].inside,
-        let next = strokes.first(where: { stroke in
-          stroke.line.line == from.line.line && !walked.contains(stroke.edge)
-            && [map.edges[stroke.edge].a, map.edges[stroke.edge].b].contains(at)
-        })
-      {
-        walked.insert(next.edge)
-        let edge = map.edges[next.edge]
-        path += edge.a == at ? next.points : next.points.reversed()
-        at = edge.a == at ? edge.b : edge.a
-      }
-      return path
     }
 
     /// A neighbour label's candidate slot.
@@ -512,12 +456,6 @@ extension StationMap {
       return min(d, 2 * .pi - d)
     }
 
-    /// Clockwise from north around the centre, 0…2π.
-    static func clock(_ p: CGPoint) -> Double {
-      let a = atan2(p.x - center.x, -(p.y - center.y))
-      return a < 0 ? a + 2 * .pi : a
-    }
-
     static func distance(_ p: CGPoint, _ rect: CGRect) -> CGFloat {
       Self.norm(max(rect.minX - p.x, 0, p.x - rect.maxX), max(rect.minY - p.y, 0, p.y - rect.maxY))
     }
@@ -530,5 +468,115 @@ extension StationMap {
       let big = max(abs(x), abs(y)), small = min(abs(x), abs(y))
       return big == 0 ? 0 : (1 + (small / big) * (small / big)).squareRoot() * big
     }
+  }
+}
+
+extension StationMap {
+  /// One drawn map as the roundel rule sees it (spec 057 N11), in the points it is drawn in: the station map's square,
+  /// the zoomable map card at its start framing, or a revealed place card.
+  struct RoundelScene {
+    /// The drawn rect: a roundel stays 2 pt inside it.
+    var frame: CGRect
+    /// Where the lines leave the map: a roundel sits where its stroke crosses this rect's edge.
+    var inner: CGRect
+    /// The drawn strokes, one per line per edge (`edges` index), at their drawn offsets.
+    var strokes: [Layout.Stroke]
+    var edges: [TransitMap.Edge]
+    /// The drawn dots' boxes, the target's ring included.
+    var dots: [CGRect]
+    /// The target's centre: a roundel keeps a badge's width from its ring.
+    var target: CGPoint
+    /// The station is drawn: a line walks on through it.
+    var isInside: (Int) -> Bool
+  }
+
+  /// The roundels of `lines`, in order (spec 057 N11). Each line's candidates, per crossing of its stroke with `inner`'s
+  /// edge (clockwise from north around `inner`'s centre): at the crossing and 10 pt out, then 12, 24, 36 pt inward
+  /// along the line, on through its drawn stations onto its next edge; a served line then every 4 pt to the line's end.
+  /// The first valid one wins: inside the frame inset 2, 4 pt clear of every dot, 6 pt clear of `taken` and the
+  /// roundels placed before, a badge's width from the target ring. A served line is never dropped: failing that, it
+  /// may touch a dot, then ignore them.
+  nonisolated static func edgeRoundels(
+    _ scene: RoundelScene, lines: [TransitLine], isServed: Bool, taken: [CGRect]
+  ) -> [Layout.Roundel] {
+    var taken = taken
+    var roundels: [Layout.Roundel] = []
+    let frame = scene.frame.insetBy(dx: 2, dy: 2)
+    let clearance = Theme.Station.mapTarget / 2 + Theme.Station.mapRoundel
+    for line in lines {
+      let width = Theme.Station.mapRoundel + (line.line.count > 2 ? 6 : 0)
+      let boxes = candidates(scene, line: line.line, isServed: isServed).map { center in
+        CGRect(
+          x: center.x - width / 2, y: center.y - Theme.Station.mapRoundel / 2, width: width,
+          height: Theme.Station.mapRoundel
+        )
+      }
+      /// `dotPadding` nil: the dots are ignored (the target's clearance still keeps it off the ring).
+      func fits(_ box: CGRect, dotPadding: CGFloat?) -> Bool {
+        frame.contains(box) && !taken.contains { overlaps($0.insetBy(dx: -6, dy: -6), box) }
+          && Layout.distance(scene.target, box) >= clearance
+          && !(dotPadding.map { pad in scene.dots.contains { overlaps($0.insetBy(dx: -pad, dy: -pad), box) } } ?? false)
+      }
+      let paddings: [CGFloat?] = isServed ? [4, 0, nil] : [4]
+      guard let box = paddings.lazy.compactMap({ pad in boxes.first { fits($0, dotPadding: pad) } }).first else { continue }
+      roundels.append(Layout.Roundel(line: line, rect: box))
+      taken.append(box)
+    }
+    return roundels
+  }
+
+  /// A line's roundel centres in the rule's order.
+  private nonisolated static func candidates(_ scene: RoundelScene, line: String, isServed: Bool) -> [CGPoint] {
+    let inner = scene.inner
+    var keyed: [(key: (Double, Double, Int), center: CGPoint)] = []
+    for stroke in scene.strokes where stroke.line.line == line {
+      let points = stroke.points
+      for s in points.indices.dropFirst() {
+        let a = points[s - 1], b = points[s]
+        let aInside = inner.contains(a)
+        guard aInside != inner.contains(b), let (enter, exit) = Layout.clip(a, b, inner) else { continue }
+        let t = aInside ? exit : enter
+        let cross = CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+        let turn = atan2(cross.x - inner.midX, -(cross.y - inner.midY))
+        let clock = turn < 0 ? turn + 2 * .pi : turn
+        let out = [cross] + (aInside ? Array(points[s...]) : points[..<s].reversed())
+        keyed += [((0, clock, 0), Layout.walk(out, 0)), ((0, clock, 1), Layout.walk(out, 10))]
+        let edge = scene.edges[stroke.edge]
+        let inward = [cross] + (aInside ? points[..<s].reversed() : Array(points[s...]))
+        let path = onward(inward, from: stroke, end: aInside ? edge.a : edge.b, scene)
+        for k in 1...3 {
+          keyed.append(((Double(k + 1), clock, k + 1), Layout.walk(path, CGFloat(12 * k))))
+        }
+        guard isServed else { continue }
+        let length = Layout.length(path)
+        for d in stride(from: CGFloat(40), through: length, by: 4) {
+          keyed.append(((100 + Double(d), clock, 0), Layout.walk(path, d)))
+        }
+      }
+    }
+    return keyed.sorted { $0.key < $1.key }.map(\.center)
+  }
+
+  /// `path` (ending at station `end` of `from`'s edge) continued along the same line: at a drawn station, onto the
+  /// line's first other stroke there not yet walked, and so on to the line's end.
+  private nonisolated static func onward(_ path: [CGPoint], from: Layout.Stroke, end: Int, _ scene: RoundelScene) -> [CGPoint] {
+    var path = path, at = end, walked: Set = [from.edge]
+    while scene.isInside(at),
+      let next = scene.strokes.first(where: { stroke in
+        stroke.line.line == from.line.line && !walked.contains(stroke.edge)
+          && [scene.edges[stroke.edge].a, scene.edges[stroke.edge].b].contains(at)
+      })
+    {
+      walked.insert(next.edge)
+      let edge = scene.edges[next.edge]
+      path += edge.a == at ? next.points : next.points.reversed()
+      at = edge.a == at ? edge.b : edge.a
+    }
+    return path
+  }
+
+  /// Strict overlap: boxes that only touch don't overlap (as the web's `intersects`).
+  nonisolated static func overlaps(_ r: CGRect, _ s: CGRect) -> Bool {
+    r.minX < s.maxX && s.minX < r.maxX && r.minY < s.maxY && s.minY < r.maxY
   }
 }

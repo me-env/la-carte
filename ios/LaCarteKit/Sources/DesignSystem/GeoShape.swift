@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// A location map's line style (spec 056 design notes revision 2, "a line map in the metro language"): France's and the
@@ -222,5 +223,20 @@ enum GeoShape {
     polygon
       .filter { extent($0) >= minLake * unitsPerPt }
       .map { chaikin(simplify($0, tolerance: lakeTolerance * unitsPerPt), closed: true, passes: smoothing) }
+  }
+
+  /// A city base's water and parks in the metro language (spec 057 decision 3), for every map drawn on 051's or 049's
+  /// base: water shaped as lakes (a canal thinner than the simplification folds to zero width and draws nothing,
+  /// N5, N6); parks as land, rings under `minLake` across dropped first. Roads stay raw.
+  static func cityBase(
+    water: [[[Double]]], parks: [[[Double]]], unitsPerPt: Double
+  ) -> (water: [[[Double]]], parks: [[[Double]]]) {
+    (
+      water.map { lake($0, unitsPerPt: unitsPerPt) }.filter { !$0.isEmpty },
+      parks.map { polygon in
+        land(polygon.filter { extent($0) >= minLake * unitsPerPt }, unitsPerPt: unitsPerPt)
+      }
+      .filter { !$0.isEmpty }
+    )
   }
 }

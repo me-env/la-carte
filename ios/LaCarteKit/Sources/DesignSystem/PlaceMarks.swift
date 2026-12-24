@@ -78,4 +78,18 @@ struct PlaceMarks {
         height: Theme.Station.placeSelected + 2 * Theme.Station.placeSelectedHalo
       )
   }
+
+  /// Line roundels, each centred on its rect, fading in and out.
+  @MainActor
+  static func roundels(_ roundels: [StationMap.Layout.Roundel], reduceMotion: Bool) -> some View {
+    ZStack {
+      ForEach(roundels, id: \.line.line) { roundel in
+        drawn(at: roundel.rect) {
+          LineRoundel(line: roundel.line, size: Theme.Station.mapRoundel, font: Theme.Station.mapRoundelFont)
+            .dynamicTypeSize(.large)
+        }
+        .transition(reduceMotion ? .identity : .opacity.animation(Theme.Motion.standard))
+      }
+    }
+  }
 }

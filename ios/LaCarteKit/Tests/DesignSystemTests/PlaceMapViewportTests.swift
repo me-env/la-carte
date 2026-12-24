@@ -1,4 +1,5 @@
 import CoreGraphics
+import SwiftUI
 import Testing
 
 @testable import APIClient
@@ -376,5 +377,99 @@ struct PlaceMapViewportTests {
     #expect(onTrack(PlaceMap.labelRect(pick, .lowerLeft)))
     #expect(labels.pick == PlaceMap.labelRect(pick, .right))
     #expect(labels.pick.map(onTrack) == false)
+  }
+
+  /// An iPhone 17 Pro's place map slot (spec 057 N15): 402 × 463 pt with its fades.
+  static let phone: Viewport = {
+    let size = CGSize(width: 402, height: 463)
+    return Viewport(size: size, insets: Viewport.fades(in: size, nominal: Theme.Station.mapCardFades(width: 402)))
+  }()
+
+  /// Spec 057 N15, AC 17: a place card starts at `z0 = max(1, max(W, H) / (3.2 · s))`, centred: 1× on an iPhone; a
+  /// 640 × 273 slot (`s` = 87.36) at 2.289, the base's ±1.6 reaching both sides.
+  @Test func aPlaceCardStartsZoomedUntilTheBaseReachesTheLongerSide() {
+    let phone = Viewport.placeStart(size: Self.phone.size, insets: Self.phone.insets)
+    #expect(phone.zoom == 1 && phone.center == .zero)
+    let fade = (273 - 174.72) / 2
+    let wide = Viewport.placeStart(
+      size: CGSize(width: 640, height: 273), insets: EdgeInsets(top: fade, leading: 0, bottom: fade, trailing: 0)
+    )
+    #expect(abs(wide.fittedScale - 87.36) < 1e-9)
+    #expect(abs(wide.zoom - 2.289) < 0.001)
+    #expect(wide.center == .zero)
+    #expect(wide.point(-PlaceMap.baseBound, 0).x <= 0.001 && wide.point(PlaceMap.baseBound, 0).x >= 639.999)
+  }
+
+  static func revealRoundels(_ viewport: Viewport, answer: String, pick: String?) -> [StationMap.Layout.Roundel] {
+    let index = { (name: String) in Self.map.stations.firstIndex { $0.name == name }! }
+    let roundels = PlaceMap.revealRoundels(
+      Self.map, viewport: viewport, answer: index(answer), pick: pick.map(index), hidden: [],
+      measure: .system(.large)
+    )
+    return roundels.served + roundels.others
+  }
+
+  /// Spec 057 N13: a revealed place card at 1× labels no line (none crosses the clear area's edge).
+  @Test func theOverviewRevealHasNoRoundels() {
+    let viewport = Self.phone.framing(answer: Self.station("La Défense"), pick: nil)
+    #expect(viewport.zoom == 1)
+    #expect(Self.revealRoundels(viewport, answer: "La Défense", pick: nil).isEmpty)
+  }
+
+  /// Spec 057 N11, N13: a zoomed reveal (Pont de Neuilly, picked La Défense) labels the lines running out of the clear
+  /// area, the answer's 1 first, inside the frame, a badge's width from the answer and clear of every label.
+  @Test func aZoomedRevealLabelsTheLinesRunningOutOfIt() throws {
+    let answer = Self.station("Pont de Neuilly"), pick = Self.station("La Défense")
+    let viewport = Self.phone.framing(answer: answer, pick: pick)
+    #expect(viewport.zoom > 1)
+    let roundels = Self.revealRoundels(viewport, answer: "Pont de Neuilly", pick: "La Défense")
+    let target = Self.map.stations.firstIndex { $0.name == "Pont de Neuilly" }!
+    let labels = PlaceMap.drawnLabels(
+      Self.map, viewport: viewport, target: nil, names: [], answer: target,
+      pick: Self.map.stations.firstIndex { $0.name == "La Défense" }, hidden: [], roundels: [], measure: .system(.large)
+    )
+    let boxes = [labels.answer, labels.pick].compactMap(\.self) + labels.places.map(\.box)
+    let center = viewport.point(answer.x, answer.y)
+    for roundel in roundels {
+      #expect(StationMap.Layout.distance(center, roundel.rect) >= 33, "\(roundel.line.line)")
+      #expect(!boxes.contains { StationMap.overlaps($0, roundel.rect) }, "\(roundel.line.line)")
+      #expect(CGRect(origin: .zero, size: viewport.size).insetBy(dx: 2, dy: 2).contains(roundel.rect))
+    }
+    // Line 3's west end (N13's olive fragment) is outside the iPhone's narrower frame.
+    #expect(roundels.map(\.line.line) == ["1"])
+  }
+
+  /// Spec 057 N13: a revealed place card's roundels are placed once, on its settled framing; a pinch within 2 % keeps
+  /// that view (no new placement), and once the map leaves it they are gone for the card, even back on it.
+  @MainActor @Test func revealRoundelsArePlacedOnceAndGoForGood() {
+    let settled = Self.phone.framing(answer: Self.station("Pont de Neuilly"), pick: nil)
+    var reveal = PlaceMap.RevealStart()
+    reveal.settle(on: settled, revealed: true)
+    let cache = PlaceMap.RoundelCache()
+    var placements = 0
+    var pinch = settled
+    for _ in 0..<4 {
+      pinch = pinch.zoomed(by: 1.004, at: CGPoint(x: 171, y: 240))
+      reveal.track(pinch)
+      #expect(reveal.view == settled)
+      _ = cache.roundels(reveal.view!, textSize: .large) {
+        placements += 1
+        return ([], [])
+      }
+    }
+    #expect(placements == 1)
+    reveal.track(pinch.zoomed(by: 1.01, at: CGPoint(x: 171, y: 240)))
+    #expect(reveal.hasMoved && reveal.view == nil)
+    reveal.track(settled)
+    #expect(reveal.view == nil)
+  }
+
+  /// No roundel view before the first layout or without an answer.
+  @Test func revealRoundelsNeedALaidOutAnswer() {
+    var reveal = PlaceMap.RevealStart()
+    reveal.settle(on: Viewport(size: .zero), revealed: true)
+    #expect(reveal.view == nil)
+    reveal.settle(on: Self.phone, revealed: false)
+    #expect(reveal.view == nil)
   }
 }
