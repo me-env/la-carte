@@ -53,7 +53,7 @@ nobody has to look.
    - `route` is the path template, never the query: each path segment is kept when it is one of the API's literals
      (`cards`, `due`, `review`, `report`, `feedback`, `stats`, `curves`, `notes`, `networks`, `map`, `maps`,
      `activity`, `me`, `tokens`), otherwise replaced by `{id}`; joined with a leading `/`
-     (`/cards/{id}/review`, `/networks/{id}/map`). `search` is true when the query has a `q` item (its text is never
+     (`/cards/{id}/review`, `/networks/{id}/map`). `search` is true when the query has a `query` item (the `/notes` search parameter, rest.py) (its text is never
      logged). `ms` = send → response or error. `status` = HTTP status, 0 without a response; `error` = the
      `URLError` code name (the record carries the `URLError.Code`; `Activity`'s existing private `name` maps it,
      incl. `cancelled`), empty with a response.
@@ -157,7 +157,7 @@ Envelope unchanged (029). `card_id` is null for all three.
 | 10 | `activity_log`'s description lists `request` and `screen_state`; `list_feedback`'s says "App health" items come from the server's daily check and to read `activity_log(session=…)` | pytest |
 | **iOS: requests** | | |
 | 11 | With a trace installed, every HTTP send carries `X-LaCarte-Session` = the trace's session and a new `X-Request-ID` UUID; with `trace: nil` (activity uploader) or no trace installed, neither header is sent and nothing is reported | unit (`APIClientTests`, recording `load`) |
-| 12 | Each send reports one record: `GET cards/due?limit=100` → `{GET, /cards/due, 200, ms, "", id, false}`; `POST cards/<uuid>/review` → `/cards/{id}/review`; `GET networks/paris-metro/map` → `/networks/{id}/map`; `GET notes?q=x` → `search: true` and no `x` anywhere; a 500 → status 500; a transport error → 0 + code name; a cancelled task → 0 + `cancelled`; a 401 then refreshed retry → two records; `request_id` equals the header sent | unit |
+| 12 | Each send reports one record: `GET cards/due?limit=100` → `{GET, /cards/due, 200, ms, "", id, false}`; `POST cards/<uuid>/review` → `/cards/{id}/review`; `GET networks/paris-metro/map` → `/networks/{id}/map`; `GET notes?query=x` → `search: true` and no `x` anywhere; a 500 → status 500; a transport error → 0 + code name; a cancelled task → 0 + `cancelled`; a 401 then refreshed retry → two records; `request_id` equals the header sent | unit |
 | 13 | `ActivityClient.live` installs into the trace: a record becomes a logged `request`; after `app_foreground` renews the session, the trace's session is the new one | unit (`ActivityClientTests`) |
 | 14 | `request`, `screen_state` and the new `queue_fetched` fields encode exactly as the JSON above | unit (`DecodingTests`) |
 | **iOS: Study** (TestStore, `ActivityClient.recording`) | | |
