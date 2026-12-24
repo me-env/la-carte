@@ -83,6 +83,9 @@ struct StationMapLayoutTests {
     #expect(names(republique).neighbours == ["Temple", "Filles du Calvaire", "Arts et Métiers", "Goncourt", "Parmentier"])
     // Its roundels, 8 and 9 slid in along their line, leave no room for Pompidou Centre at iOS sizes.
     #expect(names(republique).places == [])
+    // Spec 057 N12, a label width only: iOS's Opéra is 38 pt wide, the web's 28. Left of its dot, at the web's box
+    // (13.85, 166.12, 28 × 16), iOS's (3.85, 166.12, 38 × 16) reaches line 9's stroke with its first letter; the
+    // slots above it hit the served 9 roundel at (30, 130.87, 20 × 20); every other slot has a stroke in an end letter.
     #expect(names(grandsBoulevards).neighbours == ["Bonne Nouvelle"])
     #expect(names(grandsBoulevards).places == ["LOUVRE"])
     // Spec 057 N12: the served 3, off the target ring, takes Bourse's place.
@@ -96,6 +99,15 @@ struct StationMapLayoutTests {
   @Test func sentierGetsTheWebsLabelsWithTheWebsMeasure() {
     let labels = Layout(sentier, measure: StationMapZoomTests.webMeasure).labels
     #expect(labels.map(\.text) == ["Arts et Métiers", "LOUVRE"])
+  }
+
+  /// Spec 057 N12's Grands Boulevards labels (Bonne Nouvelle, Opéra, LOUVRE) come with the web's text measure, Opéra
+  /// in the web's box.
+  @Test func grandsBoulevardsGetsTheWebsLabelsWithTheWebsMeasure() throws {
+    let labels = Layout(grandsBoulevards, measure: StationMapZoomTests.webMeasure).labels
+    #expect(labels.map(\.text) == ["Bonne Nouvelle", "Opéra", "LOUVRE"])
+    let opera = try #require(labels.first { $0.text == "Opéra" }?.rect)
+    #expect([opera.minX, opera.minY, opera.width, opera.height].map { ($0 * 100).rounded() / 100 } == [13.85, 166.12, 28, 16])
   }
 
   /// QA bug 1: line 7 ran flush through the last letter of "Louvre–Rivoli", its centreline 0.6 pt past the box. A
