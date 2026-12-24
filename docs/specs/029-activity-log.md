@@ -64,7 +64,8 @@ speed, no UI, offline or not.
    and offset, plus `tz` = IANA zone. The server stores `at` in UTC and adds `received_at` (server clock), so a wrong
    device clock is visible.
 10. **Session.** A new `session` UUID at launch and at every `app_foreground`; every event carries the current one.
-11. **Retention: 90 days**, by `at`, pruned once at server startup (`deck.ACTIVITY_RETENTION`). No setting.
+11. **Retention: 90 days**, by `received_at` (server clock: a wrong device clock can't keep an event longer or drop it
+    on arrival), pruned at server startup and then daily (`deck.ACTIVITY_RETENTION`, `app.prune_daily`). No setting.
 12. **Lenient ingest.** The server validates each event on its own and skips invalid ones (counted as `rejected`),
     so one bad event (or a kind a newer app invents) never blocks the queue. `kind` is a short snake_case string,
     not an enum: unknown kinds are stored.
@@ -81,7 +82,7 @@ card, so the server can index it), `data` (object, kind-specific, below).
 |---|---|---|---|
 | `app_foreground` | Study's scene phase becomes `.active` (including the first launch) | — | `{}` |
 | `app_background` | scene phase becomes `.background` | — | `{}` |
-| `queue_fetched` | `queueResponse(.success)` in Study | — | `{count, due, new, total, next_due}` (`count` = cards returned; the others from the stats in that response; `next_due` ISO or null) |
+| `queue_fetched` | `queueResponse(.success)` in Study | — | `{count, due, new, total, next_due}` (`count` = cards returned; the others from the stats in that response; `next_due` ISO or null); spec 060 adds `{ms, trigger, attempts, changed}` |
 | `card_shown` | the visible card changes: `cards.first?.id` differs from the last one shown while `phase == .studying` | the card | `{note_id, type, prompt}` (`prompt` = field names, e.g. `["photo"]`) |
 | `answer_revealed` | `revealTapped` / `cardTapped` turning `isRevealed` from false to true | the card | `{ms_since_shown}` |
 | `rated` | a rating is sent (`ratingTapped`, or `swipeEnded` that yields a rating) | the card | `{rating, input: "button"\|"drag", ms_to_reveal, ms_to_rate}` (`ms_to_reveal` = shown → revealed, `ms_to_rate` = revealed → rated; null if not revealed) |
@@ -92,6 +93,10 @@ card, so the server can index it), `data` (object, kind-specific, below).
 | `note_deleted` | `DeckFeature.deleteResponse(.success)` | — | `{note_id}` |
 | `deck_loaded` | `DeckFeature.notesResponse(.success)` | — | `{count, query: true\|false, ms}` (whether a search was active, never its text; `ms` = request time, spec 058) |
 | `api_error` | any `.failure` of the responses above (Study queue / ladder / review / report / broken-photo report / inline edit, Deck notes / delete, editor save) | the card when there is one | `{request, status, error}`: `request` one of `queue`, `stats`, `review`, `report`, `update_card`, `notes`, `add_note`, `update_note`, `delete_note`; `status` = HTTP status or 0 without a response; `error` = `URLError` code name or the first 200 chars of the server's string `detail`, else empty (server messages never contain values, architecture.md; other bodies, like a 422's `input`, can) |
+| `rerated` | a past card's rating is replaced and the request sent (spec 038) | the card | `{rating, previous_rating, input: "button"\|"drag"}` |
+| `study_latency` | the screen after a rating is drawn (spec 037); also forwarded to PostHog | — | `{outcome: "next_card"\|"caught_up", total_ms, request_ms, review_ms, refill_ms, server_ms, render_ms}` (`refill_ms` / `server_ms` null when absent) |
+| `reminder_changed` | Settings: the streak reminder's switch or time changed (spec 055) | — | `{on, minute, permission}` (`minute` of the day; `permission` as the app last read it) |
+| `request`, `screen_state` | spec 060 (every traced HTTP request; each visible-state change of Study and Cards) | — | see [060](060-app-health-telemetry.md) |
 
 Durations are whole milliseconds from `ActivityClient.now` (state keeps `shownAt` / `revealedAt`).
 
@@ -106,7 +111,7 @@ Durations are whole milliseconds from `ActivityClient.now` (state keeps `shownAt
 | 5 | More than 500 events in one request → 413; nothing stored. Without the bearer token (when configured) → 401 like every route | pytest |
 | 6 | `GET /activity` and MCP `activity_log` return the same `ActivityEventRead` list, newest first; `since` / `until` (ISO 8601; `since ≤ at < until`), `card_id`, `kind` and `session` filter; `limit` defaults to 100, max 1000 (above → 422 / `ToolError`) | pytest |
 | 7 | Each returned event has `local_at` = `at` in its own `tz` (ISO with offset), next to `at` in UTC | pytest |
-| 8 | At startup, events with `at` older than 90 days are deleted; newer ones and every other table are untouched | pytest (db test) |
+| 8 | At startup, events with `received_at` older than 90 days are deleted; newer ones and every other table are untouched | pytest (db test) |
 | 9 | On a pre-029 database file, startup creates `activityevent` (with indexes on `at`, `card_id`, `kind`) and writes no backup | pytest (db test) |
 | 10 | Posting activity changes nothing in the deck: cards, notes, reviews, reports and `/stats` are identical before and after | pytest |
 | 11 | `list_feedback` and `list_reports` descriptions mention `activity_log`, and `INSTRUCTIONS` has the Activity paragraph | pytest |

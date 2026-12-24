@@ -116,7 +116,7 @@ Rules:
 - **`activityevent` table** (spec 029): what the user did in the app, `{id (client UUID), kind, at (UTC), tz,
   session, card_id, app_version, build, os, data (JSON), received_at}`, indexed on `at`, `card_id`, `kind`. Created by
   `create_all` like `feedback`. Ingest is idempotent on `id` and skips invalid events one by one. Events older than
-  `deck.ACTIVITY_RETENTION` (90 days, by `at`) are pruned at startup and then daily (`app.prune_daily`). Never touches the deck.
+  `deck.ACTIVITY_RETENTION` (90 days, by `received_at`, the server clock) are pruned at startup and then daily (`app.prune_daily`). Never touches the deck.
 - **Migration 014**: when `card` still has `front`, each card becomes a `basic` note **with the same id** and
   `fields = {front, back}`; `card` is rebuilt with `note_id = id`, `prompt ["front"]`, `answer ["back"]`. Card ids,
   FSRS state and review logs are untouched. Backup `<db>.pre-014-<timestamp>.bak`.
