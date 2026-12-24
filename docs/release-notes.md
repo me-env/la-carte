@@ -21,3 +21,4 @@ reworded bullet counts as new.
 - Station map cards: zoom out and move around the map to find the station.
 - Import your Anki deck from the web app (Settings › Import from Anki): your cards keep their schedule.
 - Place stations on the Paris metro map: zoom and pan, tap a station to pick it, tap again to confirm.
+- Maps blend softly into the page: no more boxed frame; every line serving the station carries its badge.
