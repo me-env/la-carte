@@ -394,12 +394,12 @@ public struct StudyFeature {
         // always reloads, so a peek at Control Center never leaves the loading state (spec 059).
         guard state.phase == .offline else { return .none }
         state.phase = .loading
-        return .merge(.cancel(id: CancelID.autoRefresh), .cancel(id: CancelID.load))
+        return .merge(.cancel(id: CancelID.autoRefresh), cancelLoad(&state))
 
       case .scenePhaseChanged(.background):
         // A load failing while suspended must not greet the return with an error (spec 059).
         if state.phase == .offline { state.phase = .loading }
-        return .merge(.cancel(id: CancelID.autoRefresh), .cancel(id: CancelID.load))
+        return .merge(.cancel(id: CancelID.autoRefresh), cancelLoad(&state))
 
       case .scenePhaseChanged:
         return .none
@@ -481,7 +481,7 @@ public struct StudyFeature {
         state.draft = card.text(field)
         state.editFailed = false
         state.notice = nil
-        return .cancel(id: CancelID.load)
+        return cancelLoad(&state)
 
       case .editEnded:
         return endEdit(&state)
@@ -768,7 +768,7 @@ public struct StudyFeature {
         state.reportedBrokenPhotos.remove(cardID)
         guard state.cards.isEmpty, state.phase == .loading else { return .none }
         // Stats only, for caught up: refetching the cards would serve the broken photo again.
-        state.activityTrail.load = LoadTrail(trigger: .other, startedAt: activity.now())
+        state.activityTrail.startLoad(.other, at: activity.now())
         return .run { [apiClient] send in
           await send(
             .queueResponse(
@@ -857,7 +857,7 @@ public struct StudyFeature {
     state.notice = nil
     // A load in flight may predate the review and would bring the rated card back.
     return .merge(
-      .cancel(id: CancelID.load),
+      cancelLoad(&state),
       .run { [apiClient] send in
         await send(.reviewResponse(Result { try await apiClient.review(card.id, rating) }, rating: rating))
       }
@@ -892,7 +892,7 @@ public struct StudyFeature {
   /// `clearAccount`, and cancels the loads, ladder and timer in flight, so a late answer can't write the account back.
   private func forgetAccount(_ state: inout State, phase: State.Phase) -> Effect<Action> {
     state.clearAccount(phase: phase)
-    return .merge(.cancel(id: CancelID.load), .cancel(id: CancelID.ladder), .cancel(id: CancelID.autoRefresh))
+    return .merge(cancelLoad(&state), .cancel(id: CancelID.ladder), .cancel(id: CancelID.autoRefresh))
   }
 
   /// Sends the report as a rating would: it blocks the buttons, the drag and refresh until it's answered.
@@ -903,7 +903,7 @@ public struct StudyFeature {
     state.editFailed = false
     state.notice = nil
     return .merge(
-      .cancel(id: CancelID.load),
+      cancelLoad(&state),
       .run { [apiClient] send in
         await send(.reportResponse(Result { try await apiClient.reportCard(card.id, reason, comment) }, cardID: card.id))
       }
@@ -984,6 +984,12 @@ public struct StudyFeature {
     }
   }
 
+  /// Cancels the queue load in flight, and forgets its start: the next load starts its own (spec 060).
+  private func cancelLoad(_ state: inout State) -> Effect<Action> {
+    state.activityTrail.load = nil
+    return .cancel(id: CancelID.load)
+  }
+
   /// Without a server URL and a credential there is nothing to ask: no request, sign in first (specs 008, 030c).
   /// Every load shares one cancel id, so a slow response never overwrites a newer one; it also cancels a pending
   /// post-rating ladder, whose older stats would overwrite the load's. A quick transport failure is retried once
@@ -992,7 +998,7 @@ public struct StudyFeature {
     guard apiClient.isConfigured() else {
       return .merge(forgetAccount(&state, phase: .notSetUp), .send(.delegate(.signInRequired(sessionExpired: false))))
     }
-    state.activityTrail.load = LoadTrail(trigger: trigger, startedAt: activity.now())
+    state.activityTrail.startLoad(trigger, at: activity.now())
     let afterRating = trigger == .rating
     let load: Effect<Action> = .run { [apiClient, clock] send in
       @Sendable func queue() async -> Result<Queue, any Error> {
