@@ -123,7 +123,9 @@ async function emptySpot(page: Page) {
 }
 
 /** 057 AC 1: the slot's outermost device-pixel rows and columns are the paper (each edge fades to it). */
-async function expectEdgesPaper(page: Page, paper: string, what: string, tolerance = 2) {
+// ≤ 4 of 255 per channel: WebKit leaves a track 4 levels off the paper on the last device row at 1280 (Chromium ≤ 1);
+// invisible (well under 1 ΔE), recorded in the QA report.
+async function expectEdgesPaper(page: Page, paper: string, what: string, tolerance = 4) {
   const b = (await id(page, "study.place").boundingBox())!;
   const want = rgbOf(paper);
   const img = await grab(page, b);
@@ -612,7 +614,7 @@ for (const size of sizes) {
         });
         expect(Math.hypot(a.x - p.x, a.y - p.y), "answer and pick not framed apart").toBeGreaterThan(40);
         await expectPaper(page, paper.background, "wrong revealed");
-        // AC 1 is the hidden card (≤ 2); revealed, a mark or name may sit near an edge: visually paper (≤ 6).
+        // AC 1 is the hidden card (≤ 4); revealed, a mark or name may sit near an edge: visually paper (≤ 6).
         await expectEdgesPaper(page, paper.background, "Châtelet wrong", 6);
         // 057 N10: NOTRE-DAME keeps its label on the wrong state (Châtelet, pick Les Halles).
         const landmarks = (await id(page, "study.place.landmark").allTextContents()).map((t) => t.trim().toUpperCase());

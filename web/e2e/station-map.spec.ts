@@ -1116,7 +1116,7 @@ function expectFeather(p: Awaited<ReturnType<typeof featherProfile>>, what: stri
     expect
       .soft(d, `${what}: ${["top", "bottom", "left", "right"][i]} 50 % at ${d.toFixed(2)} px`)
       .toBeLessThanOrEqual(34 * k + 0.25);
-  expect.soft(Math.max(...edges) - Math.min(...edges), `${what}: edges differ`).toBeLessThanOrEqual(2 * k);
+  expect.soft(Math.max(...edges) - Math.min(...edges), `${what}: edges differ`).toBeLessThanOrEqual(2 + 0.25);
 }
 
 for (const size of sizes) {
