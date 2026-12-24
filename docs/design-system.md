@@ -283,6 +283,23 @@ Uniform by **layer**, not by material: glass where Apple's own apps put it, nowh
 - Reduce Transparency / Increase Contrast: system glass handles them; custom glass (only `CircleIconButton`) uses
   `.glassEffect`, which does too. Don't add your own fallback.
 
+## Loading and waiting (spec 060)
+How long a wait lasts decides what fills it, counted from the moment the content is missing:
+- **Under 300 ms: show nothing new.** Keep the previous frame (or the empty background). A spinner that flashes for a
+  frame or two reads as a glitch.
+- **300 ms to 1 s: a system `ProgressView` (or a skeleton of the rows to come)**, centred where the content will
+  be. No custom animation, no text.
+- **Routinely over 1 s: don't make the user wait. Show the last known content (cached) at once** and replace it
+  quietly when the answer lands: no spinner on top, no flash, rows that didn't change don't move. Study already
+  does this (spec 040 snapshot); a screen that is often over 1 s needs a cache, not a better spinner.
+- New content simply appears (no fade longer than `standard`). An error shows only once the load has really failed
+  (spec 059).
+
+The app logs every wait (`screen_state`, spec 060) and the server's daily health check flags a Study load over 1 s
+and a Cards list without rows for over 300 ms, so a screen that breaks this rule shows up in `list_feedback`.
+Known gaps (backlog): Study's `.loading` shows nothing at all however long it lasts; Cards shows its spinner at once
+and takes ~550 ms for 73 notes with no cache across visits.
+
 ## Motion (`Theme.Motion`)
 `standard` ease-in-out 0.25 s (fades, reveals) · `logoDrawIn` 0.9 s · `logoTilt` 1.0 s (the launch mark's card laying flat from a 3D tilt) · `loadingPulse` 0.8 s · `curvesMorph` ease-in-out 1.0 s (the caught-up mark becoming the memory chart, spec 035). Every animation has a
 Reduce Motion variant (a fade or nothing). Full motion principles: `docs/design/brand.md`.
