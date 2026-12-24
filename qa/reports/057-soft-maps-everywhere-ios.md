@@ -1,6 +1,7 @@
 # QA: 057 Soft maps everywhere (iOS)
 
-Verdict: **FAIL** (one bug: the 049 Grands Boulevards map lost its "Opéra" name; everything else passes)
+Verdict: **PASS** (re-verdict 2026-12-24: the one bug, 049 Grands Boulevards without "Opéra", is accepted by spec 057
+manager decision (d) as a label-width difference only; first verdict was FAIL)
 Date: 2026-12-24 · Simulator: iPhone 17 Pro / iOS 27 · Branch: `qa/057-ios` = `origin/feat/057-ios` @ 7699023 (review
 fixes: reveal roundels latched, names avoid served roundels only) + these tests
 Runs: `qa/screenshots/qa057i-r3/` (final mock run), `qa/screenshots/qa057i-e2e2/` (final live run); earlier rounds
@@ -40,7 +41,7 @@ Commands:
 | 11 | PASS | a place-card dot tap reveals at once: `assertRevealedAtOnce` (no `study.place.selected`, corners keep the paper, no black backdrop) on La Défense and Les Halles in all 3 themes. Free pin: `testGeo_tour` `assertHeld` on Eiffel Tower, `study-geo-paris-place-pinned-light.png` (screen drawn in on black). Reduce Motion: `testGeo_reduceMotion` |
 | 12 | PASS | `testPlace_loadingAndError`: `study-place-loading-light.png`, `study-place-error-light.png`, centred with no border |
 | 13 | PASS | `TransitUITests` strips (`study-strip-*`), France location (`study-geo-place-front-*`) unchanged |
-| 14 | **FAIL (labels)** / roundels PASS | Roundels match N12 on screen and in the unit tests (`StationMapZoomTests.chateletRoundelsMatchTheWeb`, `otherCardsRoundelsMatchTheWeb`, `roundelsRideTheirStrokes…`; `StationMapLayoutTests` C lists). On screen: Châtelet B 1, 4, 7, 11, **14**, 3, 10 (`study-map-zoom-front-light.png`); Grands Boulevards B 8, 9, 1, 4, 5, **7**, 11, 12, 14 with **Opéra** and LOUVRE (`study-map-shared-zoom-front-light.png`). C Grands Boulevards has the right roundels but **no Opéra**: bug 1 |
+| 14 | **PASS** (labels: decision (d)) / roundels PASS | Roundels match N12 on screen and in the unit tests (`StationMapZoomTests.chateletRoundelsMatchTheWeb`, `otherCardsRoundelsMatchTheWeb`, `roundelsRideTheirStrokes…`; `StationMapLayoutTests` C lists). On screen: Châtelet B 1, 4, 7, 11, **14**, 3, 10 (`study-map-zoom-front-light.png`); Grands Boulevards B 8, 9, 1, 4, 5, **7**, 11, 12, 14 with **Opéra** and LOUVRE (`study-map-shared-zoom-front-light.png`). C Grands Boulevards has the right roundels but **no Opéra**: accepted by decision (d), see Re-verdict |
 | 15 | n/a on iOS UI | web UI criterion; iOS unit tests pass. iOS draws reveal roundels (`study-place-wrong-*`: 3, 4, 7, 11, 1, 14), but has no `study.place.roundel` accessibility element (see notes) |
 | 16 | PASS | B fade measured on `qa057i-r3/study-map-panned-{light,dark}.png`, which has no roundels after the pan (script below). 50 % falls at 31.3 / 29.7 / 33.7 / 32.0 pt (light: top, bottom, left, right) and 32.0 / 32.0 / 34.0 / 32.0 pt (dark). The 25 % point is at 23–26 pt and 90 % at 40–47 pt, as N14's stops give (24 / 32 / 48). The light edges spread over 4.3 pt, but the method is noisy (the 99th percentile of sparse diagonal strokes). The fade is one symmetric mask (`StationMap.squareFade`, stops at `mapFeatherFade / 340`) shared by B and C, so the edges cannot differ by construction. C has no roundel-free render, so its fade was not measured separately |
 | 17 | PASS (iPhone) | fronts read `Zoom 100%` (`assertFront`); the web part is the web QA's |
@@ -58,7 +59,8 @@ Live: `testPlace_importedPlace_liveAPI` (full-width live map, `qa057i-e2e2/study
 - Dynamic Type / VoiceOver: deferred (docs/testing.md)
 
 ## Bugs
-1. **049 static map (C), Grands Boulevards: the "Opéra" name is gone.** Open `LA_CARTE_SCREEN=…` gallery tile
+None open. Former bug 1, accepted by decision (d) (see Re-verdict):
+1. ~~**049 static map (C), Grands Boulevards: the "Opéra" name is gone.** Open `LA_CARTE_SCREEN=…` gallery tile
    Grands Boulevards, or a 049 lines card (`qa057i-r3/gallery-station-map-5-light.png`). Expected (N12 table, "Labels (C),
    N11: unchanged (Bonne Nouvelle, Opéra, LOUVRE)", and main, where
    `StationMapLayoutTests.swift:86` expects `["Bonne Nouvelle", "Opéra"]`): Opéra is labelled under its dot (left of the
@@ -69,7 +71,17 @@ Live: `testPlace_importedPlace_liveAPI` (full-width live map, `qa057i-e2e2/study
    `ios/LaCarteKit/Sources/DesignSystem/StationMapLayout.swift:163–168` (served roundels → `placeNeighbours` →
    others). The fix: find what drops Opéra (likely a served 8/9 roundel or stroke after N11's inward walk), and either
    restore it or report both boxes so the manager can accept it as a label-width difference, as Sentier was. The B
-   (zoomable) Grands Boulevards card does show Opéra.
+   (zoomable) Grands Boulevards card does show Opéra.~~
+
+## Re-verdict (2026-12-24)
+- Spec decision (d), end of `docs/specs/057-soft-maps-everywhere.md` (origin/design/057-check ab4ab93): iOS "Opéra" is
+  38 pt at `.system(.large)`, web 28 pt; only Bonne Nouvelle fits on iOS. Accepted as a label-width difference, like Sentier.
+- Web parity pinned by `StationMapLayoutTests.grandsBoulevardsGetsTheWebsLabelsWithTheWebsMeasure` (feat/057-ios a876a00):
+  `scripts/ios-test.sh -only-testing:DesignSystemTests/StationMapLayoutTests` on feat/057-ios + design/057-check:
+  25 passed, 0 failed.
+- `git diff 33d9998 origin/feat/057-ios -- ios/LaCarteKit/Sources` is empty: the app code is the one the UI runs above
+  validated, so no UI rerun; screenshots stay `qa/screenshots/qa057i-r3/` and `qa/screenshots/qa057i-e2e2/`
+  (`qa057i-r3/gallery-station-map-5-light.png` shows the accepted state).
 
 ## Notes (not bugs)
 - iOS has no `study.place.roundel` / `study.map.roundel` accessibility elements: the roundels are Canvas pixels, so the
