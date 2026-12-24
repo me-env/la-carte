@@ -116,11 +116,8 @@ def _offline_while_reachable(events: list[ActivityEvent]) -> list[Finding]:
         if not (_screen(event, "study") and event.data.get("state") == "offline"):
             continue
         later = events[index + 1 :]
-        end = (
-            next((e.at for e in later if _screen(e, "study")), None)
-            or next((e.at for e in later if e.kind == "app_background"), None)
-            or events[-1].at
-        )
+        ends = [e.at for e in later if _screen(e, "study") or e.kind == "app_background"]
+        end = min(ends, default=events[-1].at)
         if any(_succeeded(e) and event.at <= e.at < end - REACHABLE_MARGIN for e in events):
             found.append(Finding(OFFLINE_WHILE_REACHABLE, event.session, event.at))
     return found

@@ -152,6 +152,14 @@ def test_offline_without_a_closing_state_ends_at_app_background():  # AC 5
     assert _rules([offline, _request(4.2), late]) == ["offline_while_reachable"]  # else the last
 
 
+def test_offline_ends_at_app_background_before_the_next_study_state():  # AC 5
+    offline = _screen(0, "offline", "loading", 400)
+    background = _event("app_background", T0 + timedelta(seconds=2), {})
+    reminder_sync = _request(10, route="/stats")  # 2xx from the background reminder sync
+    after = _screen(30, "studying", "offline", 30000)
+    assert _rules([offline, background, reminder_sync, after]) == []
+
+
 def test_cards_blank():  # AC 6
     assert _rules([_screen(1, "list", "loading", 350, screen="cards")]) == ["cards_blank"]
     assert _rules([_screen(1, "list", "loading", 250, screen="cards")]) == []
