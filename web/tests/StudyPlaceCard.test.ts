@@ -8,10 +8,17 @@ import Study from "../src/components/Study.svelte";
 import { ApiError } from "../src/lib/api";
 import { fittedViewport, framing, mapSlot, stationNamed, tallFades, toScreen, zoomText } from "../src/lib/placeMap";
 import type { Card, NetworkMap } from "../src/lib/types";
+import * as placeMap from "../src/lib/placeMap";
 import { basicCard, settle, studyStore } from "./fakes";
 import chateletPlace from "./fixtures/place/chatelet-place.json";
 import laDefensePlace from "./fixtures/place/la-defense-place.json";
 import parisNetworkMap from "./fixtures/place/paris-network-map.json";
+
+// The real module, with `revealRoundels` counted (N13: placed once per reveal).
+vi.mock("../src/lib/placeMap", async (actual) => {
+  const real = await actual<typeof import("../src/lib/placeMap")>();
+  return { ...real, revealRoundels: vi.fn(real.revealRoundels) };
+});
 
 const chatelet = chateletPlace as unknown as Card;
 const laDefense = { ...(laDefensePlace as unknown as Card), id: "la-defense" };
@@ -531,5 +538,32 @@ describe("the start zoom and the revealed roundels (spec 057 N13, N15; ACs 15, 1
     await tap(dotAt("La Défense"));
     expect(place().getAttribute("data-value")).toBe("Zoom 100%");
     expect(roundels()).toEqual([]);
+  });
+
+  it("placed once, on the settled framing: not on the animation's frames, nor again after", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+    let clock = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => clock);
+    let frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (step: FrameRequestCallback) => frames.push(step));
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    const runFrames = async (ms: number) => {
+      clock += ms;
+      const due = frames;
+      frames = [];
+      for (const step of due) step(clock);
+      await settle();
+    };
+    const placed = vi.mocked(placeMap.revealRoundels);
+    placed.mockClear();
+    await shown([chatelet]);
+    await tap(dotAt("Les Halles"));
+    for (let i = 0; i < 20 && frames.length > 0; i++) await runFrames(16);
+    expect(frames).toHaveLength(0);
+    expect(roundels().length).toBeGreaterThan(0);
+    // The pointer over the frozen map, a re-measure: the roundels stay where they were placed.
+    await fireEvent.pointerMove(place(), { ...pointer, clientX: 200, clientY: 230 });
+    await settle();
+    expect(placed).toHaveBeenCalledTimes(1);
   });
 });
