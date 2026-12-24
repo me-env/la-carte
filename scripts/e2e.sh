@@ -24,11 +24,11 @@ OWNER_EMAIL="e2e@example.com"  # placeholder owner, never a real address
   exec uv run la-carte-api) >"$TMP/api.log" 2>&1 &
 API_PID=$!
 EMPTY_PID="" ACTIVITY_PID="" LATENCY_PID="" CAPTURE_PID=""
-# The APIs' logs and the PostHog captures are kept in qa/screenshots/<run>/logs/api/ (spec 037 QA reads them).
+# The APIs' logs, the PostHog captures and the activity API's database (spec 060 QA runs the health check on it) are kept in qa/screenshots/<run>/logs/api/ (spec 037 QA reads them).
 save_logs() {
   kill $API_PID $EMPTY_PID $ACTIVITY_PID $LATENCY_PID 2>/dev/null || true; sleep 2  # graceful shutdown flushes PostHog
   kill $CAPTURE_PID 2>/dev/null || true
-  mkdir -p "$ROOT/qa/screenshots/$RUN/logs/api" && cp "$TMP"/*.log "$TMP"/*.jsonl "$ROOT/qa/screenshots/$RUN/logs/api/" 2>/dev/null || true
+  mkdir -p "$ROOT/qa/screenshots/$RUN/logs/api" && cp "$TMP"/*.log "$TMP"/*.jsonl "$TMP"/e2e-activity.db "$ROOT/qa/screenshots/$RUN/logs/api/" 2>/dev/null || true
   rm -rf "$TMP"
 }
 # The trap keeps the exit code: e2e.sh exits with ios-ui-test.sh's (xcodebuild's).
@@ -105,7 +105,8 @@ done
 # Curves runs first).
 # Spec 038 #19 posts one card to the EMPTY API, rates it Got it, swipes back, re-rates it Forgot, checks /activity and
 # MCP review_history, and deletes it (net zero; Rerate runs before Study).
-# Spec 029 #32 studies 3 of the ACTIVITY API's 4 cards (its own deck, so order doesn't matter).
+# Spec 029 #32 studies 3 of the ACTIVITY API's 4 cards (its own deck, so order doesn't matter); spec 060 #23 then
+# opens Cards and backgrounds/foregrounds on it (read-only).
 # Spec 037 #12 studies the LATENCY API's 2 cards (its own deck, PostHog on).
 # Spec 040 #20 posts one card to the EMPTY API, rates it Forgot over REST (due in ~1 min), resumes the app after it
 # is due, and deletes it (net zero; InstantFrame runs before Study).
@@ -119,6 +120,7 @@ done
 stage "e2e: live UI tests (ios-ui-test.sh)"
 DEFAULT_ONLY=(
   "-only-testing:LaCarteUITests/ActivityUITests/testActivity_eventsArriveAfterRelaunch_liveAPI"
+  "-only-testing:LaCarteUITests/ActivityUITests/testActivity_healthTelemetry_liveAPI"
   "-only-testing:LaCarteUITests/CurvesUITests/testCurves_todayChart_liveAPI"
   "-only-testing:LaCarteUITests/DeckUITests/testDeck_addFromStudyThenDelete_liveAPI"
   "-only-testing:LaCarteUITests/DeckUITests/testDeckLabels_matchStudy_liveAPI"
