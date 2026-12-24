@@ -36,6 +36,18 @@ struct StationMapZoomTests {
 
   /// The card's roundels at its start framing (spec 057 N11).
   static func roundels(_ card: TransitMap, _ viewport: Viewport) -> [StationMap.Layout.Roundel] {
+    let roundels = placed(card, viewport)
+    return roundels.served + roundels.others
+  }
+
+  /// The served roundels' rects, which the card's names keep clear of (N11).
+  static func served(_ card: TransitMap, _ viewport: Viewport) -> [CGRect] {
+    placed(card, viewport).served.map(\.rect)
+  }
+
+  static func placed(
+    _ card: TransitMap, _ viewport: Viewport
+  ) -> (served: [StationMap.Layout.Roundel], others: [StationMap.Layout.Roundel]) {
     PlaceMap.cardRoundels(
       map, card: card, target: index(card.stations[0].name), names: card.stations.dropFirst().compactMap(\.name).map(index),
       hidden: card.zoom?.hiddenPlaces ?? [], viewport: viewport, measure: measure
@@ -57,7 +69,7 @@ struct StationMapZoomTests {
   /// The names drawn at the start framing with the web's measure, each with the side it took ("Cité right").
   static func sides(_ card: TransitMap, side: CGFloat) -> [String] {
     let viewport = start(card, side: side)
-    let names = names(card, viewport, roundels: roundels(card, viewport).map(\.rect), measure: webMeasure.label)
+    let names = names(card, viewport, roundels: served(card, viewport), measure: webMeasure.label)
     let diameter = Theme.Station.placeSize(Theme.Station.placeDot, zoom: viewport.zoom)
     return names.map { name in
       let station = map.stations[index(name.name)]
@@ -119,7 +131,7 @@ struct StationMapZoomTests {
   /// with its roundels shown.
   @Test func chateletDrawsMostOfItsNames() {
     let viewport = Self.start(Self.chatelet, side: 340)
-    let names = Self.names(Self.chatelet, viewport, roundels: Self.roundels(Self.chatelet, viewport).map(\.rect))
+    let names = Self.names(Self.chatelet, viewport, roundels: Self.served(Self.chatelet, viewport))
     let offered = Self.chatelet.stations.dropFirst().compactMap(\.name)
     #expect(offered.count == 7)
     #expect(names.count >= 5, "\(names.map(\.name))")
@@ -153,7 +165,7 @@ struct StationMapZoomTests {
     let card = Self.cards[card]
     let viewport = Self.start(card, side: side)
     let roundels = Self.roundels(card, viewport).map(\.rect)
-    let names = Self.names(card, viewport, roundels: roundels)
+    let names = Self.names(card, viewport, roundels: Self.served(card, viewport))
     let target = Self.map.stations[Self.index(card.stations[0].name)]
     let targetBox = PlaceMap.markRect(center: viewport.point(target.x, target.y), diameter: Theme.Station.mapTarget)
     let frame = CGRect(x: 0, y: 0, width: side, height: side).insetBy(dx: 8, dy: 8)
@@ -199,7 +211,8 @@ struct StationMapZoomTests {
     #expect(Array(roundels.map(\.line.line).prefix(served.count)) == served, "\(card.stations[0].name ?? "")")
     let labels = PlaceMap.drawnLabels(
       Self.map, viewport: viewport, target: target, names: card.stations.dropFirst().compactMap(\.name).map(Self.index),
-      answer: nil, pick: nil, hidden: card.zoom?.hiddenPlaces ?? [], roundels: roundels.map(\.rect), measure: Self.measure
+      answer: nil, pick: nil, hidden: card.zoom?.hiddenPlaces ?? [], roundels: Self.served(card, viewport),
+      measure: Self.measure
     )
     for roundel in roundels {
       let center = CGPoint(x: roundel.rect.midX, y: roundel.rect.midY)

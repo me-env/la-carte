@@ -527,13 +527,13 @@ extension PlaceMap {
     return lines.filter { at.contains($0.line) }
   }
 
-  /// A station map card's roundels at its start framing (spec 057 N11), in placement order: the asked station's lines
-  /// (in the card's `lines` order), then, clear of its offered names and landmarks (placed clear of the first), the
-  /// card's other lines. They sit where the lines cross the frame inset by `mapFeather`, scaled to the frame.
+  /// A station map card's roundels at its start framing (spec 057 N11), in placement order: `served`, the asked
+  /// station's lines (in the card's `lines` order), then, clear of its offered names and landmarks (placed clear of the
+  /// served ones), the card's `others`. They sit where the lines cross the frame inset by `mapFeather`, scaled to the frame.
   nonisolated static func cardRoundels(
     _ map: NetworkMap, card: TransitMap, target: Int, names: [Int], hidden: [String], viewport: Viewport,
     measure: StationMap.Layout.Measure
-  ) -> [StationMap.Layout.Roundel] {
+  ) -> (served: [StationMap.Layout.Roundel], others: [StationMap.Layout.Roundel]) {
     let side = min(viewport.size.width, viewport.size.height)
     let inset = Theme.Station.mapFeather * side / StationMap.Layout.side
     let inner = CGRect(origin: .zero, size: viewport.size).insetBy(dx: inset, dy: inset)
@@ -548,16 +548,16 @@ extension PlaceMap {
       scene, lines: card.lines.filter { !own.contains($0) }, isServed: false,
       taken: served.map(\.rect) + labels.names.map(\.box) + labels.places.map(\.box)
     )
-    return served + others
+    return (served, others)
   }
 
   /// A revealed place card's roundels (spec 057 N11, N13) at its settled framing: where lines run out of the clear
-  /// area, the answer's lines first, all clear of its labels and marks, which keep their places. None at 1×: no line
+  /// area, the answer's lines (`served`) first, all clear of its labels and marks, which keep their places. None at 1×: no line
   /// crosses the clear area's edge there.
   nonisolated static func revealRoundels(
     _ map: NetworkMap, viewport: Viewport, answer: Int, pick: Int?, hidden: [String],
     measure: StationMap.Layout.Measure
-  ) -> [StationMap.Layout.Roundel] {
+  ) -> (served: [StationMap.Layout.Roundel], others: [StationMap.Layout.Roundel]) {
     let scene = roundelScene(map, viewport: viewport, target: answer, inner: viewport.clear)
     let labels = drawnLabels(
       map, viewport: viewport, target: nil, names: [], answer: answer, pick: pick, hidden: hidden, roundels: [],
@@ -572,7 +572,7 @@ extension PlaceMap {
     let others = StationMap.edgeRoundels(
       scene, lines: map.lines.filter { !own.contains($0) }, isServed: false, taken: taken + served.map(\.rect)
     )
-    return served + others
+    return (served, others)
   }
 
   /// A wrong pick's mark, its halo included.
