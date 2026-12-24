@@ -16,7 +16,8 @@ public struct ActivityClient: Sendable {
 
 extension ActivityClient: DependencyKey {
   /// Launch environment: `LA_CARTE_ACTIVITY=off` disables logging; `LA_CARTE_ACTIVITY_URL` sends to that server
-  /// instead of the app's (QA), and is the only way a `mock*` API mode logs at all.
+  /// instead of the app's (QA), and is the only way a `mock*` API mode logs at all. Installs into
+  /// `RequestTrace.shared`, so the app's requests are logged from the first one (spec 060).
   public static var liveValue: ActivityClient {
     let environment = ProcessInfo.processInfo.environment
     guard isEnabled(environment: environment) else {
@@ -28,7 +29,8 @@ extension ActivityClient: DependencyKey {
     return live(
       api: api,
       isConfigured: { activityURL != nil || api.isConfigured() },
-      fileURL: .applicationSupportDirectory.appending(path: "activity.jsonl")
+      fileURL: .applicationSupportDirectory.appending(path: "activity.jsonl"),
+      trace: .shared
     ).client
   }
 
@@ -57,10 +59,12 @@ extension ActivityClient: DependencyKey {
 
   /// `log` stamps the envelope on the calling thread and hands it to an `ActivityLog`, created on the first call.
   /// `finish` stops logging and returns once every logged event is in the file: the sync point for tests.
+  /// `trace` gets the current session and logs each request it reports as `request`.
   static func live(
     api: APIClient,
     isConfigured: @escaping @Sendable () -> Bool,
-    fileURL: URL
+    fileURL: URL,
+    trace: RequestTrace? = nil
   ) -> (client: ActivityClient, finish: @Sendable () async -> Void) {
     let info = Bundle.main.infoDictionary ?? [:]
     let appVersion = info["CFBundleShortVersionString"] as? String ?? ""
@@ -82,8 +86,10 @@ extension ActivityClient: DependencyKey {
     let client = ActivityClient(
       log: { activity in
         let event = session.withValue { session in
-          ActivityEvent(
-            id: UUID(), kind: activity.kind, at: Date(), timeZone: .current, session: session.id(for: activity),
+          let id = session.id(for: activity)
+          trace?.session = id
+          return ActivityEvent(
+            id: UUID(), kind: activity.kind, at: Date(), timeZone: .current, session: id,
             appVersion: appVersion, build: build, os: osName, cardID: activity.cardID, data: activity.data
           )
         }
@@ -96,6 +102,8 @@ extension ActivityClient: DependencyKey {
         continuation.yield(.deleteAll)
       }
     )
+    trace?.session = session.value.id
+    trace?.finished = { [log = client.log] record in log(.request(record)) }
     return (client, {
       continuation.finish()
       await buffering.value?.value
@@ -114,7 +122,8 @@ extension ActivityClient: DependencyKey {
     return .live(
       environment: environment,
       baseURL: { activityURL ?? APIClient.serverURL(environment: environment) },
-      load: { try await session.data(for: $0) }
+      load: { try await session.data(for: $0) },
+      trace: nil
     )
   }
 }
@@ -122,7 +131,7 @@ extension ActivityClient: DependencyKey {
 /// The `session` of each event: one per launch, and a new one each time the app comes back to the foreground. The
 /// launch's own first `app_foreground` keeps the launch session, so one launch is one session.
 struct Session {
-  private var id = UUID()
+  private(set) var id = UUID()
   private var hasForegrounded = false
 
   mutating func id(for activity: Activity) -> UUID {

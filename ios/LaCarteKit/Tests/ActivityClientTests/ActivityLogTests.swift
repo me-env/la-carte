@@ -300,7 +300,93 @@ struct ActivityLogTests {
     #expect(session.id(for: shown) == next)
   }
 
+  /// Spec 060 AC 13: the live client logs what the trace reports and keeps the trace on the current session.
+  @Test func liveInstallsIntoTheTraceAndKeepsItOnTheCurrentSession() async throws {
+    let file = Self.newFile()
+    let trace = RequestTrace()
+    let (client, finish) = ActivityClient.live(api: APIClient(), isConfigured: { false }, fileURL: file, trace: trace)
+    let launch = try #require(trace.session)
+    let record = RequestRecord(
+      method: "GET", route: "/stats", status: 200, ms: 12, error: nil, requestID: UUID(), search: false
+    )
+
+    trace.finished?(record)
+    client.log(.appForeground)
+    #expect(trace.session == launch)
+    client.log(.appBackground)
+    client.log(.appForeground)
+    let renewed = try #require(trace.session)
+    #expect(renewed != launch)
+    await finish()
+
+    let lines = Self.lines(file)
+    #expect(lines.map(\.kind) == ["request", "app_foreground", "app_background", "app_foreground"])
+    #expect(lines.map(\.session) == [launch, launch, launch, renewed])
+    #expect(lines.first?.data == Activity.request(record).data)
+  }
+
+  /// Spec 060 AC 14: the three events' `data`, key for key, as the spec's JSON.
+  @Test func requestScreenStateAndQueueFetchedEncodeTheContractKeys() throws {
+    let request = Activity.request(
+      RequestRecord(
+        method: "GET", route: "/cards/due", status: 200, ms: 412, error: nil,
+        requestID: UUID(uuidString: "0F9E5C8A-1B2C-4D3E-8F70-6A5B4C3D2E1F")!, search: false
+      )
+    )
+    try Self.expect(
+      request, kind: "request",
+      data: """
+        {"method": "GET", "route": "/cards/due", "status": 200, "ms": 412, "error": "",
+         "request_id": "0F9E5C8A-1B2C-4D3E-8F70-6A5B4C3D2E1F", "search": false}
+        """
+    )
+    let screen = Activity.screenState(
+      screen: .study, state: .studying, previous: .loading, previousMs: 1530, provisional: false
+    )
+    try Self.expect(
+      screen, kind: "screen_state",
+      data: """
+        {"screen": "study", "state": "studying", "previous": "loading", "previous_ms": 1530, "provisional": false}
+        """
+    )
+    let fetched = Activity.queueFetched(
+      count: 12, due: 9, new: 3, total: 412, nextDue: nil, ms: 1530, trigger: .foreground, attempts: 1, changed: true
+    )
+    try Self.expect(
+      fetched, kind: "queue_fetched",
+      data: """
+        {"count": 12, "due": 9, "new": 3, "total": 412, "next_due": null, "ms": 1530,
+         "trigger": "foreground", "attempts": 1, "changed": true}
+        """
+    )
+    let appeared = Activity.screenState(screen: .cards, state: .loading, previous: nil, previousMs: nil, provisional: false)
+    try Self.expect(
+      appeared, kind: "screen_state",
+      data: #"{"screen": "cards", "state": "loading", "previous": null, "previous_ms": null, "provisional": false}"#
+    )
+    let failed = Activity.request(
+      RequestRecord(method: "GET", route: "/stats", status: 0, ms: 3, error: .cancelled, requestID: UUID(), search: true)
+    )
+    #expect(failed.data["error"] == .string("cancelled"))
+    #expect(Activity.VisibleState.caughtUp.rawValue == "caught_up")
+    #expect(Activity.VisibleState.signedOut.rawValue == "signed_out")
+    #expect(Activity.LoadTrigger.deckChanged.rawValue == "deck_changed")
+    #expect(Activity.LoadTrigger.autoRefresh.rawValue == "auto_refresh")
+  }
+
   // MARK: Helpers
+
+  /// `activity` in an event's envelope: its kind, a null `card_id` and exactly `data`.
+  private static func expect(_ activity: Activity, kind: String, data: String) throws {
+    let event = ActivityEvent(
+      id: UUID(), kind: activity.kind, at: Date(), timeZone: .gmt, session: UUID(), appVersion: "1.0", build: "1",
+      os: "iOS 26.1", cardID: activity.cardID, data: activity.data
+    )
+    let json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(event)) as? NSDictionary)
+    #expect(json["kind"] as? String == kind)
+    #expect(json["card_id"] is NSNull)
+    #expect(json["data"] as? NSDictionary == (try JSONSerialization.jsonObject(with: Data(data.utf8)) as? NSDictionary))
+  }
 
   private static func event(_ kind: String = "card_shown") -> ActivityEvent {
     ActivityEvent(

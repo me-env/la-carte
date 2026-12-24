@@ -45,7 +45,10 @@ struct DeckActivityTests {
     }
 
     #expect(
-      logged.value == [.deckLoaded(count: notes.count, query: false, ms: 250), .deckLoaded(count: 1, query: true, ms: 40)]
+      logged.value == [
+        screen(.loading), .deckLoaded(count: notes.count, query: false, ms: 250),
+        screen(.list, previous: .loading, ms: 0), .deckLoaded(count: 1, query: true, ms: 40),
+      ]
     )
   }
 
@@ -71,6 +74,76 @@ struct DeckActivityTests {
     #expect(logged.value == [.noteDeleted(noteID: notes[0].id), .deckLoaded(count: notes.count - 1, query: false, ms: 0)])
   }
 
+  /// Spec 060 AC 20: the spinner, then the rows with how long the spinner showed.
+  @Test func aFirstLoadLogsLoadingThenTheListWithTheSpinnersTime() async {
+    let now = LockIsolated(Date(timeIntervalSince1970: 1_795_598_043))
+    let (store, logged) = makeStore { [notes] in
+      $0.activity.now = { now.value }
+      $0.apiClient.notes = { _, _ in
+        now.withValue { $0 += 0.55 }
+        return notes
+      }
+    }
+
+    await store.send(.onAppear)
+    await store.receive(\.notesResponse.success) {
+      $0.notes = IdentifiedArray(uniqueElements: self.notes)
+      $0.deck = IdentifiedArray(uniqueElements: self.notes)
+      $0.phase = .loaded
+    }
+
+    #expect(logged.value.filter(\.isScreenState) == [screen(.loading), screen(.list, previous: .loading, ms: 550)])
+  }
+
+  /// Spec 060 AC 20.
+  @Test func anEmptyDeckLogsEmptyAndAFailureOffline() async {
+    let (empty, emptyLogged) = makeStore { $0.apiClient.notes = { _, _ in [] } }
+    await empty.send(.onAppear)
+    await empty.receive(\.notesResponse.success) {
+      $0.deck = []
+      $0.phase = .loaded
+    }
+    #expect(emptyLogged.value.filter(\.isScreenState) == [screen(.loading), screen(.empty, previous: .loading, ms: 0)])
+
+    let (failing, failingLogged) = makeStore { $0.apiClient.notes = { _, _ in throw URLError(.notConnectedToInternet) } }
+    await failing.send(.onAppear)
+    await failing.receive(\.notesResponse.failure) {
+      $0.phase = .offline
+    }
+    #expect(
+      failingLogged.value.filter(\.isScreenState) == [screen(.loading), screen(.offline, previous: .loading, ms: 0)]
+    )
+  }
+
+  /// Spec 060 AC 20: a filter showing cached rows keeps the list on screen, so it logs no `screen_state`.
+  @Test func aFilterShowingCachedRowsLogsNoScreenState() async {
+    let people = notes.filter { $0.type == .person }
+    let (store, logged) = makeStore { [notes] in
+      $0.apiClient.notes = { _, type in notes.filter { $0.isShown(by: type) } }
+    }
+    await store.send(.onAppear)
+    await store.receive(\.notesResponse.success) {
+      $0.notes = IdentifiedArray(uniqueElements: self.notes)
+      $0.deck = IdentifiedArray(uniqueElements: self.notes)
+      $0.phase = .loaded
+    }
+
+    await store.send(\.binding.filter, .person) {
+      $0.filter = .person
+      $0.notes = IdentifiedArray(uniqueElements: people)
+    }
+    await store.receive(\.notesResponse.success)
+
+    #expect(!people.isEmpty)
+    #expect(logged.value.filter(\.isScreenState) == [screen(.loading), screen(.list, previous: .loading, ms: 0)])
+  }
+
+  private func screen(
+    _ state: Activity.VisibleState, previous: Activity.VisibleState? = nil, ms: Int? = nil
+  ) -> Activity {
+    .screenState(screen: .cards, state: state, previous: previous, previousMs: ms, provisional: false)
+  }
+
   private func makeStore(
     _ state: DeckFeature.State = DeckFeature.State(),
     _ dependencies: @escaping (inout DependencyValues) -> Void
@@ -84,5 +157,11 @@ struct DeckActivityTests {
       dependencies(&$0)
     }
     return (store, logged)
+  }
+}
+
+extension Activity {
+  fileprivate var isScreenState: Bool {
+    if case .screenState = self { true } else { false }
   }
 }
