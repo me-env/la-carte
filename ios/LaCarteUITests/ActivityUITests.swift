@@ -330,7 +330,7 @@ final class ActivityUITests: XCTestCase {
   // MARK: - Spec 060 #23 live: request / screen_state / queue_fetched reach the API
 
   /// Same dedicated API (its last card after #32, or all 4 when run alone). Launch, open Cards, close it, background
-  /// and foreground: within 15 s `GET /activity` lists `request` events for /cards/due, /stats and /notes (each with a
+  /// and foreground, then background again (the foreground's `queue_fetched` rides that flush): `GET /activity` lists `request` events for /cards/due, /stats and /notes (each with a
   /// request_id), `screen_state` for study and cards, and `queue_fetched` with trigger appear and foreground. The
   /// server log side (` r=<request_id>`) is checked from the API's log after the run (qa/reports/060).
   @MainActor
@@ -358,23 +358,20 @@ final class ActivityUITests: XCTestCase {
 
     func data(_ event: [String: Any]) -> [String: Any] { event["data"] as? [String: Any] ?? [:] }
     func kind(_ event: [String: Any], _ name: String) -> Bool { event["kind"] as? String == name }
+    // The uploader flushes on launch, `app_foreground`, `app_background`, 25 waiting events or a 60 s old event
+    // (029 decision 6). The foreground's `queue_fetched` is logged after its loads answer, usually after the
+    // foreground flush has emptied the buffer, so it waits for the next trigger: background the app to send it.
+    // Each round gives the loads 2 s to answer; a round that still misses it foregrounds and backgrounds again.
     var found: [[String: Any]] = []
-    let arrived = poll(timeout: 15) {
-      if let events = self.fetchEvents(url) {
-        found = events.filter { (self.isoDate($0["at"]) ?? .distantPast) >= startedAt }
-      }
-      let requests = found.filter { kind($0, "request") }
-      let routes = ["/cards/due", "/stats", "/notes"].allSatisfy { route in
-        requests.contains { data($0)["route"] as? String == route && !(data($0)["request_id"] as? String ?? "").isEmpty }
-      }
-      let screens = ["study", "cards"].allSatisfy { screen in
-        found.contains { kind($0, "screen_state") && data($0)["screen"] as? String == screen }
-      }
-      let triggers = ["appear", "foreground"].allSatisfy { trigger in
-        found.contains { kind($0, "queue_fetched") && data($0)["trigger"] as? String == trigger }
-      }
-      return routes && screens && triggers
+    var arrived = false
+    for round in 1...3 where !arrived {
+      if round > 1 { app.activate() }
+      Thread.sleep(forTimeInterval: 2)
+      XCUIDevice.shared.press(.home)
+      arrived = poll(timeout: 10) { self.healthEventsArrived(url, since: startedAt, &found) }
+      print("060 #23 live: flush round \(round), arrived \(arrived)")
     }
+    app.activate()
     let elapsed = Date().timeIntervalSince(foregroundedAt)
     let json = (try? JSONSerialization.data(withJSONObject: found, options: [.sortedKeys])) ?? Data()
     let attachment = XCTAttachment(data: json, uniformTypeIdentifier: "public.json")
@@ -385,7 +382,7 @@ final class ActivityUITests: XCTestCase {
     var counts: [String: Int] = [:]
     for event in found { counts[event["kind"] as? String ?? "?", default: 0] += 1 }
     report("060 #23 live", ["\(String(format: "%.1f", elapsed)) s after foreground", "kinds \(counts.sorted { $0.key < $1.key })"])
-    XCTAssertTrue(arrived, "060 #23: events missing 15 s after foreground: \(counts)")
+    XCTAssertTrue(arrived, "060 #23: events missing after foreground + background flushes: \(counts)")
     for event in found where kind(event, "request") {
       XCTAssertNotNil(UUID(uuidString: data(event)["request_id"] as? String ?? ""), "060 #23: request_id not a UUID")
       XCTAssertFalse((data(event)["route"] as? String ?? "").contains("?"), "060 #23: query in route")
@@ -395,6 +392,27 @@ final class ActivityUITests: XCTestCase {
         XCTAssertNotNil(data(event)[key], "060 #23: queue_fetched without \(key)")
       }
     }
+  }
+
+  /// 060 #23: `GET /activity` since `startedAt` lists `request` for /cards/due, /stats and /notes (with a request_id),
+  /// `screen_state` for study and cards, and `queue_fetched` with trigger appear and foreground.
+  private func healthEventsArrived(_ url: String, since startedAt: Date, _ found: inout [[String: Any]]) -> Bool {
+    func data(_ event: [String: Any]) -> [String: Any] { event["data"] as? [String: Any] ?? [:] }
+    func kind(_ event: [String: Any], _ name: String) -> Bool { event["kind"] as? String == name }
+    if let events = fetchEvents(url) {
+      found = events.filter { (isoDate($0["at"]) ?? .distantPast) >= startedAt }
+    }
+    let requests = found.filter { kind($0, "request") }
+    let routes = ["/cards/due", "/stats", "/notes"].allSatisfy { route in
+      requests.contains { data($0)["route"] as? String == route && !(data($0)["request_id"] as? String ?? "").isEmpty }
+    }
+    let screens = ["study", "cards"].allSatisfy { screen in
+      found.contains { kind($0, "screen_state") && data($0)["screen"] as? String == screen }
+    }
+    let triggers = ["appear", "foreground"].allSatisfy { trigger in
+      found.contains { kind($0, "queue_fetched") && data($0)["trigger"] as? String == trigger }
+    }
+    return routes && screens && triggers
   }
 
   // MARK: - Helpers
