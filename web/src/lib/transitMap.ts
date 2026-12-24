@@ -11,6 +11,11 @@ export const mapMetrics = {
   side: 340,
   /** The fade band: the window −1…1 maps into the square inset by it (300 px across, 150 px per unit). */
   fade: 20,
+  /** The roundel inset (spec 057 N7, N11, iOS `mapFeather`): the roundels sit where their line crosses this far in. */
+  feather: 40,
+  /** The visible fade (N14, iOS `mapFeatherFade`): the drawing fades over the square's outer 48 px, 0 → 0.25 at half
+   *  → 1, scaled with the side. */
+  featherFade: 48,
   stroke: 5,
   casing: 1.5,
   dot: 12,
@@ -41,7 +46,7 @@ export const mapMetrics = {
   offLineDot: 0.3,
 };
 
-const { side, fade } = mapMetrics;
+const { side, fade, feather } = mapMetrics;
 const unit = (side - 2 * fade) / 2;
 
 export interface Point {
@@ -189,11 +194,6 @@ const angleDistance = (a: number, b: number) => {
   const d = Math.abs(a - b) % (2 * Math.PI);
   return Math.min(d, 2 * Math.PI - d);
 };
-/** Clockwise from north around the square's centre, 0…2π. */
-const clock = (p: Point) => {
-  const a = Math.atan2(p.x - side / 2, -(p.y - side / 2));
-  return a < 0 ? a + 2 * Math.PI : a;
-};
 /** The segment's bounding box misses the rect, so no sample of it can lie inside (a cheap skip, same result). */
 const missesBox = (a: Point, b: Point, r: Rect) =>
   Math.max(a.x, b.x) < r.x ||
@@ -272,13 +272,117 @@ function slot(c: Point, r: number, d: number, size: Size): Rect {
   return { x, y, width: size.width, height: size.height };
 }
 
-/** Places a map's roundels, neighbour labels and places, in priority order (design notes "Label priority"): the
- *  target, roundels, neighbours nearest the target first, then at most `placeLimit` places,
- *  nearest first. A later item never moves an earlier one; one that fits nowhere is dropped (AC 24). */
+/** What the edge roundels are placed on (spec 057 N11), in the space the map is drawn in. */
+export interface RoundelScene {
+  /** The drawn rect: a roundel stays inside it, inset 2 px. */
+  frame: Rect;
+  /** Where the lines "leave the frame": a roundel sits where its stroke crosses this rect's edge. */
+  inner: Rect;
+  /** The drawn strokes, one per line per edge, with the edge's two station ids. */
+  strokes: { line: string; points: Point[]; a: number; b: number }[];
+  /** The drawn dots' boxes, the target's ring included. */
+  dots: Rect[];
+  /** The target's centre: a roundel keeps a badge's width from its ring. */
+  target: Point;
+  /** Whether a station is drawn (a line walks on through it). */
+  isInside: (station: number) => boolean;
+}
+
+export function roundelRect(roundel: MapRoundel): Rect {
+  const height = mapMetrics.roundel;
+  return { x: roundel.center.x - roundel.width / 2, y: roundel.center.y - height / 2, width: roundel.width, height };
+}
+
+/** The edge roundels of `lines`, in order (spec 057 N11; the same rule on the station map, the zoomable map card and
+ *  the revealed place card). Each line's candidates, per crossing of its stroke with `inner`'s edge (clockwise from
+ *  north around `inner`'s centre): at the crossing and 10 px out, then 12, 24, 36 px inward along the line, on through
+ *  its drawn stations onto its next edge; a `served` line then every 4 px on to the line's end. The first valid one
+ *  wins: inside the frame inset 2, 4 px clear of every dot, 6 px clear of `taken` and the roundels placed before, and a
+ *  badge's width from the target ring. A served line is never dropped: failing that, it may touch a dot, then ignore
+ *  them. */
+export function edgeRoundels(scene: RoundelScene, lines: TransitLine[], served: string[], taken: Rect[]): MapRoundel[] {
+  const m = mapMetrics;
+  const { frame, inner, strokes } = scene;
+  const centre = { x: inner.x + inner.width / 2, y: inner.y + inner.height / 2 };
+  /** Clockwise from north around `inner`'s centre, 0…2π. */
+  const clockOf = (p: Point) => {
+    const a = Math.atan2(p.x - centre.x, -(p.y - centre.y));
+    return a < 0 ? a + 2 * Math.PI : a;
+  };
+  /** `path` (ending at station `end` of `from`) continued along the same line: at a drawn station, onto the line's
+   *  first other stroke there not yet walked, and so on to the line's end. */
+  const onward = (path: Point[], from: RoundelScene["strokes"][number], end: number): Point[] => {
+    const walked = new Set([from]);
+    let points = path;
+    let at = end;
+    while (scene.isInside(at)) {
+      const next = strokes.find((s) => s.line === from.line && !walked.has(s) && (s.a === at || s.b === at));
+      if (!next) break;
+      walked.add(next);
+      points = [...points, ...(next.a === at ? next.points : [...next.points].reverse())];
+      at = next.a === at ? next.b : next.a;
+    }
+    return points;
+  };
+  const boxes = [...taken];
+  const placed: MapRoundel[] = [];
+  const clearance = m.target / 2 + m.roundel;
+  for (const line of lines) {
+    const isServed = served.includes(line.line);
+    const candidates: { at: Point; key: [number, number, number] }[] = [];
+    for (const stroke of strokes.filter((s) => s.line === line.line)) {
+      const pts = stroke.points;
+      for (let s = 1; s < pts.length; s++) {
+        const a = pts[s - 1]!;
+        const b = pts[s]!;
+        const aIn = containsPoint(inner, a);
+        const clipped = clip(a, b, inner);
+        if (aIn === containsPoint(inner, b) || !clipped) continue;
+        const t = aIn ? clipped[1] : clipped[0];
+        const cross = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+        const clock = clockOf(cross);
+        const toA = [cross, ...pts.slice(0, s).reverse()];
+        const toB = [cross, ...pts.slice(s)];
+        // Out: from the crossing toward the outside end, at it and 10 px out (rank 0).
+        const out = aIn ? toB : toA;
+        candidates.push({ at: walk(out, 0), key: [0, clock, 0] });
+        candidates.push({ at: walk(out, 10), key: [0, clock, 1] });
+        // In: 12, 24, 36 px (ranks 2–4) along the line; a served line on every 4 px to its end.
+        const path = aIn ? onward(toA, stroke, stroke.a) : onward(toB, stroke, stroke.b);
+        for (let k = 1; k <= 3; k++) candidates.push({ at: walk(path, 12 * k), key: [k + 1, clock, k + 1] });
+        if (!isServed) continue;
+        const length = pathLength(path);
+        for (let d = 40; d <= length; d += 4) candidates.push({ at: walk(path, d), key: [100 + d, clock, 0] });
+      }
+    }
+    candidates.sort((p, q) => p.key[0] - q.key[0] || p.key[1] - q.key[1] || p.key[2] - q.key[2]);
+    const width = m.roundel + (isCapsule(line.line) ? m.capsule : 0);
+    const box = (at: Point) => ({ x: at.x - width / 2, y: at.y - m.roundel / 2, width, height: m.roundel });
+    /** Valid with the dots `dotPad` px clear (null: dots ignored; the target's clearance covers its ring). */
+    const fits = (r: Rect, dotPad: number | null) =>
+      containsRect(inset(frame, 2), r) &&
+      !boxes.some((t) => intersects(inset(t, -6), r)) &&
+      distance(scene.target, r) >= clearance &&
+      (dotPad === null || !scene.dots.some((d) => intersects(inset(d, -dotPad), r)));
+    for (const dotPad of isServed ? [4, 0, null] : [4]) {
+      const pick = candidates.find(({ at }) => fits(box(at), dotPad));
+      if (!pick) continue;
+      placed.push({ line, center: pick.at, width });
+      boxes.push(box(pick.at));
+      break;
+    }
+  }
+  return placed;
+}
+
+/** Places a map's roundels, neighbour labels and places, in priority order (spec 057 N11): the target, the asked
+ *  station's roundels, neighbours nearest the target first, at most `placeLimit` places nearest first, then the other
+ *  lines' roundels. A later item never moves an earlier one; one that fits nowhere is dropped (049 AC 24). */
 export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
   const m = mapMetrics;
   const frame = inset({ x: 0, y: 0, width: side, height: side }, 2);
-  const inner = { x: fade, y: fade, width: side - 2 * fade, height: side - 2 * fade };
+  /** The roundels sit on its edge (N7, N11). */
+  const inner = { x: feather, y: feather, width: side - 2 * feather, height: side - 2 * feather };
   const linesAt = linesAtStations(map);
 
   // Dots by station index, so a label can ignore its own.
@@ -299,27 +403,6 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
     }
   }
 
-  /** `path` (ending at station `end` of `from`'s edge) continued along the same line: at an inside station, onto the
-   *  line's first other edge there (`edges` order) not yet walked, and so on to the line's end. */
-  const lineOnward = (path: Point[], from: MapStroke, end: number): Point[] => {
-    const walked = new Set([from.edge]);
-    let points = path;
-    let at = end;
-    for (;;) {
-      if (!map.stations[at]!.inside) return points;
-      const next = strokes.find(
-        (s) =>
-          s.line.line === from.line.line &&
-          !walked.has(s.edge) &&
-          [map.edges[s.edge]!.a, map.edges[s.edge]!.b].includes(at),
-      );
-      if (!next) return points;
-      walked.add(next.edge);
-      const edge = map.edges[next.edge]!;
-      points = [...points, ...(edge.a === at ? next.points : [...next.points].reverse())];
-      at = edge.a === at ? edge.b : edge.a;
-    }
-  };
   const hitsDot = (r: Rect, own: number | null, pad: number) =>
     [...dots].some(([index, dot]) => index !== own && intersects(inset(dot, -pad), r));
   const hitsTaken = (r: Rect, pad: number) => taken.some((t) => intersects(inset(t, -pad), r));
@@ -339,53 +422,29 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
       return sum + (inside * length) / n;
     }, 0);
 
-  // Roundels: where the line's stroke crosses the window's edge, every crossing (at it, then 10 px into the band,
-  // clockwise from north) before any slide inward (12, 24, 36 px along the stroke, again clockwise). The asked
-  // station's lines go first and are never dropped: they slide on, 12 px at a time, along the line through its dots
-  // (onto its next edge there) to the line's end.
-  const roundels: MapRoundel[] = [];
+  // Roundels (spec 057 N11): the asked station's lines first, then the labels clear of them, then every other line's
+  // roundel clear of both.
+  const scene: RoundelScene = {
+    frame: { x: 0, y: 0, width: side, height: side },
+    inner,
+    strokes: strokes.map((s) => ({
+      line: s.line.line,
+      points: s.points,
+      a: map.edges[s.edge]!.a,
+      b: map.edges[s.edge]!.b,
+    })),
+    dots: [...dots.values()],
+    target: point(0, 0),
+    isInside: (index) => map.stations[index]!.inside,
+  };
   const own = linesAt.get(0) ?? [];
-  const lines = [...map.lines.filter((l) => own.includes(l.line)), ...map.lines.filter((l) => !own.includes(l.line))];
-  for (const line of lines) {
-    const asked = own.includes(line.line);
-    const candidates: { at: Point; key: [number, number, number] }[] = [];
-    for (const stroke of strokes.filter((s) => s.line.line === line.line)) {
-      const pts = stroke.points;
-      for (let s = 1; s < pts.length; s++) {
-        const a = pts[s - 1]!;
-        const b = pts[s]!;
-        const aIn = containsPoint(inner, a);
-        const clipped = clip(a, b, inner);
-        if (aIn === containsPoint(inner, b) || !clipped) continue;
-        const t = aIn ? clipped[1] : clipped[0];
-        const cross = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
-        const clock0 = clock(cross);
-        // Out: from the crossing toward the outside end, at it and 10 px out (rank 0).
-        const out = aIn ? pts.slice(s) : pts.slice(0, s).reverse();
-        candidates.push({ at: walk([cross, ...out], 0), key: [0, clock0, 0] });
-        candidates.push({ at: walk([cross, ...out], 10), key: [0, clock0, 1] });
-        // In: 12, 24, 36 px (ranks 2–4) along the stroke, stopping at its end; the asked station's lines on along
-        // the line until it ends.
-        const inward = [cross, ...(aIn ? pts.slice(0, s).reverse() : pts.slice(s))];
-        const path = asked
-          ? lineOnward(inward, stroke, aIn ? map.edges[stroke.edge]!.a : map.edges[stroke.edge]!.b)
-          : inward;
-        const length = pathLength(path);
-        for (let k = 1; k <= 3 || (asked && 12 * k <= length); k++) {
-          candidates.push({ at: walk(path, 12 * k), key: [k + 1, clock0, k + 1] });
-        }
-      }
-    }
-    candidates.sort((p, q) => p.key[0] - q.key[0] || p.key[1] - q.key[1] || p.key[2] - q.key[2]);
-    const width = m.roundel + (isCapsule(line.line) ? m.capsule : 0);
-    for (const { at } of candidates) {
-      const r = { x: at.x - width / 2, y: at.y - m.roundel / 2, width, height: m.roundel };
-      if (hitsDot(r, null, 4) || hitsTaken(r, 6) || !containsRect(frame, r)) continue;
-      roundels.push({ line, center: at, width });
-      taken.push(r);
-      break;
-    }
-  }
+  const served = edgeRoundels(
+    scene,
+    map.lines.filter((l) => own.includes(l.line)),
+    own,
+    [],
+  );
+  taken.push(...served.map(roundelRect));
 
   // The target's keep-out: its row band (ring + clearance above and below) 75 px either side, its column band 40 px
   // above and below. A label may enter the row band only beyond its own dot with that dot on the label's row, the
@@ -580,13 +639,26 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
     }
   }
 
-  return { roundels, labels };
+  const others = edgeRoundels(
+    scene,
+    map.lines.filter((l) => !own.includes(l.line)),
+    own,
+    taken,
+  );
+  return { roundels: [...served, ...others], labels };
 }
 
-/** The map's roundels alone (spec 052: drawn on the network's map at the start framing). They are placed before any
- *  label, so no text needs measuring for them. */
-export function mapRoundels(map: TransitMap): MapRoundel[] {
-  return layoutMap(map, () => ({ width: 0, height: 0 })).roundels;
+/** The visible fade's gradient stops, `[offset, opacity]`, for a fade `f` of the side (spec 057 N14): 0 at the edge,
+ *  0.25 at `f / 2`, 1 at `f`, alike on both ends. */
+export function featherStops(f: number): [number, number][] {
+  return [
+    [0, 0],
+    [f / 2, 0.25],
+    [f, 1],
+    [1 - f, 1],
+    [1 - f / 2, 0.25],
+    [1, 0],
+  ];
 }
 
 /** A place as drawn: uppercased in the string itself, so `getBBox()` measures what is drawn. */

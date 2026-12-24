@@ -1,7 +1,7 @@
 <script lang="ts">
   import { resultText } from "../lib/placeMap";
   import { linesLabel, metrics, stripLabel, stripRows } from "../lib/transit";
-  import { mapLabel, mapRoundels } from "../lib/transitMap";
+  import { mapLabel } from "../lib/transitMap";
   import type { Card, NetworkMap } from "../lib/types";
   import LineRoundel from "./LineRoundel.svelte";
   import PlaceMap from "./PlaceMap.svelte";
@@ -16,10 +16,11 @@
   // min-h-11 (44), the dot column w-9 (36). `map` (spec 049): either question on a small map of the area, the "?" or
   // the lines block under it; no inline edit (CardFace), the Study menu carries the map's attribution. A map card
   // without its `map` falls back to the card's text sides. `place` (spec 051): the name and its filled roundels, the
-  // network's map filling the rest of the stage, the result line's row under it (reserved on both faces); while the map
-  // loads a spinner, on failure "Try again". Study owns the pending state (the inhale; the tint under Reduce Motion). A `map` card asking for
-  // the station with `map.zoom` (spec 052): once the network's map is loaded, the place map in 049's square, started on
-  // the card's window, a tap on it reveals; until then (or on failure, or without `zoom`) 049's static map.
+  // network's map filling the rest of the stage at its full width, fading to the paper on all sides (spec 057), the
+  // result line's row under it (reserved on both faces); while the map loads a spinner, on failure "Try again". A tap
+  // on a dot answers at once (it never pends). A `map` card asking for the station with `map.zoom` (spec 052): once the
+  // network's map is loaded, the place map in 049's square, started on the card's window, a tap on it reveals; until
+  // then (or on failure, or without `zoom`) 049's static map.
   let {
     card,
     revealed,
@@ -146,8 +147,9 @@
       </div>
     </div>
     <div class="mt-6 flex min-h-0 flex-1 flex-col" data-testid={revealed ? "study.back" : undefined}>
-      <!-- The frame: a hard rounded clip with a hairline, transparent, so the card's tint shows through it. -->
-      <div class="relative min-h-50 flex-1 overflow-hidden rounded-sheet border border-hairline">
+      <!-- The frame: the stage's full width, no border; the map fades into the paper (`edge="tall"`), so the card's
+           tint shows through it. -->
+      <div class="relative -mx-6 min-h-50 flex-1">
         {#if map}
           {#key card.id}
             <PlaceMap
@@ -157,6 +159,7 @@
               pick={place.pick}
               {revealed}
               onSelect={place.onSelect}
+              edge="tall"
             />
           {/key}
         {:else if place.failed}
@@ -206,8 +209,8 @@
            name are drawn whole, in the same place on both faces. -->
       <div class={transit.map.ask === "lines" ? "map-fit-lines" : "map-fit"}>
         {#if zoom && network && target !== null && network.stations.some((s) => s.name === target)}
-          <!-- The frame: 051's hard rounded clip with a hairline, in 049's square. -->
-          <div class="relative aspect-square w-full overflow-hidden rounded-sheet border border-hairline">
+          <!-- 049's square, no border: the drawing fades over its outer 48 px (`edge="square"`), as 049's map. -->
+          <div class="relative aspect-square w-full">
             {#key card.id}
               <PlaceMap
                 map={network}
@@ -215,11 +218,12 @@
                 {target}
                 halfWidth={zoom.half_width}
                 names={transit.map.stations.slice(1).flatMap((s) => (s.name === null ? [] : [s.name]))}
-                roundels={mapRoundels(transit.map)}
+                lines={transit.map.lines}
                 frozen={revealed}
                 onmaptap={place?.onReveal}
                 testid="study.map"
                 label={mapLabel(transit.map, revealed)}
+                edge="square"
               />
             {/key}
           </div>

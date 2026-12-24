@@ -19,6 +19,7 @@
     GEO_MIN_RIVER,
     GEO_RIVER,
     GEO_SHORE,
+    cityBaseCache,
     joinLines,
     shapeLake,
     shapeLand,
@@ -58,7 +59,8 @@
   // SVG filling its frame, the base layers in unit coordinates inside one transformed group (strokes
   // `non-scaling-stroke`), the pin and marks in frame px. France and world (design notes revision 2, a line map): no
   // fills, the coast as the one strong line, then borders, rivers and lakes, all at fixed widths and shaped for the
-  // zoom (`lib/geoShape.ts`). Paris (051's base): water, parks, roads, tracks (casing, then lines). Then marks, names.
+  // zoom (`lib/geoShape.ts`). Paris (051's base in the metro language, spec 057): parks, roads, flat water over them
+  // (N6), tracks (casing, then lines). Then marks, names.
   // Nothing on it is text before the reveal, and the place's name is not in the DOM until then.
   // Hidden: a press that moves less than 5 px is a tap, more a pan; two pointers pinch; the wheel and a trackpad pinch
   // zoom at the pointer; `+` / `-` at the centre. A place-it tap drops or moves the pin (`onPin`, unit point), a tap
@@ -110,9 +112,7 @@
   /** France and world have land; Paris is a city base (water, parks, roads). */
   const isArea = $derived(map.land.length > 0);
 
-  /** Paris's base map's path data, once per map. */
-  const water = $derived(isArea ? [] : map.water.map((rings) => unitPath(rings, true)));
-  const parks = $derived(map.parks.map((rings) => unitPath(rings, true)));
+  /** Paris's roads' path data, once per map. */
   const roads = $derived(unitPath(map.roads, false));
 
   /** France and world: shaped in screen pt for the zoom rounded to a half octave, so rebuilt as the zoom crosses a
@@ -123,6 +123,17 @@
    *  isn't dropped as a stub. */
   const joinedBorders = $derived(joinLines(map.borders));
   const joinedRivers = $derived(joinLines(map.rivers));
+  /** Paris: its water and parks shaped for the zoom bucket (`shapeCityBase`, spec 057). */
+  const cityBase = cityBaseCache();
+  const city = $derived(
+    isArea || unitsPerPt === 0 ? null : cityBase({ water: map.water, parks: map.parks }, unitsPerPt),
+  );
+  const cityPaths = $derived(
+    city && {
+      parks: city.parks.map((rings) => unitPath(rings, true)),
+      water: city.water.map((rings) => unitPath(rings, true)),
+    },
+  );
   const shaped = $derived.by(() => {
     if (!isArea || unitsPerPt === 0) return null;
     return {
@@ -455,12 +466,11 @@
           />
         {/each}
       {/if}
-      {#each water as d, i (i)}
-        <path class="fill-map-water" fill-rule="evenodd" {d} />
-      {/each}
-      {#each parks as d, i (i)}
-        <path class="fill-map-park" fill-rule="evenodd" {d} />
-      {/each}
+      {#if cityPaths}
+        {#each cityPaths.parks as d, i (i)}
+          <path class="fill-map-park" fill-rule="evenodd" {d} />
+        {/each}
+      {/if}
       {#if roads}
         <path
           class="fill-transparent stroke-map-road"
@@ -470,6 +480,12 @@
           stroke-linejoin="round"
           d={roads}
         />
+      {/if}
+      {#if cityPaths}
+        <!-- Flat water over the roads (spec 057 N6): no road crosses a river. -->
+        {#each cityPaths.water as d, i (i)}
+          <path class="fill-map-sea" fill-rule="evenodd" {d} />
+        {/each}
       {/if}
       {#each drawn.casings as d, i (i)}
         <path

@@ -451,12 +451,22 @@ describe("a name card (ACs 18, 19)", () => {
 });
 
 describe("the Paris map (AC 23)", () => {
-  it("water, parks, roads and the metro tracks in their colours; no text before the reveal", async () => {
+  it("parks, roads, flat water over them (spec 057 N6), the metro tracks in their colours; no text before the reveal", async () => {
     await shown([eiffel!, arc!]);
     expect(geoMap().getAttribute("aria-label")).toBe("Map of Paris");
-    expect(geoMap().querySelector("path.stroke-map-coast")).toBeNull();
-    expect(geoMap().querySelectorAll("path.fill-map-water")).toHaveLength(paris.water.length);
-    expect(geoMap().querySelectorAll("path.fill-map-park")).toHaveLength(paris.parks.length);
+    // The base in the metro language: shaped parks, roads, then flat water in the sea's colour, no shore. Small rings
+    // are dropped by the shaping.
+    const parks = geoMap().querySelectorAll("path.fill-map-park");
+    const water = geoMap().querySelectorAll("path.fill-map-sea");
+    const road = geoMap().querySelector("path.stroke-map-road")!;
+    expect(parks.length).toBeGreaterThan(0);
+    expect(parks.length).toBeLessThanOrEqual(paris.parks.length);
+    expect(water.length).toBeGreaterThan(0);
+    expect(water.length).toBeLessThanOrEqual(paris.water.length);
+    expect(geoMap().querySelector(".stroke-map-coast")).toBeNull();
+    expect(parks[0]!.compareDocumentPosition(road) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(road.compareDocumentPosition(water[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(geoMap().querySelector(".fill-map-water")).toBeNull();
     expect(geoMap().querySelector("path.stroke-map-road")).not.toBeNull();
     const colours = new Set([...geoMap().querySelectorAll("path[stroke]")].map((el) => el.getAttribute("stroke")));
     expect(colours).toEqual(new Set(paris.lines.map((line) => line.color)));

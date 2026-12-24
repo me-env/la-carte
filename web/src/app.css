@@ -104,12 +104,11 @@
   --color-switch-on: var(--switch-on);
   --color-scrim: rgb(0 0 0 / 0.25);
   --color-transparent: transparent;
-  /* The station map's base layers (spec 049): flat fills 1.13–1.29:1 against the background. */
-  --color-map-water: var(--map-water);
+  /* Every map's parks and roads (specs 049, 057): flat fills 1.13–1.29:1 against the background. */
   --color-map-park: var(--map-park);
   --color-map-road: var(--map-road);
-  /* A location card's sea and lakes (spec 056 design notes): one step deeper than map-water, so the coast holds on the
-     pending tint (1.24–1.29:1). */
+  /* Every map's water: a location card's sea and lakes (spec 056 design notes), a city's rivers, canals and lakes
+     (spec 057), 1.24–1.29:1 on the pending tint so the shore holds. */
   --color-map-sea: var(--map-sea);
   /* Its rivers (056 design notes revision 1): a line needs more contrast than a fill, ≥ 2.2:1 on the paper. */
   --color-map-river: var(--map-river);
@@ -137,10 +136,9 @@
     --accent:        light-dark(#B8325A, #ED6E8C);
     --destructive:   light-dark(#D70015, #FF6961);  /* Apple's Increase Contrast reds: 5.4 / 5.4 / 5.7:1 */
     --switch-on:     light-dark(#1C1C1C, #8E8E93);  /* a switch's on track: ink in light, systemGray in dark (spec 041) */
-    --map-water:     light-dark(#D5E3EB, #22303A);  /* station map base (spec 049), iOS mapWater / mapPark / mapRoadColor */
-    --map-park:      light-dark(#E3EBD9, #202A20);
+    --map-park:      light-dark(#E3EBD9, #202A20);  /* map base (spec 049), iOS mapPark / mapRoadColor */
     --map-road:      light-dark(#ECECE6, #2A2A2A);
-    --map-sea:       light-dark(#C2D6E2, #263846);  /* location maps' sea and lakes (spec 056), iOS mapSea */
+    --map-sea:       light-dark(#C2D6E2, #263846);  /* every map's water (specs 056, 057), iOS mapSea */
     --map-river:     light-dark(#8AAEC4, #4A6C88);  /* location maps' rivers (spec 056), iOS mapRiver: dark 3.1:1, over the borders */
     --map-coast:     light-dark(#6E93AC, #86ABC6);  /* location maps' coast (056 rev 2): 3.1 / 7.2:1, iOS mapCoast */
     --map-border:    light-dark(#BDBDB7, #555553);  /* location maps' borders (056 rev 2): 1.8 / 2.3:1, iOS mapBorder */
@@ -167,7 +165,7 @@
     color-scheme: dark;  /* forest forces the dark scheme, as in the app */
     --background: #0E1913; --surface: #16241B; --ink: #EEF2EC; --ink-secondary: #83938A; --ink-receded: #83938A;
     --surface-raised: #22362A;  /* 1.37:1 on dimmed forest rows */
-    --map-water: #112828; --map-park: #132A1C; --map-road: #1A2A21; --map-sea: #18393A; --map-river: #2F6461;
+    --map-park: #132A1C; --map-road: #1A2A21; --map-sea: #18393A; --map-river: #2F6461;
     --map-coast: #6A9C97; --map-border: #3D5044;
     --place-tint: #16241B;  /* = forest surface, 1.12:1 */
   }
@@ -300,23 +298,32 @@
     animation: fade-in 350ms ease-out, inhale-ring 1.8s ease-in-out 350ms infinite alternate;
   }
 }
-/* A location card's map frame (spec 056 design notes revision 2): full width, fading to the paper on all four sides,
-   80 px at the top and bottom, clamp(48, 10 %, 112) px at the sides. Two nested wrappers, one mask each: WebKit
-   ignored mask-composite (the sides stayed hard on desktop). */
-@utility geo-fade-y {
-  mask-image: linear-gradient(to bottom, transparent, #000 var(--geo-fade-top, 80px), #000 calc(100% - 80px), transparent);
-}
-/* Paris on a wide window: its dense, saturated tracks need a longer top fade to dissolve before the name. */
-@utility geo-fade-top-long { --geo-fade-top: 128px; }
-@utility geo-fade-x {
+/* A tall map's frame (location cards, spec 056 design notes revision 2; place cards, spec 057): full width, fading to
+   the paper on all four sides, 80 px at the top and bottom, clamp(48, 10 %, 112) px at the sides. Two nested
+   wrappers, one mask each: WebKit ignored mask-composite (the sides stayed hard on desktop). A place card sets its
+   fades (shorter on a short frame, spec 057 N4) through the variables. */
+@utility map-fade-y {
   mask-image: linear-gradient(
-    to right,
+    to bottom,
     transparent,
-    #000 clamp(48px, 10%, 112px),
-    #000 calc(100% - clamp(48px, 10%, 112px)),
+    #000 var(--map-fade-top, 80px),
+    #000 calc(100% - var(--map-fade-bottom, 80px)),
     transparent
   );
 }
+/* Paris on a wide window: its dense, saturated tracks need a longer top fade to dissolve before the name. */
+@utility map-fade-top-long { --map-fade-top: 128px; }
+@utility map-fade-x {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--map-fade-x, clamp(48px, 10%, 112px)),
+    #000 calc(100% - var(--map-fade-x, clamp(48px, 10%, 112px))),
+    transparent
+  );
+}
+/* A place map's base fade (spec 057 N8): the gradient stops that hide the base's straight ±1.6 clip, in the paper. */
+@utility stop-place-paper { stop-color: var(--color-place-paper); }
 /* A location card's stage (spec 056): its bottom 48 px fade to the paper, so a window too short for the 470 px map
    (it scrolls; the map keeps its height and so its scale) never ends the map in a hard line above the rating row. */
 @utility stage-fade { mask-image: linear-gradient(to top, transparent, #000 48px); }

@@ -4,6 +4,8 @@
 // passes `unitsPerPt` (one screen point in units at the zoom bucket). Land (one polygon per land mass) is snapped to a
 // grid, which turns a ragged coast into calm runs and clean diagonals; rivers, borders and lakes go through
 // Douglas–Peucker. Everything is then rounded by Chaikin corner cutting.
+// A city's base (Paris: the place, station map and location cards, spec 057) reuses the same pipeline: its water as
+// lakes, its parks as land (`shapeCityBase`).
 
 /** Visible line widths, pt, fixed (not on the size curve). The coast is stroked at twice its width: the paper fill
  *  on top hides the land-side half. */
@@ -212,4 +214,42 @@ export function shapeLake(polygon: number[][], unitsPerPt: number): number[][] {
   return polygon
     .filter((ring) => extent(ring) >= GEO_MIN_LAKE * unitsPerPt)
     .map((ring) => chaikin(simplify(ring, GEO_LAKE_TOLERANCE * unitsPerPt), true, GEO_SMOOTHING));
+}
+
+// ---------- A city base in the metro language (spec 057 decision 3) ----------
+
+/** A city's base map shaped for one zoom bucket: polygons as lists of rings, filled even-odd. */
+export interface CityBase {
+  /** Water, shaped as 056's lakes: flat `mapSea`, no shore (N6). */
+  water: number[][][];
+  /** Parks, shaped as 056's land, no outline. */
+  parks: number[][][];
+}
+
+/** 051's (and 049's) base for the zoom, the same on every map of a city: water through `shapeLake`, parks with rings
+ *  under `GEO_MIN_LAKE` across dropped then `shapeLand`. Roads stay raw (they meet the stations). */
+export function shapeCityBase(base: { water: number[][][]; parks: number[][][] }, unitsPerPt: number): CityBase {
+  return {
+    water: base.water.map((polygon) => shapeLake(polygon, unitsPerPt)).filter((rings) => rings.length > 0),
+    parks: base.parks
+      .map((polygon) =>
+        shapeLand(
+          polygon.filter((ring) => extent(ring) >= GEO_MIN_LAKE * unitsPerPt),
+          unitsPerPt,
+        ),
+      )
+      .filter((rings) => rings.length > 0),
+  };
+}
+
+/** `shapeCityBase`, kept until the base or `unitsPerPt` (the zoom bucket) changes: zooming within a half octave reuses
+ *  the shapes, crossing into the next rebuilds them once (AC 9). One per map component. */
+export function cityBaseCache(): typeof shapeCityBase {
+  let last: { base: object; unitsPerPt: number; shapes: CityBase } | null = null;
+  return (base, unitsPerPt) => {
+    if (last?.base !== base || last.unitsPerPt !== unitsPerPt) {
+      last = { base, unitsPerPt, shapes: shapeCityBase(base, unitsPerPt) };
+    }
+    return last.shapes;
+  };
 }

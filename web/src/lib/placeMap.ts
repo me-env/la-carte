@@ -4,9 +4,20 @@
 //
 // Coordinates: the server's unit frame (`x` east, `y` down, every station within −1…1). A viewport is a zoom and the
 // unit point drawn at the frame's centre; at zoom 1 centred on 0, 0 (the fitted view) a unit point is drawn at
-// `(midX + x·s, midY + y·s)` with `s = min(width, height) / 2` (decision 6).
+// `(midX + x·s, midY + y·s)` with `s = min(width, height) / 2` (decision 6). A tall place card (spec 057) fits it in its
+// clear area instead (the frame inset by its fades): `mapSlot`.
 
-import { mapMetrics, offsetPolyline, type MapRoundel, type Point, type Rect, type Size } from "./transitMap";
+import {
+  edgeRoundels,
+  mapMetrics,
+  offsetPolyline,
+  roundelRect,
+  type MapRoundel,
+  type Point,
+  type Rect,
+  type RoundelScene,
+  type Size,
+} from "./transitMap";
 import type { MapEdge, NetworkMap, NetworkMapStation, TransitLine } from "./types";
 
 /** A size that follows the zoom: `min` at 1×, `max` at `PLACE_MAX_ZOOM` (design notes, "Size curve"). */
@@ -45,7 +56,7 @@ export const PLACE_LABEL_GAP = 4;
 
 export interface Viewport {
   zoom: number;
-  /** The unit point drawn at the frame's centre. */
+  /** The unit point drawn at the fitted centre (the frame's centre, or its clear area's: `mapSlot`). */
   center: Point;
 }
 
@@ -62,61 +73,135 @@ export function placeSize([min, max]: SizeRange, zoom: number, maxZoom = PLACE_M
   return min + ((max - min) * Math.log2(clampZoom(zoom, maxZoom))) / Math.log2(maxZoom);
 }
 
+// ---------- The frame: its fades and clear area (spec 057 decision 2, design notes N1, N4, N8) ----------
+
+/** The base map is clipped at ±1.6 units (051 decision 5); the map fades it to the paper from 1.2 (N8). */
+export const PLACE_BASE_REACH = 1.6;
+export const PLACE_BASE_CLEAR = 1.2;
+
+export interface Insets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+/** A map's frame in px. A tall place card (spec 057) also gives its nominal `fades`: its fitted view is then fitted in
+ *  the clear area (the frame inset by them). The whole frame shows the map (N8: no slot cap). */
+export interface Frame extends Size {
+  fades?: Insets;
+}
+
+/** The tall place card's nominal fades (056's `.mapCardFrame()`): 80 px top and bottom, 128 px at the top on a wide
+ *  window (`md` and up), `clamp(48, 10 % of the width, 112)` at the sides. */
+export function tallFades(width: number, wide: boolean): Insets {
+  const x = Math.min(Math.max(48, width / 10), 112);
+  return { top: wide ? 128 : 80, right: x, bottom: 80, left: x };
+}
+
+export interface MapSlot {
+  /** px per unit at 1×: half the clear area's shorter side. */
+  s: number;
+  /** Where the fitted view's unit origin is drawn (frame px): the clear area's centre. */
+  center: Point;
+  /** The frame's fades, the top and bottom shrunk on a short frame (N4). */
+  fades: Insets;
+  /** The frame inset by its fades: what the reveal framing and the revealed names must stay inside. */
+  clear: Rect;
+}
+
+const noInsets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
+
+/** Design notes N4: on a short frame the top and bottom fades shrink to this share of its height… */
+export const PLACE_FADE_FRACTION = 0.18;
+/** …but never under this (shorter reads as a hard edge). Also a landmark's inset from a faded frame's edge (N10). */
+export const PLACE_FADE_MIN = 24;
+
+/** A top or bottom fade on a frame `height` tall: `min(nominal, max(24, 0.18·H))`. */
+function shortFade(nominal: number, height: number): number {
+  return Math.min(nominal, Math.max(PLACE_FADE_MIN, PLACE_FADE_FRACTION * height));
+}
+
+/** The frame's fades (top and bottom shrunk on a short frame, N4), its clear area, and `s` and the fitted centre from
+ *  it. A frame without fades is its own clear area (051, 052, 056 as before). */
+export function mapSlot(frame: Frame): MapSlot {
+  const given = frame.fades ?? noInsets;
+  const fades = { ...given, top: shortFade(given.top, frame.height), bottom: shortFade(given.bottom, frame.height) };
+  const clear = {
+    x: fades.left,
+    y: fades.top,
+    width: frame.width - fades.left - fades.right,
+    height: frame.height - fades.top - fades.bottom,
+  };
+  const s = Math.max(Math.min(clear.width, clear.height), 0) / 2;
+  return { s, center: { x: clear.x + clear.width / 2, y: clear.y + clear.height / 2 }, fades, clear };
+}
+
+/** The place card's start view (spec 057 N15): centred on the fitted centre, zoomed in until the base's ±1.6 square
+ *  reaches the frame's longer side, `z0 = max(1, max(W, H) / (3.2·s))`, so a wide slot starts filled. 1× stays the
+ *  fitted view and stays reachable. */
+export function startViewport(frame: Frame): Viewport {
+  const { s } = mapSlot(frame);
+  const zoom = s > 0 ? Math.max(1, Math.max(frame.width, frame.height) / (2 * PLACE_BASE_REACH * s)) : 1;
+  return clampViewport({ zoom, center: { x: 0, y: 0 } }, frame);
+}
+
 /** How many px one unit spans at this zoom. */
-export function pxPerUnit(frame: Size, zoom: number): number {
-  return (Math.min(frame.width, frame.height) / 2) * zoom;
+export function pxPerUnit(frame: Frame, zoom: number): number {
+  return mapSlot(frame).s * zoom;
 }
 
-export function toScreen(viewport: Viewport, frame: Size, p: Point): Point {
-  const k = pxPerUnit(frame, viewport.zoom);
-  return { x: frame.width / 2 + (p.x - viewport.center.x) * k, y: frame.height / 2 + (p.y - viewport.center.y) * k };
+export function toScreen(viewport: Viewport, frame: Frame, p: Point): Point {
+  const { s, center: c } = mapSlot(frame);
+  const k = s * viewport.zoom;
+  return { x: c.x + (p.x - viewport.center.x) * k, y: c.y + (p.y - viewport.center.y) * k };
 }
 
-export function toUnit(viewport: Viewport, frame: Size, p: Point): Point {
-  const k = pxPerUnit(frame, viewport.zoom);
-  return { x: viewport.center.x + (p.x - frame.width / 2) / k, y: viewport.center.y + (p.y - frame.height / 2) / k };
+export function toUnit(viewport: Viewport, frame: Frame, p: Point): Point {
+  const { s, center: c } = mapSlot(frame);
+  const k = s * viewport.zoom;
+  return { x: viewport.center.x + (p.x - c.x) / k, y: viewport.center.y + (p.y - c.y) / k };
 }
 
 /** The SVG transform drawing unit coordinates in the frame's px. */
-export function svgTransform(viewport: Viewport, frame: Size): string {
+export function svgTransform(viewport: Viewport, frame: Frame): string {
   const k = pxPerUnit(frame, viewport.zoom);
   const origin = toScreen(viewport, frame, { x: 0, y: 0 });
   return `translate(${origin.x} ${origin.y}) scale(${k})`;
 }
 
-/** Zoom within 1…`PLACE_MAX_ZOOM`, panned like a scroll view (iOS): the map always covers the fitted (1×) view, so
- *  nothing pans at 1× and the map is never dragged partly out of view. On each axis the centre stays within
- *  `half · (1 − 1/zoom)` units of the fitted centre, `half` being the fitted view's half-width (or half-height). */
-export function clampViewport(viewport: Viewport, frame: Size): Viewport {
+/** Zoom within 1…`PLACE_MAX_ZOOM`, panned like a scroll view (iOS): the frame never shows anything it doesn't show at
+ *  1×, so nothing pans at 1× and the map is never dragged partly out of view. On each axis the centre stays within
+ *  `[lo, hi] · (1 − 1/zoom)` units, `lo` and `hi` being the frame's edges at 1× (in units from the fitted centre). */
+export function clampViewport(viewport: Viewport, frame: Frame): Viewport {
   const zoom = clampZoom(viewport.zoom);
-  const s = pxPerUnit(frame, 1);
-  const within = (n: number, half: number) => {
-    const reach = half * (1 - 1 / zoom);
-    return Math.min(Math.max(n, -reach), reach) || 0; // `|| 0`: 0, not −0, at 1×
-  };
+  const { s, center: c } = mapSlot(frame);
+  const t = 1 - 1 / zoom;
+  const within = (n: number, lo: number, hi: number) => Math.min(Math.max(n, (lo / s) * t), (hi / s) * t) || 0; // `|| 0`: 0, not −0, at 1×
   return {
     zoom,
-    center: { x: within(viewport.center.x, frame.width / 2 / s), y: within(viewport.center.y, frame.height / 2 / s) },
+    center: {
+      x: within(viewport.center.x, -c.x, frame.width - c.x),
+      y: within(viewport.center.y, -c.y, frame.height - c.y),
+    },
   };
 }
 
 /** The view at `zoom` that draws the unit point `unit` at `at` (frame px), clamped. */
-export function pinned(frame: Size, unit: Point, at: Point, zoom: number): Viewport {
+export function pinned(frame: Frame, unit: Point, at: Point, zoom: number): Viewport {
   const z = clampZoom(zoom);
-  const k = pxPerUnit(frame, z);
-  return clampViewport(
-    { zoom: z, center: { x: unit.x - (at.x - frame.width / 2) / k, y: unit.y - (at.y - frame.height / 2) / k } },
-    frame,
-  );
+  const { s, center: c } = mapSlot(frame);
+  const k = s * z;
+  return clampViewport({ zoom: z, center: { x: unit.x - (at.x - c.x) / k, y: unit.y - (at.y - c.y) / k } }, frame);
 }
 
 /** Zooms to `zoom` keeping the unit point under `anchor` (frame px: the pointer, the fingers' midpoint) in place. */
-export function zoomAt(viewport: Viewport, frame: Size, anchor: Point, zoom: number): Viewport {
+export function zoomAt(viewport: Viewport, frame: Frame, anchor: Point, zoom: number): Viewport {
   return pinned(frame, toUnit(viewport, frame, anchor), anchor, zoom);
 }
 
 /** Moves the map with the pointer by `dx`, `dy` px. */
-export function panBy(viewport: Viewport, frame: Size, dx: number, dy: number): Viewport {
+export function panBy(viewport: Viewport, frame: Frame, dx: number, dy: number): Viewport {
   const k = pxPerUnit(frame, viewport.zoom);
   return clampViewport(
     { zoom: viewport.zoom, center: { x: viewport.center.x - dx / k, y: viewport.center.y - dy / k } },
@@ -139,7 +224,7 @@ export function wheelZoom(
 
 /** The index of the station whose dot is nearest to `p` (frame px), if within `PLACE_HIT_RADIUS`; the first on a
  *  tie. */
-export function hitTest(stations: NetworkMapStation[], viewport: Viewport, frame: Size, p: Point): number | null {
+export function hitTest(stations: NetworkMapStation[], viewport: Viewport, frame: Frame, p: Point): number | null {
   let best: number | null = null;
   let bestDistance = Infinity;
   stations.forEach((station, index) => {
@@ -153,14 +238,26 @@ export function hitTest(stations: NetworkMapStation[], viewport: Viewport, frame
   return best;
 }
 
+/** The reveal margin (N4): 44 px, less on a small clear area so the room around its centre is never negative. */
+export function revealMargin(clear: Rect): number {
+  return Math.min(PLACE_FRAME_MARGIN, Math.min(clear.width, clear.height) / 4);
+}
+
 /** The revealed view (decision 7): the answer alone (right or no pick) keeps the current zoom; with a wrong pick,
- *  centred on their midpoint at the zoom that fits both with `PLACE_FRAME_MARGIN` to the edges (1…16×), so a near
- *  miss zooms in until the pick shows beside the answer. Clamped like a pan, so at 1× it stays the fitted view. */
-export function framing(viewport: Viewport, frame: Size, answer: Point, pick: Point | null): Viewport {
+ *  centred on their midpoint at the zoom that fits both with `revealMargin` to the clear area's edges (1…16×),
+ *  so a near miss zooms in until the pick shows beside the answer. Clamped like a pan, so at 1× it stays the fitted
+ *  view. */
+export function framing(viewport: Viewport, frame: Frame, answer: Point, pick: Point | null): Viewport {
   if (!pick) return clampViewport({ zoom: viewport.zoom, center: answer }, frame);
-  const s = pxPerUnit(frame, 1);
-  const fit = (room: number, span: number) => (span > 0 ? (room - 2 * PLACE_FRAME_MARGIN) / (span * s) : Infinity);
-  const zoom = Math.min(fit(frame.width, Math.abs(answer.x - pick.x)), fit(frame.height, Math.abs(answer.y - pick.y)));
+  const { s, center: c, clear } = mapSlot(frame);
+  const margin = revealMargin(clear);
+  /** The room on each side of the centre, on one axis, less the margin. */
+  const half = (lo: number, size: number, at: number) => Math.min(at - lo, lo + size - at) - margin;
+  const fit = (room: number, span: number) => (span > 0 ? (2 * room) / (span * s) : Infinity);
+  const zoom = Math.min(
+    fit(half(clear.x, clear.width, c.x), Math.abs(answer.x - pick.x)),
+    fit(half(clear.y, clear.height, c.y), Math.abs(answer.y - pick.y)),
+  );
   return clampViewport({ zoom, center: { x: (answer.x + pick.x) / 2, y: (answer.y + pick.y) / 2 } }, frame);
 }
 
@@ -237,7 +334,7 @@ export interface PlaceStroke {
  *  in unit coordinates for this zoom: the offsets are px, so they are recomputed when the zoom changes. */
 export function placeStrokes(
   map: NetworkMap,
-  frame: Size,
+  frame: Frame,
   zoom: number,
 ): { casings: string[]; strokes: PlaceStroke[] } {
   const unitsPerPx = 1 / pxPerUnit(frame, zoom);
@@ -266,7 +363,8 @@ export function casingWidth(edge: MapEdge, zoom: number): number {
 //
 // The rule, the same on iOS (all in frame px; a box "clears" another when they don't overlap):
 // 1. Landmarks (from `PLACE_MIN_PLACE_ZOOM`, minus `hidden_places`), in server order, each centred on its point: kept
-//    only if its box lies fully inside the frame inset by `PLACE_LABEL_INSET`, clears every station dot's box grown by
+//    only if its box lies fully inside the frame inset by `PLACE_LABEL_INSET` (a faded frame: `PLACE_FADE_MIN`, spec
+//    057 N10, so a landmark in a fade keeps its label), clears every station dot's box grown by
 //    `PLACE_DOT_CLEARANCE`, and, grown by `PLACE_LABEL_CLEARANCE`, clears every mark drawn (answer, pick) and
 //    every landmark kept before it.
 // 2. Revealed names, the answer's then the pick's. Sides in order: the answer's right, left, above, below, then the
@@ -336,8 +434,12 @@ const grow = (r: Rect, by: number): Rect => ({
   width: r.width + 2 * by,
   height: r.height + 2 * by,
 });
-const inside = (r: Rect, frame: Size, inset = 0) =>
-  r.x >= inset && r.y >= inset && r.x + r.width <= frame.width - inset && r.y + r.height <= frame.height - inset;
+/** Inside `bounds` (a frame's clear area: `mapSlot`) inset by `inset`. */
+const inside = (r: Rect, bounds: Rect, inset = 0) =>
+  r.x >= bounds.x + inset &&
+  r.y >= bounds.y + inset &&
+  r.x + r.width <= bounds.x + bounds.width - inset &&
+  r.y + r.height <= bounds.y + bounds.height - inset;
 /** Clear of every box, with `PLACE_LABEL_CLEARANCE` between. */
 const clearOf = (r: Rect, boxes: Rect[]) => boxes.every((box) => !intersects(grow(r, PLACE_LABEL_CLEARANCE), box));
 
@@ -393,7 +495,7 @@ export function trackUnder(r: Rect, strokes: TrackSegment[]): number {
 }
 
 /** Every edge's track as frame px segments, with half the edge's casing width (its lines and their casing). */
-export function trackSegments(map: NetworkMap, viewport: Viewport, frame: Size): TrackSegment[] {
+export function trackSegments(map: NetworkMap, viewport: Viewport, frame: Frame): TrackSegment[] {
   const segments: TrackSegment[] = [];
   for (const edge of map.edges) {
     const points = track(map, edge).map((p) => toScreen(viewport, frame, p));
@@ -435,13 +537,13 @@ export function labelRect(c: Point, diameter: number, size: Size, side: LabelSid
 function chooseSide(
   mark: NamedMark,
   order: LabelSide[],
-  frame: Size,
+  bounds: Rect,
   avoid: Rect[],
   strokes: TrackSegment[],
   landmarks: Rect[],
 ): { side: LabelSide; rect: Rect } {
   const options = order.map((side) => ({ side, rect: labelRect(mark.c, mark.diameter, mark.size, side) }));
-  const fits = options.filter((o) => inside(o.rect, frame));
+  const fits = options.filter((o) => inside(o.rect, bounds));
   const clear = fits.filter((o) => clearOf(o.rect, avoid));
   const open = clear.find(
     (o) => clearOf(o.rect, landmarks) && strokes.every((s) => !segmentHitsRect(s.a, s.b, grow(o.rect, s.halfWidth))),
@@ -459,18 +561,19 @@ function chooseSide(
 
 /** Step 2: the revealed names (the answer's, and a wrong pick's), each beside its mark. */
 export function revealLabels(
-  frame: Size,
+  frame: Frame,
   answer: NamedMark,
   pick: NamedMark | null,
   strokes: TrackSegment[] = [],
   landmarks: Rect[] = [],
 ): { answer: Rect; pick: Rect | null } {
+  const bounds = mapSlot(frame).clear;
   const pickMarks = pick ? [markRect(pick)] : [];
-  const a = chooseSide(answer, sides, frame, pickMarks, strokes, landmarks);
+  const a = chooseSide(answer, sides, bounds, pickMarks, strokes, landmarks);
   if (!pick) return { answer: a.rect, pick: null };
   const away = opposite[a.side];
   const order = [away, ...sides.filter((side) => side !== away)];
-  const p = chooseSide(pick, order, frame, [markRect(answer), a.rect], strokes, landmarks);
+  const p = chooseSide(pick, order, bounds, [markRect(answer), a.rect], strokes, landmarks);
   return { answer: a.rect, pick: p.rect };
 }
 
@@ -480,7 +583,7 @@ export function visiblePlaces(
   map: NetworkMap,
   hidden: string[],
   viewport: Viewport,
-  frame: Size,
+  frame: Frame,
   measure: (name: string) => Size,
   marks: (PlaceMark | Rect)[] = [],
 ): { name: string; rect: Rect }[] {
@@ -488,13 +591,15 @@ export function visiblePlaces(
   const dot = placeSize(PLACE_DOT, viewport.zoom) + 2 * PLACE_DOT_CLEARANCE;
   const dots = map.stations.map((s) => markRect({ c: toScreen(viewport, frame, s), diameter: dot }));
   const markBoxes = marks.map((m) => ("c" in m ? markRect(m) : m));
+  const whole = { x: 0, y: 0, width: frame.width, height: frame.height };
+  const margin = frame.fades ? PLACE_FADE_MIN : PLACE_LABEL_INSET;
   const kept: { name: string; rect: Rect }[] = [];
   for (const place of map.base.places) {
     if (hidden.includes(place.name)) continue;
     const c = toScreen(viewport, frame, place);
     const size = measure(place.name);
     const rect = { x: c.x - size.width / 2, y: c.y - size.height / 2, ...size };
-    if (!inside(rect, frame, PLACE_LABEL_INSET)) continue;
+    if (!inside(rect, whole, margin)) continue;
     if (dots.some((d) => intersects(rect, d))) continue;
     if (!clearOf(rect, [...markBoxes, ...kept.map((k) => k.rect)])) continue;
     kept.push({ name: place.name, rect });
@@ -507,7 +612,7 @@ export function placeLabels(
   map: NetworkMap,
   hidden: string[],
   viewport: Viewport,
-  frame: Size,
+  frame: Frame,
   measure: (name: string) => Size,
   marks: { answer: NamedMark | null; pick: NamedMark | null },
 ): { places: { name: string; rect: Rect }[]; answer: Rect | null; pick: Rect | null } {
@@ -544,20 +649,17 @@ const AWAY_TOLERANCE = 0.01;
 /** The roundels show until the view moves more than this (px) or zooms by more than this ratio. */
 export const MAP_MOVE_SLOP = 2;
 export const MAP_ZOOM_SLOP = 0.02;
-/** A roundel is dropped when its own line's drawn stroke is farther than this (px) from where it lands. */
-export const MAP_ROUNDEL_SNAP = 4;
-
 /** The start framing (decision 4): centred on the asked station, the window's half-width `halfWidth` (network units)
  *  spanning half the frame's shorter side minus `MAP_WINDOW_INSET`, then 051's clamp (a terminus at the network's
  *  edge starts slightly off-centre). */
-export function windowViewport(center: Point, halfWidth: number, frame: Size): Viewport {
+export function windowViewport(center: Point, halfWidth: number, frame: Frame): Viewport {
   const s = pxPerUnit(frame, 1);
   return clampViewport({ zoom: (s - MAP_WINDOW_INSET) / (halfWidth * s), center }, frame);
 }
 
 /** Whether the view left the start framing: its centre moved more than `MAP_MOVE_SLOP` px or its zoom changed by
  *  more than `MAP_ZOOM_SLOP`. */
-export function hasMoved(start: Viewport, viewport: Viewport, frame: Size): boolean {
+export function hasMoved(start: Viewport, viewport: Viewport, frame: Frame): boolean {
   const moved =
     Math.hypot(viewport.center.x - start.center.x, viewport.center.y - start.center.y) *
     pxPerUnit(frame, viewport.zoom);
@@ -567,57 +669,6 @@ export function hasMoved(start: Viewport, viewport: Viewport, frame: Size): bool
 /** The distance from a point to a box (0 inside it). */
 function distanceTo(p: Point, r: Rect): number {
   return Math.hypot(Math.max(r.x - p.x, 0, p.x - (r.x + r.width)), Math.max(r.y - p.y, 0, p.y - (r.y + r.height)));
-}
-
-/** The nearest point to `p` on a line's drawn strokes (frame px; a shared edge's lines side by side, as drawn). */
-function nearestOnLine(map: NetworkMap, line: string, viewport: Viewport, frame: Size, p: Point): Point | null {
-  const width = placeSize(PLACE_STROKE, viewport.zoom);
-  let best: Point | null = null;
-  let bestDistance = Infinity;
-  for (const edge of map.edges) {
-    const k = edge.lines.indexOf(line);
-    if (k < 0) continue;
-    const screen = track(map, edge).map((q) => toScreen(viewport, frame, q));
-    const points = offsetPolyline(screen, (k - (edge.lines.length - 1) / 2) * width);
-    for (let i = 0; i + 1 < points.length; i++) {
-      const [a, b] = [points[i]!, points[i + 1]!];
-      const [dx, dy] = [b.x - a.x, b.y - a.y];
-      const t = Math.min(Math.max(((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1), 0), 1);
-      const q = { x: a.x + dx * t, y: a.y + dy * t };
-      const d = Math.hypot(q.x - p.x, q.y - p.y);
-      if (d < bestDistance) [best, bestDistance] = [q, d];
-    }
-  }
-  return best;
-}
-
-/** 049's roundels (laid out on the card's own payload, in the 340 px square) at this view ("Design notes",
- *  "Roundels"): each centre `p` in window units `(p − 170) / 150`, drawn at the network point
- *  `center + w · halfWidth`, snapped to its own line's drawn stroke; dropped when that stroke is more than
- *  `MAP_ROUNDEL_SNAP` px away or the roundel isn't fully inside the frame inset by 2 px. */
-export function startRoundels(
-  map: NetworkMap,
-  roundels: MapRoundel[],
-  center: Point,
-  halfWidth: number,
-  viewport: Viewport,
-  frame: Size,
-): MapRoundel[] {
-  const half = mapMetrics.side / 2;
-  const unit = half - mapMetrics.fade;
-  return roundels.flatMap((roundel) => {
-    const w = { x: (roundel.center.x - half) / unit, y: (roundel.center.y - half) / unit };
-    const p = toScreen(viewport, frame, { x: center.x + w.x * halfWidth, y: center.y + w.y * halfWidth });
-    const at = nearestOnLine(map, roundel.line.line, viewport, frame, p);
-    if (!at || Math.hypot(at.x - p.x, at.y - p.y) > MAP_ROUNDEL_SNAP) return [];
-    if (!inside(roundelRect({ ...roundel, center: at }), frame, 2)) return [];
-    return [{ ...roundel, center: at }];
-  });
-}
-
-export function roundelRect(roundel: MapRoundel): Rect {
-  const height = mapMetrics.roundel;
-  return { x: roundel.center.x - roundel.width / 2, y: roundel.center.y - height / 2, width: roundel.width, height };
 }
 
 /** A side's direction on screen (y down). */
@@ -654,7 +705,7 @@ export function sidesAway(dot: Point, target: Point): LabelSide[] {
 export function mapNames(
   map: NetworkMap,
   viewport: Viewport,
-  frame: Size,
+  frame: Frame,
   target: NetworkMapStation,
   names: string[],
   measure: (name: string) => Size,
@@ -666,14 +717,15 @@ export function mapNames(
   const targetBox = markRect({ c: targetAt, diameter: mapMetrics.target });
   const dot = placeSize(PLACE_DOT, viewport.zoom);
   const dots = map.stations.map((s) => ({ name: s.name, c: toScreen(viewport, frame, s) }));
-  const whole = { x: 0, y: 0, ...frame };
+  const whole = { x: 0, y: 0, width: frame.width, height: frame.height };
+  const bounds = mapSlot(frame).clear;
   const strokes = trackSegments(map, viewport, frame).filter((s) => segmentHitsRect(s.a, s.b, whole));
   const placed: { name: string; rect: Rect }[] = [];
   for (const name of names) {
     const own = dots.find((d) => d.name === name);
     if (!own || name === target.name) continue;
     const ownBox = markRect({ c: own.c, diameter: dot });
-    if (!inside(ownBox, frame) || !clearOf(ownBox, [targetBox])) continue;
+    if (!inside(ownBox, bounds) || !clearOf(ownBox, [targetBox])) continue;
     const others = dots.filter((d) => d !== own);
     const obstacles = [
       targetBox,
@@ -685,7 +737,7 @@ export function mapNames(
     const valid = sidesAway(own.c, targetAt)
       .map((side) => labelRect(own.c, dot, size, side))
       .filter((rect) => {
-        if (!inside(rect, frame, PLACE_LABEL_INSET) || !clearOf(rect, obstacles)) return false;
+        if (!inside(rect, bounds, PLACE_LABEL_INSET) || !clearOf(rect, obstacles)) return false;
         const mine = distanceTo(own.c, rect) - dot / 2;
         return (
           others.every((d) => distanceTo(d.c, rect) - dot / 2 >= mine + MAP_NAME_DOT_MARGIN) &&
@@ -714,7 +766,7 @@ export function mapCardLabels(
   map: NetworkMap,
   hidden: string[],
   viewport: Viewport,
-  frame: Size,
+  frame: Frame,
   measure: (kind: "station" | "place", name: string) => Size,
   target: NetworkMapStation,
   names: string[],
@@ -726,4 +778,110 @@ export function mapCardLabels(
   const marks = [targetMark, ...placed.map((p) => p.rect), ...roundelBoxes];
   const places = visiblePlaces(map, hidden, viewport, frame, (name) => measure("place", name), marks);
   return { places, names: placed };
+}
+
+// ---------- Edge roundels on the network's map (spec 057 N11) ----------
+
+/** The network's map as drawn at this view, for `edgeRoundels`: every edge's lines at the drawn width (049's offsets),
+ *  every station's dot plus the target's ring; a station is drawn when its point lies in the frame. */
+export function roundelScene(
+  map: NetworkMap,
+  viewport: Viewport,
+  frame: Frame,
+  target: Point,
+  inner: Rect,
+): RoundelScene {
+  const width = placeSize(PLACE_STROKE, viewport.zoom);
+  const dot = placeSize(PLACE_DOT, viewport.zoom);
+  const whole = { x: 0, y: 0, width: frame.width, height: frame.height };
+  const screen = map.stations.map((s) => toScreen(viewport, frame, s));
+  const strokes = map.edges.flatMap((edge) => {
+    const points = track(map, edge).map((q) => toScreen(viewport, frame, q));
+    const count = edge.lines.length;
+    return edge.lines.map((line, k) => ({
+      line,
+      points: offsetPolyline(points, (k - (count - 1) / 2) * width),
+      a: edge.a,
+      b: edge.b,
+    }));
+  });
+  const t = toScreen(viewport, frame, target);
+  return {
+    frame: whole,
+    inner,
+    strokes,
+    dots: [...screen.map((c) => markRect({ c, diameter: dot })), markRect({ c: t, diameter: mapMetrics.target })],
+    target: t,
+    isInside: (i) => inside(markRect({ c: screen[i]!, diameter: 0 }), whole),
+  };
+}
+
+/** The lines of the edges at `station`, in `lines` order. */
+function linesAt(map: NetworkMap, station: NetworkMapStation, lines: TransitLine[]): string[] {
+  const index = map.stations.indexOf(station);
+  const at = map.edges.filter((e) => e.a === index || e.b === index).flatMap((e) => e.lines);
+  return lines.filter((l) => at.includes(l.line)).map((l) => l.line);
+}
+
+/** A station map card's roundels at its start framing (N11), on the network's map: the asked station's lines (from
+ *  the card's `lines`), then the names and landmarks clear of them (`mapCardLabels`), then the other lines clear of
+ *  all. `served` is what the labels avoid. */
+export function mapCardRoundels(
+  map: NetworkMap,
+  lines: TransitLine[],
+  hidden: string[],
+  start: Viewport,
+  frame: Frame,
+  measure: (kind: "station" | "place", name: string) => Size,
+  target: NetworkMapStation,
+  names: string[],
+): { served: MapRoundel[]; others: MapRoundel[] } {
+  const inner = grow(
+    { x: 0, y: 0, width: frame.width, height: frame.height },
+    (-mapMetrics.feather * frame.width) / mapMetrics.side,
+  );
+  const scene = roundelScene(map, start, frame, target, inner);
+  const own = linesAt(map, target, lines);
+  const served = edgeRoundels(
+    scene,
+    lines.filter((l) => own.includes(l.line)),
+    own,
+    [],
+  );
+  const labels = mapCardLabels(map, hidden, start, frame, measure, target, names, served);
+  const taken = [...served.map(roundelRect), ...labels.names.map((n) => n.rect), ...labels.places.map((p) => p.rect)];
+  const others = edgeRoundels(
+    scene,
+    lines.filter((l) => !own.includes(l.line)),
+    own,
+    taken,
+  );
+  return { served, others };
+}
+
+/** A revealed place card's roundels (N11, N13), once its framing has settled: the lines running out of the clear area,
+ *  the answer's first, all clear of the labels and marks already drawn (`taken`). None at 1× (no line crosses the clear
+ *  area's edge there). */
+export function revealRoundels(
+  map: NetworkMap,
+  viewport: Viewport,
+  frame: Frame,
+  answer: NetworkMapStation,
+  taken: Rect[],
+): MapRoundel[] {
+  const scene = roundelScene(map, viewport, frame, answer, mapSlot(frame).clear);
+  const own = linesAt(map, answer, map.lines);
+  const served = edgeRoundels(
+    scene,
+    map.lines.filter((l) => own.includes(l.line)),
+    own,
+    taken,
+  );
+  const others = edgeRoundels(
+    scene,
+    map.lines.filter((l) => !own.includes(l.line)),
+    own,
+    [...taken, ...served.map(roundelRect)],
+  );
+  return [...served, ...others];
 }

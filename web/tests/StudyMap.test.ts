@@ -220,3 +220,36 @@ describe("the station map's labels at another drawn size", () => {
     expect(await placementAt(380 / 340)).toEqual(at340);
   });
 });
+
+describe("the base in the metro language (spec 057 AC 7)", () => {
+  it("parks, roads, then flat water over them (no shore); all of it and the dots faded over 48 px (AC 7; N6, N14)", async () => {
+    await shown(mapCard);
+    const map = screen.getByTestId("study.map");
+    const horizontal = map.querySelector(":scope > g > g[mask] > g[mask]")!;
+    const [park, road, water] = ["path.fill-map-park", "path.stroke-map-road", "path.fill-map-sea"].map((selector) =>
+      horizontal.querySelector(selector)!,
+    );
+    expect(park!.compareDocumentPosition(road!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(road!.compareDocumentPosition(water!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(map.querySelector(".stroke-map-coast")).toBeNull();
+    expect(map.querySelector(".fill-map-water")).toBeNull();
+    expect(map.querySelector("path.fill-map-park[class*='stroke-']")).toBeNull();
+    // The dots are in the masked group (N7); the roundels and labels are not.
+    expect(horizontal.querySelectorAll("circle").length).toBeGreaterThan(0);
+    expect(map.querySelectorAll(":scope > g > circle")).toHaveLength(0);
+    for (const el of screen.getAllByTestId("study.map.roundel")) expect(el.closest("[mask]")).toBeNull();
+    // Three stops each side (N14): 0 at the edge, 0.25 at 24 px, 1 at 48 px.
+    const f = 48 / 340;
+    const stops = [...map.querySelectorAll("linearGradient")[0]!.querySelectorAll("stop")];
+    expect(
+      stops.map((stop) => [Number(stop.getAttribute("offset")), Number(stop.getAttribute("stop-opacity"))]),
+    ).toEqual([
+      [0, 0],
+      [f / 2, 0.25],
+      [f, 1],
+      [1 - f, 1],
+      [1 - f / 2, 0.25],
+      [1, 0],
+    ]);
+  });
+});

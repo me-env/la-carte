@@ -197,7 +197,7 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
     expect(places.length).toBeLessThanOrEqual(mapMetrics.placeLimit);
   });
 
-  it("puts each roundel on its line's stroke; another line's at the window's edge or at most 36 px inside it", () => {
+  it("puts each roundel on its line's stroke; another line's at the feather's inner edge (N7) or at most 36 px inside it", () => {
     const strokes = mapStrokes(map);
     const asked = stationLines(map).map((l) => l.line);
     expect(new Set(layout.roundels.map((r) => r.line.line)).size).toBe(layout.roundels.length);
@@ -205,15 +205,47 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
       const own = strokes.filter((s) => s.line.line === roundel.line.line);
       expect(Math.min(...own.map((s) => toPolyline(roundel.center, s.points)))).toBeLessThan(0.5);
       const { x, y } = roundel.center;
-      const toEdge = Math.min(x - fade, y - fade, side - fade - x, side - fade - y);
+      const { feather } = mapMetrics;
+      const toEdge = Math.min(x - feather, y - feather, side - feather - x, side - feather - y);
       expect(toEdge).toBeGreaterThanOrEqual(-10.5);
       if (!asked.includes(roundel.line.line)) expect(toEdge).toBeLessThanOrEqual(36.5);
     }
   });
 
-  it("never drops a roundel of the asked station's lines", () => {
+  it("never drops a roundel of the asked station's lines, and places them first (spec 057 N11)", () => {
     const drawn = layout.roundels.map((r) => r.line.line);
-    for (const line of stationLines(map)) expect(drawn).toContain(line.line);
+    const served = stationLines(map).map((line) => line.line);
+    expect(drawn.slice(0, served.length)).toEqual(served);
+  });
+
+  it("keeps every roundel a badge's width from the target ring (33 px from its centre) and off every label (N11)", () => {
+    const target = point(0, 0);
+    for (const roundel of layout.roundels) {
+      expect(distance(target, roundelRect(roundel))).toBeGreaterThanOrEqual(33);
+      for (const label of layout.labels) expect(overlap(roundelRect(roundel), label.rect)).toBe(false);
+    }
+  });
+});
+
+describe("the edge roundels on the 049 fixtures (spec 057 N12, AC 14)", () => {
+  const lines = (card: unknown) => layoutMap(mapOf(card), textBox).roundels.map((r) => r.line.line);
+  const at = (card: unknown, line: string) => {
+    const r = layoutMap(mapOf(card), textBox).roundels.find((r) => r.line.line === line)!;
+    return [Math.round(r.center.x), Math.round(r.center.y)];
+  };
+
+  it("equal N12's lists, in placement order", () => {
+    expect(lines(chateletMap)).toEqual(["1", "4", "7", "11", "14", "10"]);
+    expect(lines(chateletLines)).toEqual(["1", "4", "7", "11", "14"]);
+    expect(lines(laDefense)).toEqual(["1"]);
+    expect(lines(grandsBoulevards)).toEqual(["8", "9", "1", "4", "5", "7", "11", "12", "14"]);
+    expect(lines(republique)).toEqual(["3", "5", "8", "9", "11", "2", "4", "7"]);
+    expect(lines(sentier)).toEqual(["3", "1", "4", "5", "7", "8", "9", "11", "14"]);
+  });
+
+  it("Sentier's 3 slides off the target ring to (98, 148); République's 2 sits at (255, 59)", () => {
+    expect(at(sentier, "3")).toEqual([98, 148]);
+    expect(at(republique, "2")).toEqual([255, 59]);
   });
 });
 
@@ -249,8 +281,9 @@ describe("busy stations keep their names (the label revision, real tracks)", () 
     expect(named(grandsBoulevards, "place")).toEqual(["LOUVRE"]);
   });
 
-  it("Sentier names Bourse, Arts et Métiers and the Louvre", () => {
-    expect(named(sentier, "station")).toEqual(["Bourse", "Arts et Métiers"]);
+  // Spec 057 N12: Sentier's 3, clear of the target ring, takes Bourse's slot (a served roundel beats a name).
+  it("Sentier names Arts et Métiers and the Louvre", () => {
+    expect(named(sentier, "station")).toEqual(["Arts et Métiers"]);
     expect(named(sentier, "place")).toEqual(["LOUVRE"]);
   });
 

@@ -3,6 +3,7 @@
     casingWidth,
     dotDiameter,
     edgePolyline,
+    featherStops,
     layoutMap,
     linesAtStations,
     mapLabel,
@@ -15,10 +16,12 @@
     type Size,
     type TextKind,
   } from "../lib/transitMap";
+  import { shapeCityBase } from "../lib/geoShape";
   import type { TransitMap } from "../lib/types";
 
-  // A station map (spec 049 "Design notes"): one inline 340 px SVG square. Bottom up: parks, water, roads, the lines'
-  // casing then their strokes (all faded over the outer 20 px by one mask), dots, roundels, neighbour labels, places;
+  // A station map (spec 049 "Design notes"): one inline 340 px SVG square. Bottom up: parks, roads, water (flat, shaped
+  // once at the square's scale, spec 057 N6), the lines' casing then their strokes, dots (all faded over the outer
+  // 48 px, `featherFade`, by two nested masks, N14), roundels, neighbour labels, places;
   // no corner credit (the Study menu and the station view carry it). `ask` lines: no strokes or roundels on the front,
   // every dot the same neutral ring; on reveal they fade in and dots on none of the lines recede. Labels come from one
   // layout per payload (`layoutMap`), measured here with `getBBox()` at 340 px whatever the drawn size, so both faces
@@ -30,6 +33,9 @@
   const linesAt = $derived(linesAtStations(map));
   const strokes = $derived(mapStrokes(map));
   const colorOf = (line: string | undefined) => map.lines.find((l) => l.line === line)?.color;
+  /** The base in the metro language, at the square's fixed scale (1 px a point), clipped by the server at ±1.14. */
+  const unit = (m.side - 2 * m.fade) / 2;
+  const base = $derived(shapeCityBase(map.base, 1 / unit));
 
   /** Every text the layout measures, drawn invisibly once to read its box. */
   const texts = $derived<{ kind: TextKind; text: string }[]>([
@@ -71,12 +77,11 @@
 >
   <defs>
     {#each [["h", "1", "0"], ["v", "0", "1"]] as [axis, x2, y2] (axis)}
-      {@const f = m.fade / m.side}
+      {@const f = m.featherFade / m.side}
       <linearGradient id="{id}-{axis}" x1="0" y1="0" {x2} {y2}>
-        <stop offset="0" stop-color="black" />
-        <stop offset={f} stop-color="white" />
-        <stop offset={1 - f} stop-color="white" />
-        <stop offset="1" stop-color="black" />
+        {#each featherStops(f) as [offset, opacity], i (i)}
+          <stop {offset} stop-color="white" stop-opacity={opacity} />
+        {/each}
       </linearGradient>
       <mask id="{id}-mask-{axis}" maskUnits="userSpaceOnUse" x="0" y="0" width={m.side} height={m.side}>
         <rect width={m.side} height={m.side} fill="url(#{id}-{axis})" />
@@ -85,15 +90,13 @@
   </defs>
 
   <g aria-hidden="true">
-    <!-- Faded: the base map, the casing, the strokes. -->
+    <!-- Faded: the base map, the casing, the strokes, the dots. -->
     <g mask="url(#{id}-mask-v)">
       <g mask="url(#{id}-mask-h)">
-        {#each map.base.parks as rings, i (i)}
+        {#each base.parks as rings, i (i)}
           <path class="fill-map-park" fill-rule="evenodd" d={pathData(rings, true)} />
         {/each}
-        {#each map.base.water as rings, i (i)}
-          <path class="fill-map-water" fill-rule="evenodd" d={pathData(rings, true)} />
-        {/each}
+        <!-- Roads under the water (N6): no road crosses a river. -->
         {#each map.base.roads as road, i (i)}
           <path
             class="fill-transparent stroke-map-road"
@@ -102,6 +105,9 @@
             stroke-linejoin="round"
             d={pathData([road], false)}
           />
+        {/each}
+        {#each base.water as rings, i (i)}
+          <path class="fill-map-sea" fill-rule="evenodd" d={pathData(rings, true)} />
         {/each}
         {#if showLines}
           <g class={askLines ? "animate-fade-in" : undefined}>
@@ -127,30 +133,29 @@
             {/each}
           </g>
         {/if}
+        {#each map.stations as station, i (i)}
+          {#if station.inside}
+            {@const c = point(station.x, station.y)}
+            {@const lines = linesAt.get(i) ?? []}
+            {@const d = dotDiameter(map, i, linesAt)}
+            {@const inked = i === 0 || (!askLines && lines.length > 1)}
+            {@const ring = i === 0 ? m.targetRing : askLines ? m.neutralRing : m.ring}
+            <circle
+              class={[
+                "fill-background transition-opacity",
+                inked ? "stroke-ink" : askLines ? "stroke-ink-secondary" : undefined,
+                askLines && revealed && i > 0 && lines.length === 0 && "opacity-30",
+              ]}
+              cx={c.x}
+              cy={c.y}
+              r={(d - ring) / 2}
+              stroke={inked || askLines ? undefined : colorOf(lines[0])}
+              stroke-width={ring}
+            />
+          {/if}
+        {/each}
       </g>
     </g>
-
-    {#each map.stations as station, i (i)}
-      {#if station.inside}
-        {@const c = point(station.x, station.y)}
-        {@const lines = linesAt.get(i) ?? []}
-        {@const d = dotDiameter(map, i, linesAt)}
-        {@const inked = i === 0 || (!askLines && lines.length > 1)}
-        {@const ring = i === 0 ? m.targetRing : askLines ? m.neutralRing : m.ring}
-        <circle
-          class={[
-            "fill-background transition-opacity",
-            inked ? "stroke-ink" : askLines ? "stroke-ink-secondary" : undefined,
-            askLines && revealed && i > 0 && lines.length === 0 && "opacity-30",
-          ]}
-          cx={c.x}
-          cy={c.y}
-          r={(d - ring) / 2}
-          stroke={inked || askLines ? undefined : colorOf(lines[0])}
-          stroke-width={ring}
-        />
-      {/if}
-    {/each}
 
     {#if layout}
       {#if showLines}
