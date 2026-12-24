@@ -149,7 +149,8 @@ async function expectBaseFillsWidth(page: Page, paper: string, what: string) {
   const img = await grab(page, { x: b.x, y: b.y + b.height / 2 - 4, width: b.width, height: 8 });
   const reach = (from: number, to: number) => {
     let best = 0;
-    for (let x = from; x < to; x += 0.5) for (let y = 0; y < 8; y += 1) best = Math.max(best, delta(img.at(x, y), want));
+    for (let x = from; x < to; x += 0.5)
+      for (let y = 0; y < 8; y += 1) best = Math.max(best, delta(img.at(x, y), want));
     return best;
   };
   const left = reach(0, 70);
@@ -342,8 +343,10 @@ async function expectFront(page: Page, name: string, roundels: string[]) {
     for (let el: Element | null = svg; el && el !== stage; el = el.parentElement) chain.push(box(el));
     return { stageContent: content, stageX: r.x + parseFloat(cs.paddingLeft), slot: box(slotEl), chain };
   });
-  expect(Math.abs(map.width - (slot.stageContent + 48)), `map ${map.width} wide vs stage ${slot.stageContent} + 48`)
-    .toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(map.width - (slot.stageContent + 48)),
+    `map ${map.width} wide vs stage ${slot.stageContent} + 48`,
+  ).toBeLessThanOrEqual(1);
   expect(Math.abs(map.x - (slot.stageX - 24)), "map starts 24 px left of the stage's content").toBeLessThanOrEqual(1);
   if (vw < 768) {
     expect(Math.abs(map.x), "390: the map starts at the screen's left edge").toBeLessThanOrEqual(1);
@@ -454,7 +457,10 @@ for (const size of sizes) {
         await page.mouse.up();
         await page.waitForTimeout(300);
         const after = await centre(page, DOT.laDefense);
-        note({ type: "drag at the start zoom", description: `${startedAt} %: moved ${Math.hypot(after.x - before.x, after.y - before.y).toFixed(1)} px` });
+        note({
+          type: "drag at the start zoom",
+          description: `${startedAt} %: moved ${Math.hypot(after.x - before.x, after.y - before.y).toFixed(1)} px`,
+        });
         if (startedAt === 100)
           expect(Math.hypot(after.x - before.x, after.y - before.y), "the map panned at 1×").toBeLessThan(0.5);
         await expectHidden(page, "after a drag at 1×");
@@ -466,7 +472,9 @@ for (const size of sizes) {
           await page.mouse.up();
           await page.waitForTimeout(300);
           const back = await centre(page, DOT.laDefense);
-          expect.soft(Math.hypot(back.x - before.x, back.y - before.y), "reverse drag: back at the start view").toBeLessThan(1);
+          expect
+            .soft(Math.hypot(back.x - before.x, back.y - before.y), "reverse drag: back at the start view")
+            .toBeLessThan(1);
         }
 
         // AC 13 / 16: one tap on La Défense's dot reveals at once: Right, no pick, no pending frame.
@@ -617,7 +625,9 @@ for (const size of sizes) {
           const study = Math.min(720, Math.max(600, size.height - 120));
           for (const c of columns) {
             expect.soft(c.cls, `${c.state}: column class`).toContain("md:h-study");
-            expect.soft(Math.abs(c.height - study), `${c.state}: column ${c.height} tall vs h-study ${study}`).toBeLessThanOrEqual(1);
+            expect
+              .soft(Math.abs(c.height - study), `${c.state}: column ${c.height} tall vs h-study ${study}`)
+              .toBeLessThanOrEqual(1);
           }
         }
         note({ type: "columns", description: JSON.stringify(columns) });
@@ -868,7 +878,11 @@ for (const scheme of ["light", "dark"] as const) {
         const rect = (r: DOMRect) => ({ x: r.x, y: r.y, width: r.width, height: r.height });
         const roundels = [...document.querySelectorAll('[data-testid="study.place.roundel"]')].map((g) => {
           const box = g.querySelector("rect")!;
-          return { line: g.textContent!.trim(), color: box.getAttribute("fill"), box: rect(box.getBoundingClientRect()) };
+          return {
+            line: g.textContent!.trim(),
+            color: box.getAttribute("fill"),
+            box: rect(box.getBoundingClientRect()),
+          };
         });
         const labels = [...svg.querySelectorAll("text")]
           .filter((t) => !t.closest(".invisible") && t.getBoundingClientRect().width > 0)
@@ -886,13 +900,19 @@ for (const scheme of ["light", "dark"] as const) {
               best = Math.min(best, Math.hypot(p.x - c.x, p.y - c.y));
             }
           }
-          return { line: r.line, distance: best, width: Number(strokes.find((p) => p.getAttribute("stroke") === r.color)?.getAttribute("stroke-width") ?? 0) };
+          return {
+            line: r.line,
+            distance: best,
+            width: Number(strokes.find((p) => p.getAttribute("stroke") === r.color)?.getAttribute("stroke-width") ?? 0),
+          };
         });
         return { roundels, labels, ring: { x: ring.x + ring.width / 2, y: ring.y + ring.height / 2 }, onStroke };
       });
       note({ type: "revealed geometry", description: JSON.stringify(geo) });
       for (const s of geo.onStroke)
-        expect.soft(s.distance, `roundel ${s.line} not on its stroke (${s.distance.toFixed(1)} px)`).toBeLessThanOrEqual(s.width / 2 + 2);
+        expect
+          .soft(s.distance, `roundel ${s.line} not on its stroke (${s.distance.toFixed(1)} px)`)
+          .toBeLessThanOrEqual(s.width / 2 + 2);
       const scale = (geo.roundels[0]?.box.height ?? 20) / 20;
       for (const r of geo.roundels) {
         const b = r.box;
@@ -900,12 +920,27 @@ for (const scheme of ["light", "dark"] as const) {
           Math.max(b.x - geo.ring.x, 0, geo.ring.x - (b.x + b.width)),
           Math.max(b.y - geo.ring.y, 0, geo.ring.y - (b.y + b.height)),
         );
-        expect.soft(d, `roundel ${r.line} ${d.toFixed(1)} px from the answer ring's centre (≥ 33)`).toBeGreaterThanOrEqual(33 * scale - 0.5);
+        expect
+          .soft(d, `roundel ${r.line} ${d.toFixed(1)} px from the answer ring's centre (≥ 33)`)
+          .toBeGreaterThanOrEqual(33 * scale - 0.5);
         for (const l of geo.labels) {
-          const gap = Math.max(l.box.x - (b.x + b.width), b.x - (l.box.x + l.box.width), l.box.y - (b.y + b.height), b.y - (l.box.y + l.box.height));
+          const gap = Math.max(
+            l.box.x - (b.x + b.width),
+            b.x - (l.box.x + l.box.width),
+            l.box.y - (b.y + b.height),
+            b.y - (l.box.y + l.box.height),
+          );
           expect.soft(gap, `roundel ${r.line} overlaps label '${l.text}'`).toBeGreaterThan(0);
         }
-        expect.soft(b.x >= frame.x && b.x + b.width <= frame.x + frame.width && b.y >= frame.y && b.y + b.height <= frame.y + frame.height, `roundel ${r.line} outside the frame`).toBe(true);
+        expect
+          .soft(
+            b.x >= frame.x &&
+              b.x + b.width <= frame.x + frame.width &&
+              b.y >= frame.y &&
+              b.y + b.height <= frame.y + frame.height,
+            `roundel ${r.line} outside the frame`,
+          )
+          .toBe(true);
       }
       // Frozen on reveal: nothing moves, so the roundels stay.
       await page.mouse.move(frame.x + frame.width / 2, frame.y + frame.height / 2);

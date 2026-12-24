@@ -954,9 +954,9 @@ async function roundelScene(page: Page) {
         line: g.textContent!.trim(),
         box: own(g.querySelector("rect")!),
       })),
-      labels: q('[data-testid="study.map.label"], [data-testid="study.map.place"], [data-testid="study.place.landmark"]').map(
-        (n) => ({ text: n.textContent!.trim(), box: own(n) }),
-      ),
+      labels: q(
+        '[data-testid="study.map.label"], [data-testid="study.map.place"], [data-testid="study.place.landmark"]',
+      ).map((n) => ({ text: n.textContent!.trim(), box: own(n) })),
     };
   });
 }
@@ -970,9 +970,16 @@ function expectRoundelRules(scene: Awaited<ReturnType<typeof roundelScene>>, ser
     const b = r.box;
     const c = scene.target!;
     const d = Math.hypot(Math.max(b.x - c.x, 0, c.x - (b.x + b.width)), Math.max(b.y - c.y, 0, c.y - (b.y + b.height)));
-    expect.soft(d, `${what}: roundel ${r.line} ${d.toFixed(1)} from the target (≥ 33)`).toBeGreaterThanOrEqual(33 * scale - 0.5);
+    expect
+      .soft(d, `${what}: roundel ${r.line} ${d.toFixed(1)} from the target (≥ 33)`)
+      .toBeGreaterThanOrEqual(33 * scale - 0.5);
     for (const l of scene.labels) {
-      const gap = Math.max(l.box.x - (b.x + b.width), b.x - (l.box.x + l.box.width), l.box.y - (b.y + b.height), b.y - (l.box.y + l.box.height));
+      const gap = Math.max(
+        l.box.x - (b.x + b.width),
+        b.x - (l.box.x + l.box.width),
+        l.box.y - (b.y + b.height),
+        b.y - (l.box.y + l.box.height),
+      );
       expect.soft(gap, `${what}: roundel ${r.line} overlaps '${l.text}'`).toBeGreaterThan(0);
     }
   }
@@ -980,7 +987,11 @@ function expectRoundelRules(scene: Awaited<ReturnType<typeof roundelScene>>, ser
 
 /** N12's B lists (052 start framing), placement order. */
 const N12 = {
-  Châtelet: { 340: ["1", "4", "7", "11", "14", "3", "10"], 300: ["1", "4", "7", "11", "14", "9", "10"], served: ["1", "4", "7", "11", "14"] },
+  Châtelet: {
+    340: ["1", "4", "7", "11", "14", "3", "10"],
+    300: ["1", "4", "7", "11", "14", "9", "10"],
+    served: ["1", "4", "7", "11", "14"],
+  },
   "Grands Boulevards": {
     340: ["8", "9", "1", "4", "5", "7", "11", "12", "14"],
     300: ["8", "9", "1", "4", "5", "7", "11", "12", "14"],
@@ -991,7 +1002,13 @@ const N12 = {
 for (const size of sizes) {
   for (const scheme of ["light", "dark"] as const) {
     test.describe(() => {
-      test.use({ viewport: size, deviceScaleFactor: 2, colorScheme: scheme, hasTouch: size.width === 390, allowConsole: webkitShot });
+      test.use({
+        viewport: size,
+        deviceScaleFactor: 2,
+        colorScheme: scheme,
+        hasTouch: size.width === 390,
+        allowConsole: webkitShot,
+      });
 
       test(`map_roundels_${size.width}_${scheme}: N12's roundels on Châtelet (14) and Grands Boulevards (7, Opéra, Louvre) (057 AC 14)`, async ({
         page,
@@ -1009,15 +1026,26 @@ for (const size of sizes) {
           note(`${name} names ${browserName} ${size.width}`, scene.labels.map((l) => l.text).join(", "));
           // N12 lists exist for the 340 and 300 squares; another size (1440 × 900 draws 318) gets the invariants only.
           if (MAC_FONTS && side) expect.soft(lines, `${name} at ${scene.side} px: N12's list`).toEqual(N12[name][side]);
-          expect.soft(lines, `${name}: line ${name === "Châtelet" ? "14" : "7"}`).toContain(name === "Châtelet" ? "14" : "7");
+          expect
+            .soft(lines, `${name}: line ${name === "Châtelet" ? "14" : "7"}`)
+            .toContain(name === "Châtelet" ? "14" : "7");
           expectRoundelRules(scene, N12[name].served, name);
           if (name === "Grands Boulevards") {
             const names = scene.labels.map((l) => l.text.toLowerCase());
             expect.soft(names, "Grands Boulevards: Opéra named").toContain("opéra");
-            expect.soft(names.some((n) => n.includes("louvre")), "Grands Boulevards: Louvre landmark").toBe(true);
+            expect
+              .soft(
+                names.some((n) => n.includes("louvre")),
+                "Grands Boulevards: Louvre landmark",
+              )
+              .toBe(true);
           }
           await expectCleanLayout(page, `${name} roundels`);
-          await shot(page, browserName, `web-study-map-roundels-${name === "Châtelet" ? "chatelet" : "grandsboulevards"}-${size.width}-${scheme}`);
+          await shot(
+            page,
+            browserName,
+            `web-study-map-roundels-${name === "Châtelet" ? "chatelet" : "grandsboulevards"}-${size.width}-${scheme}`,
+          );
         }
       });
     });
@@ -1081,18 +1109,30 @@ function expectFeather(p: Awaited<ReturnType<typeof featherProfile>>, what: stri
   const k = p.side / 340;
   const edges = [p.top, p.bottom, p.left, p.right];
   for (const [i, d] of edges.entries())
-    expect.soft(d, `${what}: ${["top", "bottom", "left", "right"][i]} 50 % at ${d.toFixed(2)} px (30-34 × ${k.toFixed(3)})`)
+    expect
+      .soft(d, `${what}: ${["top", "bottom", "left", "right"][i]} 50 % at ${d.toFixed(2)} px (30-34 × ${k.toFixed(3)})`)
       .toBeGreaterThanOrEqual(30 * k - 0.25);
   for (const [i, d] of edges.entries())
-    expect.soft(d, `${what}: ${["top", "bottom", "left", "right"][i]} 50 % at ${d.toFixed(2)} px`).toBeLessThanOrEqual(34 * k + 0.25);
+    expect
+      .soft(d, `${what}: ${["top", "bottom", "left", "right"][i]} 50 % at ${d.toFixed(2)} px`)
+      .toBeLessThanOrEqual(34 * k + 0.25);
   expect.soft(Math.max(...edges) - Math.min(...edges), `${what}: edges differ`).toBeLessThanOrEqual(2 * k);
 }
 
 for (const size of sizes) {
   test.describe(() => {
-    test.use({ viewport: size, deviceScaleFactor: 2, colorScheme: "light", hasTouch: size.width === 390, allowConsole: webkitShot });
+    test.use({
+      viewport: size,
+      deviceScaleFactor: 2,
+      colorScheme: "light",
+      hasTouch: size.width === 390,
+      allowConsole: webkitShot,
+    });
 
-    test(`map_feather_${size.width}: B and C fade to 50 % at 30-34 pt from each edge (057 AC 16)`, async ({ page, browserName }) => {
+    test(`map_feather_${size.width}: B and C fade to 50 % at 30-34 pt from each edge (057 AC 16)`, async ({
+      page,
+      browserName,
+    }) => {
       test.setTimeout(150_000);
       const paper = "rgb(249, 250, 245)";
       const user = await importParis();
