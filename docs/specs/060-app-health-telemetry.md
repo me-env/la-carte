@@ -223,3 +223,5 @@ None new.
 - Widget requests (own process, no session: their server lines simply have no `s=`).
 
 **Manager, 2026-12-24 (review).** Decision 2: on `.active` the session rotates when `app_foreground` is logged, concurrently with the first loads, so the first request after a foreground may carry the previous session in its header; join client and server by `request_id`, not by session. Detector `offline_while_reachable`: the window ends at the earlier of the next Study `screen_state` and the next `app_background`.
+
+**Manager, 2026-12-24 (QA).** When a load replaces one still in flight (launch: `onAppear` then `.active`), the replacement keeps the first load's `trigger` and start time, so a cold launch logs `queue_fetched` with `trigger: appear` and `ms` measured from `onAppear` (time to first content). AC 23 stays as written.
