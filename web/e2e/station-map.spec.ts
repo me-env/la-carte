@@ -1,10 +1,11 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, expectedSignedOut401, newUser, rest, shot, signIn, test, type User } from "./helpers";
+import { grab, rgbOf } from "./pixels";
 
 // Spec 052 (QA 052d): a "where is it" map card (`ask` station, `transit.map.zoom`) is drawn on 051's zoomable map once
 // the network map is loaded (`study.map` = the place map's SVG, `data-value` "Zoom <n>%", `study.map.target`, names
-// `study.map.label`, roundels `study.map.roundel` at the start framing only), inside a 1 px hairline frame of 049's
-// square (so the SVG is 2 px narrower than the square: `mapSquare`). Until then, after a failure, and for the lines
+// `study.map.label`, roundels `study.map.roundel` at the start framing only), in 049's square, no frame since
+// spec 057 (the drawing fades over its outer 48 px; `mapSquare` is the SVG's parent). Until then, after a failure, and for the lines
 // map card, 049's static map (`map_fallback_390`, `map_lines_*`). The 049 exact name sets below apply to the lines map.
 //
 // Spec 049 (web, 049c): station map cards on the bundled Paris metro, against the real API. Decks are imported
@@ -89,7 +90,7 @@ async function boxes(locator: Locator): Promise<Box[]> {
   return Promise.all((await locator.all()).map(async (l) => (await l.boundingBox())!));
 }
 
-/** The map's square on screen: 049's SVG, or the zoomable map's hairline frame (its parent, spec 052). */
+/** The map's square on screen: 049's SVG, or the zoomable map's square (its parent, spec 052; no frame since 057). */
 async function mapSquare(page: Page): Promise<Box> {
   const map = id(page, "study.map");
   if ((await map.getAttribute("data-value")) === null) return (await map.boundingBox())!;
@@ -498,12 +499,16 @@ for (const size of sizes) {
           .toBeGreaterThan(0);
         expect.soft(mapRequests.length, `map requests over two map cards: ${mapRequests.join(", ")}`).toBe(1);
 
-        // Châtelet (AC 5): centred target, z0 ≈ 930 %, ≥ 5 of its 7 names (design notes' fixture bar), roundels.
+        // Châtelet (AC 5): centred target, z0 ≈ 930 %, ≥ 5 of its 7 names (design notes' fixture bar; 057 decision b:
+        // 4 on a square under 340, where N11's served badges beat names), roundels.
         const chatelet = await cardFor(page, user, "Châtelet");
         await expect(id(page, "study.strip")).toHaveCount(0);
         await expect(id(page, "study.front")).toBeVisible();
         const { labels } = await expectStart(page, user, chatelet, "Châtelet", { centred: true });
-        expect.soft(labels.length, `Châtelet: ${labels.length} of 7 names drawn`).toBeGreaterThanOrEqual(5);
+        const side = (await mapSquare(page)).width;
+        expect
+          .soft(labels.length, `Châtelet: ${labels.length} of 7 names drawn (${side} px square)`)
+          .toBeGreaterThanOrEqual(side >= 339.5 ? 5 : 4);
         expect(await id(page, "study.map.roundel").count(), "Châtelet: roundels at rest").toBeGreaterThan(3);
         const label = await id(page, "study.map").getAttribute("aria-label");
         expect(label).toContain("Map around the hidden station");
@@ -929,3 +934,185 @@ test.describe(() => {
     await shot(page, browserName, "web-study-map-front-390-forest");
   });
 });
+
+// ---------- Spec 057 ----------
+
+/** Roundel texts in DOM order, their boxes (map px) and the target's centre, plus the label boxes. */
+async function roundelScene(page: Page) {
+  return id(page, "study.map").evaluate((svg) => {
+    const own = (n: Element) => {
+      const r = (n as SVGGraphicsElement).getBBox();
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    };
+    const q = (sel: string) => [...svg.querySelectorAll(sel)];
+    const target = q('[data-testid="study.map.target"]')[0] as SVGCircleElement | undefined;
+    const t = target ? own(target) : null;
+    return {
+      side: svg.getBoundingClientRect().width,
+      target: t ? { x: t.x + t.width / 2, y: t.y + t.height / 2 } : null,
+      roundels: q('[data-testid="study.map.roundel"]').map((g) => ({
+        line: g.textContent!.trim(),
+        box: own(g.querySelector("rect")!),
+      })),
+      labels: q('[data-testid="study.map.label"], [data-testid="study.map.place"], [data-testid="study.place.landmark"]').map(
+        (n) => ({ text: n.textContent!.trim(), box: own(n) }),
+      ),
+    };
+  });
+}
+
+/** N11 invariants: served lines present and first; no roundel box within 33 pt (scaled) of the target; none on a label. */
+function expectRoundelRules(scene: Awaited<ReturnType<typeof roundelScene>>, served: string[], what: string) {
+  const lines = scene.roundels.map((r) => r.line);
+  expect.soft(lines.slice(0, served.length), `${what}: served lines first (${lines.join(", ")})`).toEqual(served);
+  const scale = (scene.roundels[0]?.box.height ?? 20) / 20;
+  for (const r of scene.roundels) {
+    const b = r.box;
+    const c = scene.target!;
+    const d = Math.hypot(Math.max(b.x - c.x, 0, c.x - (b.x + b.width)), Math.max(b.y - c.y, 0, c.y - (b.y + b.height)));
+    expect.soft(d, `${what}: roundel ${r.line} ${d.toFixed(1)} from the target (≥ 33)`).toBeGreaterThanOrEqual(33 * scale - 0.5);
+    for (const l of scene.labels) {
+      const gap = Math.max(l.box.x - (b.x + b.width), b.x - (l.box.x + l.box.width), l.box.y - (b.y + b.height), b.y - (l.box.y + l.box.height));
+      expect.soft(gap, `${what}: roundel ${r.line} overlaps '${l.text}'`).toBeGreaterThan(0);
+    }
+  }
+}
+
+/** N12's B lists (052 start framing), placement order. */
+const N12 = {
+  Châtelet: { 340: ["1", "4", "7", "11", "14", "3", "10"], 300: ["1", "4", "7", "11", "14", "9", "10"], served: ["1", "4", "7", "11", "14"] },
+  "Grands Boulevards": {
+    340: ["8", "9", "1", "4", "5", "7", "11", "12", "14"],
+    300: ["8", "9", "1", "4", "5", "7", "11", "12", "14"],
+    served: ["8", "9"],
+  },
+};
+
+for (const size of sizes) {
+  for (const scheme of ["light", "dark"] as const) {
+    test.describe(() => {
+      test.use({ viewport: size, deviceScaleFactor: 2, colorScheme: scheme, hasTouch: size.width === 390, allowConsole: webkitShot });
+
+      test(`map_roundels_${size.width}_${scheme}: N12's roundels on Châtelet (14) and Grands Boulevards (7, Opéra, Louvre) (057 AC 14)`, async ({
+        page,
+        browserName,
+      }) => {
+        test.setTimeout(240_000);
+        const user = await importParis();
+        await signIn(page, user);
+        for (const name of ["Châtelet", "Grands Boulevards"] as const) {
+          await cardFor(page, user, name);
+          const scene = await roundelScene(page);
+          const side = Math.abs(scene.side - 340) < 1 ? 340 : Math.abs(scene.side - 300) < 1 ? 300 : null;
+          const lines = scene.roundels.map((r) => r.line);
+          note(`${name} roundels ${browserName} ${size.width} (${scene.side.toFixed(1)} px)`, lines.join(", "));
+          note(`${name} names ${browserName} ${size.width}`, scene.labels.map((l) => l.text).join(", "));
+          // N12 lists exist for the 340 and 300 squares; another size (1440 × 900 draws 318) gets the invariants only.
+          if (MAC_FONTS && side) expect.soft(lines, `${name} at ${scene.side} px: N12's list`).toEqual(N12[name][side]);
+          expect.soft(lines, `${name}: line ${name === "Châtelet" ? "14" : "7"}`).toContain(name === "Châtelet" ? "14" : "7");
+          expectRoundelRules(scene, N12[name].served, name);
+          if (name === "Grands Boulevards") {
+            const names = scene.labels.map((l) => l.text.toLowerCase());
+            expect.soft(names, "Grands Boulevards: Opéra named").toContain("opéra");
+            expect.soft(names.some((n) => n.includes("louvre")), "Grands Boulevards: Louvre landmark").toBe(true);
+          }
+          await expectCleanLayout(page, `${name} roundels`);
+          await shot(page, browserName, `web-study-map-roundels-${name === "Châtelet" ? "chatelet" : "grandsboulevards"}-${size.width}-${scheme}`);
+        }
+      });
+    });
+  }
+}
+
+/**
+ * 057 AC 16 (N14): B's and C's drawing fades to 50 % between 30 and 34 pt (× side / 340) from each edge, the four edges
+ * within 2 pt. Probe: a solid rect is put inside the masked drawing (the masks are the app's), everything unmasked is
+ * hidden, and the screenshot's profile from each edge's midpoint is read (opacity = paper → black).
+ */
+async function featherProfile(page: Page, paper: string) {
+  const square = await id(page, "study.map").evaluate((svg) => {
+    const inner = svg.querySelector('g[mask*="mask-h"]')!;
+    let n: Element = inner;
+    while (n !== svg) {
+      for (const sib of [...n.parentElement!.children])
+        if (sib !== n && sib.tagName !== "defs") (sib as SVGElement).style.visibility = "hidden";
+      n = n.parentElement!;
+    }
+    const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    const vb = (svg as SVGSVGElement).viewBox.baseVal;
+    const w = vb && vb.width ? vb.width : svg.getBoundingClientRect().width;
+    const h = vb && vb.height ? vb.height : svg.getBoundingClientRect().height;
+    rect.setAttribute("x", "0");
+    rect.setAttribute("y", "0");
+    rect.setAttribute("width", String(w));
+    rect.setAttribute("height", String(h));
+    rect.setAttribute("fill", "#000");
+    inner.appendChild(rect);
+    const r = svg.getBoundingClientRect();
+    return { x: r.x, y: r.y, width: r.width, height: r.height };
+  });
+  await page.waitForTimeout(200);
+  const img = await grab(page, square);
+  const bg = rgbOf(paper)[0]!;
+  const opacity = (x: number, y: number) => (bg - img.at(x, y)[0]!) / bg;
+  const step = 1 / img.scale;
+  const half = (walk: (d: number) => [number, number]) => {
+    let prev = opacity(...walk(0));
+    for (let d = step; d < square.width / 2; d += step) {
+      const o = opacity(...walk(d));
+      if (o >= 0.5) return d - step + (step * (0.5 - prev)) / Math.max(o - prev, 1e-6) + step / 2;
+      prev = o;
+    }
+    return NaN;
+  };
+  const W = square.width;
+  const H = square.height;
+  return {
+    side: W,
+    top: half((d) => [W / 2, d]),
+    bottom: half((d) => [W / 2, H - d]),
+    left: half((d) => [d, H / 2]),
+    right: half((d) => [W - d, H / 2]),
+  };
+}
+
+function expectFeather(p: Awaited<ReturnType<typeof featherProfile>>, what: string) {
+  note(`${what} 50 % depth`, JSON.stringify(p));
+  const k = p.side / 340;
+  const edges = [p.top, p.bottom, p.left, p.right];
+  for (const [i, d] of edges.entries())
+    expect.soft(d, `${what}: ${["top", "bottom", "left", "right"][i]} 50 % at ${d.toFixed(2)} px (30-34 × ${k.toFixed(3)})`)
+      .toBeGreaterThanOrEqual(30 * k - 0.25);
+  for (const [i, d] of edges.entries())
+    expect.soft(d, `${what}: ${["top", "bottom", "left", "right"][i]} 50 % at ${d.toFixed(2)} px`).toBeLessThanOrEqual(34 * k + 0.25);
+  expect.soft(Math.max(...edges) - Math.min(...edges), `${what}: edges differ`).toBeLessThanOrEqual(2 * k);
+}
+
+for (const size of sizes) {
+  test.describe(() => {
+    test.use({ viewport: size, deviceScaleFactor: 2, colorScheme: "light", hasTouch: size.width === 390, allowConsole: webkitShot });
+
+    test(`map_feather_${size.width}: B and C fade to 50 % at 30-34 pt from each edge (057 AC 16)`, async ({ page, browserName }) => {
+      test.setTimeout(150_000);
+      const paper = "rgb(249, 250, 245)";
+      const user = await importParis();
+      await signIn(page, user);
+      await cardFor(page, user, "Châtelet");
+      await shot(page, browserName, `web-study-map-feather-b-${size.width}-light`);
+      const b = await featherProfile(page, paper);
+      await shot(page, browserName, `web-study-map-feather-b-probe-${size.width}-light`);
+      expectFeather(b, `B ${browserName} ${size.width}`);
+
+      const lines = await importParis({ network: "Paris metro", angles: ["lines"], lines: ["1"] });
+      await serveFirst(lines, "Châtelet", "lines");
+      await page.context().clearCookies();
+      await signIn(page, lines);
+      await expect(id(page, "study.lines.station")).toHaveText("Châtelet");
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(400);
+      const c = await featherProfile(page, paper);
+      await shot(page, browserName, `web-study-map-feather-c-probe-${size.width}-light`);
+      expectFeather(c, `C ${browserName} ${size.width}`);
+    });
+  });
+}

@@ -11,6 +11,7 @@ import {
   clickLag,
   type User,
 } from "./helpers";
+import { delta, grab, rgbOf } from "./pixels";
 
 // Spec 051 (web, 051c): place a station on a zoomable map of the whole network, against the real API. Decks are
 // Paris metro line 1 imported with only the `place` angle (POST /networks): La Défense's place card comes first in
@@ -39,6 +40,12 @@ const menuRows = (page: Page) =>
     .evaluateAll((nodes) => nodes.map((n) => n.getAttribute("data-testid")));
 
 const id = (page: Page, testid: string) => page.getByTestId(testid);
+
+/** A measured value for the report: on the test's annotations and in the log. */
+function note(a: { type: string; description: string }) {
+  test.info().annotations.push(a);
+  console.log(`${a.type}: ${a.description}`);
+}
 const dot = (page: Page, index: number) => page.locator(`[data-testid="study.place.dot"][data-index="${index}"]`);
 
 async function importPlace(): Promise<User> {
@@ -80,6 +87,89 @@ async function tapAt(page: Page, p: { x: number; y: number }) {
 
 async function tapDot(page: Page, index: number) {
   await tapAt(page, await centre(page, index));
+}
+
+/** Spec 057 N4 + N15: the place card's start zoom for its frame (W × H CSS px), as "Zoom n%" reads it. */
+function startZoom(frame: { width: number; height: number }, md: boolean) {
+  const { width: W, height: H } = frame;
+  const fadeY = (nominal: number) => Math.min(nominal, Math.max(24, 0.18 * H));
+  const fadeX = Math.min(112, Math.max(48, 0.1 * W));
+  const s = Math.min(W - 2 * fadeX, H - fadeY(md ? 128 : 80) - fadeY(80)) / 2;
+  return Math.max(1, Math.max(W, H) / (3.2 * s));
+}
+
+const zoomPctOf = (value: string | null) => Number(value!.replace(/\D/g, ""));
+
+async function zoomPct(page: Page) {
+  return zoomPctOf(await id(page, "study.place").getAttribute("data-value"));
+}
+
+/** A point on the map with no dot within 40 px of it nor of the point 30 px right of it (taps there answer nothing). */
+async function emptySpot(page: Page) {
+  const map = (await id(page, "study.place").boundingBox())!;
+  const dots = await id(page, "study.place.dot").evaluateAll((nodes) =>
+    nodes.map((n) => {
+      const r = n.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    }),
+  );
+  const clear = (x: number, y: number) => dots.every((d) => Math.hypot(d.x - x, d.y - y) > 40);
+  for (let ry = 0.15; ry <= 0.85; ry += 0.05)
+    for (let rx = 0.15; rx <= 0.7; rx += 0.05) {
+      const p = { x: map.x + map.width * rx, y: map.y + map.height * ry };
+      if (clear(p.x, p.y) && clear(p.x + 30, p.y)) return p;
+    }
+  throw new Error("no empty spot on the map");
+}
+
+/** 057 AC 1: the slot's outermost device-pixel rows and columns are the paper (each edge fades to it). */
+async function expectEdgesPaper(page: Page, paper: string, what: string, tolerance = 2) {
+  const b = (await id(page, "study.place").boundingBox())!;
+  const want = rgbOf(paper);
+  const img = await grab(page, b);
+  const last = (n: number) => (n * img.scale - 0.5) / img.scale;
+  const worst: Record<string, number> = { top: 0, bottom: 0, left: 0, right: 0 };
+  for (let x = 0; x < b.width; x += 0.5) {
+    worst.top = Math.max(worst.top!, delta(img.at(x, 0), want));
+    worst.bottom = Math.max(worst.bottom!, delta(img.at(x, last(b.height)), want));
+  }
+  for (let y = 0; y < b.height; y += 0.5) {
+    worst.left = Math.max(worst.left!, delta(img.at(0, y), want));
+    worst.right = Math.max(worst.right!, delta(img.at(last(b.width), y), want));
+  }
+  note({ type: `${what}: edge vs paper (max channel diff)`, description: JSON.stringify(worst) });
+  for (const [side, d] of Object.entries(worst))
+    expect.soft(d, `${what}: the slot's ${side} edge isn't the paper (${d} off)`).toBeLessThanOrEqual(tolerance);
+}
+
+/** 057 AC 17 / N15: on md+ the base reaches both side fades: a non-paper pixel within 70 px of each side, mid-height. */
+async function expectBaseFillsWidth(page: Page, paper: string, what: string) {
+  const b = (await id(page, "study.place").boundingBox())!;
+  const want = rgbOf(paper);
+  const img = await grab(page, { x: b.x, y: b.y + b.height / 2 - 4, width: b.width, height: 8 });
+  const reach = (from: number, to: number) => {
+    let best = 0;
+    for (let x = from; x < to; x += 0.5) for (let y = 0; y < 8; y += 1) best = Math.max(best, delta(img.at(x, y), want));
+    return best;
+  };
+  const left = reach(0, 70);
+  const right = reach(b.width - 70, b.width);
+  note({ type: `${what}: base within 70 px of the sides`, description: `left ${left}, right ${right}` });
+  expect.soft(left, `${what}: no base pixel within 70 px of the left side`).toBeGreaterThan(3);
+  expect.soft(right, `${what}: no base pixel within 70 px of the right side`).toBeGreaterThan(3);
+}
+
+/** The Study column (the md:h-study box) and the station name: they must not move between cards / states (N9). */
+async function column(page: Page) {
+  const col = await id(page, "study.card").evaluate((n) => {
+    let el: Element | null = n;
+    while (el && !String(el.className).includes("md:h-study") && !String(el.className).includes("md:h-dvh"))
+      el = el.parentElement;
+    const r = (el ?? n).getBoundingClientRect();
+    return { x: r.x, y: r.y, width: r.width, height: r.height, cls: String(el?.className ?? "") };
+  });
+  const name = (await id(page, "study.place.station").boundingBox())!;
+  return { ...col, nameY: name.y };
 }
 
 /** The first painted background under a point (walks up from the element there). */
@@ -200,8 +290,18 @@ async function expectHidden(page: Page, what: string) {
 /** AC 11: name, filled roundels, map fitted under them, Show answer under it, 321 unnamed dots, no names in the DOM. */
 async function expectFront(page: Page, name: string, roundels: string[]) {
   await expect(id(page, "study.place.station")).toHaveText(name);
-  await expect(id(page, "study.place")).toHaveAttribute("data-value", "Zoom 100%");
   await expect(id(page, "study.place")).toHaveAttribute("aria-label", "Map of Paris metro");
+  // 057 N15 / AC 17: the front starts at z0 (≈ 115 % on 390-wide, 229 % at 1280 × 800); 1× stays reachable.
+  const vp = page.viewportSize()!;
+  const slotBox = (await id(page, "study.place").boundingBox())!;
+  const z0 = startZoom(slotBox, vp.width >= 768);
+  note({ type: `${name} slot`, description: `${slotBox.width}×${slotBox.height} at ${vp.width}×${vp.height}` });
+  await expect(id(page, "study.place")).toHaveAttribute("data-value", `Zoom ${Math.round(z0 * 100)}%`);
+  if (vp.width < 768) expect(z0 * 100, "390-wide start zoom (manager c: 105-115 %)").toBeGreaterThanOrEqual(104.5);
+  if (vp.width < 768) expect(z0 * 100, "390-wide start zoom (manager c: 105-115 %)").toBeLessThanOrEqual(115.5);
+  if (vp.width === 1280 && vp.height === 800)
+    expect.soft(await id(page, "study.place").getAttribute("data-value"), "AC 17: 1280 × 800 front").toBe("Zoom 229%");
+  note({ type: `${name} front start`, description: `${(z0 * 100).toFixed(1)} %` });
   const lines = id(page, "study.lines.roundel");
   await expect(lines).toHaveCount(roundels.length);
   for (const [i, r] of (await lines.all()).entries()) await expect(r).toHaveAccessibleName(roundels[i]!);
@@ -218,13 +318,80 @@ async function expectFront(page: Page, name: string, roundels: string[]) {
   const vw = page.viewportSize()!.width;
   expect(station.y + station.height, "name above the map").toBeLessThanOrEqual(map.y + 0.5);
   expect(reveal.y, "Show answer under the map").toBeGreaterThanOrEqual(map.y + map.height - 0.5);
-  expect(map.x, "map keeps a side margin (edge swipes)").toBeGreaterThan(8);
-  expect(map.x + map.width, "map keeps a side margin").toBeLessThan(vw - 8);
+  // 057 AC 1: the stage's width + 48 px (its -mx-6), no border, hairline or radius on the slot or the map.
+  const slot = await id(page, "study.place").evaluate((svg) => {
+    const box = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      return {
+        x: r.x,
+        width: r.width,
+        border: cs.borderTopWidth + cs.borderLeftWidth + cs.borderRightWidth + cs.borderBottomWidth,
+        radius: cs.borderTopLeftRadius,
+        shadow: cs.boxShadow,
+        outline: cs.outlineStyle,
+      };
+    };
+    let slotEl: Element = svg;
+    while (slotEl.parentElement && !String(slotEl.className).includes("-mx-6")) slotEl = slotEl.parentElement;
+    const stage = slotEl.parentElement!;
+    const cs = getComputedStyle(stage);
+    const r = stage.getBoundingClientRect();
+    const content = r.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const chain: ReturnType<typeof box>[] = [];
+    for (let el: Element | null = svg; el && el !== stage; el = el.parentElement) chain.push(box(el));
+    return { stageContent: content, stageX: r.x + parseFloat(cs.paddingLeft), slot: box(slotEl), chain };
+  });
+  expect(Math.abs(map.width - (slot.stageContent + 48)), `map ${map.width} wide vs stage ${slot.stageContent} + 48`)
+    .toBeLessThanOrEqual(1);
+  expect(Math.abs(map.x - (slot.stageX - 24)), "map starts 24 px left of the stage's content").toBeLessThanOrEqual(1);
+  if (vw < 768) {
+    expect(Math.abs(map.x), "390: the map starts at the screen's left edge").toBeLessThanOrEqual(1);
+    expect(Math.abs(map.width - vw), "390: the map spans the screen").toBeLessThanOrEqual(1);
+  }
+  for (const b of slot.chain) {
+    expect.soft(b.border, "a border on the map slot").toBe("0px0px0px0px");
+    expect.soft(b.radius, "a rounded corner on the map slot").toBe("0px");
+    expect.soft(b.shadow, "a shadow/ring on the map slot").toBe("none");
+  }
   if (vw < 768)
     expect
       .soft(map.height, `map fills the height (${map.width}×${map.height} in ${JSON.stringify(page.viewportSize())})`)
       .toBeGreaterThan(300);
   expect(map.y + map.height, "map inside the viewport").toBeLessThanOrEqual(page.viewportSize()!.height);
+}
+
+/** 057 AC 12: the spinner / error block is centred in the full-width slot, which has no border, ring or radius. */
+async function expectCentredInSlot(page: Page, testid: string) {
+  const r = await id(page, testid).evaluate((n) => {
+    let slot: Element = n;
+    while (slot.parentElement && !String(slot.className).includes("-mx-6")) slot = slot.parentElement;
+    const cs = getComputedStyle(slot);
+    const s = slot.getBoundingClientRect();
+    // The visible content: the spinner, or the text + button.
+    const block = n.tagName === "BUTTON" ? n.parentElement! : n;
+    const kids = [...block.children].map((c) => c.getBoundingClientRect());
+    const x0 = Math.min(...kids.map((k) => k.x));
+    const x1 = Math.max(...kids.map((k) => k.x + k.width));
+    const y0 = Math.min(...kids.map((k) => k.y));
+    const y1 = Math.max(...kids.map((k) => k.y + k.height));
+    return {
+      dx: (x0 + x1) / 2 - (s.x + s.width / 2),
+      dy: (y0 + y1) / 2 - (s.y + s.height / 2),
+      slotX: s.x,
+      slotW: s.width,
+      border: cs.borderTopWidth + cs.borderLeftWidth,
+      radius: cs.borderTopLeftRadius,
+      shadow: cs.boxShadow,
+    };
+  });
+  note({ type: `${testid} in slot`, description: JSON.stringify(r) });
+  expect.soft(Math.abs(r.dx), `${testid} off-centre x`).toBeLessThanOrEqual(1);
+  expect.soft(Math.abs(r.dy), `${testid} off-centre y`).toBeLessThanOrEqual(1);
+  expect.soft(r.border, `${testid}: slot border`).toBe("0px0px");
+  expect.soft(r.radius, `${testid}: slot radius`).toBe("0px");
+  expect.soft(r.shadow, `${testid}: slot ring`).toBe("none");
+  expect.soft(Math.abs(r.slotW - page.viewportSize()!.width), `${testid}: slot not full width`).toBeLessThanOrEqual(1);
 }
 
 const webkitShot = {
@@ -265,18 +432,21 @@ for (const size of sizes) {
         // AC 11: La Défense, fitted, nothing selected.
         await expectFront(page, "La Défense", ["1"]);
         await expectPaper(page, paper.background, "front");
+        await expectEdgesPaper(page, paper.background, "La Défense front");
+        if (size.width >= 768) await expectBaseFillsWidth(page, paper.background, "La Défense front");
+        const columns = [{ state: "La Défense front", ...(await column(page)) }];
         await capture("study-place-front-ladefense");
 
-        // AC 14 / 20: a tap on an empty spot (no dot within 22 px) and a tap off the map change nothing.
+        // AC 14 / 20: a tap on an empty spot (no dot within 40 px) and a tap off the map change nothing.
         const map = (await id(page, "study.place").boundingBox())!;
-        const s = Math.min(map.width, map.height) / 2;
-        await tapAt(page, { x: map.x + map.width / 2 - 0.85 * s, y: map.y + map.height / 2 + 0.85 * s });
+        await tapAt(page, await emptySpot(page));
         await tapAt(page, await boxCentre(page, "study.place.station"));
         await page.waitForTimeout(500);
         await expect(id(page, "study.place.selected")).toHaveCount(0);
         await expectHidden(page, "empty / off-map tap");
 
-        // AC 12 / 14: at 1× a drag doesn't pan, and answers nothing.
+        // AC 12 / 14: a drag answers nothing; at 1× it doesn't pan (057 N15: a start zoom over 1× pans like a scroll view).
+        const startedAt = await zoomPct(page);
         const before = await centre(page, DOT.laDefense);
         await page.mouse.move(map.x + map.width * 0.7, map.y + map.height * 0.7);
         await page.mouse.down();
@@ -284,8 +454,20 @@ for (const size of sizes) {
         await page.mouse.up();
         await page.waitForTimeout(300);
         const after = await centre(page, DOT.laDefense);
-        expect(Math.hypot(after.x - before.x, after.y - before.y), "the map panned at 1×").toBeLessThan(0.5);
+        note({ type: "drag at the start zoom", description: `${startedAt} %: moved ${Math.hypot(after.x - before.x, after.y - before.y).toFixed(1)} px` });
+        if (startedAt === 100)
+          expect(Math.hypot(after.x - before.x, after.y - before.y), "the map panned at 1×").toBeLessThan(0.5);
         await expectHidden(page, "after a drag at 1×");
+        if (startedAt > 100) {
+          // Pan back (the reverse drag), so the right reveal below is taken at the start view.
+          await page.mouse.move(map.x + map.width * 0.5, map.y + map.height * 0.5);
+          await page.mouse.down();
+          await page.mouse.move(map.x + map.width * 0.7, map.y + map.height * 0.7, { steps: 8 });
+          await page.mouse.up();
+          await page.waitForTimeout(300);
+          const back = await centre(page, DOT.laDefense);
+          expect.soft(Math.hypot(back.x - before.x, back.y - before.y), "reverse drag: back at the start view").toBeLessThan(1);
+        }
 
         // AC 13 / 16: one tap on La Défense's dot reveals at once: Right, no pick, no pending frame.
         await watchPending(page);
@@ -297,6 +479,8 @@ for (const size of sizes) {
         await expect(id(page, "study.rate.again")).toBeVisible();
         await expectNoPending(page, paper.background, "La Défense tap");
         await expectPaper(page, paper.background, "revealed");
+        await expect(id(page, "study.place.roundel"), "1× right reveal: no roundel (N11)").toHaveCount(0);
+        columns.push({ state: "La Défense right", ...(await column(page)) });
         await capture("study-place-right-ladefense");
 
         // AC 16: frozen: wheel, + and taps change nothing.
@@ -316,7 +500,10 @@ for (const size of sizes) {
         // AC 19: Got it posts the review; Châtelet next (served first over REST), fitted and unselected.
         await id(page, "study.rate.good").click();
         await expect(id(page, "study.place.station")).not.toHaveText("La Défense");
-        await expect(id(page, "study.place")).toHaveAttribute("data-value", "Zoom 100%");
+        // The next card starts at its own z0 (its slot: a two-line name leaves a shorter one).
+        await page.waitForTimeout(300);
+        const nextPct = Math.round(startZoom((await id(page, "study.place").boundingBox())!, size.width >= 768) * 100);
+        await expect(id(page, "study.place")).toHaveAttribute("data-value", `Zoom ${nextPct}%`);
         const reviewed = (await rest(user, "GET", "/cards")).filter(
           (c: { fields: { name: string }; last_review: string | null }) =>
             c.fields.name === "La Défense" && c.last_review,
@@ -324,18 +511,27 @@ for (const size of sizes) {
         expect(reviewed.length, "Got it didn't post La Défense's review").toBe(1);
         await serveFirst(page, user, "Châtelet");
         await expectFront(page, "Châtelet", ["1", "4", "7", "11", "14"]);
+        const startPct = await zoomPct(page);
         await expectPaper(page, paper.background, "Châtelet front");
+        await expectEdgesPaper(page, paper.background, "Châtelet front");
+        if (size.width >= 768) await expectBaseFillsWidth(page, paper.background, "Châtelet front");
+        await expect(id(page, "study.place.roundel"), "front: no roundel (N11)").toHaveCount(0);
+        columns.push({ state: "Châtelet front", ...(await column(page)) });
         await capture("study-place-front");
 
-        // AC 12: keys + / - zoom ×2; the wheel zooms at the pointer (the dot under it stays put); a drag pans.
+        // AC 12: keys + / - zoom ×2 from the start zoom (N15); 1× stays reachable and is the floor; the wheel zooms at
+        // the pointer (the dot under it stays put); a drag pans.
         await page.keyboard.press("+");
-        await expect(id(page, "study.place")).toHaveAttribute("data-value", "Zoom 200%");
+        await expect.poll(() => zoomPct(page), "+ doubles the zoom").toBeGreaterThanOrEqual(startPct * 2 - 1);
+        expect(await zoomPct(page), "+ doubles the zoom").toBeLessThanOrEqual(startPct * 2 + 1);
         await page.keyboard.press("-");
-        await expect(id(page, "study.place")).toHaveAttribute("data-value", "Zoom 100%");
-        await page.keyboard.press("-");
-        await expect(id(page, "study.place"), "zoomed below 1×").toHaveAttribute("data-value", "Zoom 100%");
+        await expect(id(page, "study.place")).toHaveAttribute("data-value", `Zoom ${startPct}%`);
+        for (let i = 0; i < 3; i++) await page.keyboard.press("-");
+        await expect(id(page, "study.place"), "1× reachable, never below").toHaveAttribute("data-value", "Zoom 100%");
+        await capture("study-place-front-1x");
         // The wheel zooms at the pointer: the unit point under it stays put, so Châtelet's dot moves away from the
         // pointer by its 1× offset × the zoom (browsers deliver integer pointer coordinates: the pointer is rounded).
+        const z1 = await zoomPct(page);
         const chatelet = await centre(page, DOT.chatelet);
         const pointer = { x: Math.round(chatelet.x), y: Math.round(chatelet.y) };
         await page.mouse.move(pointer.x, pointer.y);
@@ -347,17 +543,18 @@ for (const size of sizes) {
           const value = (await id(page, "study.place").getAttribute("data-value"))!;
           const z = Number(value.replace(/\D/g, "")) / 100;
           const c = await centre(page, DOT.chatelet);
-          const want = { x: pointer.x + (chatelet.x - pointer.x) * z, y: pointer.y + (chatelet.y - pointer.y) * z };
+          const k = z / (z1 / 100);
+          const want = { x: pointer.x + (chatelet.x - pointer.x) * k, y: pointer.y + (chatelet.y - pointer.y) * k };
           const error = Math.hypot(c.x - want.x, c.y - want.y);
           worst = Math.max(worst, error);
           errors.push(`${value}: ${error.toFixed(2)} px`);
         }
         await page.waitForTimeout(400);
-        test.info().annotations.push({ type: "wheel anchor error", description: errors.join("; ") });
+        note({ type: "wheel anchor error", description: errors.join("; ") });
         const zoomed = await id(page, "study.place").getAttribute("data-value");
-        const zoomPct = Number(zoomed!.replace(/\D/g, ""));
-        expect(zoomPct, `wheel didn't zoom (${zoomed})`).toBeGreaterThan(150);
-        expect(zoomPct, `zoomed past 16× (${zoomed})`).toBeLessThanOrEqual(1600);
+        const wheelPct = Number(zoomed!.replace(/\D/g, ""));
+        expect(wheelPct, `wheel didn't zoom (${zoomed})`).toBeGreaterThan(z1 + 50);
+        expect(wheelPct, `zoomed past 16× (${zoomed})`).toBeLessThanOrEqual(1600);
         expect(worst, `wheel zoom not anchored at the pointer (${errors.join("; ")})`).toBeLessThanOrEqual(1);
         const anchored = await centre(page, DOT.chatelet);
         await expect(id(page, "study.place.selected")).toHaveCount(0);
@@ -401,6 +598,32 @@ for (const size of sizes) {
         });
         expect(Math.hypot(a.x - p.x, a.y - p.y), "answer and pick not framed apart").toBeGreaterThan(40);
         await expectPaper(page, paper.background, "wrong revealed");
+        // AC 1 is the hidden card (≤ 2); revealed, a mark or name may sit near an edge: visually paper (≤ 6).
+        await expectEdgesPaper(page, paper.background, "Châtelet wrong", 6);
+        // 057 N10: NOTRE-DAME keeps its label on the wrong state (Châtelet, pick Les Halles).
+        const landmarks = (await id(page, "study.place.landmark").allTextContents()).map((t) => t.trim().toUpperCase());
+        note({ type: "wrong-state landmarks", description: landmarks.join(", ") });
+        expect.soft(landmarks, "NOTRE-DAME labelled on the wrong state (N10)").toContain("NOTRE-DAME");
+        test.info().annotations.push({
+          type: "wrong-state roundels",
+          description: (await id(page, "study.place.roundel").allTextContents()).map((t) => t.trim()).join(", "),
+        });
+        columns.push({ state: "Châtelet wrong", ...(await column(page)) });
+        if (size.width >= 768) {
+          // N9: the 1280 wrong-state slot is landscape, the column is the station cards' md:h-study stage and steady.
+          expect(frame.width, `wrong-state slot ${frame.width}×${frame.height} not landscape`).toBeGreaterThan(
+            frame.height * 1.5,
+          );
+          const study = Math.min(720, Math.max(600, size.height - 120));
+          for (const c of columns) {
+            expect.soft(c.cls, `${c.state}: column class`).toContain("md:h-study");
+            expect.soft(Math.abs(c.height - study), `${c.state}: column ${c.height} tall vs h-study ${study}`).toBeLessThanOrEqual(1);
+          }
+        }
+        note({ type: "columns", description: JSON.stringify(columns) });
+        for (const c of columns.slice(1))
+          for (const k of ["x", "y", "width", "height", "nameY"] as const)
+            expect.soft(Math.abs(c[k] - columns[0]![k]), `${c.state}: column ${k} jumped`).toBeLessThanOrEqual(0.5);
         await capture("study-place-wrong");
 
         // AC 20: revealed: a double-click / double tap opens the quick report; a right-click the full menu.
@@ -565,6 +788,7 @@ test.describe(() => {
     await signIn(page, user);
     await expect(id(page, "study.place.loading")).toBeVisible();
     await expect(id(page, "study.place.station")).toHaveText("La Défense");
+    await expectCentredInSlot(page, "study.place.loading");
     await shot(page, browserName, "web-study-place-loading-390-light");
     release();
     await expect(id(page, "study.place")).toBeVisible();
@@ -574,11 +798,13 @@ test.describe(() => {
     await page.reload();
     await expect(id(page, "study.place.retry")).toBeVisible();
     await expect(id(page, "study.place")).toHaveCount(0);
+    await expectCentredInSlot(page, "study.place.retry");
     await shot(page, browserName, "web-study-place-error-390-light");
     fail = false;
     await id(page, "study.place.retry").click();
     await expect(id(page, "study.place")).toBeVisible();
-    await expect(id(page, "study.place")).toHaveAttribute("data-value", "Zoom 100%");
+    const z0 = startZoom((await id(page, "study.place").boundingBox())!, false);
+    await expect(id(page, "study.place")).toHaveAttribute("data-value", `Zoom ${Math.round(z0 * 100)}%`);
   });
 
   test("place_editor_390: the station view lists Place (AC 24)", async ({ page, browserName }) => {
@@ -594,6 +820,102 @@ test.describe(() => {
     await shot(page, browserName, "web-editor-station-place-390-light");
   });
 });
+
+// Spec 057 AC 15 (N11, N13; manager 2026-12-23 a): revealed place card at 1280 × 900, Pont de Neuilly answer, La Défense
+// pick: line 1's `study.place.roundel` on its own stroke, served lines first, clear of the labels and the ring; a line
+// that only clips a corner of the clear area (line 3's west end) may have none; the front shows none; AC 17 at 900.
+for (const scheme of ["light", "dark"] as const) {
+  test.describe(() => {
+    test.use({
+      viewport: { width: 1280, height: 900 },
+      deviceScaleFactor: 2,
+      colorScheme: scheme,
+      allowConsole: webkitShot,
+    });
+
+    test(`place_revealRoundels_1280x900_${scheme}: Pont de Neuilly, pick La Défense: roundel 1 on its stroke, none on the front (057 AC 15, 17)`, async ({
+      page,
+      browserName,
+    }) => {
+      test.setTimeout(90_000);
+      const user = await importPlace();
+      await signIn(page, user);
+      await serveFirst(page, user, "Pont de Neuilly");
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(400);
+      const frame = (await id(page, "study.place").boundingBox())!;
+      const z0 = startZoom(frame, true);
+      test.info().annotations.push({
+        type: "1280×900 slot / start",
+        description: `${frame.width}×${frame.height}, z0 ${(z0 * 100).toFixed(1)} %, value ${await id(page, "study.place").getAttribute("data-value")}`,
+      });
+      // AC 17 names 1280 × 800 / 900 at 229 %: recorded here, the formula's value is asserted.
+      await expect(id(page, "study.place")).toHaveAttribute("data-value", `Zoom ${Math.round(z0 * 100)}%`);
+      await expectBaseFillsWidth(page, PAPER[scheme].background, "Pont de Neuilly front 900");
+      await expect(id(page, "study.place.roundel"), "front: roundels").toHaveCount(0);
+      await shot(page, browserName, `web-study-place-front-pontdeneuilly-1280x900-${scheme}`);
+
+      await tapDot(page, DOT.laDefense);
+      await expect(id(page, "study.place.pick")).toHaveAttribute("aria-label", "Your pick: La Défense");
+      await expect(id(page, "study.place.answer")).toHaveAttribute("aria-label", "Pont de Neuilly");
+      await page.waitForTimeout(800);
+      const roundels = (await id(page, "study.place.roundel").allTextContents()).map((t) => t.trim());
+      note({ type: "revealed roundels", description: roundels.join(", ") });
+      expect(roundels[0], `served line 1 first (${roundels.join(", ")})`).toBe("1");
+
+      const geo = await page.evaluate(() => {
+        const svg = document.querySelector('[data-testid="study.place"]') as SVGSVGElement;
+        const rect = (r: DOMRect) => ({ x: r.x, y: r.y, width: r.width, height: r.height });
+        const roundels = [...document.querySelectorAll('[data-testid="study.place.roundel"]')].map((g) => {
+          const box = g.querySelector("rect")!;
+          return { line: g.textContent!.trim(), color: box.getAttribute("fill"), box: rect(box.getBoundingClientRect()) };
+        });
+        const labels = [...svg.querySelectorAll("text")]
+          .filter((t) => !t.closest(".invisible") && t.getBoundingClientRect().width > 0)
+          .map((t) => ({ text: t.textContent!.trim(), box: rect(t.getBoundingClientRect()) }));
+        const ring = svg.querySelector('[data-testid="study.place.answer"] circle')!.getBoundingClientRect();
+        const strokes = [...svg.querySelectorAll('[data-testid="study.place.stroke"]')] as SVGPathElement[];
+        const onStroke = roundels.map((r) => {
+          const c = { x: r.box.x + r.box.width / 2, y: r.box.y + r.box.height / 2 };
+          let best = Infinity;
+          for (const path of strokes.filter((p) => p.getAttribute("stroke") === r.color)) {
+            const m = path.getScreenCTM()!;
+            const len = path.getTotalLength();
+            for (let i = 0; i <= 600; i++) {
+              const p = path.getPointAtLength((len * i) / 600).matrixTransform(m);
+              best = Math.min(best, Math.hypot(p.x - c.x, p.y - c.y));
+            }
+          }
+          return { line: r.line, distance: best, width: Number(strokes.find((p) => p.getAttribute("stroke") === r.color)?.getAttribute("stroke-width") ?? 0) };
+        });
+        return { roundels, labels, ring: { x: ring.x + ring.width / 2, y: ring.y + ring.height / 2 }, onStroke };
+      });
+      note({ type: "revealed geometry", description: JSON.stringify(geo) });
+      for (const s of geo.onStroke)
+        expect.soft(s.distance, `roundel ${s.line} not on its stroke (${s.distance.toFixed(1)} px)`).toBeLessThanOrEqual(s.width / 2 + 2);
+      const scale = (geo.roundels[0]?.box.height ?? 20) / 20;
+      for (const r of geo.roundels) {
+        const b = r.box;
+        const d = Math.hypot(
+          Math.max(b.x - geo.ring.x, 0, geo.ring.x - (b.x + b.width)),
+          Math.max(b.y - geo.ring.y, 0, geo.ring.y - (b.y + b.height)),
+        );
+        expect.soft(d, `roundel ${r.line} ${d.toFixed(1)} px from the answer ring's centre (≥ 33)`).toBeGreaterThanOrEqual(33 * scale - 0.5);
+        for (const l of geo.labels) {
+          const gap = Math.max(l.box.x - (b.x + b.width), b.x - (l.box.x + l.box.width), l.box.y - (b.y + b.height), b.y - (l.box.y + l.box.height));
+          expect.soft(gap, `roundel ${r.line} overlaps label '${l.text}'`).toBeGreaterThan(0);
+        }
+        expect.soft(b.x >= frame.x && b.x + b.width <= frame.x + frame.width && b.y >= frame.y && b.y + b.height <= frame.y + frame.height, `roundel ${r.line} outside the frame`).toBe(true);
+      }
+      // Frozen on reveal: nothing moves, so the roundels stay.
+      await page.mouse.move(frame.x + frame.width / 2, frame.y + frame.height / 2);
+      await page.mouse.wheel(0, -300);
+      await page.waitForTimeout(400);
+      await expect(id(page, "study.place.roundel")).toHaveCount(roundels.length);
+      await shot(page, browserName, `web-study-place-wrong-pontdeneuilly-1280x900-${scheme}`);
+    });
+  });
+}
 
 // Regression (QA 056 web bug 1): on WebKit desktop a drag on the map left the caret by its svg and made input slow.
 // Station cards no longer hold (2026-12-17; the held-input check is geo_heldInput_1280 on 056's pin): here presses on
@@ -619,9 +941,9 @@ test.describe(() => {
     // place_study's opening clicks (an empty spot on the map, then the station name) and a drag on the map: the
     // set-up that made WebKit slow before the fix.
     const map = (await id(page, "study.place").boundingBox())!;
-    const s = Math.min(map.width, map.height) / 2;
-    const empty = { x: map.x + map.width / 2 - 0.85 * s, y: map.y + map.height / 2 + 0.85 * s };
-    await page.mouse.click(empty.x, empty.y);
+    // 057: at the start zoom (229 %) 051's "0.85 s" corner hits a dot; any spot clear of dots (also 30 px right).
+    const opening = await emptySpot(page);
+    await page.mouse.click(opening.x, opening.y);
     await id(page, "study.place.station").click();
     await page.waitForTimeout(300);
     await page.mouse.move(map.x + map.width * 0.7, map.y + map.height * 0.7);
@@ -629,6 +951,7 @@ test.describe(() => {
     await page.mouse.move(map.x + map.width * 0.5, map.y + map.height * 0.5, { steps: 8 });
     await page.mouse.up();
     await page.waitForTimeout(300);
+    const empty = await emptySpot(page); // the drag pans at 229 %: find the spot again
 
     // Clicks on empty map (no dot within 22 px; 30 px apart): each handled in < 150 ms, and none answers.
     const lags: number[] = [];
@@ -645,10 +968,12 @@ test.describe(() => {
     await expectHidden(page, "empty clicks");
 
     // The map's keys still work after mouse presses on it (no focus needed).
+    const start = await id(page, "study.place").getAttribute("data-value");
+    expect.soft(start, "AC 17: 1280 × 800 front").toBe("Zoom 229%");
     await page.keyboard.press("+");
-    await expect(id(page, "study.place")).not.toHaveAttribute("data-value", "Zoom 100%");
+    await expect(id(page, "study.place")).not.toHaveAttribute("data-value", start!);
     await page.keyboard.press("-");
-    await expect(id(page, "study.place")).toHaveAttribute("data-value", "Zoom 100%");
+    await expect(id(page, "study.place")).toHaveAttribute("data-value", start!);
 
     // Text off the map is still selectable with the mouse: drag across the station name.
     const name = (await id(page, "study.place.station").boundingBox())!;
@@ -660,11 +985,15 @@ test.describe(() => {
     expect(selected.length, `selected text: '${selected}'`).toBeGreaterThan(3);
     await expectHidden(page, "text selection");
 
+    // Back to 1× (the drag above panned the 229 % start view: Pont de Neuilly may have left the frame).
+    for (let i = 0; i < 3; i++) await page.keyboard.press("-");
+    await expect(id(page, "study.place")).toHaveAttribute("data-value", "Zoom 100%");
+    await page.waitForTimeout(300);
     // A double-click on a dot: handled fast, reveals once (wrong pick), the second click opens nothing.
     await watchPending(page);
     const ms = await doubleTap(page, await centre(page, DOT.pontDeNeuilly));
     console.log(`double-click on a hidden dot ${browserName} 1280: ${ms.toFixed(0)} ms`);
-    test.info().annotations.push({ type: `${browserName} double-click (ms)`, description: ms.toFixed(0) });
+    note({ type: `${browserName} double-click (ms)`, description: ms.toFixed(0) });
     // The first click reveals: WebKit renders the reveal on the main thread (≈ 170-230 ms isolated, up to 330 ms under
     // a loaded suite; Chromium ≈ 30 ms) before the second click is handled. The pre-fix held lag was 819 ms.
     expect(ms, "double-click on the hidden map handled slowly").toBeLessThan(500);
