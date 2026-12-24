@@ -607,6 +607,9 @@ def build_mcp(
         `open` (default), `done` or `all`. Read-only. For the developer triaging: handle each,
         then `close_feedback`.
         To see what the user was doing, call `activity_log` around each item's `created_at`.
+        "App health <day>" items (kind `bug`) come from the server's daily check of the app's
+        activity (duplicate requests, long loading, offline while the server answered, a blank
+        Cards list): read `activity_log(session=…)` around each time they list.
         You see the feedback this user sent; the server's owner sees every user's, each with
         its sender's `user_email` (pass it as `activity_log`'s `user`)."""
         return run(partial(deck.list_feedback, owner_email=owner_email), status)
@@ -631,8 +634,11 @@ def build_mcp(
     ) -> list[ActivityEventRead]:
         """What the user did in the app, newest first: cards shown, answers revealed, ratings
         (with time to reveal and to rate), notes created / edited / deleted, reports, app
-        foreground / background, queue fetches (how many cards were served) and errors (failed
-        requests, broken photos). `at` is UTC, `local_at` the user's local time. Use it to
+        foreground / background, queue fetches (how many cards were served, how long, why),
+        errors (failed requests, broken photos), every HTTP request the app sent (`request`:
+        method, route template, status, ms, `request_id` = the server log line's `r=`) and what
+        Study / Cards showed (`screen_state`: loading, studying, offline, …, with how long the
+        previous state lasted). `at` is UTC, `local_at` the user's local time. Use it to
         understand feedback or a report: query around its `created_at` (e.g. 15 minutes before
         to 5 after) or by `card_id`. Filters: `since <= at < until` (ISO 8601, naive = UTC),
         `card_id`, `kind`, `session` (one app launch / foreground); `limit` 1-1000.
