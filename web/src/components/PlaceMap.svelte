@@ -55,6 +55,7 @@
     roundelRect,
     type MapRoundel,
     type Point,
+    type Rect,
     type Size,
   } from "../lib/transitMap";
   import type { NetworkMap, TransitLine } from "../lib/types";
@@ -262,15 +263,12 @@
       ),
   );
   const places = $derived(cardLabels ? cardLabels.places : labels.places);
-  /** A revealed place card's roundels, clear of its names, landmarks and pick (N13). */
+  /** What a revealed place card's roundels avoid, taken once on its settled framing: its names, landmarks and pick. */
+  let revealTaken = $state<Rect[] | null>(null);
+  /** A revealed place card's roundels, clear of `revealTaken` (N13): placed once, not on every frame of a move. */
   const placeRoundels = $derived(
-    start && !moved && answer && !targetStation && labels.answer
-      ? revealRoundels(map, start, frame, answer, [
-          labels.answer,
-          ...(labels.pick ? [labels.pick] : []),
-          ...(pickAt ? [markRect({ c: pickAt, diameter: markSize })] : []),
-          ...labels.places.map((p) => p.rect),
-        ])
+    start && !moved && answer && !targetStation && revealTaken
+      ? revealRoundels(map, start, frame, answer, revealTaken)
       : [],
   );
   const shownRoundels: MapRoundel[] = $derived(
@@ -336,7 +334,17 @@
     framed = true;
     untrack(() => {
       const to = framing(viewport, frame, answer, wrongPick ?? null);
-      const settle = () => (start = to);
+      const settle = () => {
+        start = to;
+        revealTaken = labels.answer
+          ? [
+              labels.answer,
+              ...(labels.pick ? [labels.pick] : []),
+              ...(pickAt ? [markRect({ c: pickAt, diameter: markSize })] : []),
+              ...labels.places.map((p) => p.rect),
+            ]
+          : null;
+      };
       if (wasHidden) animateTo(to, settle);
       else {
         viewport = to;
@@ -569,11 +577,9 @@
     </div>
   </div>
   <!-- A revealed place card's roundels, opaque above the fades (N13). -->
-  {#if shownRoundels.length > 0}
-    <svg class="pointer-events-none absolute inset-0 size-full" aria-hidden="true">
-      {@render roundelMarks()}
-    </svg>
-  {/if}
+  <svg class="pointer-events-none absolute inset-0 size-full" aria-hidden="true">
+    {@render roundelMarks()}
+  </svg>
 {:else}
   {@render drawing()}
 {/if}
