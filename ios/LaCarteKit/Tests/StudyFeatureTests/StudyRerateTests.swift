@@ -434,7 +434,9 @@ struct StudyRerateTests {
     #expect(
       logged.value == [
         .rerated(cardID: cards[1].id, rating: .good, previousRating: .again, input: .button),
-        .queueFetched(count: 1, due: 3, new: 3, total: 3, nextDue: nil),
+        .queueFetched(
+          count: 1, due: 3, new: 3, total: 3, nextDue: nil, ms: 0, trigger: .other, attempts: 1, changed: false
+        ),
       ]
     )
   }
@@ -536,6 +538,7 @@ struct StudyRerateTests {
     var state = state
     // The live card was shown before the test starts.
     state.activityTrail.shownCardID = state.cards.first?.id
+    state.activityTrail.visibleState = state.visibleState
     let store = TestStore(initialState: state) {
       StudyFeature()
     } withDependencies: { [now] in

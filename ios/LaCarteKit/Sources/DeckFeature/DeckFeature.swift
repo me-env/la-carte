@@ -33,8 +33,29 @@ public struct DeckFeature {
     /// Haptic trigger: bumps on every row deleted (spec 009a).
     var deletions = 0
     @Presents var destination: Destination.State?
+    @ObservationStateIgnored var activityTrail = ActivityTrail()
 
     public init() {}
+
+    /// What the screen showed after the previous action, and since when (spec 060). Always equal, so logging never
+    /// changes the state tests compare.
+    struct ActivityTrail: Equatable {
+      var visibleState: Activity.VisibleState = .loading
+      /// Nil before `onAppear` and in the background.
+      var visibleSince: Date?
+
+      static func == (_: Self, _: Self) -> Bool { true }
+    }
+
+    /// What the screen shows, for `screen_state`: the spinner, rows, or a message.
+    var visibleState: Activity.VisibleState {
+      switch phase {
+      case .offline: .offline
+      case .notSetUp, .unauthorized: .signedOut
+      case .loading, .loaded:
+        if !notes.isEmpty { .list } else if phase == .loading { .loading } else { .empty }
+      }
+    }
 
     enum Phase: Equatable {
       case loading, loaded, offline, notSetUp, unauthorized
@@ -272,9 +293,35 @@ public struct DeckFeature {
     }
     .ifLet(\.$destination, action: \.destination)
     Reduce { state, action in
-      guard let event = activityEvent(action, state) else { return .none }
-      return .run { [activity] _ in activity.log(event) }
+      let loaded = activityEvent(action, state)
+      let events = [loaded, screenStateEvent(action, &state)].compactMap { $0 }
+      guard !events.isEmpty else { return .none }
+      return .run { [activity] _ in
+        for event in events { activity.log(event) }
+      }
     }
+  }
+
+  /// Spec 060: `screen_state` when Cards (re)appears, or when what it shows changed while on screen.
+  private func screenStateEvent(_ action: Action, _ state: inout State) -> Activity? {
+    let now = activity.now()
+    let previous = state.activityTrail.visibleState
+    let current = state.visibleState
+    state.activityTrail.visibleState = current
+    let event: Activity
+    switch action {
+    case .onAppear, .scenePhaseChanged(.active):
+      event = .screenState(screen: .cards, state: current, previous: nil, previousMs: nil, provisional: false)
+    case .scenePhaseChanged(.background):
+      state.activityTrail.visibleSince = nil
+      return nil
+    default:
+      guard current != previous, let since = state.activityTrail.visibleSince else { return nil }
+      let ms = Int((now.timeIntervalSince(since) * 1000).rounded())
+      event = .screenState(screen: .cards, state: current, previous: previous, previousMs: ms, provisional: false)
+    }
+    state.activityTrail.visibleSince = now
+    return event
   }
 
   /// Spec 029: what a deck action tells the activity log; never the search text.

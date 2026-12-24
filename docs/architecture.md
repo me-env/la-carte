@@ -424,9 +424,13 @@ ios/
     │   ├── <Name>Feature/     one module per feature (StudyFeature, DeckFeature, …)
     │   ├── APIClient/         @DependencyClient + live/in-memory implementations + models, AppGroup, TokenStore,
 │   │                      AuthClient + SessionStore (sign-in, refresh — spec 030c)
+│   │                      RequestTrace: every HTTP send stamps `X-LaCarte-Session` + `X-Request-ID` and reports
+│   │                      a `RequestRecord` (route template, no query) once installed (spec 060)
 │   ├── SignInFeature/     the sign-in screen (spec 030c)
     │   ├── AskAIClient/       copy to clipboard + open the chosen AI app, `AIApp` (spec 016)
-    │   ├── ActivityClient/    fire-and-forget activity log: file buffer + lazy uploader to `POST /activity` (spec 029)
+    │   ├── ActivityClient/    fire-and-forget activity log: file buffer + lazy uploader to `POST /activity` (spec 029);
+    │   │                  its live value installs into `RequestTrace.shared` (logs `request`, keeps the session —
+    │   │                  spec 060), resolved in `bootstrap()` before the first store
     │   ├── ReminderClient/    streak reminder: local notification + background refresh, `ReminderPlan` (spec 055)
     │   ├── DeckWidget/        Home Screen widget + its debug gallery (SwiftUI + WidgetKit, no TCA)
     │   └── DesignSystem/      tokens + reusable views (no TCA)

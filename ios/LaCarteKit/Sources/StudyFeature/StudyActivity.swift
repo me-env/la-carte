@@ -3,6 +3,20 @@ import ActivityClient
 import ComposableArchitecture
 import Foundation
 
+extension StudyFeature.State {
+  /// What the screen shows, for `screen_state` (spec 060): a studying phase without a card draws nothing yet.
+  var visibleState: Activity.VisibleState {
+    switch phase {
+    case .loading: .loading
+    case .studying: cards.isEmpty ? .loading : .studying
+    case .caughtUp: .caughtUp
+    case .empty: .empty
+    case .offline: .offline
+    case .notSetUp, .unauthorized: .signedOut
+    }
+  }
+}
+
 extension StudyFeature {
   /// What the activity log saw after the previous action (spec 029): when the visible card was shown and revealed,
   /// and whether a request was already in flight. Always equal, so logging never changes the state tests compare.
@@ -14,8 +28,20 @@ extension StudyFeature {
     var isRerating = false
     var reportReason: ReportReason?
     var latency: LatencyTrail?
+    /// The screen after the previous action, and since when it is on screen: nil before `onAppear` and in the
+    /// background, so time away never counts (spec 060).
+    var visibleState: Activity.VisibleState = .loading
+    var visibleSince: Date?
+    /// The queue load in flight, set where it starts.
+    var load: LoadTrail?
 
     static func == (_: Self, _: Self) -> Bool { true }
+  }
+
+  /// A queue load's start, for `queue_fetched` (spec 060).
+  struct LoadTrail {
+    var trigger: Activity.LoadTrigger
+    var startedAt: Date
   }
 
   /// A rating's timing in flight (spec 037): from the rating to the screen that follows it.
@@ -63,24 +89,33 @@ extension StudyFeature {
       )
     }
 
+    let visible = state.phase == .studying ? state.cards.first : nil
+    var isAppearing = false
     switch action {
+    case .onAppear:
+      isAppearing = true
     case .scenePhaseChanged(.active):
+      isAppearing = true
       events.append(.appForeground)
     case .scenePhaseChanged(.background):
       state.activityTrail.latency = nil
+      state.activityTrail.visibleSince = nil
       events.append(.appBackground)
-    case let .queueResponse(.success(queue), afterRating):
+    case let .queueResponse(.success(queue), afterRating, attempts):
       if afterRating, let reviewedAt = trail.latency?.reviewedAt {
         state.activityTrail.latency?.refilledAt = now
         state.activityTrail.latency?.refillMs = Self.milliseconds(from: reviewedAt, to: now)
       }
+      state.activityTrail.load = nil
       let stats = queue.stats
       events.append(
         .queueFetched(
-          count: queue.cards.count, due: stats.due, new: stats.new, total: stats.total, nextDue: stats.nextDue
+          count: queue.cards.count, due: stats.due, new: stats.new, total: stats.total, nextDue: stats.nextDue,
+          ms: Self.milliseconds(from: trail.load?.startedAt ?? now, to: now), trigger: trail.load?.trigger ?? .other,
+          attempts: attempts, changed: visible?.id != trail.shownCardID || state.visibleState != trail.visibleState
         )
       )
-    case let .queueResponse(.failure(error), _):
+    case let .queueResponse(.failure(error), _, _):
       state.activityTrail.latency = nil
       events.append(.failed(.queue, error))
     case let .ladderResponse(.failure(error), _):
@@ -132,7 +167,7 @@ extension StudyFeature {
       break
     }
 
-    let visible = state.phase == .studying ? state.cards.first : nil
+    if let screen = screenStateEvent(&state, isAppearing: isAppearing, now: now) { events.append(screen) }
     if visible?.id != trail.shownCardID {
       state.activityTrail.shownCardID = visible?.id
       state.activityTrail.shownAt = now
@@ -144,6 +179,28 @@ extension StudyFeature {
     state.activityTrail.isReviewing = state.isReviewing
     state.activityTrail.isRerating = state.isRerating
     return events
+  }
+
+  /// `screen_state` when the screen (re)appears, or when what it shows changed while on screen.
+  private func screenStateEvent(_ state: inout State, isAppearing: Bool, now: Date) -> Activity? {
+    let previous = state.activityTrail.visibleState
+    let current = state.visibleState
+    state.activityTrail.visibleState = current
+    let event: Activity
+    if isAppearing {
+      event = .screenState(
+        screen: .study, state: current, previous: nil, previousMs: nil, provisional: state.isProvisional
+      )
+    } else if current != previous, let since = state.activityTrail.visibleSince {
+      event = .screenState(
+        screen: .study, state: current, previous: previous, previousMs: Self.milliseconds(from: since, to: now),
+        provisional: state.isProvisional
+      )
+    } else {
+      return nil
+    }
+    state.activityTrail.visibleSince = now
+    return event
   }
 
   /// Ends the pending measure, if its responses are in: `study_latency` unless it took over 60 s.
