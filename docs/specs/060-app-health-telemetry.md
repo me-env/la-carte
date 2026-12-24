@@ -221,3 +221,5 @@ None new.
 - Forwarding the new kinds to PostHog, dashboards, alerts to the phone, an on-demand MCP `app_health` tool (add one
   if agents ask for it: `health.findings` is already pure).
 - Widget requests (own process, no session: their server lines simply have no `s=`).
+
+**Manager, 2026-12-24 (review).** Decision 2: on `.active` the session rotates when `app_foreground` is logged, concurrently with the first loads, so the first request after a foreground may carry the previous session in its header; join client and server by `request_id`, not by session. Detector `offline_while_reachable`: the window ends at the earlier of the next Study `screen_state` and the next `app_background`.
