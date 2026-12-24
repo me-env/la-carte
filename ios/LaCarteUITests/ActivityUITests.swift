@@ -327,6 +327,76 @@ final class ActivityUITests: XCTestCase {
                             "kinds: \(found.compactMap { $0["kind"] as? String }.reversed())"])
   }
 
+  // MARK: - Spec 060 #23 live: request / screen_state / queue_fetched reach the API
+
+  /// Same dedicated API (its last card after #32, or all 4 when run alone). Launch, open Cards, close it, background
+  /// and foreground: within 15 s `GET /activity` lists `request` events for /cards/due, /stats and /notes (each with a
+  /// request_id), `screen_state` for study and cards, and `queue_fetched` with trigger appear and foreground. The
+  /// server log side (` r=<request_id>`) is checked from the API's log after the run (qa/reports/060).
+  @MainActor
+  func testActivity_healthTelemetry_liveAPI() throws {
+    guard let url = ProcessInfo.processInfo.environment["LA_CARTE_ACTIVITY_API_URL"], !url.isEmpty else {
+      throw XCTSkip("LA_CARTE_ACTIVITY_API_URL not set — run scripts/e2e.sh")
+    }
+    XCUIDevice.shared.appearance = .light
+    let startedAt = Date().addingTimeInterval(-1)
+    let app = launch(api: .live(url))
+    XCTAssertTrue(el(app, "study.front").waitFor(timeout: 15), "study.front missing at launch")
+    snapshot("study-health-live-launch", appearance: .light)
+    let deck = el(app, "study.deck")
+    XCTAssertTrue(deck.waitFor(timeout: 10), "study.deck missing")
+    deck.tap()
+    waitForDeckTitle(app)
+    Thread.sleep(forTimeInterval: 1.5)  // the notes arrive
+    snapshot("deck-health-live-open", appearance: .light)
+    swipeSheetDown(app, from: deckTitle(app))
+    waitForAbsence(deckTitle(app), "deck still open")
+    backgroundAndReactivate(app)
+    let foregroundedAt = Date()
+    XCTAssertTrue(el(app, "study.front").waitFor(timeout: 15), "study.front missing after foreground")
+    snapshot("study-health-live-foreground", appearance: .light)
+
+    func data(_ event: [String: Any]) -> [String: Any] { event["data"] as? [String: Any] ?? [:] }
+    func kind(_ event: [String: Any], _ name: String) -> Bool { event["kind"] as? String == name }
+    var found: [[String: Any]] = []
+    let arrived = poll(timeout: 15) {
+      if let events = self.fetchEvents(url) {
+        found = events.filter { (self.isoDate($0["at"]) ?? .distantPast) >= startedAt }
+      }
+      let requests = found.filter { kind($0, "request") }
+      let routes = ["/cards/due", "/stats", "/notes"].allSatisfy { route in
+        requests.contains { data($0)["route"] as? String == route && !(data($0)["request_id"] as? String ?? "").isEmpty }
+      }
+      let screens = ["study", "cards"].allSatisfy { screen in
+        found.contains { kind($0, "screen_state") && data($0)["screen"] as? String == screen }
+      }
+      let triggers = ["appear", "foreground"].allSatisfy { trigger in
+        found.contains { kind($0, "queue_fetched") && data($0)["trigger"] as? String == trigger }
+      }
+      return routes && screens && triggers
+    }
+    let elapsed = Date().timeIntervalSince(foregroundedAt)
+    let json = (try? JSONSerialization.data(withJSONObject: found, options: [.sortedKeys])) ?? Data()
+    let attachment = XCTAttachment(data: json, uniformTypeIdentifier: "public.json")
+    attachment.name = "health-events-live"
+    attachment.lifetime = .keepAlways
+    add(attachment)
+    print("HEALTH-EVENTS-LIVE " + String(decoding: json, as: UTF8.self))
+    var counts: [String: Int] = [:]
+    for event in found { counts[event["kind"] as? String ?? "?", default: 0] += 1 }
+    report("060 #23 live", ["\(String(format: "%.1f", elapsed)) s after foreground", "kinds \(counts.sorted { $0.key < $1.key })"])
+    XCTAssertTrue(arrived, "060 #23: events missing 15 s after foreground: \(counts)")
+    for event in found where kind(event, "request") {
+      XCTAssertNotNil(UUID(uuidString: data(event)["request_id"] as? String ?? ""), "060 #23: request_id not a UUID")
+      XCTAssertFalse((data(event)["route"] as? String ?? "").contains("?"), "060 #23: query in route")
+    }
+    for event in found where kind(event, "queue_fetched") {
+      for key in ["ms", "trigger", "attempts", "changed"] {
+        XCTAssertNotNil(data(event)[key], "060 #23: queue_fetched without \(key)")
+      }
+    }
+  }
+
   // MARK: - Helpers
 
   private final class Counter: @unchecked Sendable {
