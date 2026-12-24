@@ -25,6 +25,7 @@ public struct PlaceMap: View {
   /// The map left its start view: a station map card's roundels are gone for the rest of the card, and a new frame
   /// size no longer restarts it.
   @State private var hasMoved: Bool
+  @State private var reveal = RevealStart()
   @State private var cache = BaseCache()
   @State private var roundelCache = RoundelCache()
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -78,7 +79,8 @@ public struct PlaceMap: View {
     ZStack {
       Drawing(
         map: map, cache: cache, viewport: viewport, pick: index(pick), answer: index(answer), target: target,
-        names: names, roundels: roundels.roundels, roundelView: roundels.view, hiddenPlaces: hiddenPlaces,
+        names: names, roundels: roundels.roundels, served: roundels.served, roundelView: roundels.view,
+        hiddenPlaces: hiddenPlaces,
         measure: measure, reduceMotion: reduceMotion, fadesEdges: card != nil
       )
       Gestures(
@@ -98,23 +100,37 @@ public struct PlaceMap: View {
       relayout()
     }
     .onChange(of: insets) { relayout() }
-    .revealFraming(isHeld: false, answer: answer) { viewport = framed(viewport) }
+    .revealFraming(isHeld: false, answer: answer) {
+      reveal = RevealStart()
+      frameReveal(from: viewport)
+    }
     .onChange(of: viewport) {
+      reveal.track(viewport)
       guard !hasMoved, let start = start(viewport.size), viewport.hasMoved(from: start) else { return }
       withAnimation(reduceMotion ? nil : Theme.Motion.standard) { hasMoved = true }
     }
     .dynamicTypeSize(textSize)
   }
 
-  /// The view for the current frame and fades: the start view until the map moves, else the same view clamped, or
-  /// the reveal framing.
+  /// The view for the current frame and fades: the start view until the map moves, else the same view clamped; once
+  /// revealed, the reveal framing (of the start view if the map never moved, as a card shown revealed) until the map
+  /// leaves it.
   private func relayout() {
     viewport.insets = insets
-    if answer == nil, !hasMoved, let start = start(viewport.size) {
+    let start = hasMoved ? nil : start(viewport.size)
+    if answer == nil, let start {
       viewport = start
+    } else if answer == nil || reveal.hasMoved {
+      viewport = viewport.clamped()
     } else {
-      viewport = answer == nil ? viewport.clamped() : framed(viewport)
+      frameReveal(from: start ?? viewport)
     }
+  }
+
+  /// Frames the revealed map from `from`, and places the roundels on that view.
+  private func frameReveal(from: Viewport) {
+    viewport = framed(from)
+    reveal.settle(on: viewport, revealed: answer != nil)
   }
 
   private func index(_ name: String?) -> Int? {
@@ -141,28 +157,52 @@ public struct PlaceMap: View {
     (card?.stations.dropFirst() ?? []).compactMap { index($0.name) }
   }
 
-  /// The edge roundels (spec 057 N11): a station map card's, placed at its start framing, until the map first moves;
-  /// a revealed place card's, placed at its reveal framing (N13), with that view: they show once the framing settles.
+  /// The edge roundels (spec 057 N11): a station map card's, placed at its start framing, until the map first moves,
+  /// with the served ones its names and landmarks keep clear of; a revealed place card's, placed at its reveal framing
+  /// (N13), until the map leaves it, with that view: they show once the framing settles.
   private func roundels(
     _ textSize: DynamicTypeSize, measure: StationMap.Layout.Measure
-  ) -> (roundels: [StationMap.Layout.Roundel], view: Viewport?) {
+  ) -> (roundels: [StationMap.Layout.Roundel], served: [CGRect], view: Viewport?) {
     if let card {
-      guard !hasMoved, let start = start(viewport.size), let target = index(card.stations.first?.name) else { return ([], nil) }
-      let roundels = roundelCache.roundels(start, textSize: textSize) {
+      guard !hasMoved, let start = start(viewport.size), let target = index(card.stations.first?.name) else {
+        return ([], [], nil)
+      }
+      let (served, others) = roundelCache.roundels(start, textSize: textSize) {
         PlaceMap.cardRoundels(
           map, card: card, target: target, names: names, hidden: hiddenPlaces, viewport: start, measure: measure
         )
       }
-      return (roundels, nil)
+      return (served + others, served.map(\.rect), nil)
     }
-    guard let answer = index(answer), viewport.fittedScale > 0 else { return ([], nil) }
-    let settled = framed(viewport)
+    guard let answer = index(answer), let settled = reveal.view else { return ([], [], nil) }
     let roundels = roundelCache.roundels(settled, textSize: textSize, pick: index(pick)) {
       PlaceMap.revealRoundels(
         map, viewport: settled, answer: answer, pick: index(pick), hidden: hiddenPlaces, measure: measure
       )
     }
-    return (roundels, settled)
+    return (roundels.served + roundels.others, [], settled)
+  }
+}
+
+extension PlaceMap {
+  /// A revealed place card's settled framing, which its roundels are placed on (spec 057 N13), and whether the map has
+  /// left it since: then they are gone for the rest of the card, as a station map card's.
+  struct RevealStart: Equatable {
+    private var start: Viewport?
+    private(set) var hasMoved = false
+
+    /// The view to place the roundels on: none once the map has left it.
+    var view: Viewport? { hasMoved ? nil : start }
+
+    /// The reveal framing settled on `viewport` (none before the first layout, or without an answer).
+    mutating func settle(on viewport: Viewport, revealed: Bool) {
+      start = revealed && viewport.fittedScale > 0 ? viewport : nil
+    }
+
+    mutating func track(_ viewport: Viewport) {
+      guard !hasMoved, let start, viewport.hasMoved(from: start) else { return }
+      hasMoved = true
+    }
   }
 }
 
@@ -215,6 +255,7 @@ extension PlaceMap {
     /// The edge roundels (spec 057 N11): a station map card's, which its names and landmarks avoid, or a revealed
     /// place card's, drawn once the drawing reaches `roundelView` (the reveal framing has settled).
     let roundels: [StationMap.Layout.Roundel]
+    let served: [CGRect]
     let roundelView: Viewport?
     let hiddenPlaces: [String]
     let measure: StationMap.Layout.Measure
@@ -238,7 +279,7 @@ extension PlaceMap {
     var body: some View {
       let labels = PlaceMap.drawnLabels(
         map, viewport: viewport, target: target, names: names, answer: answer, pick: pick, hidden: hiddenPlaces,
-        roundels: target == nil ? [] : roundels.map(\.rect), measure: measure
+        roundels: served, measure: measure
       )
       let shownRoundels = roundelView.map { viewport.hasMoved(from: $0) } == true ? [] : roundels
       let city = viewport.fittedScale > 0 ? cache.city(map, unitsPerPt: viewport.unitsPerPt) : nil
@@ -437,7 +478,9 @@ extension PlaceMap {
   /// for every body evaluation of a map that pans.
   @MainActor
   final class RoundelCache {
-    private var last: (key: Key, roundels: [StationMap.Layout.Roundel])?
+    typealias Roundels = (served: [StationMap.Layout.Roundel], others: [StationMap.Layout.Roundel])
+
+    private var last: (key: Key, roundels: Roundels)?
 
     private struct Key: Equatable {
       var viewport: Viewport
@@ -446,8 +489,8 @@ extension PlaceMap {
     }
 
     func roundels(
-      _ viewport: Viewport, textSize: DynamicTypeSize, pick: Int? = nil, place: () -> [StationMap.Layout.Roundel]
-    ) -> [StationMap.Layout.Roundel] {
+      _ viewport: Viewport, textSize: DynamicTypeSize, pick: Int? = nil, place: () -> Roundels
+    ) -> Roundels {
       let key = Key(viewport: viewport, textSize: textSize, pick: pick)
       if let last, last.key == key { return last.roundels }
       let roundels = place()

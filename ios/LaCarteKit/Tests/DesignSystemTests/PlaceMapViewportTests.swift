@@ -402,10 +402,11 @@ struct PlaceMapViewportTests {
 
   static func revealRoundels(_ viewport: Viewport, answer: String, pick: String?) -> [StationMap.Layout.Roundel] {
     let index = { (name: String) in Self.map.stations.firstIndex { $0.name == name }! }
-    return PlaceMap.revealRoundels(
+    let roundels = PlaceMap.revealRoundels(
       Self.map, viewport: viewport, answer: index(answer), pick: pick.map(index), hidden: [],
       measure: .system(.large)
     )
+    return roundels.served + roundels.others
   }
 
   /// Spec 057 N13: a revealed place card at 1× labels no line (none crosses the clear area's edge).
@@ -436,5 +437,39 @@ struct PlaceMapViewportTests {
     }
     // Line 3's west end (N13's olive fragment) is outside the iPhone's narrower frame.
     #expect(roundels.map(\.line.line) == ["1"])
+  }
+
+  /// Spec 057 N13: a revealed place card's roundels are placed once, on its settled framing; a pinch within 2 % keeps
+  /// that view (no new placement), and once the map leaves it they are gone for the card, even back on it.
+  @MainActor @Test func revealRoundelsArePlacedOnceAndGoForGood() {
+    let settled = Self.phone.framing(answer: Self.station("Pont de Neuilly"), pick: nil)
+    var reveal = PlaceMap.RevealStart()
+    reveal.settle(on: settled, revealed: true)
+    let cache = PlaceMap.RoundelCache()
+    var placements = 0
+    var pinch = settled
+    for _ in 0..<4 {
+      pinch = pinch.zoomed(by: 1.004, at: CGPoint(x: 171, y: 240))
+      reveal.track(pinch)
+      #expect(reveal.view == settled)
+      _ = cache.roundels(reveal.view!, textSize: .large) {
+        placements += 1
+        return ([], [])
+      }
+    }
+    #expect(placements == 1)
+    reveal.track(pinch.zoomed(by: 1.01, at: CGPoint(x: 171, y: 240)))
+    #expect(reveal.hasMoved && reveal.view == nil)
+    reveal.track(settled)
+    #expect(reveal.view == nil)
+  }
+
+  /// No roundel view before the first layout or without an answer.
+  @Test func revealRoundelsNeedALaidOutAnswer() {
+    var reveal = PlaceMap.RevealStart()
+    reveal.settle(on: Viewport(size: .zero), revealed: true)
+    #expect(reveal.view == nil)
+    reveal.settle(on: Self.phone, revealed: false)
+    #expect(reveal.view == nil)
   }
 }
