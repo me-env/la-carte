@@ -31,7 +31,8 @@ extension APIClient: DependencyKey {
     let environment = ProcessInfo.processInfo.environment
     return .live(
       baseURL: { serverURL(environment: environment) },
-      credentials: .fixed { widgetToken(environment: environment, widgetToken: .widgetToken, legacy: .apiToken) }
+      credentials: .fixed { widgetToken(environment: environment, widgetToken: .widgetToken, legacy: .apiToken) },
+      trace: nil
     )
   }
 
@@ -94,16 +95,19 @@ extension APIClient: DependencyKey {
   }
 
   /// The app's client on `baseURL`, signed in as spec 030c decision 5 says: launch env token > session > the legacy
-  /// `api-token`. Shares the process's `SessionStore`, so a refresh is never run twice.
+  /// `api-token`. Shares the process's `SessionStore`, so a refresh is never run twice. `trace` nil: requests go out
+  /// untraced (the activity uploader's own client, spec 060).
   public static func live(
     environment: [String: String],
     baseURL: @escaping @Sendable () -> URL?,
     load: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse) = {
       try await URLSession.shared.data(for: $0)
-    }
+    },
+    trace: RequestTrace? = .shared
   ) -> APIClient {
     .live(
-      baseURL: baseURL, credentials: .app(environment: environment, sessions: .live, legacy: .apiToken), load: load
+      baseURL: baseURL, credentials: .app(environment: environment, sessions: .live, legacy: .apiToken), load: load,
+      trace: trace
     )
   }
 
@@ -141,9 +145,10 @@ extension APIClient: DependencyKey {
     token: @escaping @Sendable () -> String?,
     load: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse) = {
       try await URLSession.shared.data(for: $0)
-    }
+    },
+    trace: RequestTrace? = .shared
   ) -> APIClient {
-    .live(baseURL: baseURL, credentials: .fixed(token), load: load)
+    .live(baseURL: baseURL, credentials: .fixed(token), load: load, trace: trace)
   }
 
   /// `baseURL` and the credentials are read on every request and every `isConfigured` check, so signing in or out
@@ -153,9 +158,10 @@ extension APIClient: DependencyKey {
     credentials: Credentials,
     load: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse) = {
       try await URLSession.shared.data(for: $0)
-    }
+    },
+    trace: RequestTrace? = .shared
   ) -> APIClient {
-    let http = HTTP(baseURL: baseURL, credentials: credentials, load: load)
+    let http = HTTP(baseURL: baseURL, credentials: credentials, load: load, trace: trace)
     return APIClient(
       dueCards: { limit in
         try await (http.send("GET", "cards/due", query: ["limit": "\(limit)"]) as KnownTypes<Card>).elements
@@ -288,6 +294,7 @@ struct HTTP: Sendable {
   let baseURL: @Sendable () -> URL?
   let credentials: Credentials
   let load: @Sendable (URLRequest) async throws -> (Data, URLResponse)
+  let trace: RequestTrace?
 
   func send<Response: Decodable>(
     _ method: String,
@@ -327,11 +334,13 @@ struct HTTP: Sendable {
       request.httpBody = try JSONEncoder().encode(body)
     }
 
+    let route = RequestRecord.route(path)
+    let search = query["query"] != nil
     let token = try await credentials.token(baseURL)
-    var (data, response) = try await send(request, token: token)
+    var (data, response) = try await send(request, token: token, route: route, search: search)
     // A rejected session token gets one refresh and one retry (spec 030c decision 4).
     if response?.statusCode == 401, let token, let fresh = try await credentials.refreshed(token, baseURL) {
-      (data, response) = try await send(request, token: fresh)
+      (data, response) = try await send(request, token: fresh, route: route, search: search)
     }
     let statusCode = response?.statusCode ?? 0
     guard (200..<300).contains(statusCode) else {
@@ -340,13 +349,41 @@ struct HTTP: Sendable {
     return (data, response)
   }
 
-  private func send(_ request: URLRequest, token: String?) async throws -> (Data, HTTPURLResponse?) {
+  /// One request on the wire. With a trace installed it carries the session and a fresh request id, and is reported
+  /// when it ends, however it ends (spec 060 decision 2).
+  private func send(
+    _ request: URLRequest, token: String?, route: String, search: Bool
+  ) async throws -> (Data, HTTPURLResponse?) {
     var request = request
     if let token {
       request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
     }
-    let (data, response) = try await load(request)
-    return (data, response as? HTTPURLResponse)
+    guard let trace, let session = trace.session, let finished = trace.finished else {
+      let (data, response) = try await load(request)
+      return (data, response as? HTTPURLResponse)
+    }
+    let requestID = UUID()
+    request.setValue(session.uuidString, forHTTPHeaderField: "X-LaCarte-Session")
+    request.setValue(requestID.uuidString, forHTTPHeaderField: "X-Request-ID")
+    let start = ContinuousClock.now
+    func report(status: Int, error: URLError.Code?) {
+      let ms = Int(((ContinuousClock.now - start) / .milliseconds(1)).rounded())
+      finished(
+        RequestRecord(
+          method: request.httpMethod ?? "GET", route: route, status: status, ms: ms, error: error, requestID: requestID,
+          search: search
+        )
+      )
+    }
+    do {
+      let (data, response) = try await load(request)
+      let http = response as? HTTPURLResponse
+      report(status: http?.statusCode ?? 0, error: nil)
+      return (data, http)
+    } catch {
+      report(status: 0, error: (error as? URLError)?.code ?? (error is CancellationError ? .cancelled : .unknown))
+      throw error
+    }
   }
 }
 

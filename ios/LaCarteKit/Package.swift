@@ -21,6 +21,7 @@ let package = Package(
     .target(
       name: "AppFeature",
       dependencies: [
+        "ActivityClient",
         "DeckFeature",
         "DeckWidget",
         "DesignSystem",

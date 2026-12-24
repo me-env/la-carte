@@ -4,7 +4,12 @@ import Foundation
 /// What the user did, as features log it (spec 029): ids, enums, counts and durations, never the user's text.
 public enum Activity: Equatable, Sendable {
   case appForeground, appBackground
-  case queueFetched(count: Int, due: Int, new: Int, total: Int, nextDue: Date?)
+  /// `ms` from the load's first attempt to its answer; `changed`: the visible card or screen differs after it (spec
+  /// 060).
+  case queueFetched(
+    count: Int, due: Int, new: Int, total: Int, nextDue: Date?, ms: Int, trigger: LoadTrigger, attempts: Int,
+    changed: Bool
+  )
   case cardShown(cardID: Card.ID, noteID: Note.ID, type: NoteType, prompt: [String])
   case answerRevealed(cardID: Card.ID, msSinceShown: Int?)
   case rated(cardID: Card.ID, rating: Rating, input: RatingInput, msToReveal: Int?, msToRate: Int?)
@@ -23,6 +28,28 @@ public enum Activity: Equatable, Sendable {
   )
   /// The streak reminder's switch or time changed in Settings (spec 055); `permission` as the app last read it.
   case reminderChanged(isOn: Bool, minute: Int, permission: String)
+  /// One HTTP request ended (spec 060).
+  case request(RequestRecord)
+  /// What a screen shows changed; `previous` nil when it (re)appears, `previousMs` how long `previous` was shown.
+  case screenState(screen: Screen, state: VisibleState, previous: VisibleState?, previousMs: Int?, provisional: Bool)
+
+  public enum Screen: String, Sendable {
+    case study, cards
+  }
+
+  /// What Study or Cards shows, derived from its state (spec 060 decision 3).
+  public enum VisibleState: String, Sendable {
+    case loading, studying, list, empty, offline
+    case caughtUp = "caught_up"
+    case signedOut = "signed_out"
+  }
+
+  /// What started a queue load.
+  public enum LoadTrigger: String, Sendable {
+    case appear, foreground, retry, rating, other
+    case deckChanged = "deck_changed"
+    case autoRefresh = "auto_refresh"
+  }
 
   public enum RatingInput: String, Sendable {
     case button, drag
@@ -80,6 +107,8 @@ public enum Activity: Equatable, Sendable {
     case .apiError: "api_error"
     case .studyLatency: "study_latency"
     case .reminderChanged: "reminder_changed"
+    case .request: "request"
+    case .screenState: "screen_state"
     }
   }
 
@@ -91,7 +120,7 @@ public enum Activity: Equatable, Sendable {
     case let .noteEdited(_, cardID, _), let .apiError(_, cardID, _, _):
       cardID
     case .appForeground, .appBackground, .queueFetched, .noteCreated, .noteDeleted, .deckLoaded, .studyLatency,
-      .reminderChanged:
+      .reminderChanged, .request, .screenState:
       nil
     }
   }
@@ -100,10 +129,11 @@ public enum Activity: Equatable, Sendable {
     switch self {
     case .appForeground, .appBackground:
       [:]
-    case let .queueFetched(count, due, new, total, nextDue):
+    case let .queueFetched(count, due, new, total, nextDue, ms, trigger, attempts, changed):
       [
         "count": .int(count), "due": .int(due), "new": .int(new), "total": .int(total),
         "next_due": nextDue.map { .string($0.formatted(.iso8601)) } ?? .null,
+        "ms": .int(ms), "trigger": .string(trigger.rawValue), "attempts": .int(attempts), "changed": .bool(changed),
       ]
     case let .cardShown(_, noteID, type, prompt):
       ["note_id": .string(noteID.uuidString), "type": .string(type.rawValue), "prompt": .array(prompt.map(JSONValue.string))]
@@ -138,6 +168,18 @@ public enum Activity: Equatable, Sendable {
       ]
     case let .reminderChanged(isOn, minute, permission):
       ["on": .bool(isOn), "minute": .int(minute), "permission": .string(permission)]
+    case let .request(record):
+      [
+        "method": .string(record.method), "route": .string(record.route), "status": .int(record.status),
+        "ms": .int(record.ms), "error": .string(record.error.map(Self.name) ?? ""),
+        "request_id": .string(record.requestID.uuidString), "search": .bool(record.search),
+      ]
+    case let .screenState(screen, state, previous, previousMs, provisional):
+      [
+        "screen": .string(screen.rawValue), "state": .string(state.rawValue),
+        "previous": previous.map { .string($0.rawValue) } ?? .null, "previous_ms": .number(previousMs),
+        "provisional": .bool(provisional),
+      ]
     }
   }
 

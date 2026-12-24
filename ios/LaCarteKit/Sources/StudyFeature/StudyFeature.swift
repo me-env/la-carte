@@ -235,7 +235,8 @@ public struct StudyFeature {
     /// The caught-up / empty / offline timer elapsed (spec 018).
     case autoRefreshFired
     case remainingTapped
-    case queueResponse(Result<Queue, any Error>, afterRating: Bool)
+    /// `attempts`: 2 after the quiet retry (spec 059), for the activity log.
+    case queueResponse(Result<Queue, any Error>, afterRating: Bool, attempts: Int)
     /// The answer to the `upcomingCards` asked while caught up until `at` (spec 040).
     case upcomingResponse(Result<[Card], any Error>, at: Date)
     /// The stats fetched after a rating or a report that left cards in the batch; only a rating shows a step notice.
@@ -370,10 +371,10 @@ public struct StudyFeature {
         if let snapshot = state.saved.value, snapshot.baseURL != apiClient.baseURL() {
           state.clearAccount(phase: .loading)
         }
-        return fetchQueue(&state)
+        return fetchQueue(&state, trigger: .appear)
 
       case .deckChanged:
-        return fetchQueue(&state)
+        return fetchQueue(&state, trigger: .deckChanged)
 
       case .autoRefreshFired, .scenePhaseChanged(.active):
         // The review's or the edit's response updates the queue; a list fetched meanwhile could undo it.
@@ -383,7 +384,8 @@ public struct StudyFeature {
           return armAutoRefresh(state)
         }
         state.promoteUpcoming(now: date.now)
-        return fetchQueue(&state)
+        let trigger: Activity.LoadTrigger = if case .autoRefreshFired = action { .autoRefresh } else { .foreground }
+        return fetchQueue(&state, trigger: trigger)
 
       case .scenePhaseChanged(.inactive):
         // On the way back from the background, before `.active`: shows due cards, fetches nothing (spec 018).
@@ -392,19 +394,19 @@ public struct StudyFeature {
         // always reloads, so a peek at Control Center never leaves the loading state (spec 059).
         guard state.phase == .offline else { return .none }
         state.phase = .loading
-        return .merge(.cancel(id: CancelID.autoRefresh), .cancel(id: CancelID.load))
+        return .merge(.cancel(id: CancelID.autoRefresh), cancelLoad(&state))
 
       case .scenePhaseChanged(.background):
         // A load failing while suspended must not greet the return with an error (spec 059).
         if state.phase == .offline { state.phase = .loading }
-        return .merge(.cancel(id: CancelID.autoRefresh), .cancel(id: CancelID.load))
+        return .merge(.cancel(id: CancelID.autoRefresh), cancelLoad(&state))
 
       case .scenePhaseChanged:
         return .none
 
       case .retryButtonTapped:
         state.phase = .loading
-        return .merge(.cancel(id: CancelID.autoRefresh), fetchQueue(&state))
+        return .merge(.cancel(id: CancelID.autoRefresh), fetchQueue(&state, trigger: .retry))
 
       case .cardTapped where state.cards.first?.transit?.angle == .place || state.cards.first?.geo != nil:
         // A place or location card reveals by a confirmed pick or Show answer, never by a tap beside its map.
@@ -479,7 +481,7 @@ public struct StudyFeature {
         state.draft = card.text(field)
         state.editFailed = false
         state.notice = nil
-        return .cancel(id: CancelID.load)
+        return cancelLoad(&state)
 
       case .editEnded:
         return endEdit(&state)
@@ -487,7 +489,7 @@ public struct StudyFeature {
       case let .editSaveResponse(result, previous):
         state.isSavingEdit = false
         // `.active` skips its reload while an edit saves: after an offline return, nothing else would load (spec 059).
-        let reload = state.phase == .loading ? fetchQueue(&state) : .none
+        let reload = state.phase == .loading ? fetchQueue(&state, trigger: .other) : .none
         guard state.cards[id: previous.id] != nil else { return reload }
         switch result {
         case let .success(card):
@@ -549,7 +551,7 @@ public struct StudyFeature {
         state.isMilestonesShown = true
         return .none
 
-      case let .queueResponse(.success(queue), afterRating):
+      case let .queueResponse(.success(queue), afterRating, _):
         var cards = queue.cards
         // The report may not have landed yet (or failed): a skipped card must not come back.
         cards.removeAll { $0.id != state.cards.first?.id && state.reportedBrokenPhotos.contains($0.id) }
@@ -605,9 +607,9 @@ public struct StudyFeature {
         state.history.removeFirst(max(0, state.history.count - Self.historyLimit))
         // Provisional cards are reconciled by the next load; the rating cancelled the one in flight (spec 040).
         return state.cards.isEmpty || state.isProvisional
-          ? fetchQueue(&state, afterRating: true) : fetchLadder(afterRating: true)
+          ? fetchQueue(&state, trigger: .rating) : fetchLadder(afterRating: true)
 
-      case let .queueResponse(.failure(error), _), let .reviewResponse(.failure(error), _):
+      case let .queueResponse(.failure(error), _, _), let .reviewResponse(.failure(error), _):
         state.isReviewing = false
         // The card and its pan leave the screen, so a held drag may never send its release.
         state.swipeEase = nil
@@ -624,7 +626,7 @@ public struct StudyFeature {
         }
         state.revisiting = nil
         // The re-rated card may be due again now, or no longer due.
-        return fetchQueue(&state)
+        return fetchQueue(&state, trigger: .other)
 
       case let .rerateResponse(.failure(error), cardID, _):
         state.isRerating = false
@@ -727,7 +729,7 @@ public struct StudyFeature {
         state.cards.remove(id: cardID)
         state.notice = .reported
         // The API holds the card: the counter drops it, without a step notice.
-        return .merge(expireNotice(), state.cards.isEmpty ? fetchQueue(&state) : fetchLadder(afterRating: false))
+        return .merge(expireNotice(), state.cards.isEmpty ? fetchQueue(&state, trigger: .other) : fetchLadder(afterRating: false))
 
       case .reportResponse(.failure, _):
         state.isReviewing = false
@@ -746,7 +748,7 @@ public struct StudyFeature {
           state.swipeEase = nil
         }
         guard state.reportedBrokenPhotos.insert(cardID).inserted else {
-          return state.cards.isEmpty && state.phase == .studying ? fetchQueue(&state) : .none
+          return state.cards.isEmpty && state.phase == .studying ? fetchQueue(&state, trigger: .other) : .none
         }
         // Until the report lands the API still serves this card instead of its sibling: the refetch waits for it.
         if state.cards.isEmpty, state.phase == .studying { state.phase = .loading }
@@ -758,15 +760,21 @@ public struct StudyFeature {
         }
 
       case .brokenPhotoReportResponse(.success, _):
-        return state.cards.isEmpty && state.phase == .loading ? fetchQueue(&state) : fetchLadder(afterRating: false)
+        return state.cards.isEmpty && state.phase == .loading
+          ? fetchQueue(&state, trigger: .other) : fetchLadder(afterRating: false)
 
       case let .brokenPhotoReportResponse(.failure, cardID):
         // Not held by the API, so it may come back on the next load; refetching now would only loop on it.
         state.reportedBrokenPhotos.remove(cardID)
         guard state.cards.isEmpty, state.phase == .loading else { return .none }
         // Stats only, for caught up: refetching the cards would serve the broken photo again.
+        state.activityTrail.startLoad(.other, at: activity.now())
         return .run { [apiClient] send in
-          await send(.queueResponse(Result { try await Queue(cards: [], stats: apiClient.stats()) }, afterRating: false))
+          await send(
+            .queueResponse(
+              Result { try await Queue(cards: [], stats: apiClient.stats()) }, afterRating: false, attempts: 1
+            )
+          )
         }
         .cancellable(id: CancelID.load, cancelInFlight: true)
 
@@ -849,7 +857,7 @@ public struct StudyFeature {
     state.notice = nil
     // A load in flight may predate the review and would bring the rated card back.
     return .merge(
-      .cancel(id: CancelID.load),
+      cancelLoad(&state),
       .run { [apiClient] send in
         await send(.reviewResponse(Result { try await apiClient.review(card.id, rating) }, rating: rating))
       }
@@ -884,7 +892,7 @@ public struct StudyFeature {
   /// `clearAccount`, and cancels the loads, ladder and timer in flight, so a late answer can't write the account back.
   private func forgetAccount(_ state: inout State, phase: State.Phase) -> Effect<Action> {
     state.clearAccount(phase: phase)
-    return .merge(.cancel(id: CancelID.load), .cancel(id: CancelID.ladder), .cancel(id: CancelID.autoRefresh))
+    return .merge(cancelLoad(&state), .cancel(id: CancelID.ladder), .cancel(id: CancelID.autoRefresh))
   }
 
   /// Sends the report as a rating would: it blocks the buttons, the drag and refresh until it's answered.
@@ -895,7 +903,7 @@ public struct StudyFeature {
     state.editFailed = false
     state.notice = nil
     return .merge(
-      .cancel(id: CancelID.load),
+      cancelLoad(&state),
       .run { [apiClient] send in
         await send(.reportResponse(Result { try await apiClient.reportCard(card.id, reason, comment) }, cardID: card.id))
       }
@@ -976,14 +984,22 @@ public struct StudyFeature {
     }
   }
 
+  /// Cancels the queue load in flight, and forgets its start: the next load starts its own (spec 060).
+  private func cancelLoad(_ state: inout State) -> Effect<Action> {
+    state.activityTrail.load = nil
+    return .cancel(id: CancelID.load)
+  }
+
   /// Without a server URL and a credential there is nothing to ask: no request, sign in first (specs 008, 030c).
   /// Every load shares one cancel id, so a slow response never overwrites a newer one; it also cancels a pending
   /// post-rating ladder, whose older stats would overwrite the load's. A quick transport failure is retried once
-  /// after 1 s, quietly; a timeout already waited long enough (spec 059).
-  private func fetchQueue(_ state: inout State, afterRating: Bool = false) -> Effect<Action> {
+  /// after 1 s, quietly; a timeout already waited long enough (spec 059). `trigger` is for the activity log (spec 060).
+  private func fetchQueue(_ state: inout State, trigger: Activity.LoadTrigger) -> Effect<Action> {
     guard apiClient.isConfigured() else {
       return .merge(forgetAccount(&state, phase: .notSetUp), .send(.delegate(.signInRequired(sessionExpired: false))))
     }
+    state.activityTrail.startLoad(trigger, at: activity.now())
+    let afterRating = trigger == .rating
     let load: Effect<Action> = .run { [apiClient, clock] send in
       @Sendable func queue() async -> Result<Queue, any Error> {
         await Result {
@@ -993,11 +1009,13 @@ public struct StudyFeature {
         }
       }
       var result = await queue()
+      var attempts = 1
       if case let .failure(error as URLError) = result, ![.timedOut, .cancelled].contains(error.code) {
         try await clock.sleep(for: .seconds(1))
         result = await queue()
+        attempts = 2
       }
-      await send(.queueResponse(result, afterRating: afterRating))
+      await send(.queueResponse(result, afterRating: afterRating, attempts: attempts))
     }
     .cancellable(id: CancelID.load, cancelInFlight: true)
     return .merge(.cancel(id: CancelID.ladder), load)

@@ -24,7 +24,7 @@ struct StudyActivityTests {
     await store.receive(\.delegate.signInRequired, false)
     await store.send(.scenePhaseChanged(.background))
     await store.finish()
-    #expect(logged.value == [.appForeground, .appBackground])
+    #expect(logged.value == [.appForeground, screen(.signedOut), .appBackground])
   }
 
   @Test func aQueueLogsItsCountsThenTheFirstCardOnce() async {
@@ -45,8 +45,20 @@ struct StudyActivityTests {
     await store.receive(\.queueResponse)
     await store.finish()
 
-    let fetched = Activity.queueFetched(count: 3, due: 3, new: 2, total: 9, nextDue: nextDue)
-    #expect(logged.value == [fetched, shown(cards[0]), fetched])
+    #expect(
+      logged.value == [
+        screen(.loading),
+        .queueFetched(
+          count: 3, due: 3, new: 2, total: 9, nextDue: nextDue, ms: 0, trigger: .appear, attempts: 1, changed: true
+        ),
+        screen(.studying, previous: .loading, ms: 0),
+        shown(cards[0]),
+        .queueFetched(
+          count: 3, due: 3, new: 2, total: 9, nextDue: nextDue, ms: 0, trigger: .deckChanged, attempts: 1,
+          changed: false
+        ),
+      ]
+    )
   }
 
   @Test func revealAndRatingLogTheirDurationsThenTheNextCard() async {
@@ -77,7 +89,7 @@ struct StudyActivityTests {
     await store.finish()
 
     #expect(
-      logged.value.dropFirst(2) == [
+      logged.value.dropFirst(4) == [
         .answerRevealed(cardID: cards[0].id, msSinceShown: 1_500),
         .rated(cardID: cards[0].id, rating: .good, input: .button, msToReveal: 1_500, msToRate: 2_000),
         shown(cards[1]),
@@ -111,7 +123,7 @@ struct StudyActivityTests {
     await store.finish()
 
     #expect(
-      logged.value.dropFirst(3) == [
+      logged.value.dropFirst(5) == [
         .rated(cardID: cards[0].id, rating: .easy, input: .drag, msToReveal: 0, msToRate: 0)
       ]
     )
@@ -139,9 +151,10 @@ struct StudyActivityTests {
     await store.skipInFlightEffects()
 
     #expect(
-      logged.value.dropFirst(3) == [
+      logged.value.dropFirst(5) == [
         .rated(cardID: cards[0].id, rating: .again, input: .button, msToReveal: 0, msToRate: 0),
         .apiError(request: .review, cardID: cards[0].id, status: 500, error: "Internal error."),
+        screen(.offline, previous: .studying, ms: 0),
       ]
     )
   }
@@ -161,7 +174,13 @@ struct StudyActivityTests {
     }
     await store.skipInFlightEffects()
 
-    #expect(logged.value == [.apiError(request: .queue, cardID: nil, status: 0, error: "notConnectedToInternet")])
+    #expect(
+      logged.value == [
+        screen(.loading),
+        .apiError(request: .queue, cardID: nil, status: 0, error: "notConnectedToInternet"),
+        screen(.offline, previous: .loading, ms: 0),
+      ]
+    )
   }
 
   @Test func aReportLogsItsReasonOnSuccess() async {
@@ -275,6 +294,12 @@ struct StudyActivityTests {
       $0.cards = IdentifiedArray(uniqueElements: self.cards)
       $0.phase = .studying
     }
+  }
+
+  private func screen(
+    _ state: Activity.VisibleState, previous: Activity.VisibleState? = nil, ms: Int? = nil, provisional: Bool = false
+  ) -> Activity {
+    .screenState(screen: .study, state: state, previous: previous, previousMs: ms, provisional: provisional)
   }
 
   private func shown(_ card: Card) -> Activity {

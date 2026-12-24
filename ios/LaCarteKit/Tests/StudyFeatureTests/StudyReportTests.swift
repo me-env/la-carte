@@ -476,7 +476,7 @@ struct StudyReportTests {
     #expect(sent.value.map(\.2) == [String(repeating: "x", count: 500)])
 
     // The report may not have landed: the card is not served again this session, nor reported twice.
-    await store.send(.queueResponse(.success(.init(cards: [photoCard, cards[0]], stats: .plain)), afterRating: false))
+    await store.send(.queueResponse(.success(.init(cards: [photoCard, cards[0]], stats: .plain)), afterRating: false, attempts: 1))
     await store.send(.photoLoadFailed(cardID: photoCard.id, url: url, side: .front))
     #expect(sent.value.count == 1)
   }
@@ -559,7 +559,7 @@ struct StudyReportTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
-    await store.send(.queueResponse(.success(.init(cards: [nameCard, cards[0]], stats: .plain)), afterRating: false))
+    await store.send(.queueResponse(.success(.init(cards: [nameCard, cards[0]], stats: .plain)), afterRating: false, attempts: 1))
     await store.send(.photoLoadFailed(cardID: nameCard.id, url: "https://example.org/a.jpg", side: .back))
     #expect(sent.value.map(\.0) == [nameCard.id])
     #expect(sent.value.map(\.1) == [.brokenPhoto])

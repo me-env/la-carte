@@ -537,7 +537,7 @@ struct StudyInstantFrameTests {
     #expect(snapshot == nil)
 
     let expired = TestStore(initialState: StudyFeature.State.withoutRestoring(saved)) { StudyFeature() }
-    await expired.send(.queueResponse(.failure(APIError(statusCode: 401, message: "")), afterRating: false)) {
+    await expired.send(.queueResponse(.failure(APIError(statusCode: 401, message: "")), afterRating: false, attempts: 1)) {
       $0.phase = .unauthorized
     }
     #expect(snapshot == nil)

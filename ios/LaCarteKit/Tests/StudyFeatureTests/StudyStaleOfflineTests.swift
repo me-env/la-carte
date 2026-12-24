@@ -173,7 +173,7 @@ struct StudyStaleOfflineTests {
       $0.phase = .offline
     }
     #expect(loads.value == 2)
-    #expect(logged.value == [.failed(.queue, URLError(.networkConnectionLost))])
+    #expect(logged.value.filter(\.isAPIError) == [.failed(.queue, URLError(.networkConnectionLost))])
     await store.send(.scenePhaseChanged(.background)) {
       $0.phase = .loading
     }
