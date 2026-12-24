@@ -19,7 +19,8 @@ scheduling logic.
 | `deck.py` | **All behavior.** Plain functions taking a `Session`, returning the read schemas. Testable without HTTP. |
 | `rest.py` | FastAPI routes, thin wrappers over `deck` (consumed by iOS) |
 | `mcp_server.py` | MCP tools, thin wrappers over `deck` (consumed by agents) |
-| `app.py` | Assembly: engine, owner + legacy-token import, routes, MCP mount at `/mcp`, daily activity pruning |
+| `app.py` | Assembly: engine, owner + legacy-token import, routes, MCP mount at `/mcp`, daily activity pruning and app health check |
+| `health.py` | App health (spec 060): pure `findings(events)` over one user's day of activity, `check_day` files one `bug` feedback per user and day |
 | `auth.py` | Our bearer tokens (mint, `verify`, PAT list/revoke), the REST `CurrentUser` / `StatsUser` dependencies, the MCP token verifier (spec 030a) |
 | `config.py` | `LA_CARTE_*` env settings |
 
@@ -240,7 +241,15 @@ id, nothing is stored), so site and `/app` events of one visitor join in one day
 and other sites' referrers to their origin; `/app` sends page views, web vitals and `web_signed_in`, URLs reduced to
 route templates, no autocapture. The server counts no page views.
 Every response carries `Server-Timing: app;dur=<ms>` and every request (but `/health`) logs one `la_carte_api.http`
-line with method, route template, status and `duration_ms` (spec 037). The app's `study_latency` activity events are
+line with method, route template, status and `duration_ms` (spec 037). When the app sends them as UUIDs, the
+`X-LaCarte-Session` and `X-Request-ID` headers add `session_hash` (`Analytics.anonymous_id` of the session: HMAC,
+daily salt; the raw session is never logged) and `request_id` (as sent) to the line, and ` s=<8 hex> r=<uuid>` to its
+message; anything else is ignored (spec 060). `request_id` joins a line to the app's `request` activity event.
+**Daily app health check** (spec 060, `health.py`): at startup and in the daily task, before pruning, the previous UTC
+day's activity of each user is checked for `duplicate_request`, `slow_loading`, `offline_while_reachable` and
+`cards_blank`; a user with findings gets one `bug` feedback "App health <day> …" (allowlisted values only: rule names,
+counts, ms, UTC times, session UUIDs, versions, route templates). Idempotent per user and day; a failure is logged and
+never stops pruning or the next run. The app's `study_latency` activity events are
 forwarded to PostHog as `study_latency` (anonymized, spec 037).
 
 ### Anki import (spec 053)
@@ -293,6 +302,9 @@ endpoint. **An API contract change updates `api/` models, `APIClient` + `Decodin
 Chromium + WebKit, fake identity provider): `scripts/web-e2e.sh`.
 
 ### REST contract
+
+Every route accepts two optional request headers (spec 060): `X-LaCarte-Session: <uuid>` (the app's activity
+session) and `X-Request-ID: <uuid>` (fresh per request). They only feed the request log line; responses don't change.
 
 | Method | Path | Body / query | Returns |
 |---|---|---|---|

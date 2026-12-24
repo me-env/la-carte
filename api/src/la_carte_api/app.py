@@ -1,9 +1,12 @@
 import asyncio
 import logging
+import re
 import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
 from pathlib import Path
+from uuid import UUID
 
 from fastapi import FastAPI
 from mcp.server.transport_security import TransportSecuritySettings
@@ -14,12 +17,13 @@ from starlette.responses import FileResponse, HTMLResponse
 from starlette.routing import BaseRoute, Match, Mount
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from la_carte_api import analytics, auth, deck, oauth, webapp
+from la_carte_api import analytics, auth, deck, health, oauth, webapp
 from la_carte_api.build import source_hash
 from la_carte_api.config import Settings
 from la_carte_api.db import open_database
 from la_carte_api.identity import apple_from, provider_from
 from la_carte_api.mcp_server import build_mcp
+from la_carte_api.models import utcnow
 from la_carte_api.rest import router
 from la_carte_api.site import (
     PAGES,
@@ -66,6 +70,10 @@ SCRIPTS = {  # the site's scripts (specs 033c, 043)
 }
 PUBLIC_PATHS = {"/health", *ICONS, *PAGES, "/site/site.css", *SCRIPTS, "/analytics/config"}
 PRUNE_EVERY = 24 * 60 * 60  # seconds: activity older than 90 days goes at start, then daily
+# Spec 060: client headers tying a log line to an app session and to the app's `request` event.
+SESSION_HEADER = b"x-lacarte-session"
+REQUEST_ID_HEADER = b"x-request-id"
+UUID_TEXT = re.compile(r"^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")
 
 
 def file_route(file: Path, media_type: str) -> Callable[[], FileResponse]:
@@ -109,10 +117,23 @@ def prune(engine: Engine) -> int:
         return deck.prune_activity(session)
 
 
+def check_health(engine: Engine, now: datetime | None = None) -> int:
+    """Spec 060: files the previous UTC day's app health feedback. Never raises (logged): it
+    must not stop pruning or the next run."""
+    try:
+        with Session(engine) as session:
+            return health.check_day(session, (now or utcnow()).date() - timedelta(days=1))
+    except Exception:
+        log.exception("app health check failed")
+        return 0
+
+
 async def prune_daily(engine: Engine, every: float = PRUNE_EVERY) -> None:
-    """Prunes the activity log every `every` seconds while the server runs."""
+    """Checks app health (spec 060), then prunes the activity log, every `every` seconds while
+    the server runs."""
     while True:
         await asyncio.sleep(every)
+        await asyncio.to_thread(check_health, engine)
         try:
             await asyncio.to_thread(prune, engine)
         except Exception:  # a failed run must not stop the next ones
@@ -153,11 +174,31 @@ def route_template(scope: Scope, request: Scope, routes: list[BaseRoute]) -> str
     return "unmatched"
 
 
-def log_request(method: str, route: str, status: int, ms: float) -> None:
-    """Spec 037 decision 2: one line per request, its attributes filterable in PostHog Logs."""
+def client_ids(scope: Scope) -> dict[str, str]:
+    """Spec 060 decision 5: `session_hash` (the app session, HMAC under the daily salt: the raw
+    session never reaches a log) and `request_id` (a nonce, as sent), each only when its header
+    is a UUID (headers are client input)."""
+    headers = dict(scope["headers"])
+    ids = {}
+    if UUID_TEXT.fullmatch(session := headers.get(SESSION_HEADER, b"").decode("latin-1")):
+        ids["session_hash"] = scope["app"].state.analytics.anonymous_id(UUID(session))
+    if UUID_TEXT.fullmatch(request_id := headers.get(REQUEST_ID_HEADER, b"").decode("latin-1")):
+        ids["request_id"] = request_id
+    return ids
+
+
+def log_request(
+    method: str, route: str, status: int, ms: float, ids: dict[str, str] | None = None
+) -> None:
+    """Spec 037 decision 2: one line per request, its attributes filterable in PostHog Logs.
+    Spec 060: plus `client_ids`, also at the end of the message (` s=<8 hex> r=<uuid>`) so plain
+    `docker logs` show bursts."""
+    ids = ids or {}
     attributes = {"http.method": method, "http.route": route, "http.status_code": status}
-    extra = attributes | {"duration_ms": ms}
-    http_log.info("%s %s %d %.1fms", method, route, status, ms, extra=extra)
+    extra = attributes | {"duration_ms": ms} | ids
+    suffix = f" s={ids['session_hash'][:8]}" if "session_hash" in ids else ""
+    suffix += f" r={ids['request_id']}" if "request_id" in ids else ""
+    http_log.info("%s %s %d %.1fms%s", method, route, status, ms, suffix, extra=extra)
 
 
 def with_server_timing(app: ASGIApp) -> ASGIApp:
@@ -172,6 +213,7 @@ def with_server_timing(app: ASGIApp) -> ASGIApp:
         started = False
         request = dict(scope)  # before routing changes it (see `route_template`)
         routes = scope["app"].router.routes
+        ids = client_ids(scope)
 
         async def send_with_timing(message: Message) -> None:
             nonlocal started
@@ -186,6 +228,7 @@ def with_server_timing(app: ASGIApp) -> ASGIApp:
                         route_template(scope, request, routes),
                         message["status"],
                         ms,
+                        ids,
                     )
             await send(message)
 
@@ -194,7 +237,8 @@ def with_server_timing(app: ASGIApp) -> ASGIApp:
         except Exception:
             if not started:  # Starlette's error middleware answers 500 outside this one
                 ms = analytics.elapsed_ms(start)
-                log_request(scope["method"], route_template(scope, request, routes), 500, ms)
+                route = route_template(scope, request, routes)
+                log_request(scope["method"], route, 500, ms, ids)
             raise
 
     return wrapped
@@ -213,6 +257,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         auth.import_owner(
             session, settings.owner_email, settings.api_token, first_start=first_start
         )
+    check_health(engine)  # spec 060: at start (deploys restart often: idempotent), then daily
     prune(engine)  # spec 029: at start, then daily (lifespan)
     deck.sync_station_maps(engine)  # spec 049: decks follow the bundles' map data
     # Spec 036: nothing at all without the key (no client, no log exporter).
