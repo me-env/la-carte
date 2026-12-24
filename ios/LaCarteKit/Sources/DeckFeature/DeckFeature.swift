@@ -293,8 +293,8 @@ public struct DeckFeature {
     }
     .ifLet(\.$destination, action: \.destination)
     Reduce { state, action in
-      let loaded = activityEvent(action, state)
-      let events = [loaded, screenStateEvent(action, &state)].compactMap { $0 }
+      let event = activityEvent(action, state)
+      let events = [event, screenStateEvent(action, &state)].compactMap { $0 }
       guard !events.isEmpty else { return .none }
       return .run { [activity] _ in
         for event in events { activity.log(event) }
@@ -304,24 +304,23 @@ public struct DeckFeature {
 
   /// Spec 060: `screen_state` when Cards (re)appears, or when what it shows changed while on screen.
   private func screenStateEvent(_ action: Action, _ state: inout State) -> Activity? {
-    let now = activity.now()
     let previous = state.activityTrail.visibleState
     let current = state.visibleState
     state.activityTrail.visibleState = current
-    let event: Activity
     switch action {
     case .onAppear, .scenePhaseChanged(.active):
-      event = .screenState(screen: .cards, state: current, previous: nil, previousMs: nil, provisional: false)
+      state.activityTrail.visibleSince = activity.now()
+      return .screenState(screen: .cards, state: current, previous: nil, previousMs: nil, provisional: false)
     case .scenePhaseChanged(.background):
       state.activityTrail.visibleSince = nil
       return nil
     default:
       guard current != previous, let since = state.activityTrail.visibleSince else { return nil }
+      let now = activity.now()
+      state.activityTrail.visibleSince = now
       let ms = Int((now.timeIntervalSince(since) * 1000).rounded())
-      event = .screenState(screen: .cards, state: current, previous: previous, previousMs: ms, provisional: false)
+      return .screenState(screen: .cards, state: current, previous: previous, previousMs: ms, provisional: false)
     }
-    state.activityTrail.visibleSince = now
-    return event
   }
 
   /// Spec 029: what a deck action tells the activity log; never the search text.

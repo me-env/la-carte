@@ -17,6 +17,7 @@ public func bootstrap() {
     $0.defaultAppStorage = AppGroup.defaults
   }
   ReminderSync.registerBackgroundRefresh()
+  // Resolved before any store exists so the live value installs the trace before the first request goes out.
   @Dependency(\.activity) var activity
   _ = activity
   if !keepsStudySnapshot(ProcessInfo.processInfo.environment) {

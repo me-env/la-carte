@@ -294,7 +294,7 @@ struct HTTP: Sendable {
   let baseURL: @Sendable () -> URL?
   let credentials: Credentials
   let load: @Sendable (URLRequest) async throws -> (Data, URLResponse)
-  var trace: RequestTrace? = .shared
+  let trace: RequestTrace?
 
   func send<Response: Decodable>(
     _ method: String,

@@ -2,7 +2,9 @@ import Dependencies
 import Foundation
 
 /// Where `HTTP` stamps the session and request id headers and reports each request (spec 060 decision 2). The
-/// activity client installs into `shared` at launch; until both are set, requests go out untraced.
+/// activity client installs into `shared` at launch; until both are set, requests go out untraced. The session rotates
+/// when `.appForeground` is logged, concurrently with the first loads after `.active`, so the first request after a
+/// foreground may carry the previous session: join requests to events by request id, not by session.
 public final class RequestTrace: Sendable {
   public static let shared = RequestTrace()
 

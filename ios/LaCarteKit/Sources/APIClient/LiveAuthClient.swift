@@ -29,7 +29,7 @@ extension AuthClient {
   ) -> AuthClient {
     let http = HTTP(
       baseURL: baseURL, credentials: .app(environment: environment, sessions: sessions, legacy: legacyToken),
-      load: load
+      load: load, trace: .shared
     )
     let oauth = OAuth(load: load)
 
