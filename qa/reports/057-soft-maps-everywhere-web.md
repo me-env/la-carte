@@ -99,4 +99,4 @@ Tooling request: AC 16 needs the fade's alpha, and the drawing isn't uniform, so
 group. WebKit repaints that only partly, so WebKit's fade depth can't be measured reliably. A test hook that draws the
 masked layer as one solid fill (e.g. `?probe=mask`) would make the measurement exact on both engines.
 Disk: the first full run died on ENOSPC (the Data volume had 1.4 GB free). Later runs kept Playwright's temp on the
-external SSD (`TMPDIR=/Volumes/…/la-carte/tmp-qa057w`).
+external SSD (`TMPDIR` pointed at the external SSD).
