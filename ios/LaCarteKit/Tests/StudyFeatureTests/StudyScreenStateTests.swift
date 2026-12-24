@@ -146,6 +146,54 @@ struct StudyScreenStateTests {
     #expect(triggers == [.appear, .foreground, .deckChanged, .autoRefresh, .retry, .rating, .other])
   }
 
+  /// Launch's `.active` replaces the load `onAppear` started: the load keeps `appear`, timed from `onAppear`.
+  @Test func aLoadReplacingOneInFlightKeepsItsTriggerAndStart() async {
+    let clock = TestClock()
+    let (store, logged) = makeStore { [cards] in
+      $0.continuousClock = clock
+      $0.apiClient.dueCards = { _ in
+        try await clock.sleep(for: .seconds(1))
+        return cards
+      }
+    }
+
+    await store.send(.onAppear)
+    now.withValue { $0 += 0.2 }
+    await store.send(.scenePhaseChanged(.active))
+    now.withValue { $0 += 0.14 }
+    await clock.advance(by: .seconds(1))
+    await store.receive(\.queueResponse) {
+      $0.ladder = Ladder(stats: .plain)
+      $0.cards = IdentifiedArray(uniqueElements: self.cards)
+      $0.phase = .studying
+    }
+    await store.finish()
+
+    #expect(fetchedEvents(logged.value) == [fetched(ms: 340, trigger: .appear, changed: true)])
+  }
+
+  /// A finished load is not replaced: the next `.active` is its own load.
+  @Test func aLoadAfterAFinishedOneNamesItsOwnTrigger() async {
+    let (store, logged) = makeStore { [cards, now] in
+      $0.apiClient.dueCards = { _ in
+        now.withValue { $0 += 0.25 }
+        return cards
+      }
+    }
+    await load(store)
+
+    now.withValue { $0 += 60 }
+    await store.send(.scenePhaseChanged(.active))
+    await store.receive(\.queueResponse)
+    await store.finish()
+
+    #expect(
+      fetchedEvents(logged.value) == [
+        fetched(ms: 250, trigger: .appear, changed: true), fetched(ms: 250, trigger: .foreground, changed: false),
+      ]
+    )
+  }
+
   /// AC 19: the quiet retry's wait counts in the load's time.
   @Test func aQuickFailureThenSuccessIsOneLoadOfTwoAttempts() async {
     let clock = TestClock()
@@ -219,6 +267,13 @@ struct StudyScreenStateTests {
     state.phase = .studying
     state.isProvisional = true
     return state
+  }
+
+  private func fetchedEvents(_ logged: [Activity]) -> [Activity] {
+    logged.filter {
+      guard case .queueFetched = $0 else { return false }
+      return true
+    }
   }
 
   private func fetched(

@@ -36,6 +36,12 @@ extension StudyFeature {
     var load: LoadTrail?
 
     static func == (_: Self, _: Self) -> Bool { true }
+
+    /// A load replacing one still in flight keeps its trigger and start: launch's `.active` reload still logs
+    /// `appear`, timed from `onAppear` (spec 060).
+    mutating func startLoad(_ trigger: Activity.LoadTrigger, at now: Date) {
+      if load == nil { load = LoadTrail(trigger: trigger, startedAt: now) }
+    }
   }
 
   /// A queue load's start, for `queue_fetched` (spec 060).
@@ -117,6 +123,7 @@ extension StudyFeature {
       )
     case let .queueResponse(.failure(error), _, _):
       state.activityTrail.latency = nil
+      state.activityTrail.load = nil
       events.append(.failed(.queue, error))
     case let .ladderResponse(.failure(error), _):
       events.append(.failed(.stats, error))
