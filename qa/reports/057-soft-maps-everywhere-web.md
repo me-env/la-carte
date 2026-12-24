@@ -1,6 +1,10 @@
 # QA: 057 Soft maps everywhere (web)
 
-Verdict: **FAIL** (one item: AC 17's literal "Zoom 229%" at 1280 × 800 reads 228 %; everything else passes)
+Verdict: **PASS** (round 2: spec 057 decision (e) sets AC 17's zoom to N15 on the slot as built, 228 % at 1280 × 800)
+Round 2: tree + `origin/design/057-check` @ c53f35e (decision e); `origin/feat/057-web` unchanged. The two AC 17 asserts in
+`web/e2e/place.spec.ts` now expect 228 % ±1 % (`expectZoomNear`); every front still asserts z0 = `startZoom(measured slot)`.
+`scripts/web-e2e.sh qa057w2 place.spec.ts --project=chromium --project=webkit`: **28 passed, 0 failed, 2 skipped** (WebKit
+forest/loadError scoping), 106 screenshots in `qa/screenshots/qa057w2/web/`. 1280 × 800 front reads 228.0 %.
 Date: 2026-12-24 · Chromium + WebKit (Playwright 1.65.1), light + dark, 390 × 844 / 1280 × 800 / 1280 × 900 / 1440 × 900, 2×
 Tree: `qa/057-web` = `origin/feat/057-web` @ fb522c3 (review round 3) + `origin/design/057-check` @ c1cacb6 (spec round 3)
 Runs: `qa/screenshots/qa057w/` (web/chromium, web/webkit, logs/results.jsonl, logs/playwright.log)
@@ -60,7 +64,7 @@ Proposed renders: every name in `qa/screenshots/057-baseline/web/chromium/` (168
 | 14 | PASS | Châtelet 340: **1, 4, 7, 11, 14, 3, 10** (= N12), 7/7 names. Grands Boulevards 340: **8, 9, 1, 4, 5, 7, 11, 12, 14** (= N12), names Opéra + LOUVRE. Same in WebKit. At 1440 × 900 the square is **318.25** (not 300): Châtelet 1, 4, 7, 11, 14, 3, 9, 10 with 4 names (Chromium) or 5 (WebKit); GB the N12 list. Invariants hold everywhere. `web-study-map-roundels-*-{390,1440}-{light,dark}.png` |
 | 15 | PASS | 1280 × 900: revealed roundels = **"1"**, on line 1's stroke, clear of "Pont de Neuilly", "La Défense" and the ring (≥ 33), inside the frame; front 0; line 3's corner end has none (decision a). `web-study-place-wrong-pontdeneuilly-1280x900-{light,dark}.png` |
 | 16 | PASS (Chromium measured; WebKit informational) | 50 % depth, 340 square, B and C: top 31.5 / bottom 33.06 / left 31.94 / right 32.56 (spread 1.56). 1440 (B 318.25: 29.5–30.2; C 267.9: 24.4–25.8, i.e. 30–34 × side/340). WebKit 340: 31.2–32.2, but WebKit repaints the probe only partly (stale band tiles visible on `web-study-map-feather-c-probe-390-light.png` in webkit/), so those numbers aren't asserted. WebKit real renders checked by eye: `web-study-map-feather-b-{390,1440}-light.png` |
-| 17 | **FAIL** (by 1 %) | 1280 × 800 front reads **Zoom 228%**: the slot is **640 × 274.125** (Chromium) / 274.156 (WebKit), not N4/N15's 640 × 273, so z0 = 640 / (3.2 · 87.8) = 2.280. The app's z0 matches N15's formula on its own slot (the test asserts both). Base reaches both side fades (non-paper within 70 px: left 13–14, right 10–14 levels). 390 × 844 starts at 105.4 % (in 105–115). At 1280 × 900 the slot is 640 × ≈314 → **199 %**, not 229 % (see spec note 2) |
+| 17 | **PASS** (round 2, decision e) | 1280 × 800 front reads **Zoom 228%** (= N15 on the built slot, asserted ±1 %): the slot is **640 × 274.125** (Chromium) / 274.156 (WebKit), not N4/N15's 640 × 273, so z0 = 640 / (3.2 · 87.8) = 2.280. The app's z0 matches N15's formula on its own slot (the test asserts both). Base reaches both side fades (non-paper within 70 px: left 13–14, right 10–14 levels). 390 × 844 starts at 105.4 % (in 105–115). At 1280 × 900 the slot is 640 × ≈314 → **199 %**, not 229 % (see spec note 2) |
 | N10 | PASS | wrong state (Châtelet, pick Les Halles) landmarks: LOUVRE, **NOTRE-DAME**, every web size/scheme |
 | N9 | PASS | 1280 wrong-state slot landscape (640 × 274); the column is `md:h-study` 680 px and doesn't move between fronts, right and wrong |
 
@@ -75,13 +79,14 @@ Proposed renders: every name in `qa/screenshots/057-baseline/web/chromium/` (168
   (`web-study-place-front-1280-light.png`). N15 accepts this trade-off.
 
 ## Bugs
-1. **AC 17: the 1280 × 800 place front starts at 228 %, not 229 %.** Repro: `scripts/web-e2e.sh run -g place_study_1280_light`
+None open. Round 1's only bug, resolved by spec decision (e) (no app change):
+1. ~~**AC 17: the 1280 × 800 place front starts at 228 %, not 229 %.** Repro: `scripts/web-e2e.sh run -g place_study_1280_light`
    (or open any place card at 1280 × 800). Expected `study.place` data-value "Zoom 229%"; actual "Zoom 228%". Cause: the
    slot is 274.125 px tall, not 273, so N15's z0 = 2.280. The slot is `web/src/components/TransitCard.svelte:152`
    (`relative -mx-6 min-h-50 flex-1`, the height left in the `md:h-study` column); z0 is `web/src/lib/placeMap.ts:141`.
    The formula is right. Either the spec accepts "z0 per N15 on the built slot" (228 % at 1280 × 800), or the layout
    gives the slot exactly 273 px. **Manager decision needed.** If AC 17 is amended, change the literal in
-   `web/e2e/place.spec.ts` (`"AC 17: 1280 × 800 front"`, two places) and this run is a PASS.
+   `web/e2e/place.spec.ts` (`"AC 17: 1280 × 800 front"`, two places) and this run is a PASS.~~ Done in round 2.
 
 ## Spec notes (for the architect, not app bugs)
 1. AC 14 / decision (b) speak of "052's Châtelet at 300²", but the 1440 × 900 web stage draws the square at **318.25**,

@@ -13,6 +13,12 @@ import {
 } from "./helpers";
 import { delta, grab, rgbOf } from "./pixels";
 
+/** Spec 057 decision (e): AC 17's zoom is N15's formula on the measured slot, so allow ±1 %. */
+function expectZoomNear(value: string | null, percent: number, label: string) {
+  const got = Number(/^Zoom (\d+)%$/.exec(value ?? "")?.[1]);
+  expect(Math.abs(got - percent), `${label}: ${value}, want ${percent} % ±1 %`).toBeLessThanOrEqual(1);
+}
+
 // Spec 051 (web, 051c): place a station on a zoomable map of the whole network, against the real API. Decks are
 // Paris metro line 1 imported with only the `place` angle (POST /networks): La Défense's place card comes first in
 // teaching order; Châtelet's is served first by rating the cards before it over REST. Dots are found by
@@ -294,7 +300,7 @@ async function expectHidden(page: Page, what: string) {
 async function expectFront(page: Page, name: string, roundels: string[]) {
   await expect(id(page, "study.place.station")).toHaveText(name);
   await expect(id(page, "study.place")).toHaveAttribute("aria-label", "Map of Paris metro");
-  // 057 N15 / AC 17: the front starts at z0 (≈ 115 % on 390-wide, 229 % at 1280 × 800); 1× stays reachable.
+  // 057 N15 / AC 17: the front starts at z0 (≈ 115 % on 390-wide; spec 057 (e): N15 on the slot as built, 228 % at 1280 × 800); 1× stays reachable.
   const vp = page.viewportSize()!;
   const slotBox = (await id(page, "study.place").boundingBox())!;
   const z0 = startZoom(slotBox, vp.width >= 768);
@@ -303,7 +309,7 @@ async function expectFront(page: Page, name: string, roundels: string[]) {
   if (vp.width < 768) expect(z0 * 100, "390-wide start zoom (manager c: 105-115 %)").toBeGreaterThanOrEqual(104.5);
   if (vp.width < 768) expect(z0 * 100, "390-wide start zoom (manager c: 105-115 %)").toBeLessThanOrEqual(115.5);
   if (vp.width === 1280 && vp.height === 800)
-    expect.soft(await id(page, "study.place").getAttribute("data-value"), "AC 17: 1280 × 800 front").toBe("Zoom 229%");
+    expectZoomNear(await id(page, "study.place").getAttribute("data-value"), 228, "AC 17 (e): 1280 × 800 front");
   note({ type: `${name} front start`, description: `${(z0 * 100).toFixed(1)} %` });
   const lines = id(page, "study.lines.roundel");
   await expect(lines).toHaveCount(roundels.length);
@@ -869,7 +875,7 @@ for (const scheme of ["light", "dark"] as const) {
         type: "1280×900 slot / start",
         description: `${frame.width}×${frame.height}, z0 ${(z0 * 100).toFixed(1)} %, value ${await id(page, "study.place").getAttribute("data-value")}`,
       });
-      // AC 17 names 1280 × 800 / 900 at 229 %: recorded here, the formula's value is asserted.
+      // AC 17 (spec 057 e): 228 % at 1280 × 800, ≈ 199 % at 1280 × 900: recorded here, the formula's value is asserted.
       await expect(id(page, "study.place")).toHaveAttribute("data-value", `Zoom ${Math.round(z0 * 100)}%`);
       await expectBaseFillsWidth(page, PAPER[scheme].background, "Pont de Neuilly front 900");
       await expect(id(page, "study.place.roundel"), "front: roundels").toHaveCount(0);
@@ -986,7 +992,7 @@ test.describe(() => {
     // place_study's opening clicks (an empty spot on the map, then the station name) and a drag on the map: the
     // set-up that made WebKit slow before the fix.
     const map = (await id(page, "study.place").boundingBox())!;
-    // 057: at the start zoom (229 %) 051's "0.85 s" corner hits a dot; any spot clear of dots (also 30 px right).
+    // 057: at the start zoom (228 %) 051's "0.85 s" corner hits a dot; any spot clear of dots (also 30 px right).
     const opening = await emptySpot(page);
     await page.mouse.click(opening.x, opening.y);
     await id(page, "study.place.station").click();
@@ -996,7 +1002,7 @@ test.describe(() => {
     await page.mouse.move(map.x + map.width * 0.5, map.y + map.height * 0.5, { steps: 8 });
     await page.mouse.up();
     await page.waitForTimeout(300);
-    const empty = await emptySpot(page); // the drag pans at 229 %: find the spot again
+    const empty = await emptySpot(page); // the drag pans at 228 %: find the spot again
 
     // Clicks on empty map (no dot within 22 px; 30 px apart): each handled in < 150 ms, and none answers.
     const lags: number[] = [];
@@ -1014,7 +1020,7 @@ test.describe(() => {
 
     // The map's keys still work after mouse presses on it (no focus needed).
     const start = await id(page, "study.place").getAttribute("data-value");
-    expect.soft(start, "AC 17: 1280 × 800 front").toBe("Zoom 229%");
+    expectZoomNear(start, 228, "AC 17 (e): 1280 × 800 front");
     await page.keyboard.press("+");
     await expect(id(page, "study.place")).not.toHaveAttribute("data-value", start!);
     await page.keyboard.press("-");
@@ -1030,7 +1036,7 @@ test.describe(() => {
     expect(selected.length, `selected text: '${selected}'`).toBeGreaterThan(3);
     await expectHidden(page, "text selection");
 
-    // Back to 1× (the drag above panned the 229 % start view: Pont de Neuilly may have left the frame).
+    // Back to 1× (the drag above panned the 228 % start view: Pont de Neuilly may have left the frame).
     for (let i = 0; i < 3; i++) await page.keyboard.press("-");
     await expect(id(page, "study.place")).toHaveAttribute("data-value", "Zoom 100%");
     await page.waitForTimeout(300);
