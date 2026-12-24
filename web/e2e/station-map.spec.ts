@@ -843,6 +843,7 @@ for (const scheme of ["light", "dark"] as const) {
       const [chatelet] = await rest(user, "GET", `/notes?query=${encodeURIComponent("châtelet")}`);
       await id(page, "study.deck").click();
       await id(page, "deck.search").fill("châtelet");
+      await expect(id(page, "deck.count")).toHaveText("1 note · 2 cards"); // the 0.3 s search settled: the row stays put
       const deckRow = id(page, `deck.row.${chatelet.id}`);
       await expect(deckRow).toBeVisible();
       await deckRow.click();

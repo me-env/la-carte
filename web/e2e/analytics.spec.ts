@@ -226,7 +226,10 @@ test("analytics_off: with no key, no request to any PostHog host and posthog-js 
   await page.keyboard.press("Space");
   await page.getByTestId("study.rate.good").click();
   await page.keyboard.press("d");
+  // A one-note deck: the count can't tell the search settled, so wait for its answer before clicking the row.
+  const searched = page.waitForResponse((response) => response.url().includes("&query="));
   await page.getByTestId("deck.search").fill(FRONT);
+  await searched;
   await page.getByTestId(`deck.row.${note.id}`).click();
   await expect(page).toHaveURL(new RegExp(`/app/cards/${note.id}$`));
   await page.getByTestId("editor.back").fill(EDITED);

@@ -839,6 +839,7 @@ test.describe(() => {
     const [chatelet] = await rest(user, "GET", `/notes?query=${encodeURIComponent("châtelet")}`);
     await id(page, "study.deck").click();
     await id(page, "deck.search").fill("châtelet");
+    await expect(id(page, "deck.count")).toHaveText("1 note · 1 card"); // the 0.3 s search settled: the row stays put
     await id(page, `deck.row.${chatelet.id}`).click();
     await expect(id(page, "editor.station")).toBeVisible();
     const cards = (await id(page, "editor.station.cards").innerText()).split("\n").map((t) => t.trim());
