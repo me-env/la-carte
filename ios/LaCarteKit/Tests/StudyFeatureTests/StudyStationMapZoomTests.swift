@@ -58,6 +58,7 @@ struct StudyStationMapZoomTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
     #expect(requests.value == [chateletMap.transit?.map?.zoom?.networkId])
   }
 

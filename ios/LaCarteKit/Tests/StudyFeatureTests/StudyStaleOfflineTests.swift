@@ -87,6 +87,7 @@ struct StudyStaleOfflineTests {
       $0.cards = IdentifiedArray(uniqueElements: self.cards)
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   // AC 3
@@ -144,6 +145,7 @@ struct StudyStaleOfflineTests {
       $0.cards = IdentifiedArray(uniqueElements: self.cards)
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
     #expect(loads.value == 2)
     let errors = logged.value.filter(\.isAPIError)
     #expect(errors.isEmpty)
@@ -292,6 +294,7 @@ struct StudyStaleOfflineTests {
       $0.cards = IdentifiedArray(uniqueElements: self.cards)
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
     await clock.advance(by: .seconds(5))
     #expect(loads.value == 2)
   }
@@ -355,6 +358,7 @@ struct StudyStaleOfflineTests {
       $0.cards = IdentifiedArray(uniqueElements: self.cards)
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   // AC 2: still down, the error comes back and the 30 s retry timer runs again.
@@ -420,6 +424,7 @@ struct StudyStaleOfflineTests {
       $0.cards = IdentifiedArray(uniqueElements: self.cards)
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   // AC 2: the full trip through the background.
@@ -446,6 +451,7 @@ struct StudyStaleOfflineTests {
       $0.cards = IdentifiedArray(uniqueElements: self.cards)
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 }
 

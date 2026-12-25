@@ -55,6 +55,7 @@ struct StudyLadderTests {
       $0.phase = .studying
       $0.ladder = Ladder(stats: stats)
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func noCardsIsCaughtUpFromTheSameStats() async {
@@ -76,6 +77,7 @@ struct StudyLadderTests {
       $0.curves = CurvesFeature.State()
       $0.ladder = Ladder(stats: stats)
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.receive(\.upcomingResponse) { $0.upcoming = .init(at: self.nextDue, cards: []) }
     await store.send(.scenePhaseChanged(.background))
   }
@@ -123,6 +125,7 @@ struct StudyLadderTests {
       $0.ladder = Ladder(stats: after)
       $0.notice = .stepDone("Reviews")
     }
+    await store.receive(\.delegate.statsLoaded)
     await clock.advance(by: StudyFeature.noticeDuration)
     await store.receive(\.noticeExpired) {
       $0.notice = nil
@@ -172,6 +175,7 @@ struct StudyLadderTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: after)
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func aFailedPostRatingFetchKeepsTheLadderAndThePhase() async {
@@ -223,6 +227,7 @@ struct StudyLadderTests {
       $0.phase = .caughtUp(nextDue: self.nextDue)
       $0.curves = CurvesFeature.State()
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.receive(\.upcomingResponse) { $0.upcoming = .init(at: self.nextDue, cards: []) }
     await store.send(.scenePhaseChanged(.background))
   }
@@ -254,6 +259,7 @@ struct StudyLadderTests {
       $0.ladder = Ladder(stats: after)
       $0.notice = .stepDone("15 new")
     }
+    await store.receive(\.delegate.statsLoaded)
     await clock.advance(by: StudyFeature.noticeDuration)
     await store.receive(\.noticeExpired) {
       $0.notice = nil
@@ -282,6 +288,7 @@ struct StudyLadderTests {
       $0.phase = .caughtUp(nextDue: self.nextDue)
       $0.curves = CurvesFeature.State()
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.receive(\.upcomingResponse) { $0.upcoming = .init(at: self.nextDue, cards: []) }
     await store.send(.scenePhaseChanged(.background))
   }
@@ -300,6 +307,7 @@ struct StudyLadderTests {
     await store.receive(\.queueResponse) {
       $0.ladder = Ladder(stats: after)
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func aLoadCancelsAPendingRatingLadderSoItsOlderStatsNeverLand() async {
@@ -336,6 +344,7 @@ struct StudyLadderTests {
     await store.receive(\.queueResponse) {
       $0.ladder = Ladder(stats: fresh)
     }
+    await store.receive(\.delegate.statsLoaded)
     await clock.advance(by: .seconds(5))
   }
 

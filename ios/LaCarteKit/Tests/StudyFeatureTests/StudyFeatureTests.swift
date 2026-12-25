@@ -31,6 +31,7 @@ struct StudyFeatureTests {
       $0.cards = IdentifiedArray(uniqueElements: self.cards)
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func tappingTheCardOrShowAnswerReveals() async {
@@ -74,6 +75,7 @@ struct StudyFeatureTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
     #expect(reviewed.value.map(\.0) == [cards[0].id])
     #expect(reviewed.value.map(\.1) == [.good])
   }
@@ -108,6 +110,7 @@ struct StudyFeatureTests {
       $0.phase = .caughtUp(nextDue: nextDue)
       $0.curves = CurvesFeature.State()
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.receive(\.upcomingResponse) { $0.upcoming = .init(at: nextDue, cards: []) }
     await store.send(.scenePhaseChanged(.background))
   }
@@ -137,6 +140,7 @@ struct StudyFeatureTests {
       $0.ladder = Ladder(stats: .plain)
       $0.cards = [self.cards[1]]
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func emptyDeckShowsTheEmptyState() async {
@@ -154,6 +158,7 @@ struct StudyFeatureTests {
       $0.ladder = Ladder(stats: .plain)
       $0.phase = .empty
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.send(.scenePhaseChanged(.background))
   }
 
@@ -263,6 +268,7 @@ struct StudyFeatureTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
     #expect(reviewCount.value == 1)
   }
 
@@ -293,6 +299,7 @@ struct StudyFeatureTests {
       $0.ladder = Ladder(stats: .plain)
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func retryReloadsDueCards() async {
@@ -314,6 +321,7 @@ struct StudyFeatureTests {
       $0.cards = IdentifiedArray(uniqueElements: self.cards)
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func deckAndAddButtonsAskTheParent() async {
@@ -341,6 +349,7 @@ struct StudyFeatureTests {
       $0.ladder = Ladder(stats: .plain)
       $0.cards = [self.cards[0], self.cards[2]]
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func deckChangedResetsTheRevealWhenTheCurrentCardChanged() async {
@@ -360,6 +369,7 @@ struct StudyFeatureTests {
       $0.cards = [self.cards[1], self.cards[2]]
       $0.isRevealed = false
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func becomingActiveWhenCaughtUpShowsANewCardWithoutLoading() async {
@@ -379,6 +389,7 @@ struct StudyFeatureTests {
       $0.cards = [self.cards[0]]
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func refreshKeepsTheRevealWhenTheFirstCardIsUnchanged() async {
@@ -397,6 +408,7 @@ struct StudyFeatureTests {
       $0.ladder = Ladder(stats: .plain)
       $0.cards = [self.cards[0], self.cards[1]]
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func refreshResetsTheRevealWhenTheFirstCardChanged() async {
@@ -416,6 +428,7 @@ struct StudyFeatureTests {
       $0.cards = [self.cards[1], self.cards[2]]
       $0.isRevealed = false
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func refreshIsIgnoredWhileARatingIsInFlight() async {
@@ -443,6 +456,7 @@ struct StudyFeatureTests {
     await store.receive(\.queueResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func aNewLoadCancelsTheOneInFlight() async {
@@ -452,7 +466,7 @@ struct StudyFeatureTests {
     } withDependencies: { [cards] in
       $0.apiClient.stats = { .plain }
       $0.apiClient.isConfigured = { true }
-      // Only cancellation ends the first load: if the refresh didn't cancel it, the store would finish with it in flight.
+      // Only cancellation ends the first load: if the reload didn't cancel it, the store would finish with it in flight.
       $0.apiClient.dueCards = { _ in
         let load = loads.withValue { $0 += 1; return $0 }
         if load == 1 { try await Task.never() }
@@ -461,12 +475,13 @@ struct StudyFeatureTests {
     }
 
     await store.send(.onAppear)
-    await store.send(.scenePhaseChanged(.active))
+    await store.send(.deckChanged)
     await store.receive(\.queueResponse) {
       $0.ladder = Ladder(stats: .plain)
       $0.cards = [self.cards[1]]
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
     #expect(loads.value == 2)
   }
 
@@ -501,6 +516,7 @@ struct StudyFeatureTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func withoutAServerOrTokenAppearingAsksToConnectWithoutARequest() async {
@@ -555,6 +571,7 @@ struct StudyFeatureTests {
       $0.cards = IdentifiedArray(uniqueElements: self.cards)
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func aRejectedTokenSaysSoInsteadOfOffline() async {
@@ -933,6 +950,7 @@ struct StudyFeatureTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func refreshIsSkippedWhileEditing() async {
@@ -1025,6 +1043,7 @@ struct StudyFeatureTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
     var saved = cards[0]
     saved.setText("a happy accident", for: .back)
     respondToSave.yield(saved)
@@ -1060,6 +1079,7 @@ struct StudyFeatureTests {
       await store.receive(\.ladderResponse) {
         $0.ladder = Ladder(stats: .plain)
       }
+      await store.receive(\.delegate.statsLoaded)
       #expect(reviewed.value == [rating])
     }
   }
@@ -1137,6 +1157,7 @@ struct StudyFeatureTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
     #expect(reviewed.value.map(\.0) == [cards[0].id])
     #expect(reviewed.value.map(\.1) == [rating])
   }
@@ -1218,6 +1239,7 @@ struct StudyFeatureTests {
       $0.ladder = Ladder(stats: .plain)
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
     #expect(store.state.isRevealed && store.state.swipeEase == nil)
   }
 
@@ -1239,6 +1261,7 @@ struct StudyFeatureTests {
       $0.isRevealed = false
       $0.swipeEase = nil
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func aRefreshWithTheSameFirstCardKeepsTheRing() async {
@@ -1257,6 +1280,7 @@ struct StudyFeatureTests {
       $0.ladder = Ladder(stats: .plain)
       $0.cards = [self.cards[0], self.cards[2]]
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func aLoadFailingMidDragClearsTheRing() async {

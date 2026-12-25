@@ -55,22 +55,22 @@ struct AppFeature {
     Scope(\.study, action: \.study) {
       StudyFeature()
     }
-    // Rebuilds the reminder from each new `/stats` Study gets (its foreground load, a rating's ladder): a request of
-    // its own doubled every return to the app, and one sent on the way out hung with the suspended app (backlog 167).
-    .onChange(of: \.study.lastStats) { _, state in
-      guard state.reminderEnabled, let stats = state.study.lastStats else { return .none }
-      return .run { [apiClient, calendar, date, reminderClient, minute = state.reminderMinute] _ in
-        await ReminderSync.sync(
-          stats: stats, isOn: true, minuteOfDay: minute, now: date.now, calendar: calendar, apiClient: apiClient,
-          reminderClient: reminderClient
-        )
-      }
-      .cancellable(id: CancelID.reminder, cancelInFlight: true)
-    }
     Reduce { state, action in
       switch action {
       case .onAppear:
         return .run { [authClient] _ in await authClient.mintWidgetTokenIfMissing() }
+
+      // Each `/stats` Study gets (its foreground load, a rating's ladder) rebuilds the reminder: a request of its own
+      // doubled every return to the app, and one sent on the way out hung with the suspended app (backlog 167).
+      case let .study(.delegate(.statsLoaded(stats))):
+        guard state.reminderEnabled else { return .none }
+        return .run { [apiClient, calendar, date, reminderClient, minute = state.reminderMinute] _ in
+          await ReminderSync.sync(
+            stats: stats, isOn: true, minuteOfDay: minute, now: date.now, calendar: calendar, apiClient: apiClient,
+            reminderClient: reminderClient
+          )
+        }
+        .cancellable(id: CancelID.reminder, cancelInFlight: true)
 
       case .study(.delegate(.deckRequested)):
         state.destination = .deck(DeckFeature.State())

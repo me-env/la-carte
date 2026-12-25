@@ -41,8 +41,10 @@ struct StudyActivityTests {
       $0.cards = IdentifiedArray(uniqueElements: self.cards)
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.send(.deckChanged)
     await store.receive(\.queueResponse)
+    await store.receive(\.delegate.statsLoaded)
     await store.finish()
 
     #expect(
@@ -86,6 +88,7 @@ struct StudyActivityTests {
       $0.cards.removeFirst()
     }
     await store.receive(\.ladderResponse)
+    await store.receive(\.delegate.statsLoaded)
     await store.finish()
 
     #expect(
@@ -207,6 +210,7 @@ struct StudyActivityTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
     await clock.advance(by: .seconds(2))
     await store.receive(\.noticeExpired) {
       $0.notice = nil
@@ -228,6 +232,7 @@ struct StudyActivityTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.finish()
 
     #expect(
@@ -294,6 +299,7 @@ struct StudyActivityTests {
       $0.cards = IdentifiedArray(uniqueElements: self.cards)
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   private func screen(

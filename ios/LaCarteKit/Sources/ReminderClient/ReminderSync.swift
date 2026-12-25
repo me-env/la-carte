@@ -16,8 +16,7 @@ public enum ReminderSync {
       await reminderClient.update(.none)
       return
     }
-    let fetched = if let known { known } else { try? await apiClient.stats() }
-    guard let stats = fetched else {
+    guard let stats = known != nil ? known : try? await apiClient.stats() else {
       if let refreshAt = ReminderPlan.nextRefresh(minuteOfDay: minuteOfDay, after: now, calendar: calendar) {
         await reminderClient.requestRefresh(refreshAt)
       }
