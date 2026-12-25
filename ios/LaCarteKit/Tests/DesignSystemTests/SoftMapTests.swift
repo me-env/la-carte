@@ -17,11 +17,6 @@ struct SoftMapTests {
     EdgeInsets(top: top, leading: x, bottom: bottom, trailing: x)
   }
 
-  /// The place map as the card draws it: the whole frame, with its fades.
-  static func slotViewport(_ frame: CGSize, fades: EdgeInsets) -> Viewport {
-    Viewport(size: frame, insets: fades)
-  }
-
   /// 057's fades on a short web slot (its 128 top fade shrunk to 0.18 · 273): the web's shared cases.
   static let shortWeb = fades(top: 49.14, bottom: 49.14, x: 64)
 
@@ -40,14 +35,14 @@ struct SoftMapTests {
       (CGSize(width: 640, height: 273), Self.shortWeb, (49.14, 64, 87.36)),
     ]
     for (frame, nominal, expected) in cases {
-      let viewport = Self.slotViewport(frame, fades: nominal)
+      let viewport = Viewport(size: frame, insets: nominal)
       Self.expectClose(viewport.insets.top, expected.top, "top in \(frame)")
       Self.expectClose(viewport.insets.bottom, expected.top, "bottom in \(frame)")
       #expect(viewport.insets.leading == expected.side && viewport.insets.trailing == expected.side, "\(frame)")
       Self.expectClose(viewport.fittedScale, expected.s, "s in \(frame)")
     }
     Self.expectClose(
-      Self.slotViewport(CGSize(width: 640, height: 273), fades: Self.shortWeb).revealMargin, 43.68,
+      Viewport(size: CGSize(width: 640, height: 273), insets: Self.shortWeb).revealMargin, 43.68,
       "low margin"
     )
   }
@@ -55,7 +50,7 @@ struct SoftMapTests {
   /// Spec 061: a map card fades 40 pt on every side, even at its shortest (375 × 240, an iPhone SE): `s` = 80, the
   /// reveal margin a quarter of the clear height.
   @Test func theShortestMapCardKeepsItsFades() {
-    let viewport = Self.slotViewport(CGSize(width: 375, height: 240), fades: Theme.Station.mapCardFades)
+    let viewport = Viewport(size: CGSize(width: 375, height: 240), insets: Theme.Station.mapCardFades)
     #expect(viewport.insets == EdgeInsets(top: 40, leading: 40, bottom: 40, trailing: 40))
     Self.expectClose(viewport.fittedScale, 80, "s")
     #expect(viewport.revealMargin == 40)
@@ -90,7 +85,7 @@ struct SoftMapTests {
 
   /// N8: the fitted view doesn't pan, on the whole frame.
   @Test func theFittedViewDoesNotPan() {
-    let fitted = Self.slotViewport(CGSize(width: 402, height: 340), fades: Theme.Station.mapCardFades)
+    let fitted = Viewport(size: CGSize(width: 402, height: 340), insets: Theme.Station.mapCardFades)
     #expect(fitted.panned(by: CGSize(width: 500, height: -500)).center == .zero)
   }
 
@@ -105,7 +100,7 @@ struct SoftMapTests {
       (CGSize(width: 640, height: 273), Self.shortWeb),
     ]
     for (frame, fades) in cases {
-      let viewport = Self.slotViewport(frame, fades: fades)
+      let viewport = Viewport(size: frame, insets: fades)
       let clear = viewport.clear.insetBy(dx: -1e-9, dy: -1e-9)
       for station in Self.map.stations {
         #expect(clear.contains(viewport.point(station.x, station.y)), "\(station.name) in \(frame)")
@@ -126,7 +121,7 @@ struct SoftMapTests {
       (CGSize(width: 640, height: 273), Self.shortWeb, 43.68),
     ]
     for (frame, fades, m) in cases {
-      let viewport = Self.slotViewport(frame, fades: fades).framing(answer: answer, pick: pick)
+      let viewport = Viewport(size: frame, insets: fades).framing(answer: answer, pick: pick)
       Self.expectClose(viewport.revealMargin, m, "margin in \(frame)")
       #expect(viewport.zoom >= 1)
       let margin = viewport.clear.insetBy(dx: m - 1e-9, dy: m - 1e-9)
@@ -155,7 +150,7 @@ struct SoftMapTests {
   @Test func aNearPickZoomsInOnAShortSlot() throws {
     let answer = try #require(Self.map.stations.first { $0.name == "Châtelet" })
     let pick = NetworkMapStation(name: "Near", x: answer.x + 0.02, y: answer.y)
-    let viewport = Self.slotViewport(CGSize(width: 640, height: 273), fades: Self.shortWeb)
+    let viewport = Viewport(size: CGSize(width: 640, height: 273), insets: Self.shortWeb)
       .framing(answer: answer, pick: pick)
     let a = viewport.point(answer.x, answer.y), p = viewport.point(pick.x, pick.y)
     #expect(viewport.zoom > 1)
@@ -170,7 +165,7 @@ struct SoftMapTests {
     let answer = try #require(Self.map.stations.first { $0.name == "Châtelet" })
     let pick = try #require(Self.map.stations.first { $0.name == "Les Halles" })
     let frame = CGSize(width: 402, height: Theme.Station.mapCardHeight)
-    let viewport = Self.slotViewport(frame, fades: Theme.Station.mapCardFades)
+    let viewport = Viewport(size: frame, insets: Theme.Station.mapCardFades)
       .framing(answer: answer, pick: pick)
     let measure = StationMap.Layout.Measure.system(.large)
     func mark(_ station: NetworkMapStation, _ diameter: CGFloat) -> PlaceMap.LabelMark {
@@ -226,7 +221,7 @@ struct SoftMapTests {
   /// AC 9: zooming within a half octave reuses the shapes; crossing into the next rebuilds them once.
   @MainActor @Test func theShapesAreRebuiltPerZoomBucket() {
     let cache = PlaceMap.BaseCache()
-    var viewport = Self.slotViewport(CGSize(width: 390, height: 500), fades: Self.fades(x: 48))
+    var viewport = Viewport(size: CGSize(width: 390, height: 500), insets: Self.fades(x: 48))
     func shape(at zoom: CGFloat) {
       viewport.zoom = zoom
       _ = cache.city(Self.map, unitsPerPt: viewport.unitsPerPt)

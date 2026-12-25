@@ -127,7 +127,7 @@ struct StudyCardView: View {
       locationCard(geo)
     } else if let transit = card.transit, let place = transit.place {
       placeCard(transit, place)
-    } else if card.type == .station, let transit = card.transit, transit.angle == .map, let map = transit.map {
+    } else if let transit = card.transit, let map = stationMap {
       stationMapCard(transit, map)
     } else {
       ScrollViewReader { proxy in
@@ -235,8 +235,12 @@ struct StudyCardView: View {
   private var isPast: Bool { givenRating != nil }
 
   /// Laid out on the map card stage, out of the card's scroll view (`cardContent`).
-  private var isMapCard: Bool {
-    card.geo != nil || card.transit?.place != nil || (card.type == .station && card.transit?.angle == .map && card.transit?.map != nil)
+  private var isMapCard: Bool { card.geo != nil || card.transit?.place != nil || stationMap != nil }
+
+  /// A station map card's map (spec 049): nil unless the card asks on a map and has its payload.
+  private var stationMap: TransitMap? {
+    guard card.type == .station, let transit = card.transit, transit.angle == .map else { return nil }
+    return transit.map
   }
 
   /// A station card draws its strip, roundels or map only with that angle's payload; a place or map card never gets
@@ -515,20 +519,16 @@ struct StudyCardView: View {
   /// a lines ask's name and "?" roundels over its map, filled in place. Read-only, as every station card;
   /// `study.front` wraps the whole card.
   private func stationMapCard(_ transit: Transit, _ map: TransitMap) -> some View {
-    // A hidden, empty sibling keeps `study.front` apart from a single container child (see `station`).
-    VStack(spacing: 0) {
-      MapCardStage {
-        switch map.ask {
-        case .station: noSlot
-        case .lines: lines(transit, gap: Theme.Station.mapTitleGap)
-        }
-        stationMap(map)
-        switch map.ask {
-        case .station: mapAnswer
-        case .lines: noSlot
-        }
+    MapCardStage {
+      switch map.ask {
+      case .station: noSlot
+      case .lines: lines(transit, gap: Theme.Station.mapTitleGap)
       }
-      Color.clear.frame(width: 0, height: 0).accessibilityElement().accessibilityHidden(true)
+      stationMap(map)
+      switch map.ask {
+      case .station: mapAnswer
+      case .lines: noSlot
+      }
     }
     .accessibilityElement(children: .contain)
     .accessibilityActions { cardActions }

@@ -44,7 +44,8 @@ struct MapCardStage: Layout {
     let lift = Theme.Station.placeOpticalLift
     let slot = max(title, answer)
     let height = min(max(stage - 2 * slot - 2 * lift, Theme.Station.mapCardMinHeight), Theme.Station.mapCardHeight)
-    let centred = (stage - height) / 2 - lift
-    return centred >= slot ? (centred, height) : (Theme.Spacing.m + title, height)
+    // Decided on the clamp, not on the centred top: in the shrink band that top equals `slot` up to rounding.
+    let fits = stage - 2 * slot - 2 * lift >= Theme.Station.mapCardMinHeight
+    return fits ? ((stage - height) / 2 - lift, height) : (Theme.Spacing.m + title, height)
   }
 }
