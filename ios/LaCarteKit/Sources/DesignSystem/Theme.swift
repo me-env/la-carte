@@ -254,10 +254,9 @@ public enum Theme {
     public static let geoShore: CGFloat = 1.5
     /// A map card's fades (spec 061): `mapFeather` on all four sides, its full-width frame included.
     public static let mapCardFades = EdgeInsets(top: mapFeather, leading: mapFeather, bottom: mapFeather, trailing: mapFeather)
-    /// With fades, landmark labels lie this far inside a place map's frame, a fade included (spec 057 N10).
+    /// With fades, landmark labels (spec 057 N10) and a station map card's offered names (spec 061 N5) lie this far
+    /// inside a map's frame, a fade included: out of the fade's outer half.
     public static let placeLandmarkInset = Spacing.l
-    /// A station map card's offered names lie this far inside its frame, out of the fade's outer half (spec 061 N5).
-    public static let mapNameInset = Spacing.l
     /// Every map card's map frame height (spec 061): the square cards' side. A short stage shrinks it, never under
     /// `mapCardMinHeight`.
     public static let mapCardHeight = maxWidth

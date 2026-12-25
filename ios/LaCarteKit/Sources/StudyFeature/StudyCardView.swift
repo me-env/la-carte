@@ -125,13 +125,8 @@ struct StudyCardView: View {
   private func cardContent(lift: CGFloat) -> some View {
     if isMapCard {
       // `study.card` names the element it is set on: a container of its own keeps the stage's `study.front` (spec 061
-      // N9). A container whose only child is another container merges into it, so a hidden, empty sibling keeps the
-      // two apart.
-      ZStack {
-        mapCard
-        Color.clear.frame(width: 0, height: 0).accessibilityElement().accessibilityHidden(true)
-      }
-      .accessibilityElement(children: .contain)
+      // N9).
+      mapCard.ownContainer()
     } else {
       ScrollViewReader { proxy in
         ScrollView {
@@ -543,13 +538,9 @@ struct StudyCardView: View {
       switch map.ask {
       case .station:
         mapTitle {
-          // Its own container, as `station`'s: with one child the two would merge.
-          ZStack {
-            askedName(card.fields["name"] ?? "")
-            Color.clear.frame(width: 0, height: 0).accessibilityElement().accessibilityHidden(true)
-          }
-          .accessibilityElement(children: .contain)
-          .accessibilityIdentifier("study.map.answer")
+          askedName(card.fields["name"] ?? "")
+            .ownContainer()
+            .accessibilityIdentifier("study.map.answer")
         } badges: {
           EmptyView()
         }
@@ -776,15 +767,13 @@ struct StudyCardView: View {
 
   /// A map card's answer box (spec 061 N3): one result line, reserved on both faces. `study.back` holds the result.
   private func resultLine<Result: View>(@ViewBuilder _ result: () -> Result) -> some View {
-    // The empty sibling keeps `study.back` a container: with the result as its only child the two would merge.
     ZStack {
       Text("Right").hidden().accessibilityHidden(true)
-      Color.clear.frame(width: 0, height: 0).accessibilityElement().accessibilityHidden(true)
       result()
     }
     .font(Theme.Station.placeResultFont)
     .lineLimit(1)
-    .accessibilityElement(children: .contain)
+    .ownContainer()
     .accessibilityIdentifier("study.back")
   }
 
@@ -806,6 +795,7 @@ struct StudyCardView: View {
         .accessibilityHidden(true)
         .frame(maxWidth: .infinity)
         .overlay(alignment: .bottom) { name().fixedSize(horizontal: false, vertical: true) }
+      // One roundel, so the row follows Dynamic Type.
       TransitLinesRow(lines: [TransitLine(line: "1", color: "#000000", textColor: "#FFFFFF")], revealed: true, roundelIdentifier: "")
         .hidden()
         .accessibilityHidden(true)
@@ -834,7 +824,7 @@ struct StudyCardView: View {
       .balancedLines()
       .contentTransition(reduceMotion ? .identity : .opacity)
       .animation(reduceMotion ? nil : Theme.Motion.standard, value: isRevealed)
-      .accessibilityIdentifier(isRevealed ? "study.back" : "")
+      .accessibilityIdentifier("study.back", isEnabled: isRevealed)
   }
 
   /// A lines card's roundels: "?" each, filled on reveal (spec 039). `study.back`.
@@ -1227,6 +1217,16 @@ extension View {
 
   /// The screen's left edge stays the back swipe's (spec 038): a map's pan never starts there. Set on the map's full
   /// width, before it goes out through the screen's margin, so the strip starts at x = 0 (spec 061 N9).
+  /// An accessibility container of its own, so an identifier set after it names it, not its content. A container
+  /// whose only child is another container merges into it: a hidden, empty sibling keeps the two apart.
+  fileprivate func ownContainer() -> some View {
+    ZStack {
+      self
+      Color.clear.frame(width: 0, height: 0).accessibilityElement().accessibilityHidden(true)
+    }
+    .accessibilityElement(children: .contain)
+  }
+
   fileprivate func backSwipeEdge() -> some View {
     overlay(alignment: .leading) {
       Color.clear.frame(width: Theme.Pop.edge).contentShape(.rect)
