@@ -207,41 +207,21 @@ extension PlaceMap {
 }
 
 /// A place card's map slot (spec 057 decision 1, N8): the space it is given, out to the screen's edges, fading over
-/// `mapFeather` on all four sides as a geo map does (spec 061). `content` gets the fades: the map's `insets`.
+/// `mapFeather` on all four sides as a geo map does, over everything the map draws (spec 061 N4). `content` gets the
+/// fades: the map's `insets`.
 public struct PlaceMapSlot<Content: View>: View {
   let content: (EdgeInsets) -> Content
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   public init(@ViewBuilder content: @escaping (EdgeInsets) -> Content) {
     self.content = content
   }
 
   public var body: some View {
-    GeometryReader { proxy in
-      let frame = CGSize(width: proxy.size.width + 2 * Theme.Spacing.m, height: proxy.size.height)
-      let fades = Theme.Station.mapCardFades
-      content(fades)
-        .frame(width: frame.width, height: frame.height)
-        .mapCardFrame(fades: fades)
-        .overlayPreferenceValue(PlaceMap.RevealRoundels.self) { roundels in
-          PlaceMarks.roundels(roundels, reduceMotion: reduceMotion)
-            .frame(width: frame.width, height: frame.height)
-        }
-        .position(x: frame.width / 2 - Theme.Spacing.m, y: frame.height / 2)
-    }
+    content(Theme.Station.mapCardFades).mapCardFrame()
   }
 }
 
 extension PlaceMap {
-  /// A revealed place card's roundels (spec 057 N13), in the map's frame: its slot draws them opaque, above its fades.
-  struct RevealRoundels: PreferenceKey {
-    static let defaultValue: [StationMap.Layout.Roundel] = []
-
-    static func reduce(value: inout [StationMap.Layout.Roundel], nextValue: () -> [StationMap.Layout.Roundel]) {
-      value += nextValue()
-    }
-  }
-
   /// Everything drawn, from one viewport: animatable, so the reveal framing moves the lines, dots and marks together.
   private struct Drawing: View, Animatable {
     let map: NetworkMap
@@ -260,8 +240,8 @@ extension PlaceMap {
     let hiddenPlaces: [String]
     let measure: StationMap.Layout.Measure
     let reduceMotion: Bool
-    /// A station map card (spec 057 N3, N14): the map drawing fades over `mapFeather` on every edge; its marks, names
-    /// and roundels don't.
+    /// A station map card (spec 061 N4): everything drawn fades over `mapFeather` on every edge, its marks, names and
+    /// roundels too.
     let fadesEdges: Bool
 
     /// `nonisolated`: `Animatable` isn't main-actor isolated, but `View` makes the struct `@MainActor`.
@@ -284,17 +264,12 @@ extension PlaceMap {
       let shownRoundels = roundelView.map { viewport.hasMoved(from: $0) } == true ? [] : roundels
       let city = viewport.fittedScale > 0 ? cache.city(map, unitsPerPt: viewport.unitsPerPt) : nil
       ZStack {
-        let drawing = Canvas { context, _ in
+        Canvas { context, _ in
           drawBase(&context, city: city)
           drawLines(&context)
           drawDots(&context)
         }
         .accessibilityHidden(true)
-        if fadesEdges {
-          drawing.mask(StationMap.featherMask)
-        } else {
-          drawing
-        }
         Canvas { context, _ in drawPlaces(&context, labels.places) }
           .accessibilityHidden(true)
         if let answer, let answerRect = labels.answer {
@@ -327,13 +302,10 @@ extension PlaceMap {
           drawn(at: name.box) { halo(name.name, color: Theme.ink) }
             .transition(reduceMotion ? .identity : .opacity.animation(Theme.Motion.standard))
         }
-        if target != nil {
-          PlaceMarks.roundels(shownRoundels, reduceMotion: reduceMotion)
-        }
+        PlaceMarks.roundels(shownRoundels, reduceMotion: reduceMotion)
       }
       .animation(Theme.Motion.standard, value: answer)
-      // A place card's slot draws them above its fades.
-      .preference(key: RevealRoundels.self, value: target == nil ? shownRoundels : [])
+      .mask { if fadesEdges { StationMap.featherMask } else { Color.black } }
     }
 
     private func point(_ index: Int) -> CGPoint {
