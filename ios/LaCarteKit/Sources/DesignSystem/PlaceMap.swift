@@ -32,7 +32,7 @@ public struct PlaceMap: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   /// `zoom` and `center` set the view it starts from (`Viewport.placeStart` by default); `insets` are the slot's fades
-  /// (`Viewport.fades`), which the fit and the reveal framing keep clear of.
+  /// (`Theme.Station.mapCardFades`), which the fit and the reveal framing keep clear of.
   public init(
     map: NetworkMap, pick: String? = nil, answer: String? = nil, hiddenPlaces: [String] = [],
     insets: EdgeInsets = EdgeInsets(), zoom: CGFloat? = nil, center: CGPoint = .zero,
@@ -206,8 +206,8 @@ extension PlaceMap {
   }
 }
 
-/// A place card's map slot (spec 057 decision 1, N8): the space it is given, out to the screen's edges, fading on all
-/// four sides as a geo map does. `content` gets the fades: the map's `insets`.
+/// A place card's map slot (spec 057 decision 1, N8): the space it is given, out to the screen's edges, fading over
+/// `mapFeather` on all four sides as a geo map does (spec 061). `content` gets the fades: the map's `insets`.
 public struct PlaceMapSlot<Content: View>: View {
   let content: (EdgeInsets) -> Content
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -219,7 +219,7 @@ public struct PlaceMapSlot<Content: View>: View {
   public var body: some View {
     GeometryReader { proxy in
       let frame = CGSize(width: proxy.size.width + 2 * Theme.Spacing.m, height: proxy.size.height)
-      let fades = PlaceMap.Viewport.fades(in: frame, nominal: Theme.Station.mapCardFades(width: frame.width))
+      let fades = Theme.Station.mapCardFades
       content(fades)
         .frame(width: frame.width, height: frame.height)
         .mapCardFrame(fades: fades)
@@ -260,7 +260,7 @@ extension PlaceMap {
     let hiddenPlaces: [String]
     let measure: StationMap.Layout.Measure
     let reduceMotion: Bool
-    /// A station map card (spec 057 N3, N14): the map drawing fades over the square's `mapFeatherFade`; its marks, names
+    /// A station map card (spec 057 N3, N14): the map drawing fades over `mapFeather` on every edge; its marks, names
     /// and roundels don't.
     let fadesEdges: Bool
 
@@ -291,7 +291,7 @@ extension PlaceMap {
         }
         .accessibilityHidden(true)
         if fadesEdges {
-          drawing.mask(StationMap.squareFade)
+          drawing.mask(StationMap.featherMask)
         } else {
           drawing
         }

@@ -379,11 +379,10 @@ struct PlaceMapViewportTests {
     #expect(labels.pick.map(onTrack) == false)
   }
 
-  /// An iPhone 17 Pro's place map slot (spec 057 N15): 402 × 463 pt with its fades.
-  static let phone: Viewport = {
-    let size = CGSize(width: 402, height: 463)
-    return Viewport(size: size, insets: Viewport.fades(in: size, nominal: Theme.Station.mapCardFades(width: 402)))
-  }()
+  /// An iPhone 17 Pro's place map slot (spec 061): 402 × 340 pt with its fades.
+  static let phone = Viewport(
+    size: CGSize(width: 402, height: Theme.Station.mapCardHeight), insets: Theme.Station.mapCardFades
+  )
 
   /// Spec 057 N15, AC 17: a place card starts at `z0 = max(1, max(W, H) / (3.2 · s))`, centred: 1× on an iPhone; a
   /// 640 × 273 slot (`s` = 87.36) at 2.289, the base's ±1.6 reaching both sides.

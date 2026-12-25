@@ -2,7 +2,7 @@ import APIClient
 import SwiftUI
 
 /// The location cards' maps (spec 056) on their own screen: the coast and rivers are blue, which the design-system
-/// gallery's palette check forbids, and six 470 pt maps would make it too tall. Launch with `LA_CARTE_SCREEN=geo-map`.
+/// gallery's palette check forbids, and six full-width maps would make it too tall. Launch with `LA_CARTE_SCREEN=geo-map`.
 public struct GeoMapGallery: View {
   public init() {}
 
@@ -20,7 +20,7 @@ public struct GeoMapGallery: View {
               .font(.meta)
               .foregroundStyle(Theme.secondaryInk)
             entry.map
-              .frame(height: Theme.Station.placeMapHeight)
+              .frame(height: Theme.Station.mapCardHeight)
               .mapCardFrame()
           }
         }
