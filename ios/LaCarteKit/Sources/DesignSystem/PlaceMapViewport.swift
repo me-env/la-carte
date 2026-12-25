@@ -97,10 +97,10 @@ extension PlaceMap {
     /// The reveal framing's margin (spec 057 N4): `framingMargin`, less in a small clear area, so the room left around
     /// the centre is never negative.
     var revealMargin: CGFloat { min(Self.framingMargin, min(clear.width, clear.height) / 4) }
-    /// Where landmark labels must lie (spec 057 N10): with fades, `placeFadeMin` inside the frame, a fade included (a
+    /// Where landmark labels must lie (spec 057 N10): with fades, `placeLandmarkInset` inside the frame, a fade included (a
     /// landmark there keeps its label); without, `placeLabelInset` inside it.
     var landmarkBounds: CGRect {
-      let inset = insets == EdgeInsets() ? Theme.Station.placeLabelInset : Theme.Station.placeFadeMin
+      let inset = insets == EdgeInsets() ? Theme.Station.placeLabelInset : Theme.Station.placeLandmarkInset
       return CGRect(origin: .zero, size: size).insetBy(dx: inset, dy: inset)
     }
 
@@ -146,16 +146,6 @@ extension PlaceMap {
       }
       next.center = CGPoint(x: limit(center.x, mid.x, size.width), y: limit(center.y, mid.y, size.height))
       return next
-    }
-
-    /// A place map's fades in a `frame` with these `nominal` ones (spec 057 N4, N8): the top and bottom shrink with a
-    /// short frame, to `max(placeFadeMin, placeFadeFraction · height)`; the sides stay nominal.
-    public static func fades(in frame: CGSize, nominal: EdgeInsets) -> EdgeInsets {
-      let short = max(Theme.Station.placeFadeMin, Theme.Station.placeFadeFraction * frame.height)
-      var fades = nominal
-      fades.top = min(fades.top, short)
-      fades.bottom = min(fades.bottom, short)
-      return fades
     }
 
     /// A place card's start view (spec 057 N15): centred on the fitted centre, zoomed until the base's ±1.6 square

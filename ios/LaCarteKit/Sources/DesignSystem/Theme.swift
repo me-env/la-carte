@@ -142,10 +142,9 @@ public enum Theme {
     public static let mapRoundelFont = Font.caption.weight(.semibold)
     /// The fade band around the window: −1…1 maps into the square inset by it.
     public static let mapFade: CGFloat = 20
-    /// A square map's roundel inset (spec 057 N7, N11): its roundels sit where the lines cross this far in.
+    /// Every map's fade on each of its four sides (spec 061), and a square map's roundel inset (spec 057 N7, N11): its
+    /// roundels sit where the lines cross this far in.
     public static let mapFeather: CGFloat = 40
-    /// How deep a square map's drawing visibly fades (spec 057 N14): 25 % opaque halfway in, opaque at the end.
-    public static let mapFeatherFade: CGFloat = 48
     /// Between a dot's ring and its label.
     public static let mapLabelGap: CGFloat = 4
     /// What a label keeps clear of other dots, roundels and labels.
@@ -253,28 +252,20 @@ public enum Theme {
     public static let geoRiver: CGFloat = 1.5
     public static let geoBorder: CGFloat = 1.25
     public static let geoShore: CGFloat = 1.5
-    /// A geo map runs the screen's full width and fades into the card on all four sides: this band at the top and
-    /// bottom, `mapCardFadeX` at the sides.
-    public static let mapCardFadeY: CGFloat = 80
-    public static func mapCardFadeX(width: CGFloat) -> CGFloat {
-      min(max(48, 0.1 * width), 112)
-    }
-    /// A short place map's top and bottom fades shrink to this fraction of its height, never under `placeFadeMin`
-    /// (spec 057 N4): the clear area keeps most of the slot.
-    public static let placeFadeFraction: CGFloat = 0.18
-    public static let placeFadeMin: CGFloat = 24
-    /// The four nominal fades of a map card `width` wide.
-    public static func mapCardFades(width: CGFloat) -> EdgeInsets {
-      let x = mapCardFadeX(width: width)
-      return EdgeInsets(top: mapCardFadeY, leading: x, bottom: mapCardFadeY, trailing: x)
-    }
-    /// 054's map height, shrinking to the height left (down to `placeMapMinHeight`) on short screens.
-    public static let placeMapHeight: CGFloat = 470
-    public static let placeMapMinHeight: CGFloat = 240
-    /// Name → map, and map → answer row (054).
+    /// A map card's fades (spec 061): `mapFeather` on all four sides, its full-width frame included.
+    public static let mapCardFades = EdgeInsets(top: mapFeather, leading: mapFeather, bottom: mapFeather, trailing: mapFeather)
+    /// With fades, landmark labels lie this far inside a place map's frame, a fade included (spec 057 N10).
+    public static let placeLandmarkInset = Spacing.l
+    /// Every map card's map frame height (spec 061): the square cards' side. A short stage shrinks it, never under
+    /// `mapCardMinHeight`.
+    public static let mapCardHeight = maxWidth
+    public static let mapCardMinHeight: CGFloat = 240
+    /// A map card's station name → its line badges: one header (spec 061).
+    public static let mapTitleGap = Spacing.m
+    /// Title → map, and map → answer (054, 061).
     public static let placeMapGap = Spacing.l
     public static let placeAnswerGap = Spacing.l
-    /// The name + map pair sits this far above the stage's centre: the optical centre (054).
+    /// A map card's map sits this far above the stage's centre: the optical centre (054, 061).
     public static let placeOpticalLift = Spacing.s
   }
 

@@ -62,7 +62,7 @@ struct StudyCardView: View {
       // Off unless `canRate` (so never while editing); a pan needs movement, so taps pass through.
       .gesture(
         RatingPan(
-          isEnabled: canRate, isScrollable: isCardScrollable && card.transit?.place == nil && card.geo == nil
+          isEnabled: canRate, isScrollable: isCardScrollable && !isMapCard
         ) { start, translation in
           touchDown = start
           reward = nil
@@ -120,13 +120,15 @@ struct StudyCardView: View {
     }
   }
 
-  /// A place or location card's own layout (specs 051, 056), else the card in its scroll view.
+  /// A map card on its stage (spec 061: place, station map, location), else the card in its scroll view.
   @ViewBuilder
   private func cardContent(lift: CGFloat) -> some View {
     if let geo = card.geo {
       locationCard(geo)
     } else if let transit = card.transit, let place = transit.place {
       placeCard(transit, place)
+    } else if card.type == .station, let transit = card.transit, transit.angle == .map, let map = transit.map {
+      stationMapCard(transit, map)
     } else {
       ScrollViewReader { proxy in
         ScrollView {
@@ -232,7 +234,13 @@ struct StudyCardView: View {
 
   private var isPast: Bool { givenRating != nil }
 
-  /// A station card draws its strip, roundels or map only with that angle's payload; a place card never gets here.
+  /// Laid out on the map card stage, out of the card's scroll view (`cardContent`).
+  private var isMapCard: Bool {
+    card.geo != nil || card.transit?.place != nil || (card.type == .station && card.transit?.angle == .map && card.transit?.map != nil)
+  }
+
+  /// A station card draws its strip, roundels or map only with that angle's payload; a place or map card never gets
+  /// here.
   private var drawsStation: Bool {
     guard let transit = card.transit else { return false }
     return transit.angle == .map ? transit.map != nil : transit.angle != .place
@@ -481,9 +489,8 @@ struct StudyCardView: View {
     var isMultiline: Bool { height > twoLines + 1 }
   }
 
-  /// A station card (spec 039): its strip or its lines, or either asked on a map (spec 049), revealed in place; no
-  /// inline edit (AC 23). `study.front` wraps the whole prompt; `study.back` is the revealed name (strip, map) or the
-  /// roundel row (lines), as on the web.
+  /// A station card (spec 039): its strip or its lines, revealed in place; no inline edit (AC 23). `study.front` wraps
+  /// the whole prompt; `study.back` is the revealed name (strip) or the roundel row (lines), as on the web.
   private func station(_ transit: Transit) -> some View {
     // Its own container around the strip's or the lines' one. A container whose only child is another container
     // merges into it (one element, the outer id wins), so a hidden, empty sibling keeps the two apart.
@@ -492,18 +499,9 @@ struct StudyCardView: View {
       case .neighbours:
         TransitStrip(transit: transit, revealed: isRevealed)
       case .lines:
-        lines(transit)
-      case .map:
-        if let map = transit.map {
-          VStack(spacing: Theme.Spacing.l) {
-            stationMap(map)
-            switch map.ask {
-            case .station: mapAnswer
-            case .lines: lines(transit)
-            }
-          }
-        }
-      case .place:
+        lines(transit, gap: Theme.Station.linesGap)
+      case .map, .place:
+        // On the map card stage (`cardContent`).
         EmptyView()
       }
       Color.clear.frame(width: 0, height: 0).accessibilityElement().accessibilityHidden(true)
@@ -513,46 +511,86 @@ struct StudyCardView: View {
     .accessibilityIdentifier("study.front")
   }
 
-  /// A "where is it" map card on its network's map once that is here (spec 052): pan and pinch while hidden, a tap
-  /// reveals, frozen once revealed. Else (a lines ask, no network map yet, or one without the asked station), 049's
-  /// static map, in the same square.
+  /// A station map card (spec 049) on the map card stage (spec 061): a hidden station's map over "?" → its name, or
+  /// a lines ask's name and "?" roundels over its map, filled in place. Read-only, as every station card;
+  /// `study.front` wraps the whole card.
+  private func stationMapCard(_ transit: Transit, _ map: TransitMap) -> some View {
+    // A hidden, empty sibling keeps `study.front` apart from a single container child (see `station`).
+    VStack(spacing: 0) {
+      MapCardStage {
+        switch map.ask {
+        case .station: noSlot
+        case .lines: lines(transit, gap: Theme.Station.mapTitleGap)
+        }
+        stationMap(map)
+        switch map.ask {
+        case .station: mapAnswer
+        case .lines: noSlot
+        }
+      }
+      Color.clear.frame(width: 0, height: 0).accessibilityElement().accessibilityHidden(true)
+    }
+    .accessibilityElement(children: .contain)
+    .accessibilityActions { cardActions }
+    .accessibilityIdentifier("study.front")
+    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    // Fades under the dial while a drag is held, as in the card's scroll view.
+    .opacity(cardTextOpacity)
+    .animation(Theme.Motion.standard, value: swipeEase == nil)
+    .onAppear {
+      if !isPast { store.send(.cardAppeared(card.id)) }
+    }
+    .id(card.id)
+    .transition(.asymmetric(insertion: AnyTransition.opacity.animation(Theme.Motion.standard), removal: .identity))
+  }
+
+  /// A stage slot with nothing in it: no height, no gap.
+  private var noSlot: some View { Color.clear.frame(width: 0, height: 0) }
+
+  /// A "where is it" map card on its network's map once that is here (spec 052): the screen's width, pan and pinch
+  /// while hidden, a tap reveals, frozen once revealed. Else (a lines ask, no network map yet, or one without the asked
+  /// station), 049's static map, a square centred in the same band.
   @ViewBuilder
   private func stationMap(_ map: TransitMap) -> some View {
     if map.ask == .station, let zoom = map.zoom, let network = store.networkMaps[zoom.version],
       network.stations.contains(where: { $0.name == map.stations.first?.name })
     {
       PlaceMap(map: network, card: map, frozen: isRevealed) { sendAnimated(.cardTapped) }
-        .frame(width: Theme.Station.maxWidth, height: Theme.Station.maxWidth)
+        .clipped()
+        .padding(.horizontal, -Theme.Spacing.m)
         .id(card.id)
+        .backSwipeEdge()
     } else {
-      StationMap(map: map, revealed: isRevealed)
+      // A short stage's band is under 340: the fixed square scales down into it.
+      GeometryReader { proxy in
+        StationMap(map: map, revealed: isRevealed)
+          .scaleEffect(min(1, proxy.size.height / Theme.Station.maxWidth))
+          .frame(width: proxy.size.width, height: proxy.size.height)
+      }
     }
   }
 
-  /// A place card (spec 051): the station's name and filled roundels, the network's map in the height left, then the
-  /// result line, its row reserved on both faces so nothing moves on reveal. Out of the card's scroll view: the map
-  /// pans. `study.front` wraps the name, roundels and map; `study.back` is the result line.
+  /// A place card (spec 051) on the map card stage (spec 061): the station's name and filled roundels, the network's
+  /// map, then the result line, its row reserved on both faces so nothing moves on reveal. The map pans.
+  /// `study.front` wraps the card; `study.back` is the result line.
   private func placeCard(_ transit: Transit, _ place: TransitPlace) -> some View {
-    // 12 pt plus the result line's leading above its capitals: 16 pt from the map's frame to the text.
-    VStack(spacing: Theme.Spacing.s + Theme.Spacing.xs) {
-      VStack(spacing: Theme.Spacing.l) {
-        VStack(spacing: Theme.Station.linesGap) {
-          // Recedes on reveal, as every card's question (spec 017 #17).
-          Text(place.station)
-            .font(.cardFace)
-            .animation(Theme.Motion.standard) { $0.foregroundStyle(isRevealed ? Theme.recededInk : Theme.ink) }
-            .multilineTextAlignment(.center)
-            .balancedLines()
-            .accessibilityIdentifier("study.place.station")
-          TransitLinesRow(lines: transit.lines, revealed: true, roundelIdentifier: "study.lines.roundel")
-            .frame(maxWidth: Theme.Station.maxWidth)
-        }
-        placeMap(place)
+    MapCardStage {
+      VStack(spacing: Theme.Station.mapTitleGap) {
+        // Recedes on reveal, as every card's question (spec 017 #17).
+        Text(place.station)
+          .font(.cardFace)
+          .animation(Theme.Motion.standard) { $0.foregroundStyle(isRevealed ? Theme.recededInk : Theme.ink) }
+          .multilineTextAlignment(.center)
+          .balancedLines()
+          .accessibilityIdentifier("study.place.station")
+        TransitLinesRow(lines: transit.lines, revealed: true, roundelIdentifier: "study.lines.roundel")
+          .frame(maxWidth: Theme.Station.maxWidth)
       }
-      .accessibilityElement(children: .contain)
-      .accessibilityIdentifier("study.front")
+      placeMap(place)
       placeResult(place)
     }
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("study.front")
     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     // The answering tap: picking a dot reveals the card at once.
     .sensoryFeedback(.impact(weight: .medium, intensity: 1), trigger: isPast ? nil : store.placePick) { _, new in
@@ -582,10 +620,7 @@ struct StudyCardView: View {
         }
       }
     }
-    // The screen's left edge stays the back swipe's (spec 038): the map's pan never starts there.
-    .overlay(alignment: .leading) {
-      Color.clear.frame(width: Theme.Pop.edge).contentShape(.rect)
-    }
+    .backSwipeEdge()
   }
 
   /// A map's slot: `content` once it has its map, else the error and a retry when it failed, else a spinner.
@@ -613,40 +648,27 @@ struct StudyCardView: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
-  /// A location card (spec 056) in 054's layout: on a place-it card the name over the map, on a name-it card the map
-  /// alone with its marker; the pair centred in the stage and lifted to the optical centre, the answer row hanging
-  /// under the map, so nothing moves on reveal. Out of the card's scroll view: the map pans. `study.front` wraps the
-  /// name and the map; `study.back` is the answer row.
+  /// A location card (spec 056) on the map card stage (spec 061): on a place-it card the name over the map, on a
+  /// name-it card the map alone with its marker; the answer row under the map, reserved on both faces, so nothing moves
+  /// on reveal. The map pans. `study.front` wraps the card; `study.back` is the answer row.
   private func locationCard(_ geo: Geo) -> some View {
-    VStack(spacing: 0) {
-      Spacer(minLength: 0)
-      // A hidden copy of the answer row above balances the real one under the map: the pair stays centred, and
-      // nothing moves on reveal (both grow alike). Siblings, so `study.back` stays out of `study.front`.
-      geoAnswer(geo)
-        .hidden()
-        .accessibilityHidden(true)
-        .padding(.bottom, Theme.Station.placeAnswerGap)
-      VStack(spacing: Theme.Station.placeMapGap) {
-        if geo.angle == .place {
-          // Recedes on reveal, as every card's question (spec 017 #17).
-          Text(card.fields["name"] ?? "")
-            .font(.cardFace)
-            .animation(Theme.Motion.standard) { $0.foregroundStyle(isRevealed ? Theme.recededInk : Theme.ink) }
-            .multilineTextAlignment(.center)
-            .balancedLines()
-            .accessibilityIdentifier("study.geo.name")
-        }
-        geoMap(geo)
-          .frame(minHeight: Theme.Station.placeMapMinHeight, maxHeight: Theme.Station.placeMapHeight)
+    MapCardStage {
+      if geo.angle == .place {
+        // Recedes on reveal, as every card's question (spec 017 #17).
+        Text(card.fields["name"] ?? "")
+          .font(.cardFace)
+          .animation(Theme.Motion.standard) { $0.foregroundStyle(isRevealed ? Theme.recededInk : Theme.ink) }
+          .multilineTextAlignment(.center)
+          .balancedLines()
+          .accessibilityIdentifier("study.geo.name")
+      } else {
+        noSlot
       }
-      .accessibilityElement(children: .contain)
-      .accessibilityIdentifier("study.front")
-      .layoutPriority(1)
+      geoMap(geo)
       geoAnswer(geo)
-        .padding(.top, Theme.Station.placeAnswerGap)
-      Spacer(minLength: 0)
     }
-    .padding(.bottom, 2 * Theme.Station.placeOpticalLift)
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("study.front")
     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     // Dropping and moving the pin; confirming is felt with the inhale's release (`StudyView`).
     .sensoryFeedback(.impact(weight: .light), trigger: isPast ? nil : store.geoPin) { _, new in new != nil }
@@ -673,10 +695,7 @@ struct StudyCardView: View {
       }
     }
     .mapCardFrame()
-    // The screen's left edge stays the back swipe's (spec 038): the map's pan never starts there.
-    .overlay(alignment: .leading) {
-      Color.clear.frame(width: Theme.Pop.edge).contentShape(.rect)
-    }
+    .backSwipeEdge()
   }
 
   /// The pin to draw: the user's while hidden; once revealed, the confirmed pick unless it was right (it fades out as
@@ -752,9 +771,9 @@ struct StudyCardView: View {
     .accessibilityIdentifier("study.back")
   }
 
-  /// The station's name over a "?" roundel per line, filled on reveal (spec 039).
-  private func lines(_ transit: Transit) -> some View {
-    VStack(spacing: Theme.Station.linesGap) {
+  /// The station's name `gap` over a "?" roundel per line, filled on reveal (spec 039).
+  private func lines(_ transit: Transit, gap: CGFloat) -> some View {
+    VStack(spacing: gap) {
       // Recedes on reveal, as every card's question (spec 017 #17).
       Text(card.fields["name"] ?? "")
         .font(.cardFace)
@@ -1179,6 +1198,13 @@ extension View {
       .balancedLines(alignment == .center && balance)
       .frame(width: width, alignment: frameAlignment)
       .frame(maxWidth: isBlock ? nil : .infinity, alignment: frameAlignment)
+  }
+
+  /// The screen's left edge stays the back swipe's (spec 038): a map's pan never starts there.
+  fileprivate func backSwipeEdge() -> some View {
+    overlay(alignment: .leading) {
+      Color.clear.frame(width: Theme.Pop.edge).contentShape(.rect)
+    }
   }
 }
 
