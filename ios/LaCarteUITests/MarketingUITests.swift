@@ -433,15 +433,26 @@ final class MarketingUITests: XCTestCase {
     return card
   }
 
-  /// A rest in the App Preview: lets the screen settle (longer than the cut keeps), then attaches `hold-<name>`, the
-  /// cut's marker.
+  /// A rest in the App Preview: lets the screen settle, waits until two screenshots 0.3 s apart are identical (a loaded
+  /// CI runner draws seconds late), attaches `hold-<name>`, the cut's marker, then keeps the screen `seconds` more, so
+  /// the recording rests at least that long on the marked screen (longer than the cut keeps) even when it only came to
+  /// rest at the mark (CI 51742030605: "done" rested 0.27 s before `terminate`).
   @MainActor
   private func holdMark(_ name: String, settle seconds: TimeInterval = 2.0) {
     settle(seconds)
-    let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+    var shot = XCUIScreen.main.screenshot()
+    let still = poll(timeout: 10) {
+      settle(0.3)
+      let next = XCUIScreen.main.screenshot()
+      defer { shot = next }
+      return next.pngRepresentation == shot.pngRepresentation
+    }
+    if !still { print("hold-\(name): the screen still moves after 10 s") }
+    let attachment = XCTAttachment(screenshot: shot)
     attachment.name = "hold-\(name)"
     attachment.lifetime = .keepAlways
     add(attachment)
+    settle(seconds)
   }
 
   /// A right thumb's "Got it" swipe: touch down low on the card's right half (a different spot per `variant`), a
