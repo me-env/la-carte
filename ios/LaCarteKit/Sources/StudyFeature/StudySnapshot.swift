@@ -35,6 +35,9 @@ extension StudyFeature.State {
     static func == (_: Self, _: Self) -> Bool { true }
   }
 
+  /// The stats Study last loaded (nil before any, or signed out), so the app needs no `/stats` of its own (backlog 167).
+  public var lastStats: DeckStats? { saved.value?.stats }
+
   /// What the snapshot shows before the first answer (spec 040 decision 7): its cards, provisional; else caught up
   /// (promoted at once if its upcoming cards are due by `now`) or empty, as its stats say.
   mutating func restore(_ snapshot: StudySnapshot, now: Date) {

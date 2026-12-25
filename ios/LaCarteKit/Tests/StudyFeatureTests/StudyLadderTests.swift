@@ -129,6 +129,28 @@ struct StudyLadderTests {
     }
   }
 
+  /// Backlog 167: the ladder fetched after a rating must not stay in flight while the app is suspended.
+  @Test func goingToTheBackgroundCancelsTheLadderInFlight() async {
+    let store = TestStore(initialState: studying(cards, ladder: stats(reviews: (1, 3)))) {
+      StudyFeature()
+    } withDependencies: { [cards] in
+      $0.apiClient.review = { _, _ in Reviewed(card: cards[0]) }
+      // Only cancellation ends it: uncancelled, the store would finish with it in flight.
+      $0.apiClient.stats = { try await Task.never() }
+    }
+
+    await store.send(.ratingTapped(.good)) {
+      $0.isReviewing = true
+    }
+    await store.receive(\.reviewResponse) {
+      $0.history = [.init(card: cards[0], rating: .good)]
+      $0.isReviewing = false
+      $0.isRevealed = false
+      $0.cards.removeFirst()
+    }
+    await store.send(.scenePhaseChanged(.background))
+  }
+
   @Test func aRatingThatCompletesNoStepShowsNoNotice() async {
     let after = stats(reviews: (2, 3))
     let store = TestStore(initialState: studying(cards, ladder: stats(reviews: (1, 3)))) {

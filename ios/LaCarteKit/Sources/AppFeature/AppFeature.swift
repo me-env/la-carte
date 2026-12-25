@@ -39,7 +39,6 @@ struct AppFeature {
 
   enum Action {
     case onAppear
-    case scenePhaseChanged(ScenePhase)
     case study(StudyFeature.Action)
     case destination(PresentationAction<Destination.Action>)
   }
@@ -50,27 +49,28 @@ struct AppFeature {
   @Dependency(\.date) var date
   @Dependency(\.reminderClient) var reminderClient
 
+  private enum CancelID { case reminder }
+
   var body: some ReducerOf<Self> {
     Scope(\.study, action: \.study) {
       StudyFeature()
+    }
+    // Rebuilds the reminder from each new `/stats` Study gets (its foreground load, a rating's ladder): a request of
+    // its own doubled every return to the app, and one sent on the way out hung with the suspended app (backlog 167).
+    .onChange(of: \.study.lastStats) { _, state in
+      guard state.reminderEnabled, let stats = state.study.lastStats else { return .none }
+      return .run { [apiClient, calendar, date, reminderClient, minute = state.reminderMinute] _ in
+        await ReminderSync.sync(
+          stats: stats, isOn: true, minuteOfDay: minute, now: date.now, calendar: calendar, apiClient: apiClient,
+          reminderClient: reminderClient
+        )
+      }
+      .cancellable(id: CancelID.reminder, cancelInFlight: true)
     }
     Reduce { state, action in
       switch action {
       case .onAppear:
         return .run { [authClient] _ in await authClient.mintWidgetTokenIfMissing() }
-
-      // Back in the app or leaving it after a session: rebuild the reminder from fresh stats.
-      case .scenePhaseChanged(.active), .scenePhaseChanged(.background):
-        guard state.reminderEnabled else { return .none }
-        return .run { [apiClient, calendar, date, reminderClient, minute = state.reminderMinute] _ in
-          await ReminderSync.sync(
-            isOn: true, minuteOfDay: minute, now: date.now, calendar: calendar, apiClient: apiClient,
-            reminderClient: reminderClient
-          )
-        }
-
-      case .scenePhaseChanged:
-        return .none
 
       case .study(.delegate(.deckRequested)):
         state.destination = .deck(DeckFeature.State())

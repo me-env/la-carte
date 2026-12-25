@@ -393,63 +393,79 @@ struct AppFeatureTests {
     }
   }
 
-  /// Spec 055 AC 11: back in the app and leaving it, the reminder is rebuilt from fresh stats.
-  @Test func foregroundAndBackgroundSyncTheReminder() async {
-    let updates = LockIsolated<[ReminderPlan]>([])
+  /// Backlog 167: a return to the app sends one `/cards/due` and one `/stats`, and the reminder is rebuilt from
+  /// Study's stats (spec 055 AC 11).
+  @Test func aForegroundSendsOneQueueLoadAndTheReminderReusesItsStats() async {
+    let card = [Card].fixtures[0]
     let stats = Self.reminderStats
+    let requests = LockIsolated<[String]>([])
+    let updates = LockIsolated<[ReminderPlan]>([])
     var state = AppFeature.State()
     state.$reminderEnabled.withLock { $0 = true }
     let store = TestStore(initialState: state) {
       AppFeature()
     } withDependencies: {
       $0.apiClient.isConfigured = { true }
-      $0.apiClient.stats = { stats }
+      $0.apiClient.dueCards = { _ in
+        requests.withValue { $0.append("/cards/due") }
+        return [card]
+      }
+      $0.apiClient.stats = {
+        requests.withValue { $0.append("/stats") }
+        return stats
+      }
       $0.calendar = Self.paris
       $0.date.now = Self.now
       $0.reminderClient.permission = { .authorized }
       $0.reminderClient.update = { plan in updates.withValue { $0.append(plan) } }
     }
 
-    await store.send(.scenePhaseChanged(.active))
-    await store.send(.scenePhaseChanged(.inactive))
-    await store.send(.scenePhaseChanged(.background))
+    await store.send(\.study.scenePhaseChanged, .active)
+    await store.receive(\.study.queueResponse) {
+      $0.study.ladder = Ladder(stats: stats)
+      $0.study.cards = [card]
+      $0.study.phase = .studying
+    }
     await store.finish()
+    #expect(requests.value.sorted() == ["/cards/due", "/stats"])
     let plan = ReminderPlan.plan(
       stats: stats, isOn: true, permission: .authorized, minuteOfDay: 20 * 60, now: Self.now, calendar: Self.paris
     )
     let eightPM = Self.paris.date(bySettingHour: 20, minute: 0, second: 0, of: Self.now)!
     #expect(plan.reminder == StreakReminder(date: eightPM, streak: 12))
-    #expect(updates.value == [plan, plan])
+    #expect(updates.value == [plan])
   }
 
-  /// Spec 055 AC 11: offline, the pending reminder stays as it is; only the next refresh is requested.
-  @Test func aStatsFailureLeavesTheReminderAlone() async {
-    struct Offline: Error {}
-    let refreshes = LockIsolated<[Date]>([])
+  /// Backlog 167: leaving the app sends no request (it would hang with the suspended app); the reminder already
+  /// follows the last stats Study loaded.
+  @Test func goingToTheBackgroundSendsNoRequest() async {
     var state = AppFeature.State()
     state.$reminderEnabled.withLock { $0 = true }
-    let store = TestStore(initialState: state) {
+    // `apiClient.stats` and `reminderClient` stay unimplemented: any call fails the test.
+    let store = TestStore(initialState: state) { AppFeature() }
+
+    await store.send(\.study.scenePhaseChanged, .inactive)
+    await store.send(\.study.scenePhaseChanged, .background)
+  }
+
+  /// Spec 055 AC 2: with the switch off, new stats neither read the permission nor schedule anything.
+  @Test func withTheReminderOffTheAppDoesNothing() async {
+    let card = [Card].fixtures[0]
+    let stats = Self.reminderStats
+    let store = TestStore(initialState: AppFeature.State()) {
       AppFeature()
     } withDependencies: {
       $0.apiClient.isConfigured = { true }
-      $0.apiClient.stats = { throw Offline() }
-      $0.calendar = Self.paris
-      $0.date.now = Self.now
-      $0.reminderClient.permission = { .authorized }
-      $0.reminderClient.requestRefresh = { date in refreshes.withValue { $0.append(date) } }
+      $0.apiClient.dueCards = { _ in [card] }
+      $0.apiClient.stats = { stats }
     }
 
-    await store.send(.scenePhaseChanged(.active))
-    await store.finish()
-    #expect(refreshes.value == [Self.paris.date(bySettingHour: 19, minute: 0, second: 0, of: Self.now)!])
-  }
-
-  /// Spec 055 AC 2: with the switch off, launching neither reads the permission nor schedules anything.
-  @Test func withTheReminderOffTheAppDoesNothing() async {
-    let store = TestStore(initialState: AppFeature.State()) { AppFeature() }
-
-    await store.send(.scenePhaseChanged(.active))
-    await store.send(.scenePhaseChanged(.background))
+    await store.send(\.study.onAppear)
+    await store.receive(\.study.queueResponse) {
+      $0.study.ladder = Ladder(stats: stats)
+      $0.study.cards = [card]
+      $0.study.phase = .studying
+    }
   }
 
   static let paris: Calendar = {

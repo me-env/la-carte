@@ -200,6 +200,10 @@ public struct DeckFeature {
       case .onAppear, .scenePhaseChanged(.active):
         return loadNotes(&state)
 
+      // Left in flight, a load is suspended with the app and times out minutes later (backlog 167); `.active` reloads.
+      case .scenePhaseChanged(.background):
+        return .cancel(id: CancelID.load)
+
       case .scenePhaseChanged:
         return .none
 

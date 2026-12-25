@@ -397,9 +397,10 @@ public struct StudyFeature {
         return .merge(.cancel(id: CancelID.autoRefresh), cancelLoad(&state))
 
       case .scenePhaseChanged(.background):
-        // A load failing while suspended must not greet the return with an error (spec 059).
+        // A load failing while suspended must not greet the return with an error (spec 059). A request left in flight
+        // is suspended with the app and times out minutes later (backlog 167); `.active` reloads the queue and stats.
         if state.phase == .offline { state.phase = .loading }
-        return .merge(.cancel(id: CancelID.autoRefresh), cancelLoad(&state))
+        return .merge(.cancel(id: CancelID.autoRefresh), .cancel(id: CancelID.ladder), cancelLoad(&state))
 
       case .scenePhaseChanged:
         return .none
