@@ -11,11 +11,9 @@ export const mapMetrics = {
   side: 340,
   /** The fade band: the window −1…1 maps into the square inset by it (300 px across, 150 px per unit). */
   fade: 20,
-  /** The roundel inset (spec 057 N7, N11, iOS `mapFeather`): the roundels sit where their line crosses this far in. */
+  /** The feather (spec 061, iOS `mapFeather`): the drawing fades over the square's outer 40 px, 0 → 0.25 at half → 1,
+   *  scaled with the side (N14's stops); the roundels sit where their line crosses this far in (spec 057 N7, N11). */
   feather: 40,
-  /** The visible fade (N14, iOS `mapFeatherFade`): the drawing fades over the square's outer 48 px, 0 → 0.25 at half
-   *  → 1, scaled with the side. */
-  featherFade: 48,
   stroke: 5,
   casing: 1.5,
   dot: 12,

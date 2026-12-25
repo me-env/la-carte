@@ -13,7 +13,7 @@
     hitTest,
     mapCardLabels,
     mapCardRoundels,
-    mapSlot,
+    placeFades,
     markRect,
     pinned,
     PLACE_BASE_CLEAR,
@@ -36,7 +36,6 @@
     startViewport,
     stationNamed,
     svgTransform,
-    tallFades,
     toScreen,
     toUnit,
     unitPath,
@@ -75,11 +74,11 @@
   // `onmaptap` (the card reveals); `frozen` once revealed. A place card starts zoomed to fill a wide slot (N15) and gets
   // its edge roundels once its reveal framing has settled (N13).
   //
-  // Its edges fade to the paper (spec 057): `edge="tall"` (a place card) is 056's frame, two nested CSS masks whose
-  // fades (`mapSlot`, shorter on a short frame) are CSS variables set here; the fitted view sits in the clear area, and
-  // the roundels sit above the masks in a second SVG. `edge="square"` (a station map card) fades over its outer 48 px
-  // (`mapMetrics.featherFade`, N14), two nested SVG masks on the drawing only (base, tracks, dots): the target, names,
-  // roundels and landmarks stay opaque. The base is shaped
+  // Its edges fade to the paper over 40 px (specs 057, 061): `edge="place"` (a place card) by two nested CSS masks
+  // (`map-fade-y`, `map-fade-x`, = `placeFades`); the fitted view sits in the clear area inside them, and the roundels
+  // sit above the masks in a second SVG. `edge="station"` (a station map card) by two nested SVG masks on the drawing
+  // only (base, tracks, dots; `mapMetrics.feather`, N14's stops): the target, names, roundels and landmarks stay
+  // opaque. The base is shaped
   // for the zoom bucket (`shapeCityBase`): parks, roads, then flat water over them (N6); its straight ±1.6 clip fades
   // to the paper from ±1.2 under four gradient rects in unit coordinates, under the tracks (N8).
   let {
@@ -121,24 +120,12 @@
     onmaptap?: () => void;
     testid?: string;
     label?: string;
-    /** How its edges fade to the paper: a place card's tall frame, or a station map card's square. */
-    edge?: "tall" | "square";
+    /** How its edges fade to the paper: a place card's frame, or a station map card's. */
+    edge?: "place" | "station";
   } = $props();
 
   const still = $derived(frozen ?? revealed);
-  /** Tailwind's `md`: the tall frame's top fade is 128 px from it (056's Paris map). */
-  const WIDE = "(min-width: 48rem)";
   const id = $props.id();
-
-  /** The tall frame's masks: its fades (N4), as the `map-fade-*` variables. */
-  function tallMasks(node: HTMLElement) {
-    if (!frame.fades) return;
-    const { fades } = mapSlot(frame);
-    const px = (name: string, value: number) => node.style.setProperty(name, `${value}px`);
-    px("--map-fade-top", fades.top);
-    px("--map-fade-bottom", fades.bottom);
-    px("--map-fade-x", fades.left);
-  }
 
   let svg: SVGSVGElement | undefined = $state();
   let frame = $state<Frame>({ width: 0, height: 0 });
@@ -169,7 +156,10 @@
     { side: "top", x: -reach, y: -reach, width: 2 * reach, height: band, from: [0, 0], to: [0, 1] },
     { side: "bottom", x: -reach, y: reach - band, width: 2 * reach, height: band, from: [0, 1], to: [0, 0] },
   ] as const;
-  const drawnFades = $derived(edge === "tall" ? baseFades : []);
+  const drawnFades = $derived(edge === "place" ? baseFades : []);
+  /** A station map card's feather (spec 061): 40 px of 340, scaled with the frame's shorter side, as a share of each
+   *  axis (the frame is the stage's width by the map card's height). */
+  const feather = $derived((mapMetrics.feather * Math.min(frame.width, frame.height)) / mapMetrics.side);
 
   $effect(() => {
     if (!svg) return;
@@ -177,8 +167,7 @@
     const measure = () => {
       const box = el.getBoundingClientRect();
       const size = { width: box.width, height: box.height };
-      // `md` is read on each resize, never subscribed to: crossing it always resizes the frame too.
-      frame = edge === "tall" ? { ...size, fades: tallFades(box.width, matchMedia(WIDE).matches) } : size;
+      frame = edge === "place" ? { ...size, fades: placeFades } : size;
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -569,9 +558,9 @@
   {/if}
 {/snippet}
 
-{#if edge === "tall"}
+{#if edge === "place"}
   <!-- Two nested masks, one per axis (no mask-composite: WebKit ignores it). -->
-  <div class="absolute inset-0 map-fade-y" {@attach tallMasks}>
+  <div class="absolute inset-0 map-fade-y">
     <div class="absolute inset-0 map-fade-x">
       {@render drawing()}
     </div>
@@ -611,10 +600,10 @@
           <stop offset="1" class="stop-place-paper" stop-opacity="0" />
         </linearGradient>
       {/each}
-      {#if edge === "square"}
-        <!-- 48 px of 340, scaled with the square: 0, 0.25 at half, 1 (N14). -->
-        {#each [["h", "1", "0"], ["v", "0", "1"]] as const as [axis, x2, y2] (axis)}
-          {@const f = mapMetrics.featherFade / mapMetrics.side}
+      {#if edge === "station" && frame.width > 0}
+        <!-- The feather: 0, 0.25 at half, 1 (N14). -->
+        {#each [["h", "1", "0", frame.width], ["v", "0", "1", frame.height]] as const as [axis, x2, y2, length] (axis)}
+          {@const f = feather / length}
           <linearGradient id="{id}-{axis}" x1="0" y1="0" {x2} {y2}>
             {#each featherStops(f) as [offset, opacity], i (i)}
               <stop {offset} stop-color="white" stop-opacity={opacity} />
@@ -628,9 +617,9 @@
     </defs>
 
     <g aria-hidden="true">
-      <!-- The drawing: faded over the square's outer 48 px on a station map card. -->
-      <g mask={edge === "square" ? `url(#${id}-mask-v)` : undefined}>
-        <g mask={edge === "square" ? `url(#${id}-mask-h)` : undefined}>
+      <!-- The drawing: faded over its outer 40 px on a station map card. -->
+      <g mask={edge === "station" ? `url(#${id}-mask-v)` : undefined}>
+        <g mask={edge === "station" ? `url(#${id}-mask-h)` : undefined}>
           <g transform={svgTransform(viewport, frame)}>
             {#each parks as d, i (i)}
               <path class="fill-map-park" fill-rule="evenodd" {d} />

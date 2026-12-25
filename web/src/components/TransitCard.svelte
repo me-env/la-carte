@@ -4,6 +4,7 @@
   import { mapLabel } from "../lib/transitMap";
   import type { Card, NetworkMap } from "../lib/types";
   import LineRoundel from "./LineRoundel.svelte";
+  import MapCardStage from "./MapCardStage.svelte";
   import PlaceMap from "./PlaceMap.svelte";
   import StationMap from "./StationMap.svelte";
 
@@ -13,14 +14,15 @@
   // nothing moves). `lines`: the station's name over one roundel per line, empty until revealed.
   // The line colours are SVG attributes (data, not tokens); the SVG sizes come from `metrics`, the boxes from the
   // classes: stop rows min-h-14 (56 px; 48 from md, so a 5-stop strip fits Study's 600 px column), termini rows
-  // min-h-11 (44), the dot column w-9 (36). `map` (spec 049): either question on a small map of the area, the "?" or
-  // the lines block under it; no inline edit (CardFace), the Study menu carries the map's attribution. A map card
-  // without its `map` falls back to the card's text sides. `place` (spec 051): the name and its filled roundels, the
-  // network's map filling the rest of the stage at its full width, fading to the paper on all sides (spec 057), the
+  // min-h-11 (44), the dot column w-9 (36). The map cards share one stage (`MapCardStage`, spec 061): title, map,
+  // answer. `map` (spec 049): either question on a small map of the area; asking the lines, the lines block above it,
+  // asking the station, the "?" under it; no inline edit (CardFace), the Study menu carries the map's attribution. A
+  // map card without its `map` falls back to the card's text sides. `place` (spec 051): the name and its filled
+  // roundels, the network's map at the stage's full width, fading to the paper on all sides (specs 057, 061), the
   // result line's row under it (reserved on both faces); while the map loads a spinner, on failure "Try again". A tap
   // on a dot answers at once (it never pends). A `map` card asking for the station with `map.zoom` (spec 052): once the
-  // network's map is loaded, the place map in 049's square, started on the card's window, a tap on it reveals; until
-  // then (or on failure, or without `zoom`) 049's static map.
+  // network's map is loaded, the place map in the map card's frame, started on the card's window, a tap on it
+  // reveals; until then (or on failure, or without `zoom`) 049's static map.
   let {
     card,
     revealed,
@@ -84,10 +86,11 @@
   </div>
 {/snippet}
 
-<!-- The lines card's block: the station's name over one roundel per line (also under a lines map). -->
-{#snippet linesBlock()}
+<!-- The lines card's block: the station's name over one roundel per line, 28 px apart (039); a lines map's title, 16 px
+     apart (spec 061: one header). -->
+{#snippet linesBlock(onMap: boolean)}
   <div
-    class="flex flex-col items-center gap-7"
+    class={["flex flex-col items-center", onMap ? "gap-4" : "gap-7"]}
     role="group"
     aria-label={linesLabel(name, transit.lines, revealed)}
     data-testid="study.lines"
@@ -116,78 +119,98 @@
   </div>
 {/snippet}
 
-<div
-  class={[
-    "mx-auto w-full",
-    transit.angle === "place" && transit.place && place
-      ? "flex flex-col self-stretch"
-      : transit.angle === "neighbours"
-        ? "max-w-strip"
-        : "max-w-card",
-  ]}
-  data-testid="study.front"
->
-  {#if transit.angle === "place" && transit.place && place}
-    {@const map = place.map}
-    {@const result = map && revealed ? resultText(map, transit.place.station, place.pick) : ""}
-    <div class="flex flex-col items-center gap-4">
-      <p
-        class={[
-          "text-center text-card-1 font-medium tracking-title text-balance card-wrap transition-colors",
-          revealed ? "text-ink-receded" : "text-ink",
-        ]}
-        data-testid="study.place.station"
+<!-- A lines map's title (spec 061): the lines block, above the map. -->
+{#snippet linesTitle()}
+  {@render linesBlock(true)}
+{/snippet}
+
+<!-- A station map's answer: "?" and the name share one cell sized for the larger, so nothing moves on reveal; they
+     cross-fade. -->
+{#snippet stationAnswer()}
+  <p class="mx-auto grid w-full max-w-card text-center font-medium text-ink" data-testid="study.map.answer">
+    <span class="invisible col-start-1 row-start-1 text-card-3 text-balance card-wrap" aria-hidden="true">
+      {name}
+    </span>
+    <span class="invisible col-start-1 row-start-1 text-card-1" aria-hidden="true">?</span>
+    {#if revealed}
+      <span class="col-start-1 row-start-1 animate-fade-out self-center text-card-1 opacity-0" aria-hidden="true">
+        ?
+      </span>
+      <span
+        class="col-start-1 row-start-1 animate-fade-in self-center text-card-3 text-balance card-wrap"
+        data-testid="study.back"
       >
         {name}
-      </p>
-      <div class="flex flex-wrap justify-center gap-2" role="group" aria-label="Lines">
-        {#each transit.lines as line (line.line)}
-          <LineRoundel {line} size={44} testid="study.lines.roundel" />
-        {/each}
+      </span>
+    {:else}
+      <span class="col-start-1 row-start-1 self-center text-card-1">?</span>
+    {/if}
+  </p>
+{/snippet}
+
+{#if transit.angle === "place" && transit.place && place}
+  {@const station = transit.place}
+  {@const result = place.map && revealed ? resultText(place.map, station.station, place.pick) : ""}
+  <MapCardStage>
+    {#snippet title()}
+      <div class="flex flex-col items-center gap-4">
+        <p
+          class={[
+            "text-center text-card-1 font-medium tracking-title text-balance card-wrap transition-colors",
+            revealed ? "text-ink-receded" : "text-ink",
+          ]}
+          data-testid="study.place.station"
+        >
+          {name}
+        </p>
+        <div class="flex flex-wrap justify-center gap-2" role="group" aria-label="Lines">
+          {#each transit.lines as line (line.line)}
+            <LineRoundel {line} size={44} testid="study.lines.roundel" />
+          {/each}
+        </div>
       </div>
-    </div>
-    <div class="mt-6 flex min-h-0 flex-1 flex-col" data-testid={revealed ? "study.back" : undefined}>
-      <!-- The frame: the stage's full width, no border; the map fades into the paper (`edge="tall"`), so the card's
-           tint shows through it. -->
-      <div class="relative -mx-6 min-h-50 flex-1">
-        {#if map}
-          {#key card.id}
-            <PlaceMap
-              {map}
-              station={transit.place.station}
-              hiddenPlaces={transit.place.hidden_places}
-              pick={place.pick}
-              {revealed}
-              onSelect={place.onSelect}
-              edge="tall"
-            />
-          {/key}
-        {:else if place.failed}
-          <div class="absolute inset-0 grid place-content-center justify-items-center gap-3 p-4 text-center">
-            <p class="text-footnote text-ink-secondary">Couldn't load the map.</p>
-            <button
-              type="button"
-              class="min-h-11 cursor-pointer rounded-row px-4 text-subheadline ring-1 ring-ink/16 focus-ring hover:bg-hairline"
-              data-testid="study.place.retry"
-              onclick={(event) => {
-                event.stopPropagation();
-                place.onRetry();
-              }}
-            >
-              Try again
-            </button>
-          </div>
-        {:else}
-          <div class="absolute inset-0 grid place-items-center" data-testid="study.place.loading" role="status">
-            <span
-              class="size-6 animate-spin rounded-full border-2 border-ink-secondary border-t-transparent motion-reduce:animate-pulse-mark"
-              aria-label="Loading the map"
-            ></span>
-          </div>
-        {/if}
-      </div>
+    {/snippet}
+    {#snippet map()}
+      <!-- No border: the map fades into the paper (`edge="place"`), so the card's tint shows through it. -->
+      {#if place.map}
+        {#key card.id}
+          <PlaceMap
+            map={place.map}
+            station={station.station}
+            hiddenPlaces={station.hidden_places}
+            pick={place.pick}
+            {revealed}
+            onSelect={place.onSelect}
+            edge="place"
+          />
+        {/key}
+      {:else if place.failed}
+        <div class="absolute inset-0 grid place-content-center justify-items-center gap-3 p-4 text-center">
+          <p class="text-footnote text-ink-secondary">Couldn't load the map.</p>
+          <button
+            type="button"
+            class="min-h-11 cursor-pointer rounded-row px-4 text-subheadline ring-1 ring-ink/16 focus-ring hover:bg-hairline"
+            data-testid="study.place.retry"
+            onclick={(event) => {
+              event.stopPropagation();
+              place.onRetry();
+            }}
+          >
+            Try again
+          </button>
+        </div>
+      {:else}
+        <div class="absolute inset-0 grid place-items-center" data-testid="study.place.loading" role="status">
+          <span
+            class="size-6 animate-spin rounded-full border-2 border-ink-secondary border-t-transparent motion-reduce:animate-pulse-mark"
+            aria-label="Loading the map"
+          ></span>
+        </div>
+      {/if}
+    {/snippet}
+    {#snippet answer()}
       <!-- One line, reserved on both faces, so nothing moves on reveal: "Right", "You picked …", or empty. -->
-      <p class="mt-3 grid text-center text-subheadline">
+      <p class="grid text-center text-subheadline" data-testid={revealed ? "study.back" : undefined}>
         <span class="invisible col-start-1 row-start-1" aria-hidden="true">Right</span>
         {#if revealed}
           <span
@@ -198,123 +221,111 @@
           </span>
         {/if}
       </p>
-    </div>
-  {:else if transit.angle === "map" && transit.map}
-    <!-- A station map (spec 049): the map, then at 24 px the answer slot ("?", then the name) or the lines block. -->
-    {@const zoom = transit.map.ask === "station" ? transit.map.zoom : null}
-    {@const network = zoom ? place?.map : undefined}
-    {@const target = transit.map.stations[0]?.name ?? null}
-    <div class="flex flex-col items-center gap-6">
-      <!-- The map shrinks to leave the answer its room in a short stage (a 600 px desktop column), so the "?" and the
-           name are drawn whole, in the same place on both faces. -->
-      <div class={transit.map.ask === "lines" ? "map-fit-lines" : "map-fit"}>
-        {#if zoom && network && target !== null && network.stations.some((s) => s.name === target)}
-          <!-- 049's square, no border: the drawing fades over its outer 48 px (`edge="square"`), as 049's map. -->
-          <div class="relative aspect-square w-full">
-            {#key card.id}
-              <PlaceMap
-                map={network}
-                hiddenPlaces={zoom.hidden_places}
-                {target}
-                halfWidth={zoom.half_width}
-                names={transit.map.stations.slice(1).flatMap((s) => (s.name === null ? [] : [s.name]))}
-                lines={transit.map.lines}
-                frozen={revealed}
-                onmaptap={place?.onReveal}
-                testid="study.map"
-                label={mapLabel(transit.map, revealed)}
-                edge="square"
-              />
-            {/key}
-          </div>
-        {:else}
-          <StationMap map={transit.map} {revealed} />
-        {/if}
-      </div>
-      {#if transit.map.ask === "lines"}
-        {@render linesBlock()}
+    {/snippet}
+  </MapCardStage>
+{:else if transit.angle === "map" && transit.map}
+  <!-- A station map (spec 049): the lines ask titled by the name and its roundels (filled on reveal); the station ask
+       with the "?", then the name, under the map. -->
+  {@const stationMap = transit.map}
+  {@const zoom = stationMap.ask === "station" ? stationMap.zoom : null}
+  {@const network = zoom ? place?.map : undefined}
+  {@const target = stationMap.stations[0]?.name ?? null}
+  <MapCardStage
+    title={stationMap.ask === "lines" ? linesTitle : undefined}
+    answer={stationMap.ask === "lines" ? undefined : stationAnswer}
+  >
+    {#snippet map()}
+      {#if zoom && network && target !== null && network.stations.some((s) => s.name === target)}
+        <!-- 052: the network's map in the map card's frame, no border: its drawing fades over its outer 40 px
+             (`edge="station"`). -->
+        {#key card.id}
+          <PlaceMap
+            map={network}
+            hiddenPlaces={zoom.hidden_places}
+            {target}
+            halfWidth={zoom.half_width}
+            names={stationMap.stations.slice(1).flatMap((s) => (s.name === null ? [] : [s.name]))}
+            lines={stationMap.lines}
+            frozen={revealed}
+            onmaptap={place?.onReveal}
+            testid="study.map"
+            label={mapLabel(stationMap, revealed)}
+            edge="station"
+          />
+        {/key}
       {:else}
-        <!-- "?" and the name share one cell sized for the larger, so nothing moves on reveal; they cross-fade. -->
-        <p class="grid w-full text-center font-medium text-ink" data-testid="study.map.answer">
-          <span class="invisible col-start-1 row-start-1 text-card-3 text-balance card-wrap" aria-hidden="true">
-            {name}
-          </span>
-          <span class="invisible col-start-1 row-start-1 text-card-1" aria-hidden="true">?</span>
-          {#if revealed}
-            <span class="col-start-1 row-start-1 animate-fade-out self-center text-card-1 opacity-0" aria-hidden="true">
-              ?
-            </span>
-            <span
-              class="col-start-1 row-start-1 animate-fade-in self-center text-card-3 text-balance card-wrap"
-              data-testid="study.back"
-            >
-              {name}
-            </span>
-          {:else}
-            <span class="col-start-1 row-start-1 self-center text-card-1">?</span>
-          {/if}
-        </p>
+        <!-- 049's static square, as tall as the map card's frame, centred in it. -->
+        <div class="mx-auto aspect-square h-full">
+          <StationMap map={stationMap} {revealed} />
+        </div>
       {/if}
-    </div>
-  {:else if transit.angle === "lines"}
-    {@render linesBlock()}
-  {:else if transit.angle === "neighbours"}
-    <div role="group" aria-label={stripLabel(transit, revealed)} data-testid="study.strip">
-      <!-- With a `from`, the stroke starts at the roundel's bottom edge; without, 8 px lower, at the first dot. -->
-      <div class={["flex w-9 justify-center", transit.from === null && "pb-2"]}>
-        {#if transit.line}
-          <LineRoundel line={transit.line} testid="study.strip.roundel" />
-        {/if}
-      </div>
-      {#if transit.from !== null}
-        {@render terminus(`↑ ${transit.from}`, true, "study.strip.from")}
-      {/if}
-      {#each stripRows(transit) as row, index (index)}
-        <div class="flex min-h-14 items-center gap-4 md:min-h-12">
-          {@render column(row.strokeAbove, row.strokeBelow, row.isHidden ? metrics.hiddenDot : metrics.dot)}
-          {#if row.isHidden}
-            <!-- "?" and the name share one cell, so the row has the larger one's size before and after. On reveal they
-                 cross-fade: the name fades in while a copy of "?" fades out over it. -->
-            <span class="grid min-w-0 py-2 font-medium text-ink">
-              <span class="invisible col-start-1 row-start-1 text-card-3" aria-hidden="true">{row.name}</span>
-              <span class="invisible col-start-1 row-start-1 text-card-1" aria-hidden="true">?</span>
-              {#if revealed}
-                <span
-                  class="col-start-1 row-start-1 animate-fade-out self-center text-card-1 opacity-0"
-                  aria-hidden="true"
-                >
-                  ?
-                </span>
-              {/if}
-              <span class="col-start-1 row-start-1 self-center" data-testid="study.strip.hidden">
-                {#if revealed}
-                  <span class="block animate-fade-in text-card-3" data-testid="study.back">{row.name}</span>
-                {:else}
-                  <span class="text-card-1">?</span>
-                {/if}
-              </span>
-            </span>
-          {:else}
-            <span class="min-w-0 py-2 text-title3 text-ink-receded" data-testid="study.strip.stop">{row.name}</span>
+    {/snippet}
+  </MapCardStage>
+{:else}
+  <div
+    class={["mx-auto w-full", transit.angle === "neighbours" ? "max-w-strip" : "max-w-card"]}
+    data-testid="study.front"
+  >
+    {#if transit.angle === "lines"}
+      {@render linesBlock(false)}
+    {:else if transit.angle === "neighbours"}
+      <div role="group" aria-label={stripLabel(transit, revealed)} data-testid="study.strip">
+        <!-- With a `from`, the stroke starts at the roundel's bottom edge; without, 8 px lower, at the first dot. -->
+        <div class={["flex w-9 justify-center", transit.from === null && "pb-2"]}>
+          {#if transit.line}
+            <LineRoundel line={transit.line} testid="study.strip.roundel" />
           {/if}
         </div>
-      {/each}
-      {#if transit.to !== null}
-        {@render terminus(`↓ ${transit.to}`, false, "study.strip.to")}
-      {/if}
-    </div>
-  {:else}
-    <!-- A map card the server sent no map for: its plain-text sides, read-only (iOS `stationWithoutStrip`). The back
+        {#if transit.from !== null}
+          {@render terminus(`↑ ${transit.from}`, true, "study.strip.from")}
+        {/if}
+        {#each stripRows(transit) as row, index (index)}
+          <div class="flex min-h-14 items-center gap-4 md:min-h-12">
+            {@render column(row.strokeAbove, row.strokeBelow, row.isHidden ? metrics.hiddenDot : metrics.dot)}
+            {#if row.isHidden}
+              <!-- "?" and the name share one cell, so the row has the larger one's size before and after. On reveal they
+                 cross-fade: the name fades in while a copy of "?" fades out over it. -->
+              <span class="grid min-w-0 py-2 font-medium text-ink">
+                <span class="invisible col-start-1 row-start-1 text-card-3" aria-hidden="true">{row.name}</span>
+                <span class="invisible col-start-1 row-start-1 text-card-1" aria-hidden="true">?</span>
+                {#if revealed}
+                  <span
+                    class="col-start-1 row-start-1 animate-fade-out self-center text-card-1 opacity-0"
+                    aria-hidden="true"
+                  >
+                    ?
+                  </span>
+                {/if}
+                <span class="col-start-1 row-start-1 self-center" data-testid="study.strip.hidden">
+                  {#if revealed}
+                    <span class="block animate-fade-in text-card-3" data-testid="study.back">{row.name}</span>
+                  {:else}
+                    <span class="text-card-1">?</span>
+                  {/if}
+                </span>
+              </span>
+            {:else}
+              <span class="min-w-0 py-2 text-title3 text-ink-receded" data-testid="study.strip.stop">{row.name}</span>
+            {/if}
+          </div>
+        {/each}
+        {#if transit.to !== null}
+          {@render terminus(`↓ ${transit.to}`, false, "study.strip.to")}
+        {/if}
+      </div>
+    {:else}
+      <!-- A map card the server sent no map for: its plain-text sides, read-only (iOS `stationWithoutStrip`). The back
          is laid out before reveal, so nothing moves. -->
-    <div class="flex flex-col items-center gap-4 text-center font-medium">
-      <p class={["text-card-3 text-balance card-wrap", revealed ? "text-ink-receded" : "text-ink"]}>{card.front}</p>
-      <p
-        class={["text-card-3 text-balance card-wrap text-ink", !revealed && "invisible"]}
-        aria-hidden={!revealed}
-        data-testid={revealed ? "study.back" : undefined}
-      >
-        {card.back}
-      </p>
-    </div>
-  {/if}
-</div>
+      <div class="flex flex-col items-center gap-4 text-center font-medium">
+        <p class={["text-card-3 text-balance card-wrap", revealed ? "text-ink-receded" : "text-ink"]}>{card.front}</p>
+        <p
+          class={["text-card-3 text-balance card-wrap text-ink", !revealed && "invisible"]}
+          aria-hidden={!revealed}
+          data-testid={revealed ? "study.back" : undefined}
+        >
+          {card.back}
+        </p>
+      </div>
+    {/if}
+  </div>
+{/if}

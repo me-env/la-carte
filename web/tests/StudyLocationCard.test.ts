@@ -488,3 +488,39 @@ describe("the Study menu (spec 049 decision 17)", () => {
     expect(screen.queryByTestId("study.menu.mapCredit")).toBeNull();
   });
 });
+
+// Spec 061: one stage for every map card. Its three slots are title, map, answer; the answer row sits in the third
+// slot (24 px under the map) and no slot moves on reveal.
+describe("the map card's stage (spec 061)", () => {
+  const slots = () => {
+    const stage = screen.getByTestId("study.front");
+    expect(stage.classList).toContain("grid-rows-map-card");
+    return [...stage.children] as HTMLElement[];
+  };
+
+  it("place it: the name (the title), the map (full width, 40 px fades), the result in the answer slot", async () => {
+    await shown([lyon!]);
+    const [title, map, answer] = slots();
+    expect(title!.className).toBe("self-end pb-6");
+    expect(title!.contains(screen.getByTestId("study.geo.name"))).toBe(true);
+    expect(map!.className).toBe("relative -mx-6");
+    expect(map!.contains(geoMap())).toBe(true);
+    expect(geoMap().closest(".map-fade-x")!.parentElement!.classList).toContain("map-fade-y");
+    expect(answer!.className).toBe("self-start pt-6");
+    expect(answer!.childElementCount).toBe(0);
+    await tap(startPoint(lyon!, france));
+    await tap(startPoint(lyon!, france));
+    await fireEvent.click(screen.getByTestId("study.reveal"));
+    expect(slots()).toEqual([title, map, answer]);
+    expect(answer!.contains(screen.getByTestId("study.back"))).toBe(true);
+  });
+
+  it("name it: no title, the map, the name in the answer slot once revealed", async () => {
+    await shown([brest!]);
+    const [title, map, answer] = slots();
+    expect(title!.childElementCount).toBe(0);
+    expect(map!.contains(geoMap())).toBe(true);
+    await fireEvent.click(screen.getByTestId("study.reveal"));
+    expect(answer!.contains(screen.getByTestId("study.back"))).toBe(true);
+  });
+});

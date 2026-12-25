@@ -21,7 +21,7 @@
 
   // A station map (spec 049 "Design notes"): one inline 340 px SVG square. Bottom up: parks, roads, water (flat, shaped
   // once at the square's scale, spec 057 N6), the lines' casing then their strokes, dots (all faded over the outer
-  // 48 px, `featherFade`, by two nested masks, N14), roundels, neighbour labels, places;
+  // 40 px, `feather`, by two nested masks, specs 057 N14, 061), roundels, neighbour labels, places;
   // no corner credit (the Study menu and the station view carry it). `ask` lines: no strokes or roundels on the front,
   // every dot the same neutral ring; on reveal they fade in and dots on none of the lines recede. Labels come from one
   // layout per payload (`layoutMap`), measured here with `getBBox()` at 340 px whatever the drawn size, so both faces
@@ -77,7 +77,7 @@
 >
   <defs>
     {#each [["h", "1", "0"], ["v", "0", "1"]] as [axis, x2, y2] (axis)}
-      {@const f = m.featherFade / m.side}
+      {@const f = m.feather / m.side}
       <linearGradient id="{id}-{axis}" x1="0" y1="0" {x2} {y2}>
         {#each featherStops(f) as [offset, opacity], i (i)}
           <stop {offset} stop-color="white" stop-opacity={opacity} />

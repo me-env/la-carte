@@ -1,12 +1,12 @@
 // Place cards in Study (spec 051 ACs 11–20, 23): the name, roundels and the network's map with unnamed dots, a tap
 // on a dot that reveals at once (no pending state: owner 2026-12-17), pan and zoom, the three revealed states, and the 050 gestures around the map.
-// Driven through the real store and a fake api on 051a's fixtures; the map's frame is stubbed at 402 × 463 px, an
+// Driven through the real store and a fake api on 051a's fixtures; the map's frame is stubbed at 402 × 340 px, an
 // iPhone's (jsdom has no layout), so dots sit where `lib/placeMap.ts` puts them.
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Study from "../src/components/Study.svelte";
 import { ApiError } from "../src/lib/api";
-import { fittedViewport, framing, mapSlot, stationNamed, tallFades, toScreen, zoomText } from "../src/lib/placeMap";
+import { fittedViewport, framing, mapSlot, placeFades, stationNamed, toScreen, zoomText } from "../src/lib/placeMap";
 import type { Card, NetworkMap } from "../src/lib/types";
 import * as placeMap from "../src/lib/placeMap";
 import { basicCard, settle, studyStore } from "./fakes";
@@ -23,10 +23,10 @@ vi.mock("../src/lib/placeMap", async (actual) => {
 const chatelet = chateletPlace as unknown as Card;
 const laDefense = { ...(laDefensePlace as unknown as Card), id: "la-defense" };
 const map = parisNetworkMap as unknown as NetworkMap;
-const phone = { width: 402, height: 463 };
+const phone = { width: 402, height: 340 };
 let frame = phone;
-/** The frame as the map sees it: 056's fades on a phone (spec 057), the fitted view in their clear area. */
-const placeFrame = { ...phone, fades: tallFades(phone.width, false) };
+/** The frame as the map sees it: the 40 px feather (spec 061), the fitted view in its clear area. */
+const placeFrame = { ...phone, fades: placeFades };
 const clear = mapSlot(placeFrame).clear;
 /** Inside the clear area, at least `margin` px from its edges. */
 const insideClear = ({ x, y }: { x: number; y: number }, margin: number) =>
@@ -42,7 +42,7 @@ const now = Date.parse("2026-12-14T09:00:00Z");
 beforeEach(() => {
   frame = phone;
   vi.spyOn(Date, "now").mockImplementation(() => now);
-  // The map's frame: 402 × 463 at the page's origin (it starts at 1×, spec 057 N15).
+  // The map's frame: 402 × 340 at the page's origin (it starts at 1×, spec 057 N15).
   const real = Element.prototype.getBoundingClientRect;
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     if (this.getAttribute("data-testid") !== "study.place") return real.call(this);
@@ -398,16 +398,14 @@ describe("the soft frame (spec 057)", () => {
     return false;
   };
 
-  it("the map spans the stage (-mx-6) with no box, the whole frame in two nested masks set to its fades (ACs 1, 3)", async () => {
+  it("the map spans the stage (-mx-6) with no box, the whole frame in two nested 40 px masks (ACs 1, 3; spec 061)", async () => {
     await shown([chatelet]);
     expect(boxed(place())).toBe(false);
     const x = place().closest(".map-fade-x") as HTMLElement;
     const y = x.parentElement!.closest(".map-fade-y") as HTMLElement;
     expect(y.parentElement!.classList).toContain("-mx-6");
-    // 402 × 463 on a phone: 056's fades 80 / 80 / 48, no cut (N8).
-    const px = (name: string) => parseFloat(y.style.getPropertyValue(name));
-    expect([px("--map-fade-top"), px("--map-fade-bottom"), px("--map-fade-x")]).toEqual([80, 80, 48]);
-    expect(y.getAttribute("style")).not.toMatch(/--map-cut/);
+    // The masks' 40 px are app.css's; nothing set inline (spec 061: no short-frame shrink).
+    expect(y.getAttribute("style")).toBeNull();
   });
 
   it("the place card's stage from md is the station cards' (md:h-study, the column's measure), not the window's (N9)", async () => {
@@ -478,24 +476,14 @@ describe("the soft frame (spec 057)", () => {
 describe("the start zoom and the revealed roundels (spec 057 N13, N15; ACs 15, 17)", () => {
   const roundels = () => screen.queryAllByTestId("study.place.roundel").map((el) => el.textContent?.trim());
 
-  it("a wide (md) 640 × 273 slot starts at Zoom 229%, centred; a 390 × 540 one at 115%; an iPhone's at 100%", async () => {
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: query.includes("reduce") || query.includes("min-width"),
-      addEventListener() {},
-      removeEventListener() {},
-    }));
-    frame = { width: 640, height: 273 };
+  it("a laptop's 640 × 425 slot starts at Zoom 116%, centred; a 1280 × 425 one at 232%; an iPhone's at 100%", async () => {
+    frame = { width: 640, height: 425 };
     await shown([chatelet]);
-    expect(place().getAttribute("data-value")).toBe("Zoom 229%");
+    expect(place().getAttribute("data-value")).toBe("Zoom 116%");
     cleanup();
-    vi.stubGlobal("matchMedia", (query: string) => ({
-      matches: query.includes("reduce"),
-      addEventListener() {},
-      removeEventListener() {},
-    }));
-    frame = { width: 390, height: 540 };
+    frame = { width: 1280, height: 425 };
     await shown([chatelet]);
-    expect(place().getAttribute("data-value")).toBe("Zoom 115%");
+    expect(place().getAttribute("data-value")).toBe("Zoom 232%");
     cleanup();
     frame = phone;
     await shown([chatelet]);
@@ -565,5 +553,28 @@ describe("the start zoom and the revealed roundels (spec 057 N13, N15; ACs 15, 1
     await fireEvent.pointerMove(place(), { ...pointer, clientX: 200, clientY: 230 });
     await settle();
     expect(placed).toHaveBeenCalledTimes(1);
+  });
+});
+
+// Spec 061: one stage for every map card: the name over its roundels 16 px apart (AC 2), 24 px above the map; the
+// result line 24 px under it (AC 3), the answer itself (`study.back`); no slot moves on reveal (AC 5).
+describe("the map card's stage (spec 061)", () => {
+  it("title (name, roundels), map, result; the same slots on both faces", async () => {
+    await shown([chatelet]);
+    const stage = screen.getByTestId("study.front");
+    expect(stage.classList).toContain("grid-rows-map-card");
+    expect(stage.classList).toContain("pb-4");
+    const [title, map, answer] = [...stage.children] as HTMLElement[];
+    expect(title!.className).toBe("self-end pb-6");
+    const header = screen.getByTestId("study.place.station").parentElement!;
+    expect(header.parentElement).toBe(title);
+    expect(header.classList).toContain("gap-4");
+    expect(header.contains(screen.getAllByTestId("study.lines.roundel")[0]!)).toBe(true);
+    expect(map!.className).toBe("relative -mx-6");
+    expect(map!.contains(place())).toBe(true);
+    expect(answer!.className).toBe("self-start pt-6");
+    await fireEvent.click(screen.getByTestId("study.reveal"));
+    expect([...stage.children]).toEqual([title, map, answer]);
+    expect(screen.getByTestId("study.back").parentElement).toBe(answer);
   });
 });
