@@ -198,9 +198,8 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
     expect(places.length).toBeLessThanOrEqual(mapMetrics.placeLimit);
   });
 
-  it("puts each roundel on its line's stroke; another line's at the feather's inner edge (N7) or at most 36 px inside it", () => {
+  it("puts each roundel on its line's stroke, at most 10 px outside the feather's inner edge (N7); one per line", () => {
     const strokes = mapStrokes(map);
-    const asked = stationLines(map).map((l) => l.line);
     expect(new Set(layout.roundels.map((r) => r.line.line)).size).toBe(layout.roundels.length);
     for (const roundel of layout.roundels) {
       const own = strokes.filter((s) => s.line.line === roundel.line.line);
@@ -208,8 +207,8 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
       const { x, y } = roundel.center;
       const { feather } = mapMetrics;
       const toEdge = Math.min(x - feather, y - feather, side - feather - x, side - feather - y);
+      // No upper bound since spec 061 N5: the onward fallback may place a line's only roundel deeper inside.
       expect(toEdge).toBeGreaterThanOrEqual(-10.5);
-      if (!asked.includes(roundel.line.line)) expect(toEdge).toBeLessThanOrEqual(36.5);
     }
   });
 
@@ -236,10 +235,11 @@ describe("the edge roundels on the 049 fixtures (spec 057 N12, AC 14)", () => {
   };
 
   it("equal N12's lists, in placement order", () => {
-    expect(lines(chateletMap)).toEqual(["1", "4", "7", "11", "14", "10"]);
+    expect(lines(chateletMap)).toEqual(["1", "4", "7", "11", "14", "3", "10"]);
     expect(lines(chateletLines)).toEqual(["1", "4", "7", "11", "14"]);
     expect(lines(laDefense)).toEqual(["1"]);
-    expect(lines(grandsBoulevards)).toEqual(["8", "9", "1", "4", "5", "7", "11", "12", "14"]);
+    // 3 on both by the onward fallback (spec 061 N5): it crosses, and no 12 / 24 / 36 px step fits.
+    expect(lines(grandsBoulevards)).toEqual(["8", "9", "1", "3", "4", "5", "7", "11", "12", "14"]);
     expect(lines(republique)).toEqual(["3", "5", "8", "9", "11", "2", "4", "7"]);
     expect(lines(sentier)).toEqual(["3", "1", "4", "5", "7", "8", "9", "11", "14"]);
   });

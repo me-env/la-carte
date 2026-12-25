@@ -635,10 +635,11 @@ describe("a station map card on the network's map (spec 052)", () => {
     };
     expect(lines(chateletCard, 340)).toEqual(["1", "4", "7", "11", "14", "3", "10"]);
     expect(lines(chateletCard, 300)).toEqual(["1", "4", "7", "11", "14"]);
-    expect(lines(grandsBoulevardsCard, 340)).toEqual(["8", "9", "1", "4", "5", "7", "11", "12", "14"]);
-    expect(lines(grandsBoulevardsCard, 300)).toEqual(["8", "9", "1", "4", "5", "7", "11", "12", "14"]);
+    // Line 3 crosses but no 12 / 24 / 36 px step fits: the onward fallback badges it (spec 061 N5).
+    for (const side of [340, 300])
+      expect(lines(grandsBoulevardsCard, side)).toEqual(["8", "9", "1", "3", "4", "5", "7", "11", "12", "14"]);
     expect(lines(republiqueCard, 340)).toEqual(["3", "5", "8", "9", "11", "2", "4", "7"]);
-    expect(lines(republiqueCard, 300)).toEqual(["3", "5", "8", "9", "11", "2", "7"]);
+    expect(lines(republiqueCard, 300)).toEqual(["3", "5", "8", "9", "11", "2", "4", "7"]);
     expect(lines(sentierCard, 340)).toEqual(["3", "1", "4", "5", "7", "8", "9", "11", "14"]);
     expect(lines(sentierCard, 300)).toEqual(["3", "1", "4", "5", "7", "8", "9", "11", "14"]);
     for (const side of [340, 300]) expect(lines(laDefenseCard, side)).toEqual(["1"]);
@@ -654,6 +655,21 @@ describe("a station map card on the network's map (spec 052)", () => {
           card.lines.filter((l) => own.includes(l.line)).map((l) => l.line),
         );
       }
+    // Grands Boulevards' 7 squeezed between two dots at both crossings on the 390 × 340 frame: the fallback places it
+    // (spec 057 AC 14 on 061's frames).
+    const boulevards = roundelsOf(grandsBoulevardsCard, { width: 390, height: 340 });
+    expect([...boulevards.served, ...boulevards.others].map((r) => r.line.line)).toEqual([
+      "8",
+      "9",
+      "1",
+      "3",
+      "4",
+      "5",
+      "7",
+      "11",
+      "12",
+      "14",
+    ]);
     // The inner edge is 40 px in at every size: Châtelet's 4 on the 640 × 259 frame sits on it.
     const four = roundelsOf(chateletCard, { width: 640, height: 259 }).served.find((r) => r.line.line === "4")!;
     expect([Math.round(four.center.x), Math.round(four.center.y)]).toEqual([360, 40]);

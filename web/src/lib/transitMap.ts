@@ -297,7 +297,8 @@ export function roundelRect(roundel: MapRoundel): Rect {
  *  its drawn stations onto its next edge; a `served` line then every 4 px on to the line's end. The first valid one
  *  wins: inside the frame inset 2, 4 px clear of every dot, 6 px clear of `taken` and the roundels placed before, and a
  *  badge's width from the target ring. A served line is never dropped: failing that, it may touch a dot, then ignore
- *  them. */
+ *  them. Any other line with no valid candidate then tries every 4 px along the same onward paths, to the line's end,
+ *  the points inside `inner` only (spec 061 N5), same validity; a line never gets more than one roundel. */
 export function edgeRoundels(scene: RoundelScene, lines: TransitLine[], served: string[], taken: Rect[]): MapRoundel[] {
   const m = mapMetrics;
   const { frame, inner, strokes } = scene;
@@ -328,6 +329,8 @@ export function edgeRoundels(scene: RoundelScene, lines: TransitLine[], served: 
   for (const line of lines) {
     const isServed = served.includes(line.line);
     const candidates: { at: Point; key: [number, number, number] }[] = [];
+    /** A line not served: every 4 px of its onward paths, tried only when no step above fits (spec 061 N5). */
+    const fallback: { at: Point; key: [number, number, number] }[] = [];
     for (const stroke of strokes.filter((s) => s.line === line.line)) {
       const pts = stroke.points;
       for (let s = 1; s < pts.length; s++) {
@@ -345,15 +348,23 @@ export function edgeRoundels(scene: RoundelScene, lines: TransitLine[], served: 
         const out = aIn ? toB : toA;
         candidates.push({ at: walk(out, 0), key: [0, clock, 0] });
         candidates.push({ at: walk(out, 10), key: [0, clock, 1] });
-        // In: 12, 24, 36 px (ranks 2–4) along the line; a served line on every 4 px to its end.
+        // In: 12, 24, 36 px (ranks 2–4) along the line; then every 4 px to its end (a served line's next candidates, any
+        // other line's fallback).
         const path = aIn ? onward(toA, stroke, stroke.a) : onward(toB, stroke, stroke.b);
         for (let k = 1; k <= 3; k++) candidates.push({ at: walk(path, 12 * k), key: [k + 1, clock, k + 1] });
-        if (!isServed) continue;
         const length = pathLength(path);
-        for (let d = 40; d <= length; d += 4) candidates.push({ at: walk(path, d), key: [100 + d, clock, 0] });
+        for (let d = 40; d <= length; d += 4) {
+          const at = walk(path, d);
+          // The fallback stays inside `inner`, off the fade (spec 061 N5).
+          if (isServed) candidates.push({ at, key: [100 + d, clock, 0] });
+          else if (containsPoint(inner, at)) fallback.push({ at, key: [100 + d, clock, 0] });
+        }
       }
     }
-    candidates.sort((p, q) => p.key[0] - q.key[0] || p.key[1] - q.key[1] || p.key[2] - q.key[2]);
+    const byKey = (p: { key: number[] }, q: { key: number[] }) =>
+      p.key[0]! - q.key[0]! || p.key[1]! - q.key[1]! || p.key[2]! - q.key[2]!;
+    candidates.sort(byKey);
+    fallback.sort(byKey);
     const width = m.roundel + (isCapsule(line.line) ? m.capsule : 0);
     const box = (at: Point) => ({ x: at.x - width / 2, y: at.y - m.roundel / 2, width, height: m.roundel });
     /** Valid with the dots `dotPad` px clear (null: dots ignored; the target's clearance covers its ring). */
@@ -362,8 +373,19 @@ export function edgeRoundels(scene: RoundelScene, lines: TransitLine[], served: 
       !boxes.some((t) => intersects(inset(t, -6), r)) &&
       distance(scene.target, r) >= clearance &&
       (dotPad === null || !scene.dots.some((d) => intersects(inset(d, -dotPad), r)));
-    for (const dotPad of isServed ? [4, 0, null] : [4]) {
-      const pick = candidates.find(({ at }) => fits(box(at), dotPad));
+    // One roundel a line at most: the first pass that fits places it and stops.
+    const passes: [typeof candidates, number | null][] = isServed
+      ? [
+          [candidates, 4],
+          [candidates, 0],
+          [candidates, null],
+        ]
+      : [
+          [candidates, 4],
+          [fallback, 4],
+        ];
+    for (const [list, dotPad] of passes) {
+      const pick = list.find(({ at }) => fits(box(at), dotPad));
       if (!pick) continue;
       placed.push({ line, center: pick.at, width });
       boxes.push(box(pick.at));
