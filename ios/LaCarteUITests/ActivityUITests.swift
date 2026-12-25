@@ -415,6 +415,148 @@ final class ActivityUITests: XCTestCase {
     return routes && screens && triggers
   }
 
+  // MARK: - Backlog 167 live: one load per launch / foreground, nothing sent or left in flight on background
+
+  /// Same dedicated API (runs after #32 and #23; a card is added when nothing is due). Cold launch, background,
+  /// foreground, background; foreground, rate, background at once; wait, foreground, background (flush). The
+  /// `request` / `queue_fetched` events of `GET /activity` are split into windows by the `app_foreground` /
+  /// `app_background` events (a foreground window is its session; a background window holds the requests that
+  /// started, `at - ms`, inside it):
+  /// - launch → 1st background: one `GET /cards/due`, one `GET /stats`, one `queue_fetched` (trigger `appear`);
+  /// - every background window: no request starts;
+  /// - 1st foreground → 2nd background: one of each, one `queue_fetched` (trigger `foreground`);
+  /// - no request event of the run ends `timedOut`, and the rating window's requests all ended (response or
+  ///   `cancelled`) before the final flush.
+  @MainActor
+  func testActivity_noDuplicateRequests_liveAPI() throws {
+    guard let url = ProcessInfo.processInfo.environment["LA_CARTE_ACTIVITY_API_URL"], !url.isEmpty else {
+      throw XCTSkip("LA_CARTE_ACTIVITY_API_URL not set — run scripts/e2e.sh")
+    }
+    XCUIDevice.shared.appearance = .light
+    let due = (try? JSONSerialization.jsonObject(with: liveCall("\(url)/cards/due").1 ?? Data()) as? [Any]) ?? []
+    if due.isEmpty {
+      let (status, _) = liveCall("\(url)/cards", method: "POST", body: #"{"front":"meadow","back":"open grassland"}"#)
+      XCTAssertTrue((200..<300).contains(status), "POST /cards: \(status)")
+    }
+    // A previous test's app logs its app_background when terminated: end it before the run's window starts.
+    XCUIApplication().terminate()
+    let startedAt = Date().addingTimeInterval(-1)
+
+    // 1. Cold launch.
+    let app = launch(api: .live(url))
+    XCTAssertTrue(el(app, "study.front").waitFor(timeout: 15), "study.front missing at launch")
+    Thread.sleep(forTimeInterval: 3)  // every launch load answers
+    snapshot("study-167-launch", appearance: .light)
+    // 2-3. Background (stays 4 s), foreground.
+    XCUIDevice.shared.press(.home)
+    _ = poll(timeout: 3) { app.state != .runningForeground }
+    Thread.sleep(forTimeInterval: 4)
+    app.activate()
+    XCTAssertTrue(el(app, "study.front").waitFor(timeout: 15), "study.front missing after foreground")
+    Thread.sleep(forTimeInterval: 3)
+    snapshot("study-167-foreground", appearance: .light)
+    XCUIDevice.shared.press(.home)
+    _ = poll(timeout: 3) { app.state != .runningForeground }
+    Thread.sleep(forTimeInterval: 4)
+    // 4. Foreground, rate, background at once; stay in the background 8 s.
+    app.activate()
+    XCTAssertTrue(el(app, "study.reveal").waitFor(timeout: 15), "study.reveal missing after 2nd foreground")
+    Thread.sleep(forTimeInterval: 2)
+    el(app, "study.reveal").tap()
+    XCTAssertTrue(el(app, "study.rate.good").waitFor(timeout: 5), "study.rate.good missing")
+    el(app, "study.rate.good").tap()
+    XCUIDevice.shared.press(.home)
+    _ = poll(timeout: 3) { app.state != .runningForeground }
+    Thread.sleep(forTimeInterval: 8)
+    app.activate()
+    Thread.sleep(forTimeInterval: 4)
+    snapshot("study-167-after-rating", appearance: .light)
+
+    func data(_ event: [String: Any]) -> [String: Any] { event["data"] as? [String: Any] ?? [:] }
+    func kind(_ event: [String: Any], _ name: String) -> Bool { event["kind"] as? String == name }
+    func at(_ event: [String: Any]) -> Date { isoDate(event["at"]) ?? .distantPast }
+    // Final flush: background; a round whose events miss the last foreground's queue_fetched backgrounds again.
+    var found: [[String: Any]] = []
+    var arrived = false
+    for round in 1...3 where !arrived {
+      if round > 1 { app.activate(); Thread.sleep(forTimeInterval: 3) }
+      XCUIDevice.shared.press(.home)
+      arrived = poll(timeout: 10) {
+        if let events = self.fetchEvents(url) { found = events.filter { at($0) >= startedAt } }
+        let backgrounds = found.filter { kind($0, "app_background") }.count
+        let foregrounds = found.filter { kind($0, "queue_fetched") && data($0)["trigger"] as? String == "foreground" }
+        return backgrounds >= 4 && foregrounds.count >= 3
+      }
+    }
+    app.activate()
+    let json = (try? JSONSerialization.data(withJSONObject: found, options: [.sortedKeys])) ?? Data()
+    let attachment = XCTAttachment(data: json, uniformTypeIdentifier: "public.json")
+    attachment.name = "167-events-live"
+    attachment.lifetime = .keepAlways
+    add(attachment)
+    print("167-EVENTS-LIVE " + String(decoding: json, as: UTF8.self))
+    XCTAssertTrue(arrived, "167: events missing after the final flushes")
+
+    // Window bounds, in time order: [start, bg1, fg1, bg2, fg2, bg3, fg3, bg4, …].
+    let lifecycle = found.filter { kind($0, "app_foreground") || kind($0, "app_background") }
+      .map { ($0["kind"] as? String ?? "", at($0)) }
+      .sorted { $0.1 < $1.1 }
+    var bounds: [Date] = [startedAt]
+    var expected = "app_background"
+    for (name, date) in lifecycle where name == expected {
+      bounds.append(date)
+      expected = expected == "app_background" ? "app_foreground" : "app_background"
+    }
+    guard bounds.count >= 8 else { return XCTFail("167: lifecycle events \(lifecycle.map(\.0))") }
+    let requests = found.filter { kind($0, "request") }
+    let fetched = found.filter { kind($0, "queue_fetched") }
+    func start(_ event: [String: Any]) -> Date { at(event).addingTimeInterval(-Double(data(event)["ms"] as? Int ?? 0) / 1000) }
+    // Foreground windows (even i) by session: each foreground opens one, and its load may start a millisecond before
+    // `app_foreground` is stamped. Background windows (odd i) by request start, with that 100 ms of slack at the end.
+    func session(_ i: Int) -> String? {
+      found.first { kind($0, "app_foreground") && at($0) >= bounds[i] && at($0) < bounds[i + 1] }?["session"] as? String
+    }
+    func requestsIn(_ i: Int) -> [[String: Any]] {
+      if i.isMultiple(of: 2) { return requests.filter { $0["session"] as? String == session(i) } }
+      return requests.filter { start($0) >= bounds[i] && start($0) < bounds[i + 1].addingTimeInterval(-0.1) }
+    }
+    func triggersIn(_ i: Int) -> [String] {
+      fetched.filter { $0["session"] as? String == session(i) }.map { data($0)["trigger"] as? String ?? "?" }
+    }
+    func describe(_ events: [[String: Any]]) -> [String] {
+      events.map { e in
+        let d = data(e)
+        return "\(d["method"] ?? "") \(d["route"] ?? "") \(d["status"] ?? "") \(d["error"] ?? "") \(d["ms"] ?? "")ms"
+      }
+    }
+    func gets(_ events: [[String: Any]], _ route: String) -> Int {
+      events.filter { data($0)["method"] as? String == "GET" && data($0)["route"] as? String == route }.count
+    }
+    let names = ["launch", "background 1", "foreground 1", "background 2", "foreground 2 (rating)",
+                 "background 3 (after rating)", "foreground 3"]
+    report("167 live", names.indices.map { "\(names[$0]): requests \(describe(requestsIn($0))) queue_fetched \(triggersIn($0))" })
+
+    let launchRequests = requestsIn(0)
+    XCTAssertEqual(gets(launchRequests, "/cards/due"), 1, "167 #1 cold launch /cards/due: \(describe(launchRequests))")
+    XCTAssertEqual(gets(launchRequests, "/stats"), 1, "167 #1 cold launch /stats: \(describe(launchRequests))")
+    XCTAssertEqual(triggersIn(0), ["appear"], "167 #1 cold launch queue_fetched")
+    let foregroundRequests = requestsIn(2)
+    XCTAssertEqual(gets(foregroundRequests, "/cards/due"), 1, "167 #2 foreground /cards/due: \(describe(foregroundRequests))")
+    XCTAssertEqual(gets(foregroundRequests, "/stats"), 1, "167 #2 foreground /stats: \(describe(foregroundRequests))")
+    XCTAssertEqual(triggersIn(2), ["foreground"], "167 #2 foreground queue_fetched")
+    for i in [1, 3, 5] {
+      XCTAssertEqual(requestsIn(i).count, 0, "167 #3 requests started in \(names[i]): \(describe(requestsIn(i)))")
+    }
+    let timedOut = requests.filter { data($0)["error"] as? String == "timedOut" }
+    XCTAssertEqual(timedOut.count, 0, "167 #3/#4 timedOut requests: \(describe(timedOut))")
+    let rating = requestsIn(4)
+    XCTAssertTrue(rating.contains { data($0)["method"] as? String == "POST" }, "167 #4 the rating's POST: \(describe(rating))")
+    for event in rating {
+      let status = data(event)["status"] as? Int ?? 0
+      XCTAssertTrue(status != 0 || data(event)["error"] as? String == "cancelled", "167 #4 failed: \(describe([event]))")
+    }
+  }
+
   // MARK: - Helpers
 
   private final class Counter: @unchecked Sendable {
