@@ -387,7 +387,7 @@ public struct StudyFeature {
         }
         state.promoteUpcoming(now: date.now)
         // A load still in flight (launch's `onAppear`) answers for this one: resending it doubled each request, as
-        // the first copy was already on the wire when cancelled (backlog 167).
+        // the first copy was already on the wire when cancelled (backlog 167). `activityLogging` clears the trail.
         guard state.activityTrail.load == nil else { return .none }
         let trigger: Activity.LoadTrigger = if case .autoRefreshFired = action { .autoRefresh } else { .foreground }
         return fetchQueue(&state, trigger: trigger)

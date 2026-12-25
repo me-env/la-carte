@@ -15,6 +15,33 @@ struct StudyStaleOfflineTests {
   let cards = [Card].fixtures
   struct Offline: Error {}
 
+  /// Backlog 167: `.active` only skips its reload while a load is in flight; the one `.background` cancelled is sent again.
+  @Test func aLoadCancelledByTheBackgroundIsSentAgainOnReturn() async {
+    let loads = LockIsolated(0)
+    let store = TestStore(initialState: StudyFeature.State()) {
+      StudyFeature()
+    } withDependencies: { [cards] in
+      $0.apiClient.isConfigured = { true }
+      $0.apiClient.stats = { .plain }
+      $0.apiClient.dueCards = { _ in
+        // Only cancellation ends the first load: uncancelled, the store would finish with it in flight.
+        if loads.withValue({ $0 += 1; return $0 }) == 1 { try await Task.never() }
+        return [cards[0]]
+      }
+    }
+
+    await store.send(.onAppear)
+    await store.send(.scenePhaseChanged(.background))
+    await store.send(.scenePhaseChanged(.active))
+    await store.receive(\.queueResponse) {
+      $0.ladder = Ladder(stats: .plain)
+      $0.cards = [self.cards[0]]
+      $0.phase = .studying
+    }
+    await store.receive(\.delegate.statsLoaded, .plain)
+    #expect(loads.value == 2)
+  }
+
   // AC 1
   @Test func backgroundCancelsTheLoadInFlight() async {
     let (activity, logged) = ActivityClient.recording()

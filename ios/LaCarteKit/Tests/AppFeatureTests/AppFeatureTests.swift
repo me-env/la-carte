@@ -430,7 +430,7 @@ struct AppFeatureTests {
       $0.study.cards = [card]
       $0.study.phase = .studying
     }
-    await store.receive(\.study.delegate.statsLoaded)
+    await store.receive(\.study.delegate.statsLoaded, stats)
     await store.finish()
     #expect(requests.value.sorted() == ["/cards/due", "/stats"])
     let plan = ReminderPlan.plan(
@@ -443,7 +443,7 @@ struct AppFeatureTests {
     // The same stats again still rebuild it: allowed in iOS Settings meanwhile, the reminder is scheduled now.
     await store.send(\.study.scenePhaseChanged, .active)
     await store.receive(\.study.queueResponse)
-    await store.receive(\.study.delegate.statsLoaded)
+    await store.receive(\.study.delegate.statsLoaded, stats)
     await store.finish()
     #expect(requests.value.count == 4)
     #expect(updates.value == [plan, plan])
@@ -486,7 +486,7 @@ struct AppFeatureTests {
     await store.receive(\.study.ladderResponse) {
       $0.study.ladder = Ladder(stats: studied)
     }
-    await store.receive(\.study.delegate.statsLoaded)
+    await store.receive(\.study.delegate.statsLoaded, studied)
     await store.finish()
     let plan = ReminderPlan.plan(
       stats: studied, isOn: true, permission: .authorized, minuteOfDay: 20 * 60, now: Self.now, calendar: Self.paris
