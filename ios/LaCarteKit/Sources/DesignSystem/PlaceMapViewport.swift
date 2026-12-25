@@ -424,7 +424,7 @@ extension PlaceMap {
   // The station map card's names (spec 052 "Design notes", the same as the web's), all in frame points, from
   // `placeMinPlaceZoom` on, nearest the target first. A name's dot must lie inside the frame, `placeLabelClearance` off
   // the target's box. Its sides are 051's eight boxes, those facing away from the target first (within 90°), each half
-  // in 051's order. A side is valid when it is (a) inside the frame inset by `mapNameInset`; (b) `placeLabelClearance`
+  // in 051's order. A side is valid when it is (a) inside the frame inset by `placeLandmarkInset`; (b) `placeLabelClearance`
   // clear of the target's box, every other dot, the roundels shown and the names placed before; (c) every other dot's
   // ring is at least 1 pt farther from it than its own dot's ring; (d) the target's ring at least `mapNameTargetMargin`
   // farther. The first valid side clear of the tracks in the frame (grown by `mapHalo`) wins, else the valid side with
@@ -459,7 +459,7 @@ extension PlaceMap {
       let sides = LabelSide.allCases.filter { $0.faces(away) } + LabelSide.allCases.filter { !$0.faces(away) }
       let valid = sides.map { labelRect(mark, $0) }.filter { box in
         let ownRing = distance(own, box) - diameter / 2
-        return isInside(box, frame, inset: Theme.Station.mapNameInset)
+        return isInside(box, frame, inset: Theme.Station.placeLandmarkInset)
           && isClear(box, of: marks)
           && others.allSatisfy { distance($0, box) - diameter / 2 >= ownRing + 1 }
           && distance(targetDot, box) - Theme.Station.mapTarget / 2 >= ownRing + Theme.Station.mapNameTargetMargin
@@ -548,7 +548,7 @@ extension PlaceMap {
     measure: StationMap.Layout.Measure
   ) -> (served: [StationMap.Layout.Roundel], others: [StationMap.Layout.Roundel]) {
     var scene = roundelScene(map, viewport: viewport, target: answer, inner: viewport.clear)
-    // A roundel stays 2 pt inside the scene's frame.
+    // So edgeRoundels' 2 pt inset lands on the clear area: reveal roundels stay out of the fades (N5).
     scene.frame = viewport.clear.insetBy(dx: -2, dy: -2)
     let labels = drawnLabels(
       map, viewport: viewport, target: nil, names: [], answer: answer, pick: pick, hidden: hidden, roundels: [],

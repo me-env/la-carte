@@ -263,7 +263,7 @@ extension PlaceMap {
       )
       let shownRoundels = roundelView.map { viewport.hasMoved(from: $0) } == true ? [] : roundels
       let city = viewport.fittedScale > 0 ? cache.city(map, unitsPerPt: viewport.unitsPerPt) : nil
-      ZStack {
+      let drawing = ZStack {
         Canvas { context, _ in
           drawBase(&context, city: city)
           drawLines(&context)
@@ -305,7 +305,11 @@ extension PlaceMap {
         PlaceMarks.roundels(shownRoundels, reduceMotion: reduceMotion)
       }
       .animation(Theme.Motion.standard, value: answer)
-      .mask { if fadesEdges { StationMap.featherMask } else { Color.black } }
+      if fadesEdges {
+        drawing.mask(StationMap.featherMask)
+      } else {
+        drawing
+      }
     }
 
     private func point(_ index: Int) -> CGPoint {
