@@ -39,7 +39,6 @@ struct AppFeature {
 
   enum Action {
     case onAppear
-    case scenePhaseChanged(ScenePhase)
     case study(StudyFeature.Action)
     case destination(PresentationAction<Destination.Action>)
   }
@@ -50,6 +49,8 @@ struct AppFeature {
   @Dependency(\.date) var date
   @Dependency(\.reminderClient) var reminderClient
 
+  private enum CancelID { case reminder }
+
   var body: some ReducerOf<Self> {
     Scope(\.study, action: \.study) {
       StudyFeature()
@@ -59,18 +60,17 @@ struct AppFeature {
       case .onAppear:
         return .run { [authClient] _ in await authClient.mintWidgetTokenIfMissing() }
 
-      // Back in the app or leaving it after a session: rebuild the reminder from fresh stats.
-      case .scenePhaseChanged(.active), .scenePhaseChanged(.background):
+      // Each `/stats` Study gets (its foreground load, a rating's ladder) rebuilds the reminder: a request of its own
+      // doubled every return to the app, and one sent on the way out hung with the suspended app (backlog 167).
+      case let .study(.delegate(.statsLoaded(stats))):
         guard state.reminderEnabled else { return .none }
         return .run { [apiClient, calendar, date, reminderClient, minute = state.reminderMinute] _ in
           await ReminderSync.sync(
-            isOn: true, minuteOfDay: minute, now: date.now, calendar: calendar, apiClient: apiClient,
+            stats: stats, isOn: true, minuteOfDay: minute, now: date.now, calendar: calendar, apiClient: apiClient,
             reminderClient: reminderClient
           )
         }
-
-      case .scenePhaseChanged:
-        return .none
+        .cancellable(id: CancelID.reminder, cancelInFlight: true)
 
       case .study(.delegate(.deckRequested)):
         state.destination = .deck(DeckFeature.State())

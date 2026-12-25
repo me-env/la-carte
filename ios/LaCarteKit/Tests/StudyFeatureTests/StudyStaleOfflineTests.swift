@@ -15,6 +15,33 @@ struct StudyStaleOfflineTests {
   let cards = [Card].fixtures
   struct Offline: Error {}
 
+  /// Backlog 167: `.active` only skips its reload while a load is in flight; the one `.background` cancelled is sent again.
+  @Test func aLoadCancelledByTheBackgroundIsSentAgainOnReturn() async {
+    let loads = LockIsolated(0)
+    let store = TestStore(initialState: StudyFeature.State()) {
+      StudyFeature()
+    } withDependencies: { [cards] in
+      $0.apiClient.isConfigured = { true }
+      $0.apiClient.stats = { .plain }
+      $0.apiClient.dueCards = { _ in
+        // Only cancellation ends the first load: uncancelled, the store would finish with it in flight.
+        if loads.withValue({ $0 += 1; return $0 }) == 1 { try await Task.never() }
+        return [cards[0]]
+      }
+    }
+
+    await store.send(.onAppear)
+    await store.send(.scenePhaseChanged(.background))
+    await store.send(.scenePhaseChanged(.active))
+    await store.receive(\.queueResponse) {
+      $0.ladder = Ladder(stats: .plain)
+      $0.cards = [self.cards[0]]
+      $0.phase = .studying
+    }
+    await store.receive(\.delegate.statsLoaded, .plain)
+    #expect(loads.value == 2)
+  }
+
   // AC 1
   @Test func backgroundCancelsTheLoadInFlight() async {
     let (activity, logged) = ActivityClient.recording()
@@ -87,6 +114,7 @@ struct StudyStaleOfflineTests {
       $0.cards = IdentifiedArray(uniqueElements: self.cards)
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   // AC 3
@@ -144,6 +172,7 @@ struct StudyStaleOfflineTests {
       $0.cards = IdentifiedArray(uniqueElements: self.cards)
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
     #expect(loads.value == 2)
     let errors = logged.value.filter(\.isAPIError)
     #expect(errors.isEmpty)
@@ -292,6 +321,7 @@ struct StudyStaleOfflineTests {
       $0.cards = IdentifiedArray(uniqueElements: self.cards)
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
     await clock.advance(by: .seconds(5))
     #expect(loads.value == 2)
   }
@@ -355,6 +385,7 @@ struct StudyStaleOfflineTests {
       $0.cards = IdentifiedArray(uniqueElements: self.cards)
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   // AC 2: still down, the error comes back and the 30 s retry timer runs again.
@@ -420,6 +451,7 @@ struct StudyStaleOfflineTests {
       $0.cards = IdentifiedArray(uniqueElements: self.cards)
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   // AC 2: the full trip through the background.
@@ -446,6 +478,7 @@ struct StudyStaleOfflineTests {
       $0.cards = IdentifiedArray(uniqueElements: self.cards)
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 }
 

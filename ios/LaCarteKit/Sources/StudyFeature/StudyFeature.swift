@@ -275,6 +275,8 @@ public struct StudyFeature {
       case deckRequested, addCardRequested, settingsRequested, connectRequested
       /// No credential, or the server rejected it after a refresh (spec 030c): only signing in helps.
       case signInRequired(sessionExpired: Bool)
+      /// Each `/stats` Study gets, so the app keeps the reminder on them without a request of its own (backlog 167).
+      case statsLoaded(DeckStats)
     }
   }
 
@@ -384,6 +386,9 @@ public struct StudyFeature {
           return armAutoRefresh(state)
         }
         state.promoteUpcoming(now: date.now)
+        // A load still in flight (launch's `onAppear`) answers for this one: resending it doubled each request, as
+        // the first copy was already on the wire when cancelled (backlog 167). `activityLogging` clears the trail.
+        guard state.activityTrail.load == nil else { return .none }
         let trigger: Activity.LoadTrigger = if case .autoRefreshFired = action { .autoRefresh } else { .foreground }
         return fetchQueue(&state, trigger: trigger)
 
@@ -397,9 +402,10 @@ public struct StudyFeature {
         return .merge(.cancel(id: CancelID.autoRefresh), cancelLoad(&state))
 
       case .scenePhaseChanged(.background):
-        // A load failing while suspended must not greet the return with an error (spec 059).
+        // A load failing while suspended must not greet the return with an error (spec 059). A request left in flight
+        // is suspended with the app and times out minutes later (backlog 167); `.active` reloads the queue and stats.
         if state.phase == .offline { state.phase = .loading }
-        return .merge(.cancel(id: CancelID.autoRefresh), cancelLoad(&state))
+        return .merge(.cancel(id: CancelID.autoRefresh), .cancel(id: CancelID.ladder), cancelLoad(&state))
 
       case .scenePhaseChanged:
         return .none
@@ -579,7 +585,7 @@ public struct StudyFeature {
           baseURL: apiClient.baseURL(), cards: Array(state.cards), stats: queue.stats, upcoming: state.upcoming
         )
         state.saved.$value.withLock { $0 = snapshot }
-        return .merge(notice, armAutoRefresh(state), upcoming)
+        return .merge(.send(.delegate(.statsLoaded(queue.stats))), notice, armAutoRefresh(state), upcoming)
 
       case let .upcomingResponse(.success(cards), at):
         guard state.phase == .caughtUp(nextDue: at) else { return .none }
@@ -591,7 +597,7 @@ public struct StudyFeature {
 
       case let .ladderResponse(.success(stats), afterRating):
         state.saved.$value.withLock { $0?.stats = stats }
-        return updateLadder(&state, stats: stats, afterRating: afterRating)
+        return .merge(.send(.delegate(.statsLoaded(stats))), updateLadder(&state, stats: stats, afterRating: afterRating))
 
       case .ladderResponse(.failure, _):
         return .none

@@ -44,12 +44,14 @@ struct StudyInstantFrameTests {
       $0.phase = .caughtUp(nextDue: self.now + 60)
       $0.curves = CurvesFeature.State()
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.receive(\.upcomingResponse) {
       $0.upcoming = .init(at: self.now + 60, cards: [self.cards[0]])
     }
 
     await store.send(.deckChanged)
     await store.receive(\.queueResponse)
+    await store.receive(\.delegate.statsLoaded)
 
     await store.send(.deckChanged)
     await store.receive(\.queueResponse) {
@@ -57,6 +59,7 @@ struct StudyInstantFrameTests {
       $0.phase = .caughtUp(nextDue: self.now + 120)
       $0.upcoming = nil
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.receive(\.upcomingResponse) {
       $0.upcoming = .init(at: self.now + 120, cards: [self.cards[0]])
     }
@@ -88,6 +91,7 @@ struct StudyInstantFrameTests {
       $0.phase = !due.isEmpty ? .studying : stats.total == 0 ? .empty : .caughtUp(nextDue: nil)
       $0.upcoming = nil
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.send(.scenePhaseChanged(.background))
   }
 
@@ -121,6 +125,7 @@ struct StudyInstantFrameTests {
       $0.isProvisional = false
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func theTimerPromotesThenLoads() async {
@@ -143,6 +148,7 @@ struct StudyInstantFrameTests {
       $0.isProvisional = false
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func inactivePromotesAndFetchesNothing() async {
@@ -197,6 +203,7 @@ struct StudyInstantFrameTests {
     await store.receive(\.queueResponse) {
       $0.ladder = Ladder(stats: Self.stats(nextDue: nextDue))
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.send(.scenePhaseChanged(.background))
   }
 
@@ -219,6 +226,7 @@ struct StudyInstantFrameTests {
       $0.isProvisional = false
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func aVisibleCardNoLongerServedIsReplacedUnrevealed() async {
@@ -237,6 +245,7 @@ struct StudyInstantFrameTests {
       $0.isProvisional = false
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func anEmptyAnswerIsCaughtUpAndAFailureIsOffline() async {
@@ -261,6 +270,7 @@ struct StudyInstantFrameTests {
       $0.curves = CurvesFeature.State()
       $0.ladder = Ladder(stats: Self.stats(nextDue: nil))
     }
+    await store.receive(\.delegate.statsLoaded)
 
     let failingStore = TestStore(initialState: offline) {
       StudyFeature()
@@ -318,6 +328,7 @@ struct StudyInstantFrameTests {
       $0.isProvisional = false
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
 
     let latencies = logged.value.filter { if case .studyLatency = $0 { true } else { false } }
     #expect(
@@ -351,6 +362,7 @@ struct StudyInstantFrameTests {
       $0.isProvisional = false
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.send(.cardAppeared(cards[0].id))
     #expect(!logged.value.contains { if case .studyLatency = $0 { true } else { false } })
   }
@@ -385,6 +397,7 @@ struct StudyInstantFrameTests {
 
     await store.send(.onAppear)
     await store.receive(\.queueResponse)
+    await store.receive(\.delegate.statsLoaded)
     #expect(snapshot == StudySnapshot(baseURL: server, cards: cards, stats: .plain, upcoming: nil))
 
     await store.send(.revealTapped)
@@ -393,6 +406,7 @@ struct StudyInstantFrameTests {
     await store.receive(\.reviewResponse)
     #expect(snapshot?.cards == [cards[1], cards[2]])
     await store.receive(\.ladderResponse)
+    await store.receive(\.delegate.statsLoaded)
     #expect(snapshot?.stats == after)
 
     await store.send(.revealTapped)
@@ -400,6 +414,7 @@ struct StudyInstantFrameTests {
     await store.receive(\.reportResponse)
     #expect(snapshot?.cards == [cards[2]])
     await store.receive(\.ladderResponse)
+    await store.receive(\.delegate.statsLoaded)
 
     await store.send(.revealTapped)
     clock.withValue { $0 += 1 }
@@ -431,6 +446,7 @@ struct StudyInstantFrameTests {
 
     await store.send(.onAppear)
     await store.receive(\.queueResponse)
+    await store.receive(\.delegate.statsLoaded)
     await store.receive(\.upcomingResponse)
     #expect(snapshot?.upcoming == .init(at: nextDue, cards: [cards[0]]))
 
@@ -567,6 +583,7 @@ struct StudyInstantFrameTests {
       $0.phase = .caughtUp(nextDue: nextDue)
       $0.curves = CurvesFeature.State()
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.receive(\.upcomingResponse) { $0.upcoming = .init(at: nextDue, cards: [self.cards[0]]) }
 
     configured.setValue(false)

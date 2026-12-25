@@ -32,13 +32,13 @@ extension StudyFeature {
     /// background, so time away never counts (spec 060).
     var visibleState: Activity.VisibleState = .loading
     var visibleSince: Date?
-    /// The queue load in flight, set where it starts.
+    /// The queue load in flight, set where it starts and cleared by `activityLogging` on its answer or `cancelLoad`.
+    /// Study's `.active` also reads it, to let a load in flight answer instead of resending it (backlog 167).
     var load: LoadTrail?
 
     static func == (_: Self, _: Self) -> Bool { true }
 
-    /// A load replacing one still in flight keeps its trigger and start: launch's `.active` reload still logs
-    /// `appear`, timed from `onAppear` (spec 060).
+    /// A load replacing one still in flight (a deck change, a re-rate) keeps its trigger and start (spec 060).
     mutating func startLoad(_ trigger: Activity.LoadTrigger, at now: Date) {
       if load == nil { load = LoadTrail(trigger: trigger, startedAt: now) }
     }
@@ -60,7 +60,8 @@ extension StudyFeature {
     var refillMs: Int?
   }
 
-  /// Runs after the core reducer: logs what `action` did, without changing anything a view reads.
+  /// Runs after the core reducer: logs what `action` did, without changing anything a view reads. It clears
+  /// `ActivityTrail.load` once the queue answers, which Study's `.active` relies on (backlog 167).
   var activityLogging: some ReducerOf<Self> {
     Reduce { state, action in
       let events = activityEvents(action, &state)

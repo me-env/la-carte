@@ -37,6 +37,7 @@ struct StudyCurvesTests {
       $0.phase = .caughtUp(nextDue: self.now + 60)
       $0.curves = CurvesFeature.State()
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.receive(\.upcomingResponse) { $0.upcoming = .init(at: self.now + 60, cards: []) }
 
     // Caught up again with a new next due: the chart the user opened stays.
@@ -55,6 +56,7 @@ struct StudyCurvesTests {
       $0.phase = .caughtUp(nextDue: self.now + 120)
       $0.upcoming = nil
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.receive(\.upcomingResponse) { $0.upcoming = .init(at: self.now + 120, cards: []) }
 
     await store.send(.deckChanged)
@@ -64,6 +66,7 @@ struct StudyCurvesTests {
       $0.phase = .studying
       $0.upcoming = nil
     }
+    await store.receive(\.delegate.statsLoaded)
 
     await store.send(.deckChanged)
     await store.receive(\.queueResponse) {
@@ -72,6 +75,7 @@ struct StudyCurvesTests {
       $0.phase = .caughtUp(nextDue: self.now + 60)
       $0.curves = CurvesFeature.State()
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.receive(\.upcomingResponse) { $0.upcoming = .init(at: self.now + 60, cards: []) }
     await store.skipInFlightEffects()
   }

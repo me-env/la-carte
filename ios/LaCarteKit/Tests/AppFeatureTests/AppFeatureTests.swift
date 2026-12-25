@@ -42,6 +42,7 @@ struct AppFeatureTests {
       $0.study.cards = [card]
       $0.study.phase = .studying
     }
+    await store.receive(\.study.delegate.statsLoaded)
   }
 
   @Test func deckButtonPresentsTheDeck() async {
@@ -147,6 +148,7 @@ struct AppFeatureTests {
       $0.study.cards = [new]
       $0.study.phase = .studying
     }
+    await store.receive(\.study.delegate.statsLoaded)
   }
 
   @Test func deletingFromTheDeckRefreshesStudy() async {
@@ -181,6 +183,7 @@ struct AppFeatureTests {
       $0.study.ladder = Ladder(stats: .plain)
       $0.study.cards = IdentifiedArray(uniqueElements: cards.dropFirst())
     }
+    await store.receive(\.study.delegate.statsLoaded)
     releaseDeckReload.yield()
     await store.receive(\.destination.deck.notesResponse.success) {
       $0.destination?.modify(\.deck) {
@@ -226,6 +229,7 @@ struct AppFeatureTests {
       $0.study.cards = [card]
       $0.study.phase = .studying
     }
+    await store.receive(\.study.delegate.statsLoaded)
   }
 
   @Test func aRejectedSessionSaysYouWereSignedOut() async {
@@ -393,63 +397,135 @@ struct AppFeatureTests {
     }
   }
 
-  /// Spec 055 AC 11: back in the app and leaving it, the reminder is rebuilt from fresh stats.
-  @Test func foregroundAndBackgroundSyncTheReminder() async {
-    let updates = LockIsolated<[ReminderPlan]>([])
+  /// Backlog 167: a return to the app sends one `/cards/due` and one `/stats`, and the reminder is rebuilt from
+  /// Study's stats (spec 055 AC 11).
+  @Test func aForegroundSendsOneQueueLoadAndTheReminderReusesItsStats() async {
+    let card = [Card].fixtures[0]
     let stats = Self.reminderStats
+    let requests = LockIsolated<[String]>([])
+    let updates = LockIsolated<[ReminderPlan]>([])
     var state = AppFeature.State()
     state.$reminderEnabled.withLock { $0 = true }
     let store = TestStore(initialState: state) {
       AppFeature()
     } withDependencies: {
       $0.apiClient.isConfigured = { true }
-      $0.apiClient.stats = { stats }
+      $0.apiClient.dueCards = { _ in
+        requests.withValue { $0.append("/cards/due") }
+        return [card]
+      }
+      $0.apiClient.stats = {
+        requests.withValue { $0.append("/stats") }
+        return stats
+      }
       $0.calendar = Self.paris
       $0.date.now = Self.now
       $0.reminderClient.permission = { .authorized }
       $0.reminderClient.update = { plan in updates.withValue { $0.append(plan) } }
     }
 
-    await store.send(.scenePhaseChanged(.active))
-    await store.send(.scenePhaseChanged(.inactive))
-    await store.send(.scenePhaseChanged(.background))
+    await store.send(\.study.scenePhaseChanged, .active)
+    await store.receive(\.study.queueResponse) {
+      $0.study.ladder = Ladder(stats: stats)
+      $0.study.cards = [card]
+      $0.study.phase = .studying
+    }
+    await store.receive(\.study.delegate.statsLoaded, stats)
     await store.finish()
+    #expect(requests.value.sorted() == ["/cards/due", "/stats"])
     let plan = ReminderPlan.plan(
       stats: stats, isOn: true, permission: .authorized, minuteOfDay: 20 * 60, now: Self.now, calendar: Self.paris
     )
     let eightPM = Self.paris.date(bySettingHour: 20, minute: 0, second: 0, of: Self.now)!
     #expect(plan.reminder == StreakReminder(date: eightPM, streak: 12))
+    #expect(updates.value == [plan])
+
+    // The same stats again still rebuild it: allowed in iOS Settings meanwhile, the reminder is scheduled now.
+    await store.send(\.study.scenePhaseChanged, .active)
+    await store.receive(\.study.queueResponse)
+    await store.receive(\.study.delegate.statsLoaded, stats)
+    await store.finish()
+    #expect(requests.value.count == 4)
     #expect(updates.value == [plan, plan])
   }
 
-  /// Spec 055 AC 11: offline, the pending reminder stays as it is; only the next refresh is requested.
-  @Test func aStatsFailureLeavesTheReminderAlone() async {
-    struct Offline: Error {}
-    let refreshes = LockIsolated<[Date]>([])
+  /// Backlog 167: a rating's ladder `/stats` rebuilds the reminder, so studying today moves it to tomorrow.
+  @Test func aRatingsLadderRebuildsTheReminder() async {
+    let cards = [Card].fixtures
+    let studied = DeckStats(
+      total: 10, due: 1, new: 0, reviewedToday: 1, nextDue: nil, streak: 13, history: "ssss",
+      historyStart: Self.reminderStats.historyStart
+    )
+    let updates = LockIsolated<[ReminderPlan]>([])
     var state = AppFeature.State()
     state.$reminderEnabled.withLock { $0 = true }
+    state.study.cards = IdentifiedArray(uniqueElements: cards)
+    state.study.phase = .studying
+    state.study.isRevealed = true
     let store = TestStore(initialState: state) {
       AppFeature()
     } withDependencies: {
       $0.apiClient.isConfigured = { true }
-      $0.apiClient.stats = { throw Offline() }
+      $0.apiClient.review = { _, _ in Reviewed(card: cards[0]) }
+      $0.apiClient.stats = { studied }
       $0.calendar = Self.paris
       $0.date.now = Self.now
       $0.reminderClient.permission = { .authorized }
-      $0.reminderClient.requestRefresh = { date in refreshes.withValue { $0.append(date) } }
+      $0.reminderClient.update = { plan in updates.withValue { $0.append(plan) } }
     }
 
-    await store.send(.scenePhaseChanged(.active))
+    await store.send(\.study.ratingTapped, .good) {
+      $0.study.isReviewing = true
+    }
+    await store.receive(\.study.reviewResponse) {
+      $0.study.history = [.init(card: cards[0], rating: .good)]
+      $0.study.isReviewing = false
+      $0.study.isRevealed = false
+      $0.study.cards.removeFirst()
+    }
+    await store.receive(\.study.ladderResponse) {
+      $0.study.ladder = Ladder(stats: studied)
+    }
+    await store.receive(\.study.delegate.statsLoaded, studied)
     await store.finish()
-    #expect(refreshes.value == [Self.paris.date(bySettingHour: 19, minute: 0, second: 0, of: Self.now)!])
+    let plan = ReminderPlan.plan(
+      stats: studied, isOn: true, permission: .authorized, minuteOfDay: 20 * 60, now: Self.now, calendar: Self.paris
+    )
+    #expect(plan.reminder?.date == Self.paris.date(bySettingHour: 20, minute: 0, second: 0, of: Self.tomorrow))
+    #expect(updates.value == [plan])
   }
 
-  /// Spec 055 AC 2: with the switch off, launching neither reads the permission nor schedules anything.
-  @Test func withTheReminderOffTheAppDoesNothing() async {
-    let store = TestStore(initialState: AppFeature.State()) { AppFeature() }
+  /// Backlog 167: leaving the app sends no request (it would hang with the suspended app); the reminder already
+  /// follows the last stats Study loaded.
+  @Test func goingToTheBackgroundSendsNoRequest() async {
+    var state = AppFeature.State()
+    state.$reminderEnabled.withLock { $0 = true }
+    // `apiClient.stats` and `reminderClient` stay unimplemented: any call fails the test.
+    let store = TestStore(initialState: state) { AppFeature() }
 
-    await store.send(.scenePhaseChanged(.active))
-    await store.send(.scenePhaseChanged(.background))
+    await store.send(\.study.scenePhaseChanged, .inactive)
+    await store.send(\.study.scenePhaseChanged, .background)
+  }
+
+  /// Spec 055 AC 2: with the switch off, new stats neither read the permission nor schedule anything.
+  @Test func withTheReminderOffTheAppDoesNothing() async {
+    let card = [Card].fixtures[0]
+    let stats = Self.reminderStats
+    let store = TestStore(initialState: AppFeature.State()) {
+      AppFeature()
+    } withDependencies: {
+      $0.apiClient.isConfigured = { true }
+      $0.apiClient.dueCards = { _ in [card] }
+      $0.apiClient.stats = { stats }
+    }
+
+    await store.send(\.study.onAppear)
+    await store.receive(\.study.queueResponse) {
+      $0.study.ladder = Ladder(stats: stats)
+      $0.study.cards = [card]
+      $0.study.phase = .studying
+    }
+    await store.receive(\.study.delegate.statsLoaded)
   }
 
   static let paris: Calendar = {
@@ -459,6 +535,7 @@ struct AppFeatureTests {
   }()
   /// 2026-12-16 09:00 in Paris, today pending with a 12-day streak.
   static let now = paris.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 9))!
+  static let tomorrow = paris.date(from: DateComponents(year: 2026, month: 12, day: 17, hour: 9))!
   static let reminderStats = DeckStats(
     total: 10, due: 2, new: 0, reviewedToday: 0, nextDue: nil, streak: 12, history: "sssp",
     historyStart: paris.date(from: DateComponents(year: 2026, month: 12, day: 13))!
