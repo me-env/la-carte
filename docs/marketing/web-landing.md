@@ -13,10 +13,10 @@ App Preview and screenshots, not re-recorded.
 
 | File | Size | What |
 |---|---|---|
-| `app-demo-dark.mp4` | 600×1304, 13.5 s, 295 kB | H.264, no audio, faststart, loops: the App Preview without its sign-in tail. "State invalidation bug" (the owner's basic card, backlog 163) revealed and swiped to Got it, Ada Lovelace's portrait revealed and swiped, Châtelet on metro line 1 revealed in the strip and rated Got it, "All caught up" with the logo (2.5 s), back to the first card through the bare background |
-| `app-demo-dark-poster.webp` | 600×1304, 7 kB | The video's first frame ("State invalidation bug", "Show answer", 3 to review) |
-| `person-dark.webp` | 600×1304, 31 kB | App Store shot 2 without its frame: Hermann Ebbinghaus revealed, "Discovered the forgetting curve", Forgot / Got it |
-| `metro-dark.webp` | 600×1304, 32 kB | Spec 049 map card, framed and unframed like App Store shot 3 (2026-12-10): a small map of central Paris around Châtelet (lines 1, 4, 7, 11, 14 and their neighbours, the Seine, Louvre, Sainte-Chapelle), the centre station a large ring with no name, "?" under the map, "Show answer". No credit on the card (049 decision 17); see "Map credit" below |
+| `app-demo-dark.mp4` | 600×1304, 13.2 s, 279 kB | H.264, no audio, faststart, loops: the App Preview without its sign-in tail. "State invalidation bug" (the owner's basic card, backlog 163) revealed and swiped to Got it, Ada Lovelace's portrait revealed and swiped, Châtelet on metro line 1 revealed in the strip and rated Got it, "All caught up" with the logo (2.5 s), back to the first card through the bare background |
+| `app-demo-dark-poster.webp` | 600×1304, 8 kB | The video's first frame ("State invalidation bug", "Show answer", 3 to review) |
+| `person-dark.webp` | 600×1304, 36 kB | App Store shot 2 without its frame: Hermann Ebbinghaus revealed, "Discovered the forgetting curve", Forgot / Got it |
+| `metro-dark.webp` | 600×1304, 29 kB | App Store shot 3 without its frame (1.0.13, 2026-12-25): the spec 049 map card of central Paris around Châtelet (lines 1, 3, 4, 7, 10, 11, 14 and their neighbours, the Seine), its edges blending softly into the background (spec 057), the centre station a large ring with no name, "?" under the map, "Show answer". No credit on the card (049 decision 17); see "Map credit" below |
 | `widget-{light,dark}.webp` | 510×510, 8–9 kB each | The small widget: "8 to review", 9-day streak (2026-11-28; the App Store set has no widget) |
 
 **One scheme.** The App Store set is dark, so the page shows the dark demo and screens in both schemes,
@@ -38,21 +38,14 @@ in a scratch folder, never in git), then:
 uv run marketing/build-web-media.py <app_store_out_dir>   # reads app-preview-6.9.mp4, iphone-6.9-2-person.png, iphone-6.9-3-metro-map.png
 ```
 
-**Metro still, until the App Store set has a map shot.** The set on the SSD (2026-12-05) predates spec 049 and
-`testMarketing_5_appStore` still shoots the strip (`mock-transit` has no map card), so `metro-dark.webp` comes from
-the dark `study-map-front` of `StationMapUITests/testStationMap_study` (`mock-station-map`), run on the iPhone 17 Pro
-Max (`SIMULATOR="iPhone 17 Pro Max" scripts/ios-ui-test.sh <run> -only-testing:LaCarteUITests/StationMapUITests/testStationMap_study`):
-that PNG goes through build-app-store's `framed()` as shot 3 ("Learn the metro, stop by stop"), then
-build-web-media's `unframed()` + `save()`, both imported from a scratch script (not in git). Once the marketing test
-shoots the map, the plain command above replaces this.
-
 **Map credit.** The landing shows the map as a static image with no menu, so the app's long-press credit (049
 decision 17) is not reachable from it: the page carries "© OpenStreetMap contributors" (the short form the OSMF guidelines accept) under the metro
 screenshot's caption, linking `https://www.openstreetmap.org/copyright` (ODbL 4.3; OSMF attribution guidelines: in the vicinity,
 no interaction needed).
 
-The video's cut is found in the preview itself (its last still run is the sign-in screen, the 0.27 s fade before it is
-build-app-store's seam), so a new preview with other timings needs no edit here.
+The video's cut is found in the preview itself (its last still run is the sign-in screen; the cut is the last frame,
+within 1 s before it, that matches the frame 1 s earlier: the end of the "All caught up" rest, whatever the seam's
+length), so a new preview with other timings needs no edit here.
 
 ## Landing (`/`)
 

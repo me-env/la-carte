@@ -74,8 +74,9 @@ def video() -> None:
     background (the preview's sign-in tail is for Apple's login disclosure, not for the page)."""
     frames = demo.recording_frames(SET / "app-preview-6.9.mp4")  # resampled to 600 x 1304
     sign_in, _ = demo.still_run(frames, frames[-1])
-    done = sign_in - 2 * round(demo.SEAM * FPS)  # build-app-store's seam into the sign-in screen
-    assert demo.matches(frames[done], frames[done - FPS]), "no 1 s 'All caught up' rest before the sign-in fade"
+    # back through build-app-store's seam into the sign-in screen, to the last frame of a 1 s rest ("All caught up")
+    done = next((i for i in range(sign_in - 1, sign_in - FPS, -1) if demo.matches(frames[i], frames[i - FPS])), None)
+    assert done, "no 1 s 'All caught up' rest before the sign-in fade"
     cut = frames[:done + 1] + [frames[done]] * round((DONE_HOLD - PREVIEW_DONE) * FPS)
     frames = cut + demo.seam(cut[-1], cut[0], Image.new("RGB", (W, H), BG))
     save(frames[0], "app-demo-dark-poster.webp", quality=80)
