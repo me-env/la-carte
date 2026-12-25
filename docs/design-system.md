@@ -165,7 +165,7 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
   `background`-filled ringed dots with `.title3` `recededInk` names, the hidden stop a larger dot with "?" (`.cardFace`)
   that cross-fades to the name (`.cardFaceSmall` `ink`), termini as "↑ / ↓ name" `.subheadline` at the stroke's ends.
   Values: spec 039 "Design notes"; colours: "Content colours" above.
-- `StationMap(map:revealed:)` (spec 049, values in its "Design notes"): a 340 pt Paris map square (web: 340 px at most, shrinking to 200 so the answer under it fits the stage; `map-fit`, `--map-answer` / `--map-lines`, `docs/design/web-app.md` §6), our own drawing
+- `StationMap(map:revealed:)` (spec 049, values in its "Design notes"): a 340 pt Paris map square (in spec 061's map-card stage: centred in the 340 band, same frame as every map card; web `grid-rows-map-card`, `docs/design/web-app.md` §6), our own drawing
   of bundled OpenStreetMap layers, never tiles or MapKit (their labels give stations away and don't fit the paper
   card). Rules engineers follow:
   - **Quiet base.** Water, parks, streets are flat token fills 1.13–1.29:1 against `background` in every theme, no
@@ -202,7 +202,7 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
   - **Every dot alike and neutral** (paper fill, `secondaryInk` ring): no colour, no interchange size, no name while
     hidden. Landmarks only from `placeMinPlaceZoom` (3×), 049's place style, dropped on collision.
   - **No frame, a fade (spec 057).** The place card's map runs full width and fades on all four sides
-    (`.mapCardFrame()`, 056 revision 2); in 049's square (052) the map drawing fades over `mapFade` (20) with the
+    (`.mapCardFrame()`, 056 revision 2); every map fades over `mapFeather` (40) per spec 061, the 052 square's
     target, names and roundels opaque. No border, hairline or radius. Water is 056's lake (`mapSea` + 1.5 pt
     `mapCoast` shore), parks `mapPark`, both shaped by `GeoShape` per zoom half-octave. The map's paper is the
     card's paper.
@@ -217,9 +217,18 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
     name tries right, left, above, below, then the diagonals, for a side clear of tracks too (else the least
     track under it). A dot under a label would be a candidate
     answer the user can't see, so the dense centre shows few landmarks below 6×: the river and parks orient there.
-  - **Web desktop height.** A place card's stage keeps `md:pb-8` instead of `md:pb-16 lg:pb-24`: 48 px from the
-    result line to the rating labels is exactly the 2× rule (ink to rating labels ≥ 2× the card's largest inner
-    gap, 24 px here), and the map gets the rest (about 272 px at 1280×800, 312 at 1440×900). The only card with it.
+  - **One map-card stage (spec 061).** Place, station map, lines map and location cards share one stack: title slot,
+    map, answer slot. The map is the full width, 340 tall (iOS `mapCardHeight`, web `--spacing-map-card`), never
+    under 240, with one 40 feather on all four sides; it has the same frame and centre on every map card and both
+    faces. The title box (one name row + 16 + one roundel row, reserved even when empty) + 24 + map + 24 + one result
+    line is one fixed block, centred in the stage and lifted 8 (061 N1–N3), so the name, badges, map and result sit at
+    the same y on every map card; a card with no title shows "?" in the name row and its name there on reveal; a
+    short stage shrinks the map, not a slot. Fades are 40 of screen on every layer and framing; roundels and names
+    stay ≥ 24 inside the frame (N4, N5).
+  - **Web desktop height.** Every map card's stage keeps `md:pb-8` instead of `md:pb-16 lg:pb-24` (48 px from the
+    answer to the rating labels = the 2× rule over the 24 px gaps) and ignores `--card-scale`: the column's height is
+    the limit, so the map is ≈ 259 px at 1280×800 and ≈ 299 at 1280×900 and taller (column capped at 720, 061 N6); the
+    location map sits in the 640 column like the others (N7).
   - **Gallery:** the `PlaceMap` #Preview (fitted, zoomed, selected, right, wrong); full-screen renders
     `screen-study-place-*` (`ScreenColorTests/StudyRenders`) and the web harness `study-place-*` / `app-study-place*`.
 - **Station map, zoomable** — a `["map"]` station card once its network map is loaded (spec 052, values in its
