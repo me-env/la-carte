@@ -298,9 +298,16 @@ def ink(frame: Image.Image, still: Image.Image, against: Image.Image | None = No
 
 def loaded(frames: list[Image.Image], start: int, end: int, before: Image.Image, card: Image.Image) -> tuple[int, int]:
     """In the move frames[start:end] into a photo card: (first frame without the card `before`, first frame showing
-    `card` at full). The cut drops the frames between."""
-    gone = next(i for i in range(start, end) if ink(frames[i], before) < 0.15)
-    full = next(i for i in range(gone, end + 1) if ink(frames[i], card, against=card) < 0.15)
+    `card` at full). The cut drops the frames between. `card` is a frame of the recording's own rest, not the hold
+    screenshot: a PNG and a video frame of the same screen differ slightly everywhere (encoder, colour range), enough
+    to keep a photo's mean distance above the threshold on CI's runners."""
+    inks = [ink(frames[i], before) for i in range(start, end)]
+    gone = next((start + k for k, v in enumerate(inks) if v < 0.15), None)
+    assert gone is not None, f"frames {start}-{end - 1}: the card before never leaves (min ink {min(inks):.3f})"
+    inks = [ink(frames[i], card, against=card) for i in range(gone, end + 1)]
+    full = next((gone + k for k, v in enumerate(inks) if v < 0.15), None)
+    assert full is not None, (f"frames {gone}-{end}: the photo card never shows at full "
+                              f"(min ink {min(inks):.3f} at frame {gone + inks.index(min(inks))})")
     return gone, full
 
 
@@ -316,7 +323,7 @@ def session() -> tuple[list[Image.Image], list[tuple[str, float, float]]]:
     for name, hold in HOLDS:
         s0, s1 = demo.still_run(frames, load(name), after=after)
         if after and name in LOADS:
-            gone, full = loaded(frames, after, s0, before, load(name))
+            gone, full = loaded(frames, after, s0, before, frames[s1])
             out += [fit(f) for f in trimmed(frames[after:gone]) + frames[full:s0]]
         elif after:
             out += [fit(f) for f in trimmed(frames[after:s0])]
