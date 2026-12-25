@@ -30,7 +30,7 @@ import {
   sidesAway,
   startViewport,
   stationNamed,
-  tallFades,
+  placeFades,
   toScreen,
   toUnit,
   trackSegments,
@@ -727,21 +727,21 @@ describe("a station map card on the network's map (spec 052)", () => {
 });
 
 describe("the place card's start view and revealed roundels (spec 057 N13, N15; ACs 15, 17)", () => {
-  const wide = { width: 640, height: 273, fades: tallFades(640, true) };
+  const wide = { width: 640, height: 425, fades: placeFades };
 
-  it("starts at z0 = max(1, max(W, H) / (3.2·s)), centred: 2.289 on a 640 × 273 md slot, the base across its width", () => {
+  it("starts at z0 = max(1, max(W, H) / (3.2·s)), centred: 1.159 on a laptop's 640 × 425 slot, the base across its width", () => {
     const v = startViewport(wide);
-    expect(v.zoom).toBeCloseTo(2.289, 3);
-    expect(zoomText(v.zoom)).toBe("Zoom 229%");
+    expect(v.zoom).toBeCloseTo(1.159, 3);
+    expect(zoomText(v.zoom)).toBe("Zoom 116%");
     expect(v.center).toEqual({ x: 0, y: 0 });
     // The base's ±1.6 square reaches both side edges (its own fade overlapping the side fades).
     expect(toScreen(v, wide, { x: -1.6, y: 0 }).x).toBeLessThanOrEqual(0.5);
     expect(toScreen(v, wide, { x: 1.6, y: 0 }).x).toBeGreaterThanOrEqual(639.5);
-    expect(startViewport({ width: 402, height: 463, fades: tallFades(402, false) }).zoom).toBe(1);
-    expect(startViewport({ width: 390, height: 540, fades: tallFades(390, false) }).zoom).toBeCloseTo(1.148, 3);
+    expect(startViewport({ width: 390, height: 340, fades: placeFades }).zoom).toBe(1);
+    expect(startViewport({ width: 1280, height: 425, fades: placeFades }).zoom).toBeCloseTo(2.319, 3);
   });
 
-  it("revealed, framed on Pont de Neuilly and La Défense at 640 × 273: line 1 first, clear of the labels and ring", () => {
+  it("revealed, framed on Pont de Neuilly and La Défense at 640 × 425: line 1 first, clear of the labels and ring", () => {
     const answer = at("Pont de Neuilly");
     const pick = at("La Défense");
     const v = framing(startViewport(wide), wide, answer, pick);
@@ -769,7 +769,7 @@ describe("the place card's start view and revealed roundels (spec 057 N13, N15; 
   });
 
   it("none on an overview reveal: at 1× no line crosses the clear area's edge", () => {
-    const frame = { width: 402, height: 463, fades: tallFades(402, false) };
+    const frame = { width: 390, height: 340, fades: placeFades };
     expect(revealRoundels(map, fittedViewport, frame, at("Châtelet"), [])).toEqual([]);
   });
 });

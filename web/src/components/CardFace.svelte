@@ -84,6 +84,8 @@
   /** A place card reveals by confirming a dot or "Show answer" only (spec 051 decision 8): a click elsewhere is nothing.
    *  So does a location card (spec 056), on both angles. */
   const isPlace = $derived(card.transit?.angle === "place" || !!card.geo);
+  /** The cards on the map cards' stage (spec 061): place, location, and a station map card with its map. */
+  const isMapCard = $derived(isPlace || (card.transit?.angle === "map" && !!card.transit.map));
 
   function onclick(event: MouseEvent) {
     if (past) return;
@@ -135,11 +137,10 @@
   id="study-stage"
   class={[
     "stage-box grid min-h-0 flex-1 grid-cols-1 items-center-safe overflow-y-auto px-6",
-    // §15: the gap from the card's ink to the rating row's labels is at least 2× the card's largest inner gap. A place
-    // card's map takes the rest of the stage, so it keeps just that: 32 + the row's 16 = 2 × its 24 px gap.
-    isPlace ? "md:pb-8" : "md:pb-16 lg:pb-24",
-    // A short window cuts a location card's 470 px map at the stage's bottom: fade it into the paper there too.
-    card.geo && "md:stage-fade",
+    // §15: the gap from the card's ink to the rating row's labels is at least 2× the card's largest inner gap. A map
+    // card (spec 061) keeps just that, the same on all four so their maps line up: 32 + the row's 16 = 2 × its 24 px
+    // gap.
+    isMapCard ? "md:pb-8" : "md:pb-16 lg:pb-24",
     past && "motion-safe:animate-fade-in",
   ]}
   data-testid={past ? "study.pastCard" : "study.card"}

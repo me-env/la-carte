@@ -28,7 +28,12 @@
   --spacing-study: clamp(600px, 100dvh - 120px, 720px);   /* Study's column height from md: follows the window (§15) */
   --spacing-sheet: 760px;   /* a floating sheet's height from md */
   --spacing-dock: 116px;    /* the rating row's reserved height */
-  --spacing-place-map: 470px;  /* a location card's map height (spec 054 rev 3 "Map size"; fixed: a short stage scrolls, 056 rev 1) */
+  /* A map card's stage (spec 061 "Addition: web stage"), never scaled (`map-card-type`): the map's height, and the
+     title and answer slots' fixed minimums, each card's worst case: one card-1 line (34 × 1.15 = 39 px) + 16 + a 44 px
+     roundel row + 24 (≈ 123 px); 24 + one card-1 line (≈ 63 px). */
+  --spacing-map-card: 340px;
+  --spacing-map-title: calc(2rem * 1.15 + 84px);
+  --spacing-map-answer: calc(24px + 2rem * 1.15);
   --spacing-sheet-max: calc(100dvh - 80px);  /* a floating <dialog> sheet: 40 px from the window's edges (§6 note) */
   /* A two-line cell (body over footnote): 5.5 is AnkiImport's `row` py-2.75, top and bottom; a one-line cell that will become one keeps this height (spec 053). */
   --spacing-cell-two-line: calc(var(--spacing) * 5.5 + var(--text-body) * var(--text-body--line-height) + var(--text-footnote) * var(--text-footnote--line-height));
@@ -151,13 +156,8 @@
     --place-rim: light-dark(transparent, rgb(255 255 255 / 0.13));
     --card-scale: 1;
     --person-text: calc(7rem * var(--card-scale));  /* room a person card keeps under its photo: name + description */
-    /* Room a station map card keeps under its map (spec 049): the 24 px gap, then two lines of card-3 (the name, which
-       also holds the "?"), or the lines block (one line of card-1, its 28 px gap, the 44 px roundels). */
-    --map-answer: calc(1.5rem + 3.4rem * var(--card-scale));
-    --map-lines: calc(1.5rem + 1.75rem + 44px + 2.3rem * var(--card-scale));
-    /* Picture caps (§15): a person photo's width and a station map's side; larger from lg. */
+    /* Picture cap (§15): a person photo's width; larger from lg. */
     --photo-max: 240px;
-    --map-max: var(--container-strip);
   }
   :root[data-theme="light"] { color-scheme: light; }
   :root[data-theme="dark"] { color-scheme: dark; }
@@ -179,7 +179,7 @@
     :root[data-theme="forest"] { --map-border: #83938A; }
   }
   /* A laptop is read from ~1.5x a phone's distance; its pictures scale with the room (§15). */
-  @media (min-width: 64rem) { :root { --card-scale: 1.25; --photo-max: 280px; --map-max: 380px; } }
+  @media (min-width: 64rem) { :root { --card-scale: 1.25; --photo-max: 280px; } }
 
   html { font-size: 106.25%; line-height: 1.5; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   @supports (font: -apple-system-body) and (-webkit-touch-callout: none) {
@@ -243,10 +243,17 @@
    description under it (never under 120 px: below that the stage scrolls). Height from aspect-4/5. The stage's content
    box is what 100cqh reads, so its md:pb-16 lg:pb-24 (64 px above the rating row, 96 from lg, §15) shrinks the photo too. */
 @utility photo-fit { width: clamp(120px, (100cqh - var(--person-text)) * 0.8, var(--photo-max)); }
-/* A station map: --map-max square at most (340 px, 380 from lg), smaller when the stage can't also hold the answer under
-   it (never under 200 px: below that the stage scrolls), and never wider than the column. */
-@utility map-fit { width: min(100%, clamp(200px, 100cqh - var(--map-answer), var(--map-max))); }
-@utility map-fit-lines { width: min(100%, clamp(200px, 100cqh - var(--map-lines), var(--map-max))); }
+/* A map card's stage (spec 061): title, map, answer. The slots' minimums are lengths, not their content, so every map
+   card gets the same map: --spacing-map-card tall, less on a short stage, never under 240 px (below that the stage
+   scrolls); the two outer rows share what is left equally, so the map sits at the same height on all four. */
+@utility grid-rows-map-card {
+  grid-template-rows:
+    minmax(var(--spacing-map-title), 1fr) minmax(240px, var(--spacing-map-card)) minmax(var(--spacing-map-answer), 1fr);
+}
+/* Map cards keep the card face's scale-1 type from lg (spec 061): the column's height, not its width, limits them. */
+@utility map-card-type {
+  --text-card-1: 2rem; --text-card-2: 1.647rem; --text-card-3: 1.294rem; --text-card-body: 1rem;
+}
 /* A location card with a pin dropped (spec 056), Reduce Motion only: its paper, map included,
    takes the tint. Otherwise the app root inhales (below). */
 @utility place-pending {
@@ -298,35 +305,17 @@
     animation: fade-in 350ms ease-out, inhale-ring 1.8s ease-in-out 350ms infinite alternate;
   }
 }
-/* A tall map's frame (location cards, spec 056 design notes revision 2; place cards, spec 057): full width, fading to
-   the paper on all four sides, 80 px at the top and bottom, clamp(48, 10 %, 112) px at the sides. Two nested
-   wrappers, one mask each: WebKit ignored mask-composite (the sides stayed hard on desktop). A place card sets its
-   fades (shorter on a short frame, spec 057 N4) through the variables. */
+/* A full-width map's frame (location and place cards, specs 056, 057, 061): fading to the paper over 40 px on all four
+   sides (`mapFeather`, the same feather as the station maps' squares). Two nested wrappers, one mask each: WebKit
+   ignored mask-composite (the sides stayed hard on desktop). */
 @utility map-fade-y {
-  mask-image: linear-gradient(
-    to bottom,
-    transparent,
-    #000 var(--map-fade-top, 80px),
-    #000 calc(100% - var(--map-fade-bottom, 80px)),
-    transparent
-  );
+  mask-image: linear-gradient(to bottom, transparent, #000 40px, #000 calc(100% - 40px), transparent);
 }
-/* Paris on a wide window: its dense, saturated tracks need a longer top fade to dissolve before the name. */
-@utility map-fade-top-long { --map-fade-top: 128px; }
 @utility map-fade-x {
-  mask-image: linear-gradient(
-    to right,
-    transparent,
-    #000 var(--map-fade-x, clamp(48px, 10%, 112px)),
-    #000 calc(100% - var(--map-fade-x, clamp(48px, 10%, 112px))),
-    transparent
-  );
+  mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent);
 }
 /* A place map's base fade (spec 057 N8): the gradient stops that hide the base's straight ±1.6 clip, in the paper. */
 @utility stop-place-paper { stop-color: var(--color-place-paper); }
-/* A location card's stage (spec 056): its bottom 48 px fade to the paper, so a window too short for the 470 px map
-   (it scrolls; the map keeps its height and so its scale) never ends the map in a hard line above the rating row. */
-@utility stage-fade { mask-image: linear-gradient(to top, transparent, #000 48px); }
 /* A place map mark scales from its own centre. */
 @utility place-mark { transform-box: fill-box; transform-origin: center; }
 /* Card text: a word of 10+ letters may hyphenate (4+ letters each side); a longer one still breaks, never clips.

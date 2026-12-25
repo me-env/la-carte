@@ -181,18 +181,36 @@ describe("a lines map card", () => {
     expect(screen.getByTestId("study.map").querySelectorAll("circle.opacity-30").length).toBeGreaterThan(0);
   });
 
-  // A 600 px desktop column leaves the stage ~390 px: a fixed 340 px map pushed the answer out of it (QA 049, 1440).
-  // The map's box is sized from the stage's height minus the answer's room (app.css map-fit), the same on both faces.
+  // Spec 061: one stage for every map card, its three slots title, map, answer; the 049 square is as tall as the map
+  // slot and centred in it. Asking the station, the "?" is the answer; asking the lines, the name and its roundels are
+  // the title, above the map (AC 4), 16 px apart (AC 2). The same on both faces (AC 5).
   it.each([
-    ["the name", mapCard, "map-fit"],
-    ["the lines", linesCard, "map-fit-lines"],
-  ])("leaves room under the map for %s, before and after reveal", async (_, card, fit) => {
-    await shown(card);
-    const box = () => screen.getByTestId("study.map").parentElement!;
-    expect(box().className).toBe(fit);
-    await press(" ");
-    expect(box().className).toBe(fit);
-  });
+    ["the station", mapCard, null, "study.map.answer"],
+    ["the lines", linesCard, "study.lines", null],
+  ])(
+    "asking %s: title, map, answer in the map card's stage, before and after reveal",
+    async (_, card, title, answer) => {
+      await shown(card);
+      const check = () => {
+        const square = screen.getByTestId("study.map").parentElement!;
+        expect(square.className).toBe("mx-auto aspect-square h-full");
+        const stage = square.parentElement!.parentElement!;
+        expect(stage.classList).toContain("grid-rows-map-card");
+        const [top, middle, bottom] = [...stage.children];
+        expect(middle).toBe(square.parentElement);
+        expect(top!.className).toBe("self-end pb-6");
+        expect(bottom!.className).toBe("self-start pt-6");
+        expect(title ? top!.firstElementChild?.getAttribute("data-testid") : top!.childElementCount).toBe(title ?? 0);
+        expect(answer ? bottom!.firstElementChild?.getAttribute("data-testid") : bottom!.childElementCount).toBe(
+          answer ?? 0,
+        );
+        if (title) expect(screen.getByTestId(title).classList).toContain("gap-4");
+      };
+      check();
+      await press(" ");
+      check();
+    },
+  );
 });
 
 // QA (large screens): at 380 px the browser hinted the measured texts at the drawn scale, their boxes drifted by a
@@ -222,7 +240,7 @@ describe("the station map's labels at another drawn size", () => {
 });
 
 describe("the base in the metro language (spec 057 AC 7)", () => {
-  it("parks, roads, then flat water over them (no shore); all of it and the dots faded over 48 px (AC 7; N6, N14)", async () => {
+  it("parks, roads, then flat water over them (no shore); all of it and the dots faded over 40 px (AC 7; N6, N14; 061)", async () => {
     await shown(mapCard);
     const map = screen.getByTestId("study.map");
     const horizontal = map.querySelector(":scope > g > g[mask] > g[mask]")!;
@@ -238,8 +256,8 @@ describe("the base in the metro language (spec 057 AC 7)", () => {
     expect(horizontal.querySelectorAll("circle").length).toBeGreaterThan(0);
     expect(map.querySelectorAll(":scope > g > circle")).toHaveLength(0);
     for (const el of screen.getAllByTestId("study.map.roundel")) expect(el.closest("[mask]")).toBeNull();
-    // Three stops each side (N14): 0 at the edge, 0.25 at 24 px, 1 at 48 px.
-    const f = 48 / 340;
+    // Three stops each side (N14): 0 at the edge, 0.25 at 20 px, 1 at 40 px (spec 061).
+    const f = 40 / 340;
     const stops = [...map.querySelectorAll("linearGradient")[0]!.querySelectorAll("stop")];
     expect(
       stops.map((stop) => [Number(stop.getAttribute("offset")), Number(stop.getAttribute("stop-opacity"))]),

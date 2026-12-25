@@ -15,12 +15,15 @@ import laDefenseMap from "./fixtures/station-map/la-defense-map.json";
 const chatelet = chateletMap as unknown as Card;
 const laDefense = { ...(laDefenseMap as unknown as Card), id: "la-defense" };
 const side = 340;
+/** The frame's width: the map card's frame is the stage's width (spec 061); 340 keeps 049's square numbers. */
+let width = side;
 
 beforeEach(() => {
+  width = side;
   const real = Element.prototype.getBoundingClientRect;
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     if (this.getAttribute("data-testid") !== "study.map" || this.tagName !== "svg") return real.call(this);
-    return { x: 0, y: 0, left: 0, top: 0, width: side, height: side, right: side, bottom: side, toJSON() {} };
+    return { x: 0, y: 0, left: 0, top: 0, width, height: side, right: width, bottom: side, toJSON() {} };
   });
   // Reduce Motion: the key zoom jumps instead of animating, the roundels go at once.
   vi.stubGlobal("matchMedia", (query: string) => ({
@@ -72,7 +75,7 @@ describe("a hidden station map card on the network's map (AC 5)", () => {
   it("is the 051 map in 049's square, at the start framing, with the target, names and roundels", async () => {
     await shown([chatelet]);
     expect(map().tagName).toBe("svg");
-    expect(map().closest(".map-fit")).not.toBeNull();
+    expect(map().closest(".grid-rows-map-card")).not.toBeNull();
     expect(map().getAttribute("aria-label")).toMatch(/^Map around the hidden station\. Lines 1, 4, 7, 11, 14\. /);
     expect(zoom()).toBe("Zoom 936%");
     // The target centred in the frame; the offered names beside their dots; no name for the target.
@@ -225,50 +228,54 @@ describe("the next card and the fallback (ACs 10, 12)", () => {
   });
 });
 
-describe("the square fade (spec 057 AC 6, design notes N3, N7)", () => {
-  it("no box; the drawing fades over 48 px of 340 through two nested masks (N14); target, names and roundels stay opaque", async () => {
-    await shown([chatelet]);
-    const square = map().parentElement!;
-    expect(square.getAttribute("class")).not.toMatch(/\b(border|rounded|overflow)[\w-]*\b/);
-    const vertical = map().querySelector(":scope > g > g[mask]")!;
-    const horizontal = vertical.querySelector(":scope > g[mask]")!;
-    for (const [g, axis] of [
-      [vertical, "v"],
-      [horizontal, "h"],
-    ] as const) {
-      const id = g.getAttribute("mask")!.match(/^url\(#(.+)\)$/)![1]!;
-      expect(id.endsWith(`-mask-${axis}`)).toBe(true);
-      const gradient = map().querySelector(`#${CSS.escape(id.replace(/-mask-/, "-"))}`)!;
-      const f = 48 / 340;
-      expect(
-        [...gradient.querySelectorAll("stop")].map((stop) => [
-          Number(stop.getAttribute("offset")),
-          Number(stop.getAttribute("stop-opacity")),
-        ]),
-      ).toEqual([
-        [0, 0],
-        [f / 2, 0.25],
-        [f, 1],
-        [1 - f, 1],
-        [1 - f / 2, 0.25],
-        [1, 0],
-      ]);
-    }
-    // Masked: the base (flat water, no shore: N6), the tracks, the dots.
-    for (const selector of ["path.fill-map-sea", "path.fill-map-park", "path.stroke-map-road"])
-      expect(horizontal.querySelector(selector)).not.toBeNull();
-    expect(map().querySelector(".stroke-map-coast")).toBeNull();
-    // No base fade (N8) in the square: it never shows the base's ±1.6 edge.
-    expect(map().querySelector(".stop-place-paper")).toBeNull();
-    expect(horizontal.querySelectorAll('[data-testid="study.place.stroke"]').length).toBeGreaterThan(0);
-    expect(horizontal.querySelectorAll('[data-testid="study.place.dot"]').length).toBeGreaterThan(0);
-    // Opaque: the target, the names, the roundels.
-    for (const id of ["study.map.target", "study.map.label", "study.map.roundel"]) {
-      expect(screen.getAllByTestId(id).length).toBeGreaterThan(0);
-      for (const el of screen.getAllByTestId(id)) expect(el.closest("[mask]")).toBeNull();
-    }
-    // 052's start framing is unchanged (AC 5 above): the target centred at 936 %.
-    expect(target()).toEqual({ x: 170, y: 170 });
-    expect(zoom()).toBe("Zoom 936%");
-  });
+describe("the map card's fade (spec 057 AC 6, design notes N3, N7; spec 061)", () => {
+  it.each([340, 402])(
+    "%d px wide: no box; the drawing fades over 40 px through two nested masks (N14, spec 061); target, names and roundels stay opaque",
+    async (frameWidth) => {
+      width = frameWidth;
+      await shown([chatelet]);
+      const square = map().parentElement!;
+      expect(square.getAttribute("class")).not.toMatch(/\b(border|rounded|overflow)[\w-]*\b/);
+      const vertical = map().querySelector(":scope > g > g[mask]")!;
+      const horizontal = vertical.querySelector(":scope > g[mask]")!;
+      for (const [g, axis] of [
+        [vertical, "v"],
+        [horizontal, "h"],
+      ] as const) {
+        const id = g.getAttribute("mask")!.match(/^url\(#(.+)\)$/)![1]!;
+        expect(id.endsWith(`-mask-${axis}`)).toBe(true);
+        const gradient = map().querySelector(`#${CSS.escape(id.replace(/-mask-/, "-"))}`)!;
+        const f = 40 / (axis === "h" ? frameWidth : side);
+        expect(
+          [...gradient.querySelectorAll("stop")].map((stop) => [
+            Number(stop.getAttribute("offset")),
+            Number(stop.getAttribute("stop-opacity")),
+          ]),
+        ).toEqual([
+          [0, 0],
+          [f / 2, 0.25],
+          [f, 1],
+          [1 - f, 1],
+          [1 - f / 2, 0.25],
+          [1, 0],
+        ]);
+      }
+      // Masked: the base (flat water, no shore: N6), the tracks, the dots.
+      for (const selector of ["path.fill-map-sea", "path.fill-map-park", "path.stroke-map-road"])
+        expect(horizontal.querySelector(selector)).not.toBeNull();
+      expect(map().querySelector(".stroke-map-coast")).toBeNull();
+      // No base fade (N8) in the square: it never shows the base's ±1.6 edge.
+      expect(map().querySelector(".stop-place-paper")).toBeNull();
+      expect(horizontal.querySelectorAll('[data-testid="study.place.stroke"]').length).toBeGreaterThan(0);
+      expect(horizontal.querySelectorAll('[data-testid="study.place.dot"]').length).toBeGreaterThan(0);
+      // Opaque: the target, the names, the roundels.
+      for (const id of ["study.map.target", "study.map.label", "study.map.roundel"]) {
+        expect(screen.getAllByTestId(id).length).toBeGreaterThan(0);
+        for (const el of screen.getAllByTestId(id)) expect(el.closest("[mask]")).toBeNull();
+      }
+      // 052's start framing is unchanged (AC 5 above): the target centred at 936 %, whatever the frame's width.
+      expect(target()).toEqual({ x: frameWidth / 2, y: 170 });
+      expect(zoom()).toBe("Zoom 936%");
+    },
+  );
 });

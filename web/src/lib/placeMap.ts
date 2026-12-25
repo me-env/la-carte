@@ -4,7 +4,7 @@
 //
 // Coordinates: the server's unit frame (`x` east, `y` down, every station within −1…1). A viewport is a zoom and the
 // unit point drawn at the frame's centre; at zoom 1 centred on 0, 0 (the fitted view) a unit point is drawn at
-// `(midX + x·s, midY + y·s)` with `s = min(width, height) / 2` (decision 6). A tall place card (spec 057) fits it in its
+// `(midX + x·s, midY + y·s)` with `s = min(width, height) / 2` (decision 6). A place card (specs 057, 061) fits it in its
 // clear area instead (the frame inset by its fades): `mapSlot`.
 
 import {
@@ -73,7 +73,7 @@ export function placeSize([min, max]: SizeRange, zoom: number, maxZoom = PLACE_M
   return min + ((max - min) * Math.log2(clampZoom(zoom, maxZoom))) / Math.log2(maxZoom);
 }
 
-// ---------- The frame: its fades and clear area (spec 057 decision 2, design notes N1, N4, N8) ----------
+// ---------- The frame: its fades and clear area (spec 057 decision 2, design notes N1, N8; spec 061) ----------
 
 /** The base map is clipped at ±1.6 units (051 decision 5); the map fades it to the paper from 1.2 (N8). */
 export const PLACE_BASE_REACH = 1.6;
@@ -86,25 +86,24 @@ export interface Insets {
   left: number;
 }
 
-/** A map's frame in px. A tall place card (spec 057) also gives its nominal `fades`: its fitted view is then fitted in
- *  the clear area (the frame inset by them). The whole frame shows the map (N8: no slot cap). */
+/** A map's frame in px. A place card (spec 057) also gives its `fades`: its fitted view is then fitted in the clear
+ *  area (the frame inset by them). The whole frame shows the map (N8: no slot cap). */
 export interface Frame extends Size {
   fades?: Insets;
 }
 
-/** The tall place card's nominal fades (056's `.mapCardFrame()`): 80 px top and bottom, 128 px at the top on a wide
- *  window (`md` and up), `clamp(48, 10 % of the width, 112)` at the sides. */
-export function tallFades(width: number, wide: boolean): Insets {
-  const x = Math.min(Math.max(48, width / 10), 112);
-  return { top: wide ? 128 : 80, right: x, bottom: 80, left: x };
-}
+/** Every map's feather (spec 061, iOS `mapFeather`): its edges fade to the paper over 40 px. */
+export const MAP_FEATHER = 40;
+
+/** A place card's fades (spec 061): the feather on all four sides, as app.css's `map-fade-y` / `map-fade-x`. */
+export const placeFades: Insets = { top: MAP_FEATHER, right: MAP_FEATHER, bottom: MAP_FEATHER, left: MAP_FEATHER };
 
 export interface MapSlot {
   /** px per unit at 1×: half the clear area's shorter side. */
   s: number;
   /** Where the fitted view's unit origin is drawn (frame px): the clear area's centre. */
   center: Point;
-  /** The frame's fades, the top and bottom shrunk on a short frame (N4). */
+  /** The frame's fades. */
   fades: Insets;
   /** The frame inset by its fades: what the reveal framing and the revealed names must stay inside. */
   clear: Rect;
@@ -112,21 +111,13 @@ export interface MapSlot {
 
 const noInsets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
 
-/** Design notes N4: on a short frame the top and bottom fades shrink to this share of its height… */
-export const PLACE_FADE_FRACTION = 0.18;
-/** …but never under this (shorter reads as a hard edge). Also a landmark's inset from a faded frame's edge (N10). */
+/** A landmark's inset from a faded frame's edge (spec 057 N10). */
 export const PLACE_FADE_MIN = 24;
 
-/** A top or bottom fade on a frame `height` tall: `min(nominal, max(24, 0.18·H))`. */
-function shortFade(nominal: number, height: number): number {
-  return Math.min(nominal, Math.max(PLACE_FADE_MIN, PLACE_FADE_FRACTION * height));
-}
-
-/** The frame's fades (top and bottom shrunk on a short frame, N4), its clear area, and `s` and the fitted centre from
- *  it. A frame without fades is its own clear area (051, 052, 056 as before). */
+/** The frame's fades, its clear area, and `s` and the fitted centre from it. A frame without fades is its own clear
+ *  area (051, 052, 056 as before). */
 export function mapSlot(frame: Frame): MapSlot {
-  const given = frame.fades ?? noInsets;
-  const fades = { ...given, top: shortFade(given.top, frame.height), bottom: shortFade(given.bottom, frame.height) };
+  const fades = frame.fades ?? noInsets;
   const clear = {
     x: fades.left,
     y: fades.top,
@@ -838,7 +829,7 @@ export function mapCardRoundels(
 ): { served: MapRoundel[]; others: MapRoundel[] } {
   const inner = grow(
     { x: 0, y: 0, width: frame.width, height: frame.height },
-    (-mapMetrics.feather * frame.width) / mapMetrics.side,
+    (-mapMetrics.feather * Math.min(frame.width, frame.height)) / mapMetrics.side,
   );
   const scene = roundelScene(map, start, frame, target, inner);
   const own = linesAt(map, target, lines);

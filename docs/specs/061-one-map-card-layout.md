@@ -52,9 +52,9 @@ and nothing moves on reveal.
 
 | Slot | Rule | iOS | Web |
 |---|---|---|---|
-| Map frame | The screen's full width (057 bleed), height `mapCardHeight` = **340** (= `Station.maxWidth`, the square cards' side today). Short stage: shrinks to the height that keeps the title and answer slots whole, never under `mapCardMinHeight` 240; under that the stage keeps 240 and the slots stack from the stage's top (Spacing.m in). Same frame on the place card, the 052 zoom card (was a 340 square: `PlaceMap` takes any frame) and the location cards. The 049 static map (`StationMap`, lines ask and fallback) keeps its fixed 340 square, centred in the band: same height, same centre | `Theme.Station.mapCardHeight = maxWidth`, `mapCardMinHeight = 240`; replaces `placeMapHeight` 470 / `placeMapMinHeight` | `--spacing-map-card: 340px` (× `--card-scale`, so 380-ish from `lg` as `--map-max` today), `min-h-60`; replaces `h-place-map` and the `flex-1` place slot |
+| Map frame | The screen's full width (057 bleed), height `mapCardHeight` = **340** (= `Station.maxWidth`, the square cards' side today). Short stage: shrinks to the height that keeps the title and answer slots whole, never under `mapCardMinHeight` 240; under that the stage keeps 240 and the slots stack from the stage's top (Spacing.m in). Same frame on the place card, the 052 zoom card (was a 340 square: `PlaceMap` takes any frame) and the location cards. The 049 static map (`StationMap`, lines ask and fallback) keeps its fixed 340 square, centred in the band: same height, same centre | `Theme.Station.mapCardHeight = maxWidth`, `mapCardMinHeight = 240`; replaces `placeMapHeight` 470 / `placeMapMinHeight` | `--spacing-map-card: 340px`, **not** × `--card-scale` (see "Addition: web stage"), `min-h-60`; replaces `h-place-map` and the `flex-1` place slot |
 | Map fades | One feather on all four sides of every map: `mapFeather` **40** (057 N7's square value). The bleed frame no longer uses 80 / N4's shrink at the top and bottom: 0.18 × 340 = 61 would eat a third of a 340 band. Sides: 40 too (was 48) | `PlaceMapSlot` and `mapCardFrame` pass `EdgeInsets(40)` | `map-fade-y` / `map-fade-x` with `--map-fade-*: 40px` on the map-card slot |
-| Map position | Centre = the stage's centre lifted by `placeOpticalLift` 8 (054's optical centre). Made by giving the title and answer slots equal flexible height: `VStack(spacing: 0) { title.frame(maxHeight: .infinity, alignment: .bottom); map.frame(height: H); answer.frame(maxHeight: .infinity, alignment: .top) }.padding(.bottom, 2 * placeOpticalLift)` | as written; out of the card `ScrollView` for all four (the place and location cards already are; the 049/052 cards leave it too: nothing scrolls once the map is fixed) | `grid grid-rows-[1fr_auto_1fr] pb-4`, title `self-end`, answer `self-start` |
+| Map position | Centre = the stage's centre lifted by `placeOpticalLift` 8 (054's optical centre). Made by giving the title and answer slots equal flexible height: `VStack(spacing: 0) { title.frame(maxHeight: .infinity, alignment: .bottom); map.frame(height: H); answer.frame(maxHeight: .infinity, alignment: .top) }.padding(.bottom, 2 * placeOpticalLift)` | as written; out of the card `ScrollView` for all four (the place and location cards already are; the 049/052 cards leave it too: nothing scrolls once the map is fixed) | `grid grid-rows-[minmax(var(--spacing-map-title),1fr)_minmax(240px,var(--spacing-map-card))_minmax(var(--spacing-map-answer),1fr)] pb-4`, title `self-end`, answer `self-start` (see "Addition: web stage") |
 | Title slot | Station name (`.cardFace`, recedes on reveal as today), then its line badges when the card has them. **Name → badges `Spacing.m` 16** (one header, not two blocks). **Title → map frame `Spacing.l` 24** | new `Theme.Station.mapTitleGap = Spacing.m`; `placeMapGap` 24 stays | `gap-4`, `pb-6` |
 | Answer slot | Its text 24 under the map frame on every card (`placeAnswerGap`): the place / location result line, the hidden station's "?" → name (`mapAnswer`, unchanged), the location name-it answer row. Reserved on both faces as today | place result: `placeAnswerGap` 24 (was 12) | `pt-6` (place result was `mt-3`) |
 
@@ -91,7 +91,7 @@ no new motion.
 iOS on iPhone 17 Pro and web at 390 × 844 and 1280 × 800, mock deck, light and dark, both faces:
 
 1. The map frame (`study.place`, `study.map`, `study.geo` element frames) is 340 ± 1 pt tall on the place, station
-   map, lines map and location cards (web: 340 px × card scale), and its vertical centre is the same ± 1 on all four,
+   map, lines map and location cards (web: 340 px at 390 × 844; from `md` the height in "Addition: web stage"), and its vertical centre is the same ± 1 on all four,
    front and revealed.
 2. Place and lines map cards: station name frame bottom → first roundel frame top = 16 ± 1; last roundel row
    bottom → map frame top = 24 ± 1. Location place-it: name frame bottom → map top = 24 ± 1.
@@ -123,3 +123,40 @@ file names and hands them to design-critic. If the branch doesn't clearly win, i
 - Web: one `MapCardStage` snippet or component shared by `TransitCard.svelte` and `LocationCard.svelte`; drop
   `map-fit`, `map-fit-lines`, `--map-answer`, `--map-lines`, `h-place-map` once unused.
 - QA: frames via the ids above; fades via `screen-sample.py` at the slot's edges.
+
+## Addition: web stage (manager-approved 2026-12-25)
+
+Found by web-engineer at 1280 × 800: from `md` the study column (`md:h-study`, capped at 720) leaves ≈ 424 px of grid
+rows, and `1fr minmax(240px, 340px × 1.25) 1fr` let each card's own title and answer decide how far the map shrank
+(≈ 250 / 294 / 333 px on the place, lines-map and hidden-station cards), which breaks AC1 and AC5's "same frame".
+Measured on the branch (a053543, `web-render.sh`, Chromium numbers from web-engineer): at `lg` the title slot is
+name 49 + 16 + roundels 44 + 24 = 133, the hidden station's answer slot 24 + 49 = 73; at scale 1 they are 123 and 63.
+
+**Rule: the slots, not their content, size the map.** The title and answer slots get fixed minimum heights, the
+worst case of any map card, and the map takes what is left up to 340:
+
+- `--spacing-map-title` = one `text-card-1` line + 16 + one 44 px roundel row + 24 (≈ 123 px);
+  `--spacing-map-answer` = 24 + one `text-card-1` line (≈ 63 px). Set them from the measured line boxes, in `app.css`
+  next to `--spacing-map-card`.
+- Rows `minmax(var(--spacing-map-title), 1fr) minmax(240px, var(--spacing-map-card)) minmax(var(--spacing-map-answer), 1fr)`.
+  The minimums are lengths, not `auto`, so no card's text changes a track; the map track reaches 340 before the
+  two `1fr` slots share the rest equally (centred map, as on iOS) and gives way first when the stage is short.
+- **Map cards don't take `--card-scale`** (map height, title and answer type stay at their scale-1 sizes from `lg`):
+  on desktop the limit is the column's height, not its width, and the 1.25 scale only buys a bigger name and a
+  smaller map (with it the slots need 206 px and the map would sit under its 240 floor at 1280 × 800).
+- **Every map card keeps the place card's stage padding** `md:pb-8` (design-system.md "Web desktop height"), not
+  `md:pb-16 lg:pb-24`: one stage for all four, the 2× gap rule still met (32 + the row's 16 = 48 = 2 × 24).
+- A title longer than its slot (a name that wraps) grows upward out of it; the map never moves.
+- The 049 static square (lines map, fallback) takes the band's height as its side when the band is under 340.
+
+Result, the same on all four cards and both faces: 390 × 844 map 340, centred; 1280 × 800 map 240 (424 − 186 = 238:
+the 2 px come out of the `pb-4` lift); 1280 × 900 and any taller window (column capped at 720) map ≈ 278, slots at
+their minimums. AC1 for web from `md` reads: the map frame is the same height ± 1 on all four cards (≈ 240 at
+1280 × 800, ≈ 278 at 1280 × 900) with the same centre ± 1.
+
+Docs that still name removed tokens or replaced numbers (`map-fit`, `map-fit-lines`, `--map-answer`, `--map-lines`,
+`--map-max`, `h-place-map`, `placeMapHeight` 470, `placeMapMinHeight`, `placeFadeFraction`, `placeFadeMin`):
+`docs/design/web-app.md` (§6 table, §15) and `docs/design-system.md` (StationMap, Place map) are updated in this
+commit; specs 049 (web map box), 051 (map fills), 052 (`map-fit` frame, rows 5 and "Frame"), 054 (`placeMapHeight`
+470) and 057 (`placeFadeFraction` / `placeFadeMin`) keep their text as history and get a one-line "superseded by
+061" note when 061 merges (architect).
