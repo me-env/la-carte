@@ -17,13 +17,13 @@
   // classes: stop rows min-h-14 (56 px; 48 from md, so a 5-stop strip fits Study's 600 px column), termini rows
   // min-h-11 (44), the dot column w-9 (36). The map cards share one stage (`MapCardStage`, spec 061): title, map,
   // answer. `map` (spec 049): either question on a small map of the area; asking the lines, the name and its roundels in
-  // the title, asking the station, the "?" (then the name) in the title's name row; no inline edit (CardFace), the Study menu carries the map's attribution. A
-  // map card without its `map` falls back to the card's text sides. `place` (spec 051): the name and its filled
-  // roundels, the network's map at the stage's full width, fading to the paper on all sides (specs 057, 061), the
-  // result line's row under it (reserved on both faces); while the map loads a spinner, on failure "Try again". A tap
-  // on a dot answers at once (it never pends). A `map` card asking for the station with `map.zoom` (spec 052): once the
-  // network's map is loaded, the place map in the map card's frame, started on the card's window, a tap on it
-  // reveals; until then (or on failure, or without `zoom`) 049's static map.
+  // the title, asking the station, the "?" (then the name) in the title's name row; no inline edit (CardFace), the Study
+  // menu carries the map's attribution. A map card without its `map` falls back to the card's text sides. `place` (spec
+  // 051): the name and its filled roundels, the network's map at the stage's full width, fading to the paper on all sides
+  // (specs 057, 061), the result line's row under it (reserved on both faces); while the map loads a spinner, on failure
+  // "Try again". A tap on a dot answers at once (it never pends). A `map` card asking for the station with `map.zoom`
+  // (spec 052): once the network's map is loaded, the place map in the map card's frame, started on the card's window, a
+  // tap on it reveals; until then (or on failure, or without `zoom`) 049's static map.
   let {
     card,
     revealed,

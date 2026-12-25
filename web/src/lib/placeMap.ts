@@ -861,7 +861,9 @@ export function revealRoundels(
   answer: NetworkMapStation,
   taken: Rect[],
 ): MapRoundel[] {
-  const scene = roundelScene(map, viewport, frame, answer, mapSlot(frame).clear);
+  const clear = mapSlot(frame).clear;
+  // A roundel stays 2 px inside the clear area, out of the fades (spec 061 N5), as on iOS.
+  const scene = { ...roundelScene(map, viewport, frame, answer, clear), frame: grow(clear, 2) };
   const own = linesAt(map, answer, map.lines);
   const served = edgeRoundels(
     scene,

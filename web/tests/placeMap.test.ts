@@ -9,6 +9,7 @@ import {
   mapCardLabels,
   mapCardRoundels,
   mapNames,
+  mapSlot,
   MAP_NAME_TARGET_MARGIN,
   fittedViewport,
   framing,
@@ -645,6 +646,16 @@ describe("a station map card on the network's map (spec 052)", () => {
     for (const side of [340, 300]) expect(lines(laDefenseCard, side)).toEqual(["1"]);
   });
 
+  it("its roundels at the start framing on 390 × 340, iOS's rows (spec 061 N5)", () => {
+    const lines = (card: typeof chateletCard) => {
+      const { served, others } = roundelsOf(card, { width: 390, height: 340 });
+      return [...served, ...others].map((r) => r.line.line);
+    };
+    expect(lines(chateletCard)).toEqual(["1", "4", "7", "11", "14", "3", "5", "8", "10"]);
+    expect(lines(republiqueCard)).toEqual(["3", "5", "8", "9", "11", "2", "4", "7", "14"]);
+    expect(lines(sentierCard)).toEqual(["3", "1", "4", "5", "7", "8", "9", "11", "12", "14"]);
+  });
+
   it("on spec 061's frames: every served line has a roundel, first, placed where lines cross the frame inset by 40 (N5)", () => {
     for (const card of [chateletCard, grandsBoulevardsCard, laDefenseCard, republiqueCard, sentierCard])
       for (const frame of bleedFrames) {
@@ -791,8 +802,14 @@ describe("the place card's start view and revealed roundels (spec 057 N13, N15; 
     const roundels = revealRoundels(map, v, wide, answer, taken);
     expect(roundels[0]!.line.line).toBe("1");
     const c = toScreen(v, wide, answer);
+    const clear = mapSlot(wide).clear;
     for (const r of roundels) {
       const box = roundelRect(r);
+      // Inside the clear area, out of the fades (spec 061 N5).
+      expect(box.x).toBeGreaterThanOrEqual(clear.x);
+      expect(box.y).toBeGreaterThanOrEqual(clear.y);
+      expect(box.x + box.width).toBeLessThanOrEqual(clear.x + clear.width);
+      expect(box.y + box.height).toBeLessThanOrEqual(clear.y + clear.height);
       expect(
         Math.hypot(
           Math.max(box.x - c.x, 0, c.x - box.x - box.width),
