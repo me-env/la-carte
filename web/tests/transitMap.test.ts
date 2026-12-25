@@ -3,6 +3,7 @@
 // so these check the rules, not iOS's exact pixels.
 import { describe, expect, it } from "vitest";
 import {
+  featherShare,
   clip,
   dotDiameter,
   edgePolyline,
@@ -419,5 +420,15 @@ describe("the map's accessibility label", () => {
 
   it("leaves out an empty 'Near'", () => {
     expect(mapLabel(mapOf(laDefense), true)).toBe("Map around La Défense. Lines 1. Next to: Pont de Neuilly");
+  });
+});
+
+describe("featherShare (spec 061 N4)", () => {
+  it("is 40 px of the drawn side at any size, the square's 340 until measured, at most half", () => {
+    expect(featherShare(340)).toBeCloseTo(40 / 340, 12);
+    expect(featherShare(259)).toBeCloseTo(40 / 259, 12);
+    expect(featherShare(640)).toBeCloseTo(40 / 640, 12);
+    expect(featherShare(0)).toBeCloseTo(40 / 340, 12);
+    expect(featherShare(60)).toBe(0.5);
   });
 });

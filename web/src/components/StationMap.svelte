@@ -3,6 +3,7 @@
     casingWidth,
     dotDiameter,
     edgePolyline,
+    featherShare,
     featherStops,
     layoutMap,
     linesAtStations,
@@ -21,8 +22,8 @@
 
   // A station map (spec 049 "Design notes"): one inline 340 px SVG square. Bottom up: parks, roads, water (flat, shaped
   // once at the square's scale, spec 057 N6), the lines' casing then their strokes, dots (all faded over the outer
-  // 40 px, `feather`, by two nested masks, specs 057 N14, 061), roundels, neighbour labels, places;
-  // no corner credit (the Study menu and the station view carry it). `ask` lines: no strokes or roundels on the front,
+  // 40 px of screen at any drawn size, `featherShare`, by two nested masks, specs 057 N14, 061 N4), roundels,
+  // neighbour labels, places; no corner credit (the Study menu and the station view carry it). `ask` lines: no strokes or roundels on the front,
   // every dot the same neutral ring; on reveal they fade in and dots on none of the lines recede. Labels come from one
   // layout per payload (`layoutMap`), measured here with `getBBox()` at 340 px whatever the drawn size, so both faces
   // (and every width) have the same labels in the same places. Line colours are SVG attributes (data); everything else is a token class.
@@ -66,6 +67,16 @@
     sizes && layoutMap(map, (text, kind) => sizes![`${kind}:${text}`] ?? { width: 0, height: 0 }),
   );
   const showLines = $derived(!askLines || revealed);
+
+  /** The square's drawn side (px), so the feather is 40 px of screen at every size (spec 061 N4). */
+  let drawnSide = $state(0);
+  const measureSide = (el: SVGSVGElement) => {
+    const measure = () => (drawnSide = el.getBoundingClientRect().width);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  };
 </script>
 
 <svg
@@ -74,10 +85,11 @@
   role="img"
   aria-label={mapLabel(map, revealed)}
   data-testid="study.map"
+  {@attach measureSide}
 >
   <defs>
     {#each [["h", "1", "0"], ["v", "0", "1"]] as [axis, x2, y2] (axis)}
-      {@const f = m.feather / m.side}
+      {@const f = featherShare(drawnSide)}
       <linearGradient id="{id}-{axis}" x1="0" y1="0" {x2} {y2}>
         {#each featherStops(f) as [offset, opacity], i (i)}
           <stop {offset} stop-color="white" stop-opacity={opacity} />

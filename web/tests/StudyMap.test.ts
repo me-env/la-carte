@@ -59,7 +59,7 @@ describe("a station map card", () => {
     expect(screen.queryByTestId("study.back")).toBeNull();
   });
 
-  it("reveals the name under the map with Space; the map doesn't change (AC 20)", async () => {
+  it("reveals the name in the title's name row with Space; the map doesn't change (AC 20)", async () => {
     await shown(mapCard);
     const before = placement();
     const strokes = testids("study.map.stroke").length;
@@ -181,36 +181,58 @@ describe("a lines map card", () => {
     expect(screen.getByTestId("study.map").querySelectorAll("circle.opacity-30").length).toBeGreaterThan(0);
   });
 
-  // Spec 061: one stage for every map card, its three slots title, map, answer; the 049 square is as tall as the map
-  // slot and centred in it. Asking the station, the "?" is the answer; asking the lines, the name and its roundels are
-  // the title, above the map (AC 4), 16 px apart (AC 2). The same on both faces (AC 5).
+  // Spec 061 N1–N3: one stage for every map card, a fixed block: the title box (a name row, a badge row), the map, the
+  // answer box. The 049 square is as tall as the map slot and centred in it. Asking the station, "?" (then the name)
+  // is in the name row, the badge row empty; asking the lines, the name and its roundels, one labelled group. The
+  // answer box is empty on both. The same on both faces (AC 5).
   it.each([
-    ["the station", mapCard, null, "study.map.answer"],
-    ["the lines", linesCard, "study.lines", null],
+    ["the station", mapCard, "study.map.answer", null],
+    ["the lines", linesCard, "study.lines.station", "study.lines.roundel"],
   ])(
-    "asking %s: title, map, answer in the map card's stage, before and after reveal",
-    async (_, card, title, answer) => {
+    "asking %s: title box, map, answer box in the map card's stage, before and after reveal",
+    async (_, card, name, badge) => {
       await shown(card);
       const check = () => {
         const square = screen.getByTestId("study.map").parentElement!;
-        expect(square.className).toBe("mx-auto aspect-square h-full");
-        const stage = square.parentElement!.parentElement!;
-        expect(stage.classList).toContain("grid-rows-map-card");
-        const [top, middle, bottom] = [...stage.children];
+        expect(square.classList.contains("aspect-square")).toBe(true);
+        expect(square.classList.contains("h-full")).toBe(true);
+        const stage = screen.getByTestId("study.front");
+        expect(stage.classList.contains("grid-rows-map-card")).toBe(true);
+        expect(stage.classList.contains("content-center")).toBe(true);
+        const [title, middle, answer] = [...stage.children] as HTMLElement[];
         expect(middle).toBe(square.parentElement);
-        expect(top!.className).toBe("self-end pb-6");
-        expect(bottom!.className).toBe("self-start pt-6");
-        expect(title ? top!.firstElementChild?.getAttribute("data-testid") : top!.childElementCount).toBe(title ?? 0);
-        expect(answer ? bottom!.firstElementChild?.getAttribute("data-testid") : bottom!.childElementCount).toBe(
-          answer ?? 0,
-        );
-        if (title) expect(screen.getByTestId(title).classList).toContain("gap-4");
+        const [nameRow, badgeRow] = [...title!.children] as HTMLElement[];
+        expect(nameRow!.classList.contains("h-map-name")).toBe(true);
+        expect(nameRow!.classList.contains("justify-end")).toBe(true);
+        expect(badgeRow!.classList.contains("h-11")).toBe(true);
+        expect(badgeRow!.classList.contains("mt-4")).toBe(true);
+        expect(title!.classList.contains("pb-6")).toBe(true);
+        expect(answer!.classList.contains("pt-6")).toBe(true);
+        expect(nameRow!.contains(screen.getByTestId(name))).toBe(true);
+        if (badge) expect(badgeRow!.contains(screen.getAllByTestId(badge)[0]!)).toBe(true);
+        else expect(badgeRow!.childElementCount).toBe(0);
+        expect(answer!.childElementCount).toBe(0);
+        if (badge) expect(title!.getAttribute("data-testid")).toBe("study.lines");
       };
       check();
       await press(" ");
       check();
     },
   );
+
+  it('asking the station: the name replaces the "?" in the name row, in ink, cross-fading (spec 061 N3)', async () => {
+    await shown(mapCard);
+    await press(" ");
+    const cell = screen.getByTestId("study.map.answer");
+    expect(cell.classList.contains("text-card-1")).toBe(true);
+    expect(cell.classList.contains("text-ink")).toBe(true);
+    const [question, back] = [...cell.children] as HTMLElement[];
+    expect(question!.textContent).toBe("?");
+    expect(question!.classList.contains("opacity-0")).toBe(true);
+    expect(question!.classList.contains("motion-safe:animate-fade-out")).toBe(true);
+    expect(back).toBe(screen.getByTestId("study.back"));
+    expect(back!.classList.contains("motion-safe:animate-fade-in")).toBe(true);
+  });
 });
 
 // QA (large screens): at 380 px the browser hinted the measured texts at the drawn scale, their boxes drifted by a
@@ -269,5 +291,28 @@ describe("the base in the metro language (spec 057 AC 7)", () => {
       [1 - f / 2, 0.25],
       [1, 0],
     ]);
+  });
+});
+
+// Spec 061 N4: the 049 square's feather is 40 px of screen at any drawn size, not 40 of its 340 viewBox.
+describe("the station map's feather", () => {
+  it.each([340, 259])("drawn %d px: the masks' gradients fade over 40 px", async (drawn) => {
+    const real = Element.prototype.getBoundingClientRect;
+    const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (this.getAttribute("data-testid") !== "study.map") return real.call(this);
+      return { x: 0, y: 0, left: 0, top: 0, width: drawn, height: drawn, right: drawn, bottom: drawn, toJSON() {} };
+    });
+    await shown(mapCard);
+    const f = 40 / drawn;
+    for (const gradient of screen.getByTestId("study.map").querySelectorAll("linearGradient"))
+      expect([...gradient.querySelectorAll("stop")].map((stop) => Number(stop.getAttribute("offset")))).toEqual([
+        0,
+        f / 2,
+        f,
+        1 - f,
+        1 - f / 2,
+        1,
+      ]);
+    spy.mockRestore();
   });
 });

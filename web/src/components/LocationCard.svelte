@@ -2,15 +2,16 @@
   import { pinDistanceKm, resultLine } from "../lib/geoMap";
   import type { Point } from "../lib/transitMap";
   import type { AreaMap, Card, Geo } from "../lib/types";
+  import AskedName from "./AskedName.svelte";
   import GeoMap from "./GeoMap.svelte";
   import MapCardStage from "./MapCardStage.svelte";
 
-  // A location card's face (spec 056) on the map cards' stage (`MapCardStage`, spec 061): the name (place it) over a
-  // borderless map running the stage's full width (Study widens the stage to the whole content width from md) and
-  // fading to the paper over 40 px on all four sides, the answer row under it, so nothing moves on reveal. Place it: the
-  // result line ("Right", "Close · 34 km away", "340 km away"; empty without a pin). Name it: the map alone (the marker
-  // asks the question), then the name in the answer row. While the map loads a spinner, on failure "Try again"; no sea
-  // until it is loaded. Study owns the pending state (the inhale; the tint under Reduce Motion).
+  // A location card's face (spec 056) on the map cards' stage (`MapCardStage`, spec 061): the name (place it) or "?"
+  // (name it, then the name, cross-fading; a plain swap under Reduce Motion) in the title's name row, over a borderless
+  // map in the study column and fading to the paper over 40 px on all four sides, the result line under it, reserved
+  // so nothing moves on reveal ("Right", "Close · 34 km away", "340 km away"; empty without a pin). While the map loads
+  // a spinner, on failure "Try again"; no sea until it is loaded. Study owns the pending state (the inhale; the tint
+  // under Reduce Motion).
   let {
     card,
     geo,
@@ -39,7 +40,7 @@
   );
 </script>
 
-<MapCardStage title={geo.angle === "place" ? placeTitle : undefined} {answer}>
+<MapCardStage nameRow={geo.angle === "place" ? placeName : askName} {answer}>
   {#snippet map()}
     <!-- Two nested masks, one per axis (no mask-composite: WebKit ignores it). -->
     <div class="absolute inset-0 map-fade-y">
@@ -76,10 +77,10 @@
   {/snippet}
 </MapCardStage>
 
-{#snippet placeTitle()}
+{#snippet placeName()}
   <p
     class={[
-      "mx-auto w-full max-w-measure text-center text-card-1 font-medium tracking-title text-balance card-wrap transition-colors",
+      "text-center text-card-1 font-medium tracking-title text-balance card-wrap transition-colors",
       revealed ? "text-ink-receded" : "text-ink",
     ]}
     data-testid="study.geo.name"
@@ -88,21 +89,20 @@
   </p>
 {/snippet}
 
-<!-- The answer row, the same place in every revealed state. -->
+<!-- Name it: "?", then the name in ink in the same cell. -->
+{#snippet askName()}
+  <AskedName {name} {revealed} />
+{/snippet}
+
+<!-- Place it: the result line, the same place in every revealed state. -->
 {#snippet answer()}
-  {#if revealed}
-    <div class="mx-auto flex max-w-measure animate-fade-in flex-col items-center text-center">
-      {#if geo.angle === "place"}
-        <p class="text-subheadline" data-testid="study.back">
-          <span data-testid="study.geo.result">
-            {#if result}<span class="text-ink">{result.ink}</span><span class="text-ink-secondary">
-                {result.secondary}
-              </span>{/if}
-          </span>
-        </p>
-      {:else}
-        <p class="line-clamp-2 text-title2 text-balance card-wrap text-ink" data-testid="study.back">{name}</p>
-      {/if}
-    </div>
+  {#if revealed && geo.angle === "place"}
+    <p class="animate-fade-in text-center text-subheadline" data-testid="study.back">
+      <span data-testid="study.geo.result">
+        {#if result}<span class="text-ink">{result.ink}</span><span class="text-ink-secondary">
+            {result.secondary}
+          </span>{/if}
+      </span>
+    </p>
   {/if}
 {/snippet}

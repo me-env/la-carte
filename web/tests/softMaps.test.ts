@@ -10,7 +10,7 @@ import {
   placeLabels,
   PLACE_BASE_CLEAR,
   PLACE_BASE_REACH,
-  PLACE_FADE_MIN,
+  PLACE_LANDMARK_INSET,
   PLACE_MAX_ZOOM,
   pxPerUnit,
   revealMargin,
@@ -55,7 +55,7 @@ describe("the frame's fades and scale (spec 061: one 40 px feather; 057 N8: no s
   });
 
   it("a landmark stays 24 px clear of a faded frame's edge (N10)", () => {
-    expect(PLACE_FADE_MIN).toBe(24);
+    expect(PLACE_LANDMARK_INSET).toBe(24);
   });
 
   it("a frame without fades (052's square, 056's maps) is its own clear area, fitted on its centre", () => {
@@ -165,12 +165,12 @@ describe("landmarks in the fades (N10): inside the frame inset by 24 px, not the
   it("kept in the top fade (centre 34 px down, its box 28 px from the edge), dropped 23 px from it", () => {
     expect(mapSlot(frame).fades.top).toBe(40);
     expect(keptAt({ x: 195, y: 34 }).map((p) => p.name)).toEqual([place.name]);
-    expect(keptAt({ x: 195, y: 6 + PLACE_FADE_MIN - 1 })).toEqual([]);
+    expect(keptAt({ x: 195, y: 6 + PLACE_LANDMARK_INSET - 1 })).toEqual([]);
   });
 
   it("kept in a side fade (centre 60 px in, box 30 px from the edge)", () => {
     expect(keptAt({ x: 60, y: 170 }).map((p) => p.name)).toEqual([place.name]);
-    expect(keptAt({ x: 30 + PLACE_FADE_MIN - 1, y: 170 })).toEqual([]);
+    expect(keptAt({ x: 30 + PLACE_LANDMARK_INSET - 1, y: 170 })).toEqual([]);
   });
 });
 

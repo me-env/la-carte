@@ -646,6 +646,12 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
   return { roundels: [...served, ...others], labels };
 }
 
+/** The feather as a share of a side drawn `length` px long (spec 061 N4): 40 px of screen at every size, whatever the
+ *  SVG's own units; a side not measured yet (0) is taken at the square's 340. */
+export function featherShare(length: number): number {
+  return Math.min(mapMetrics.feather / (length > 0 ? length : mapMetrics.side), 0.5);
+}
+
 /** The visible fade's gradient stops, `[offset, opacity]`, for a fade `f` of the side (spec 057 N14): 0 at the edge,
  *  0.25 at `f / 2`, 1 at `f`, alike on both ends. */
 export function featherStops(f: number): [number, number][] {

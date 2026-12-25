@@ -92,11 +92,14 @@ export interface Frame extends Size {
   fades?: Insets;
 }
 
-/** Every map's feather (spec 061, iOS `mapFeather`): its edges fade to the paper over 40 px. */
-export const MAP_FEATHER = 40;
-
-/** A place card's fades (spec 061): the feather on all four sides, as app.css's `map-fade-y` / `map-fade-x`. */
-export const placeFades: Insets = { top: MAP_FEATHER, right: MAP_FEATHER, bottom: MAP_FEATHER, left: MAP_FEATHER };
+/** A place card's fades (spec 061): every map's 40 px feather (`mapMetrics.feather`, iOS `mapFeather`) on all four
+ *  sides, as app.css's `map-fade-y` / `map-fade-x`. */
+export const placeFades: Insets = {
+  top: mapMetrics.feather,
+  right: mapMetrics.feather,
+  bottom: mapMetrics.feather,
+  left: mapMetrics.feather,
+};
 
 export interface MapSlot {
   /** px per unit at 1×: half the clear area's shorter side. */
@@ -111,8 +114,8 @@ export interface MapSlot {
 
 const noInsets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
 
-/** A landmark's inset from a faded frame's edge (spec 057 N10). */
-export const PLACE_FADE_MIN = 24;
+/** A label's inset from a faded frame's edge: a landmark's (spec 057 N10), a station map card's names (spec 061 N5). */
+export const PLACE_LANDMARK_INSET = 24;
 
 /** The frame's fades, its clear area, and `s` and the fitted centre from it. A frame without fades is its own clear
  *  area (051, 052, 056 as before). */
@@ -354,7 +357,7 @@ export function casingWidth(edge: MapEdge, zoom: number): number {
 //
 // The rule, the same on iOS (all in frame px; a box "clears" another when they don't overlap):
 // 1. Landmarks (from `PLACE_MIN_PLACE_ZOOM`, minus `hidden_places`), in server order, each centred on its point: kept
-//    only if its box lies fully inside the frame inset by `PLACE_LABEL_INSET` (a faded frame: `PLACE_FADE_MIN`, spec
+//    only if its box lies fully inside the frame inset by `PLACE_LABEL_INSET` (a faded frame: `PLACE_LANDMARK_INSET`, spec
 //    057 N10, so a landmark in a fade keeps its label), clears every station dot's box grown by
 //    `PLACE_DOT_CLEARANCE`, and, grown by `PLACE_LABEL_CLEARANCE`, clears every mark drawn (answer, pick) and
 //    every landmark kept before it.
@@ -583,7 +586,7 @@ export function visiblePlaces(
   const dots = map.stations.map((s) => markRect({ c: toScreen(viewport, frame, s), diameter: dot }));
   const markBoxes = marks.map((m) => ("c" in m ? markRect(m) : m));
   const whole = { x: 0, y: 0, width: frame.width, height: frame.height };
-  const margin = frame.fades ? PLACE_FADE_MIN : PLACE_LABEL_INSET;
+  const margin = frame.fades ? PLACE_LANDMARK_INSET : PLACE_LABEL_INSET;
   const kept: { name: string; rect: Rect }[] = [];
   for (const place of map.base.places) {
     if (hidden.includes(place.name)) continue;
@@ -686,7 +689,7 @@ export function sidesAway(dot: Point, target: Point): LabelSide[] {
 /** The offered names at this view ("Design notes", "Names"), nearest first (payload order), each beside its own dot or
  *  not drawn. A name is drawn only from `PLACE_MIN_PLACE_ZOOM`, with its dot's box inside the frame and
  *  `PLACE_LABEL_CLEARANCE` clear of the target's box. A side (`sidesAway` order, `labelRect`) is valid when its box is
- *  (a) inside the frame inset `PLACE_LABEL_INSET`; (b) `PLACE_LABEL_CLEARANCE` clear of the target's box, every other
+ *  (a) inside the frame inset `PLACE_LANDMARK_INSET` (spec 061 N5: clear of the 40 px fade's outer part); (b) `PLACE_LABEL_CLEARANCE` clear of the target's box, every other
  *  dot, `avoid` (the roundels shown) and the names placed before; (c) every other dot's ring at least
  *  `MAP_NAME_DOT_MARGIN` farther from it than its own dot's ring; (d) the target's ring at least
  *  `MAP_NAME_TARGET_MARGIN` farther. The first valid side clear of every track (the box grown by the halo, a track by
@@ -728,7 +731,7 @@ export function mapNames(
     const valid = sidesAway(own.c, targetAt)
       .map((side) => labelRect(own.c, dot, size, side))
       .filter((rect) => {
-        if (!inside(rect, bounds, PLACE_LABEL_INSET) || !clearOf(rect, obstacles)) return false;
+        if (!inside(rect, bounds, PLACE_LANDMARK_INSET) || !clearOf(rect, obstacles)) return false;
         const mine = distanceTo(own.c, rect) - dot / 2;
         return (
           others.every((d) => distanceTo(d.c, rect) - dot / 2 >= mine + MAP_NAME_DOT_MARGIN) &&
@@ -827,10 +830,8 @@ export function mapCardRoundels(
   target: NetworkMapStation,
   names: string[],
 ): { served: MapRoundel[]; others: MapRoundel[] } {
-  const inner = grow(
-    { x: 0, y: 0, width: frame.width, height: frame.height },
-    (-mapMetrics.feather * Math.min(frame.width, frame.height)) / mapMetrics.side,
-  );
+  // The frame actually drawn, inset by the 40 px feather (spec 061 N5).
+  const inner = grow({ x: 0, y: 0, width: frame.width, height: frame.height }, -mapMetrics.feather);
   const scene = roundelScene(map, start, frame, target, inner);
   const own = linesAt(map, target, lines);
   const served = edgeRoundels(
