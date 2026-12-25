@@ -495,6 +495,9 @@ describe("the map card's stage (spec 061)", () => {
   const slots = () => {
     const stage = screen.getByTestId("study.front");
     expect(stage.classList).toContain("grid-rows-map-card");
+    // Its rows shrink in a short stage (min-h-0), its type stays at scale 1 from lg (spec 061 "Addition: web stage").
+    expect(stage.classList).toContain("min-h-0");
+    expect(stage.classList).toContain("map-card-type");
     return [...stage.children] as HTMLElement[];
   };
 
@@ -503,7 +506,7 @@ describe("the map card's stage (spec 061)", () => {
     const [title, map, answer] = slots();
     expect(title!.className).toBe("self-end pb-6");
     expect(title!.contains(screen.getByTestId("study.geo.name"))).toBe(true);
-    expect(map!.className).toBe("relative -mx-6");
+    expect(map!.className).toBe("relative -mx-6 min-h-0");
     expect(map!.contains(geoMap())).toBe(true);
     expect(geoMap().closest(".map-fade-x")!.parentElement!.classList).toContain("map-fade-y");
     expect(answer!.className).toBe("self-start pt-6");
@@ -523,4 +526,12 @@ describe("the map card's stage (spec 061)", () => {
     await fireEvent.click(screen.getByTestId("study.reveal"));
     expect(answer!.contains(screen.getByTestId("study.back"))).toBe(true);
   });
+});
+
+it("its column from md is every map card's height (md:h-study), the content's full width (spec 061)", async () => {
+  await shown([lyon!]);
+  const column = document.getElementById("study-bar")!.parentElement!;
+  expect(column.classList).toContain("md:h-study");
+  expect(column.classList).not.toContain("md:max-w-measure");
+  expect(screen.getByTestId("study.card").classList).toContain("md:pb-8");
 });

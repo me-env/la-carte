@@ -570,7 +570,7 @@ describe("the map card's stage (spec 061)", () => {
     expect(header.parentElement).toBe(title);
     expect(header.classList).toContain("gap-4");
     expect(header.contains(screen.getAllByTestId("study.lines.roundel")[0]!)).toBe(true);
-    expect(map!.className).toBe("relative -mx-6");
+    expect(map!.className).toBe("relative -mx-6 min-h-0");
     expect(map!.contains(place())).toBe(true);
     expect(answer!.className).toBe("self-start pt-6");
     await fireEvent.click(screen.getByTestId("study.reveal"));

@@ -9,8 +9,9 @@
   let { title, map, answer }: { title?: Snippet; map: Snippet; answer?: Snippet } = $props();
 </script>
 
-<div class="mx-auto grid w-full grid-rows-map-card self-stretch pb-4" data-testid="study.front">
+<!-- min-h-0: the stage's row never grows to the map card's content, so the rows shrink in a short stage. -->
+<div class="mx-auto grid min-h-0 w-full grid-rows-map-card self-stretch pb-4 map-card-type" data-testid="study.front">
   <div class="self-end pb-6">{@render title?.()}</div>
-  <div class="relative -mx-6">{@render map()}</div>
+  <div class="relative -mx-6 min-h-0">{@render map()}</div>
   <div class="self-start pt-6">{@render answer?.()}</div>
 </div>

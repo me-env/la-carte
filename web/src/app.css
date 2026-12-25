@@ -28,7 +28,12 @@
   --spacing-study: clamp(600px, 100dvh - 120px, 720px);   /* Study's column height from md: follows the window (§15) */
   --spacing-sheet: 760px;   /* a floating sheet's height from md */
   --spacing-dock: 116px;    /* the rating row's reserved height */
-  --spacing-map-card: calc(340px * var(--card-scale));  /* every map card's map height (spec 061): 340, 425 from lg */
+  /* A map card's stage (spec 061 "Addition: web stage"), never scaled (`map-card-type`): the map's height, and the
+     title and answer slots' fixed minimums, each card's worst case: one card-1 line (34 × 1.15 = 39 px) + 16 + a 44 px
+     roundel row + 24 (≈ 123 px); 24 + one card-1 line (≈ 63 px). */
+  --spacing-map-card: 340px;
+  --spacing-map-title: calc(2rem * 1.15 + 84px);
+  --spacing-map-answer: calc(24px + 2rem * 1.15);
   --spacing-sheet-max: calc(100dvh - 80px);  /* a floating <dialog> sheet: 40 px from the window's edges (§6 note) */
   /* A two-line cell (body over footnote): 5.5 is AnkiImport's `row` py-2.75, top and bottom; a one-line cell that will become one keeps this height (spec 053). */
   --spacing-cell-two-line: calc(var(--spacing) * 5.5 + var(--text-body) * var(--text-body--line-height) + var(--text-footnote) * var(--text-footnote--line-height));
@@ -238,10 +243,17 @@
    description under it (never under 120 px: below that the stage scrolls). Height from aspect-4/5. The stage's content
    box is what 100cqh reads, so its md:pb-16 lg:pb-24 (64 px above the rating row, 96 from lg, §15) shrinks the photo too. */
 @utility photo-fit { width: clamp(120px, (100cqh - var(--person-text)) * 0.8, var(--photo-max)); }
-/* A map card's stage (spec 061): title, map, answer. The two outer rows share what the map leaves, so the map sits at
-   the same height on every map card; it is --spacing-map-card tall, less when the stage can't also hold the title and
-   answer whole, never under 240 px (below that the stage scrolls). */
-@utility grid-rows-map-card { grid-template-rows: 1fr minmax(240px, var(--spacing-map-card)) 1fr; }
+/* A map card's stage (spec 061): title, map, answer. The slots' minimums are lengths, not their content, so every map
+   card gets the same map: --spacing-map-card tall, less on a short stage, never under 240 px (below that the stage
+   scrolls); the two outer rows share what is left equally, so the map sits at the same height on all four. */
+@utility grid-rows-map-card {
+  grid-template-rows:
+    minmax(var(--spacing-map-title), 1fr) minmax(240px, var(--spacing-map-card)) minmax(var(--spacing-map-answer), 1fr);
+}
+/* Map cards keep the card face's scale-1 type from lg (spec 061): the column's height, not its width, limits them. */
+@utility map-card-type {
+  --text-card-1: 2rem; --text-card-2: 1.647rem; --text-card-3: 1.294rem; --text-card-body: 1rem;
+}
 /* A location card with a pin dropped (spec 056), Reduce Motion only: its paper, map included,
    takes the tint. Otherwise the app root inhales (below). */
 @utility place-pending {
