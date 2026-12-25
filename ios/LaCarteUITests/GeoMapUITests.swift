@@ -878,10 +878,12 @@ final class GeoMapUITests: XCTestCase {
   @MainActor
   private func tap(_ app: XCUIApplication, at p: CGPoint) { tapPoint(app, p).tap() }
 
+  /// A pan that ends at rest: the 0.5 s hold before the lift leaves the scroll view no velocity, so it doesn't fling
+  /// (with 0.1 s a loaded CI runner lifted with velocity left and the map decelerated ~3x the drag).
   @MainActor
   private func drag(_ app: XCUIApplication, from p: CGPoint, by d: CGVector) {
     let start = tapPoint(app, p)
-    start.press(forDuration: 0.05, thenDragTo: start.withOffset(d), withVelocity: .slow, thenHoldForDuration: 0.1)
+    start.press(forDuration: 0.05, thenDragTo: start.withOffset(d), withVelocity: .slow, thenHoldForDuration: 0.5)
   }
 
   @MainActor
