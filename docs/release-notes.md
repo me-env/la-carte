@@ -13,6 +13,7 @@ reworded bullet counts as new.
 
 ## Changes
 
+- Coming back to the app is faster: it loads your cards once instead of several times at once.
 - Opening the app no longer flashes "Can't reach your deck" when a load failed while your phone was asleep; a brief network blip is retried quietly.
 - Cards list: a spinner while your cards load, and closing a search no longer jumps. The "Questions" filter is now "Q&A".
 - Places on a map: add a city or landmark, then place it on a map of France, the world or Paris, or name the marked spot.
