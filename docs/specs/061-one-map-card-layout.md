@@ -1,6 +1,6 @@
 # 061 — One layout for every map card
 
-Status: ready (design-lead), blind A/B gate before merge
+Status: ready (design-lead), revision 1 after the blind A/B (N1–N9, binding, at the end); A/B gate again before merge
 Owners: ios-engineer ∥ web-engineer → code-reviewer → design-critic (blind A/B) → qa-validator
 Depends on: 049, 051, 052, 054, 056, 057 (all merged). Leaves backlog 168 (057b: badges, labels, rings) as is.
 Feedback: f5a3e6f7 (2026-12-25, 1.0.13, place card Châtelet): "Padding is wrong between title map and line number
@@ -91,17 +91,25 @@ no new motion.
 iOS on iPhone 17 Pro and web at 390 × 844 and 1280 × 800, mock deck, light and dark, both faces:
 
 1. The map frame (`study.place`, `study.map`, `study.geo` element frames) is 340 ± 1 pt tall on the place, station
-   map, lines map and location cards (web: 340 px at 390 × 844; from `md` the height in "Addition: web stage"), and its vertical centre is the same ± 1 on all four,
-   front and revealed.
-2. Place and lines map cards: station name frame bottom → first roundel frame top = 16 ± 1; last roundel row
-   bottom → map frame top = 24 ± 1. Location place-it: name frame bottom → map top = 24 ± 1.
-3. Map frame bottom → answer text frame top (`study.back` or the reserved slot) = 24 ± 1 on every card that has one.
+   map, lines map and location cards (web: 340 px at 390 × 844, ≈ 259 at 1280 × 800, ≈ 299 at 1280 × 900 and taller, N6), the
+   same width (N7), and its top is the same ± 1 on all four, front and revealed.
+1a. *(N1, N2)* The name row's frame top (`study.place.station`, `study.lines.station`, `study.geo.name`, `study.map.answer`) is the same ± 1 on all four cards; on iPhone
+   17 Pro it is ≈ 195 pt and the map ≈ 308–648 (N1's arithmetic).
+2. Every map card: name row bottom → badge row top = 16 ± 1; badge row bottom → map frame top = 24 ± 1. The badge
+   row is reserved (one roundel row tall) on cards without badges (N2), so location place-it's name → map is 76.
+3. Map frame bottom → result line frame top (`study.back` or the reserved slot) = 24 ± 1 on every card (N3).
+3a. *(N3)* Hidden station (052) and location name-it fronts show "?" in the name row; revealed, the name replaces it
+   in the same frame (± 0.5), and nothing appears in the badge row.
 4. The lines map card shows its name and roundels above the map; nothing else in it changes (roundels fill on reveal).
 5. No element of any map card moves on reveal (frames equal ± 0.5 between front and revealed shots), as today.
-6. Every map's four edges fade to the paper over 40 pt (pixel on the outermost row/column = paper; at 40 pt in, the
-   drawing is fully opaque), the 049 static square included.
+6. Every map's four edges fade to the paper over 40 pt **of screen** (web: CSS px at every window size, N4): the
+   outermost row/column = paper, fully opaque at 40 in, the 049 static square and the 052 zoom included, on the
+   front, revealed (after any reveal reframe) and after a pan or pinch. No roundel or station-name box is within
+   24 pt of a frame edge (N5).
 7. iPhone SE (3rd gen) 375 × 667: all four cards show the title, the whole map (≥ 240 tall) and the answer slot
    without scrolling or overlap.
+8a. *(N9)* `study.front` exists on every map card's front; on iOS the 038 back-swipe works from the screen edge
+   (x = 0) on every map card.
 8. Existing behaviour ACs of 049/051/052/056/057 still pass except where this spec replaces their size, position or
    fade numbers (051 "map fills", 054 470, 057 N4 shrink, 049 "answer under the map" for `ask` lines).
 
@@ -160,3 +168,80 @@ Docs that still name removed tokens or replaced numbers (`map-fit`, `map-fit-lin
 commit; specs 049 (web map box), 051 (map fills), 052 (`map-fit` frame, rows 5 and "Frame"), 054 (`placeMapHeight`
 470) and 057 (`placeFadeFraction` / `placeFadeMin`) keep their text as history and get a one-line "superseded by
 061" note when 061 merges (architect).
+
+## Revision 1, after the blind A/B (design-lead, 2026-12-25)
+
+The branch won 12 of 12 blind pairs (mean 6.7 against 4.25), and design-critic still blocked five defects; web QA on
+`qa/061` (8ad025b) added five findings. **N1–N9 are binding and replace whatever above contradicts them** (the
+"Map position" row, the title / answer slot rows, "Expected geometry", the web stage's `1fr` rows and its
+"Result" paragraph).
+
+**N1. One fixed block, centred: the stage is anchored by its content, not by the map (critic 1, 5).** The title box,
+24, the map, 24 and the answer box have fixed heights (N2, N3) and stack as one block; the block is centred in the
+stage and lifted by `placeOpticalLift` 8. Every card has the same block, so the name, the badges, the map and the
+result line sit at the same y on every map card, and spare height splits above and below instead of all landing
+under the map. iOS: `VStack(spacing: 0) { titleBox; map.frame(height: H).padding(.vertical, Spacing.l); answerBox }`
+centred in the stage, `.padding(.bottom, 2 * placeOpticalLift)`; the flexible `maxHeight: .infinity` slots go.
+`H` = min(`mapCardHeight`, stage − title box − answer box − 48), never under `mapCardMinHeight` (then the block
+starts at the stage's top, Spacing.m in, as before). iPhone 17 Pro (stage ink 106.7–795.7, block 89 + 24 + 340 + 24
++ 20 = 497): name frame ≈ 195, badges ≈ 248–284, map ≈ 308–648, result ≈ 672–692, then ≈ 104 to the action row
+(was ≈ 183 of dead space under the map). *Why:* pinning only the map let a one-line title float 65 pt lower than a
+name + badges title; centring the whole block pins everything and balances the empty space.
+
+**N2. The title box is the worst case, always reserved: a name row and a badge row.** Name row = one `.cardFace`
+line (iOS: a hidden "Ag" template sizes it, so it follows Dynamic Type; web: `--spacing-map-name` = `2rem * 1.15`),
+the text bottom-aligned in it so a wrapped name grows upward and moves nothing else. Then 16 (`mapTitleGap`), then
+the badge row = one roundel row (iOS 36, web 44), empty on cards without badges. *Why:* the same name y on every
+card (critic 1); the cost is a 76 gap from a badge-less name to its map (location place-it), accepted for the fixed
+frame.
+
+**N3. Cards with no title put the question in the name row (critic 2).** The hidden-station card (049/052) and the
+location name-it card show "?" in the name row, `.cardFace`, `ink`; revealed, the name replaces it in the same frame
+(iOS `.contentTransition(.opacity)`, plain swap under Reduce Motion; web cross-fade, `motion-reduce` swap), in `ink`
+(it is the answer, so it does not recede like a prompt name). The badge row stays empty: the station's lines are its
+sibling `lines` card's question. Ids move with the text (`study.map.answer`, location `study.back`). So the answer
+box holds only a result line: 24 + one `placeResultFont` / `text-subheadline` line (iOS ≈ 20, web
+`--spacing-map-answer` = `24px + 0.882rem * 1.4`), reserved on every card (empty on the station and lines cards).
+*Why:* the name of the station is always in the same place on every map card, and the 150–180 pt gap above the
+map is gone. Lines map unchanged (name + "?" roundels in the title).
+
+**N4. Fades are 40 of screen, every layer, every framing (critic 4, QA fades).** Web: `PlaceMap.svelte` and
+`StationMap.svelte` draw the feather in viewBox units, so it shrinks to ≈ 28–32 px from `md`; convert it to
+`40 · viewBoxSide / renderedSide` (or mask the SVG with the CSS `map-fade-*` like the place card). iOS and web: the
+mask is the slot's last layer, over the camera transform and every overlay (roundels, names, rings, marks), so the
+revealed place card's reframe (pair 12: the river and line 1 hard-clipped at the right edge) fades like the front.
+40 stays (no amendment): AC6 as revised.
+
+**N5. Edge content sits inside the fade, measured on the frame actually drawn (critic 4, QA badges).** 057 N11's
+`edgeRoundels` scene uses the map's real frame, W × H (402 × 340, 390 × 340, 640 × H), not a 340 / 300 square, with
+`inner` = the frame inset by 40 on all four sides in screen units. Station names on the 052 zoom keep their whole
+box ≥ 24 from every frame edge (else dropped, like a collision); the reveal fit keeps the target, the pick and their
+roundels inside `inner`. 057 AC14 must hold on the new frames, including Grands Boulevards' line 7 roundel on the
+390 × 340 zoom card, which the branch lost; N12's fixture lists are re-derived for the bleed frames (QA updates
+fixtures, architect notes it in 057). *Why:* badges 10–20 px from the edge read as clipped, and they are the cue.
+
+**N6. Web desktop: the numbers (critic 3).** The critic's "≈ 130" is the review sheet's scale: the panels show a
+1280-px window 610 px wide (× 0.477), and 277.8 × 0.477 = 132. The element rects are right (map 240 at 1280 × 800,
+277.8 at 1280 × 900, same on all four cards; web-engineer and QA agree). The finding holds in kind (a small band
+over a lot of window), and N1–N3 answer it inside the column: rows become `var(--spacing-map-title)
+minmax(240px, var(--spacing-map-card)) var(--spacing-map-answer)` with `content-center pb-4` (block centred, the
+8 px lift kept), `--spacing-map-title` = name row + 16 + 44 + 24 ≈ 120.8, `--spacing-map-answer` ≈ 43.8 (the "?"
+left the answer box). Stage rows = column − 92 (bar) − 116 (rating row) − 32 (`md:pb-8`) − 16 (`pb-4`):
+1280 × 800 (column 680) → 424 − 164.6 = map **≈ 259** (was 240); 1280 × 900 and taller (column 720) → 464 − 164.6
+= map **≈ 299** (was 278); 390 × 844: 340. The column's 720 cap stays: web-app.md §15.4's blind A/B rejected a
+taller column (the rating row read as docked), and the window margin around it is that decision, not this card's.
+
+**N7. "Same frame" includes the width (QA).** From `md` the location map sits in the study column like the other
+three (`md:max-w-measure`, 640), replacing 056's full-window width at desktop (iPhone and 390 web: screen width, as
+all four already are). *Why:* a 1048 × 340 letterbox next to a 640 × 340 band is two layouts again.
+
+**N8. Start zoom: 057 N15's formula stands (QA).** `z0 = max(1, max(W, H) / (3.2 · s))` on the new frames gives
+1× on iPhone (402 × 340: s = 130, 402 / 416) and at 390 (390 / 416), so 100 % there is correct, not a regression;
+1280 × 900 (640 × 299, clear 219, s ≈ 109.5): **1.83**; 1280 × 800 (640 × 259, s ≈ 89.5): **2.23**. QA updates 057 AC17's
+expectations to these.
+
+**N9. Engineering bugs, no design change (QA iOS).** `study.front` must exist on every map card's front (AC8a).
+038's back-swipe strip starts at the screen edge (x = 0) on full-width maps; the map's pan and pinch don't take it.
+
+Next: engineers implement N1–N9 on their branches; design-lead reruns the blind A/B (same twelve pairs, new key)
+before merge.
