@@ -106,9 +106,11 @@ final class GeoMapUITests: XCTestCase {
       XCTAssertEqual(accessibilityTexts(app, containing: "Brest"), [], "Brest: the name is in the accessibility tree")
       assertNoTextOnMap(app, "Brest front")
       assertHidden(app, "Brest front")
-      // Spec 061 AC 1, 3: no title; the map on the shared stage, its answer row (reserved) 24 under it.
+      // Spec 061 AC 1, 3a (R1 N3): "?" in the name row, the map on the shared block.
       assertMapCardFrame(app, map.frame, "Brest front")
-      assertGap(map.frame, el(app, "study.back").frame, MapCardStage.answerGap, "Brest: map → answer row")
+      let asked = askedName(app)
+      XCTAssertTrue(asked.exists, "Brest: no \"?\" in the name row (061 AC 3a)")
+      if asked.exists { assertNameRow(app, asked.frame, map: map.frame, "Brest: \"?\"") }
       let brestFront = stageFrames(app)
       snapshot("study-geo-name-front", appearance: appearance)
 
@@ -665,9 +667,10 @@ final class GeoMapUITests: XCTestCase {
     XCTAssertGreaterThan(el(app, "study.reveal").frame.minY, map.frame.maxY - 1, "\(place.name): Show answer not under the map",
                          file: file, line: line)
     XCTAssertEqual(map.frame.width, window.width, accuracy: 1, "\(place.name): map not full width", file: file, line: line)
-    // Spec 061 AC 1-3: 340 tall at the map cards' shared centre; name → map 24; map → answer row (`study.back`) 24.
+    // Spec 061 AC 1-3 (R1 N1, N2): the block's map frame; the name row 76 above it (the empty badge row reserved);
+    // map → answer row (`study.back`) 24.
     assertMapCardFrame(app, map.frame, "\(place.name) front", file: file, line: line)
-    assertGap(name.frame, map.frame, MapCardStage.mapGap, "\(place.name): name → map", file: file, line: line)
+    assertNameRow(app, name.frame, map: map.frame, "\(place.name): name", file: file, line: line)
     assertGap(map.frame, el(app, "study.back").frame, MapCardStage.answerGap, "\(place.name): map → answer row",
               file: file, line: line)
     XCTAssertFalse(el(app, "study.geo.marker").exists, "\(place.name): a marker on a place card", file: file, line: line)
@@ -716,9 +719,18 @@ final class GeoMapUITests: XCTestCase {
   @MainActor
   private func stageFrames(_ app: XCUIApplication) -> [String: CGRect] {
     // The answer row: its top only (it is as wide as what it shows; its text fills in on reveal).
-    let back = el(app, "study.back").frame
-    var result = ["map": el(app, "study.geo").frame, "back top": CGRect(x: 0, y: back.minY, width: 0, height: 0)]
-    if el(app, "study.geo.name").exists { result["name"] = el(app, "study.geo.name").frame }
+    let backElement = el(app, "study.back")
+    let back = backElement.exists ? backElement.frame : .zero
+    var result = ["map": el(app, "study.geo").frame]
+    if el(app, "study.geo.name").exists {
+      result["name"] = el(app, "study.geo.name").frame
+      result["back top"] = CGRect(x: 0, y: back.minY, width: 0, height: 0)
+    } else {
+      // A name-it card (061 N3): "?", then the name as `study.back`, in the name row.
+      // "?" and the name differ in width: the row's centre, top and height.
+      let f = backElement.exists ? back : askedName(app).frame
+      result["name row"] = CGRect(x: f.midX, y: f.minY, width: 0, height: f.height)
+    }
     return result
   }
 
@@ -762,7 +774,13 @@ final class GeoMapUITests: XCTestCase {
     return found
   }
 
-  /// AC 19: the name as text under the map (not on it), inside the answer row `study.back`.
+  /// A name-it card's "?" in the name row (061 N3; it has no id of its own until it is the revealed `study.back`).
+  @MainActor
+  private func askedName(_ app: XCUIApplication) -> XCUIElement {
+    el(app, "study.front").staticTexts.matching(NSPredicate(format: "label == %@", "?")).firstMatch
+  }
+
+  /// AC 19 as revised by 061 N3: the name as text in the name row (not on the map), as `study.back`.
   @MainActor
   private func waitForAnswerRow(_ app: XCUIApplication, _ name: String, file: StaticString = #filePath, line: UInt = #line) {
     let map = el(app, "study.geo").frame
@@ -770,10 +788,11 @@ final class GeoMapUITests: XCTestCase {
     XCTAssertTrue(text.waitFor(timeout: 5), "\(name): no text after the reveal", file: file, line: line)
     let back = el(app, "study.back")
     note("answer row: text \(text.frame), map \(map), study.back \(back.exists ? "\(back.frame)" : "missing")")
-    XCTAssertGreaterThan(text.frame.midY, map.maxY, "\(name): the answer text is not under the map", file: file, line: line)
-    // Spec 061 AC 1, 3: the name-it map on the shared stage, its answer text 24 under it.
+    // Spec 061 AC 3a (R1 N3): the name replaces "?" in the name row above the map.
+    XCTAssertLessThan(text.frame.maxY, map.minY, "\(name): the answer text is not in the name row above the map",
+                      file: file, line: line)
     assertMapCardFrame(app, map, "\(name) name-it revealed", file: file, line: line)
-    assertGap(map, text.frame, MapCardStage.answerGap, "\(name): map → answer text", file: file, line: line)
+    assertNameRow(app, text.frame, map: map, "\(name): name-it answer", file: file, line: line)
     XCTAssertTrue(back.exists, "AC 19: no study.back element (the answer row's identifier) on the revealed name card",
                   file: file, line: line)
     if back.exists {

@@ -673,15 +673,20 @@ final class StationMapUITests: XCTestCase {
     let block = el(app, answer)
     XCTAssertTrue(block.exists, "\(what): \(answer) missing", file: file, line: line)
     if answer == "study.lines" {
-      // 061 AC 4: the lines ask's name and roundels sit above the map.
+      // 061 AC 4: the lines ask's name and roundels sit above the map, in the block's name and badge rows (N1, N2).
       let station = el(app, "study.lines.station").frame, roundels = lineRoundels(app).map(\.frame)
       XCTAssertLessThan(block.frame.maxY, m.minY, "\(what): \(answer) not above the map", file: file, line: line)
+      assertNameRow(app, station, map: m, "\(what): lines name", file: file, line: line)
       if let first = roundels.first, let last = roundels.last {
         assertGap(station, first, MapCardStage.titleGap, "\(what): name → roundels", file: file, line: line)
         assertGap(last, m, MapCardStage.mapGap, "\(what): roundels → map", file: file, line: line)
       }
     } else {
-      assertGap(m, block.frame, MapCardStage.answerGap, "\(what): map → \(answer)", file: file, line: line)
+      // 061 AC 3a (N3): the hidden station's "?" (→ its name) is in the name row above the map, the badge row empty.
+      XCTAssertLessThan(block.frame.maxY, m.minY, "\(what): \(answer) not above the map (061 N3)", file: file, line: line)
+      assertNameRow(app, block.frame, map: m, "\(what): \(answer)", file: file, line: line)
+      XCTAssertTrue(lineRoundels(app).isEmpty, "\(what): roundels in the hidden station's badge row (061 AC 3a)",
+                    file: file, line: line)
     }
     // Spec 057 AC 6: no border, hairline or radius: the square's outermost rows and columns are the paper (the drawing
     // fades to 0 at the edge), 9 points along each side 0.5 pt inside, corners included.
@@ -720,7 +725,10 @@ final class StationMapUITests: XCTestCase {
   /// Frames of the map, the answer block (slot or lines block) and the lines roundels.
   @MainActor
   private func frames(_ app: XCUIApplication, answer: String = "study.map.answer") -> [String: CGRect] {
-    var result = ["map": el(app, "study.map").frame, "answer": el(app, answer).frame]
+    // The "?" → name row: its centre, top and height ("?" and the name differ in width; 061 AC 3a).
+    let a = el(app, answer).frame
+    var result = ["map": el(app, "study.map").frame,
+                  "answer": answer == "study.map.answer" ? CGRect(x: a.midX, y: a.minY, width: 0, height: a.height) : a]
     if el(app, "study.lines.station").exists { result["station"] = el(app, "study.lines.station").frame }
     for (i, r) in lineRoundels(app).enumerated() { result["roundel\(i)"] = r.frame }
     return result

@@ -838,19 +838,26 @@ extension XCTestCase {
   }
 }
 
-/// Spec 061: one stage for every map card (place, station map, lines map, location). The map frame is `height` tall
-/// and, on the iPhone 17 Pro (402 × 874 pt, the UI pool's model), centred at `centreY` on all four cards, both faces.
+/// Spec 061 Revision 1 (N1-N3): one fixed block on every map card (place, station map, lines map, location): the name
+/// row, 16, the badge row (one roundel row, reserved), 24, the map `height` tall, 24, the result line. On the iPhone 17
+/// Pro (402 × 874 pt, the UI pool's model) the block sits at the same y on all four cards, both faces.
 enum MapCardStage {
   static let height: CGFloat = 340
-  /// The stage's centre (top bar ≈ 107 → action row slot 780) lifted by `placeOpticalLift` 8: frame 265–605 (spec 061
-  /// "Expected geometry" estimated ≈ 273–613 from the action row's ink, not its slot).
-  static let centreY: CGFloat = 435
+  /// N1 on the iPhone 17 Pro, as measured on ca8b01a9: the map frame's top 306.3 (spec ≈ 308) and the name row's top
+  /// 181.7 (spec ≈ 195: its arithmetic took a 36 pt badge row and a 37 pt name row; the app draws 44 and 40.7).
+  static let mapTop: CGFloat = 306.3
+  static let nameTop: CGFloat = 181.7
+  static var centreY: CGFloat { mapTop + height / 2 }
   static let titleGap: CGFloat = 16, mapGap: CGFloat = 24, answerGap: CGFloat = 24
+  /// N2: the badge row is one roundel row, reserved on cards without badges: 44 pt on iOS (`roundelLarge`, the map
+  /// cards' roundels; N2 says 36, a spec slip reported in qa/reports/061).
+  static let badgeRow: CGFloat = 44
+  /// A one-line name row's bottom → the map's top: 16 + 44 + 24 = 84 (N2, AC 2; the spec's 76 with a 36 pt row).
+  static var nameToMap: CGFloat { titleGap + badgeRow + mapGap }
 }
 
 extension XCTestCase {
-  /// Spec 061 AC 1: the map frame is 340 ± 1 tall and, on the iPhone 17 Pro, its centre is `MapCardStage.centreY`
-  /// ± 0.5 (so any two map cards share it ± 1).
+  /// Spec 061 AC 1 / 1a: the map frame is 340 ± 1 tall and, on the iPhone 17 Pro, its top is `MapCardStage.mapTop` ± 1.
   @MainActor
   func assertMapCardFrame(_ app: XCUIApplication, _ map: CGRect, _ what: String,
                           file: StaticString = #filePath, line: UInt = #line) {
@@ -859,7 +866,21 @@ extension XCTestCase {
     XCTAssertEqual(map.height, MapCardStage.height, accuracy: 1, "\(what): map not 340 pt tall (061 AC 1)",
                    file: file, line: line)
     if window.width == 402, window.height == 874 {
-      XCTAssertEqual(map.midY, MapCardStage.centreY, accuracy: 0.5, "\(what): map centre not the stage's (061 AC 1)",
+      XCTAssertEqual(map.minY, MapCardStage.mapTop, accuracy: 1, "\(what): map top not the block's (061 AC 1a, N1)",
+                     file: file, line: line)
+    }
+  }
+
+  /// Spec 061 AC 1a / AC 2 (N1, N2): the name row (a one-line name, or N3's "?") is bottom-aligned 84 above the map
+  /// (16 + the reserved 44 pt badge row + 24) and, on the iPhone 17 Pro, its top is `MapCardStage.nameTop` ± 1.
+  @MainActor
+  func assertNameRow(_ app: XCUIApplication, _ name: CGRect, map: CGRect, _ what: String,
+                     file: StaticString = #filePath, line: UInt = #line) {
+    let window = app.windows.firstMatch.frame
+    XCTContext.runActivity(named: "061 \(what): name row \(name), map \(map)") { _ in }
+    assertGap(name, map, MapCardStage.nameToMap, "\(what): name row → map (16 + badge row + 24)", file: file, line: line)
+    if window.width == 402, window.height == 874 {
+      XCTAssertEqual(name.minY, MapCardStage.nameTop, accuracy: 1, "\(what): name row top not the block's (061 AC 1a)",
                      file: file, line: line)
     }
   }
