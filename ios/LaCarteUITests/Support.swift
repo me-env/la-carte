@@ -903,6 +903,8 @@ extension XCTestCase {
     continueAfterFailure = true
     XCTAssertTrue(el(app, "study.front").exists, "\(what): study.front missing (061 keeps the card ids)",
                   file: file, line: line)
+    XCTAssertTrue(el(app, "study.card").exists, "\(what): study.card missing (061 keeps the card ids)",
+                  file: file, line: line)
     continueAfterFailure = stopOnFailure
   }
 }

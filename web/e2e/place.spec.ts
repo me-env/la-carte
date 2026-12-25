@@ -145,8 +145,14 @@ async function expectEdgesPaper(page: Page, paper: string, what: string, toleran
     worst.right = Math.max(worst.right!, delta(img.at(last(b.width), y), want));
   }
   note({ type: `${what}: edge vs paper (max channel diff)`, description: JSON.stringify(worst) });
-  for (const [side, d] of Object.entries(worst))
-    expect.soft(d, `${what}: the slot's ${side} edge isn't the paper (${d} off)`).toBeLessThanOrEqual(tolerance);
+  // A frame ending mid-device-pixel (255.9 / 295.9 px tall since 061 R1) has its last device row half a pixel inside,
+  // already 1-2 % into the fade: ≤ 10 there (map-card-stage.spec.ts's rule; invisible).
+  const whole = (n: number) => Math.abs(n * img.scale - Math.round(n * img.scale)) < 0.01;
+  for (const [side, d] of Object.entries(worst)) {
+    const n = side === "bottom" ? b.height : side === "right" ? b.width : 0;
+    const tol = whole(n) ? tolerance : Math.max(tolerance, 10);
+    expect.soft(d, `${what}: the slot's ${side} edge isn't the paper (${d} off, ≤ ${tol})`).toBeLessThanOrEqual(tol);
+  }
 }
 
 /** 057 AC 17 / N15: on md+ the base reaches both side fades: a non-paper pixel within 70 px of each side, mid-height. */
@@ -299,17 +305,21 @@ async function expectHidden(page: Page, what: string) {
 async function expectFront(page: Page, name: string, roundels: string[]) {
   await expect(id(page, "study.place.station")).toHaveText(name);
   await expect(id(page, "study.place")).toHaveAttribute("aria-label", "Map of Paris metro");
-  // 057 N15 / AC 17: the front starts at z0 (N15 on the slot as built: 100 % on 390-wide, 250 % at 1280 × 800 since 061); 1× stays reachable.
+  // 057 N15 / AC 17: the front starts at z0 (N15 on the slot as built; spec 061 N8: 100 % on 390-wide, ≈ 223 % at
+  // 1280 × 800, ≈ 185 % at 1280 × 900); 1× stays reachable.
   const vp = page.viewportSize()!;
   const slotBox = (await id(page, "study.place").boundingBox())!;
   const z0 = startZoom(slotBox);
   note({ type: `${name} slot`, description: `${slotBox.width}×${slotBox.height} at ${vp.width}×${vp.height}` });
   await expect(id(page, "study.place")).toHaveAttribute("data-value", `Zoom ${Math.round(z0 * 100)}%`);
-  // Spec 061's 390 × 340 frame: 340 − 80 = 260 clear, 390 / (3.2 × 130) < 1, so the front starts at 1× (057 manager c's
-  // 105-115 % was for the frame that filled the height); 1280 × 800: 640 × 240, 640 / (3.2 × 80) = 250 %.
+  // Spec 061 N8: 390 × 340 frame, 340 − 80 = 260 clear, 390 / (3.2 × 130) < 1, so the front starts at 1×; 1280 × 800:
+  // 640 × 255.9 (manager-accepted for N6's ≈ 259), 640 / (3.2 × 87.95) = 227 % (N8's 2.23 on 259); 1280 × 900:
+  // 640 × 295.9, 640 / (3.2 × 107.95) = 185 % (N8's 1.83 on 299).
   if (vp.width < 768) expectZoomNear(await id(page, "study.place").getAttribute("data-value"), 100, "390 × 844 front");
   if (vp.width === 1280 && vp.height === 800)
-    expectZoomNear(await id(page, "study.place").getAttribute("data-value"), 250, "AC 17 (e): 1280 × 800 front");
+    expectZoomNear(await id(page, "study.place").getAttribute("data-value"), 227, "AC 17 (N8): 1280 × 800 front");
+  if (vp.width === 1280 && vp.height === 900)
+    expectZoomNear(await id(page, "study.place").getAttribute("data-value"), 185, "AC 17 (N8): 1280 × 900 front");
   note({ type: `${name} front start`, description: `${(z0 * 100).toFixed(1)} %` });
   const lines = id(page, "study.lines.roundel");
   await expect(lines).toHaveCount(roundels.length);
@@ -365,8 +375,10 @@ async function expectFront(page: Page, name: string, roundels: string[]) {
     expect.soft(b.radius, "a rounded corner on the map slot").toBe("0px");
     expect.soft(b.shadow, "a shadow/ring on the map slot").toBe("none");
   }
-  // Spec 061: the map card's frame, 340 tall at 390 × 844 (no longer filling the height), 240 at 1280 × 800.
-  const want = vw < 768 ? 340 : page.viewportSize()!.height === 800 ? 240 : null;
+  // Spec 061 (R1 N6, manager-accepted numbers): the map card's frame, 340 tall at 390 × 844, 255.9 at 1280 × 800,
+  // 295.9 at 1280 × 900.
+  const vh = page.viewportSize()!.height;
+  const want = vw < 768 ? 340 : vh === 800 ? 255.9 : vh === 900 ? 295.9 : null;
   if (want !== null)
     expect
       .soft(Math.abs(map.height - want), `map ${map.width}×${map.height}, want ${want} tall (061 AC 1)`)
@@ -886,8 +898,9 @@ for (const scheme of ["light", "dark"] as const) {
         type: "1280×900 slot / start",
         description: `${frame.width}×${frame.height}, z0 ${(z0 * 100).toFixed(1)} %, value ${await id(page, "study.place").getAttribute("data-value")}`,
       });
-      // AC 17 (spec 057 e; 061 frame): 250 % at 1280 × 800, ≈ 202 % at 1280 × 900: recorded here, the formula's value is asserted.
+      // AC 17 (spec 057 e; 061 N8): the formula on the frame drawn, and ≈ 185 % on the 640 × 295.9 frame (N8's 1.83 on 299).
       await expect(id(page, "study.place")).toHaveAttribute("data-value", `Zoom ${Math.round(z0 * 100)}%`);
+      expectZoomNear(await id(page, "study.place").getAttribute("data-value"), 185, "AC 17 (N8): 1280 × 900 front");
       await expectBaseFillsWidth(page, PAPER[scheme].background, "Pont de Neuilly front 900");
       await expect(id(page, "study.place.roundel"), "front: roundels").toHaveCount(0);
       await shot(page, browserName, `web-study-place-front-pontdeneuilly-1280x900-${scheme}`);
@@ -912,7 +925,13 @@ for (const scheme of ["light", "dark"] as const) {
           };
         });
         const labels = [...svg.querySelectorAll("text")]
-          .filter((t) => !t.closest(".invisible") && t.getBoundingClientRect().width > 0)
+          // Not a roundel's own number (its <text>, drawn inside the roundel).
+          .filter(
+            (t) =>
+              !t.closest(".invisible") &&
+              !t.closest('[data-testid="study.place.roundel"]') &&
+              t.getBoundingClientRect().width > 0,
+          )
           .map((t) => ({ text: t.textContent!.trim(), box: rect(t.getBoundingClientRect()) }));
         const ring = svg.querySelector('[data-testid="study.place.answer"] circle')!.getBoundingClientRect();
         const strokes = [...svg.querySelectorAll('[data-testid="study.place.stroke"]')] as SVGPathElement[];
@@ -1003,7 +1022,7 @@ test.describe(() => {
     // place_study's opening clicks (an empty spot on the map, then the station name) and a drag on the map: the
     // set-up that made WebKit slow before the fix.
     const map = (await id(page, "study.place").boundingBox())!;
-    // 057: at the start zoom (250 %) 051's "0.85 s" corner hits a dot; any spot clear of dots (also 30 px right).
+    // 057: at the start zoom (≈ 227 %) 051's "0.85 s" corner hits a dot; any spot clear of dots (also 30 px right).
     const opening = await emptySpot(page);
     await page.mouse.click(opening.x, opening.y);
     await id(page, "study.place.station").click();
@@ -1013,7 +1032,7 @@ test.describe(() => {
     await page.mouse.move(map.x + map.width * 0.5, map.y + map.height * 0.5, { steps: 8 });
     await page.mouse.up();
     await page.waitForTimeout(300);
-    const empty = await emptySpot(page); // the drag pans at 250 %: find the spot again
+    const empty = await emptySpot(page); // the drag pans at ≈ 227 %: find the spot again
 
     // Clicks on empty map (no dot within 22 px; 30 px apart): each handled in < 150 ms, and none answers.
     const lags: number[] = [];
@@ -1031,7 +1050,7 @@ test.describe(() => {
 
     // The map's keys still work after mouse presses on it (no focus needed).
     const start = await id(page, "study.place").getAttribute("data-value");
-    expectZoomNear(start, 250, "AC 17 (e): 1280 × 800 front");
+    expectZoomNear(start, 227, "AC 17 (N8): 1280 × 800 front");
     await page.keyboard.press("+");
     await expect(id(page, "study.place")).not.toHaveAttribute("data-value", start!);
     await page.keyboard.press("-");

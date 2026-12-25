@@ -1002,19 +1002,42 @@ function expectRoundelRules(scene: Awaited<ReturnType<typeof roundelScene>>, ser
   }
 }
 
-/** N12's B lists (052 start framing), placement order. */
-const N12 = {
+/** N12's B lists (052 start framing), placement order, keyed by the frame drawn (spec 061 N5: re-derived for the
+ *  map card's bleed frames, 390 × 340 at 390 × 844 and the column's 640 × 295.9 at 1440 × 900; QA 061 R1, both
+ *  browsers, macOS fonts). Grands Boulevards keeps line 7 on both (057 AC 14, the roundel the 061 branch had lost). */
+const N12: Record<"Châtelet" | "Grands Boulevards", Record<string, string[]> & { served: string[] }> = {
   Châtelet: {
-    340: ["1", "4", "7", "11", "14", "3", "10"],
-    300: ["1", "4", "7", "11", "14", "9", "10"],
+    "390x340": ["1", "4", "7", "11", "14", "3", "5", "8", "10"],
+    "640x296": ["1", "4", "7", "11", "14", "3", "5", "8", "9", "10"],
     served: ["1", "4", "7", "11", "14"],
   },
   "Grands Boulevards": {
-    340: ["8", "9", "1", "4", "5", "7", "11", "12", "14"],
-    300: ["8", "9", "1", "4", "5", "7", "11", "12", "14"],
+    "390x340": ["8", "9", "1", "3", "4", "5", "7", "11", "12", "14"],
+    "640x296": ["8", "9", "1", "3", "4", "5", "7", "11", "12", "14"],
     served: ["8", "9"],
   },
 };
+
+/** Spec 061 AC 6 / N5 on screen: no roundel or station-name box within 24 px of the frame's edges (the smallest
+ *  distances are noted: N5's `inner` puts roundels 40 in). */
+async function expectEdgeClearance(page: Page, what: string) {
+  const frame = (await id(page, "study.map").boundingBox())!;
+  const out: Record<string, number> = {};
+  for (const sel of ["study.map.roundel", "study.map.label"])
+    for (const l of await id(page, sel).all()) {
+      const b = (await l.boundingBox())!;
+      const d = Math.min(
+        b.x - frame.x,
+        b.y - frame.y,
+        frame.x + frame.width - (b.x + b.width),
+        frame.y + frame.height - (b.y + b.height),
+      );
+      out[sel] = Math.min(out[sel] ?? Infinity, Math.round(d * 10) / 10);
+      const text = ((await l.textContent()) ?? "").trim();
+      expect.soft(d, `${what}: ${sel} '${text}' ${d.toFixed(1)} px from the edge (≥ 24)`).toBeGreaterThanOrEqual(23.5);
+    }
+  note(`${what} edge clearance (px)`, JSON.stringify(out));
+}
 
 for (const size of sizes) {
   for (const scheme of ["light", "dark"] as const) {
@@ -1037,12 +1060,16 @@ for (const size of sizes) {
         for (const name of ["Châtelet", "Grands Boulevards"] as const) {
           await cardFor(page, user, name);
           const scene = await roundelScene(page);
-          const side = Math.abs(scene.side - 340) < 1 ? 340 : Math.abs(scene.side - 300) < 1 ? 300 : null;
+          const frame = (await id(page, "study.map").boundingBox())!;
+          const key = `${Math.round(frame.width)}x${Math.round(frame.height)}`;
           const lines = scene.roundels.map((r) => r.line);
-          note(`${name} roundels ${browserName} ${size.width} (${scene.side.toFixed(1)} px)`, lines.join(", "));
+          note(`${name} roundels ${browserName} ${size.width} (${key} px)`, lines.join(", "));
           note(`${name} names ${browserName} ${size.width}`, scene.labels.map((l) => l.text).join(", "));
-          // N12 lists exist for the 340 and 300 squares; another size (1440 × 900 draws 318) gets the invariants only.
-          if (MAC_FONTS && side) expect.soft(lines, `${name} at ${scene.side} px: N12's list`).toEqual(N12[name][side]);
+          // N12 lists per frame drawn (spec 061 N5); another frame gets the invariants only.
+          const want = N12[name][key];
+          expect.soft(want, `${name}: no N12 list for the ${key} frame`).toBeTruthy();
+          if (MAC_FONTS && want) expect.soft(lines, `${name} on ${key}: N12's list`).toEqual(want);
+          await expectEdgeClearance(page, `${name} ${browserName} ${size.width}`);
           expect
             .soft(lines, `${name}: line ${name === "Châtelet" ? "14" : "7"}`)
             .toContain(name === "Châtelet" ? "14" : "7");

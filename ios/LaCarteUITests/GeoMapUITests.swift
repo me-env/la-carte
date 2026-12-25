@@ -111,6 +111,8 @@ final class GeoMapUITests: XCTestCase {
       let asked = askedName(app)
       XCTAssertTrue(asked.exists, "Brest: no \"?\" in the name row (061 AC 3a)")
       if asked.exists { assertNameRow(app, asked.frame, map: map.frame, "Brest: \"?\"") }
+      assertStudyFront(app, "Brest front")
+      XCTAssertFalse(el(app, "study.back").exists, "Brest: study.back before the reveal (061 N3: it is the revealed name)")
       let brestFront = stageFrames(app)
       snapshot("study-geo-name-front", appearance: appearance)
 
