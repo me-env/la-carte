@@ -62,6 +62,10 @@ def log(msg: str) -> None:
     print(msg, flush=True)
 
 
+def warn(msg: str) -> None:
+    print(f"::warning::{msg}" if os.environ.get("CI") else f"warning: {msg}", flush=True)
+
+
 def fail(msg: str) -> None:
     print(f"::error::{msg}" if os.environ.get("CI") else f"error: {msg}", file=sys.stderr, flush=True)
     sys.exit(1)
@@ -100,7 +104,8 @@ def token() -> str:
     return tok
 
 
-def call(method: str, path: str, body: dict | None = None) -> dict:
+def call(method: str, path: str, body: dict | None = None, allow: tuple[int, ...] = ()) -> dict | None:
+    """allow: HTTP codes that return None instead of failing the run."""
     req = urllib.request.Request(API + path, method=method, data=json.dumps(body).encode() if body else None,
                                  headers={"Authorization": f"Bearer {token()}", "Content-Type": "application/json"})
     for attempt in range(3):
@@ -109,6 +114,8 @@ def call(method: str, path: str, body: dict | None = None) -> dict:
                 data = r.read()
                 return json.loads(data) if data else {}
         except urllib.error.HTTPError as e:
+            if e.code in allow:
+                return None
             if e.code in (429, 500, 502, 503, 504) and attempt < 2:
                 time.sleep(5 * (attempt + 1))
                 continue
@@ -324,24 +331,35 @@ def upload(kind: str, set_rel: str, set_id: str, f: Path, extra: dict | None = N
     return res["id"]
 
 
-def set_poster(ids: list[str], poster: str) -> None:
-    """App Store Connect keeps its own poster frame (5 s) until a preview is processed: set ours after."""
+def set_poster(ids: list[str], poster: str, minutes: int = 5) -> None:
+    """App Store Connect keeps its own poster frame (5 s) until a preview is processed: set ours after. It answers
+    409 "Asset Not in Complete state" while the preview image is still being made: retry, then leave it to the next
+    run (same files: it only sets the poster, no re-upload)."""
+    deadline = time.time() + minutes * 60
     for i in ids:
-        call("PATCH", f"/v1/appPreviews/{i}",
-             {"data": {"type": "appPreviews", "id": i, "attributes": {"previewFrameTimeCode": poster}}})
+        delay = 15
+        while call("PATCH", f"/v1/appPreviews/{i}", {"data": {"type": "appPreviews", "id": i, "attributes": {
+                "previewFrameTimeCode": poster}}}, allow=(409,)) is None:
+            if time.time() >= deadline:
+                warn(f"App Preview poster frame not set: still processing after {minutes} min (the next run sets it)")
+                return
+            time.sleep(delay)
+            delay = min(delay * 2, 60)
 
 
 def wait_delivered(kind: str, ids: list[str], minutes: int) -> bool:
+    # A preview's assetDeliveryState is COMPLETE once the upload is received; videoDeliveryState once it's processed.
+    field = "videoDeliveryState" if kind == "appPreviews" else "assetDeliveryState"
     deadline = time.time() + minutes * 60
     pending = set(ids)
     while pending:
         for i in list(pending):
-            st = get(f"/v1/{kind}/{i}?fields[{kind}]=assetDeliveryState,fileName")["data"]["attributes"]
-            state = st["assetDeliveryState"]["state"]
+            st = get(f"/v1/{kind}/{i}?fields[{kind}]={field},fileName")["data"]["attributes"]
+            state = (st.get(field) or {}).get("state")  # none yet: still pending
             if state == "COMPLETE":
                 pending.discard(i)
             elif state == "FAILED":
-                errs = "; ".join(e.get("description", "") for e in st["assetDeliveryState"].get("errors") or [])
+                errs = "; ".join(e.get("description", "") for e in st[field].get("errors") or [])
                 fail(f"{st['fileName']}: App Store Connect rejected it ({errs})")
         if pending and time.time() >= deadline:
             log(f"! {len(pending)} {kind} still processing after {minutes} min (they finish on Apple's side)")
