@@ -17,13 +17,16 @@ const laDefense = { ...(laDefenseMap as unknown as Card), id: "la-defense" };
 const side = 340;
 /** The frame's width: the map card's frame is the stage's width (spec 061); 340 keeps 049's square numbers. */
 let width = side;
+/** The frame's height: the map card's height, 340 unless a test sets a short desktop stage's. */
+let height = side;
 
 beforeEach(() => {
   width = side;
+  height = side;
   const real = Element.prototype.getBoundingClientRect;
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     if (this.getAttribute("data-testid") !== "study.map" || this.tagName !== "svg") return real.call(this);
-    return { x: 0, y: 0, left: 0, top: 0, width, height: side, right: width, bottom: side, toJSON() {} };
+    return { x: 0, y: 0, left: 0, top: 0, width, height, right: width, bottom: height, toJSON() {} };
   });
   // Reduce Motion: the key zoom jumps instead of animating, the roundels go at once.
   vi.stubGlobal("matchMedia", (query: string) => ({
@@ -229,14 +232,19 @@ describe("the next card and the fallback (ACs 10, 12)", () => {
 });
 
 describe("the map card's fade (spec 057 AC 6, design notes N3, N7; spec 061)", () => {
-  it.each([340, 402])(
-    "%d px wide: no box; the drawing fades over 40 px through two nested masks (N14, spec 061); target, names and roundels stay opaque",
-    async (frameWidth) => {
+  it.each([
+    [340, 340],
+    [402, 340],
+    [640, 259],
+  ])(
+    "%d × %d: no box; everything drawn fades over 40 px of screen through two nested masks, the last layer (N14, spec 061 N4)",
+    async (frameWidth, frameHeight) => {
       width = frameWidth;
+      height = frameHeight;
       await shown([chatelet]);
       const square = map().parentElement!;
       expect(square.getAttribute("class")).not.toMatch(/\b(border|rounded|overflow)[\w-]*\b/);
-      const vertical = map().querySelector(":scope > g > g[mask]")!;
+      const vertical = map().querySelector(":scope > g[mask]")!;
       const horizontal = vertical.querySelector(":scope > g[mask]")!;
       for (const [g, axis] of [
         [vertical, "v"],
@@ -245,7 +253,7 @@ describe("the map card's fade (spec 057 AC 6, design notes N3, N7; spec 061)", (
         const id = g.getAttribute("mask")!.match(/^url\(#(.+)\)$/)![1]!;
         expect(id.endsWith(`-mask-${axis}`)).toBe(true);
         const gradient = map().querySelector(`#${CSS.escape(id.replace(/-mask-/, "-"))}`)!;
-        const f = 40 / (axis === "h" ? frameWidth : side);
+        const f = 40 / (axis === "h" ? frameWidth : frameHeight);
         expect(
           [...gradient.querySelectorAll("stop")].map((stop) => [
             Number(stop.getAttribute("offset")),
@@ -268,14 +276,15 @@ describe("the map card's fade (spec 057 AC 6, design notes N3, N7; spec 061)", (
       expect(map().querySelector(".stop-place-paper")).toBeNull();
       expect(horizontal.querySelectorAll('[data-testid="study.place.stroke"]').length).toBeGreaterThan(0);
       expect(horizontal.querySelectorAll('[data-testid="study.place.dot"]').length).toBeGreaterThan(0);
-      // Opaque: the target, the names, the roundels.
+      // Under the masks too: the target, the names, the roundels (spec 061 N4).
       for (const id of ["study.map.target", "study.map.label", "study.map.roundel"]) {
         expect(screen.getAllByTestId(id).length).toBeGreaterThan(0);
-        for (const el of screen.getAllByTestId(id)) expect(el.closest("[mask]")).toBeNull();
+        for (const el of screen.getAllByTestId(id)) expect(horizontal.contains(el)).toBe(true);
       }
-      // 052's start framing is unchanged (AC 5 above): the target centred at 936 %, whatever the frame's width.
-      expect(target()).toEqual({ x: frameWidth / 2, y: 170 });
-      expect(zoom()).toBe("Zoom 936%");
+      // 052's start framing is unchanged (AC 5 above): the target centred, at 936 % on a 340 px tall frame, whatever
+      // its width.
+      expect(target()).toEqual({ x: frameWidth / 2, y: frameHeight / 2 });
+      if (frameHeight === 340) expect(zoom()).toBe("Zoom 936%");
     },
   );
 });

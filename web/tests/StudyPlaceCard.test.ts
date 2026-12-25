@@ -490,7 +490,7 @@ describe("the start zoom and the revealed roundels (spec 057 N13, N15; ACs 15, 1
     expect(place().getAttribute("data-value")).toBe("Zoom 100%");
   });
 
-  it("none on the front, none on a 1× reveal; a zoomed reveal labels the lines leaving the clear area, the answer's first, above the fades", async () => {
+  it("none on the front, none on a 1× reveal; a zoomed reveal labels the lines leaving the clear area, the answer's first, under the fades (061 N4)", async () => {
     await shown([chatelet, laDefense]);
     expect(roundels()).toEqual([]);
     await tap(dotAt("Les Halles"));
@@ -501,10 +501,10 @@ describe("the start zoom and the revealed roundels (spec 057 N13, N15; ACs 15, 1
     // The answer's lines first (payload order), then the others.
     const firstOther = drawn.findIndex((line) => !own.includes(line!));
     if (firstOther >= 0) for (const line of drawn.slice(firstOther)) expect(own).not.toContain(line);
-    // Opaque: drawn in their own SVG, outside the fades' masks.
+    // In the map's SVG, under the fades' masks: the mask is the last layer (spec 061 N4).
     const layer = screen.getAllByTestId("study.place.roundel")[0]!.closest("svg")!;
-    expect(layer).not.toBe(place());
-    expect(layer.closest(".map-fade-x, .map-fade-y")).toBeNull();
+    expect(layer).toBe(place());
+    expect(layer.closest(".map-fade-x")!.parentElement!.classList.contains("map-fade-y")).toBe(true);
     // A badge's width from the answer's ring.
     const answer = screen.getByTestId("study.place.answer").querySelector("circle")!;
     const c = { x: Number(answer.getAttribute("cx")), y: Number(answer.getAttribute("cy")) };
@@ -559,20 +559,22 @@ describe("the start zoom and the revealed roundels (spec 057 N13, N15; ACs 15, 1
 // Spec 061: one stage for every map card: the name over its roundels 16 px apart (AC 2), 24 px above the map; the
 // result line 24 px under it (AC 3), the answer itself (`study.back`); no slot moves on reveal (AC 5).
 describe("the map card's stage (spec 061)", () => {
-  it("title (name, roundels), map, result; the same slots on both faces", async () => {
+  it("title box (name row, badge row), map, answer box (result); the same slots on both faces", async () => {
     await shown([chatelet]);
     const stage = screen.getByTestId("study.front");
-    expect(stage.classList).toContain("grid-rows-map-card");
-    expect(stage.classList).toContain("pb-4");
+    expect(stage.classList.contains("grid-rows-map-card")).toBe(true);
+    expect(stage.classList.contains("content-center")).toBe(true);
+    expect(stage.classList.contains("pb-4")).toBe(true);
     const [title, map, answer] = [...stage.children] as HTMLElement[];
-    expect(title!.className).toBe("self-end pb-6");
-    const header = screen.getByTestId("study.place.station").parentElement!;
-    expect(header.parentElement).toBe(title);
-    expect(header.classList).toContain("gap-4");
-    expect(header.contains(screen.getAllByTestId("study.lines.roundel")[0]!)).toBe(true);
-    expect(map!.className).toBe("relative -mx-6 min-h-0");
+    expect(title!.classList.contains("pb-6")).toBe(true);
+    const [nameRow, badgeRow] = [...title!.children] as HTMLElement[];
+    expect(nameRow!.classList.contains("h-map-name")).toBe(true);
+    expect(nameRow!.contains(screen.getByTestId("study.place.station"))).toBe(true);
+    expect(badgeRow!.classList.contains("mt-4")).toBe(true);
+    expect(badgeRow!.contains(screen.getAllByTestId("study.lines.roundel")[0]!)).toBe(true);
+    expect(map!.classList.contains("-mx-6")).toBe(true);
     expect(map!.contains(place())).toBe(true);
-    expect(answer!.className).toBe("self-start pt-6");
+    expect(answer!.classList.contains("pt-6")).toBe(true);
     await fireEvent.click(screen.getByTestId("study.reveal"));
     expect([...stage.children]).toEqual([title, map, answer]);
     expect(screen.getByTestId("study.back").parentElement).toBe(answer);

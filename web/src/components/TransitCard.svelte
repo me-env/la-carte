@@ -3,6 +3,7 @@
   import { linesLabel, metrics, stripLabel, stripRows } from "../lib/transit";
   import { mapLabel } from "../lib/transitMap";
   import type { Card, NetworkMap } from "../lib/types";
+  import AskedName from "./AskedName.svelte";
   import LineRoundel from "./LineRoundel.svelte";
   import MapCardStage from "./MapCardStage.svelte";
   import PlaceMap from "./PlaceMap.svelte";
@@ -15,8 +16,8 @@
   // The line colours are SVG attributes (data, not tokens); the SVG sizes come from `metrics`, the boxes from the
   // classes: stop rows min-h-14 (56 px; 48 from md, so a 5-stop strip fits Study's 600 px column), termini rows
   // min-h-11 (44), the dot column w-9 (36). The map cards share one stage (`MapCardStage`, spec 061): title, map,
-  // answer. `map` (spec 049): either question on a small map of the area; asking the lines, the lines block above it,
-  // asking the station, the "?" under it; no inline edit (CardFace), the Study menu carries the map's attribution. A
+  // answer. `map` (spec 049): either question on a small map of the area; asking the lines, the name and its roundels in
+  // the title, asking the station, the "?" (then the name) in the title's name row; no inline edit (CardFace), the Study menu carries the map's attribution. A
   // map card without its `map` falls back to the card's text sides. `place` (spec 051): the name and its filled
   // roundels, the network's map at the stage's full width, fading to the paper on all sides (specs 057, 061), the
   // result line's row under it (reserved on both faces); while the map loads a spinner, on failure "Try again". A tap
@@ -86,88 +87,72 @@
   </div>
 {/snippet}
 
-<!-- The lines card's block: the station's name over one roundel per line, 28 px apart (039); a lines map's title, 16 px
-     apart (spec 061: one header). -->
-{#snippet linesBlock(onMap: boolean)}
+<!-- The lines card's block: the station's name over one roundel per line, 28 px apart (039). -->
+{#snippet linesBlock()}
   <div
-    class={["flex flex-col items-center", onMap ? "gap-4" : "gap-7"]}
+    class="flex flex-col items-center gap-7"
     role="group"
     aria-label={linesLabel(name, transit.lines, revealed)}
     data-testid="study.lines"
   >
-    <p
-      class={[
-        "text-center text-card-1 font-medium tracking-title text-balance card-wrap",
-        revealed ? "text-ink-receded" : "text-ink",
-      ]}
-      data-testid="study.lines.station"
-    >
-      {name}
-    </p>
-    {#key revealed}
-      <div
-        class={["flex flex-wrap justify-center gap-2", revealed && "animate-fade-in"]}
-        data-testid={revealed ? "study.back" : undefined}
-      >
-        <!-- Before reveal every roundel is the same 44 px circle, centred in the filled roundel's slot (a capsule
-               for "bis"), so nothing moves on reveal. -->
-        {#each transit.lines as line (line.line)}
-          <LineRoundel {line} empty={!revealed} size={44} testid="study.lines.roundel" />
-        {/each}
-      </div>
-    {/key}
+    {@render linesName()}
+    {@render linesRoundels()}
   </div>
 {/snippet}
 
-<!-- A lines map's title (spec 061): the lines block, above the map. -->
-{#snippet linesTitle()}
-  {@render linesBlock(true)}
+{#snippet linesName()}
+  <p
+    class={[
+      "text-center text-card-1 font-medium tracking-title text-balance card-wrap",
+      revealed ? "text-ink-receded" : "text-ink",
+    ]}
+    data-testid="study.lines.station"
+  >
+    {name}
+  </p>
 {/snippet}
 
-<!-- A station map's answer: "?" and the name share one cell sized for the larger, so nothing moves on reveal; they
-     cross-fade. -->
-{#snippet stationAnswer()}
-  <p class="mx-auto grid w-full max-w-card text-center font-medium text-ink" data-testid="study.map.answer">
-    <span class="invisible col-start-1 row-start-1 text-card-3 text-balance card-wrap" aria-hidden="true">
-      {name}
-    </span>
-    <span class="invisible col-start-1 row-start-1 text-card-1" aria-hidden="true">?</span>
-    {#if revealed}
-      <span class="col-start-1 row-start-1 animate-fade-out self-center text-card-1 opacity-0" aria-hidden="true">
-        ?
-      </span>
-      <span
-        class="col-start-1 row-start-1 animate-fade-in self-center text-card-3 text-balance card-wrap"
-        data-testid="study.back"
-      >
-        {name}
-      </span>
-    {:else}
-      <span class="col-start-1 row-start-1 self-center text-card-1">?</span>
-    {/if}
-  </p>
+{#snippet linesRoundels()}
+  {#key revealed}
+    <div
+      class={["flex flex-wrap justify-center gap-2", revealed && "animate-fade-in"]}
+      data-testid={revealed ? "study.back" : undefined}
+    >
+      <!-- Before reveal every roundel is the same 44 px circle, centred in the filled roundel's slot (a capsule
+             for "bis"), so nothing moves on reveal. -->
+      {#each transit.lines as line (line.line)}
+        <LineRoundel {line} empty={!revealed} size={44} testid="study.lines.roundel" />
+      {/each}
+    </div>
+  {/key}
+{/snippet}
+
+<!-- A station map's question in the title's name row (spec 061 N3): "?", then the name in ink, cross-fading in the same
+     cell (a plain swap under Reduce Motion). -->
+{#snippet stationName()}
+  <AskedName {name} {revealed} testid="study.map.answer" />
 {/snippet}
 
 {#if transit.angle === "place" && transit.place && place}
   {@const station = transit.place}
   {@const result = place.map && revealed ? resultText(place.map, station.station, place.pick) : ""}
   <MapCardStage>
-    {#snippet title()}
-      <div class="flex flex-col items-center gap-4">
-        <p
-          class={[
-            "text-center text-card-1 font-medium tracking-title text-balance card-wrap transition-colors",
-            revealed ? "text-ink-receded" : "text-ink",
-          ]}
-          data-testid="study.place.station"
-        >
-          {name}
-        </p>
-        <div class="flex flex-wrap justify-center gap-2" role="group" aria-label="Lines">
-          {#each transit.lines as line (line.line)}
-            <LineRoundel {line} size={44} testid="study.lines.roundel" />
-          {/each}
-        </div>
+    {#snippet nameRow()}
+      <p
+        class={[
+          "text-center text-card-1 font-medium tracking-title text-balance card-wrap transition-colors",
+          revealed ? "text-ink-receded" : "text-ink",
+        ]}
+        data-testid="study.place.station"
+      >
+        {name}
+      </p>
+    {/snippet}
+    {#snippet badgeRow()}
+      <div class="flex flex-wrap justify-center gap-2" role="group" aria-label="Lines">
+        {#each transit.lines as line (line.line)}
+          <LineRoundel {line} size={44} testid="study.lines.roundel" />
+        {/each}
       </div>
     {/snippet}
     {#snippet map()}
@@ -231,8 +216,11 @@
   {@const network = zoom ? place?.map : undefined}
   {@const target = stationMap.stations[0]?.name ?? null}
   <MapCardStage
-    title={stationMap.ask === "lines" ? linesTitle : undefined}
-    answer={stationMap.ask === "lines" ? undefined : stationAnswer}
+    nameRow={stationMap.ask === "lines" ? linesName : stationName}
+    badgeRow={stationMap.ask === "lines" ? linesRoundels : undefined}
+    group={stationMap.ask === "lines"
+      ? { label: linesLabel(name, transit.lines, revealed), testid: "study.lines" }
+      : undefined}
   >
     {#snippet map()}
       {#if zoom && network && target !== null && network.stations.some((s) => s.name === target)}
@@ -267,7 +255,7 @@
     data-testid="study.front"
   >
     {#if transit.angle === "lines"}
-      {@render linesBlock(false)}
+      {@render linesBlock()}
     {:else if transit.angle === "neighbours"}
       <div role="group" aria-label={stripLabel(transit, revealed)} data-testid="study.strip">
         <!-- With a `from`, the stroke starts at the roundel's bottom edge; without, 8 px lower, at the first dot. -->

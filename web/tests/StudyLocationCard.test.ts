@@ -489,49 +489,58 @@ describe("the Study menu (spec 049 decision 17)", () => {
   });
 });
 
-// Spec 061: one stage for every map card. Its three slots are title, map, answer; the answer row sits in the third
-// slot (24 px under the map) and no slot moves on reveal.
+// Spec 061 N1–N3: one stage for every map card, a fixed block: the title box (a name row, a badge row, empty here),
+// the map, the answer box (the result line). No slot moves on reveal.
 describe("the map card's stage (spec 061)", () => {
   const slots = () => {
     const stage = screen.getByTestId("study.front");
-    expect(stage.classList).toContain("grid-rows-map-card");
-    // Its rows shrink in a short stage (min-h-0), its type stays at scale 1 from lg (spec 061 "Addition: web stage").
-    expect(stage.classList).toContain("min-h-0");
-    expect(stage.classList).toContain("map-card-type");
-    return [...stage.children] as HTMLElement[];
+    expect(stage.classList.contains("grid-rows-map-card")).toBe(true);
+    expect(stage.classList.contains("content-center")).toBe(true);
+    // Its map shrinks in a short stage (min-h-0), its type stays at scale 1 from lg (spec 061 "Addition: web stage").
+    expect(stage.classList.contains("min-h-0")).toBe(true);
+    expect(stage.classList.contains("map-card-type")).toBe(true);
+    const [title, map, answer] = [...stage.children] as HTMLElement[];
+    const [nameRow, badgeRow] = [...title!.children] as HTMLElement[];
+    expect(nameRow!.classList.contains("h-map-name")).toBe(true);
+    expect(badgeRow!.childElementCount).toBe(0);
+    return [nameRow!, map!, answer!];
   };
 
-  it("place it: the name (the title), the map (full width, 40 px fades), the result in the answer slot", async () => {
+  it("place it: the name in the name row, the map (full width, 40 px fades), the result in the answer box", async () => {
     await shown([lyon!]);
-    const [title, map, answer] = slots();
-    expect(title!.className).toBe("self-end pb-6");
-    expect(title!.contains(screen.getByTestId("study.geo.name"))).toBe(true);
-    expect(map!.className).toBe("relative -mx-6 min-h-0");
+    const [nameRow, map, answer] = slots();
+    expect(nameRow!.contains(screen.getByTestId("study.geo.name"))).toBe(true);
+    expect(map!.classList.contains("-mx-6")).toBe(true);
     expect(map!.contains(geoMap())).toBe(true);
-    expect(geoMap().closest(".map-fade-x")!.parentElement!.classList).toContain("map-fade-y");
-    expect(answer!.className).toBe("self-start pt-6");
+    expect(geoMap().closest(".map-fade-x")!.parentElement!.classList.contains("map-fade-y")).toBe(true);
+    expect(answer!.classList.contains("pt-6")).toBe(true);
     expect(answer!.childElementCount).toBe(0);
     await tap(startPoint(lyon!, france));
     await tap(startPoint(lyon!, france));
     await fireEvent.click(screen.getByTestId("study.reveal"));
-    expect(slots()).toEqual([title, map, answer]);
+    expect(slots()).toEqual([nameRow, map, answer]);
     expect(answer!.contains(screen.getByTestId("study.back"))).toBe(true);
   });
 
-  it("name it: no title, the map, the name in the answer slot once revealed", async () => {
+  it('name it: "?" in the name row, then the name there in ink; the answer box stays empty (N3)', async () => {
     await shown([brest!]);
-    const [title, map, answer] = slots();
-    expect(title!.childElementCount).toBe(0);
+    const [nameRow, map, answer] = slots();
+    expect(nameRow!.textContent?.trim()).toBe("?");
     expect(map!.contains(geoMap())).toBe(true);
     await fireEvent.click(screen.getByTestId("study.reveal"));
-    expect(answer!.contains(screen.getByTestId("study.back"))).toBe(true);
+    const back = screen.getByTestId("study.back");
+    expect(nameRow!.contains(back)).toBe(true);
+    expect(back.textContent?.trim()).toBe("Brest");
+    expect(back.parentElement!.classList.contains("text-ink")).toBe(true);
+    expect(back.parentElement!.classList.contains("text-card-1")).toBe(true);
+    expect(answer!.childElementCount).toBe(0);
   });
 });
 
-it("its column from md is every map card's height (md:h-study), the content's full width (spec 061)", async () => {
+it("its column from md is every map card's frame (md:h-study, md:max-w-measure; spec 061 N7)", async () => {
   await shown([lyon!]);
   const column = document.getElementById("study-bar")!.parentElement!;
   expect(column.classList).toContain("md:h-study");
-  expect(column.classList).not.toContain("md:max-w-measure");
+  expect(column.classList).toContain("md:max-w-measure");
   expect(screen.getByTestId("study.card").classList).toContain("md:pb-8");
 });
