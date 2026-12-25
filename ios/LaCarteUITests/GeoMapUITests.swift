@@ -753,8 +753,9 @@ final class GeoMapUITests: XCTestCase {
 
   @MainActor
   private func theme(_ appearance: XCUIDevice.Appearance) -> String {
-    // Locally the simulator's dark switch doesn't always reach a freshly launched app (docs/testing.md): force it.
-    appearance == .dark ? "dark" : "system"
+    // Locally the simulator's appearance switch doesn't always reach a freshly launched app (docs/testing.md): force
+    // both, so a pool simulator left in dark can't paint the light pass dark.
+    appearance == .dark ? "dark" : "light"
   }
 
   /// The map frozen after the reveal: a pinch, a pan and a tap change neither the zoom nor the answer's place.
