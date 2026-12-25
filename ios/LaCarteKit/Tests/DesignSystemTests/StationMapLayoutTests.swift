@@ -184,11 +184,12 @@ struct StationMapLayoutTests {
   /// dropped), as the web places them. Where strokes cross `mapFeather` in (N7, N11).
   @Test func realPayloadsGetTheWebsRoundels() {
     func roundels(_ map: TransitMap) -> [String] { Self.layout(map).roundels.map(\.line.line) }
-    #expect(roundels(chatelet) == ["1", "4", "7", "11", "14", "10"])
+    // 3 on both by the onward fallback (spec 061 N5): it crosses, and no 12 / 24 / 36 pt step fits.
+    #expect(roundels(chatelet) == ["1", "4", "7", "11", "14", "3", "10"])
     #expect(roundels(chateletLines) == ["1", "4", "7", "11", "14"])
     #expect(roundels(laDefense) == ["1"])
     // 7's inward walk goes on past the dot its stroke ends at (N11).
-    #expect(roundels(grandsBoulevards) == ["8", "9", "1", "4", "5", "7", "11", "12", "14"])
+    #expect(roundels(grandsBoulevards) == ["8", "9", "1", "3", "4", "5", "7", "11", "12", "14"])
     #expect(roundels(republique) == ["3", "5", "8", "9", "11", "2", "4", "7"])
     #expect(roundels(sentier) == ["3", "1", "4", "5", "7", "8", "9", "11", "14"])
   }

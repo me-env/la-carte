@@ -495,7 +495,9 @@ extension StationMap {
   /// along the line, on through its drawn stations onto its next edge; a served line then every 4 pt to the line's end.
   /// The first valid one wins: inside the frame inset 2, 4 pt clear of every dot, 6 pt clear of `taken` and the
   /// roundels placed before, a badge's width from the target ring. A served line is never dropped: failing that, it
-  /// may touch a dot, then ignore them.
+  /// may touch a dot, then ignore them. Any other line with no valid candidate then tries every 4 pt along the same
+  /// onward paths to the line's end, the points inside `inner` only, same validity (spec 061 N5). One roundel a line
+  /// at most.
   nonisolated static func edgeRoundels(
     _ scene: RoundelScene, lines: [TransitLine], isServed: Bool, taken: [CGRect]
   ) -> [Layout.Roundel] {
@@ -505,30 +507,35 @@ extension StationMap {
     let clearance = Theme.Station.mapTarget / 2 + Theme.Station.mapRoundel
     for line in lines {
       let width = Theme.Station.mapRoundel + (line.line.count > 2 ? 6 : 0)
-      let boxes = candidates(scene, line: line.line, isServed: isServed).map { center in
+      func box(_ center: CGPoint) -> CGRect {
         CGRect(
           x: center.x - width / 2, y: center.y - Theme.Station.mapRoundel / 2, width: width,
           height: Theme.Station.mapRoundel
         )
       }
+      let (steps, fallback) = candidates(scene, line: line.line, isServed: isServed)
+      let boxes = steps.map(box)
       /// `dotPadding` nil: the dots are ignored (the target's clearance still keeps it off the ring).
       func fits(_ box: CGRect, dotPadding: CGFloat?) -> Bool {
         frame.contains(box) && !taken.contains { overlaps($0.insetBy(dx: -6, dy: -6), box) }
           && Layout.distance(scene.target, box) >= clearance
           && !(dotPadding.map { pad in scene.dots.contains { overlaps($0.insetBy(dx: -pad, dy: -pad), box) } } ?? false)
       }
-      let paddings: [CGFloat?] = isServed ? [4, 0, nil] : [4]
-      guard let box = paddings.lazy.compactMap({ pad in boxes.first { fits($0, dotPadding: pad) } }).first else { continue }
+      let passes: [([CGRect], CGFloat?)] = isServed ? [(boxes, 4), (boxes, 0), (boxes, nil)] : [(boxes, 4), (fallback.map(box), 4)]
+      guard let box = passes.lazy.compactMap({ list, pad in list.first { fits($0, dotPadding: pad) } }).first else { continue }
       roundels.append(Layout.Roundel(line: line, rect: box))
       taken.append(box)
     }
     return roundels
   }
 
-  /// A line's roundel centres in the rule's order.
-  private nonisolated static func candidates(_ scene: RoundelScene, line: String, isServed: Bool) -> [CGPoint] {
+  /// A line's roundel centres in the rule's order, and a line not served's fallback (every 4 pt on, inside `inner`).
+  private nonisolated static func candidates(
+    _ scene: RoundelScene, line: String, isServed: Bool
+  ) -> (steps: [CGPoint], fallback: [CGPoint]) {
     let inner = scene.inner
     var keyed: [(key: (Double, Double, Int), center: CGPoint)] = []
+    var fallback: [(key: (Double, Double, Int), center: CGPoint)] = []
     for stroke in scene.strokes where stroke.line.line == line {
       let points = stroke.points
       for s in points.indices.dropFirst() {
@@ -547,14 +554,18 @@ extension StationMap {
         for k in 1...3 {
           keyed.append(((Double(k + 1), clock, k + 1), Layout.walk(path, CGFloat(12 * k))))
         }
-        guard isServed else { continue }
         let length = Layout.length(path)
         for d in stride(from: CGFloat(40), through: length, by: 4) {
-          keyed.append(((100 + Double(d), clock, 0), Layout.walk(path, d)))
+          let center = Layout.walk(path, d)
+          if isServed {
+            keyed.append(((100 + Double(d), clock, 0), center))
+          } else if inner.contains(center) {
+            fallback.append(((100 + Double(d), clock, 0), center))
+          }
         }
       }
     }
-    return keyed.sorted { $0.key < $1.key }.map(\.center)
+    return (keyed.sorted { $0.key < $1.key }.map(\.center), fallback.sorted { $0.key < $1.key }.map(\.center))
   }
 
   /// `path` (ending at station `end` of `from`'s edge) continued along the same line: at a drawn station, onto the

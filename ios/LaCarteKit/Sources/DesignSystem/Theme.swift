@@ -256,6 +256,8 @@ public enum Theme {
     public static let mapCardFades = EdgeInsets(top: mapFeather, leading: mapFeather, bottom: mapFeather, trailing: mapFeather)
     /// With fades, landmark labels lie this far inside a place map's frame, a fade included (spec 057 N10).
     public static let placeLandmarkInset = Spacing.l
+    /// A station map card's offered names lie this far inside its frame, out of the fade's outer half (spec 061 N5).
+    public static let mapNameInset = Spacing.l
     /// Every map card's map frame height (spec 061): the square cards' side. A short stage shrinks it, never under
     /// `mapCardMinHeight`.
     public static let mapCardHeight = maxWidth

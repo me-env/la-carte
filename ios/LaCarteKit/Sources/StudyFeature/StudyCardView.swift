@@ -123,12 +123,15 @@ struct StudyCardView: View {
   /// A map card on its stage (spec 061: place, station map, location), else the card in its scroll view.
   @ViewBuilder
   private func cardContent(lift: CGFloat) -> some View {
-    if let geo = card.geo {
-      locationCard(geo)
-    } else if let transit = card.transit, let place = transit.place {
-      placeCard(transit, place)
-    } else if let transit = card.transit, let map = stationMap {
-      stationMapCard(transit, map)
+    if isMapCard {
+      // `study.card` names the element it is set on: a container of its own keeps the stage's `study.front` (spec 061
+      // N9). A container whose only child is another container merges into it, so a hidden, empty sibling keeps the
+      // two apart.
+      ZStack {
+        mapCard
+        Color.clear.frame(width: 0, height: 0).accessibilityElement().accessibilityHidden(true)
+      }
+      .accessibilityElement(children: .contain)
     } else {
       ScrollViewReader { proxy in
         ScrollView {
@@ -229,6 +232,18 @@ struct StudyCardView: View {
           if editing == nil { focusedField = nil }
         }
       }
+    }
+  }
+
+  /// The map card on its stage: place, station map or location (`isMapCard`).
+  @ViewBuilder
+  private var mapCard: some View {
+    if let geo = card.geo {
+      locationCard(geo)
+    } else if let transit = card.transit, let place = transit.place {
+      placeCard(transit, place)
+    } else if let transit = card.transit, let map = stationMap {
+      stationMapCard(transit, map)
     }
   }
 
@@ -503,7 +518,12 @@ struct StudyCardView: View {
       case .neighbours:
         TransitStrip(transit: transit, revealed: isRevealed)
       case .lines:
-        lines(transit, gap: Theme.Station.linesGap)
+        VStack(spacing: Theme.Station.linesGap) {
+          promptName(card.fields["name"] ?? "", id: "study.lines.station")
+          linesRow(transit)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("study.lines")
       case .map, .place:
         // On the map card stage (`cardContent`).
         EmptyView()
@@ -515,20 +535,35 @@ struct StudyCardView: View {
     .accessibilityIdentifier("study.front")
   }
 
-  /// A station map card (spec 049) on the map card stage (spec 061): a hidden station's map over "?" → its name, or
-  /// a lines ask's name and "?" roundels over its map, filled in place. Read-only, as every station card;
-  /// `study.front` wraps the whole card.
+  /// A station map card (spec 049) on the map card stage (spec 061): a hidden station's "?" → its name in the name row
+  /// over its map, or a lines ask's name and "?" roundels over its map, filled in place. Read-only, as every station
+  /// card; `study.front` wraps the whole card.
   private func stationMapCard(_ transit: Transit, _ map: TransitMap) -> some View {
     MapCardStage {
       switch map.ask {
-      case .station: noSlot
-      case .lines: lines(transit, gap: Theme.Station.mapTitleGap)
+      case .station:
+        mapTitle {
+          // Its own container, as `station`'s: with one child the two would merge.
+          ZStack {
+            askedName(card.fields["name"] ?? "")
+            Color.clear.frame(width: 0, height: 0).accessibilityElement().accessibilityHidden(true)
+          }
+          .accessibilityElement(children: .contain)
+          .accessibilityIdentifier("study.map.answer")
+        } badges: {
+          EmptyView()
+        }
+      case .lines:
+        mapTitle {
+          promptName(card.fields["name"] ?? "", id: "study.lines.station")
+        } badges: {
+          linesRow(transit)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("study.lines")
       }
       stationMap(map)
-      switch map.ask {
-      case .station: mapAnswer
-      case .lines: noSlot
-      }
+      emptyResultLine
     }
     .accessibilityElement(children: .contain)
     .accessibilityActions { cardActions }
@@ -544,9 +579,6 @@ struct StudyCardView: View {
     .transition(.asymmetric(insertion: AnyTransition.opacity.animation(Theme.Motion.standard), removal: .identity))
   }
 
-  /// A stage slot with nothing in it: no height, no gap.
-  private var noSlot: some View { Color.clear.frame(width: 0, height: 0) }
-
   /// A "where is it" map card on its network's map once that is here (spec 052): the screen's width, pan and pinch
   /// while hidden, a tap reveals, frozen once revealed. Else (a lines ask, no network map yet, or one without the asked
   /// station), 049's static map, a square centred in the same band.
@@ -556,10 +588,10 @@ struct StudyCardView: View {
       network.stations.contains(where: { $0.name == map.stations.first?.name })
     {
       PlaceMap(map: network, card: map, frozen: isRevealed) { sendAnimated(.cardTapped) }
+        .backSwipeEdge()
         .clipped()
         .padding(.horizontal, -Theme.Spacing.m)
         .id(card.id)
-        .backSwipeEdge()
     } else {
       // A short stage's band is under 340: the fixed square scales down into it.
       GeometryReader { proxy in
@@ -571,18 +603,13 @@ struct StudyCardView: View {
   }
 
   /// A place card (spec 051) on the map card stage (spec 061): the station's name and filled roundels, the network's
-  /// map, then the result line, its row reserved on both faces so nothing moves on reveal. The map pans.
-  /// `study.front` wraps the card; `study.back` is the result line.
+  /// map, then the result line, reserved on both faces so nothing moves on reveal. The map pans. `study.front` wraps the
+  /// card; `study.back` is the result line.
   private func placeCard(_ transit: Transit, _ place: TransitPlace) -> some View {
     MapCardStage {
-      VStack(spacing: Theme.Station.mapTitleGap) {
-        // Recedes on reveal, as every card's question (spec 017 #17).
-        Text(place.station)
-          .font(.cardFace)
-          .animation(Theme.Motion.standard) { $0.foregroundStyle(isRevealed ? Theme.recededInk : Theme.ink) }
-          .multilineTextAlignment(.center)
-          .balancedLines()
-          .accessibilityIdentifier("study.place.station")
+      mapTitle {
+        promptName(place.station, id: "study.place.station")
+      } badges: {
         TransitLinesRow(lines: transit.lines, revealed: true, roundelIdentifier: "study.lines.roundel")
           .frame(maxWidth: Theme.Station.maxWidth)
       }
@@ -619,8 +646,8 @@ struct StudyCardView: View {
           ) { sendAnimated(.placeStationTapped($0)) }
         }
       }
+      .backSwipeEdge()
     }
-    .backSwipeEdge()
   }
 
   /// A map's slot: `content` once it has its map, else the error and a retry when it failed, else a spinner.
@@ -648,24 +675,21 @@ struct StudyCardView: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 
-  /// A location card (spec 056) on the map card stage (spec 061): on a place-it card the name over the map, on a
-  /// name-it card the map alone with its marker; the answer row under the map, reserved on both faces, so nothing moves
-  /// on reveal. The map pans. `study.front` wraps the card; `study.back` is the answer row.
+  /// A location card (spec 056) on the map card stage (spec 061): a place-it card's name, or a name-it card's "?" → its
+  /// name, in the name row over the map; under it the result line, reserved on both faces, so nothing moves on reveal.
+  /// The map pans. `study.front` wraps the card; `study.back` is the result line (place it) or the name (name it).
   private func locationCard(_ geo: Geo) -> some View {
     MapCardStage {
-      if geo.angle == .place {
-        // Recedes on reveal, as every card's question (spec 017 #17).
-        Text(card.fields["name"] ?? "")
-          .font(.cardFace)
-          .animation(Theme.Motion.standard) { $0.foregroundStyle(isRevealed ? Theme.recededInk : Theme.ink) }
-          .multilineTextAlignment(.center)
-          .balancedLines()
-          .accessibilityIdentifier("study.geo.name")
-      } else {
-        noSlot
+      mapTitle {
+        switch geo.angle {
+        case .place: promptName(card.fields["name"] ?? "", id: "study.geo.name")
+        case .name: askedName(card.fields["name"] ?? "")
+        }
+      } badges: {
+        EmptyView()
       }
       geoMap(geo)
-      geoAnswer(geo)
+      geoResult(geo)
     }
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("study.front")
@@ -694,8 +718,8 @@ struct StudyCardView: View {
         )
       }
     }
-    .mapCardFrame()
     .backSwipeEdge()
+    .mapCardFrame()
   }
 
   /// The pin to draw: the user's while hidden; once revealed, the confirmed pick unless it was right (it fades out as
@@ -705,39 +729,25 @@ struct StudyCardView: View {
     return isRevealed && GeoMath.verdict(map: map, target: geo, pick: pin) == "Right" ? nil : pin
   }
 
-  /// The answer row, once revealed: a place-it card's result ("Right", "Close · 34 km away", "340 km away"; nothing
-  /// after a give-up), a name-it card's name in the card's answer style.
-  private func geoAnswer(_ geo: Geo) -> some View {
-    let verdict =
-      isRevealed && !isPast && geo.angle == .place
-      ? store.areaMaps[geo.version].flatMap { GeoMath.verdict(map: $0, target: geo, pick: store.geoPin) } : nil
-    // The empty siblings keep `study.back` a container, as `placeResult`'s: with one child the two would merge.
-    return ZStack {
-      Text("Right").hidden().accessibilityHidden(true)
-      Color.clear.frame(width: 0, height: 0).accessibilityElement().accessibilityHidden(true)
-      if isRevealed {
-        switch geo.angle {
-        case .place:
-          if let verdict {
-            Self.verdictText(verdict)
-              .font(Theme.Station.placeResultFont)
-              .lineLimit(1)
-              .accessibilityIdentifier("study.geo.result")
-          }
-        case .name:
-          Text(card.fields["name"] ?? "")
-            .font(.cardAnswer)
-            .foregroundStyle(Theme.ink)
-            .multilineTextAlignment(.center)
-            .lineLimit(2)
-            .balancedLines()
-            // On the text itself, as `mapAnswer`'s: a container holding one element merges into it.
-            .accessibilityIdentifier("study.back")
+  /// A place-it card's result line, once revealed ("Right", "Close · 34 km away", "340 km away"; nothing after a
+  /// give-up); a name-it card's stays empty (its name is in the name row).
+  @ViewBuilder
+  private func geoResult(_ geo: Geo) -> some View {
+    switch geo.angle {
+    case .place:
+      let verdict =
+        isRevealed && !isPast
+        ? store.areaMaps[geo.version].flatMap { GeoMath.verdict(map: $0, target: geo, pick: store.geoPin) } : nil
+      resultLine {
+        if let verdict {
+          Self.verdictText(verdict)
+            .transition(.opacity)
+            .accessibilityIdentifier("study.geo.result")
         }
       }
+    case .name:
+      emptyResultLine
     }
-    .accessibilityElement(children: .contain)
-    .accessibilityIdentifier("study.back")
   }
 
   /// The verdict word in ink, its distance in secondary ink: "Close · 34 km away" reads as a result and its detail.
@@ -754,10 +764,7 @@ struct StudyCardView: View {
       isRevealed && !isPast
       ? store.networkMaps[place.version].flatMap { PlaceMap.result($0, answer: place.station, pick: store.placePick) }
       : nil
-    // The empty sibling keeps `study.back` a container: with the result as its only child the two would merge.
-    return ZStack {
-      Text("Right").hidden().accessibilityHidden(true)
-      Color.clear.frame(width: 0, height: 0).accessibilityElement().accessibilityHidden(true)
+    return resultLine {
       if let result {
         Text(result)
           .foregroundStyle(store.placePick == place.station ? Theme.ink : Theme.secondaryInk)
@@ -765,59 +772,77 @@ struct StudyCardView: View {
           .accessibilityIdentifier("study.place.result")
       }
     }
+  }
+
+  /// A map card's answer box (spec 061 N3): one result line, reserved on both faces. `study.back` holds the result.
+  private func resultLine<Result: View>(@ViewBuilder _ result: () -> Result) -> some View {
+    // The empty sibling keeps `study.back` a container: with the result as its only child the two would merge.
+    ZStack {
+      Text("Right").hidden().accessibilityHidden(true)
+      Color.clear.frame(width: 0, height: 0).accessibilityElement().accessibilityHidden(true)
+      result()
+    }
     .font(Theme.Station.placeResultFont)
     .lineLimit(1)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("study.back")
   }
 
-  /// The station's name `gap` over a "?" roundel per line, filled on reveal (spec 039).
-  private func lines(_ transit: Transit, gap: CGFloat) -> some View {
-    VStack(spacing: gap) {
-      // Recedes on reveal, as every card's question (spec 017 #17).
-      Text(card.fields["name"] ?? "")
-        .font(.cardFace)
-        .animation(Theme.Motion.standard) { $0.foregroundStyle(isRevealed ? Theme.recededInk : Theme.ink) }
-        .multilineTextAlignment(.center)
-        .balancedLines()
-        .accessibilityIdentifier("study.lines.station")
-      TransitLinesRow(lines: transit.lines, revealed: isRevealed, roundelIdentifier: "study.lines.roundel")
-        .frame(maxWidth: Theme.Station.maxWidth)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("study.back")
-    }
-    .accessibilityElement(children: .contain)
-    .accessibilityIdentifier("study.lines")
+  /// The answer box of a card whose answer is in its name row or its badges: one empty result line.
+  private var emptyResultLine: some View {
+    Text("Right").font(Theme.Station.placeResultFont).hidden().accessibilityHidden(true)
   }
 
-  /// The slot under a station map: "?", then the name, cross-faded. Laid out for both, so nothing moves on reveal.
-  private var mapAnswer: some View {
-    let name = card.fields["name"] ?? ""
-    return ZStack {
-      Text("?").font(.cardFace).hidden()
-      Text(name).font(.cardFaceSmall).balancedLines().hidden()
+  /// A map card's title box (spec 061 N2): the name row, one `.cardFace` line tall, the name bottom-aligned in it so a
+  /// wrapped name grows upward; then `mapTitleGap` and one roundel row. Both rows are reserved on every map card, so the
+  /// name, the badges and the map sit at the same y on all of them.
+  private func mapTitle<Name: View, Badges: View>(
+    @ViewBuilder name: () -> Name, @ViewBuilder badges: () -> Badges
+  ) -> some View {
+    VStack(spacing: Theme.Station.mapTitleGap) {
+      Text("Ag")
+        .font(.cardFace)
+        .hidden()
+        .accessibilityHidden(true)
+        .frame(maxWidth: .infinity)
+        .overlay(alignment: .bottom) { name().fixedSize(horizontal: false, vertical: true) }
+      TransitLinesRow(lines: [TransitLine(line: "1", color: "#000000", textColor: "#FFFFFF")], revealed: true, roundelIdentifier: "")
+        .hidden()
+        .accessibilityHidden(true)
+        .frame(maxWidth: .infinity)
+        .overlay(alignment: .top) { badges() }
     }
-    .overlay {
-      if isRevealed {
-        Text(name)
-          .font(.cardFaceSmall)
-          .balancedLines()
-          .transition(.opacity)
-          .accessibilityIdentifier("study.back")
-      } else {
-        Text("?")
-          .font(.cardFace)
-          .transition(.opacity)
-      }
-    }
-    // The slot's frame is its elements' union: this one spans it, so it doesn't change on reveal either.
-    .background { Color.clear.accessibilityElement().accessibilityHidden(true) }
-    .foregroundStyle(Theme.ink)
-    .multilineTextAlignment(.center)
-    .frame(maxWidth: Theme.Station.maxWidth)
-    .animation(Theme.Motion.standard, value: isRevealed)
-    .accessibilityElement(children: .contain)
-    .accessibilityIdentifier("study.map.answer")
+  }
+
+  /// A map card's prompt in its name row; it recedes on reveal, as every card's question (spec 017 #17).
+  private func promptName(_ name: String, id: String) -> some View {
+    Text(name)
+      .font(.cardFace)
+      .animation(Theme.Motion.standard) { $0.foregroundStyle(isRevealed ? Theme.recededInk : Theme.ink) }
+      .multilineTextAlignment(.center)
+      .balancedLines()
+      .accessibilityIdentifier(id)
+  }
+
+  /// A hidden name in the name row (spec 061 N3): "?", then the name in its place, both in ink (it is the answer),
+  /// cross-faded, a plain swap under Reduce Motion. `study.back` once revealed.
+  private func askedName(_ name: String) -> some View {
+    Text(isRevealed ? name : "?")
+      .font(.cardFace)
+      .foregroundStyle(Theme.ink)
+      .multilineTextAlignment(.center)
+      .balancedLines()
+      .contentTransition(reduceMotion ? .identity : .opacity)
+      .animation(reduceMotion ? nil : Theme.Motion.standard, value: isRevealed)
+      .accessibilityIdentifier(isRevealed ? "study.back" : "")
+  }
+
+  /// A lines card's roundels: "?" each, filled on reveal (spec 039). `study.back`.
+  private func linesRow(_ transit: Transit) -> some View {
+    TransitLinesRow(lines: transit.lines, revealed: isRevealed, roundelIdentifier: "study.lines.roundel")
+      .frame(maxWidth: Theme.Station.maxWidth)
+      .accessibilityElement(children: .contain)
+      .accessibilityIdentifier("study.back")
   }
 
   /// A station card the server sent no strip for: its plain-text sides, read-only. A station card has no answer
@@ -1200,7 +1225,8 @@ extension View {
       .frame(maxWidth: isBlock ? nil : .infinity, alignment: frameAlignment)
   }
 
-  /// The screen's left edge stays the back swipe's (spec 038): a map's pan never starts there.
+  /// The screen's left edge stays the back swipe's (spec 038): a map's pan never starts there. Set on the map's full
+  /// width, before it goes out through the screen's margin, so the strip starts at x = 0 (spec 061 N9).
   fileprivate func backSwipeEdge() -> some View {
     overlay(alignment: .leading) {
       Color.clear.frame(width: Theme.Pop.edge).contentShape(.rect)
