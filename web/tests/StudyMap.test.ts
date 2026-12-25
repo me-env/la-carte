@@ -198,7 +198,7 @@ describe("a lines map card", () => {
         expect(square.classList.contains("h-full")).toBe(true);
         const stage = screen.getByTestId("study.front");
         expect(stage.classList.contains("grid-rows-map-card")).toBe(true);
-        expect(stage.classList.contains("content-center")).toBe(true);
+        expect(stage.classList.contains("content-center-safe")).toBe(true);
         const [title, middle, answer] = [...stage.children] as HTMLElement[];
         expect(middle).toBe(square.parentElement);
         const [nameRow, badgeRow] = [...title!.children] as HTMLElement[];

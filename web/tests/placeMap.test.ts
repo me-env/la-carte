@@ -627,8 +627,8 @@ describe("a station map card on the network's map (spec 052)", () => {
     expect(mapNames(map, three, frame, target, ["Les Halles"], measure)).toEqual([]);
   });
 
-  // 340²: N12's lists. 300²: re-derived for spec 061 N5 (`inner` the frame inset by 40 px at every size, no longer
-  // 40 · 300 / 340).
+  // Re-derived for spec 061 N5: `inner` is the frame inset by 40 px at every size, and a roundel's whole box stays inside
+  // it, so a line with no such place is dropped (Grands Boulevards' 5, 12 at 300²; République's 7, 4 at 300²).
   it("its roundels at the start framing, 340² (N12's lists) and 300² (spec 057 N11, N12, AC 14; spec 061 N5)", () => {
     const lines = (card: typeof chateletCard, side: number) => {
       const { served, others } = roundelsOf(card, square(side));
@@ -637,10 +637,10 @@ describe("a station map card on the network's map (spec 052)", () => {
     expect(lines(chateletCard, 340)).toEqual(["1", "4", "7", "11", "14", "3", "10"]);
     expect(lines(chateletCard, 300)).toEqual(["1", "4", "7", "11", "14"]);
     // Line 3 crosses but no 12 / 24 / 36 px step fits: the onward fallback badges it (spec 061 N5).
-    for (const side of [340, 300])
-      expect(lines(grandsBoulevardsCard, side)).toEqual(["8", "9", "1", "3", "4", "5", "7", "11", "12", "14"]);
-    expect(lines(republiqueCard, 340)).toEqual(["3", "5", "8", "9", "11", "2", "4", "7"]);
-    expect(lines(republiqueCard, 300)).toEqual(["3", "5", "8", "9", "11", "2", "4", "7"]);
+    expect(lines(grandsBoulevardsCard, 340)).toEqual(["8", "9", "1", "3", "4", "7", "11", "12", "14"]);
+    expect(lines(grandsBoulevardsCard, 300)).toEqual(["8", "9", "1", "3", "4", "7", "11", "14"]);
+    expect(lines(republiqueCard, 340)).toEqual(["3", "5", "8", "9", "11", "2", "4"]);
+    expect(lines(republiqueCard, 300)).toEqual(["3", "5", "8", "9", "11", "2"]);
     expect(lines(sentierCard, 340)).toEqual(["3", "1", "4", "5", "7", "8", "9", "11", "14"]);
     expect(lines(sentierCard, 300)).toEqual(["3", "1", "4", "5", "7", "8", "9", "11", "14"]);
     for (const side of [340, 300]) expect(lines(laDefenseCard, side)).toEqual(["1"]);
@@ -651,12 +651,12 @@ describe("a station map card on the network's map (spec 052)", () => {
       const { served, others } = roundelsOf(card, { width: 390, height: 340 });
       return [...served, ...others].map((r) => r.line.line);
     };
-    expect(lines(chateletCard)).toEqual(["1", "4", "7", "11", "14", "3", "5", "8", "10"]);
-    expect(lines(republiqueCard)).toEqual(["3", "5", "8", "9", "11", "2", "4", "7", "14"]);
+    expect(lines(chateletCard)).toEqual(["1", "4", "7", "11", "14", "3", "10"]);
+    expect(lines(republiqueCard)).toEqual(["3", "5", "8", "9", "11", "2", "4"]);
     expect(lines(sentierCard)).toEqual(["3", "1", "4", "5", "7", "8", "9", "11", "12", "14"]);
   });
 
-  it("on spec 061's frames: every served line has a roundel, first, placed where lines cross the frame inset by 40 (N5)", () => {
+  it("on spec 061's frames: every served line has a roundel, first, its whole box inside the frame inset by 40 (N5)", () => {
     for (const card of [chateletCard, grandsBoulevardsCard, laDefenseCard, republiqueCard, sentierCard])
       for (const frame of bleedFrames) {
         const target = at(card.stations[0]!.name!);
@@ -681,19 +681,58 @@ describe("a station map card on the network's map (spec 052)", () => {
       "12",
       "14",
     ]);
-    // The inner edge is 40 px in at every size: Châtelet's 4 on the 640 × 259 frame sits on it.
-    const four = roundelsOf(chateletCard, { width: 640, height: 259 }).served.find((r) => r.line.line === "4")!;
-    expect([Math.round(four.center.x), Math.round(four.center.y)]).toEqual([360, 40]);
+    // The inner edge is 40 px in at every size, the first candidates and the fallback alike.
+    for (const card of [chateletCard, grandsBoulevardsCard, laDefenseCard, republiqueCard, sentierCard])
+      for (const frame of [...bleedFrames, square(340), square(300)]) {
+        const { served, others } = roundelsOf(card, frame);
+        for (const r of [...served, ...others]) {
+          const box = roundelRect(r);
+          expect(
+            Math.min(box.x, box.y, frame.width - box.x - box.width, frame.height - box.y - box.height),
+          ).toBeGreaterThanOrEqual(40);
+        }
+      }
   });
 
-  it("Grands Boulevards keeps Opéra and the Louvre beside its roundels (N12)", () => {
+  it("keeps every landmark's whole box 24 px from every frame edge, else drops it (spec 061 N5)", () => {
+    for (const card of [chateletCard, grandsBoulevardsCard, laDefenseCard, republiqueCard, sentierCard])
+      for (const frame of [...bleedFrames, square(340), square(300)]) {
+        const v = start(card, frame);
+        const target = at(card.stations[0]!.name!);
+        const { served } = roundelsOf(card, frame);
+        const labels = mapCardLabels(
+          map,
+          card.zoom!.hidden_places,
+          v,
+          frame,
+          measureLabel,
+          target,
+          offered(card),
+          served,
+        );
+        for (const { rect } of labels.places)
+          expect(
+            Math.min(rect.x, rect.y, frame.width - rect.x - rect.width, frame.height - rect.y - rect.height),
+          ).toBeGreaterThanOrEqual(24);
+      }
+    // Grands Boulevards' Place Vendôme started 11 px in on the 390 × 340 front: now dropped.
+    const frame = { width: 390, height: 340 };
+    const target = at(grandsBoulevardsCard.stations[0]!.name!);
+    const { served } = roundelsOf(grandsBoulevardsCard, frame);
+    const v = start(grandsBoulevardsCard, frame);
+    const labels = mapCardLabels(map, [], v, frame, measureLabel, target, offered(grandsBoulevardsCard), served);
+    expect(labels.places.map((p) => p.name)).not.toContain("Place Vendôme");
+  });
+
+  // Spec 061 N5: the Louvre, in the fade's outer part, is dropped.
+  it("Grands Boulevards keeps Opéra beside its roundels (N12)", () => {
     const frame = square(340);
     const v = start(grandsBoulevardsCard, frame);
     const target = at(grandsBoulevardsCard.stations[0]!.name!);
     const { served } = roundelsOf(grandsBoulevardsCard, frame);
     const labels = mapCardLabels(map, [], v, frame, measureLabel, target, offered(grandsBoulevardsCard), served);
     expect(labels.names.map((n) => n.name)).toEqual(["Opéra"]);
-    expect(labels.places.map((p) => p.name)).toEqual(["Louvre"]);
+    expect(labels.places.map((p) => p.name)).toEqual([]);
   });
 
   for (const [name, card] of [
@@ -731,7 +770,7 @@ describe("a station map card on the network's map (spec 052)", () => {
           Math.hypot(Math.max(r.x - p.x, 0, p.x - r.x - r.width), Math.max(r.y - p.y, 0, p.y - r.y - r.height));
         for (const r of [...served, ...others]) {
           const box = roundelRect(r);
-          expect(box.x >= 2 && box.y >= 2 && box.x + box.width <= side - 2 && box.y + box.height <= side - 2).toBe(
+          expect(box.x >= 40 && box.y >= 40 && box.x + box.width <= side - 40 && box.y + box.height <= side - 40).toBe(
             true,
           );
           expect(dist(scene.target, box)).toBeGreaterThanOrEqual(33);

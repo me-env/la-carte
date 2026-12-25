@@ -358,7 +358,7 @@ export function casingWidth(edge: MapEdge, zoom: number): number {
 // The rule, the same on iOS (all in frame px; a box "clears" another when they don't overlap):
 // 1. Landmarks (from `PLACE_MIN_PLACE_ZOOM`, minus `hidden_places`), in server order, each centred on its point: kept
 //    only if its box lies fully inside the frame inset by `PLACE_LABEL_INSET` (a faded frame: `PLACE_LANDMARK_INSET`, spec
-//    057 N10, so a landmark in a fade keeps its label), clears every station dot's box grown by
+//    057 N10, so a landmark in a fade keeps its label; a station map card too, spec 061 N5), clears every station dot's box grown by
 //    `PLACE_DOT_CLEARANCE`, and, grown by `PLACE_LABEL_CLEARANCE`, clears every mark drawn (answer, pick) and
 //    every landmark kept before it.
 // 2. Revealed names, the answer's then the pick's. Sides in order: the answer's right, left, above, below, then the
@@ -572,7 +572,7 @@ export function revealLabels(
 }
 
 /** Step 1: the landmarks drawn at this view (decision 10, design notes), clear of the dots and `marks` (marks or
- *  boxes already drawn). */
+ *  boxes already drawn), each whole box at least `margin` from every frame edge. */
 export function visiblePlaces(
   map: NetworkMap,
   hidden: string[],
@@ -580,13 +580,13 @@ export function visiblePlaces(
   frame: Frame,
   measure: (name: string) => Size,
   marks: (PlaceMark | Rect)[] = [],
+  margin = frame.fades ? PLACE_LANDMARK_INSET : PLACE_LABEL_INSET,
 ): { name: string; rect: Rect }[] {
   if (viewport.zoom < PLACE_MIN_PLACE_ZOOM) return [];
   const dot = placeSize(PLACE_DOT, viewport.zoom) + 2 * PLACE_DOT_CLEARANCE;
   const dots = map.stations.map((s) => markRect({ c: toScreen(viewport, frame, s), diameter: dot }));
   const markBoxes = marks.map((m) => ("c" in m ? markRect(m) : m));
   const whole = { x: 0, y: 0, width: frame.width, height: frame.height };
-  const margin = frame.fades ? PLACE_LANDMARK_INSET : PLACE_LABEL_INSET;
   const kept: { name: string; rect: Rect }[] = [];
   for (const place of map.base.places) {
     if (hidden.includes(place.name)) continue;
@@ -770,7 +770,16 @@ export function mapCardLabels(
   const placed = mapNames(map, viewport, frame, target, names, (name) => measure("station", name), roundelBoxes);
   const targetMark = { c: toScreen(viewport, frame, target), diameter: mapMetrics.target };
   const marks = [targetMark, ...placed.map((p) => p.rect), ...roundelBoxes];
-  const places = visiblePlaces(map, hidden, viewport, frame, (name) => measure("place", name), marks);
+  // A station map card's landmarks keep the names' inset: their whole box out of the fade's outer part (spec 061 N5).
+  const places = visiblePlaces(
+    map,
+    hidden,
+    viewport,
+    frame,
+    (name) => measure("place", name),
+    marks,
+    PLACE_LANDMARK_INSET,
+  );
   return { places, names: placed };
 }
 
@@ -801,7 +810,6 @@ export function roundelScene(
   });
   const t = toScreen(viewport, frame, target);
   return {
-    frame: whole,
     inner,
     strokes,
     dots: [...screen.map((c) => markRect({ c, diameter: dot })), markRect({ c: t, diameter: mapMetrics.target })],
@@ -862,8 +870,8 @@ export function revealRoundels(
   taken: Rect[],
 ): MapRoundel[] {
   const clear = mapSlot(frame).clear;
-  // A roundel stays 2 px inside the clear area, out of the fades (spec 061 N5), as on iOS.
-  const scene = { ...roundelScene(map, viewport, frame, answer, clear), frame: grow(clear, 2) };
+  // A roundel stays inside the clear area, out of the fades (spec 061 N5), as on iOS.
+  const scene = roundelScene(map, viewport, frame, answer, clear);
   const own = linesAt(map, answer, map.lines);
   const served = edgeRoundels(
     scene,

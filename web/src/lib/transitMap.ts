@@ -38,6 +38,8 @@ export const mapMetrics = {
    *  bottom are not the letter's body. */
   labelEndInset: 0.2,
   placeLimit: 3,
+  /** A place's whole box keeps this far from the square's edge, out of the fade's outer part (spec 061 N5). */
+  placeInset: 24,
   placeShift: 12,
   road: 3,
   /** A lines card's dot on none of the drawn lines, once revealed. */
@@ -272,9 +274,8 @@ function slot(c: Point, r: number, d: number, size: Size): Rect {
 
 /** What the edge roundels are placed on (spec 057 N11), in the space the map is drawn in. */
 export interface RoundelScene {
-  /** The drawn rect: a roundel stays inside it, inset 2 px. */
-  frame: Rect;
-  /** Where the lines "leave the frame": a roundel sits where its stroke crosses this rect's edge. */
+  /** The drawn frame inset by the 40 px fade: a line's candidates start where its stroke crosses this rect's edge, and
+   *  a roundel's whole box stays inside it (spec 061 N5). */
   inner: Rect;
   /** The drawn strokes, one per line per edge, with the edge's two station ids. */
   strokes: { line: string; points: Point[]; a: number; b: number }[];
@@ -295,13 +296,13 @@ export function roundelRect(roundel: MapRoundel): Rect {
  *  the revealed place card). Each line's candidates, per crossing of its stroke with `inner`'s edge (clockwise from
  *  north around `inner`'s centre): at the crossing and 10 px out, then 12, 24, 36 px inward along the line, on through
  *  its drawn stations onto its next edge; a `served` line then every 4 px on to the line's end. The first valid one
- *  wins: inside the frame inset 2, 4 px clear of every dot, 6 px clear of `taken` and the roundels placed before, and a
+ *  wins: its whole box inside `inner` (spec 061 N5), 4 px clear of every dot, 6 px clear of `taken` and the roundels placed before, and a
  *  badge's width from the target ring. A served line is never dropped: failing that, it may touch a dot, then ignore
  *  them. Any other line with no valid candidate then tries every 4 px along the same onward paths, to the line's end,
- *  the points inside `inner` only (spec 061 N5), same validity; a line never gets more than one roundel. */
+ *  same validity; a line never gets more than one roundel. */
 export function edgeRoundels(scene: RoundelScene, lines: TransitLine[], served: string[], taken: Rect[]): MapRoundel[] {
   const m = mapMetrics;
-  const { frame, inner, strokes } = scene;
+  const { inner, strokes } = scene;
   const centre = { x: inner.x + inner.width / 2, y: inner.y + inner.height / 2 };
   /** Clockwise from north around `inner`'s centre, 0…2π. */
   const clockOf = (p: Point) => {
@@ -354,10 +355,7 @@ export function edgeRoundels(scene: RoundelScene, lines: TransitLine[], served: 
         for (let k = 1; k <= 3; k++) candidates.push({ at: walk(path, 12 * k), key: [k + 1, clock, k + 1] });
         const length = pathLength(path);
         for (let d = 40; d <= length; d += 4) {
-          const at = walk(path, d);
-          // The fallback stays inside `inner`, off the fade (spec 061 N5).
-          if (isServed) candidates.push({ at, key: [100 + d, clock, 0] });
-          else if (containsPoint(inner, at)) fallback.push({ at, key: [100 + d, clock, 0] });
+          (isServed ? candidates : fallback).push({ at: walk(path, d), key: [100 + d, clock, 0] });
         }
       }
     }
@@ -369,7 +367,7 @@ export function edgeRoundels(scene: RoundelScene, lines: TransitLine[], served: 
     const box = (at: Point) => ({ x: at.x - width / 2, y: at.y - m.roundel / 2, width, height: m.roundel });
     /** Valid with the dots `dotPad` px clear (null: dots ignored; the target's clearance covers its ring). */
     const fits = (r: Rect, dotPad: number | null) =>
-      containsRect(inset(frame, 2), r) &&
+      containsRect(inner, r) &&
       !boxes.some((t) => intersects(inset(t, -6), r)) &&
       distance(scene.target, r) >= clearance &&
       (dotPad === null || !scene.dots.some((d) => intersects(inset(d, -dotPad), r)));
@@ -445,7 +443,6 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
   // Roundels (spec 057 N11): the asked station's lines first, then the labels clear of them, then every other line's
   // roundel clear of both.
   const scene: RoundelScene = {
-    frame: { x: 0, y: 0, width: side, height: side },
     inner,
     strokes: strokes.map((s) => ({
       line: s.line.line,
@@ -611,8 +608,9 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
   }
 
   // Places, nearest the target first, at most `placeLimit`: centred on the point, else above, below, beside, then the
-  // same a second row out; inside the square inset 4 px (the fade band allowed), 6 px clear of dots; a line may cross
+  // same a second row out; inside the square inset `placeInset` (spec 061 N5), 6 px clear of dots; a line may cross
   // one, never run along it.
+  const placeArea = inset({ x: 0, y: 0, width: side, height: side }, m.placeInset);
   const places = [...map.base.places].sort((p, q) => Math.hypot(p.x, p.y) - Math.hypot(q.x, q.y));
   let shown = 0;
   for (const place of places) {
@@ -647,7 +645,7 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
         width: size.width,
         height: size.height,
       };
-      if (!containsRect(inset(frame, 2), rect) || hitsDot(rect, null, 6) || hitsTaken(rect, m.labelClearance)) continue;
+      if (!containsRect(placeArea, rect) || hitsDot(rect, null, 6) || hitsTaken(rect, m.labelClearance)) continue;
       if (strokeCover(rect) > rect.height) continue;
       fits.push({ rect, clear: !crossesStroke(inset(rect, -3)) });
     }

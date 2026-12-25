@@ -563,7 +563,7 @@ describe("the map card's stage (spec 061)", () => {
     await shown([chatelet]);
     const stage = screen.getByTestId("study.front");
     expect(stage.classList.contains("grid-rows-map-card")).toBe(true);
-    expect(stage.classList.contains("content-center")).toBe(true);
+    expect(stage.classList.contains("content-center-safe")).toBe(true);
     expect(stage.classList.contains("pb-4")).toBe(true);
     const [title, map, answer] = [...stage.children] as HTMLElement[];
     expect(title!.classList.contains("pb-6")).toBe(true);
