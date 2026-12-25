@@ -445,16 +445,26 @@ final class PlaceMapUITests: XCTestCase {
   }
 
   /// Spec 057 N4: the place card's fades on `frame` (top/bottom shrink on a short slot; sides clamp(48, 10 %, 112)).
-  private func fades(_ f: CGRect) -> (x: CGFloat, y: CGFloat) {
+  private static func fades(_ f: CGRect) -> (x: CGFloat, y: CGFloat) {
     (min(max(48, 0.1 * f.width), 112), min(80, max(24, 0.18 * f.height)))
   }
 
-  /// Spec 057 decision 2: the clear area, the frame inset by its fades.
-  @MainActor
-  private func clearArea(_ app: XCUIApplication) -> CGRect {
-    let f = el(app, "study.place").frame, d = fades(f)
+  /// Spec 057 decision 2: the clear area of a `study.place` frame, the frame inset by its fades.
+  static func clearArea(_ f: CGRect) -> CGRect {
+    let d = fades(f)
     return f.insetBy(dx: d.x, dy: d.y)
   }
+
+  /// Decision 6 with spec 057's fit: unit point → screen at 1× on a `study.place` frame,
+  /// `s = min(clear width, clear height) / 2` on the clear area's centre (N4 fades; N15: the iPhone starts at 1×).
+  /// Shared with `MarketingUITests` (store stills).
+  static func screenPoint(_ placeFrame: CGRect, _ unit: CGPoint) -> CGPoint {
+    let c = clearArea(placeFrame), s = min(c.width, c.height) / 2
+    return CGPoint(x: c.midX + unit.x * s, y: c.midY + unit.y * s)
+  }
+
+  @MainActor
+  private func clearArea(_ app: XCUIApplication) -> CGRect { Self.clearArea(el(app, "study.place").frame) }
 
   @MainActor
   private func assertHidden(_ app: XCUIApplication, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
@@ -496,12 +506,9 @@ final class PlaceMapUITests: XCTestCase {
     waitForColors(app, points.map { ($0.0, $0.1, expected) }, context: what, timeout: 2, file: file, line: line)
   }
 
-  /// Decision 6 with spec 057's fit: unit point → screen at 1×, `s = min(clear width, clear height) / 2` on the clear
-  /// area's centre (N4 fades; N15: the iPhone starts at 1×).
   @MainActor
   private func point(_ app: XCUIApplication, _ unit: CGPoint) -> CGPoint {
-    let c = clearArea(app), s = min(c.width, c.height) / 2
-    return CGPoint(x: c.midX + unit.x * s, y: c.midY + unit.y * s)
+    Self.screenPoint(el(app, "study.place").frame, unit)
   }
 
   @MainActor

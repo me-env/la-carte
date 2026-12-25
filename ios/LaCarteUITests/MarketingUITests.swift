@@ -238,9 +238,9 @@ final class MarketingUITests: XCTestCase {
     settle(1)
     // Decision 6 (051): a unit point of the network map → screen at 1×. Owner decision 2026-12-19: one tap on a
     // station dot reveals at once (no selected state, no confirm tap; the Inhale is for location cards' free pin).
-    let unit = PlaceMapUITests.stations["La Défense"]!, f = place.frame, s = min(f.width, f.height) / 2
-    app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
-      .withOffset(CGVector(dx: f.midX + unit.x * s, dy: f.midY + unit.y * s)).tap()
+    // Spec 057: the fit is on the clear area (frame minus its fades), as `PlaceMapUITests`.
+    let dot = PlaceMapUITests.screenPoint(place.frame, PlaceMapUITests.stations["La Défense"]!)
+    app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: dot.x, dy: dot.y)).tap()
     waitForLabel(el(app, "study.place.result"), "Right")
     waitForLabel(el(app, "study.place.answer"), "La Défense")
     XCTAssertTrue(el(app, "study.rate.good").waitFor(timeout: 5), "no rating row on the place card")
