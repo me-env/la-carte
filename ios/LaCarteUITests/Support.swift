@@ -837,3 +837,51 @@ extension XCTestCase {
     }.count
   }
 }
+
+/// Spec 061: one stage for every map card (place, station map, lines map, location). The map frame is `height` tall
+/// and, on the iPhone 17 Pro (402 × 874 pt, the UI pool's model), centred at `centreY` on all four cards, both faces.
+enum MapCardStage {
+  static let height: CGFloat = 340
+  /// The stage's centre (top bar ≈ 107 → action row slot 780) lifted by `placeOpticalLift` 8: frame 265–605 (spec 061
+  /// "Expected geometry" estimated ≈ 273–613 from the action row's ink, not its slot).
+  static let centreY: CGFloat = 435
+  static let titleGap: CGFloat = 16, mapGap: CGFloat = 24, answerGap: CGFloat = 24
+}
+
+extension XCTestCase {
+  /// Spec 061 AC 1: the map frame is 340 ± 1 tall and, on the iPhone 17 Pro, its centre is `MapCardStage.centreY`
+  /// ± 0.5 (so any two map cards share it ± 1).
+  @MainActor
+  func assertMapCardFrame(_ app: XCUIApplication, _ map: CGRect, _ what: String,
+                          file: StaticString = #filePath, line: UInt = #line) {
+    let window = app.windows.firstMatch.frame
+    XCTContext.runActivity(named: "061 \(what): map \(map), centre y \(map.midY), window \(window.size)") { _ in }
+    XCTAssertEqual(map.height, MapCardStage.height, accuracy: 1, "\(what): map not 340 pt tall (061 AC 1)",
+                   file: file, line: line)
+    if window.width == 402, window.height == 874 {
+      XCTAssertEqual(map.midY, MapCardStage.centreY, accuracy: 0.5, "\(what): map centre not the stage's (061 AC 1)",
+                     file: file, line: line)
+    }
+  }
+
+  /// Spec 061 AC 2 / 3: `lower.minY − upper.maxY` is `expected` ± 1.
+  func assertGap(_ upper: CGRect, _ lower: CGRect, _ expected: CGFloat, _ what: String,
+                 file: StaticString = #filePath, line: UInt = #line) {
+    let gap = lower.minY - upper.maxY
+    XCTContext.runActivity(named: "061 \(what): gap \(gap) (\(upper.maxY) → \(lower.minY))") { _ in }
+    XCTAssertEqual(gap, expected, accuracy: 1, "\(what): gap \(gap), expected \(expected) (061)", file: file, line: line)
+  }
+}
+
+extension XCTestCase {
+  /// Spec 061 design note: every map card keeps its `study.front` container. Recorded without stopping the test, so
+  /// the layout checks after it still run.
+  @MainActor
+  func assertStudyFront(_ app: XCUIApplication, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+    let stopOnFailure = continueAfterFailure
+    continueAfterFailure = true
+    XCTAssertTrue(el(app, "study.front").exists, "\(what): study.front missing (061 keeps the card ids)",
+                  file: file, line: line)
+    continueAfterFailure = stopOnFailure
+  }
+}

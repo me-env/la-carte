@@ -4,8 +4,9 @@ import { grab, rgbOf } from "./pixels";
 
 // Spec 052 (QA 052d): a "where is it" map card (`ask` station, `transit.map.zoom`) is drawn on 051's zoomable map once
 // the network map is loaded (`study.map` = the place map's SVG, `data-value` "Zoom <n>%", `study.map.target`, names
-// `study.map.label`, roundels `study.map.roundel` at the start framing only), in 049's square, no frame since
-// spec 057 (the drawing fades over its outer 48 px; `mapSquare` is the SVG's parent). Until then, after a failure, and for the lines
+// `study.map.label`, roundels `study.map.roundel` at the start framing only), no frame since spec 057; since spec 061
+// in the map card's full-width band (340 tall at 390, the drawing fading over its outer 40 px; `mapSquare` is the SVG's
+// parent). Until then, after a failure, and for the lines
 // map card, 049's static map (`map_fallback_390`, `map_lines_*`). The 049 exact name sets below apply to the lines map.
 //
 // Spec 049 (web, 049c): station map cards on the bundled Paris metro, against the real API. Decks are imported
@@ -90,7 +91,8 @@ async function boxes(locator: Locator): Promise<Box[]> {
   return Promise.all((await locator.all()).map(async (l) => (await l.boundingBox())!));
 }
 
-/** The map's square on screen: 049's SVG, or the zoomable map's square (its parent, spec 052; no frame since 057). */
+/** The map's frame on screen: 049's SVG (a square), or the zoomable map's frame (its parent, spec 052; no border since
+ *  057; the map card's full-width band since 061). */
 async function mapSquare(page: Page): Promise<Box> {
   const map = id(page, "study.map");
   if ((await map.getAttribute("data-value")) === null) return (await map.boundingBox())!;
@@ -132,20 +134,26 @@ function expectSame(before: Record<string, Box>, after: Record<string, Box>, wha
  * at 1440 the answer was cut in half at the rating row).
  */
 async function expectCleanLayout(page: Page, what: string) {
-  // The square: 049's SVG itself, or (spec 052, zoomable) the hairline frame around the place map.
+  // The frame (spec 061): 049's SVG itself (a square, as tall as the map card's band), or the zoomable map's frame
+  // (spec 052 in the map card's full-width band). The band is 340 px, less on a short stage, never under 240; no
+  // --card-scale (380 from lg before 061).
   const map = await mapSquare(page);
   // Glyph boxes are in the SVG's units: 049's 340 viewBox, or the zoomable map's own px.
   const zoomable = (await id(page, "study.map").getAttribute("data-value")) !== null;
   const inner = zoomable ? (await id(page, "study.map").boundingBox())! : { width: 340, height: 340 };
-  expect
-    .soft(Math.abs(map.width - map.height), `${what}: map ${map.width}×${map.height} not square`)
-    .toBeLessThanOrEqual(0.5);
-  // The cap is 340 px, 380 from lg (1024 px, web-app.md §15.3); the label square below is the SVG's 340 viewBox.
-  const cap = page.viewportSize()!.width >= 1024 ? 380 : 340;
-  expect.soft(map.width, `${what}: map ${map.width} wide (cap ${cap})`).toBeLessThanOrEqual(cap + 0.5);
-  expect.soft(map.width, `${what}: map ${map.width} wide`).toBeGreaterThanOrEqual(199.5);
-  if (page.viewportSize()!.width === 390)
-    expect.soft(Math.abs(map.width - 340), `${what}: map ${map.width} wide at 390`).toBeLessThanOrEqual(0.5);
+  const vw = page.viewportSize()!.width;
+  if (!zoomable)
+    expect
+      .soft(Math.abs(map.width - map.height), `${what}: map ${map.width}×${map.height} not square`)
+      .toBeLessThanOrEqual(0.5);
+  else if (vw < 768)
+    expect
+      .soft(Math.abs(map.width - vw), `${what}: zoomable map ${map.width} wide, not full width`)
+      .toBeLessThanOrEqual(0.5);
+  expect.soft(map.height, `${what}: map ${map.height} tall (cap 340)`).toBeLessThanOrEqual(340.5);
+  expect.soft(map.height, `${what}: map ${map.height} tall (floor 240)`).toBeGreaterThanOrEqual(239.5);
+  if (vw === 390)
+    expect.soft(Math.abs(map.height - 340), `${what}: map ${map.height} tall at 390`).toBeLessThanOrEqual(0.5);
   const stage = (await id(page, "study.card").boundingBox())!;
   const answer = (await id(page, "study.lines").count())
     ? [id(page, "study.lines.station"), id(page, "study.lines.roundel")]
@@ -505,7 +513,8 @@ for (const size of sizes) {
         await expect(id(page, "study.strip")).toHaveCount(0);
         await expect(id(page, "study.front")).toBeVisible();
         const { labels } = await expectStart(page, user, chatelet, "Châtelet", { centred: true });
-        const side = (await mapSquare(page)).width;
+        const frame = await mapSquare(page);
+        const side = Math.min(frame.width, frame.height);
         expect
           .soft(labels.length, `Châtelet: ${labels.length} of 7 names drawn (${side} px square)`)
           .toBeGreaterThanOrEqual(side >= 339.5 ? 5 : 4);
@@ -900,8 +909,15 @@ test.describe(() => {
     await expect(id(page, "study.map")).toHaveAttribute("data-value", /^Zoom \d+%$/);
     await page.waitForTimeout(300);
     const swapped = await mapSquare(page);
-    for (const k of ["x", "y", "width", "height"] as const)
-      expect.soft(Math.abs(swapped[k] - square[k]), `swap: the square's ${k} moved`).toBeLessThanOrEqual(0.5);
+    // Spec 061: 049's square sits centred in the map card's band, the zoomable map fills the band: same height and
+    // centre, the full width (390) instead of the square's 340.
+    for (const k of ["y", "height"] as const)
+      expect.soft(Math.abs(swapped[k] - square[k]), `swap: the map's ${k} moved`).toBeLessThanOrEqual(0.5);
+    expect
+      .soft(Math.abs(swapped.x + swapped.width / 2 - (square.x + square.width / 2)), "swap: the map's centre x moved")
+      .toBeLessThanOrEqual(0.5);
+    expect.soft(Math.abs(square.width - square.height), "loading: 049's map not square").toBeLessThanOrEqual(0.5);
+    expect.soft(Math.abs(swapped.width - 390), "swapped: the zoomable map not full width").toBeLessThanOrEqual(0.5);
     const answerAfter = (await id(page, "study.map.answer").boundingBox())!;
     expect.soft(Math.abs(answerAfter.y - answerBefore.y), "swap: the answer moved").toBeLessThanOrEqual(0.5);
     await expectAnswer(page, "?");
@@ -1054,9 +1070,10 @@ for (const size of sizes) {
 }
 
 /**
- * 057 AC 16 (N14): B's and C's drawing fades to 50 % between 30 and 34 pt (× side / 340) from each edge, the four edges
- * within 2 pt. Probe: a solid rect is put inside the masked drawing (the masks are the app's), everything unmasked is
- * hidden, and the screenshot's profile from each edge's midpoint is read (opacity = paper → black).
+ * 057 AC 16 (N14) with spec 061's feather: B's and C's drawing fades over 40 px (`mapFeather`, every map, every size),
+ * 25 % at half, opaque at 40, so 50 % at 26.7 px (≈ 24.7-28.7), the four edges within 2 px. Probe: a solid rect is put
+ * inside the masked drawing (the masks are the app's), everything unmasked is hidden, and the screenshot's profile
+ * from each edge's midpoint is read (opacity = paper → black).
  */
 async function featherProfile(page: Page, paper: string) {
   const square = await id(page, "study.map").evaluate((svg) => {
@@ -1140,16 +1157,23 @@ function expectFeather(p: Awaited<ReturnType<typeof featherProfile>>, what: stri
   note(`${what} 50 % depth`, JSON.stringify(p));
   // WebKit repaints the injected probe only partly (stale band tiles on the probe shots): its numbers are information.
   if (test.info().project.name === "webkit") return;
-  const k = p.side / 340;
+  // 40 px whatever the frame (spec 061: not scaled with the square, as 057's 48 × side / 340 was).
+  const half = 40 * (1 / 2 + (0.5 - 0.25) / (1 - 0.25) / 2);
   const edges = [p.top, p.bottom, p.left, p.right];
   for (const [i, d] of edges.entries())
     expect
-      .soft(d, `${what}: ${["top", "bottom", "left", "right"][i]} 50 % at ${d.toFixed(2)} px (30-34 × ${k.toFixed(3)})`)
-      .toBeGreaterThanOrEqual(30 * k - 0.25);
+      .soft(
+        d,
+        `${what}: ${["top", "bottom", "left", "right"][i]} 50 % at ${d.toFixed(2)} px (want ${half.toFixed(1)} ± 2)`,
+      )
+      .toBeGreaterThanOrEqual(half - 2);
   for (const [i, d] of edges.entries())
     expect
-      .soft(d, `${what}: ${["top", "bottom", "left", "right"][i]} 50 % at ${d.toFixed(2)} px`)
-      .toBeLessThanOrEqual(34 * k + 0.25);
+      .soft(
+        d,
+        `${what}: ${["top", "bottom", "left", "right"][i]} 50 % at ${d.toFixed(2)} px (want ${half.toFixed(1)} ± 2)`,
+      )
+      .toBeLessThanOrEqual(half + 2);
   expect.soft(Math.max(...edges) - Math.min(...edges), `${what}: edges differ`).toBeLessThanOrEqual(2 + 0.25);
 }
 
@@ -1163,7 +1187,7 @@ for (const size of sizes) {
       allowConsole: webkitShot,
     });
 
-    test(`map_feather_${size.width}: B and C fade to 50 % at 30-34 pt from each edge (057 AC 16)`, async ({
+    test(`map_feather_${size.width}: B and C fade over 40 px, 50 % at ≈ 26.7 px from each edge (057 AC 16, 061 AC 6)`, async ({
       page,
       browserName,
     }) => {

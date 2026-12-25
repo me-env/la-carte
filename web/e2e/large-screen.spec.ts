@@ -15,8 +15,8 @@ import {
 // Web study screen on large screens (docs/design/web-app.md §15, owner: "the buttons like Show answer are too close to
 // the actual question"). At 1280×800, 1440×900 and 1920×1080, for a word card, a person card, a station map card and a
 // lines map card, question side and revealed:
-//   - the gap from the card's lowest content to the controls row's labels is ≥ 64 px and ≥ 2× the largest gap
-//     between the card's own content bands (§15.1 proximity rule, §15.3);
+//   - the gap from the card's lowest content to the controls row's labels is ≥ 64 px (≥ 48 on the map cards, spec 061
+//     "Addition: web stage": md:pb-8) and ≥ 2× the largest gap between the card's own content bands (§15.1, §15.3);
 //   - the rating row (footer#study-rating-row and its labels) doesn't move on reveal, nor to the next card;
 //   - the column is never docked: the row's lowest ink (key caps) keeps ≥ 100 px to the window's bottom edge (§15.3,
 //     §15.4 "row → window bottom" 110 / 140 / 230);
@@ -149,13 +149,15 @@ async function settle(page: Page, kind: Kind | "any") {
   await page.waitForTimeout(500);
 }
 
-function expectSeparated(m: Measure, what: string) {
+/** The card → row floor: 64 (§15.1), 48 on a map card (spec 061 "Addition: web stage": every map card keeps the place
+ *  card's `md:pb-8`, 32 + the row's 16 = 48 = 2 × the stage's 24 px gaps). The 2× rule below applies to both. */
+function expectSeparated(m: Measure, what: string, floor = 64) {
   const gap = m.labelsTop - m.contentBottom;
   const summary = `${what}: gap ${gap.toFixed(1)}, largest inner gap ${m.internalGap.toFixed(1)}, bands ${JSON.stringify(
     m.bands.map(([a, b]) => [Math.round(a), Math.round(b)]),
   )}, labels at ${m.labelsTop.toFixed(1)}`;
   console.log(summary);
-  expect.soft(gap, `${summary}: card → row gap < 64`).toBeGreaterThanOrEqual(64);
+  expect.soft(gap, `${summary}: card → row gap < ${floor}`).toBeGreaterThanOrEqual(floor);
   expect.soft(gap, `${summary}: card → row gap < 2× the inner gap`).toBeGreaterThanOrEqual(2 * m.internalGap);
   expect.soft(m.stageOverflow, `${what}: the stage scrolls by ${m.stageOverflow}`).toBeLessThanOrEqual(0);
   const bottom = m.viewportHeight - m.labelsBottom;
@@ -188,19 +190,20 @@ for (const size of sizes) {
           test.setTimeout(120_000);
           const capture = (state: string) =>
             shot(page, browserName, `web-large-${kind}-${state}-${size.width}-${scheme}`);
+          const floor = kind === "map" || kind === "lines" ? 48 : 64;
           const user = await seed(kind);
           await signIn(page, user);
           await expect(page.getByTestId("study.reveal")).toBeVisible();
           await settle(page, kind);
           const front = await measure(page);
-          expectSeparated(front, `${kind} question`);
+          expectSeparated(front, `${kind} question`, floor);
           await capture("front");
 
           await page.keyboard.press(" ");
           await expect(page.getByTestId("study.rate.good")).toBeVisible();
           await settle(page, kind);
           const revealed = await measure(page);
-          expectSeparated(revealed, `${kind} revealed`);
+          expectSeparated(revealed, `${kind} revealed`, floor);
           expectRowStill(front, revealed, `${kind} reveal`);
           await capture("revealed");
 
@@ -209,7 +212,7 @@ for (const size of sizes) {
           await expect(page.getByTestId("study.reveal")).toBeVisible();
           await settle(page, kind === "word" ? "person" : kind);
           const next = await measure(page);
-          expectSeparated(next, `${kind} next question`);
+          expectSeparated(next, `${kind} next question`, floor);
           expectRowStill(front, next, `${kind} → next card`);
           await capture("next");
         });
