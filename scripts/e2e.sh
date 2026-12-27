@@ -106,7 +106,8 @@ done
 # Spec 038 #19 posts one card to the EMPTY API, rates it Got it, swipes back, re-rates it Forgot, checks /activity and
 # MCP review_history, and deletes it (net zero; Rerate runs before Study).
 # Spec 029 #32 studies 3 of the ACTIVITY API's 4 cards (its own deck, so order doesn't matter); spec 060 #23 then
-# opens Cards and backgrounds/foregrounds on it (read-only).
+# opens Cards and backgrounds/foregrounds on it (read-only); backlog 167 then counts its launch/foreground loads and
+# rates one card (adds one first when nothing is due).
 # Spec 037 #12 studies the LATENCY API's 2 cards (its own deck, PostHog on).
 # Spec 040 #20 posts one card to the EMPTY API, rates it Forgot over REST (due in ~1 min), resumes the app after it
 # is due, and deletes it (net zero; InstantFrame runs before Study).
@@ -121,6 +122,7 @@ stage "e2e: live UI tests (ios-ui-test.sh)"
 DEFAULT_ONLY=(
   "-only-testing:LaCarteUITests/ActivityUITests/testActivity_eventsArriveAfterRelaunch_liveAPI"
   "-only-testing:LaCarteUITests/ActivityUITests/testActivity_healthTelemetry_liveAPI"
+  "-only-testing:LaCarteUITests/ActivityUITests/testActivity_noDuplicateRequests_liveAPI"
   "-only-testing:LaCarteUITests/CurvesUITests/testCurves_todayChart_liveAPI"
   "-only-testing:LaCarteUITests/DeckUITests/testDeck_addFromStudyThenDelete_liveAPI"
   "-only-testing:LaCarteUITests/DeckUITests/testDeckLabels_matchStudy_liveAPI"

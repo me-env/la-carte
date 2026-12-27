@@ -376,6 +376,20 @@ struct DeckFeatureTests {
     #expect(loads.value == 2)
   }
 
+  /// Backlog 167: a load left in flight would be suspended with the app and time out minutes later.
+  @Test func goingToTheBackgroundCancelsTheLoadInFlight() async {
+    let store = TestStore(initialState: DeckFeature.State()) {
+      DeckFeature()
+    } withDependencies: {
+      $0.apiClient.isConfigured = { true }
+      // Only cancellation ends it: uncancelled, the store would finish with it in flight.
+      $0.apiClient.notes = { _, _ in try await Task.never() }
+    }
+
+    await store.send(.onAppear)
+    await store.send(.scenePhaseChanged(.background))
+  }
+
   @Test func deletingDuringAPendingSearchShowsResultsForTheField() async {
     let clock = TestClock()
     let queries = LockIsolated<[String?]>([])

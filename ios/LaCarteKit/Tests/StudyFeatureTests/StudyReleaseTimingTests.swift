@@ -48,6 +48,7 @@ struct StudyReleaseTimingTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
     #expect(store.state.cards.first?.id == cards[1].id)
   }
 

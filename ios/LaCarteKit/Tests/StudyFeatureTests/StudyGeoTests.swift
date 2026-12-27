@@ -120,6 +120,7 @@ struct StudyGeoTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   /// AC 21: two consecutive France cards make one request.

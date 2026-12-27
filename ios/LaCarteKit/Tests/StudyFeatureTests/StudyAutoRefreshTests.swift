@@ -37,6 +37,7 @@ struct StudyAutoRefreshTests {
       $0.phase = .caughtUp(nextDue: self.now.addingTimeInterval(10))
       $0.curves = CurvesFeature.State()
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.receive(\.upcomingResponse) {
       $0.upcoming = .init(at: self.now.addingTimeInterval(10), cards: [])
     }
@@ -50,6 +51,7 @@ struct StudyAutoRefreshTests {
       $0.phase = .studying
       $0.upcoming = nil
     }
+    await store.receive(\.delegate.statsLoaded)
     #expect(loads.value == 2)
   }
 
@@ -82,6 +84,7 @@ struct StudyAutoRefreshTests {
       $0.phase = phase
       $0.curves = phase.isCaughtUp ? CurvesFeature.State() : nil
     }
+    await store.receive(\.delegate.statsLoaded)
     if let nextDue = stats.nextDue {
       // Asked once: the later loads find the same next due (spec 040).
       await store.receive(\.upcomingResponse) { $0.upcoming = .init(at: nextDue, cards: []) }
@@ -92,6 +95,7 @@ struct StudyAutoRefreshTests {
       await clock.advance(by: .milliseconds(100))
       await store.receive(\.autoRefreshFired)
       await store.receive(\.queueResponse)
+      await store.receive(\.delegate.statsLoaded)
     }
     #expect(loads.value == 1 + 3)
     await store.send(.scenePhaseChanged(.background))
@@ -120,12 +124,14 @@ struct StudyAutoRefreshTests {
       $0.phase = .caughtUp(nextDue: self.now.addingTimeInterval(-5))
       $0.curves = CurvesFeature.State()
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.receive(\.upcomingResponse) { $0.upcoming = .init(at: self.now.addingTimeInterval(-5), cards: []) }
     await clock.advance(by: .milliseconds(900))
     #expect(loads.value == 1)
     await clock.advance(by: .milliseconds(100))
     await store.receive(\.autoRefreshFired)
     await store.receive(\.queueResponse)
+    await store.receive(\.delegate.statsLoaded)
     await store.send(.scenePhaseChanged(.background))
   }
 
@@ -158,6 +164,7 @@ struct StudyAutoRefreshTests {
       $0.cards = IdentifiedArray(uniqueElements: self.cards)
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
     await clock.advance(by: .seconds(300))
     #expect(loads.value == 3)
   }
@@ -193,6 +200,7 @@ struct StudyAutoRefreshTests {
       $0.cards = IdentifiedArray(uniqueElements: self.cards)
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
     #expect(loads.value == 2)
   }
 
@@ -216,6 +224,7 @@ struct StudyAutoRefreshTests {
       $0.phase = .caughtUp(nextDue: nil)
       $0.curves = CurvesFeature.State()
     }
+    await store.receive(\.delegate.statsLoaded)
     response.setValue(.success([cards[0]]))
     await store.send(.scenePhaseChanged(.active))
     await store.receive(\.queueResponse) {
@@ -223,6 +232,7 @@ struct StudyAutoRefreshTests {
       $0.cards = [self.cards[0]]
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
     await clock.advance(by: .seconds(300))
 
     response.setValue(.failure(APIError(statusCode: 403, message: "Forbidden")))
@@ -265,10 +275,12 @@ struct StudyAutoRefreshTests {
       $0.phase = .caughtUp(nextDue: nil)
       $0.curves = CurvesFeature.State()
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.send(.scenePhaseChanged(.inactive))
     await clock.advance(by: .seconds(30))
     await store.receive(\.autoRefreshFired)
     await store.receive(\.queueResponse)
+    await store.receive(\.delegate.statsLoaded)
 
     await store.send(.scenePhaseChanged(.background))
     await clock.advance(by: .seconds(300))
@@ -276,9 +288,11 @@ struct StudyAutoRefreshTests {
 
     await store.send(.scenePhaseChanged(.active))
     await store.receive(\.queueResponse)
+    await store.receive(\.delegate.statsLoaded)
     await clock.advance(by: .seconds(30))
     await store.receive(\.autoRefreshFired)
     await store.receive(\.queueResponse)
+    await store.receive(\.delegate.statsLoaded)
     #expect(loads.value == 4)
     await store.send(.scenePhaseChanged(.background))
   }
@@ -301,6 +315,7 @@ struct StudyAutoRefreshTests {
       $0.ladder = Ladder(stats: .plain)
       $0.cards = [self.cards[0], self.cards[2], self.cards[1]]
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   /// An edit saved while offline: its response never re-arms, so the dropped timer must.
