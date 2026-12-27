@@ -67,7 +67,8 @@ struct RatingPan: UIGestureRecognizerRepresentable {
     }
 
     /// A drag from the screen's edge is Study's back or forward swipe (spec 038), not a rating: the rating pan waits
-    /// for both edge pans, which fail at once when the touch starts away from their edge or they are off.
+    /// for both edge pans, which fail when their `shouldBegin` refuses: the touch started away from their edge, moved
+    /// mostly vertically, or they are off.
     func gestureRecognizer(
       _ recognizer: UIGestureRecognizer,
       shouldRequireFailureOf other: UIGestureRecognizer

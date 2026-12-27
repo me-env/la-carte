@@ -130,6 +130,7 @@ struct EdgePan: UIGestureRecognizerRepresentable {
 
   func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
     let pan = UIPanGestureRecognizer()
+    pan.maximumNumberOfTouches = 1
     pan.delegate = context.coordinator
     context.coordinator.isEnabled = isEnabled
     return pan
@@ -156,13 +157,14 @@ struct EdgePan: UIGestureRecognizerRepresentable {
   final class Coordinator: NSObject, UIGestureRecognizerDelegate {
     let edge: UIRectEdge
     var isEnabled = false
-    /// Where the touch went down, in the window: when the pan asks to begin, its translation doesn't reach back there.
+    /// Where the first touch went down, in the window: when the pan asks to begin, its translation doesn't reach back
+    /// there. A later finger (a pinch's second) doesn't move it.
     private var start: CGFloat = 0
 
     init(edge: UIRectEdge) { self.edge = edge }
 
     func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-      start = touch.location(in: touch.window).x
+      if recognizer.numberOfTouches == 0 { start = touch.location(in: touch.window).x }
       return true
     }
 
