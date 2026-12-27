@@ -26,7 +26,7 @@
   // neighbour labels, places; no corner credit (the Study menu and the station view carry it). `ask` lines: no strokes or roundels on the front,
   // every dot the same neutral ring; on reveal they fade in and dots on none of the lines recede. Labels come from one
   // layout per payload (`layoutMap`), measured here with `getBBox()` at 340 px whatever the drawn size, so both faces
-  // (and every width) have the same labels in the same places. Line colours are SVG attributes (data); everything else is a token class.
+  // have the same labels in the same places; the roundels' and places' insets are px of screen, so they follow the drawn side. Line colours are SVG attributes (data); everything else is a token class.
   let { map, revealed }: { map: TransitMap; revealed: boolean } = $props();
 
   const id = $props.id();
@@ -63,12 +63,7 @@
     });
     sizes = boxes;
   });
-  const layout = $derived(
-    sizes && layoutMap(map, (text, kind) => sizes![`${kind}:${text}`] ?? { width: 0, height: 0 }),
-  );
-  const showLines = $derived(!askLines || revealed);
-
-  /** The square's drawn side (px), so the feather is 40 px of screen at every size (spec 061 N4). */
+  /** The square's drawn side (px): the feather and the roundels' and places' insets are px of screen (spec 061 N4, N5). */
   let drawnSide = $state(0);
   const measureSide = (el: SVGSVGElement) => {
     const measure = () => (drawnSide = el.getBoundingClientRect().width);
@@ -77,6 +72,10 @@
     observer.observe(el);
     return () => observer.disconnect();
   };
+  const layout = $derived(
+    sizes && layoutMap(map, (text, kind) => sizes![`${kind}:${text}`] ?? { width: 0, height: 0 }, drawnSide),
+  );
+  const showLines = $derived(!askLines || revealed);
 </script>
 
 <svg
