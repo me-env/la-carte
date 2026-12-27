@@ -59,6 +59,7 @@ final class PlaceMapUITests: XCTestCase {
 
       // Owner decision (2026-12-19): no confirm step on a station dot. One tap on a dot reveals at once: no selected
       // mark, no Inhale (the screen is never drawn in), no tint.
+      let frontFrames = stageFrames(app)
       tap(app, at: point(app, "La Défense"))
       assertRevealedAtOnce(app, palette.background, "La Défense")
 
@@ -72,6 +73,8 @@ final class PlaceMapUITests: XCTestCase {
       assertRatings(app)
       Thread.sleep(forTimeInterval: 0.8)
       assertNear(answer.frame, point(app, "La Défense"), "Right: answer not at La Défense's dot (1×, no reframe)")
+      assertSameFrames(frontFrames, stageFrames(app), "La Défense reveal (061 AC 5)")
+      assertMapCardFrame(app, el(app, "study.place").frame, "La Défense revealed")
       assertPaper(app, palette.background, "revealed")
       snapshot("study-place-right-ladefense", appearance: appearance)
 
@@ -116,6 +119,7 @@ final class PlaceMapUITests: XCTestCase {
       Thread.sleep(forTimeInterval: 0.8)
 
       // A tap on Les Halles (the dot 6 pt from Châtelet) reveals at once: the wrong pick.
+      let chateletFront = stageFrames(app)
       tap(app, at: point(app, "Les Halles"))
       assertRevealedAtOnce(app, palette.background, "Les Halles")
 
@@ -126,6 +130,11 @@ final class PlaceMapUITests: XCTestCase {
       XCTAssertEqual(el(app, "study.place.pick").label, "Your pick: Les Halles", "pick label")
       assertRatings(app)
       Thread.sleep(forTimeInterval: 1.0)
+      assertSameFrames(chateletFront, stageFrames(app), "Châtelet reveal (061 AC 5)")
+      // Spec 061 AC 3: the result row (`study.back`) still 24 under the map once revealed; the text logged.
+      assertGap(el(app, "study.place").frame, el(app, "study.back").frame, MapCardStage.answerGap,
+                "Châtelet: map → result row (revealed)")
+      note("061 map → result text: \(el(app, "study.place.result").frame.minY - el(app, "study.place").frame.maxY)")
       let map = el(app, "study.place").frame
       note("wrong: zoom \(el(app, "study.place").value ?? "nil"), map \(map), answer \(el(app, "study.place.answer").frame),"
            + " pick \(el(app, "study.place.pick").frame)")
@@ -262,6 +271,36 @@ final class PlaceMapUITests: XCTestCase {
     XCTAssertEqual(el(app, "study.place.answer").label, "La Défense", "the past card isn't La Défense's")
     Thread.sleep(forTimeInterval: 0.6)
     snapshot("study-place-edge-past", appearance: .light)
+
+    // Spec 061 (as `StationMapUITests.testStationMap_edgeSwipeOverFullWidthZoomMap`): the same swipe from 10 pt in, where
+    // a thumb lands, over the zoomed map.
+    edgeSwipe(app, from: 1, to: 0.3)
+    waitForAbsence(el(app, "study.rated"), "still on the past card")
+    waitForStation(app, "Châtelet")
+    map.pinch(withScale: 6, velocity: 4)
+    Thread.sleep(forTimeInterval: 1.2)
+    XCTAssertNotEqual(map.value as? String, "Zoom 100%", "pinch didn't zoom (second pass)")
+    let window = app.windows.firstMatch.frame, origin = app.coordinate(withNormalizedOffset: .zero)
+    origin.withOffset(CGVector(dx: 10, dy: map.frame.midY))
+      .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: window.width * 0.7, dy: map.frame.midY)))
+    XCTAssertTrue(el(app, "study.rated").waitFor(timeout: 5), "an edge drag from 10 pt in over the zoomed place map: no past card")
+    Thread.sleep(forTimeInterval: 0.6)
+    snapshot("study-place-edge-past-10pt", appearance: .light)
+
+    // QA R3 (061 AC 8a, manager decision): the forward pan from 10 pt inside the right edge over the past card's map
+    // returns to the live card; then taps 10 pt in from either edge of the live map are no navigation.
+    origin.withOffset(CGVector(dx: window.width - 10, dy: map.frame.midY))
+      .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: window.width * 0.3, dy: map.frame.midY)))
+    waitForAbsence(el(app, "study.rated"), "a forward drag from 10 pt inside the right edge over the past map: still past")
+    waitForStation(app, "Châtelet")
+    for x in [10, window.width - 10] {
+      origin.withOffset(CGVector(dx: x, dy: map.frame.midY)).tap()
+      Thread.sleep(forTimeInterval: 0.8)
+      XCTAssertFalse(el(app, "study.rated").exists, "a tap at x \(x) on the map went back")
+      note("edge tap x \(x): pick \(el(app, "study.place.pick").exists), map \(map.value as? String ?? "nil")")
+    }
+    XCTAssertTrue(map.exists && el(app, "study.place.station").label == "Châtelet", "edge taps left the live card")
+    snapshot("study-place-edge-taps", appearance: .light)
     app.terminate()
   }
 
@@ -400,6 +439,7 @@ final class PlaceMapUITests: XCTestCase {
     let lines = app.descendants(matching: .any).matching(identifier: "study.lines.roundel").allElementsBoundByIndex
     note("\(name) front: station \(station.frame), roundels \(lines.map(\.frame)), map \(map.frame), "
          + "reveal \(el(app, "study.reveal").frame), window \(window)")
+    assertStudyFront(app, name, file: file, line: line)
     XCTAssertEqual(lines.map(\.label), roundels, "\(name): roundels", file: file, line: line)
     XCTAssertEqual(map.value as? String, "Zoom 100%", "\(name): not the fitted view", file: file, line: line)
     XCTAssertEqual(map.label, "Map of Paris metro", "\(name): map label", file: file, line: line)
@@ -411,7 +451,16 @@ final class PlaceMapUITests: XCTestCase {
                    file: file, line: line)
     XCTAssertEqual(map.frame.maxX, window.maxX, accuracy: 1, "\(name): the map doesn't reach the right edge (057 AC 1)",
                    file: file, line: line)
-    XCTAssertGreaterThan(map.frame.height, 300, "\(name): map doesn't fill the height", file: file, line: line)
+    // Spec 061 AC 1-3: the map card's 340 pt band at the stage's centre (no longer filling the height); name → badges
+    // 16, badges → map 24, map → result row (`study.back`, reserved on both faces) 24.
+    assertMapCardFrame(app, map.frame, "\(name) front", file: file, line: line)
+    assertNameRow(app, station.frame, map: map.frame, badges: true, "\(name): name", file: file, line: line)
+    if let first = lines.first, let last = lines.last {
+      assertGap(station.frame, first.frame, MapCardStage.titleGap, "\(name): name → badges", file: file, line: line)
+      assertGap(last.frame, map.frame, MapCardStage.mapGap, "\(name): badges → map", file: file, line: line)
+    }
+    assertGap(map.frame, el(app, "study.back").frame, MapCardStage.answerGap, "\(name): map → result row",
+              file: file, line: line)
     XCTAssertTrue(el(app, "study.reveal").exists, "\(name): study.reveal missing", file: file, line: line)
     XCTAssertGreaterThan(el(app, "study.reveal").frame.minY, map.frame.maxY, "\(name): Show answer not under the map",
                          file: file, line: line)
@@ -444,10 +493,8 @@ final class PlaceMapUITests: XCTestCase {
     waitForColors(app, checks, context: "\(what): slot edges (057 AC 1)", timeout: 2, file: file, line: line)
   }
 
-  /// Spec 057 N4: the place card's fades on `frame` (top/bottom shrink on a short slot; sides clamp(48, 10 %, 112)).
-  private static func fades(_ f: CGRect) -> (x: CGFloat, y: CGFloat) {
-    (min(max(48, 0.1 * f.width), 112), min(80, max(24, 0.18 * f.height)))
-  }
+  /// Spec 061: every map card fades over `mapFeather` 40 pt on all four sides (replaces 057 N4's 80 / 48 and its shrink).
+  private static func fades(_ f: CGRect) -> (x: CGFloat, y: CGFloat) { (40, 40) }
 
   /// Spec 057 decision 2: the clear area of a `study.place` frame, the frame inset by its fades.
   static func clearArea(_ f: CGRect) -> CGRect {
@@ -568,6 +615,30 @@ final class PlaceMapUITests: XCTestCase {
 
   private func assertSame(_ a: CGRect, _ b: CGRect, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
     XCTAssertTrue(abs(a.midX - b.midX) <= 0.5 && abs(a.midY - b.midY) <= 0.5, "\(what): \(a) → \(b)", file: file, line: line)
+  }
+
+  /// Spec 061 AC 5: the frames of the stage's elements (name, badges, map, result row), compared before / after a reveal.
+  @MainActor
+  private func stageFrames(_ app: XCUIApplication) -> [String: CGRect] {
+    // The result row: its top only (it is as wide as what it shows; its text fills in on reveal).
+    let back = el(app, "study.back").frame
+    var result = ["station": el(app, "study.place.station").frame, "map": el(app, "study.place").frame,
+                  "back top": CGRect(x: 0, y: back.minY, width: 0, height: 0)]
+    let roundels = app.descendants(matching: .any).matching(identifier: "study.lines.roundel").allElementsBoundByIndex
+    for (i, r) in roundels.enumerated() { result["roundel\(i)"] = r.frame }
+    return result
+  }
+
+  private func assertSameFrames(_ before: [String: CGRect], _ after: [String: CGRect], _ what: String,
+                                file: StaticString = #filePath, line: UInt = #line) {
+    note("\(what): before \(before) after \(after)")
+    XCTAssertEqual(Set(before.keys), Set(after.keys), "\(what): elements changed", file: file, line: line)
+    for (key, a) in before {
+      guard let b = after[key] else { continue }
+      let same = abs(a.minX - b.minX) <= 0.5 && abs(a.minY - b.minY) <= 0.5 && abs(a.width - b.width) <= 0.5
+        && abs(a.height - b.height) <= 0.5
+      XCTAssertTrue(same, "\(what): \(key) moved \(a) → \(b)", file: file, line: line)
+    }
   }
 
   private func distance(_ a: CGRect, _ b: CGRect) -> CGFloat { hypot(a.midX - b.midX, a.midY - b.midY) }

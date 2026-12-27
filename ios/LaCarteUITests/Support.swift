@@ -837,3 +837,77 @@ extension XCTestCase {
     }.count
   }
 }
+
+/// Spec 061 Revision 1 (N1-N3) + Revision 2 (N10): one fixed block on every map card (place, station map, lines map,
+/// location): the title box (reserved: name row, 16, one roundel row, 24), the map `height` tall, 24, the result line.
+/// N10: the title box content is bottom-aligned to the map; cards without badges draw no badge row, so their name row
+/// sits 24 above the map. On the iPhone 17 Pro (402 × 874 pt, the UI pool's model) the map sits at the same y on all
+/// four cards, both faces.
+enum MapCardStage {
+  static let height: CGFloat = 340
+  /// N1 on the iPhone 17 Pro, as measured on ca8b01a9: the map frame's top 306.3 (spec ≈ 308).
+  static let mapTop: CGFloat = 306.3
+  /// The name row's top: 181.7 with badges (above 16 + 44 + 24), 241.6 without (24 above the map; N10, AC 10 / 11).
+  static func nameTop(badges: Bool) -> CGFloat { badges ? 181.7 : 241.6 }
+  static var centreY: CGFloat { mapTop + height / 2 }
+  static let titleGap: CGFloat = 16, mapGap: CGFloat = 24, answerGap: CGFloat = 24
+  /// The badge row is one roundel row: 44 pt on iOS (`roundelLarge`, the map cards' roundels).
+  static let badgeRow: CGFloat = 44
+  /// A one-line name row's bottom → the map's top: 16 + 44 + 24 = 84 with badges, 24 without (N10).
+  static func nameToMap(badges: Bool) -> CGFloat { badges ? titleGap + badgeRow + mapGap : mapGap }
+}
+
+extension XCTestCase {
+  /// Spec 061 AC 1 / 1a: the map frame is 340 ± 1 tall and, on the iPhone 17 Pro, its top is `MapCardStage.mapTop` ± 1.
+  @MainActor
+  func assertMapCardFrame(_ app: XCUIApplication, _ map: CGRect, _ what: String,
+                          file: StaticString = #filePath, line: UInt = #line) {
+    let window = app.windows.firstMatch.frame
+    XCTContext.runActivity(named: "061 \(what): map \(map), centre y \(map.midY), window \(window.size)") { _ in }
+    XCTAssertEqual(map.height, MapCardStage.height, accuracy: 1, "\(what): map not 340 pt tall (061 AC 1)",
+                   file: file, line: line)
+    if window.width == 402, window.height == 874 {
+      XCTAssertEqual(map.minY, MapCardStage.mapTop, accuracy: 1, "\(what): map top not the block's (061 AC 1a, N1)",
+                     file: file, line: line)
+    }
+  }
+
+  /// Spec 061 AC 10 / 11 (N10): the name row (a one-line name, or N3's "?") is bottom-aligned above the map: 84 with
+  /// badges (16 + the 44 pt badge row + 24), 24 without (no badge row); on the iPhone 17 Pro its top is
+  /// `MapCardStage.nameTop(badges:)` ± 1.
+  @MainActor
+  func assertNameRow(_ app: XCUIApplication, _ name: CGRect, map: CGRect, badges: Bool, _ what: String,
+                     file: StaticString = #filePath, line: UInt = #line) {
+    let window = app.windows.firstMatch.frame
+    XCTContext.runActivity(named: "061 \(what): name row \(name), map \(map), badges \(badges)") { _ in }
+    assertGap(name, map, MapCardStage.nameToMap(badges: badges),
+              "\(what): name row → map (\(badges ? "16 + badge row + 24" : "24, no badge row"))", file: file, line: line)
+    if window.width == 402, window.height == 874 {
+      XCTAssertEqual(name.minY, MapCardStage.nameTop(badges: badges), accuracy: 1,
+                     "\(what): name row top not the block's (061 AC 10 / 11)", file: file, line: line)
+    }
+  }
+
+  /// Spec 061 AC 2 / 3: `lower.minY − upper.maxY` is `expected` ± 1.
+  func assertGap(_ upper: CGRect, _ lower: CGRect, _ expected: CGFloat, _ what: String,
+                 file: StaticString = #filePath, line: UInt = #line) {
+    let gap = lower.minY - upper.maxY
+    XCTContext.runActivity(named: "061 \(what): gap \(gap) (\(upper.maxY) → \(lower.minY))") { _ in }
+    XCTAssertEqual(gap, expected, accuracy: 1, "\(what): gap \(gap), expected \(expected) (061)", file: file, line: line)
+  }
+}
+
+extension XCTestCase {
+  /// Spec 061 design note: every map card keeps its `study.front` container. Recorded without stopping the test, so
+  /// the layout checks after it still run.
+  @MainActor
+  func assertStudyFront(_ app: XCUIApplication, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+    let stopOnFailure = continueAfterFailure
+    continueAfterFailure = true
+    XCTAssertTrue(el(app, "study.front").exists, "\(what): study.front missing (061 keeps the card ids)",
+                  file: file, line: line)
+    XCTAssertTrue(el(app, "study.card").exists, "\(what): study.card missing (061 keeps the card ids)",
+                  file: file, line: line)
+    continueAfterFailure = stopOnFailure
+  }
+}

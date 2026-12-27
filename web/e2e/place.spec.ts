@@ -95,12 +95,11 @@ async function tapDot(page: Page, index: number) {
   await tapAt(page, await centre(page, index));
 }
 
-/** Spec 057 N4 + N15: the place card's start zoom for its frame (W × H CSS px), as "Zoom n%" reads it. */
-function startZoom(frame: { width: number; height: number }, md: boolean) {
+/** Spec 057 N15 on spec 061's frame: the place card's start zoom for its frame (W × H CSS px), as "Zoom n%" reads it.
+ *  061: the frame fades over 40 px on all four sides (057 N4's 80 / 48 / 0.18 × H shrink is gone). */
+function startZoom(frame: { width: number; height: number }) {
   const { width: W, height: H } = frame;
-  const fadeY = (nominal: number) => Math.min(nominal, Math.max(24, 0.18 * H));
-  const fadeX = Math.min(112, Math.max(48, 0.1 * W));
-  const s = Math.min(W - 2 * fadeX, H - fadeY(md ? 128 : 80) - fadeY(80)) / 2;
+  const s = Math.min(W - 2 * 40, H - 2 * 40) / 2;
   return Math.max(1, Math.max(W, H) / (3.2 * s));
 }
 
@@ -146,8 +145,14 @@ async function expectEdgesPaper(page: Page, paper: string, what: string, toleran
     worst.right = Math.max(worst.right!, delta(img.at(last(b.width), y), want));
   }
   note({ type: `${what}: edge vs paper (max channel diff)`, description: JSON.stringify(worst) });
-  for (const [side, d] of Object.entries(worst))
-    expect.soft(d, `${what}: the slot's ${side} edge isn't the paper (${d} off)`).toBeLessThanOrEqual(tolerance);
+  // A frame ending mid-device-pixel (246.1 / 286.1 px tall since 061 R2) has its last device row half a pixel inside,
+  // already 1-2 % into the fade: ≤ 10 there (map-card-stage.spec.ts's rule; invisible).
+  const whole = (n: number) => Math.abs(n * img.scale - Math.round(n * img.scale)) < 0.01;
+  for (const [side, d] of Object.entries(worst)) {
+    const n = side === "bottom" ? b.height : side === "right" ? b.width : 0;
+    const tol = whole(n) ? tolerance : Math.max(tolerance, 10);
+    expect.soft(d, `${what}: the slot's ${side} edge isn't the paper (${d} off, ≤ ${tol})`).toBeLessThanOrEqual(tol);
+  }
 }
 
 /** 057 AC 17 / N15: on md+ the base reaches both side fades: a non-paper pixel within 70 px of each side, mid-height. */
@@ -300,16 +305,20 @@ async function expectHidden(page: Page, what: string) {
 async function expectFront(page: Page, name: string, roundels: string[]) {
   await expect(id(page, "study.place.station")).toHaveText(name);
   await expect(id(page, "study.place")).toHaveAttribute("aria-label", "Map of Paris metro");
-  // 057 N15 / AC 17: the front starts at z0 (≈ 115 % on 390-wide; spec 057 (e): N15 on the slot as built, 228 % at 1280 × 800); 1× stays reachable.
+  // 057 N15 / AC 17: the front starts at z0 (N15 on the slot as built; spec 061 N8: 100 % on 390-wide, ≈ 241 % at
+  // 1280 × 800, ≈ 194 % at 1280 × 900 on R2's frames); 1× stays reachable.
   const vp = page.viewportSize()!;
   const slotBox = (await id(page, "study.place").boundingBox())!;
-  const z0 = startZoom(slotBox, vp.width >= 768);
+  const z0 = startZoom(slotBox);
   note({ type: `${name} slot`, description: `${slotBox.width}×${slotBox.height} at ${vp.width}×${vp.height}` });
   await expect(id(page, "study.place")).toHaveAttribute("data-value", `Zoom ${Math.round(z0 * 100)}%`);
-  if (vp.width < 768) expect(z0 * 100, "390-wide start zoom (manager c: 105-115 %)").toBeGreaterThanOrEqual(104.5);
-  if (vp.width < 768) expect(z0 * 100, "390-wide start zoom (manager c: 105-115 %)").toBeLessThanOrEqual(115.5);
+  // Spec 061 N8: 390 × 340 frame, 340 − 80 = 260 clear, 390 / (3.2 × 130) < 1, so the front starts at 1×; 1280 × 800:
+  // 640 × 246.1 (061 R2 N11), 640 / (3.2 × 83.05) = 241 %; 1280 × 900: 640 × 286.1, 640 / (3.2 × 103.05) = 194 %.
+  if (vp.width < 768) expectZoomNear(await id(page, "study.place").getAttribute("data-value"), 100, "390 × 844 front");
   if (vp.width === 1280 && vp.height === 800)
-    expectZoomNear(await id(page, "study.place").getAttribute("data-value"), 228, "AC 17 (e): 1280 × 800 front");
+    expectZoomNear(await id(page, "study.place").getAttribute("data-value"), 241, "AC 17 (N8): 1280 × 800 front");
+  if (vp.width === 1280 && vp.height === 900)
+    expectZoomNear(await id(page, "study.place").getAttribute("data-value"), 194, "AC 17 (N8): 1280 × 900 front");
   note({ type: `${name} front start`, description: `${(z0 * 100).toFixed(1)} %` });
   const lines = id(page, "study.lines.roundel");
   await expect(lines).toHaveCount(roundels.length);
@@ -365,10 +374,13 @@ async function expectFront(page: Page, name: string, roundels: string[]) {
     expect.soft(b.radius, "a rounded corner on the map slot").toBe("0px");
     expect.soft(b.shadow, "a shadow/ring on the map slot").toBe("none");
   }
-  if (vw < 768)
+  // Spec 061 (R2 N11): the map card's frame, 340 tall at 390 × 844, 246.1 at 1280 × 800, 286.1 at 1280 × 900.
+  const vh = page.viewportSize()!.height;
+  const want = vw < 768 ? 340 : vh === 800 ? 246.1 : vh === 900 ? 286.1 : null;
+  if (want !== null)
     expect
-      .soft(map.height, `map fills the height (${map.width}×${map.height} in ${JSON.stringify(page.viewportSize())})`)
-      .toBeGreaterThan(300);
+      .soft(Math.abs(map.height - want), `map ${map.width}×${map.height}, want ${want} tall (061 AC 1)`)
+      .toBeLessThanOrEqual(1);
   expect(map.y + map.height, "map inside the viewport").toBeLessThanOrEqual(page.viewportSize()!.height);
 }
 
@@ -501,7 +513,15 @@ for (const size of sizes) {
         await expect(id(page, "study.rate.again")).toBeVisible();
         await expectNoPending(page, paper.background, "La Défense tap");
         await expectPaper(page, paper.background, "revealed");
-        await expect(id(page, "study.place.roundel"), "1× right reveal: no roundel (N11)").toHaveCount(0);
+        // N11 / N13 on spec 061's frame: at 390 the reveal framing is 1× and no line leaves the clear area (no roundel);
+        // at 1280 × 800 the 240 px band cuts line 1's track, so it gets its roundel, served first (as 1280 × 900 below).
+        if (size.width < 768)
+          await expect(id(page, "study.place.roundel"), "1× right reveal: no roundel (N11)").toHaveCount(0);
+        else {
+          const roundels = (await id(page, "study.place.roundel").allTextContents()).map((t) => t.trim());
+          note({ type: "1280 right reveal roundels", description: roundels.join(", ") || "none" });
+          if (roundels.length) expect(roundels[0], "N13: the served line's roundel first").toBe("1");
+        }
         columns.push({ state: "La Défense right", ...(await column(page)) });
         await capture("study-place-right-ladefense");
 
@@ -524,7 +544,7 @@ for (const size of sizes) {
         await expect(id(page, "study.place.station")).not.toHaveText("La Défense");
         // The next card starts at its own z0 (its slot: a two-line name leaves a shorter one).
         await page.waitForTimeout(300);
-        const nextPct = Math.round(startZoom((await id(page, "study.place").boundingBox())!, size.width >= 768) * 100);
+        const nextPct = Math.round(startZoom((await id(page, "study.place").boundingBox())!) * 100);
         await expect(id(page, "study.place")).toHaveAttribute("data-value", `Zoom ${nextPct}%`);
         const reviewed = (await rest(user, "GET", "/cards")).filter(
           (c: { fields: { name: string }; last_review: string | null }) =>
@@ -829,7 +849,7 @@ test.describe(() => {
     fail = false;
     await id(page, "study.place.retry").click();
     await expect(id(page, "study.place")).toBeVisible();
-    const z0 = startZoom((await id(page, "study.place").boundingBox())!, false);
+    const z0 = startZoom((await id(page, "study.place").boundingBox())!);
     await expect(id(page, "study.place")).toHaveAttribute("data-value", `Zoom ${Math.round(z0 * 100)}%`);
   });
 
@@ -871,13 +891,14 @@ for (const scheme of ["light", "dark"] as const) {
       await page.mouse.move(0, 0);
       await page.waitForTimeout(400);
       const frame = (await id(page, "study.place").boundingBox())!;
-      const z0 = startZoom(frame, true);
+      const z0 = startZoom(frame);
       test.info().annotations.push({
         type: "1280×900 slot / start",
         description: `${frame.width}×${frame.height}, z0 ${(z0 * 100).toFixed(1)} %, value ${await id(page, "study.place").getAttribute("data-value")}`,
       });
-      // AC 17 (spec 057 e): 228 % at 1280 × 800, ≈ 199 % at 1280 × 900: recorded here, the formula's value is asserted.
+      // AC 17 (spec 057 e; 061 N8): the formula on the frame drawn, and ≈ 194 % on the 640 × 286.1 frame (061 R2).
       await expect(id(page, "study.place")).toHaveAttribute("data-value", `Zoom ${Math.round(z0 * 100)}%`);
+      expectZoomNear(await id(page, "study.place").getAttribute("data-value"), 194, "AC 17 (N8): 1280 × 900 front");
       await expectBaseFillsWidth(page, PAPER[scheme].background, "Pont de Neuilly front 900");
       await expect(id(page, "study.place.roundel"), "front: roundels").toHaveCount(0);
       await shot(page, browserName, `web-study-place-front-pontdeneuilly-1280x900-${scheme}`);
@@ -902,7 +923,13 @@ for (const scheme of ["light", "dark"] as const) {
           };
         });
         const labels = [...svg.querySelectorAll("text")]
-          .filter((t) => !t.closest(".invisible") && t.getBoundingClientRect().width > 0)
+          // Not a roundel's own number (its <text>, drawn inside the roundel).
+          .filter(
+            (t) =>
+              !t.closest(".invisible") &&
+              !t.closest('[data-testid="study.place.roundel"]') &&
+              t.getBoundingClientRect().width > 0,
+          )
           .map((t) => ({ text: t.textContent!.trim(), box: rect(t.getBoundingClientRect()) }));
         const ring = svg.querySelector('[data-testid="study.place.answer"] circle')!.getBoundingClientRect();
         const strokes = [...svg.querySelectorAll('[data-testid="study.place.stroke"]')] as SVGPathElement[];
@@ -993,7 +1020,7 @@ test.describe(() => {
     // place_study's opening clicks (an empty spot on the map, then the station name) and a drag on the map: the
     // set-up that made WebKit slow before the fix.
     const map = (await id(page, "study.place").boundingBox())!;
-    // 057: at the start zoom (228 %) 051's "0.85 s" corner hits a dot; any spot clear of dots (also 30 px right).
+    // 057: at the start zoom (≈ 241 %) 051's "0.85 s" corner hits a dot; any spot clear of dots (also 30 px right).
     const opening = await emptySpot(page);
     await page.mouse.click(opening.x, opening.y);
     await id(page, "study.place.station").click();
@@ -1003,7 +1030,7 @@ test.describe(() => {
     await page.mouse.move(map.x + map.width * 0.5, map.y + map.height * 0.5, { steps: 8 });
     await page.mouse.up();
     await page.waitForTimeout(300);
-    const empty = await emptySpot(page); // the drag pans at 228 %: find the spot again
+    const empty = await emptySpot(page); // the drag pans at ≈ 241 %: find the spot again
 
     // Clicks on empty map (no dot within 22 px; 30 px apart): each handled in < 150 ms, and none answers.
     const lags: number[] = [];
@@ -1021,7 +1048,7 @@ test.describe(() => {
 
     // The map's keys still work after mouse presses on it (no focus needed).
     const start = await id(page, "study.place").getAttribute("data-value");
-    expectZoomNear(start, 228, "AC 17 (e): 1280 × 800 front");
+    expectZoomNear(start, 241, "AC 17 (N8): 1280 × 800 front");
     await page.keyboard.press("+");
     await expect(id(page, "study.place")).not.toHaveAttribute("data-value", start!);
     await page.keyboard.press("-");

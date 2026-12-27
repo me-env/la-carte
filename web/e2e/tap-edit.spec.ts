@@ -402,8 +402,14 @@ test("tapEdit_stationNotEditable: a revealed station card's text has no text cur
     await expect(sheet(page)).toBeHidden();
   }
   for (const el of [answer, front(page)]) {
-    await el.dblclick({ force: true });
-    await expect(sheet(page)).toBeVisible();
+    // Spec 061 N9: a map card's `study.front` is the whole stage, map included, and a double-click on the map zooms
+    // (052): double-click its title box (the top 20 px), off the map.
+    const box = (await el.boundingBox())!;
+    await el.dblclick({ force: true, position: el === answer ? undefined : { x: box.width / 2, y: 10 } });
+    await expect(
+      sheet(page),
+      `double-click on ${await el.getAttribute("data-testid")} (${await el.innerText()})`,
+    ).toBeVisible();
     expect(await rows(page)).toEqual(quickMenu);
     await expect(page.locator("textarea, input[type=text]")).toHaveCount(0);
     await closeSheet(page);

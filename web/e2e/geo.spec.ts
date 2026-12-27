@@ -436,8 +436,19 @@ for (const size of sizes) {
         await signIn(page, user);
         await settled(page);
 
-        // AC 18: Brest's marker at the frame centre, no name anywhere, no title above the map.
+        // AC 18: Brest's marker at the frame centre, no name anywhere; spec 061 R1 N3: "?" in the name row above the
+        // map, on the column's frame (N7: 390 × 340 at 390, 640 × 286.1 at 1280 × 900).
         let b = await mapBox(page);
+        const nameRow = await id(page, "study.front").evaluate((s) =>
+          (s.children[0]?.children[0]?.textContent ?? "").trim(),
+        );
+        expect.soft(nameRow, "Brest front: the name row").toBe("?");
+        expect
+          .soft(Math.abs(b.width - (size.width === 390 ? 390 : 640)), `Brest front: map ${b.width} wide`)
+          .toBeLessThanOrEqual(1);
+        expect
+          .soft(Math.abs(b.height - (size.width === 390 ? 340 : 286.1)), `Brest front: map ${b.height} tall`)
+          .toBeLessThanOrEqual(1);
         await expect(id(page, "study.geo.marker")).toHaveAttribute("aria-label", "Marked place");
         let m = await boxCentre(page, "study.geo.marker");
         expect(Math.abs(m.x - (b.x + b.width / 2)), "marker x at the centre").toBeLessThanOrEqual(2);

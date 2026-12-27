@@ -396,7 +396,8 @@ final class StationMapUITests: XCTestCase {
 
       // The lines map card (049, unchanged: no zoom value), then La Défense, the terminus.
       XCTAssertTrue(poll(timeout: 5) { self.el(app, "study.lines.station").exists }, "lines card not back")
-      XCTAssertNil(zoom(app), "the lines map card became zoomable (backlog 144)")
+      // The past card's zoomable map can still be in the tree for a moment after the swipe back.
+      XCTAssertTrue(poll(timeout: 5) { self.zoom(app) == nil }, "the lines map card became zoomable (backlog 144)")
       el(app, "study.card").tap()
       assertRatingsShown(app)
       el(app, "study.rate.good").tap()
@@ -406,6 +407,47 @@ final class StationMapUITests: XCTestCase {
       zoomStates(app, "Grands Boulevards", shot: "study-map-shared", expected: 935.7, centred: true, appearance: appearance)
       app.terminate()
     }
+  }
+
+  /// Spec 061 + 038 (as `PlaceMapUITests.testPlace_edgeSwipeOverFullWidthMap`): the 052 zoomable map now spans the
+  /// screen, but a left-edge swipe over it, zoomed in (where any other drag pans), is still the back swipe: the past
+  /// card (Châtelet's place card), not a pan of the map under the finger.
+  @MainActor
+  func testStationMap_edgeSwipeOverFullWidthZoomMap() {
+    XCUIDevice.shared.appearance = .light
+    let app = launch(api: .mockStationMap)
+    skipPlaceCards(app)
+    waitForAnswer(app, "?")
+    XCTAssertTrue(poll(timeout: 10) { self.zoom(app) != nil }, "study.map has no zoom value: not the zoomable map")
+    Thread.sleep(forTimeInterval: 0.6)
+    let map = el(app, "study.map")
+    XCTAssertEqual(map.frame.minX, 0, accuracy: 1, "the zoomable map doesn't start at the screen's left edge")
+    map.pinch(withScale: 2, velocity: 2)
+    Thread.sleep(forTimeInterval: 0.8)
+    let zoomed = view(app)
+    note("zoomed: \(zoomed)")
+    snapshot("study-map-edge-zoomed", appearance: .light)
+    edgeSwipe(app, from: 0, to: 0.7)
+    XCTAssertTrue(el(app, "study.rated").waitFor(timeout: 5), "an edge drag over the zoomed 052 map: no past card")
+    XCTAssertTrue(el(app, "study.place.answer").waitFor(timeout: 5), "the past card isn't Châtelet's place card")
+    Thread.sleep(forTimeInterval: 0.6)
+    snapshot("study-map-edge-past", appearance: .light)
+    // Back on the map card: still hidden, at the zoom it was left at (the swipe didn't pan or rate it).
+    edgeSwipe(app, from: 1, to: 0.3)
+    waitForAbsence(el(app, "study.rated"), "still on the past card")
+    XCTAssertTrue(poll(timeout: 5) { self.answerText(app) == "?" }, "the map card isn't back hidden")
+    note("after the round trip: \(view(app))")
+    // A thumb lands a few points in, not on the screen's last pixel: the same swipe from 10 pt in (inside the 16 pt
+    // where the full-width map is drawn past the card's margin).
+    map.pinch(withScale: 2, velocity: 2)
+    Thread.sleep(forTimeInterval: 0.8)
+    let window = app.windows.firstMatch.frame, origin = app.coordinate(withNormalizedOffset: .zero)
+    origin.withOffset(CGVector(dx: 10, dy: map.frame.midY))
+      .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: window.width * 0.7, dy: map.frame.midY)))
+    XCTAssertTrue(el(app, "study.rated").waitFor(timeout: 5), "an edge drag from 10 pt in over the zoomed 052 map: no past card")
+    Thread.sleep(forTimeInterval: 0.6)
+    snapshot("study-map-edge-past-10pt", appearance: .light)
+    app.terminate()
   }
 
   /// 052 AC 12: the network map failed to load: the map card shows 049's static map (no zoom value) and reveals as
@@ -591,18 +633,38 @@ final class StationMapUITests: XCTestCase {
     snapshot("\(shot)-revealed", appearance: appearance)
   }
 
-  /// The 340 pt map square centred in the card, no credit drawn on it (AC 19/21, decision 17), the answer block under it.
+  /// The map on spec 061's stage, no credit drawn on it (AC 19/21, decision 17): 049's static map a 340 pt square
+  /// centred in the card, 052's zoomable map the screen's width; both 340 tall at the stage's centre. A hidden station's
+  /// answer slot 24 under the map; a lines ask's name and roundels (`study.lines`) above it: name → roundels 16,
+  /// roundels → map 24 (061 AC 2-4).
   @MainActor
   private func assertMapBlock(_ app: XCUIApplication, _ what: String, answer: String = "study.map.answer",
                               file: StaticString = #filePath, line: UInt = #line) {
     let map = el(app, "study.map")
     XCTAssertTrue(map.waitFor(timeout: 5), "\(what): study.map missing", file: file, line: line)
-    XCTAssertTrue(el(app, "study.front").exists, "\(what): study.front missing", file: file, line: line)
-    let m = map.frame, card = el(app, "study.card").frame
+    if !el(app, "study.front").exists {
+      var ids: [String] = []
+      func walk(_ node: XCUIElementSnapshot, _ depth: Int) {
+        if node.identifier.hasPrefix("study.") { ids.append("\(depth):\(node.identifier)[\(node.elementType.rawValue)]") }
+        node.children.forEach { walk($0, depth + 1) }
+      }
+      if let root = try? app.snapshot() { walk(root, 0) }
+      note("\(what): no study.front; study ids in the tree: \(ids)")
+    }
+    assertStudyFront(app, what, file: file, line: line)
+    let m = map.frame, card = el(app, "study.card").frame, window = app.windows.firstMatch.frame
     note("\(what): map \(m), card \(card), answer \(el(app, answer).frame)")
-    XCTAssertEqual(m.width, 340, accuracy: 0.5, "\(what): map not 340 pt wide", file: file, line: line)
-    XCTAssertEqual(m.height, 340, accuracy: 0.5, "\(what): map not square", file: file, line: line)
+    if zoom(app) != nil {
+      XCTAssertEqual(m.minX, window.minX, accuracy: 1, "\(what): zoomable map doesn't reach the left edge (061)",
+                     file: file, line: line)
+      XCTAssertEqual(m.maxX, window.maxX, accuracy: 1, "\(what): zoomable map doesn't reach the right edge (061)",
+                     file: file, line: line)
+    } else {
+      XCTAssertEqual(m.width, 340, accuracy: 0.5, "\(what): map not 340 pt wide", file: file, line: line)
+      XCTAssertEqual(m.height, 340, accuracy: 0.5, "\(what): map not square", file: file, line: line)
+    }
     XCTAssertEqual(m.midX, card.midX, accuracy: 1, "\(what): map not centred in the card", file: file, line: line)
+    assertMapCardFrame(app, m, what, file: file, line: line)
     XCTAssertFalse(el(app, "study.map.credit").exists, "\(what): study.map.credit on the card", file: file, line: line)
     let shown = app.descendants(matching: .any)
       .matching(NSPredicate(format: "label CONTAINS %@", Self.credit)).allElementsBoundByIndex.filter(\.exists)
@@ -610,7 +672,22 @@ final class StationMapUITests: XCTestCase {
                   file: file, line: line)
     let block = el(app, answer)
     XCTAssertTrue(block.exists, "\(what): \(answer) missing", file: file, line: line)
-    XCTAssertGreaterThanOrEqual(block.frame.minY, m.maxY + 8, "\(what): \(answer) not under the map", file: file, line: line)
+    if answer == "study.lines" {
+      // 061 AC 4: the lines ask's name and roundels sit above the map, in the block's name and badge rows (N1, N2).
+      let station = el(app, "study.lines.station").frame, roundels = lineRoundels(app).map(\.frame)
+      XCTAssertLessThan(block.frame.maxY, m.minY, "\(what): \(answer) not above the map", file: file, line: line)
+      assertNameRow(app, station, map: m, badges: true, "\(what): lines name", file: file, line: line)
+      if let first = roundels.first, let last = roundels.last {
+        assertGap(station, first, MapCardStage.titleGap, "\(what): name → roundels", file: file, line: line)
+        assertGap(last, m, MapCardStage.mapGap, "\(what): roundels → map", file: file, line: line)
+      }
+    } else {
+      // 061 AC 3a / 11 (N3, N10): the hidden station's "?" (→ its name) is in the name row 24 above the map, no badge row.
+      XCTAssertLessThan(block.frame.maxY, m.minY, "\(what): \(answer) not above the map (061 N3)", file: file, line: line)
+      assertNameRow(app, block.frame, map: m, badges: false, "\(what): \(answer)", file: file, line: line)
+      XCTAssertTrue(lineRoundels(app).isEmpty, "\(what): roundels in the hidden station's badge row (061 AC 3a)",
+                    file: file, line: line)
+    }
     // Spec 057 AC 6: no border, hairline or radius: the square's outermost rows and columns are the paper (the drawing
     // fades to 0 at the edge), 9 points along each side 0.5 pt inside, corners included.
     let paper = Palette.of(XCUIDevice.shared.appearance).background
@@ -648,7 +725,10 @@ final class StationMapUITests: XCTestCase {
   /// Frames of the map, the answer block (slot or lines block) and the lines roundels.
   @MainActor
   private func frames(_ app: XCUIApplication, answer: String = "study.map.answer") -> [String: CGRect] {
-    var result = ["map": el(app, "study.map").frame, "answer": el(app, answer).frame]
+    // The "?" → name row: its centre, top and height ("?" and the name differ in width; 061 AC 3a).
+    let a = el(app, answer).frame
+    var result = ["map": el(app, "study.map").frame,
+                  "answer": answer == "study.map.answer" ? CGRect(x: a.midX, y: a.minY, width: 0, height: a.height) : a]
     if el(app, "study.lines.station").exists { result["station"] = el(app, "study.lines.station").frame }
     for (i, r) in lineRoundels(app).enumerated() { result["roundel\(i)"] = r.frame }
     return result
