@@ -51,10 +51,9 @@ struct StudyCardView: View {
       .contentShape(.rect)
       // The menu's only trigger; editable text claims its own long press.
       .modifier(MenuLongPress(isEnabled: store.canOpenMenu) { store.send(.longPressed) })
-      // Before the single tap: the gesture attached first takes precedence, so after it the single tap would win and
-      // the quick report never open. Off on a hidden card, so the reveal tap never waits for a second tap; editable
-      // text's own double tap wins over it.
-      .gesture(TapGesture(count: 2).onEnded { store.send(.cardDoubleTapped) }, isEnabled: canReport)
+      // Off on a hidden card, so the reveal tap never waits for a second tap; editable text's own double tap wins
+      // over it.
+      .gesture(DoubleTap(isEnabled: canReport) { store.send(.cardDoubleTapped) })
       // Only on a hidden card: a revealed card's tap does nothing, and while it waited out the double tap's window it
       // ended on the next touch and took that touch from the rating drag (a drag right after a tap was lost).
       .gesture(
@@ -323,9 +322,8 @@ struct StudyCardView: View {
       .animation(Theme.Motion.standard) { $0.foregroundStyle(color) }
       .id(field)
       .allowsHitTesting(editing == nil)
-      // A double tap or a long press edits; a single tap does nothing (spec 050). A pan (rating, edge swipe) that
-      // begins makes the double tap fail: UIKit recognizers are exclusive by default.
-      .gesture(TapGesture(count: 2).onEnded { store.send(.editRequested(field)) }, isEnabled: canEdit)
+      // A double tap or a long press edits; a single tap does nothing (spec 050).
+      .gesture(DoubleTap(isEnabled: canEdit, isOnText: true) { store.send(.editRequested(field)) })
       // Claimed, so the card's long press (the menu) never begins on editable text (spec 046 decision 3).
       .gesture(LongPressClaim(isEnabled: canEdit) { store.send(.editRequested(field)) })
       .accessibilityActions {
