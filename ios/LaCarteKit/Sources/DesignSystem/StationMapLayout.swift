@@ -89,11 +89,14 @@ extension StationMap {
     /// Points per window unit: −1…1 fills the square inside the fade band.
     static let unit = (side - 2 * Theme.Station.mapFade) / 2
     static let center = CGPoint(x: side / 2, y: side / 2)
-    /// The square inside the roundel inset (spec 057 N7, N11): roundels sit on its edge.
+    /// The square inside the fades (spec 057 N7, N11, 061 N5): the lines cross its edge, roundels lie inside it.
     static let feathered = CGRect(x: 0, y: 0, width: side, height: side)
       .insetBy(dx: Theme.Station.mapFeather, dy: Theme.Station.mapFeather)
-    /// What a label or roundel must stay inside.
+    /// What a neighbour label must stay inside.
     static let frame = CGRect(x: 0, y: 0, width: side, height: side).insetBy(dx: 2, dy: 2)
+    /// What a landmark label must stay inside (spec 061 N5): out of the fade's outer half.
+    static let landmarks = CGRect(x: 0, y: 0, width: side, height: side)
+      .insetBy(dx: Theme.Station.placeLandmarkInset, dy: Theme.Station.placeLandmarkInset)
 
     static func point(_ x: Double, _ y: Double) -> CGPoint {
       CGPoint(x: center.x + x * unit, y: center.y + y * unit)
@@ -157,7 +160,7 @@ extension StationMap {
       // Roundels (spec 057 N11): the asked station's lines, then the labels clear of them, then the other lines.
       let own = linesAt[0] ?? []
       let scene = RoundelScene(
-        frame: CGRect(x: 0, y: 0, width: Self.side, height: Self.side), inner: Self.feathered, strokes: strokes,
+        inner: Self.feathered, strokes: strokes,
         edges: map.edges, dots: dots.map(\.rect), target: Self.center, isInside: { map.stations[$0].inside }
       )
       roundels = StationMap.edgeRoundels(scene, lines: map.lines.filter { own.contains($0.line) }, isServed: true, taken: [])
@@ -288,7 +291,7 @@ extension StationMap {
     }
 
     /// (5) Places, nearest the target first, at most `mapPlaceLimit`: centred on the point, else above, below, then
-    /// beside it, then the same 24 pt off; inside the square inset 4 pt (fade band allowed), 6 pt clear of dots; a
+    /// beside it, then the same 24 pt off; `placeLandmarkInset` inside the square (spec 061 N5), 6 pt clear of dots; a
     /// line may cross one, never run along it.
     private mutating func placePlaces(_ map: TransitMap, measure: Measure, segments: [Segment]) {
       let places = map.base.places.enumerated()
@@ -310,7 +313,7 @@ extension StationMap {
           CGRect(x: center.x + dx - size.width / 2, y: center.y + dy - size.height / 2, width: size.width, height: size.height)
         }
         .filter { rect in
-          Self.frame.insetBy(dx: 2, dy: 2).contains(rect) && !hitsDot(rect, padding: 6)
+          Self.landmarks.contains(rect) && !hitsDot(rect, padding: 6)
             && !hitsTaken(rect, padding: Theme.Station.mapLabelClearance)
             && Self.cover(segments, rect) <= rect.height
         }
@@ -475,9 +478,7 @@ extension StationMap {
   /// One drawn map as the roundel rule sees it (spec 057 N11), in the points it is drawn in: the station map's square,
   /// the zoomable map card at its start framing, or a revealed place card.
   struct RoundelScene {
-    /// The drawn rect: a roundel stays 2 pt inside it.
-    var frame: CGRect
-    /// Where the lines leave the map: a roundel sits where its stroke crosses this rect's edge.
+    /// The drawn frame inset by `mapFeather`: where the lines leave the map, and what a roundel lies wholly inside.
     var inner: CGRect
     /// The drawn strokes, one per line per edge (`edges` index), at their drawn offsets.
     var strokes: [Layout.Stroke]
@@ -493,9 +494,9 @@ extension StationMap {
   /// The roundels of `lines`, in order (spec 057 N11). Each line's candidates, per crossing of its stroke with `inner`'s
   /// edge (clockwise from north around `inner`'s centre): at the crossing and 10 pt out, then 12, 24, 36 pt inward
   /// along the line, on through its drawn stations onto its next edge; a served line then every 4 pt to the line's end.
-  /// The first valid one wins: inside the frame inset 2, 4 pt clear of every dot, 6 pt clear of `taken` and the
-  /// roundels placed before, a badge's width from the target ring. A served line is never dropped: failing that, it
-  /// may touch a dot, then ignore them. Any other line with no valid candidate then tries every 4 pt along the same
+  /// The first valid one wins: wholly inside `inner`, out of the fades (spec 061 N5), 4 pt clear of every dot, 6 pt
+  /// clear of `taken` and the roundels placed before, a badge's width from the target ring. A served line is never
+  /// dropped: failing that, it may touch a dot, then ignore them. Any other line with no valid candidate then tries every 4 pt along the same
   /// onward paths to the line's end, the points inside `inner` only, same validity (spec 061 N5). One roundel a line
   /// at most.
   nonisolated static func edgeRoundels(
@@ -503,7 +504,6 @@ extension StationMap {
   ) -> [Layout.Roundel] {
     var taken = taken
     var roundels: [Layout.Roundel] = []
-    let frame = scene.frame.insetBy(dx: 2, dy: 2)
     let clearance = Theme.Station.mapTarget / 2 + Theme.Station.mapRoundel
     for line in lines {
       let width = Theme.Station.mapRoundel + (line.line.count > 2 ? 6 : 0)
@@ -517,7 +517,7 @@ extension StationMap {
       let boxes = steps.map(box)
       /// `dotPadding` nil: the dots are ignored (the target's clearance still keeps it off the ring).
       func fits(_ box: CGRect, dotPadding: CGFloat?) -> Bool {
-        frame.contains(box) && !taken.contains { overlaps($0.insetBy(dx: -6, dy: -6), box) }
+        scene.inner.contains(box) && !taken.contains { overlaps($0.insetBy(dx: -6, dy: -6), box) }
           && Layout.distance(scene.target, box) >= clearance
           && !(dotPadding.map { pad in scene.dots.contains { overlaps($0.insetBy(dx: -pad, dy: -pad), box) } } ?? false)
       }

@@ -488,7 +488,7 @@ extension PlaceMap {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> UIScrollView {
-      let scrollView = UIScrollView()
+      let scrollView = EdgeScrollView()
       scrollView.delegate = context.coordinator
       scrollView.minimumZoomScale = 1
       scrollView.showsHorizontalScrollIndicator = false
@@ -509,6 +509,16 @@ extension PlaceMap {
       scrollView.accessibilityValue = "Zoom \(Int((viewport.zoom * 100).rounded()))%"
       scrollView.maximumZoomScale = viewport.maxZoom
       context.coordinator.apply(viewport, to: scrollView)
+    }
+
+    /// The screen's left edge stays the back swipe's (spec 038, 061 AC 8a): a touch within `Theme.Pop.edge` of it
+    /// misses the map, so it reaches the study screen's edge pan however far the map is zoomed. A SwiftUI pan over the
+    /// map, or a scroll view that only refuses to pan there, never gets that touch.
+    final class EdgeScrollView: UIScrollView {
+      override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        guard let window, convert(point, to: window).x < Theme.Pop.edge else { return super.point(inside: point, with: event) }
+        return false
+      }
     }
 
     @MainActor

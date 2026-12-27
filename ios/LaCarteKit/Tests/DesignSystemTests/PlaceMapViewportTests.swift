@@ -255,15 +255,16 @@ struct PlaceMapViewportTests {
     #expect(Self.names(m, hidden: ["A"]) == ["B"])
   }
 
-  @Test func aLandmarkLiesInsideTheFrameInsetBy8() {
-    // 80 × 12 boxes: x from 8 is in, from 7 out; the same at the far edges.
+  /// Spec 061 N5: every map fades, so a landmark's whole box lies `placeLandmarkInset` (24) inside the frame.
+  @Test func aLandmarkLiesInsideTheFrameInsetBy24() {
+    // 80 × 12 boxes: x from 24 is in, from 23 out; the same at the far edges.
     let near = Self.tiny([
-      "In": CGPoint(x: 48, y: 100), "Out": CGPoint(x: 47, y: 200), "Top": CGPoint(x: 200, y: 14),
-      "High": CGPoint(x: 200, y: 13),
+      "In": CGPoint(x: 64, y: 100), "Out": CGPoint(x: 63, y: 200), "Top": CGPoint(x: 200, y: 30),
+      "High": CGPoint(x: 200, y: 29),
     ])
     #expect(Self.names(near) == ["In", "Top"])
     let far = Self.tiny([
-      "In": CGPoint(x: 342 - 48, y: 100), "Out": CGPoint(x: 342 - 47, y: 200), "Low": CGPoint(x: 200, y: 480 - 13),
+      "In": CGPoint(x: 342 - 64, y: 100), "Out": CGPoint(x: 342 - 63, y: 200), "Low": CGPoint(x: 200, y: 480 - 29),
     ])
     #expect(Self.names(far) == ["In"])
   }

@@ -68,6 +68,17 @@ struct StudyDragTests {
     }
   }
 
+  @Test func theBackSwipeBeginsOnARightwardPanFromWithinTheEdgeStrip() {
+    let right = CGPoint(x: 30, y: 5)
+    for start: CGFloat in [0, 10, Theme.Pop.edge - 1] {
+      #expect(EdgePan.shouldBegin(edge: .left, start: start, translation: right, width: 400), "\(start)")
+      #expect(EdgePan.shouldBegin(edge: .right, start: 400 - start, translation: CGPoint(x: -30, y: 5), width: 400), "\(start)")
+    }
+    #expect(!EdgePan.shouldBegin(edge: .left, start: Theme.Pop.edge, translation: right, width: 400))
+    #expect(!EdgePan.shouldBegin(edge: .left, start: 10, translation: CGPoint(x: -30, y: 5), width: 400))
+    #expect(!EdgePan.shouldBegin(edge: .left, start: 10, translation: CGPoint(x: 10, y: 30), width: 400))
+  }
+
   @Test func theCardsScrollViewWaitsForTheRatingPanToDecide() {
     let card = UIView()
     let scrollView = UIScrollView()

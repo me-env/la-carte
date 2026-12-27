@@ -106,17 +106,19 @@ extension View {
   }
 }
 
-/// Clear at both ends, opaque `start` and `end` in from them.
+/// Clear at both ends (over `mapFeatherLip`), opaque `start` and `end` in from them.
 private func mapCardFade(
   _ start: CGFloat, _ end: CGFloat, of length: CGFloat, _ from: UnitPoint, _ to: UnitPoint
 ) -> LinearGradient {
   let length = max(length, 1)
-  let first = min(start / length, 0.5)
+  let lip = min(Theme.Station.mapFeatherLip / length, 0.5)
+  let first = max(min(start / length, 0.5), lip)
   let last = max(1 - end / length, first)
   return LinearGradient(
     stops: [
-      .init(color: .clear, location: 0), .init(color: .black, location: first),
-      .init(color: .black, location: last), .init(color: .clear, location: 1),
+      .init(color: .clear, location: 0), .init(color: .clear, location: lip), .init(color: .black, location: first),
+      .init(color: .black, location: last), .init(color: .clear, location: max(1 - lip, last)),
+      .init(color: .clear, location: 1),
     ],
     startPoint: from, endPoint: to
   )

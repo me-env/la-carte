@@ -45,6 +45,14 @@ struct StationMapLayoutTests {
     }
   }
 
+  /// Spec 061 N5: a roundel's whole box lies inside the fades.
+  @Test(arguments: maps.indices)
+  func aRoundelLiesInsideTheFades(_ index: Int) {
+    for roundel in Self.layout(Self.maps[index]).roundels {
+      #expect(Layout.feathered.contains(roundel.rect), "\(roundel.line.line) in the fade")
+    }
+  }
+
   @Test(arguments: maps.indices)
   func aNeighbourLabelCoversNoOtherDotIsClearlyItsOwnAndKeepsOffTheTargetsRowAndColumn(_ index: Int) throws {
     let layout = Self.layout(Self.maps[index])
@@ -62,7 +70,7 @@ struct StationMapLayoutTests {
   func aPlaceStaysInsideTheSquareAndClearOfDots(_ index: Int) {
     let layout = Self.layout(Self.maps[index])
     for place in layout.labels where place.isPlace {
-      #expect(Layout.frame.insetBy(dx: 2, dy: 2).contains(place.rect), "\(place.text) leaves the square")
+      #expect(Layout.landmarks.contains(place.rect), "\(place.text) within 24 of the square's edge (spec 061 N5)")
       #expect(!layout.dots.contains { $0.rect.insetBy(dx: -5.99, dy: -5.99).intersects(place.rect) }, "\(place.text) on a dot")
     }
   }
@@ -74,9 +82,10 @@ struct StationMapLayoutTests {
       return (Set(labels.filter { !$0.isPlace }.map(\.text)), Set(labels.filter(\.isPlace).map(\.text)))
     }
     // A line's stroke in a first or last letter drops Louvre–Rivoli (which leaves room for Louvre), Jacques
-    // Bonsergent and Sentier's Arts et Métiers at iOS text sizes.
+    // Bonsergent and Sentier's Arts et Métiers at iOS text sizes. Since spec 061 N5 moved the station map's roundels
+    // inside the fades, Les Halles finds no slot there at iOS sizes (the web's measure keeps it).
     let chateletNames: Set = ["Hôtel de Ville", "Pont Neuf", "Cité", "Les Halles", "Pont Marie", "Pyramides"]
-    #expect(names(chatelet).neighbours == chateletNames)
+    #expect(names(chatelet).neighbours == chateletNames.subtracting(["Les Halles"]))
     #expect(names(chatelet).places == ["SAINTE-CHAPELLE", "LOUVRE"])
     #expect(names(chateletLines).neighbours == chateletNames)
     #expect(names(chateletLines).places == ["SAINTE-CHAPELLE", "LOUVRE"])
@@ -87,7 +96,8 @@ struct StationMapLayoutTests {
     // (13.85, 166.12, 28 × 16), iOS's (3.85, 166.12, 38 × 16) reaches line 9's stroke with its first letter; the
     // slots above it hit the served 9 roundel at (30, 130.87, 20 × 20); every other slot has a stroke in an end letter.
     #expect(names(grandsBoulevards).neighbours == ["Bonne Nouvelle"])
-    #expect(names(grandsBoulevards).places == ["LOUVRE"])
+    // Spec 061 N5: the Louvre, in the fade's outer part, is dropped.
+    #expect(names(grandsBoulevards).places == [])
     // Spec 057 N12: the served 3, off the target ring, takes Bourse's place.
     #expect(names(sentier).neighbours == [])
     #expect(names(sentier).places == ["LOUVRE"])
@@ -101,11 +111,11 @@ struct StationMapLayoutTests {
     #expect(labels.map(\.text) == ["Arts et Métiers", "LOUVRE"])
   }
 
-  /// Spec 057 N12's Grands Boulevards labels (Bonne Nouvelle, Opéra, LOUVRE) come with the web's text measure, Opéra
-  /// in the web's box.
+  /// Spec 057 N12's Grands Boulevards labels (Bonne Nouvelle, Opéra; no Louvre since spec 061 N5) come with the web's
+  /// text measure, Opéra in the web's box.
   @Test func grandsBoulevardsGetsTheWebsLabelsWithTheWebsMeasure() throws {
     let labels = Layout(grandsBoulevards, measure: StationMapZoomTests.webMeasure).labels
-    #expect(labels.map(\.text) == ["Bonne Nouvelle", "Opéra", "LOUVRE"])
+    #expect(labels.map(\.text) == ["Bonne Nouvelle", "Opéra"])
     let opera = try #require(labels.first { $0.text == "Opéra" }?.rect)
     #expect([opera.minX, opera.minY, opera.width, opera.height].map { ($0 * 100).rounded() / 100 } == [13.85, 166.12, 28, 16])
   }
@@ -184,13 +194,14 @@ struct StationMapLayoutTests {
   /// dropped), as the web places them. Where strokes cross `mapFeather` in (N7, N11).
   @Test func realPayloadsGetTheWebsRoundels() {
     func roundels(_ map: TransitMap) -> [String] { Self.layout(map).roundels.map(\.line.line) }
-    // 3 on both by the onward fallback (spec 061 N5): it crosses, and no 12 / 24 / 36 pt step fits.
-    #expect(roundels(chatelet) == ["1", "4", "7", "11", "14", "3", "10"])
+    // 3 on both by the onward fallback (spec 061 N5): it crosses, and no 12 / 24 / 36 pt step fits. A roundel's whole
+    // box inside the square inset 40 (N5): Châtelet's 10, Grands Boulevards' 5 and République's 7 find no place.
+    #expect(roundels(chatelet) == ["1", "4", "7", "11", "14", "3"])
     #expect(roundels(chateletLines) == ["1", "4", "7", "11", "14"])
     #expect(roundels(laDefense) == ["1"])
     // 7's inward walk goes on past the dot its stroke ends at (N11).
-    #expect(roundels(grandsBoulevards) == ["8", "9", "1", "3", "4", "5", "7", "11", "12", "14"])
-    #expect(roundels(republique) == ["3", "5", "8", "9", "11", "2", "4", "7"])
+    #expect(roundels(grandsBoulevards) == ["8", "9", "1", "3", "4", "7", "11", "12", "14"])
+    #expect(roundels(republique) == ["3", "5", "8", "9", "11", "2", "4"])
     #expect(roundels(sentier) == ["3", "1", "4", "5", "7", "8", "9", "11", "14"])
   }
 

@@ -145,6 +145,9 @@ public enum Theme {
     /// Every map's fade on each of its four sides (spec 061), and a square map's roundel inset (spec 057 N7, N11): its
     /// roundels sit where the lines cross this far in.
     public static let mapFeather: CGFloat = 40
+    /// A feather's outermost points stay fully clear: a ramp from the very edge leaves a percent or two of the drawing in
+    /// the last pixel column, off the paper (spec 061 AC 6).
+    public static let mapFeatherLip: CGFloat = 1
     /// Between a dot's ring and its label.
     public static let mapLabelGap: CGFloat = 4
     /// What a label keeps clear of other dots, roundels and labels.
@@ -194,8 +197,6 @@ public enum Theme {
     /// A wrong pick's paper ×, on the receded selected mark.
     public static let placePickCross: CGFloat = 7
     public static let placePickCrossWidth: CGFloat = 1.5
-    /// Landmarks keep this far inside the frame's edges.
-    public static let placeLabelInset: CGFloat = 8
     /// The room a landmark keeps around a station dot. 1, not 2: 2 dropped the Louvre at 6× on a phone,
     /// and the label's line box already leaves air above and below its glyphs.
     public static let placeDotClearance: CGFloat = 1
@@ -254,8 +255,8 @@ public enum Theme {
     public static let geoShore: CGFloat = 1.5
     /// A map card's fades (spec 061): `mapFeather` on all four sides, its full-width frame included.
     public static let mapCardFades = EdgeInsets(top: mapFeather, leading: mapFeather, bottom: mapFeather, trailing: mapFeather)
-    /// With fades, landmark labels (spec 057 N10) and a station map card's offered names (spec 061 N5) lie this far
-    /// inside a map's frame, a fade included: out of the fade's outer half.
+    /// Landmark labels (spec 057 N10, 061 N5: the 049 square's too) and a station map card's offered names (061 N5) lie
+    /// this far inside a map's frame, a fade included: out of the fade's outer half.
     public static let placeLandmarkInset = Spacing.l
     /// Every map card's map frame height (spec 061): the square cards' side. A short stage shrinks it, never under
     /// `mapCardMinHeight`.
