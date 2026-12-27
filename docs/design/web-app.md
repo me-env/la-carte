@@ -508,7 +508,7 @@ The class lists, exactly as the mockups use them (`gen.py`). Each is written onc
 | notice | `text-center text-subheadline text-ink-secondary` |
 | `CardFace` stage | `grid min-h-0 flex-1 items-center-safe overflow-y-auto px-6 stage-box` |
 | person photo / placeholder | `photo-fit aspect-4/5 rounded-sheet bg-hairline object-cover` (no `w-*`; §5) |
-| station map box (spec 049) | `map-fit` (station card) / `map-fit-lines` (lines card): 340 px at most, shrinks to leave `--map-answer` / `--map-lines` under it in the stage, never under 200 px (then the stage scrolls); same pattern as `photo-fit` |
+| map-card stage (spec 061: place, station map, lines map, location) | `grid-rows-map-card content-center pb-4` = `var(--spacing-map-title) minmax(240px,var(--spacing-map-card)) var(--spacing-map-answer)` (spec 061 N1–N3): fixed title box, content `justify-end` (name row, 16 and a 44 px roundel row only on cards with badges, 24; N10) and answer box (24 + one `text-subheadline` line), the block centred; map 340 px at most, full column width (location too, N7), never × `--card-scale` (the name is: `--spacing-map-name` = scaled `text-card-1` line, N11); fades 40 CSS px (N4); stage `md:pb-8` |
 | `ReportMenu` (`<dialog>`) / group / item | `mx-auto mb-0 w-full max-w-measure animate-sheet-in p-2 pb-6 backdrop:bg-scrim motion-reduce:animate-fade-in md:mb-auto md:max-w-alert md:p-0 overflow-visible` (`overflow-visible`: a modal dialog is `overflow: auto` by the UA, which clips the groups' shadow) / `overflow-hidden rounded-alert bg-surface-raised separators-inset md:shadow-alert` (from `md` it floats over dimmed rows of
 the same surface and needs the lift), Cancel's group + `mt-2` / `flex min-h-11 w-full cursor-pointer items-center justify-center px-4 py-2.75 text-body hover:bg-ink/4 focus-ring focus-ring-inset`, Cancel + `font-semibold` |
 | `CardText` | `mx-auto flex w-full max-w-card flex-col gap-6` + `text-center *:text-balance` (1–2 lines) or `text-left *:text-pretty` (3+) |
@@ -1029,8 +1029,8 @@ Map 292 px and photo ≈ 185 × 230 at 1440×900, in a 2880 × 1800 render with 
   and map fits read the stage's content box, so pictures shrink to keep it. Measured from card ink to the row's
   labels, the gap is at least 2× the largest gap inside the card. The row keeps its fixed place in the column, so it
   doesn't move on reveal or between cards (iOS parity, muscle memory).
-- **Pictures use the room (`lg` only):** the photo cap goes from 240 to **280 px** (`--photo-max`) and the station map
-  cap from 340 to **380 px** (`--map-max`). The neighbours line strip stays at 340. Both still give way to the text.
+- **Pictures use the room (`lg` only):** the photo cap goes from 240 to **280 px** (`--photo-max`). The neighbours line
+  strip stays at 340. Map cards' maps don't scale (spec 061: the column's height is their limit; `--map-max` is gone); their name does (N11).
 - **Action sheet centred on the content pane** at `lg` (`pane-center`: translate by half the sidebar), not on the
   window. This covers the report menu and the Cards menus.
 - Unchanged: the bar, `--card-scale` 1.25, the text column (578 px), the rating row (four 96 px columns, 1–4 caps,
