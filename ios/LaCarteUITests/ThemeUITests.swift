@@ -267,6 +267,8 @@ final class ThemeUITests: XCTestCase {
     }
     el(app, "study.rate.good").tap()
     waitForLabel(el(app, "study.message"), "All caught up")
+    // The label is in the tree as soon as the phase changes; the screen fades in over Theme.Motion.standard (0.25 s).
+    Thread.sleep(forTimeInterval: 0.5)
     assertTextColor(app, "study.message", p.ink, background: p.background)
     snapshot("study-caught-up-forest", appearance: .light)
     app.terminate()
