@@ -676,15 +676,15 @@ final class StationMapUITests: XCTestCase {
       // 061 AC 4: the lines ask's name and roundels sit above the map, in the block's name and badge rows (N1, N2).
       let station = el(app, "study.lines.station").frame, roundels = lineRoundels(app).map(\.frame)
       XCTAssertLessThan(block.frame.maxY, m.minY, "\(what): \(answer) not above the map", file: file, line: line)
-      assertNameRow(app, station, map: m, "\(what): lines name", file: file, line: line)
+      assertNameRow(app, station, map: m, badges: true, "\(what): lines name", file: file, line: line)
       if let first = roundels.first, let last = roundels.last {
         assertGap(station, first, MapCardStage.titleGap, "\(what): name → roundels", file: file, line: line)
         assertGap(last, m, MapCardStage.mapGap, "\(what): roundels → map", file: file, line: line)
       }
     } else {
-      // 061 AC 3a (N3): the hidden station's "?" (→ its name) is in the name row above the map, the badge row empty.
+      // 061 AC 3a / 11 (N3, N10): the hidden station's "?" (→ its name) is in the name row 24 above the map, no badge row.
       XCTAssertLessThan(block.frame.maxY, m.minY, "\(what): \(answer) not above the map (061 N3)", file: file, line: line)
-      assertNameRow(app, block.frame, map: m, "\(what): \(answer)", file: file, line: line)
+      assertNameRow(app, block.frame, map: m, badges: false, "\(what): \(answer)", file: file, line: line)
       XCTAssertTrue(lineRoundels(app).isEmpty, "\(what): roundels in the hidden station's badge row (061 AC 3a)",
                     file: file, line: line)
     }

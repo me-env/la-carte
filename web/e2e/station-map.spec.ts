@@ -1003,17 +1003,18 @@ function expectRoundelRules(scene: Awaited<ReturnType<typeof roundelScene>>, ser
 }
 
 /** N12's B lists (052 start framing), placement order, keyed by the frame drawn (spec 061 N5: re-derived for the
- *  map card's bleed frames, 390 × 340 at 390 × 844 and the column's 640 × 295.9 at 1440 × 900; QA 061 R3 with every
+ *  map card's bleed frames, 390 × 340 at 390 × 844 and the column's 640 × 286.1 at 1440 × 900 (061 R2; QA R5: the same
+ *  lists as R3's 640 × 295.9); QA 061 R3 with every
  *  roundel inside `inner`, both browsers, macOS fonts: Châtelet drops 5 and 8 at 390, 10 at 640). Grands Boulevards keeps line 7 on both (057 AC 14, the roundel the 061 branch had lost). */
 const N12: Record<"Châtelet" | "Grands Boulevards", Record<string, string[]> & { served: string[] }> = {
   Châtelet: {
     "390x340": ["1", "4", "7", "11", "14", "3", "10"],
-    "640x296": ["1", "4", "7", "11", "14", "3", "5", "8", "9"],
+    "640x286": ["1", "4", "7", "11", "14", "3", "5", "8", "9"],
     served: ["1", "4", "7", "11", "14"],
   },
   "Grands Boulevards": {
     "390x340": ["8", "9", "1", "3", "4", "5", "7", "11", "12", "14"],
-    "640x296": ["8", "9", "1", "3", "4", "5", "7", "11", "12", "14"],
+    "640x286": ["8", "9", "1", "3", "4", "5", "7", "11", "12", "14"],
     served: ["8", "9"],
   },
 };

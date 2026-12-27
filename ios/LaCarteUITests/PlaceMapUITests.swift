@@ -454,7 +454,7 @@ final class PlaceMapUITests: XCTestCase {
     // Spec 061 AC 1-3: the map card's 340 pt band at the stage's centre (no longer filling the height); name → badges
     // 16, badges → map 24, map → result row (`study.back`, reserved on both faces) 24.
     assertMapCardFrame(app, map.frame, "\(name) front", file: file, line: line)
-    assertNameRow(app, station.frame, map: map.frame, "\(name): name", file: file, line: line)
+    assertNameRow(app, station.frame, map: map.frame, badges: true, "\(name): name", file: file, line: line)
     if let first = lines.first, let last = lines.last {
       assertGap(station.frame, first.frame, MapCardStage.titleGap, "\(name): name → badges", file: file, line: line)
       assertGap(last.frame, map.frame, MapCardStage.mapGap, "\(name): badges → map", file: file, line: line)

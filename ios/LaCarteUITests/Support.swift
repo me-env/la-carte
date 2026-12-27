@@ -838,22 +838,23 @@ extension XCTestCase {
   }
 }
 
-/// Spec 061 Revision 1 (N1-N3): one fixed block on every map card (place, station map, lines map, location): the name
-/// row, 16, the badge row (one roundel row, reserved), 24, the map `height` tall, 24, the result line. On the iPhone 17
-/// Pro (402 × 874 pt, the UI pool's model) the block sits at the same y on all four cards, both faces.
+/// Spec 061 Revision 1 (N1-N3) + Revision 2 (N10): one fixed block on every map card (place, station map, lines map,
+/// location): the title box (reserved: name row, 16, one roundel row, 24), the map `height` tall, 24, the result line.
+/// N10: the title box content is bottom-aligned to the map; cards without badges draw no badge row, so their name row
+/// sits 24 above the map. On the iPhone 17 Pro (402 × 874 pt, the UI pool's model) the map sits at the same y on all
+/// four cards, both faces.
 enum MapCardStage {
   static let height: CGFloat = 340
-  /// N1 on the iPhone 17 Pro, as measured on ca8b01a9: the map frame's top 306.3 (spec ≈ 308) and the name row's top
-  /// 181.7 (spec ≈ 195: its arithmetic took a 36 pt badge row and a 37 pt name row; the app draws 44 and 40.7).
+  /// N1 on the iPhone 17 Pro, as measured on ca8b01a9: the map frame's top 306.3 (spec ≈ 308).
   static let mapTop: CGFloat = 306.3
-  static let nameTop: CGFloat = 181.7
+  /// The name row's top: 181.7 with badges (above 16 + 44 + 24), 241.6 without (24 above the map; N10, AC 10 / 11).
+  static func nameTop(badges: Bool) -> CGFloat { badges ? 181.7 : 241.6 }
   static var centreY: CGFloat { mapTop + height / 2 }
   static let titleGap: CGFloat = 16, mapGap: CGFloat = 24, answerGap: CGFloat = 24
-  /// N2: the badge row is one roundel row, reserved on cards without badges: 44 pt on iOS (`roundelLarge`, the map
-  /// cards' roundels; N2 says 36, a spec slip reported in qa/reports/061).
+  /// The badge row is one roundel row: 44 pt on iOS (`roundelLarge`, the map cards' roundels).
   static let badgeRow: CGFloat = 44
-  /// A one-line name row's bottom → the map's top: 16 + 44 + 24 = 84 (N2, AC 2; the spec's 76 with a 36 pt row).
-  static var nameToMap: CGFloat { titleGap + badgeRow + mapGap }
+  /// A one-line name row's bottom → the map's top: 16 + 44 + 24 = 84 with badges, 24 without (N10).
+  static func nameToMap(badges: Bool) -> CGFloat { badges ? titleGap + badgeRow + mapGap : mapGap }
 }
 
 extension XCTestCase {
@@ -871,17 +872,19 @@ extension XCTestCase {
     }
   }
 
-  /// Spec 061 AC 1a / AC 2 (N1, N2): the name row (a one-line name, or N3's "?") is bottom-aligned 84 above the map
-  /// (16 + the reserved 44 pt badge row + 24) and, on the iPhone 17 Pro, its top is `MapCardStage.nameTop` ± 1.
+  /// Spec 061 AC 10 / 11 (N10): the name row (a one-line name, or N3's "?") is bottom-aligned above the map: 84 with
+  /// badges (16 + the 44 pt badge row + 24), 24 without (no badge row); on the iPhone 17 Pro its top is
+  /// `MapCardStage.nameTop(badges:)` ± 1.
   @MainActor
-  func assertNameRow(_ app: XCUIApplication, _ name: CGRect, map: CGRect, _ what: String,
+  func assertNameRow(_ app: XCUIApplication, _ name: CGRect, map: CGRect, badges: Bool, _ what: String,
                      file: StaticString = #filePath, line: UInt = #line) {
     let window = app.windows.firstMatch.frame
-    XCTContext.runActivity(named: "061 \(what): name row \(name), map \(map)") { _ in }
-    assertGap(name, map, MapCardStage.nameToMap, "\(what): name row → map (16 + badge row + 24)", file: file, line: line)
+    XCTContext.runActivity(named: "061 \(what): name row \(name), map \(map), badges \(badges)") { _ in }
+    assertGap(name, map, MapCardStage.nameToMap(badges: badges),
+              "\(what): name row → map (\(badges ? "16 + badge row + 24" : "24, no badge row"))", file: file, line: line)
     if window.width == 402, window.height == 874 {
-      XCTAssertEqual(name.minY, MapCardStage.nameTop, accuracy: 1, "\(what): name row top not the block's (061 AC 1a)",
-                     file: file, line: line)
+      XCTAssertEqual(name.minY, MapCardStage.nameTop(badges: badges), accuracy: 1,
+                     "\(what): name row top not the block's (061 AC 10 / 11)", file: file, line: line)
     }
   }
 

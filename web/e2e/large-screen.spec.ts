@@ -17,7 +17,7 @@ import {
 // lines map card, question side and revealed:
 //   - the gap from the card's lowest content to the controls row's labels is ≥ 64 px (≥ 48 on the map cards, spec 061
 //     "Addition: web stage": md:pb-8) and ≥ 2× the largest gap between the card's own content bands (§15.1, §15.3;
-//     a map card's reserved badge row counts as a band, spec 061 R1 N2);
+//     a map card's badge row counts as a band; since 061 R2 N10 only cards with badges draw one);
 //   - the rating row (footer#study-rating-row and its labels) doesn't move on reveal, nor to the next card;
 //   - the column is never docked: the row's lowest ink (key caps) keeps ≥ 100 px to the window's bottom edge (§15.3,
 //     §15.4 "row → window bottom" 110 / 140 / 230);
@@ -112,8 +112,8 @@ async function measure(page: Page): Promise<Measure> {
       const r = el.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) rects.push(r);
     }
-    // A map card's reserved badge row (spec 061 R1 N2: one roundel row, kept when empty) is a slot of the block, not
-    // space between bands: the hidden station's "?" → map is 16 + that row + 24 by design.
+    // A map card's badge row (one roundel row; spec 061 R2 N10: drawn only on cards with badges) is a slot of the
+    // block, not space between bands.
     const mapStage = stage.querySelector('[data-testid="study.front"]');
     if (mapStage?.querySelector('[data-testid="study.map"], [data-testid="study.place"], [data-testid="study.geo"]')) {
       const badgeRow = mapStage.children[0]?.children[1];

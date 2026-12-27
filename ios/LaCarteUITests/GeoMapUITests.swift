@@ -110,7 +110,7 @@ final class GeoMapUITests: XCTestCase {
       assertMapCardFrame(app, map.frame, "Brest front")
       let asked = askedName(app)
       XCTAssertTrue(asked.exists, "Brest: no \"?\" in the name row (061 AC 3a)")
-      if asked.exists { assertNameRow(app, asked.frame, map: map.frame, "Brest: \"?\"") }
+      if asked.exists { assertNameRow(app, asked.frame, map: map.frame, badges: false, "Brest: \"?\"") }
       assertStudyFront(app, "Brest front")
       XCTAssertFalse(el(app, "study.back").exists, "Brest: study.back before the reveal (061 N3: it is the revealed name)")
       let brestFront = stageFrames(app)
@@ -669,10 +669,10 @@ final class GeoMapUITests: XCTestCase {
     XCTAssertGreaterThan(el(app, "study.reveal").frame.minY, map.frame.maxY - 1, "\(place.name): Show answer not under the map",
                          file: file, line: line)
     XCTAssertEqual(map.frame.width, window.width, accuracy: 1, "\(place.name): map not full width", file: file, line: line)
-    // Spec 061 AC 1-3 (R1 N1, N2): the block's map frame; the name row 76 above it (the empty badge row reserved);
+    // Spec 061 AC 1, 3, 9, 11 (N1, N10): the block's map frame; the name row 24 above it (no badge row);
     // map → answer row (`study.back`) 24.
     assertMapCardFrame(app, map.frame, "\(place.name) front", file: file, line: line)
-    assertNameRow(app, name.frame, map: map.frame, "\(place.name): name", file: file, line: line)
+    assertNameRow(app, name.frame, map: map.frame, badges: false, "\(place.name): name", file: file, line: line)
     assertGap(map.frame, el(app, "study.back").frame, MapCardStage.answerGap, "\(place.name): map → answer row",
               file: file, line: line)
     XCTAssertFalse(el(app, "study.geo.marker").exists, "\(place.name): a marker on a place card", file: file, line: line)
@@ -794,7 +794,7 @@ final class GeoMapUITests: XCTestCase {
     XCTAssertLessThan(text.frame.maxY, map.minY, "\(name): the answer text is not in the name row above the map",
                       file: file, line: line)
     assertMapCardFrame(app, map, "\(name) name-it revealed", file: file, line: line)
-    assertNameRow(app, text.frame, map: map, "\(name): name-it answer", file: file, line: line)
+    assertNameRow(app, text.frame, map: map, badges: false, "\(name): name-it answer", file: file, line: line)
     XCTAssertTrue(back.exists, "AC 19: no study.back element (the answer row's identifier) on the revealed name card",
                   file: file, line: line)
     if back.exists {
