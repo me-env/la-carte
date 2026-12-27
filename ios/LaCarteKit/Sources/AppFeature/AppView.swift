@@ -59,7 +59,6 @@ public struct RootView: View {
     // Reviews, edits, sign-in and theme changes all happen in the app: refresh the widget when leaving it.
     .onChange(of: scenePhase) { _, phase in
       if phase == .background { WidgetCenter.shared.reloadAllTimelines() }
-      store.send(.scenePhaseChanged(phase))
     }
   }
 

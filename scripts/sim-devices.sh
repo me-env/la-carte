@@ -9,14 +9,7 @@ set -euo pipefail
 source "$(dirname "$0")/_ios-env.sh"
 [ -z "${CI:-}" ] || { echo "not on CI (ci/boot-simulator.sh)" >&2; exit 64; }
 
-runtime() {  # iOS runtime id for "latest" or a version like 26.5
-  if [ "$1" = latest ]; then
-    { bounded 60 xcrun simctl list runtimes || true; } | sed -n 's/^iOS \([0-9.]*\) .* - \(com\.apple\.[^ ]*\).*/\1 \2/p' \
-      | sort -t. -k1,1n -k2,2n | tail -1 | cut -d' ' -f2
-  else
-    { bounded 60 xcrun simctl list runtimes || true; } | sed -n "s/^iOS ${1//./\\.} .* - \(com\.apple\.[^ ]*\).*/\1/p" | head -1
-  fi
-}
+runtime() { sim_runtime "$1" || true; }  # iOS runtime id for "latest" or a version like 26.5
 ensure() {  # <name> <device type> <runtime>: create (in the background) if missing
   local u; u="$(sim_named "$3" "$1")" || { echo "❌ simctl doesn't answer: $1 not checked (docs/dev-velocity.md, \"Wedged simulators\")" >&2; return 0; }
   if [ -z "$u" ]; then (udid="$(sim_create "$1" "$2" "$3")" && echo "📱 $1 ($3): $udid") & fi

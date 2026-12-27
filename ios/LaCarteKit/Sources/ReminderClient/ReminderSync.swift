@@ -5,17 +5,18 @@ import Foundation
 
 /// Rebuilds the pending reminder from a fresh `/stats`: the one path Settings, the app and the background refresh share.
 public enum ReminderSync {
-  /// Off, signed out or not authorized → removes the reminder and the refresh. A `/stats` failure keeps the pending
-  /// reminder (offline doesn't drop it) and only requests the next refresh, so one offline refresh doesn't end the
-  /// chain.
+  /// Off, signed out or not authorized → removes the reminder and the refresh. `stats` the caller already has (the app:
+  /// Study's latest) are used as they are; nil fetches them. A `/stats` failure keeps the pending reminder (offline
+  /// doesn't drop it) and only requests the next refresh, so one offline refresh doesn't end the chain.
   public static func sync(
-    isOn: Bool, minuteOfDay: Int, now: Date, calendar: Calendar, apiClient: APIClient, reminderClient: ReminderClient
+    stats known: DeckStats? = nil, isOn: Bool, minuteOfDay: Int, now: Date, calendar: Calendar, apiClient: APIClient,
+    reminderClient: ReminderClient
   ) async {
     guard isOn, apiClient.isConfigured(), await reminderClient.permission() == .authorized else {
       await reminderClient.update(.none)
       return
     }
-    guard let stats = try? await apiClient.stats() else {
+    guard let stats = known != nil ? known : try? await apiClient.stats() else {
       if let refreshAt = ReminderPlan.nextRefresh(minuteOfDay: minuteOfDay, after: now, calendar: calendar) {
         await reminderClient.requestRefresh(refreshAt)
       }

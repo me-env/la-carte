@@ -47,6 +47,7 @@ struct StudyScreenStateTests {
       $0.ladder = Ladder(stats: .plain)
       $0.isProvisional = false
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.finish()
 
     #expect(
@@ -68,6 +69,7 @@ struct StudyScreenStateTests {
       $0.isProvisional = false
       $0.cards = IdentifiedArray(uniqueElements: self.cards.dropFirst())
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.finish()
 
     #expect(
@@ -125,18 +127,22 @@ struct StudyScreenStateTests {
 
     await store.send(.onAppear)
     await store.receive(\.queueResponse)
+    await store.receive(\.delegate.statsLoaded)
     for action: StudyFeature.Action in [.scenePhaseChanged(.active), .deckChanged, .autoRefreshFired, .retryButtonTapped] {
       await store.send(action)
       await store.receive(\.queueResponse)
+      await store.receive(\.delegate.statsLoaded)
     }
     await store.send(.revealTapped)
     await store.send(.ratingTapped(.good))
     await store.receive(\.reviewResponse)
     await store.receive(\.queueResponse)
+    await store.receive(\.delegate.statsLoaded)
     await store.send(.backSwiped)
     await store.send(.ratingTapped(.again))
     await store.receive(\.rerateResponse)
     await store.receive(\.queueResponse)
+    await store.receive(\.delegate.statsLoaded)
     await store.finish()
 
     let triggers = logged.value.compactMap { activity -> Activity.LoadTrigger? in
@@ -146,12 +152,15 @@ struct StudyScreenStateTests {
     #expect(triggers == [.appear, .foreground, .deckChanged, .autoRefresh, .retry, .rating, .other])
   }
 
-  /// Launch's `.active` replaces the load `onAppear` started: the load keeps `appear`, timed from `onAppear`.
-  @Test func aLoadReplacingOneInFlightKeepsItsTriggerAndStart() async {
+  /// Backlog 167: launch's `.active` lets the load `onAppear` started answer, so `/cards/due` goes out once; the load
+  /// keeps `appear`, timed from `onAppear` (spec 060).
+  @Test func launchSendsOneQueueLoadForAppearAndActive() async {
     let clock = TestClock()
+    let requests = LockIsolated(0)
     let (store, logged) = makeStore { [cards] in
       $0.continuousClock = clock
       $0.apiClient.dueCards = { _ in
+        requests.withValue { $0 += 1 }
         try await clock.sleep(for: .seconds(1))
         return cards
       }
@@ -167,9 +176,11 @@ struct StudyScreenStateTests {
       $0.cards = IdentifiedArray(uniqueElements: self.cards)
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.finish()
 
     #expect(fetchedEvents(logged.value) == [fetched(ms: 340, trigger: .appear, changed: true)])
+    #expect(requests.value == 1)
   }
 
   /// A finished load is not replaced: the next `.active` is its own load.
@@ -185,6 +196,7 @@ struct StudyScreenStateTests {
     now.withValue { $0 += 60 }
     await store.send(.scenePhaseChanged(.active))
     await store.receive(\.queueResponse)
+    await store.receive(\.delegate.statsLoaded)
     await store.finish()
 
     #expect(
@@ -218,6 +230,7 @@ struct StudyScreenStateTests {
       $0.cards = IdentifiedArray(uniqueElements: self.cards)
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.finish()
 
     #expect(
@@ -258,6 +271,7 @@ struct StudyScreenStateTests {
       $0.cards = IdentifiedArray(uniqueElements: self.cards)
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   /// The last queue on screen at launch (spec 040): the fixtures, studying, provisional.

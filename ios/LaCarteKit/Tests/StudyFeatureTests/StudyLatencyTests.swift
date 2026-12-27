@@ -36,6 +36,7 @@ struct StudyLatencyTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
     now.withValue { $0 += 0.04 }
     await store.send(.cardAppeared(cards[1].id))
     await store.finish()
@@ -78,6 +79,7 @@ struct StudyLatencyTests {
       $0.phase = .caughtUp(nextDue: nil)
       $0.curves = CurvesFeature.State()
     }
+    await store.receive(\.delegate.statsLoaded)
     now.withValue { $0 += 0.03 }
     await store.send(.caughtUpAppeared)
     await store.skipInFlightEffects()
@@ -116,6 +118,7 @@ struct StudyLatencyTests {
       $0.ladder = Ladder(stats: .plain)
       $0.cards = [self.cards[1]]
     }
+    await store.receive(\.delegate.statsLoaded)
     now.withValue { $0 += 0.02 }
     await store.send(.cardAppeared(cards[1].id))
     await store.finish()
@@ -155,6 +158,7 @@ struct StudyLatencyTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
     now.withValue { $0 += 0.01 }
     await store.send(.cardAppeared(cards[1].id))
     await store.finish()
@@ -227,6 +231,7 @@ struct StudyLatencyTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.send(.scenePhaseChanged(.background))
     await store.send(.cardAppeared(cards[1].id))
     await store.finish()
@@ -251,6 +256,7 @@ struct StudyLatencyTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
     now.withValue { $0 += 60.001 }
     await store.send(.cardAppeared(cards[1].id))
     await store.finish()
@@ -269,9 +275,11 @@ struct StudyLatencyTests {
       $0.cards = IdentifiedArray(uniqueElements: self.cards)
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.send(.cardAppeared(cards[0].id))
     await store.send(.deckChanged)
     await store.receive(\.queueResponse)
+    await store.receive(\.delegate.statsLoaded)
     await store.send(.cardAppeared(cards[0].id))
     await store.finish()
 

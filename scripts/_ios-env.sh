@@ -106,13 +106,37 @@ sim_to_image() {  # <udid>
   rm -f "$dev"; mkdir "$dev"
   sim_attach "$1" && cp "$src/device.plist" "$dev/" && xcrun simctl erase "$1" && rm -rf "$src"
 }
-sim_named() {  # <runtime id> <name>: UDIDs of the available devices with that name, sorted (one per line); 124 if
-  local json  # simctl didn't answer (never read that as "no such device": callers would create a duplicate)
-  json="$(bounded 60 xcrun simctl list devices -j)" || return 124
+sim_named() {  # <runtime id> <name> [all]: UDIDs of the available devices with that name, sorted (one per line); with
+  local json  # "all", unavailable ones too. 124 if simctl didn't answer (never read that as "no such device": callers
+  json="$(bounded 60 xcrun simctl list devices -j)" || return 124   # would create a duplicate)
   echo "$json" | python3 -I -c '
 import json, sys
 devices = json.load(sys.stdin)["devices"].get(sys.argv[1], [])
-print("\n".join(sorted(d["udid"] for d in devices if d["name"] == sys.argv[2] and d["isAvailable"])))' "$1" "$2"
+print("\n".join(sorted(d["udid"] for d in devices if d["name"] == sys.argv[2] and (d["isAvailable"] or sys.argv[3]))))' \
+    "$1" "$2" "${3:-}"
+}
+sim_runtime() {  # <OS: latest or a version like 26.5>: its iOS runtime id; empty if not installed; 124 if simctl hung
+  local rts
+  rts="$(bounded 60 xcrun simctl list runtimes)" || return 124
+  if [ "$1" = latest ]; then
+    echo "$rts" | sed -n 's/^iOS \([0-9.]*\) .* - \(com\.apple\.[^ ]*\).*/\1 \2/p' | sort -t. -k1,1n -k2,2n | tail -1 | cut -d' ' -f2
+  else
+    echo "$rts" | sed -n "s/^iOS ${1//./\\.} .* - \(com\.apple\.[^ ]*\).*/\1/p" | head -1
+  fi
+}
+# sim_dest <name>: an xcodebuild -destination for that device on $OS, by UDID (lowest one if the name is taken twice,
+# with a warning), so a duplicate name never breaks a build ("multiple devices matched", 2026-12-27). Falls back to
+# the name form (CI, simctl hung, device not created yet: xcodebuild then says what's missing).
+sim_dest() {
+  local rt u
+  if [ -z "${CI:-}" ] && rt="$(sim_runtime "$OS")" && [ -n "$rt" ] && u="$(sim_named "$rt" "$1")" && [ -n "$u" ]; then
+    if [ "$(echo "$u" | wc -l)" -gt 1 ]; then
+      echo "⚠️  $(echo $u | wc -w | tr -d ' ') simulators named $1 ($(echo $u | tr ' ' ',')): using $(echo "$u" | head -1) (docs/dev-velocity.md, \"Duplicate devices\")" >&2
+    fi
+    echo "platform=iOS Simulator,id=$(echo "$u" | head -1)"
+  else
+    echo "platform=iOS Simulator,name=$1,OS=$OS"
+  fi
 }
 # Create a simulator (prints its UDID), move it into its image on LA_CARTE_SIM_DEVICES (if set) and boot it once, so
 # its first-boot work happens now and not in a test run. Call it while holding the device's lock.
@@ -123,6 +147,15 @@ sim_create() {  # <name> <device type> <runtime id>
   if [ -n "${LA_CARTE_SIM_DEVICES:-}" ] && [ -n "$(LA_CARTE_SIM_DEVICES="$LA_CARTE_SIM_DEVICES" \
       SIM_DEVICES_DIR="$SIM_DEVICES_DIR" "$ROOT/scripts/_sim-service.sh" --missing)" ]; then
     echo "❌ not creating $1: CoreSimulatorService doesn't list some mounted simulator images yet (it started before they were mounted), so $1 may exist already. See the warning above; docs/dev-velocity.md" >&2
+    return 1
+  fi
+  # A device of that name that is listed but unavailable (its runtime not ready, e.g. while Xcode installs or remounts
+  # it) comes back once the runtime does: creating one now made a second copy of every device (2026-12-19).
+  local any
+  any="$(sim_named "$3" "$1" all)" || return 1
+  if [ -n "$any" ]; then
+    echo "❌ not creating $1: $(echo $any | tr ' ' ',') has that name on $3 but is unavailable (runtime not ready?)." \
+      "Wait for 'xcrun simctl runtime list' to show it Ready; docs/dev-velocity.md, \"Duplicate devices\"" >&2
     return 1
   fi
   udid="$(xcrun simctl create "$1" "$2" "$3")" || return 1

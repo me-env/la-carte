@@ -84,6 +84,7 @@ struct StudyPlaceTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   /// AC 21: the current and the next card share their network's map: one request for both.
@@ -125,6 +126,7 @@ struct StudyPlaceTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
     #expect(requests.value == [laDefense.transit?.place?.networkId])
   }
 
