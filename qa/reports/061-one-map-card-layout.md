@@ -1,58 +1,81 @@
 # QA 061: one map-card layout, Revision 1
 
-Verdict: **FAIL** (5 app bugs, below). The R1 layout itself is right on both platforms: one fixed block, the same y
-on every map card, "?" in the name row, nothing moves on reveal, `study.front` present.
+Verdict: **FAIL** (round 3, 2026-12-27). Round 2's five bugs are fixed on both platforms. One N5 gap is left on the
+web (bug 1). Bug 2 is an iOS gesture bug that is **already on main**, so it is not a 061 regression; the manager
+decides whether it blocks.
 
-Tree: `qa/061` = main + `feat/061-ios` fb8a7c7b + `feat/061-web` 61e7bb78 + spec `design/map-card-layout` e296d59.
-Runs (all on that tree unless noted):
-- iOS `scripts/ios-ui-test.sh --split 061-mock` (PlaceMap, StationMap, GeoMap, Transit, Marketing/testMarketing_5_appStore):
-  22 passed, 6 failed, 4 skipped (`_liveAPI`). 4 of the 6 were a test-side check of mine (removed); rerun of those 4
-  as `061-mock-b`: 2 passed, 2 failed (bugs 2 and 4). Remaining iOS failures: bugs 1, 2, 4.
-- iOS baseline on main 50c4f7f2, `061-geo-main`: `testGeo_tour` 1 passed (76.7 s).
-- Web `scripts/web-e2e.sh 061-web-final` (place, geo, station-map, transit, large-screen, map-card-stage, tap-edit;
-  Chromium + WebKit): 190 passed, 34 failed, 42 skipped. 12 of the 34 (`mapFade_*_lines_*`) are the 049 square's
-  unmasked roundels/labels, accepted by the manager (2026-12-25): the check is now logged, not asserted, and
-  `061-web-lines` reran them: 12 passed. Remaining web failures: bugs 3 and 5 (22 tests).
-- Earlier web runs by the QA sub-agent: `061-web` (six specs), `061-web-full` (whole web suite: 779 passed, 34 failed,
-  the same 34); `tapEdit_stationNotEditable` passes on main (`--baseline main`).
-- Not run this round: `scripts/e2e.sh` (the 4 `_liveAPI` tests), the full iOS suite (CI), iPhone SE (AC7: no SE in
-  the UI pool).
+Tree: `qa/061` = round 2 + `feat/061-ios` 01884c6b, then 3a0621e8 (after code review) + `feat/061-web` f37f7c1f +
+origin/main ab51246b. Simulator: iPhone 17 Pro, iOS 27. Pool simulators picked by UDID with no trouble.
 
-## App bugs
+## Runs
 
-1. **iOS, AC8a: the back swipe from the screen edge (x = 0) over a zoomed full-width map pans the map instead of
-   showing the past card.** Place card (Châtelet, pinch ×6, drag x 0 → 0.7 W at mid-screen) and 052 zoom card
-   (Châtelet, pinch ×2, same drag): no `study.rated`. Tests: `PlaceMapUITests.swift:270`,
-   `StationMapUITests.swift:431`, 3 of 3 runs. Geo cards' x = 0 swipe works. Likely cause: the 20 pt
-   `backSwipeEdge()` strip is attached before the map is widened by `-Spacing.m`, so it sits 16–36 pt in:
-   `ios/LaCarteKit/Sources/StudyFeature/StudyCardView.swift:649` (inside `PlaceMapSlot`, widened by
-   `mapCardFrame()` at `ios/LaCarteKit/Sources/DesignSystem/PlaceMap.swift:220` / `GeoMap.swift:105`) and
-   `StudyCardView.swift:591-593` (052: `.backSwipeEdge()` then `.padding(.horizontal, -Theme.Spacing.m)`).
-2. **iOS, AC6 / N4: the revealed place card's reframe reaches the outermost column.** `testPlace_study`, wrong-pick
-   reveal: right edge at (401.5, 349.2) is (248, 249, 240), paper (249, 250, 245). `PlaceMapUITests.swift:150`, 3 of 3
-   runs. Small, but the outermost column must be paper (the front passes).
-3. **iOS + web, AC6 / N5: edge roundels within 24 of the frame edge, half inside the 40 fade** (the iOS engineer's
-   note; a design question for design-lead whether the rule or the walk changes).
-   - iOS, Châtelet 052 front, 402 × 340 (`qa/screenshots/061-mock/study-map-zoom-front-light.png`, full screen):
-     roundel "5" box x 366.7–386.7, 15.3 pt from the right edge, centre 25.3 in (outside `inner`); "10" box bottom
-     624.6, 21.7 pt from the frame bottom 646.3. Both render partly faded. The unit table
-     `StationMapZoomTests.chateletRoundelsOnEveryFrame` codifies these lines; placement:
-     `ios/LaCarteKit/Sources/DesignSystem/PlaceMapViewport.swift:522-528`, `StationMapLayout.swift:94`.
-   - Web: Châtelet 390 "5" 9.3 px, "10" 21.6; 1440 "8" 20.4, "14" 21.3; lines map revealed "4" 20.6 (390) / 15.5
-     (1280 × 800). Candidates at and 10 px outside `inner` with a frame-inset-2 validity check:
-     `web/src/lib/transitMap.ts:349-350`, `:372`, `:650`. Tests `map_roundels_*` (8), `mapStage_*` (12).
-     Screens: `qa/screenshots/061-web-final/web/chromium/web-study-mapstage-station-front-390-light.png`,
-     `…/web-study-mapstage-lines-revealed-1280-light.png`.
-4. **iOS regression: the app hangs after a left-edge swipe while a location pin is held.** Geo mock, Eiffel Tower
-   place-it card: tap its point (pin, held), swipe from x = 0 → 0.7 W: the main thread is busy > 30 s and every query
-   times out ("Checking existence of study.rated", retries at +31 s, +62 s). `GeoMapUITests.testGeo_tour`, 2 of 2 on
-   fb8a7c7b (and once on ca8b01a9); passes on main in 76.7 s. Logs: `qa/screenshots/061-mock-b/logs/GeoMapUITests_testGeo_tour.txt`.
-5. **Web regression: double-click on a revealed hidden-station name no longer opens the quick report** (050 #22).
-   Import Paris line 1 (`neighbours`, `lines`), La Défense's map card, Space, double-click `study.back`
-   "La Défense" (now in the name row): `dialog[aria-label='Menu']` stays hidden. `tap-edit.spec.ts:379`, both
-   browsers; passes on main. Handler `web/src/components/CardFace.svelte:96-102`.
+| Run | What | Result |
+|---|---|---|
+| `qa/screenshots/061-r3-final/` | iOS `--split` on 3a0621e8: PlaceMap, StationMap, GeoMap, Transit, Marketing `testMarketing_5_appStore`, Rerate | 38 passed, 1 failed (my new `testRerate_edgeStripPansAndTaps`, see bug 2), 5 skipped (`_liveAPI`) |
+| `qa/screenshots/061-r3-mock/` | the same set on 01884c6b | 38 passed, 1 failed (my test's wrong assumption, fixed), 5 skipped |
+| `061-r3-iter`, `061-r3-rerate` | `testRerate_edgeSwipesOtherSpeeds` repeated on 3a0621e8 (`-test-iterations`) | 1 failure in 6, then 2 in 5 (bug 2) |
+| `061-base-iter` (main ab51246b, scratch worktree, removed) | the same test × 8 on main | 1 failure in 8: the same line, so it is already on main |
+| `qa/screenshots/061-r3-web/web/` | web: place, geo, station-map, transit, large-screen, map-card-stage, tap-edit; Chromium + WebKit | 208 passed, 16 failed, 42 skipped. 8 failures were stale N12 fixtures (updated). 8 are bug 1 |
+| `061-r3-web-c` | `map_roundels_*` after the fixture update | 8 passed |
 
-## Measured
+Not run: `scripts/e2e.sh` (the 4 `_liveAPI` tests), the full iOS suite (CI), iPhone SE (AC 7, there is no SE in the UI pool).
+
+## Round-2 bugs: re-check
+
+| R2 bug | Result | Evidence |
+|---|---|---|
+| 1. AC 8a back swipe over a zoomed full-width map | **Fixed.** Works from x = 0 and from 10 pt in, on the place card (×6) and the 052 zoom card (×2) | `testPlace_edgeSwipeOverFullWidthMap`, `testStationMap_edgeSwipeOverFullWidthZoomMap` pass; `061-r3-final/study-place-edge-past-10pt-light.png`, `study-map-edge-past-10pt-light.png` |
+| Manager decision: the back pan starts anywhere in the 20 pt strip, on every screen | **Pass.** Basic card: the back pan works from 10 pt in. The forward pan works from 10 pt inside the right edge, and also over a zoomed past place map. A tap 10 pt in from either edge reveals the card and never navigates. A downward drag in the strip is the rating drag (019), not the back pan. A drag from 40 pt in is the rating drag. Place map: taps at x 10 and 392 don't navigate and don't pick (there was no station under them at 100 %) | new `testRerate_edgeStripPansAndTaps`; the forward-pan and edge-tap steps added to `testPlace_edgeSwipeOverFullWidthMap`; `061-r3-final/study-place-edge-taps-light.png`, `study-edge-tap-left-light.png` |
+| 2. AC 6 paper edge after the reveal reframe | **Fixed** | `testPlace_study` passes (9 points per side). Full screen: `061-r3-final/study-place-wrong-light.png` (edges fade to paper; the "1" roundel is 41 pt from the right edge; NOTRE-DAME is 25 pt from the bottom) |
+| 3. N5 roundels / labels (iOS) | **Fixed.** Every map roundel box is ≥ 41 pt from every frame edge (inside `inner`). Labels are ≥ 24 pt | measured on full screens (roundel boxes from their fill colour): `061-r3-mock/study-map-zoom-front-light.png` (Châtelet: "1" right 41.0, "7" bottom 42.6, "3" top 42.7) and `study-map-shared-zoom-front-dark.png` (Grands Boulevards: "12" left 42.3, "11" bottom 41.0) |
+| 3. N5 (web) | **Fixed on the 052 zoom card** (roundels ≥ 40.7 px, labels ≥ 33.5 px, all sizes, both browsers). **Not on the 049 lines-map square from `md`: bug 1** | `mapStage_*` clearance notes; `061-r3-web/web/chromium/web-study-mapstage-station-front-390-light.png` |
+| 4. `testGeo_tour` hang | **Fixed:** passes in both iOS runs | `061-r3-final/logs/GeoMapUITests_testGeo_tour.txt` |
+| 5. Web double-click on the revealed name opens the quick report | **Fixed:** `tap-edit` passes in both browsers | `061-r3-web` |
+
+The R1 layout checks still pass on both platforms: one fixed block, nothing moves on reveal, "?" in the name row,
+40 fades (`mapStage_*`, `mapFade_*`, and the iOS `assertNameRow` / map-card block checks).
+
+## Bugs
+
+1. **Web, N5: on the 049 static square (the lines map), roundels are placed 40 viewBox units in, not 40 px of screen.**
+   From `md` the square is drawn at 255.9 px (1280 × 800) or 295.9 px (1280 × 900), so the 40 shrinks. Repro: import
+   Paris, open Châtelet's `lines` map card at 1280 × 800 and reveal. Roundel "1" is 30.7 px and "11" is 32.1 px from
+   the square's edge (at 1280 × 900: 35.5 and 37.1). N5 asks for every roundel box inside `inner` = the frame inset by
+   40 in screen units. Chromium and WebKit, light and dark: `map-card-stage.spec.ts` `mapStage_1280_*` and
+   `mapStage_1280x900_*` (8 tests). Screen: `qa/screenshots/061-r3-web/web/chromium/web-study-mapstage-lines-revealed-1280-light.png`.
+   Cause: `web/src/lib/transitMap.ts:403` (`inner` = `feather` in the 340 viewBox). `placeInset` 24
+   (`transitMap.ts:42`, used at `:613`) has the same unit problem: about 18 px at 255.9. Labels measure ≥ 27.8 px
+   today, but only by luck. At 390 the square is 340 px and passes. The zoom card (`PlaceMap.svelte`) is right.
+2. **iOS (already on main, not a 061 regression): after a back swipe and a forward swipe on a revealed live card, a
+   tap on Forgot can be ignored for good.** Repro, mock deck: rate "serendipity" Got it, reveal "la carte", swipe back
+   from x = 0, swipe forward from the right edge (card comes back revealed), tap `study.rate.again`. The screen stays
+   on "la carte", revealed, with Forgot and Got it showing (recording frame
+   `qa/screenshots/061-r3-rerate/recordings/testRerate_edgeSwipesOtherSpeeds.mp4` at 8.5 s; nothing changes after the
+   tap at 9.2 s, through 19 s). Waiting 0.8 s before the tap doesn't help, so this is not test timing. It failed
+   1 run in 8 on main ab51246b, 1 in 6 and 2 in 5 on 3a0621e8 (and the engineer's 1 in 3), all at
+   `RerateUITests.swift:162` (now :165). Probably related: in `testRerate_edgeStripPansAndTaps`, after a back pan and
+   a forward pan from 10 pt in and a reveal by a tap 10 pt inside the right edge, a downward rating drag 0.4 s later
+   was ignored 7 of 7 times on 3a0621e8. It rates every time after a 1 s pause, and right after a plain reveal on
+   both main and the branch. The test now waits 1 s there and says so. I could not tell which line is at fault.
+   Where to start: the rating pan waits for both edge pans (`ios/LaCarteKit/Sources/StudyFeature/RatingPan.swift:74`),
+   the edge pan's start bookkeeping (`BackSwipe.swift:167`), and `PopLayer` hit-testing
+   (`BackSwipe.swift:78`).
+
+## Visual review (full screens)
+
+Looked at: `061-r3-mock/study-map-zoom-front-light.png`, `study-map-shared-zoom-front-dark.png`,
+`061-r3-final/study-place-wrong-light.png`, `061-r3-web/web/chromium/web-study-mapstage-station-front-390-light.png`,
+`web-study-mapstage-lines-revealed-1280-light.png`. Light and dark both read well. Edges fade to paper. No roundel
+reads as clipped on iOS or on the web zoom card.
+- **PLACE VENDÔME (R2 note): resolved.** On iOS the Grands Boulevards zoom front now shows only "Opéra" (landmarks too
+  close to an edge are dropped, per N5). On the web, N12's Louvre landmark is dropped too (WebKit shows GRAND PALAIS
+  instead). The test no longer requires Louvre, because N5 allows the drop.
+- **Floating "?" (R2 note): unchanged, by design.** The "?" still sits 84 pt above the map with the empty, reserved
+  badge row between them (N2). It reads a little detached on the hidden-station and name-it fronts. This is a
+  design-lead question, not a bug.
+- Web lines map at 1280: roundels "1" and "11" sit in the outer part of the fade (bug 1).
+
+## Measured (round 2, still valid)
 
 iOS, iPhone 17 Pro 402 × 874, light and dark identical (element frames from the test logs):
 
@@ -90,20 +113,19 @@ Web, Chromium and WebKit, light and dark, all five cards, front and revealed (CS
 - N12 web: Châtelet 390 × 340: 1, 4, 7, 11, 14, 3, 5, 8, 10; 640 × 295.9: 1, 4, 7, 11, 14, 3, 5, 8, 9, 10. Grands
   Boulevards: 8, 9, 1, 3, 4, 5, 7, 11, 12, 14 on both (line 7 present).
 
-## Visual review (full screens)
-
-Looked at: `061-mock/study-place-front-light.png`, `study-map-zoom-front-light.png`, `study-linesmap-front-dark.png`,
-`study-geo-name-front-light.png`, `061-mock-b/study-map-shared-zoom-front-dark.png`, and the web sub-agent's
-390/1280 grids. Name, badges, map and result line up across cards in both schemes; dark reads well.
-- Bug 3's edge roundels read as clipped/faded badges (052 front "5", "10").
-- The "?" sits 84 above the map with an empty badge row between: by design (N2), but it floats; worth a design-lead
-  look (web `large-screen` §15 gap rule now counts the reserved badge row as a band).
-- Grands Boulevards 052 front: the landmark label "PLACE VENDÔME" starts ≈ 11 pt from the left edge, inside the fade
-  (N5 names station names only).
-
-## Test changes this round
+## Test changes, round 2
 
 iOS: `Support.swift` (`MapCardStage` block constants, `assertNameRow`, `study.card` in `assertStudyFront`),
 `StationMapUITests` (N3 "?" in the name row, lines name row), `GeoMapUITests` (name row, name-it "?" and answer in the
 name row, `study.back` only revealed), `PlaceMapUITests` (name row). Web: `map-card-stage`, `place`, `station-map`,
 `geo`, `large-screen`, `tap-edit` specs (sub-agent), lines-map mask check logged per the manager decision.
+
+## Test changes, round 3
+
+- Web `map-card-stage.spec.ts`, `station-map.spec.ts`: N5 is now "every roundel box inside `inner` (≥ 40 px from each
+  edge), every name or landmark box ≥ 24 px". N12's Châtelet lists were re-derived (390 × 340: 1, 4, 7, 11, 14, 3, 10;
+  640 × 296: 1, 4, 7, 11, 14, 3, 5, 8, 9). Grands Boulevards is unchanged and keeps line 7. Louvre is logged instead
+  of required.
+- iOS `RerateUITests.testRerate_edgeStripPansAndTaps` (new, in the existing Rerate class/shard): pans and taps in the
+  20 pt strip. `PlaceMapUITests.testPlace_edgeSwipeOverFullWidthMap`: forward pan from 10 pt inside the right edge
+  over the past zoomed map, and edge taps on the live map.

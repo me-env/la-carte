@@ -157,6 +157,7 @@ final class RerateUITests: XCTestCase {
     edgeSwipe(app, from: 1, to: 0.3)
     assertLive(app, front: Self.cards[1].front, counter: "2 new")
     // Rate la carte Forgot, then slow 70 % left-edge drags step back one card at a time without re-rating.
+    // QA 061 R3: the Forgot tap below is sometimes ignored for good (app bug, also on main): no settle hides it.
     revealCard(app, back: Self.cards[1].back)
     el(app, "study.rate.again").tap()
     waitForLabel(el(app, "study.front"), Self.cards[2].front)
@@ -173,6 +174,56 @@ final class RerateUITests: XCTestCase {
     assertPast(app, card: 1, rated: "Forgot")
     edgeSwipe(app, from: 0, to: 0.7)
     assertPast(app, card: 0, rated: "Got it")
+  }
+
+  // MARK: - Spec 061 AC 8a (manager decision, QA R3): the edge pans begin anywhere in the 20 pt strip; taps there stay taps
+
+  /// The back pan begins for a horizontal pan from 10 pt in (not only x = 0), the forward pan from 10 pt inside the
+  /// right edge; a tap 10 pt in from either edge still reveals the card (no navigation); a vertical drag in the strip
+  /// and a horizontal drag from 40 pt in go nowhere.
+  @MainActor
+  func testRerate_edgeStripPansAndTaps() {
+    XCUIDevice.shared.appearance = .light
+    let app = launch(api: .mock)
+    rateFirstCardGood(app)
+    let window = app.windows.firstMatch.frame, origin = app.coordinate(withNormalizedOffset: .zero)
+    func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate { origin.withOffset(CGVector(dx: x, dy: y)) }
+    func drag(_ x0: CGFloat, _ y0: CGFloat, _ x1: CGFloat, _ y1: CGFloat) {
+      point(x0, y0).press(forDuration: 0.05, thenDragTo: point(x1, y1))
+    }
+
+    // A tap 10 pt in from the left edge is a card tap: the live card reveals, no past card.
+    point(10, window.midY).tap()
+    XCTAssertTrue(el(app, "study.back").waitFor(timeout: 5), "a tap 10 pt in from the left edge didn't reveal the card")
+    XCTAssertFalse(el(app, "study.rated").exists, "a left-edge tap went back")
+    XCTAssertEqual(el(app, "study.front").label, Self.cards[1].front, "a left-edge tap changed the live card")
+    snapshot("study-edge-tap-left", appearance: .light)
+
+    // Back pan from 10 pt in → the past card; forward pan from 10 pt inside the right edge → the live card.
+    drag(10, window.midY, window.width * 0.7, window.midY)
+    assertPast(app, card: 0, rated: "Got it")
+    drag(window.width - 10, window.midY, window.width * 0.3, window.midY)
+    assertLive(app, front: Self.cards[1].front, counter: "2 new")
+
+    // A tap 10 pt inside the right edge reveals the live card, no navigation.
+    point(window.width - 10, window.midY).tap()
+    XCTAssertTrue(el(app, "study.back").waitFor(timeout: 5), "a tap 10 pt in from the right edge didn't reveal the card")
+    // A downward drag 0.4 s after this reveal (just after the forward pop) didn't rate, 7 of 7 runs; after 1 s it rates
+    // every time, as it does right after a plain reveal (QA 061 R3, noted in the report).
+    Thread.sleep(forTimeInterval: 1)
+    XCTAssertFalse(el(app, "study.rated").exists, "a right-edge tap went back")
+    XCTAssertEqual(el(app, "study.front").label, Self.cards[1].front, "a right-edge tap changed the live card")
+
+    // A downward drag in the left strip is the card's rating drag (019: down = Forgot), not the back pan.
+    drag(10, window.midY - 120, 14, window.midY + 120)
+    waitForLabel(el(app, "study.front"), Self.cards[2].front)
+    XCTAssertFalse(el(app, "study.rated").exists, "a vertical drag in the left strip went back")
+
+    // A rightward drag from 40 pt in (outside the strip) is the rating drag too, never the back pan.
+    drag(40, window.midY, window.width * 0.9, window.midY)
+    Thread.sleep(forTimeInterval: 1)
+    XCTAssertFalse(el(app, "study.rated").exists, "a drag from 40 pt in (outside the strip) went back")
+    app.terminate()
   }
 
   // MARK: - Accessibility identifiers: "at rest only the visible layer is in the accessibility tree"

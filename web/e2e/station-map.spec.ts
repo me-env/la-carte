@@ -1003,12 +1003,12 @@ function expectRoundelRules(scene: Awaited<ReturnType<typeof roundelScene>>, ser
 }
 
 /** N12's B lists (052 start framing), placement order, keyed by the frame drawn (spec 061 N5: re-derived for the
- *  map card's bleed frames, 390 × 340 at 390 × 844 and the column's 640 × 295.9 at 1440 × 900; QA 061 R1, both
- *  browsers, macOS fonts). Grands Boulevards keeps line 7 on both (057 AC 14, the roundel the 061 branch had lost). */
+ *  map card's bleed frames, 390 × 340 at 390 × 844 and the column's 640 × 295.9 at 1440 × 900; QA 061 R3 with every
+ *  roundel inside `inner`, both browsers, macOS fonts: Châtelet drops 5 and 8 at 390, 10 at 640). Grands Boulevards keeps line 7 on both (057 AC 14, the roundel the 061 branch had lost). */
 const N12: Record<"Châtelet" | "Grands Boulevards", Record<string, string[]> & { served: string[] }> = {
   Châtelet: {
-    "390x340": ["1", "4", "7", "11", "14", "3", "5", "8", "10"],
-    "640x296": ["1", "4", "7", "11", "14", "3", "5", "8", "9", "10"],
+    "390x340": ["1", "4", "7", "11", "14", "3", "10"],
+    "640x296": ["1", "4", "7", "11", "14", "3", "5", "8", "9"],
     served: ["1", "4", "7", "11", "14"],
   },
   "Grands Boulevards": {
@@ -1018,8 +1018,8 @@ const N12: Record<"Châtelet" | "Grands Boulevards", Record<string, string[]> & 
   },
 };
 
-/** Spec 061 AC 6 / N5 on screen: no roundel or station-name box within 24 px of the frame's edges (the smallest
- *  distances are noted: N5's `inner` puts roundels 40 in). */
+/** Spec 061 AC 6 / N5 on screen: every roundel box inside `inner` (the frame inset 40), every station-name or landmark
+ *  box ≥ 24 px from the frame's edges (the smallest distances are noted). */
 async function expectEdgeClearance(page: Page, what: string) {
   const frame = (await id(page, "study.map").boundingBox())!;
   const out: Record<string, number> = {};
@@ -1034,7 +1034,10 @@ async function expectEdgeClearance(page: Page, what: string) {
       );
       out[sel] = Math.min(out[sel] ?? Infinity, Math.round(d * 10) / 10);
       const text = ((await l.textContent()) ?? "").trim();
-      expect.soft(d, `${what}: ${sel} '${text}' ${d.toFixed(1)} px from the edge (≥ 24)`).toBeGreaterThanOrEqual(23.5);
+      const need = sel === "study.map.roundel" ? 40 : 24;
+      expect
+        .soft(d, `${what}: ${sel} '${text}' ${d.toFixed(1)} px from the edge (≥ ${need})`)
+        .toBeGreaterThanOrEqual(need - 0.5);
     }
   note(`${what} edge clearance (px)`, JSON.stringify(out));
 }
@@ -1050,7 +1053,7 @@ for (const size of sizes) {
         allowConsole: webkitShot,
       });
 
-      test(`map_roundels_${size.width}_${scheme}: N12's roundels on Châtelet (14) and Grands Boulevards (7, Opéra, Louvre) (057 AC 14)`, async ({
+      test(`map_roundels_${size.width}_${scheme}: N12's roundels on Châtelet (14) and Grands Boulevards (7, Opéra) (057 AC 14)`, async ({
         page,
         browserName,
       }) => {
@@ -1077,12 +1080,11 @@ for (const size of sizes) {
           if (name === "Grands Boulevards") {
             const names = scene.labels.map((l) => l.text.toLowerCase());
             expect.soft(names, "Grands Boulevards: Opéra named").toContain("opéra");
-            expect
-              .soft(
-                names.some((n) => n.includes("louvre")),
-                "Grands Boulevards: Louvre landmark",
-              )
-              .toBe(true);
+            // N12's Louvre landmark sat in the fade; spec 061 N5 drops a landmark under 24 px from an edge (QA R3).
+            note(
+              `Grands Boulevards landmarks ${browserName} ${size.width}`,
+              names.filter((n) => n !== "opéra").join(", "),
+            );
           }
           await expectCleanLayout(page, `${name} roundels`);
           await shot(

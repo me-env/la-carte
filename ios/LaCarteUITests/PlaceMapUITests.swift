@@ -286,6 +286,21 @@ final class PlaceMapUITests: XCTestCase {
     XCTAssertTrue(el(app, "study.rated").waitFor(timeout: 5), "an edge drag from 10 pt in over the zoomed place map: no past card")
     Thread.sleep(forTimeInterval: 0.6)
     snapshot("study-place-edge-past-10pt", appearance: .light)
+
+    // QA R3 (061 AC 8a, manager decision): the forward pan from 10 pt inside the right edge over the past card's map
+    // returns to the live card; then taps 10 pt in from either edge of the live map are no navigation.
+    origin.withOffset(CGVector(dx: window.width - 10, dy: map.frame.midY))
+      .press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: window.width * 0.3, dy: map.frame.midY)))
+    waitForAbsence(el(app, "study.rated"), "a forward drag from 10 pt inside the right edge over the past map: still past")
+    waitForStation(app, "Châtelet")
+    for x in [10, window.width - 10] {
+      origin.withOffset(CGVector(dx: x, dy: map.frame.midY)).tap()
+      Thread.sleep(forTimeInterval: 0.8)
+      XCTAssertFalse(el(app, "study.rated").exists, "a tap at x \(x) on the map went back")
+      note("edge tap x \(x): pick \(el(app, "study.place.pick").exists), map \(map.value as? String ?? "nil")")
+    }
+    XCTAssertTrue(map.exists && el(app, "study.place.station").label == "Châtelet", "edge taps left the live card")
+    snapshot("study-place-edge-taps", appearance: .light)
     app.terminate()
   }
 

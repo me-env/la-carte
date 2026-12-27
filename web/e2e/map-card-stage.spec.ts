@@ -232,7 +232,8 @@ function numbers(m: Measured) {
   };
 }
 
-/** No roundel or station-name box within 24 px of the map frame's edges (AC 6, N5); returns the smallest distance. */
+/** AC 6 / N5: every roundel box inside `inner` (40 px in), every station-name / landmark box ≥ 24 px from the map
+ *  frame's edges; returns the smallest distance. */
 async function edgeClearance(page: Page, kind: Kind, what: string) {
   const frame = (await boxOf(page, MAP_ID[kind]))!;
   const prefix = MAP_ID[kind];
@@ -261,7 +262,11 @@ async function edgeClearance(page: Page, kind: Kind, what: string) {
       frame.y + frame.height - (b.y + b.height),
     );
     min = Math.min(min, d);
-    expect.soft(d, `${what}: ${it.what} ${r1(d)} px from the frame edge (≥ 24)`).toBeGreaterThanOrEqual(24 - 0.5);
+    // N5 (QA 061 R3): a roundel's whole box inside `inner` (frame inset 40); a name / landmark box ≥ 24 in.
+    const need = it.what.includes(".roundel") ? 40 : 24;
+    expect
+      .soft(d, `${what}: ${it.what} ${r1(d)} px from the frame edge (≥ ${need})`)
+      .toBeGreaterThanOrEqual(need - 0.5);
   }
   return { count: items.length, min: Number.isFinite(min) ? r1(min) : null };
 }
@@ -643,7 +648,9 @@ for (const size of sizes) {
             // Manager decision 2026-12-25: the 049 static square (lines map) keeps its feather on the drawing only; its
             // roundels and labels stay unmasked on both platforms. Logged, not asserted.
             if (kind !== "lines") {
-              expect.soft(outside, `${what} ${state}: drawn over the mask (N4: the mask is the last layer)`).toEqual([]);
+              expect
+                .soft(outside, `${what} ${state}: drawn over the mask (N4: the mask is the last layer)`)
+                .toEqual([]);
             }
             const p = await featherProbe(page, kind, paper, scheme);
             note(`${what} ${state} probe`, JSON.stringify(p));
