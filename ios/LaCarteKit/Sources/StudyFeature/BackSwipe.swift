@@ -108,29 +108,39 @@ struct PopLayer: ViewModifier {
   }
 }
 
-/// A pan from one screen edge, as UIKit's back swipe. Reports the horizontal translation, then the release velocity
-/// (points per second), or nil when the system cancels the pan. The rating drag waits for it to fail (`RatingPan`).
+/// A pan from one screen edge, as UIKit's back swipe, but from anywhere within `Theme.Pop.edge` of it: a thumb lands a
+/// few points in, where a screen-edge pan doesn't start (spec 038, 061 AC 8a). Reports the horizontal translation, then
+/// the release velocity (points per second), or nil when the system cancels the pan. The rating drag waits for it to
+/// fail (`RatingPan`).
 struct EdgePan: UIGestureRecognizerRepresentable {
   var edge: UIRectEdge
   var isEnabled: Bool
   var onChange: (_ translation: CGFloat) -> Void
   var onEnd: (_ velocity: CGFloat?) -> Void
 
-  func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+  /// Begins when the touch went down within `Theme.Pop.edge` of the `edge` of a `width`-wide window and moves mostly
+  /// away from it.
+  static func shouldBegin(edge: UIRectEdge, start: CGFloat, translation: CGPoint, width: CGFloat) -> Bool {
+    let fromEdge = edge == .left ? start : width - start
+    let away = edge == .left ? translation.x : -translation.x
+    return fromEdge < Theme.Pop.edge && away > abs(translation.y)
+  }
 
-  func makeUIGestureRecognizer(context: Context) -> UIScreenEdgePanGestureRecognizer {
-    let pan = UIScreenEdgePanGestureRecognizer()
-    pan.edges = edge
+  func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator(edge: edge) }
+
+  func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+    let pan = UIPanGestureRecognizer()
+    pan.maximumNumberOfTouches = 1
     pan.delegate = context.coordinator
     context.coordinator.isEnabled = isEnabled
     return pan
   }
 
-  func updateUIGestureRecognizer(_ recognizer: UIScreenEdgePanGestureRecognizer, context: Context) {
+  func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
     context.coordinator.isEnabled = isEnabled
   }
 
-  func handleUIGestureRecognizerAction(_ recognizer: UIScreenEdgePanGestureRecognizer, context: Context) {
+  func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
     switch recognizer.state {
     case .began, .changed:
       onChange(recognizer.translation(in: recognizer.view).x)
@@ -145,8 +155,22 @@ struct EdgePan: UIGestureRecognizerRepresentable {
 
   /// Off through `shouldBegin`, not `isEnabled`: a pan that fails at once lets the rating drag that waits for it go.
   final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    let edge: UIRectEdge
     var isEnabled = false
+    /// Where the first touch went down, in the window: when the pan asks to begin, its translation doesn't reach back
+    /// there. A later finger (a pinch's second) doesn't move it.
+    private var start: CGFloat = 0
 
-    func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool { isEnabled }
+    init(edge: UIRectEdge) { self.edge = edge }
+
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+      if recognizer.numberOfTouches == 0 { start = touch.location(in: touch.window).x }
+      return true
+    }
+
+    func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+      guard isEnabled, let pan = recognizer as? UIPanGestureRecognizer, let window = pan.view?.window else { return false }
+      return EdgePan.shouldBegin(edge: edge, start: start, translation: pan.translation(in: window), width: window.bounds.width)
+    }
   }
 }

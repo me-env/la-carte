@@ -97,11 +97,10 @@ extension PlaceMap {
     /// The reveal framing's margin (spec 057 N4): `framingMargin`, less in a small clear area, so the room left around
     /// the centre is never negative.
     var revealMargin: CGFloat { min(Self.framingMargin, min(clear.width, clear.height) / 4) }
-    /// Where landmark labels must lie (spec 057 N10): with fades, `placeFadeMin` inside the frame, a fade included (a
-    /// landmark there keeps its label); without, `placeLabelInset` inside it.
+    /// Where landmark labels must lie (spec 057 N10, 061 N5): `placeLandmarkInset` inside the frame, a fade included (a
+    /// landmark there keeps its label). Every map fades, a station map card's drawing too.
     var landmarkBounds: CGRect {
-      let inset = insets == EdgeInsets() ? Theme.Station.placeLabelInset : Theme.Station.placeFadeMin
-      return CGRect(origin: .zero, size: size).insetBy(dx: inset, dy: inset)
+      CGRect(origin: .zero, size: size).insetBy(dx: Theme.Station.placeLandmarkInset, dy: Theme.Station.placeLandmarkInset)
     }
 
     func point(_ x: Double, _ y: Double) -> CGPoint {
@@ -146,16 +145,6 @@ extension PlaceMap {
       }
       next.center = CGPoint(x: limit(center.x, mid.x, size.width), y: limit(center.y, mid.y, size.height))
       return next
-    }
-
-    /// A place map's fades in a `frame` with these `nominal` ones (spec 057 N4, N8): the top and bottom shrink with a
-    /// short frame, to `max(placeFadeMin, placeFadeFraction · height)`; the sides stay nominal.
-    public static func fades(in frame: CGSize, nominal: EdgeInsets) -> EdgeInsets {
-      let short = max(Theme.Station.placeFadeMin, Theme.Station.placeFadeFraction * frame.height)
-      var fades = nominal
-      fades.top = min(fades.top, short)
-      fades.bottom = min(fades.bottom, short)
-      return fades
     }
 
     /// A place card's start view (spec 057 N15): centred on the fitted centre, zoomed until the base's ±1.6 square
@@ -434,7 +423,7 @@ extension PlaceMap {
   // The station map card's names (spec 052 "Design notes", the same as the web's), all in frame points, from
   // `placeMinPlaceZoom` on, nearest the target first. A name's dot must lie inside the frame, `placeLabelClearance` off
   // the target's box. Its sides are 051's eight boxes, those facing away from the target first (within 90°), each half
-  // in 051's order. A side is valid when it is (a) inside the frame inset by `placeLabelInset`; (b) `placeLabelClearance`
+  // in 051's order. A side is valid when it is (a) inside the frame inset by `placeLandmarkInset`; (b) `placeLabelClearance`
   // clear of the target's box, every other dot, the roundels shown and the names placed before; (c) every other dot's
   // ring is at least 1 pt farther from it than its own dot's ring; (d) the target's ring at least `mapNameTargetMargin`
   // farther. The first valid side clear of the tracks in the frame (grown by `mapHalo`) wins, else the valid side with
@@ -469,7 +458,7 @@ extension PlaceMap {
       let sides = LabelSide.allCases.filter { $0.faces(away) } + LabelSide.allCases.filter { !$0.faces(away) }
       let valid = sides.map { labelRect(mark, $0) }.filter { box in
         let ownRing = distance(own, box) - diameter / 2
-        return isInside(box, frame, inset: Theme.Station.placeLabelInset)
+        return isInside(box, frame, inset: Theme.Station.placeLandmarkInset)
           && isClear(box, of: marks)
           && others.allSatisfy { distance($0, box) - diameter / 2 >= ownRing + 1 }
           && distance(targetDot, box) - Theme.Station.mapTarget / 2 >= ownRing + Theme.Station.mapNameTargetMargin
@@ -515,7 +504,7 @@ extension PlaceMap {
     }
     let rings = dots.map { markRect(center: $0, diameter: dot) }
     return StationMap.RoundelScene(
-      frame: frame, inner: inner, strokes: strokes, edges: map.edges,
+      inner: inner, strokes: strokes, edges: map.edges,
       dots: rings + [markRect(center: dots[target], diameter: Theme.Station.mapTarget)], target: dots[target],
       isInside: { frame.contains(dots[$0]) }
     )
@@ -529,14 +518,13 @@ extension PlaceMap {
 
   /// A station map card's roundels at its start framing (spec 057 N11), in placement order: `served`, the asked
   /// station's lines (in the card's `lines` order), then, clear of its offered names and landmarks (placed clear of the
-  /// served ones), the card's `others`. They sit where the lines cross the frame inset by `mapFeather`, scaled to the frame.
+  /// served ones), the card's `others`. They sit where the lines cross the frame actually drawn inset by `mapFeather`
+  /// (spec 061 N5).
   nonisolated static func cardRoundels(
     _ map: NetworkMap, card: TransitMap, target: Int, names: [Int], hidden: [String], viewport: Viewport,
     measure: StationMap.Layout.Measure
   ) -> (served: [StationMap.Layout.Roundel], others: [StationMap.Layout.Roundel]) {
-    let side = min(viewport.size.width, viewport.size.height)
-    let inset = Theme.Station.mapFeather * side / StationMap.Layout.side
-    let inner = CGRect(origin: .zero, size: viewport.size).insetBy(dx: inset, dy: inset)
+    let inner = CGRect(origin: .zero, size: viewport.size).insetBy(dx: Theme.Station.mapFeather, dy: Theme.Station.mapFeather)
     let scene = roundelScene(map, viewport: viewport, target: target, inner: inner)
     let own = lines(at: target, map, card.lines)
     let served = StationMap.edgeRoundels(scene, lines: own, isServed: true, taken: [])
@@ -552,8 +540,8 @@ extension PlaceMap {
   }
 
   /// A revealed place card's roundels (spec 057 N11, N13) at its settled framing: where lines run out of the clear
-  /// area, the answer's lines (`served`) first, all clear of its labels and marks, which keep their places. None at 1×: no line
-  /// crosses the clear area's edge there.
+  /// area, the answer's lines (`served`) first, all clear of its labels and marks, which keep their places, and inside
+  /// the clear area, out of the fades (spec 061 N5). None at 1×: no line crosses the clear area's edge there.
   nonisolated static func revealRoundels(
     _ map: NetworkMap, viewport: Viewport, answer: Int, pick: Int?, hidden: [String],
     measure: StationMap.Layout.Measure

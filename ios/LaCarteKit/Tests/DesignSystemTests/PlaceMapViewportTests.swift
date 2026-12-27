@@ -255,15 +255,16 @@ struct PlaceMapViewportTests {
     #expect(Self.names(m, hidden: ["A"]) == ["B"])
   }
 
-  @Test func aLandmarkLiesInsideTheFrameInsetBy8() {
-    // 80 × 12 boxes: x from 8 is in, from 7 out; the same at the far edges.
+  /// Spec 061 N5: every map fades, so a landmark's whole box lies `placeLandmarkInset` (24) inside the frame.
+  @Test func aLandmarkLiesInsideTheFrameInsetBy24() {
+    // 80 × 12 boxes: x from 24 is in, from 23 out; the same at the far edges.
     let near = Self.tiny([
-      "In": CGPoint(x: 48, y: 100), "Out": CGPoint(x: 47, y: 200), "Top": CGPoint(x: 200, y: 14),
-      "High": CGPoint(x: 200, y: 13),
+      "In": CGPoint(x: 64, y: 100), "Out": CGPoint(x: 63, y: 200), "Top": CGPoint(x: 200, y: 30),
+      "High": CGPoint(x: 200, y: 29),
     ])
     #expect(Self.names(near) == ["In", "Top"])
     let far = Self.tiny([
-      "In": CGPoint(x: 342 - 48, y: 100), "Out": CGPoint(x: 342 - 47, y: 200), "Low": CGPoint(x: 200, y: 480 - 13),
+      "In": CGPoint(x: 342 - 64, y: 100), "Out": CGPoint(x: 342 - 63, y: 200), "Low": CGPoint(x: 200, y: 480 - 29),
     ])
     #expect(Self.names(far) == ["In"])
   }
@@ -379,11 +380,10 @@ struct PlaceMapViewportTests {
     #expect(labels.pick.map(onTrack) == false)
   }
 
-  /// An iPhone 17 Pro's place map slot (spec 057 N15): 402 × 463 pt with its fades.
-  static let phone: Viewport = {
-    let size = CGSize(width: 402, height: 463)
-    return Viewport(size: size, insets: Viewport.fades(in: size, nominal: Theme.Station.mapCardFades(width: 402)))
-  }()
+  /// An iPhone 17 Pro's place map slot (spec 061): 402 × 340 pt with its fades.
+  static let phone = Viewport(
+    size: CGSize(width: 402, height: Theme.Station.mapCardHeight), insets: Theme.Station.mapCardFades
+  )
 
   /// Spec 057 N15, AC 17: a place card starts at `z0 = max(1, max(W, H) / (3.2 · s))`, centred: 1× on an iPhone; a
   /// 640 × 273 slot (`s` = 87.36) at 2.289, the base's ±1.6 reaching both sides.
@@ -417,7 +417,8 @@ struct PlaceMapViewportTests {
   }
 
   /// Spec 057 N11, N13: a zoomed reveal (Pont de Neuilly, picked La Défense) labels the lines running out of the clear
-  /// area, the answer's 1 first, inside the frame, a badge's width from the answer and clear of every label.
+  /// area, the answer's 1 first, a badge's width from the answer and clear of every label; the answer, the pick and
+  /// the roundels lie inside the clear area, out of the fades (spec 061 N5).
   @Test func aZoomedRevealLabelsTheLinesRunningOutOfIt() throws {
     let answer = Self.station("Pont de Neuilly"), pick = Self.station("La Défense")
     let viewport = Self.phone.framing(answer: answer, pick: pick)
@@ -430,10 +431,11 @@ struct PlaceMapViewportTests {
     )
     let boxes = [labels.answer, labels.pick].compactMap(\.self) + labels.places.map(\.box)
     let center = viewport.point(answer.x, answer.y)
+    #expect(viewport.clear.contains(center) && viewport.clear.contains(viewport.point(pick.x, pick.y)))
     for roundel in roundels {
       #expect(StationMap.Layout.distance(center, roundel.rect) >= 33, "\(roundel.line.line)")
       #expect(!boxes.contains { StationMap.overlaps($0, roundel.rect) }, "\(roundel.line.line)")
-      #expect(CGRect(origin: .zero, size: viewport.size).insetBy(dx: 2, dy: 2).contains(roundel.rect))
+      #expect(viewport.clear.contains(roundel.rect), "\(roundel.line.line) in the fades")
     }
     // Line 3's west end (N13's olive fragment) is outside the iPhone's narrower frame.
     #expect(roundels.map(\.line.line) == ["1"])

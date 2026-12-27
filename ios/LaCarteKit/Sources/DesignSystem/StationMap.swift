@@ -29,7 +29,7 @@ public struct StationMap: View {
         dots(layout.dots.filter { !$0.isOnLine })
           .opacity(map.ask == .lines && revealed ? Theme.Station.mapOffLineDot : 1)
       }
-      .mask(Self.squareFade)
+      .mask(Self.featherMask)
       drawn(layout.roundels, at: \.rect) { roundel in
         LineRoundel(line: roundel.line, size: Theme.Station.mapRoundel, font: Theme.Station.mapRoundelFont)
           .dynamicTypeSize(.large)
@@ -158,17 +158,24 @@ public struct StationMap: View {
     }
   }
 
-  /// Fades its content to clear over the outer `mapFeatherFade` of the square, on every edge alike: clear, 25 % halfway
-  /// in, opaque (spec 049, 057 N7, N14; the zoomable map card's drawing too, N3).
-  static var squareFade: some View {
-    let band = Theme.Station.mapFeatherFade / Layout.side
-    let stops: [Gradient.Stop] = [
-      .init(color: .clear, location: 0), .init(color: .black.opacity(0.25), location: band / 2),
-      .init(color: .black, location: band), .init(color: .black, location: 1 - band),
-      .init(color: .black.opacity(0.25), location: 1 - band / 2), .init(color: .clear, location: 1),
+  /// Fades its content to clear over the outer `mapFeather` of any frame, on every edge alike: clear (over its outer
+  /// `mapFeatherLip`), 25 % halfway in, opaque (spec 049, 057 N7, N14, 061; the zoomable map card's drawing too, N3).
+  static var featherMask: some View {
+    GeometryReader { proxy in
+      LinearGradient(stops: featherStops(proxy.size.width), startPoint: .leading, endPoint: .trailing)
+        .mask(LinearGradient(stops: featherStops(proxy.size.height), startPoint: .top, endPoint: .bottom))
+    }
+  }
+
+  private static func featherStops(_ length: CGFloat) -> [Gradient.Stop] {
+    let band = min(Theme.Station.mapFeather / max(length, 1), 0.5)
+    let lip = min(Theme.Station.mapFeatherLip / max(length, 1), band / 2)
+    return [
+      .init(color: .clear, location: 0), .init(color: .clear, location: lip),
+      .init(color: .black.opacity(0.25), location: band / 2), .init(color: .black, location: band),
+      .init(color: .black, location: 1 - band), .init(color: .black.opacity(0.25), location: 1 - band / 2),
+      .init(color: .clear, location: 1 - lip), .init(color: .clear, location: 1),
     ]
-    return LinearGradient(stops: stops, startPoint: .leading, endPoint: .trailing)
-      .mask(LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom))
   }
 }
 

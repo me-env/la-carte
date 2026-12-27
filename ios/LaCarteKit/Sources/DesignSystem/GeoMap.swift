@@ -87,20 +87,18 @@ public struct GeoMap: View {
 
 extension View {
   /// A map card's slot (spec 056 design notes revision 2; spec 057 for every tall map), the one place its frame is
-  /// decided: the screen's full width (out through the screen's `Spacing.m` margins), fading into the card on all four
-  /// sides, so the map never reads as a box. Two nested masks, vertical around horizontal. `fades` sets each side's
-  /// band (a capped place map, N1); nil, `mapCardFades` for the width. Loading and error states sit in it too.
-  public func mapCardFrame(fades: EdgeInsets? = nil) -> some View {
+  /// decided: the screen's full width (out through the screen's `Spacing.m` margins), fading into the card over `fades`
+  /// on its four sides (spec 061: `mapFeather` each), so the map never reads as a box. Two nested masks, vertical around
+  /// horizontal. Loading and error states sit in it too.
+  public func mapCardFrame(fades: EdgeInsets = Theme.Station.mapCardFades) -> some View {
     clipped()
       .mask {
         GeometryReader { proxy in
-          let fades = fades ?? Theme.Station.mapCardFades(width: proxy.size.width)
           mapCardFade(fades.leading, fades.trailing, of: proxy.size.width, .leading, .trailing)
         }
       }
       .mask {
         GeometryReader { proxy in
-          let fades = fades ?? Theme.Station.mapCardFades(width: proxy.size.width)
           mapCardFade(fades.top, fades.bottom, of: proxy.size.height, .top, .bottom)
         }
       }
@@ -108,17 +106,19 @@ extension View {
   }
 }
 
-/// Clear at both ends, opaque `start` and `end` in from them.
+/// Clear at both ends (over `mapFeatherLip`), opaque `start` and `end` in from them.
 private func mapCardFade(
   _ start: CGFloat, _ end: CGFloat, of length: CGFloat, _ from: UnitPoint, _ to: UnitPoint
 ) -> LinearGradient {
   let length = max(length, 1)
-  let first = min(start / length, 0.5)
+  let lip = min(Theme.Station.mapFeatherLip / length, 0.5)
+  let first = max(min(start / length, 0.5), lip)
   let last = max(1 - end / length, first)
   return LinearGradient(
     stops: [
-      .init(color: .clear, location: 0), .init(color: .black, location: first),
-      .init(color: .black, location: last), .init(color: .clear, location: 1),
+      .init(color: .clear, location: 0), .init(color: .clear, location: lip), .init(color: .black, location: first),
+      .init(color: .black, location: last), .init(color: .clear, location: max(1 - lip, last)),
+      .init(color: .clear, location: 1),
     ],
     startPoint: from, endPoint: to
   )

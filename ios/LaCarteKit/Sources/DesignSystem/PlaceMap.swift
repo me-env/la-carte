@@ -32,7 +32,7 @@ public struct PlaceMap: View {
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
   /// `zoom` and `center` set the view it starts from (`Viewport.placeStart` by default); `insets` are the slot's fades
-  /// (`Viewport.fades`), which the fit and the reveal framing keep clear of.
+  /// (`Theme.Station.mapCardFades`), which the fit and the reveal framing keep clear of.
   public init(
     map: NetworkMap, pick: String? = nil, answer: String? = nil, hiddenPlaces: [String] = [],
     insets: EdgeInsets = EdgeInsets(), zoom: CGFloat? = nil, center: CGPoint = .zero,
@@ -206,42 +206,22 @@ extension PlaceMap {
   }
 }
 
-/// A place card's map slot (spec 057 decision 1, N8): the space it is given, out to the screen's edges, fading on all
-/// four sides as a geo map does. `content` gets the fades: the map's `insets`.
+/// A place card's map slot (spec 057 decision 1, N8): the space it is given, out to the screen's edges, fading over
+/// `mapFeather` on all four sides as a geo map does, over everything the map draws (spec 061 N4). `content` gets the
+/// fades: the map's `insets`.
 public struct PlaceMapSlot<Content: View>: View {
   let content: (EdgeInsets) -> Content
-  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   public init(@ViewBuilder content: @escaping (EdgeInsets) -> Content) {
     self.content = content
   }
 
   public var body: some View {
-    GeometryReader { proxy in
-      let frame = CGSize(width: proxy.size.width + 2 * Theme.Spacing.m, height: proxy.size.height)
-      let fades = PlaceMap.Viewport.fades(in: frame, nominal: Theme.Station.mapCardFades(width: frame.width))
-      content(fades)
-        .frame(width: frame.width, height: frame.height)
-        .mapCardFrame(fades: fades)
-        .overlayPreferenceValue(PlaceMap.RevealRoundels.self) { roundels in
-          PlaceMarks.roundels(roundels, reduceMotion: reduceMotion)
-            .frame(width: frame.width, height: frame.height)
-        }
-        .position(x: frame.width / 2 - Theme.Spacing.m, y: frame.height / 2)
-    }
+    content(Theme.Station.mapCardFades).mapCardFrame()
   }
 }
 
 extension PlaceMap {
-  /// A revealed place card's roundels (spec 057 N13), in the map's frame: its slot draws them opaque, above its fades.
-  struct RevealRoundels: PreferenceKey {
-    static let defaultValue: [StationMap.Layout.Roundel] = []
-
-    static func reduce(value: inout [StationMap.Layout.Roundel], nextValue: () -> [StationMap.Layout.Roundel]) {
-      value += nextValue()
-    }
-  }
-
   /// Everything drawn, from one viewport: animatable, so the reveal framing moves the lines, dots and marks together.
   private struct Drawing: View, Animatable {
     let map: NetworkMap
@@ -260,8 +240,8 @@ extension PlaceMap {
     let hiddenPlaces: [String]
     let measure: StationMap.Layout.Measure
     let reduceMotion: Bool
-    /// A station map card (spec 057 N3, N14): the map drawing fades over the square's `mapFeatherFade`; its marks, names
-    /// and roundels don't.
+    /// A station map card (spec 061 N4): everything drawn fades over `mapFeather` on every edge, its marks, names and
+    /// roundels too.
     let fadesEdges: Bool
 
     /// `nonisolated`: `Animatable` isn't main-actor isolated, but `View` makes the struct `@MainActor`.
@@ -283,18 +263,13 @@ extension PlaceMap {
       )
       let shownRoundels = roundelView.map { viewport.hasMoved(from: $0) } == true ? [] : roundels
       let city = viewport.fittedScale > 0 ? cache.city(map, unitsPerPt: viewport.unitsPerPt) : nil
-      ZStack {
-        let drawing = Canvas { context, _ in
+      let drawing = ZStack {
+        Canvas { context, _ in
           drawBase(&context, city: city)
           drawLines(&context)
           drawDots(&context)
         }
         .accessibilityHidden(true)
-        if fadesEdges {
-          drawing.mask(StationMap.squareFade)
-        } else {
-          drawing
-        }
         Canvas { context, _ in drawPlaces(&context, labels.places) }
           .accessibilityHidden(true)
         if let answer, let answerRect = labels.answer {
@@ -327,13 +302,14 @@ extension PlaceMap {
           drawn(at: name.box) { halo(name.name, color: Theme.ink) }
             .transition(reduceMotion ? .identity : .opacity.animation(Theme.Motion.standard))
         }
-        if target != nil {
-          PlaceMarks.roundels(shownRoundels, reduceMotion: reduceMotion)
-        }
+        PlaceMarks.roundels(shownRoundels, reduceMotion: reduceMotion)
       }
       .animation(Theme.Motion.standard, value: answer)
-      // A place card's slot draws them above its fades.
-      .preference(key: RevealRoundels.self, value: target == nil ? shownRoundels : [])
+      if fadesEdges {
+        drawing.mask(StationMap.featherMask)
+      } else {
+        drawing
+      }
     }
 
     private func point(_ index: Int) -> CGPoint {
@@ -512,7 +488,7 @@ extension PlaceMap {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> UIScrollView {
-      let scrollView = UIScrollView()
+      let scrollView = EdgeScrollView()
       scrollView.delegate = context.coordinator
       scrollView.minimumZoomScale = 1
       scrollView.showsHorizontalScrollIndicator = false
@@ -533,6 +509,16 @@ extension PlaceMap {
       scrollView.accessibilityValue = "Zoom \(Int((viewport.zoom * 100).rounded()))%"
       scrollView.maximumZoomScale = viewport.maxZoom
       context.coordinator.apply(viewport, to: scrollView)
+    }
+
+    /// The screen's left edge stays the back swipe's (spec 038, 061 AC 8a): a touch within `Theme.Pop.edge` of it
+    /// misses the map, so it reaches the study screen's edge pan however far the map is zoomed. A SwiftUI pan over the
+    /// map, or a scroll view that only refuses to pan there, never gets that touch.
+    final class EdgeScrollView: UIScrollView {
+      override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        guard let window, convert(point, to: window).x < Theme.Pop.edge else { return super.point(inside: point, with: event) }
+        return false
+      }
     }
 
     @MainActor
