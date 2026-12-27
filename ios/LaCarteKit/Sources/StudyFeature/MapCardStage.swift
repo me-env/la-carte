@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Every map card's stage (spec 061 N1): one block, the title box, `placeMapGap`, the map, `placeAnswerGap`, the answer
 /// box, centred in the stage and lifted `placeOpticalLift`. Both boxes have fixed heights (their worst case, N2, N3), so
-/// the name, the badges, the map and the result line sit at the same y on every map card.
+/// the map and the result line sit at the same y on every map card (N10).
 struct MapCardStage: Layout {
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
     proposal.replacingUnspecifiedDimensions()

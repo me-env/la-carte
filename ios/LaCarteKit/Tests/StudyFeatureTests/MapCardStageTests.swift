@@ -1,3 +1,4 @@
+import APIClient
 import CoreGraphics
 import DesignSystem
 import Testing
@@ -51,5 +52,17 @@ struct MapCardStageTests {
     let block = MapCardStage.block(stage: 400, title: 100, answer: 50)
     #expect(block.map == Theme.Station.mapCardMinHeight)
     #expect(block.top == Theme.Spacing.m)
+  }
+
+  /// AC 12: a card has badges on both faces or on neither, so nothing moves on reveal: place and lines-map cards have
+  /// them, hidden-station and location cards don't (AC 11). `mapCardHasBadges` takes the card alone, not its face.
+  @MainActor @Test func badgesBelongToTheCardNotTheFace() {
+    #expect([Card].placeFixtures.allSatisfy(StudyCardView.mapCardHasBadges))
+    #expect(!([Card].geoFixtures.contains(where: StudyCardView.mapCardHasBadges)))
+    for card in [Card].stationMapFixtures {
+      #expect(StudyCardView.mapCardHasBadges(card) == (card.transit?.map?.ask == .lines), "\(card.id)")
+    }
+    #expect([Card].stationMapFixtures.contains { $0.transit?.map?.ask == .lines })
+    #expect([Card].stationMapFixtures.contains { $0.transit?.map?.ask == .station })
   }
 }

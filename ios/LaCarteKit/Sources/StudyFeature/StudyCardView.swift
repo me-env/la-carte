@@ -781,26 +781,43 @@ struct StudyCardView: View {
     Text("Right").font(Theme.Station.placeResultFont).hidden().accessibilityHidden(true)
   }
 
-  /// A map card's title box (spec 061 N2): the name row, one `.cardFace` line tall, the name bottom-aligned in it so a
-  /// wrapped name grows upward; then `mapTitleGap` and one roundel row. Both rows are reserved on every map card, so the
-  /// name, the badges and the map sit at the same y on all of them.
+  /// A map card's title box (spec 061 N2, N10): its reserved height (name row, `mapTitleGap`, one roundel row) keeps the
+  /// map at the same y on every map card; inside it the name row, and the badges when the card has them, hug the map.
+  /// The name is bottom-aligned in its row, so a wrapped name grows upward.
   private func mapTitle<Name: View, Badges: View>(
     @ViewBuilder name: () -> Name, @ViewBuilder badges: () -> Badges
   ) -> some View {
-    VStack(spacing: Theme.Station.mapTitleGap) {
-      Text("Ag")
-        .font(.cardFace)
-        .hidden()
-        .accessibilityHidden(true)
-        .frame(maxWidth: .infinity)
-        .overlay(alignment: .bottom) { name().fixedSize(horizontal: false, vertical: true) }
-      // One roundel, so the row follows Dynamic Type.
-      TransitLinesRow(lines: [TransitLine(line: "1", color: "#000000", textColor: "#FFFFFF")], revealed: true, roundelIdentifier: "")
-        .hidden()
-        .accessibilityHidden(true)
-        .frame(maxWidth: .infinity)
-        .overlay(alignment: .top) { badges() }
+    ZStack(alignment: .bottom) {
+      VStack(spacing: Theme.Station.mapTitleGap) {
+        Self.nameRow
+        Self.badgeRow
+      }
+      VStack(spacing: Theme.Station.mapTitleGap) {
+        Self.nameRow.overlay(alignment: .bottom) { name().fixedSize(horizontal: false, vertical: true) }
+        if Self.mapCardHasBadges(card) {
+          Self.badgeRow.overlay(alignment: .top) { badges() }
+        }
+      }
     }
+  }
+
+  /// Place and lines-map cards have badges, on both faces; a hidden station's and a location's have none (spec 061 N10).
+  static func mapCardHasBadges(_ card: Card) -> Bool {
+    guard card.geo == nil, let transit = card.transit else { return false }
+    return transit.place != nil || transit.map?.ask == .lines
+  }
+
+  /// One `.cardFace` line.
+  private static var nameRow: some View {
+    Text("Ag").font(.cardFace).hidden().accessibilityHidden(true).frame(maxWidth: .infinity)
+  }
+
+  /// One roundel, so the row follows Dynamic Type.
+  private static var badgeRow: some View {
+    TransitLinesRow(lines: [TransitLine(line: "1", color: "#000000", textColor: "#FFFFFF")], revealed: true, roundelIdentifier: "")
+      .hidden()
+      .accessibilityHidden(true)
+      .frame(maxWidth: .infinity)
   }
 
   /// A map card's prompt in its name row; it recedes on reveal, as every card's question (spec 017 #17).
