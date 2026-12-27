@@ -55,9 +55,11 @@ struct StudyCardView: View {
       // the quick report never open. Off on a hidden card, so the reveal tap never waits for a second tap; editable
       // text's own double tap wins over it.
       .gesture(TapGesture(count: 2).onEnded { store.send(.cardDoubleTapped) }, isEnabled: canReport)
+      // Only on a hidden card: a revealed card's tap does nothing, and while it waited out the double tap's window it
+      // ended on the next touch and took that touch from the rating drag (a drag right after a tap was lost).
       .gesture(
         TapGesture().onEnded { sendAnimated(.cardTapped) },
-        isEnabled: !isPast && editing == nil
+        isEnabled: !isRevealed && editing == nil
       )
       // Off unless `canRate` (so never while editing); a pan needs movement, so taps pass through.
       .gesture(
