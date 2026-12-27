@@ -33,6 +33,10 @@ struct PendingInhale: ViewModifier {
     var point: CGPoint
     var size: CGSize
 
+    func isSame(as other: Pick) -> Bool {
+      id == other.id && size == other.size && hypot(point.x - other.point.x, point.y - other.point.y) < 0.5
+    }
+
     var unit: UnitPoint {
       UnitPoint(x: point.x / max(size.width, 1), y: point.y / max(size.height, 1))
     }
@@ -62,9 +66,11 @@ struct PendingInhale: ViewModifier {
   }
 
   /// A pick moved re-targets at once; one carried by a pan or pinch re-targets once it stops moving, so the screen
-  /// never jitters under the finger.
+  /// never jitters under the finger. Under half a point is no move: the anchor it sets shifts the measured point by a
+  /// rounding error, which re-measured forever and hung the screen (spec 061 QA).
   private func picked(_ new: Pick?) {
     let old = pick
+    if let old, let new, old.isSame(as: new) { return }
     pick = new
     guard let new else { return }
     retarget?.cancel()
