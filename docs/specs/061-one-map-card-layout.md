@@ -1,6 +1,6 @@
 # 061 — One layout for every map card
 
-Status: ready (design-lead), revision 1 after the blind A/B (N1–N9, binding, at the end); A/B gate again before merge
+Status: ready (design-lead), revision 1 (N1–N9) and revision 2 (N10–N11) after the blind A/Bs, binding, at the end; A/B gate again before merge
 Owners: ios-engineer ∥ web-engineer → code-reviewer → design-critic (blind A/B) → qa-validator
 Depends on: 049, 051, 052, 054, 056, 057 (all merged). Leaves backlog 168 (057b: badges, labels, rings) as is.
 Feedback: f5a3e6f7 (2026-12-25, 1.0.13, place card Châtelet): "Padding is wrong between title map and line number
@@ -245,3 +245,64 @@ expectations to these.
 
 Next: engineers implement N1–N9 on their branches; design-lead reruns the blind A/B (same twelve pairs, new key)
 before merge.
+
+## Revision 2, after blind A/B round 2 (architect, 2026-12-27)
+
+The branch won 9 of 12 pairs (mean 7.4 against 6.0). The critic found two defects. **N10–N11 are binding and replace
+what N2 and the web stage's "Map cards don't take `--card-scale`" say against them.** Numbers come from QA's round-4
+frames (`qa/reports/061-one-map-card-layout.md`, "Measured"): iOS map 306.3–646.3, name row 40.7, roundel row 44;
+web name row 39.1 at scale 1, map tops 263 / 275.1 / 305.1.
+
+**N10. The title hugs the map; the map top stays put.** On the hidden-station, name-it and location place-it cards
+the "?" or the name floated 84 pt above the map over the empty, reserved badge row (badges → map is 24 elsewhere).
+The owner's words: "Padding is wrong between title map and line number". Rule:
+- The title box keeps its reserved height (name row + 16 + roundel row + 24), so the block, the map and the result
+  line stay exactly where N1 puts them (same map top on every map card, both faces).
+- Inside it the content is **bottom-aligned to the map**. Card with badges: name row, 16, badges, 24, map. Card
+  without badges: name row, 24, map. No empty badge row is drawn. The spare height sits above the name row, under the
+  top bar.
+- This **reverses N2's "same name y on every card" and its "badge row reserved even when empty"**. The name y now
+  differs between cards with and without badges (by 60 on iOS). The map y stays the same on every card, and the map is
+  the dominant shape.
+- Badges belong to the card, not the face. Place and lines map show badges on both faces (lines: "?" roundels, filled
+  on reveal). Hidden station and location (both directions) show none on either face (N3). So no card gains badges on
+  reveal. If one ever does, it reserves its badge row on the front too. Nothing moves on reveal (N3, AC5).
+- iOS: `titleBox` = `VStack(spacing: Spacing.m) { nameRow; if hasBadges { badges } }`, then
+  `.padding(.bottom, Spacing.l)`, `.frame(height: reserved, alignment: .bottom)`. Web: the title cell is
+  `flex flex-col justify-end gap-4 pb-6`, and the badge row renders only when the card has badges. The track stays
+  `var(--spacing-map-title)`.
+
+| (frame tops/bottoms) | map | with badges: name row / badges | without badges: name row |
+|---|---|---|---|
+| iOS iPhone 17 Pro (pt) | 306.3–646.3 | 181.7–222.4 / 238.3–282.3 (unchanged) | **241.6–282.3** (was 181.7) |
+| Web 390 × 844 (px) | 263–603 | 140–179.1 / 195–239 | **199.9–239** |
+| Web 1280 × 800 (after N11) | **284.9**–531 (246.1) | 152–200.9 / 216.9–260.9 | **212.0–260.9** |
+| Web 1280 × 900 (after N11) | **314.9**–601 (286.1) | 182–230.9 / 246.9–290.9 | **242.0–290.9** |
+
+**N11. Web map-card title back at the card scale.** On the web the map-card name ink is 161 × 24.5 px against 200 × 31
+for main's place title. That is a ratio of 1.25 = `--card-scale` from `lg`: the `map-card-type` utility pins
+`--text-card-*` to scale 1, and `--spacing-map-name` = `2rem × 1.15` does too. iOS has no card scale: the map-card name
+already uses `.cardFace` like every other card. Parity rule: **drop `map-card-type`; `--spacing-map-name:
+calc(var(--text-card-1) * var(--text-card-1--line-height))`** (the scaled token). The map height, the roundels (44) and
+the result line stay unscaled. From `lg` the name row grows 39.1 → 48.9 px. On short desktop stages the map gives that
+back: 255.9 → **246.1** at 1280 × 800 and 295.9 → **286.1** at 1280 × 900 and taller. That stays over the 240 floor.
+390 × 844 is unchanged. N8's start zoom follows from the formula on the new frames, so QA re-pins it.
+
+### Acceptance criteria, revision 2 (replace 1a and 2; the rest stand)
+
+9. *(N10)* On every map card, front and revealed, the map frame top is the same ± 1: iOS 306.3. Web: 263 at 390 × 844,
+   284.9 at 1280 × 800, 314.9 at 1280 × 900. UI-validated.
+10. *(N10)* Place and lines-map cards: name row bottom → badge row top = 16 ± 1 and badge row bottom → map top = 24 ± 1.
+    iOS name row 181.7–222.4. UI-validated.
+11. *(N10)* Hidden station (049/052) and location place-it / name-it cards: no badge row in the layout, and name row
+    bottom ("?" or name) → map top = 24 ± 1. iOS name row top 241.6 ± 1, web 199.9 / 212.0 / 242.0. UI-validated.
+12. *(N10)* Reveal moves nothing: every frame (name row, badges, map, result) equal ± 0.5 between front and revealed
+    on all map cards. A card has badges on both faces or on neither. UI-validated + unit (the card's `hasBadges` does
+    not depend on `revealed`).
+13. *(N11)* Web at 1280 × 800: the map-card name's computed `font-size` equals main's place title (`--text-card-1` at
+    `--card-scale` 1.25 = 42.5 px), and its ink box equals main's place title for the same name ± 1 px (critic: 200 × 31). At 390 × 844 it is 34 px as before.
+    Map height 246.1 ± 1 (1280 × 800) and 286.1 ± 1 (1280 × 900), the same on all cards. UI-validated (Playwright).
+
+Docs: `docs/design-system.md` (map-card stage, web desktop height) and `docs/design/web-app.md` (§6 row, §15) are
+updated in this commit. Next: ios-engineer and web-engineer implement N10 (web also N11) on their branches. QA re-pins
+the frames, and design-lead reruns the blind A/B.
