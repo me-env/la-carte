@@ -675,6 +675,15 @@ struct StudyFeatureTests {
     await store.send(.editRequested(.back))
   }
 
+  /// A tap then a short drag can both fire on one touch: a rating in flight takes precedence over an edit.
+  @Test func anEditRequestWhileARatingIsSentChangesNothing() async {
+    var state = revealed(cards)
+    state.isReviewing = true
+    let store = TestStore(initialState: state) { StudyFeature() }
+
+    await store.send(.editRequested(.back))
+  }
+
   @Test func anEditRequestRightAfterTheRevealIsStillTheReveal() async {
     let revealedAt = Date(timeIntervalSince1970: 1_000)
     let now = LockIsolated(revealedAt)
