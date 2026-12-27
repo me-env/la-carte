@@ -38,7 +38,7 @@ export const mapMetrics = {
    *  bottom are not the letter's body. */
   labelEndInset: 0.2,
   placeLimit: 3,
-  /** A place's whole box keeps this far from the square's edge, out of the fade's outer part (spec 061 N5). */
+  /** A place's whole box keeps this far (px of screen) from the square's edge, out of the fade's outer part (spec 061 N5). */
   placeInset: 24,
   placeShift: 12,
   road: 3,
@@ -395,12 +395,15 @@ export function edgeRoundels(scene: RoundelScene, lines: TransitLine[], served: 
 
 /** Places a map's roundels, neighbour labels and places, in priority order (spec 057 N11): the target, the asked
  *  station's roundels, neighbours nearest the target first, at most `placeLimit` places nearest first, then the other
- *  lines' roundels. A later item never moves an earlier one; one that fits nowhere is dropped (049 AC 24). */
-export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
+ *  lines' roundels. A later item never moves an earlier one; one that fits nowhere is dropped (049 AC 24).
+ *  `drawn` is the square's side on screen (px; 0 = not measured, taken at 340): the feather and the place inset are px
+ *  of screen (spec 061 N5), so they are converted to the drawing's 340 units. */
+export function layoutMap(map: TransitMap, measure: Measure, drawn = 0): MapLayout {
   const m = mapMetrics;
+  const units = side / (drawn > 0 ? drawn : side);
   const frame = inset({ x: 0, y: 0, width: side, height: side }, 2);
   /** The roundels sit on its edge (N7, N11). */
-  const inner = { x: feather, y: feather, width: side - 2 * feather, height: side - 2 * feather };
+  const inner = inset({ x: 0, y: 0, width: side, height: side }, feather * units);
   const linesAt = linesAtStations(map);
 
   // Dots by station index, so a label can ignore its own.
@@ -610,7 +613,7 @@ export function layoutMap(map: TransitMap, measure: Measure): MapLayout {
   // Places, nearest the target first, at most `placeLimit`: centred on the point, else above, below, beside, then the
   // same a second row out; inside the square inset `placeInset` (spec 061 N5), 6 px clear of dots; a line may cross
   // one, never run along it.
-  const placeArea = inset({ x: 0, y: 0, width: side, height: side }, m.placeInset);
+  const placeArea = inset({ x: 0, y: 0, width: side, height: side }, m.placeInset * units);
   const places = [...map.base.places].sort((p, q) => Math.hypot(p.x, p.y) - Math.hypot(q.x, q.y));
   let shown = 0;
   for (const place of places) {

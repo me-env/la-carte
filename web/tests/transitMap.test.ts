@@ -226,6 +226,25 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
   });
 });
 
+describe.each(fixtures)("%s layout at a drawn size (spec 061 N5: insets are px of screen)", (_, map) => {
+  /** The nearest edge of a box, in px of a square drawn `drawn` px wide. */
+  const edgePx = (r: Rect, drawn: number) =>
+    (Math.min(r.x, r.y, side - r.x - r.width, side - r.y - r.height) * drawn) / side;
+
+  it.each([259, 300, 340, 640])("keeps roundels 40 px and places 24 px from each edge, drawn at %i px", (drawn) => {
+    const layout = layoutMap(map, textBox, drawn);
+    for (const roundel of layout.roundels) expect(edgePx(roundelRect(roundel), drawn)).toBeGreaterThanOrEqual(39.999);
+    for (const place of layout.labels.filter((l) => l.kind === "place")) {
+      expect(edgePx(place.rect, drawn)).toBeGreaterThanOrEqual(23.999);
+    }
+  });
+
+  it("drawn 1:1 (340 px), or not measured yet, is the 340 layout", () => {
+    expect(layoutMap(map, textBox, 340)).toEqual(layoutMap(map, textBox));
+    expect(layoutMap(map, textBox, 0)).toEqual(layoutMap(map, textBox));
+  });
+});
+
 describe("the edge roundels on the 049 fixtures (spec 057 N12, AC 14)", () => {
   const lines = (card: unknown) => layoutMap(mapOf(card), textBox).roundels.map((r) => r.line.line);
   const at = (card: unknown, line: string) => {
