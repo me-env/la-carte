@@ -181,10 +181,10 @@ describe("a lines map card", () => {
     expect(screen.getByTestId("study.map").querySelectorAll("circle.opacity-30").length).toBeGreaterThan(0);
   });
 
-  // Spec 061 N1–N3: one stage for every map card, a fixed block: the title box (a name row, a badge row), the map, the
-  // answer box. The 049 square is as tall as the map slot and centred in it. Asking the station, "?" (then the name)
-  // is in the name row, the badge row empty; asking the lines, the name and its roundels, one labelled group. The
-  // answer box is empty on both. The same on both faces (AC 5).
+  // Spec 061 N1–N3, N10: one stage for every map card, a fixed block: the title box (its content bottom-aligned to the
+  // map), the map, the answer box. The 049 square is as tall as the map slot and centred in it. Asking the station,
+  // "?" (then the name) is in the name row and there is no badge row; asking the lines, the name and its roundels 16
+  // under it, one labelled group. The answer box is empty on both. The same on both faces (ACs 5, 11, 12).
   it.each([
     ["the station", mapCard, "study.map.answer", null],
     ["the lines", linesCard, "study.lines.station", "study.lines.roundel"],
@@ -201,16 +201,19 @@ describe("a lines map card", () => {
         expect(stage.classList.contains("content-center-safe")).toBe(true);
         const [title, middle, answer] = [...stage.children] as HTMLElement[];
         expect(middle).toBe(square.parentElement);
+        expect(title!.classList.contains("justify-end")).toBe(true);
+        expect(title!.classList.contains("gap-4")).toBe(true);
+        expect(title!.classList.contains("pb-6")).toBe(true);
         const [nameRow, badgeRow] = [...title!.children] as HTMLElement[];
+        expect(title!.childElementCount).toBe(badge ? 2 : 1);
         expect(nameRow!.classList.contains("h-map-name")).toBe(true);
         expect(nameRow!.classList.contains("justify-end")).toBe(true);
-        expect(badgeRow!.classList.contains("h-11")).toBe(true);
-        expect(badgeRow!.classList.contains("mt-4")).toBe(true);
-        expect(title!.classList.contains("pb-6")).toBe(true);
         expect(answer!.classList.contains("pt-6")).toBe(true);
         expect(nameRow!.contains(screen.getByTestId(name))).toBe(true);
-        if (badge) expect(badgeRow!.contains(screen.getAllByTestId(badge)[0]!)).toBe(true);
-        else expect(badgeRow!.childElementCount).toBe(0);
+        if (badge) {
+          expect(badgeRow!.classList.contains("h-11")).toBe(true);
+          expect(badgeRow!.contains(screen.getAllByTestId(badge)[0]!)).toBe(true);
+        }
         expect(answer!.childElementCount).toBe(0);
         if (badge) expect(title!.getAttribute("data-testid")).toBe("study.lines");
       };
