@@ -156,15 +156,19 @@ struct EdgePan: UIGestureRecognizerRepresentable {
   final class Coordinator: NSObject, UIGestureRecognizerDelegate {
     let edge: UIRectEdge
     var isEnabled = false
+    /// Where the touch went down, in the window: when the pan asks to begin, its translation doesn't reach back there.
+    private var start: CGFloat = 0
 
     init(edge: UIRectEdge) { self.edge = edge }
 
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+      start = touch.location(in: touch.window).x
+      return true
+    }
+
     func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
       guard isEnabled, let pan = recognizer as? UIPanGestureRecognizer, let window = pan.view?.window else { return false }
-      let translation = pan.translation(in: window)
-      return EdgePan.shouldBegin(
-        edge: edge, start: pan.location(in: window).x - translation.x, translation: translation, width: window.bounds.width
-      )
+      return EdgePan.shouldBegin(edge: edge, start: start, translation: pan.translation(in: window), width: window.bounds.width)
     }
   }
 }
