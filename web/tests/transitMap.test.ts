@@ -98,10 +98,11 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
     expect(layout.labels.map((l) => l.text)).not.toContain(map.stations[0]!.name);
   });
 
-  it("keeps labels and roundels in the square, places 4 px inside it (the fade band allowed)", () => {
+  it("keeps labels in the square, places 24 px and roundels 40 px inside it (spec 061 N5)", () => {
+    const square = { x: 0, y: 0, width: side, height: side };
     for (const label of neighbours) expect(within(frame, label.rect)).toBe(true);
-    for (const label of places) expect(within(grow(frame, -2), label.rect)).toBe(true);
-    for (const roundel of layout.roundels) expect(within(frame, roundelRect(roundel))).toBe(true);
+    for (const label of places) expect(within(grow(square, -24), label.rect)).toBe(true);
+    for (const roundel of layout.roundels) expect(within(grow(square, -40), roundelRect(roundel))).toBe(true);
   });
 
   it("overlaps nothing: labels 4 px apart, roundels 6 px from each other", () => {
@@ -198,17 +199,15 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
     expect(places.length).toBeLessThanOrEqual(mapMetrics.placeLimit);
   });
 
-  it("puts each roundel on its line's stroke, at most 10 px outside the feather's inner edge (N7); one per line", () => {
+  it("puts each roundel on its line's stroke, its whole box inside the square inset by the feather (spec 061 N5); one per line", () => {
     const strokes = mapStrokes(map);
     expect(new Set(layout.roundels.map((r) => r.line.line)).size).toBe(layout.roundels.length);
     for (const roundel of layout.roundels) {
       const own = strokes.filter((s) => s.line.line === roundel.line.line);
       expect(Math.min(...own.map((s) => toPolyline(roundel.center, s.points)))).toBeLessThan(0.5);
-      const { x, y } = roundel.center;
+      const { x, y, width, height } = roundelRect(roundel);
       const { feather } = mapMetrics;
-      const toEdge = Math.min(x - feather, y - feather, side - feather - x, side - feather - y);
-      // No upper bound since spec 061 N5: the onward fallback may place a line's only roundel deeper inside.
-      expect(toEdge).toBeGreaterThanOrEqual(-10.5);
+      expect(Math.min(x, y, side - x - width, side - y - height)).toBeGreaterThanOrEqual(feather);
     }
   });
 
@@ -235,12 +234,14 @@ describe("the edge roundels on the 049 fixtures (spec 057 N12, AC 14)", () => {
   };
 
   it("equal N12's lists, in placement order", () => {
-    expect(lines(chateletMap)).toEqual(["1", "4", "7", "11", "14", "3", "10"]);
+    // Spec 061 N5: a roundel's whole box inside the square inset 40, so Châtelet's 10, Grands Boulevards' 5 and
+    // République's 7 find no place and are dropped.
+    expect(lines(chateletMap)).toEqual(["1", "4", "7", "11", "14", "3"]);
     expect(lines(chateletLines)).toEqual(["1", "4", "7", "11", "14"]);
     expect(lines(laDefense)).toEqual(["1"]);
     // 3 on both by the onward fallback (spec 061 N5): it crosses, and no 12 / 24 / 36 px step fits.
-    expect(lines(grandsBoulevards)).toEqual(["8", "9", "1", "3", "4", "5", "7", "11", "12", "14"]);
-    expect(lines(republique)).toEqual(["3", "5", "8", "9", "11", "2", "4", "7"]);
+    expect(lines(grandsBoulevards)).toEqual(["8", "9", "1", "3", "4", "7", "11", "12", "14"]);
+    expect(lines(republique)).toEqual(["3", "5", "8", "9", "11", "2", "4"]);
     expect(lines(sentier)).toEqual(["3", "1", "4", "5", "7", "8", "9", "11", "14"]);
   });
 
@@ -268,18 +269,20 @@ describe("busy stations keep their names (the label revision, real tracks)", () 
     expect(named(chateletLines, "station").sort()).toEqual(named(chateletMap, "station").sort());
   });
 
-  it("République names six of its eight neighbours, Temple off the target's row, and Pompidou Centre", () => {
+  // Spec 061 N5: a place's whole box 24 px from the square's edge, so République's Pompidou Centre and Grands
+  // Boulevards' Louvre (in the fade's outer part) are dropped.
+  it("République names six of its eight neighbours, Temple off the target's row, and no place", () => {
     const names = named(republique, "station");
     expect(names).toHaveLength(6);
     expect(names).toEqual(
       expect.arrayContaining(["Temple", "Arts et Métiers", "Filles du Calvaire", "Goncourt", "Parmentier"]),
     );
-    expect(named(republique, "place")).toEqual(["POMPIDOU CENTRE"]);
+    expect(named(republique, "place")).toEqual([]);
   });
 
-  it("Grands Boulevards names Bonne Nouvelle, Opéra and the Louvre", () => {
+  it("Grands Boulevards names Bonne Nouvelle and Opéra, and no place", () => {
     expect(named(grandsBoulevards, "station")).toEqual(["Bonne Nouvelle", "Opéra"]);
-    expect(named(grandsBoulevards, "place")).toEqual(["LOUVRE"]);
+    expect(named(grandsBoulevards, "place")).toEqual([]);
   });
 
   // Spec 057 N12: Sentier's 3, clear of the target ring, takes Bourse's slot (a served roundel beats a name).

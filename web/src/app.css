@@ -245,7 +245,7 @@
    box is what 100cqh reads, so its md:pb-16 lg:pb-24 (64 px above the rating row, 96 from lg, §15) shrinks the photo too. */
 @utility photo-fit { width: clamp(120px, (100cqh - var(--person-text)) * 0.8, var(--photo-max)); }
 /* A map card's stage (spec 061 N1, N6): title box, map, answer box, fixed heights stacked as one block that the stage
-   centres (`content-center`). The map is --spacing-map-card tall, less on a short stage, never under 240 px (below
+   centres (`content-center-safe`). The map is --spacing-map-card tall, less on a short stage, never under 240 px (below
    that the stage scrolls), so every map card's name, badges, map and result line sit at the same y. */
 @utility grid-rows-map-card {
   grid-template-rows: var(--spacing-map-title) minmax(240px, var(--spacing-map-card)) var(--spacing-map-answer);

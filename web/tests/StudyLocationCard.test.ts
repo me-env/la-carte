@@ -495,7 +495,7 @@ describe("the map card's stage (spec 061)", () => {
   const slots = () => {
     const stage = screen.getByTestId("study.front");
     expect(stage.classList.contains("grid-rows-map-card")).toBe(true);
-    expect(stage.classList.contains("content-center")).toBe(true);
+    expect(stage.classList.contains("content-center-safe")).toBe(true);
     // Its map shrinks in a short stage (min-h-0), its type stays at scale 1 from lg (spec 061 "Addition: web stage").
     expect(stage.classList.contains("min-h-0")).toBe(true);
     expect(stage.classList.contains("map-card-type")).toBe(true);
