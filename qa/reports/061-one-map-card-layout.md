@@ -1,67 +1,66 @@
 # QA 061: one map-card layout, Revision 1
 
-Verdict: **FAIL** (round 3, 2026-12-27). Round 2's five bugs are fixed on both platforms. One N5 gap is left on the
-web (bug 1). Bug 2 is an iOS gesture bug that is **already on main**, so it is not a 061 regression; the manager
-decides whether it blocks.
+Verdict: **PASS** (round 4, 2026-12-27). The round-3 web N5 bug is fixed, and so is the iOS lost drag after a tap
+on a revealed card (R3 bug B). Every 061 run is green on iOS mock, live API and web. Two iOS gesture bugs are known
+and **already on main**, so they are not 061 regressions and don't block it (manager decision for A; C is new this
+round, see Known issues).
 
-Tree: `qa/061` = round 2 + `feat/061-ios` 01884c6b, then 3a0621e8 (after code review) + `feat/061-web` f37f7c1f +
-origin/main ab51246b. Simulator: iPhone 17 Pro, iOS 27. Pool simulators picked by UDID with no trouble.
+Tree: `qa/061` 48820294 + `feat/061-web` 09594357 + `feat/061-ios` caeff2e9 + origin/main ab51246b (already merged).
+Simulator: iPhone 17 Pro, iOS 27.
 
-## Runs
+## Runs (round 4)
 
 | Run | What | Result |
 |---|---|---|
-| `qa/screenshots/061-r3-final/` | iOS `--split` on 3a0621e8: PlaceMap, StationMap, GeoMap, Transit, Marketing `testMarketing_5_appStore`, Rerate | 38 passed, 1 failed (my new `testRerate_edgeStripPansAndTaps`, see bug 2), 5 skipped (`_liveAPI`) |
-| `qa/screenshots/061-r3-mock/` | the same set on 01884c6b | 38 passed, 1 failed (my test's wrong assumption, fixed), 5 skipped |
-| `061-r3-iter`, `061-r3-rerate` | `testRerate_edgeSwipesOtherSpeeds` repeated on 3a0621e8 (`-test-iterations`) | 1 failure in 6, then 2 in 5 (bug 2) |
-| `061-base-iter` (main ab51246b, scratch worktree, removed) | the same test × 8 on main | 1 failure in 8: the same line, so it is already on main |
-| `qa/screenshots/061-r3-web/web/` | web: place, geo, station-map, transit, large-screen, map-card-stage, tap-edit; Chromium + WebKit | 208 passed, 16 failed, 42 skipped. 8 failures were stale N12 fixtures (updated). 8 are bug 1 |
-| `061-r3-web-c` | `map_roundels_*` after the fixture update | 8 passed |
+| `qa/screenshots/061-r4-mock/` | iOS `--split`: Rerate, PlaceMap, StationMap, GeoMap `testGeo_tour`, Transit (mock, light + dark) | **30 passed, 0 failed**, 4 skipped (`_liveAPI`) |
+| `qa/screenshots/061-live/` | `scripts/e2e.sh`: the 5 `_liveAPI` tests of those classes (Rerate, PlaceMap, StationMap, GeoMap, Transit) | **5 passed, 0 failed** |
+| `qa/screenshots/061-r4-web/web/` | web: map-card-stage, station-map, place, geo, transit, large-screen, tap-edit; Chromium + WebKit, light + dark | **224 passed, 0 failed**, 42 skipped (per-browser / live-only) |
+| `061-r4-dbltap`, `061-r4-dbltap2`, `061-r4-dbltap3` | new `testRerate_dragRightAfterTapOnRevealedCard` (code-review check), plus `testRerate_edgeStripPansAndTaps` without the 1 s wait | edge strip passes; the drag-after-tap check: see Known issue C |
+| `061-base-dbltap` (main ab51246b, scratch worktree, removed) | the drag-after-tap test on main | 6 of 6 lost, the same as the branch |
 
-Not run: `scripts/e2e.sh` (the 4 `_liveAPI` tests), the full iOS suite (CI), iPhone SE (AC 7, there is no SE in the UI pool).
+Not run: the full iOS suite (CI's job), iPhone SE (AC 7, there is no SE in the UI pool).
 
-## Round-2 bugs: re-check
+## Round-3 bugs: re-check
 
-| R2 bug | Result | Evidence |
+| R3 bug | Result | Evidence |
 |---|---|---|
-| 1. AC 8a back swipe over a zoomed full-width map | **Fixed.** Works from x = 0 and from 10 pt in, on the place card (×6) and the 052 zoom card (×2) | `testPlace_edgeSwipeOverFullWidthMap`, `testStationMap_edgeSwipeOverFullWidthZoomMap` pass; `061-r3-final/study-place-edge-past-10pt-light.png`, `study-map-edge-past-10pt-light.png` |
-| Manager decision: the back pan starts anywhere in the 20 pt strip, on every screen | **Pass.** Basic card: the back pan works from 10 pt in. The forward pan works from 10 pt inside the right edge, and also over a zoomed past place map. A tap 10 pt in from either edge reveals the card and never navigates. A downward drag in the strip is the rating drag (019), not the back pan. A drag from 40 pt in is the rating drag. Place map: taps at x 10 and 392 don't navigate and don't pick (there was no station under them at 100 %) | new `testRerate_edgeStripPansAndTaps`; the forward-pan and edge-tap steps added to `testPlace_edgeSwipeOverFullWidthMap`; `061-r3-final/study-place-edge-taps-light.png`, `study-edge-tap-left-light.png` |
-| 2. AC 6 paper edge after the reveal reframe | **Fixed** | `testPlace_study` passes (9 points per side). Full screen: `061-r3-final/study-place-wrong-light.png` (edges fade to paper; the "1" roundel is 41 pt from the right edge; NOTRE-DAME is 25 pt from the bottom) |
-| 3. N5 roundels / labels (iOS) | **Fixed.** Every map roundel box is ≥ 41 pt from every frame edge (inside `inner`). Labels are ≥ 24 pt | measured on full screens (roundel boxes from their fill colour): `061-r3-mock/study-map-zoom-front-light.png` (Châtelet: "1" right 41.0, "7" bottom 42.6, "3" top 42.7) and `study-map-shared-zoom-front-dark.png` (Grands Boulevards: "12" left 42.3, "11" bottom 41.0) |
-| 3. N5 (web) | **Fixed on the 052 zoom card** (roundels ≥ 40.7 px, labels ≥ 33.5 px, all sizes, both browsers). **Not on the 049 lines-map square from `md`: bug 1** | `mapStage_*` clearance notes; `061-r3-web/web/chromium/web-study-mapstage-station-front-390-light.png` |
-| 4. `testGeo_tour` hang | **Fixed:** passes in both iOS runs | `061-r3-final/logs/GeoMapUITests_testGeo_tour.txt` |
-| 5. Web double-click on the revealed name opens the quick report | **Fixed:** `tap-edit` passes in both browsers | `061-r3-web` |
+| 1. Web N5 on the 049 lines-map square (roundels at 40 viewBox units, not 40 px) | **Fixed.** `mapStage_1280_*` and `mapStage_1280x900_*` (roundel boxes inside `inner`, labels ≥ 24 px) pass in both browsers, light and dark. Label clearance minimum 27.8 px at 1280 × 800 and 32.1 px at 1280 × 900 | `061-r4-web/web/chromium/web-study-mapstage-lines-revealed-1280-light.png` (full screen: "1", "11", "4", "14", "7" roundels sit well inside the fade) |
+| B. iOS: a drag right after a tap on a revealed card is lost (R3: the downward drag 0.4 s after the right-edge tap) | **Fixed for the single tap.** `testRerate_edgeStripPansAndTaps` passes with the 1 s wait removed (the drag now rates at once). The test comment is fixed: the right-edge tap on the already revealed card does nothing | `061-r4-mock/logs/RerateUITests_testRerate_edgeStripPansAndTaps.txt`, `061-r4-dbltap` |
+| A. Forgot tap ignored after back + forward swipes | Pre-existing, logged by the manager as its own backlog item. `testRerate_edgeSwipesOtherSpeeds` passed this round | `061-r4-mock` |
 
-The R1 layout checks still pass on both platforms: one fixed block, nothing moves on reveal, "?" in the name row,
-40 fades (`mapStage_*`, `mapFade_*`, and the iOS `assertNameRow` / map-card block checks).
+The R1/R2 layout checks still pass on both platforms: one fixed block, nothing moves on reveal, "?" in the name row,
+40 fades, N5 on the iOS maps and the web zoom card, N12 line sets, `testGeo_tour`, tap-edit.
 
 ## Bugs
 
-1. **Web, N5: on the 049 static square (the lines map), roundels are placed 40 viewBox units in, not 40 px of screen.**
-   From `md` the square is drawn at 255.9 px (1280 × 800) or 295.9 px (1280 × 900), so the 40 shrinks. Repro: import
-   Paris, open Châtelet's `lines` map card at 1280 × 800 and reveal. Roundel "1" is 30.7 px and "11" is 32.1 px from
-   the square's edge (at 1280 × 900: 35.5 and 37.1). N5 asks for every roundel box inside `inner` = the frame inset by
-   40 in screen units. Chromium and WebKit, light and dark: `map-card-stage.spec.ts` `mapStage_1280_*` and
-   `mapStage_1280x900_*` (8 tests). Screen: `qa/screenshots/061-r3-web/web/chromium/web-study-mapstage-lines-revealed-1280-light.png`.
-   Cause: `web/src/lib/transitMap.ts:403` (`inner` = `feather` in the 340 viewBox). `placeInset` 24
-   (`transitMap.ts:42`, used at `:613`) has the same unit problem: about 18 px at 255.9. Labels measure ≥ 27.8 px
-   today, but only by luck. At 390 the square is 340 px and passes. The zoom card (`PlaceMap.svelte`) is right.
-2. **iOS (already on main, not a 061 regression): after a back swipe and a forward swipe on a revealed live card, a
-   tap on Forgot can be ignored for good.** Repro, mock deck: rate "serendipity" Got it, reveal "la carte", swipe back
-   from x = 0, swipe forward from the right edge (card comes back revealed), tap `study.rate.again`. The screen stays
-   on "la carte", revealed, with Forgot and Got it showing (recording frame
-   `qa/screenshots/061-r3-rerate/recordings/testRerate_edgeSwipesOtherSpeeds.mp4` at 8.5 s; nothing changes after the
-   tap at 9.2 s, through 19 s). Waiting 0.8 s before the tap doesn't help, so this is not test timing. It failed
-   1 run in 8 on main ab51246b, 1 in 6 and 2 in 5 on 3a0621e8 (and the engineer's 1 in 3), all at
-   `RerateUITests.swift:162` (now :165). Probably related: in `testRerate_edgeStripPansAndTaps`, after a back pan and
-   a forward pan from 10 pt in and a reveal by a tap 10 pt inside the right edge, a downward rating drag 0.4 s later
-   was ignored 7 of 7 times on 3a0621e8. It rates every time after a 1 s pause, and right after a plain reveal on
-   both main and the branch. The test now waits 1 s there and says so. I could not tell which line is at fault.
-   Where to start: the rating pan waits for both edge pans (`ios/LaCarteKit/Sources/StudyFeature/RatingPan.swift:74`),
-   the edge pan's start bookkeeping (`BackSwipe.swift:167`), and `PopLayer` hit-testing
-   (`BackSwipe.swift:78`).
+None in 061.
+
+## Known issues (already on main, not 061 regressions)
+
+A. **iOS: after a back swipe and a forward swipe on a revealed live card, a Forgot tap can be ignored.** Rare (1 in 46
+   to 0 in 60 locally), no root cause yet. Backlog item (manager). Full repro in round 3 (git history of this report).
+
+C. **iOS: a rating drag right after a single tap on a revealed card is lost, every time.** The revealed card's double
+   tap (edit / report, `StudyCardView.swift:56`) still holds the touch while it waits for a second tap.
+   Repro (mock deck): reveal "serendipity", wait 1 s, tap the card once 100 pt above its centre, then at once drag
+   down 300 pt from the same point (the Forgot drag). The card stays on "serendipity", revealed; nothing rates.
+   Counts (`testRerate_dragRightAfterTapOnRevealedCard`, tap end to drag start ≈ 0.3 s, the fastest XCUITest allows):
+   lost **6 of 6** on the 061 tree and **6 of 6 on main ab51246b**; then 3 of 3 in the trimmed test. Controls in the
+   same runs: the same drag with no tap rated 6 of 6, and a tap then a 1 s wait then the drag rated 6 of 6.
+   Full screen after a lost drag: `qa/screenshots/061-r4-dbltap/study-drag-after-tap-lost-4-light.png` (still
+   revealed, Forgot / Got it showing). The test keeps the check under a non-strict `XCTExpectFailure`, so the shard
+   stays green. Once fixed, the expectation can be dropped.
+   It is the same mechanism as R3 bug B, through the double tap instead of the single tap. Whether it blocks 061 is
+   the manager's call. It is on main already, so I don't fail 061 on it.
 
 ## Visual review (full screens)
+
+Round 4: `061-r4-mock/study-place-wrong-dark.png` (Châtelet place, revealed: roundels and NOTRE-DAME clear of the
+edges, edges fade to dark paper), `061-r4-mock/study-map-zoom-front-light.png` (052 front: "?" in the name row,
+roundels well inside the fade), `061-r4-web/web/chromium/web-study-mapstage-lines-revealed-1280-light.png` (lines map at
+1280: no roundel in the outer fade any more). No visual checklist item fails.
+
+Round 3 (still valid):
 
 Looked at: `061-r3-mock/study-map-zoom-front-light.png`, `study-map-shared-zoom-front-dark.png`,
 `061-r3-final/study-place-wrong-light.png`, `061-r3-web/web/chromium/web-study-mapstage-station-front-390-light.png`,
@@ -129,3 +128,10 @@ name row, `study.back` only revealed), `PlaceMapUITests` (name row). Web: `map-c
 - iOS `RerateUITests.testRerate_edgeStripPansAndTaps` (new, in the existing Rerate class/shard): pans and taps in the
   20 pt strip. `PlaceMapUITests.testPlace_edgeSwipeOverFullWidthMap`: forward pan from 10 pt inside the right edge
   over the past zoomed map, and edge taps on the live map.
+
+## Test changes, round 4
+
+- `RerateUITests.testRerate_edgeStripPansAndTaps`: the right-edge tap comment says it does nothing on a revealed
+  card, and the 1 s wait before the rating drag is gone (that drag now also checks bug B).
+- New `RerateUITests.testRerate_dragRightAfterTapOnRevealedCard` (existing Rerate class / shard, ≈ 55 s): the
+  code-review check on known issue C, with two control modes, under a non-strict `XCTExpectFailure`.

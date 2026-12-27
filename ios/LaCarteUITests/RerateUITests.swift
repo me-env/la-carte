@@ -179,8 +179,10 @@ final class RerateUITests: XCTestCase {
   // MARK: - Spec 061 AC 8a (manager decision, QA R3): the edge pans begin anywhere in the 20 pt strip; taps there stay taps
 
   /// The back pan begins for a horizontal pan from 10 pt in (not only x = 0), the forward pan from 10 pt inside the
-  /// right edge; a tap 10 pt in from either edge still reveals the card (no navigation); a vertical drag in the strip
-  /// and a horizontal drag from 40 pt in go nowhere.
+  /// right edge; a tap 10 pt in from the left edge reveals the card, one inside the right edge on a revealed card does
+  /// nothing (no navigation either way); a vertical drag in the strip rates, a horizontal drag from 40 pt in never goes
+  /// back. The downward drag right after the right-edge tap also checks QA 061 R3 bug B: a revealed card's tap no
+  /// longer holds the touch, so the drag rates at once (no wait).
   @MainActor
   func testRerate_edgeStripPansAndTaps() {
     XCUIDevice.shared.appearance = .light
@@ -205,12 +207,9 @@ final class RerateUITests: XCTestCase {
     drag(window.width - 10, window.midY, window.width * 0.3, window.midY)
     assertLive(app, front: Self.cards[1].front, counter: "2 new")
 
-    // A tap 10 pt inside the right edge reveals the live card, no navigation.
+    // A tap 10 pt inside the right edge on the (still revealed) live card does nothing: no navigation, the back stays.
     point(window.width - 10, window.midY).tap()
-    XCTAssertTrue(el(app, "study.back").waitFor(timeout: 5), "a tap 10 pt in from the right edge didn't reveal the card")
-    // A downward drag 0.4 s after this reveal (just after the forward pop) didn't rate, 7 of 7 runs; after 1 s it rates
-    // every time, as it does right after a plain reveal (QA 061 R3, noted in the report).
-    Thread.sleep(forTimeInterval: 1)
+    XCTAssertTrue(el(app, "study.back").waitFor(timeout: 5), "a right-edge tap hid the revealed card")
     XCTAssertFalse(el(app, "study.rated").exists, "a right-edge tap went back")
     XCTAssertEqual(el(app, "study.front").label, Self.cards[1].front, "a right-edge tap changed the live card")
 
@@ -224,6 +223,50 @@ final class RerateUITests: XCTestCase {
     Thread.sleep(forTimeInterval: 1)
     XCTAssertFalse(el(app, "study.rated").exists, "a drag from 40 pt in (outside the strip) went back")
     app.terminate()
+  }
+
+  /// QA 061 R4 (code-review follow-up to R3 bug B): a revealed card keeps its double tap (edit / report), so one tap on
+  /// it may hold the touch while it waits for a second tap. A rating drag started right after that tap must still rate.
+  /// Each mode runs on the three cards of one launch; the same drag with no tap, and after a tap plus 1 s, are controls
+  /// (they prove the drag itself rates). Lost drags are counted per mode. QA 061 R4: "at once" lost 6 of 6 on the 061
+  /// tree and 6 of 6 on main ab51246b (controls 0), so it's a known pre-existing bug, expected to fail until fixed.
+  @MainActor
+  func testRerate_dragRightAfterTapOnRevealedCard() {
+    var lost: [String: Int] = [:]
+    for (mode, tap, pause) in [("no tap", false, 0.0), ("tap + 1 s", true, 1.0), ("tap, at once", true, 0.0)] {
+      lost[mode] = 0
+      do {
+        XCUIDevice.shared.appearance = .light
+        let app = launch(api: .mock)
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        for card in Self.cards {
+          waitForLabel(el(app, "study.front"), card.front)
+          revealCard(app, back: card.back)
+          Thread.sleep(forTimeInterval: 1)  // the reveal tap's own double-tap window is long over
+          let frame = el(app, "study.card").frame
+          let start = origin.withOffset(CGVector(dx: frame.midX, dy: frame.midY - 100))
+          let t0 = Date()
+          if tap { start.tap() }
+          if pause > 0 { Thread.sleep(forTimeInterval: pause) }
+          start.press(forDuration: 0.05, thenDragTo: origin.withOffset(CGVector(dx: frame.midX, dy: frame.midY + 200)))
+          let gap = Date().timeIntervalSince(t0)
+          let rated = poll(timeout: 3) { !el(app, "study.front").exists || el(app, "study.front").label != card.front }
+          print("dragAfterTap [\(mode)]: '\(card.front)' start→drag end \(String(format: "%.2f", gap)) s, rated: \(rated)")
+          if !rated {
+            lost[mode]! += 1
+            snapshot("study-drag-lost-\(mode.filter(\.isLetter))-\(lost[mode]!)", appearance: .light)
+            el(app, "study.rate.again").tap()  // move on to the next card
+          }
+          XCTAssertFalse(el(app, "study.rated").exists, "the drag went back to a past card")
+        }
+        app.terminate()
+      }
+    }
+    print("dragAfterTap lost of 3: \(lost)")
+    XCTAssertEqual(lost["no tap"], 0, "control: the drag alone didn't rate")
+    XCTAssertEqual(lost["tap + 1 s"], 0, "control: the drag 1 s after a tap didn't rate")
+    XCTExpectFailure("QA 061 R4 bug C (pre-existing): a revealed card's double tap holds the touch", strict: false)
+    XCTAssertEqual(lost["tap, at once"], 0, "rating drags right after a tap on a revealed card were lost (of 3)")
   }
 
   // MARK: - Accessibility identifiers: "at rest only the visible layer is in the accessibility tree"
