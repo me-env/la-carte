@@ -579,7 +579,6 @@ struct StudyCardView: View {
       network.stations.contains(where: { $0.name == map.stations.first?.name })
     {
       PlaceMap(map: network, card: map, frozen: isRevealed) { sendAnimated(.cardTapped) }
-        .backSwipeEdge()
         .clipped()
         .padding(.horizontal, -Theme.Spacing.m)
         .id(card.id)
@@ -637,7 +636,6 @@ struct StudyCardView: View {
           ) { sendAnimated(.placeStationTapped($0)) }
         }
       }
-      .backSwipeEdge()
     }
   }
 
@@ -709,7 +707,6 @@ struct StudyCardView: View {
         )
       }
     }
-    .backSwipeEdge()
     .mapCardFrame()
   }
 
@@ -1215,8 +1212,6 @@ extension View {
       .frame(maxWidth: isBlock ? nil : .infinity, alignment: frameAlignment)
   }
 
-  /// The screen's left edge stays the back swipe's (spec 038): a map's pan never starts there. Set on the map's full
-  /// width, before it goes out through the screen's margin, so the strip starts at x = 0 (spec 061 N9).
   /// An accessibility container of its own, so an identifier set after it names it, not its content. A container
   /// whose only child is another container merges into it: a hidden, empty sibling keeps the two apart.
   fileprivate func ownContainer() -> some View {
@@ -1225,12 +1220,6 @@ extension View {
       Color.clear.frame(width: 0, height: 0).accessibilityElement().accessibilityHidden(true)
     }
     .accessibilityElement(children: .contain)
-  }
-
-  fileprivate func backSwipeEdge() -> some View {
-    overlay(alignment: .leading) {
-      Color.clear.frame(width: Theme.Pop.edge).contentShape(.rect)
-    }
   }
 }
 

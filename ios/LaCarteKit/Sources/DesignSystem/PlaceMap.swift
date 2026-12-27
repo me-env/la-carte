@@ -488,7 +488,7 @@ extension PlaceMap {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> UIScrollView {
-      let scrollView = UIScrollView()
+      let scrollView = EdgeScrollView()
       scrollView.delegate = context.coordinator
       scrollView.minimumZoomScale = 1
       scrollView.showsHorizontalScrollIndicator = false
@@ -509,6 +509,17 @@ extension PlaceMap {
       scrollView.accessibilityValue = "Zoom \(Int((viewport.zoom * 100).rounded()))%"
       scrollView.maximumZoomScale = viewport.maxZoom
       context.coordinator.apply(viewport, to: scrollView)
+    }
+
+    /// The screen's left edge stays the back swipe's (spec 038, 061 N9): a pan that starts within `Theme.Pop.edge` of it
+    /// never begins, so the study screen's edge pan takes it, however far the map is zoomed. In UIKit, where the pan
+    /// is: a SwiftUI strip over the map doesn't keep the touch from it.
+    final class EdgeScrollView: UIScrollView {
+      override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+        guard recognizer === panGestureRecognizer, let window else { return super.gestureRecognizerShouldBegin(recognizer) }
+        let start = panGestureRecognizer.location(in: window).x - panGestureRecognizer.translation(in: window).x
+        return start >= Theme.Pop.edge && super.gestureRecognizerShouldBegin(recognizer)
+      }
     }
 
     @MainActor

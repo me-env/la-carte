@@ -161,9 +161,7 @@ struct StationMapZoomTests {
     // At 300² no Pyramides (a served roundel beats a name, spec 057 N11) and no Louvre–Rivoli (24 from the edges, 061 N5).
     #expect(Self.sides(Self.chatelet, Self.frames[1]) == ["Hôtel de Ville upperRight", "Pont Neuf lowerLeft", "Cité lowerRight"])
     #expect(
-      Self.sides(Self.chatelet, Self.frames[4]) == [
-        "Hôtel de Ville right", "Pont Neuf lowerLeft", "Cité lowerRight", "Louvre–Rivoli lowerLeft", "Pyramides right",
-      ]
+      Self.sides(Self.chatelet, Self.frames[4]) == ["Pont Neuf lowerLeft", "Cité below", "Louvre–Rivoli lowerLeft", "Pyramides right"]
     )
     for frame in Self.frames {
       #expect(Self.sides(Self.laDefense, frame) == ["Pont de Neuilly lowerLeft"])
@@ -207,16 +205,16 @@ struct StationMapZoomTests {
   }
 
   /// Spec 057 N11, AC 14, on the frames drawn (spec 061 N5): at the start framing every card's roundels sit on their
-  /// own line's drawn stroke, inside the frame; the asked station's lines all have one and come first; none is within
-  /// 33 pt of the target's centre or on an offered name or a landmark.
+  /// own line's drawn stroke, wholly inside the frame inset by `mapFeather`; the asked station's lines all have one and
+  /// come first; none is within 33 pt of the target's centre or on an offered name or a landmark.
   @Test(arguments: zoomCards, frames)
   func roundelsRideTheirStrokesServedFirstClearOfTheTargetAndLabels(_ index: Int, _ size: CGSize) {
     let card = Self.cards[index]
     let viewport = Self.start(card, size)
     let roundels = Self.roundels(card, viewport)
     let target = Self.index(card.stations[0].name)
-    let frame = CGRect(origin: .zero, size: size).insetBy(dx: 2, dy: 2)
-    let scene = PlaceMap.roundelScene(Self.map, viewport: viewport, target: target, inner: frame)
+    let inner = CGRect(origin: .zero, size: size).insetBy(dx: Theme.Station.mapFeather, dy: Theme.Station.mapFeather)
+    let scene = PlaceMap.roundelScene(Self.map, viewport: viewport, target: target, inner: inner)
     let served = card.lines.map(\.line).filter { line in
       Self.map.edges.contains { ($0.a == target || $0.b == target) && $0.lines.contains(line) }
     }
@@ -228,7 +226,7 @@ struct StationMapZoomTests {
     )
     for roundel in roundels {
       let center = CGPoint(x: roundel.rect.midX, y: roundel.rect.midY)
-      #expect(frame.contains(roundel.rect))
+      #expect(inner.contains(roundel.rect), "\(roundel.line.line) in the fade (spec 061 N5)")
       #expect(Set(card.lines.map(\.line)).contains(roundel.line.line))
       let onStroke = scene.strokes.filter { $0.line.line == roundel.line.line }.contains { stroke in
         zip(stroke.points, stroke.points.dropFirst()).contains { StationMapLayoutTests.distance(center, $0, $1) < 0.01 }
@@ -243,8 +241,8 @@ struct StationMapZoomTests {
   /// Spec 057 N12 re-derived for spec 061 N5 (`inner` the frame inset by 40 at every size, the onward fallback), as
   /// the web's shared tables: Châtelet's roundels at its start framing.
   @Test(arguments: zip(frames, [
-    ["1", "4", "7", "11", "14", "3", "10"], ["1", "4", "7", "11", "14"], ["1", "4", "7", "11", "14", "3", "5", "9", "10"],
-    ["1", "4", "7", "11", "14", "3", "5", "8", "10"], ["1", "4", "7", "11", "14", "3", "5", "8"],
+    ["1", "4", "7", "11", "14", "3", "10"], ["1", "4", "7", "11", "14"], ["1", "4", "7", "11", "14", "3", "10"],
+    ["1", "4", "7", "11", "14", "3", "10"], ["1", "4", "7", "11", "14", "3"],
   ]))
   func chateletRoundelsOnEveryFrame(_ frame: CGSize, _ lines: [String]) {
     #expect(Self.roundels(Self.chatelet, Self.start(Self.chatelet, frame)).map(\.line.line) == lines)
@@ -254,14 +252,19 @@ struct StationMapZoomTests {
   /// AC 14), come from the onward fallback: no 12 / 24 / 36 pt step of theirs is clear of the station dots.
   @Test func otherCardsRoundelsOnEveryFrame() {
     let boulevards = ["8", "9", "1", "3", "4", "5", "7", "11", "12", "14"]
-    let republique = ["3", "5", "8", "9", "11", "2", "4", "7"]
+    let republique = ["3", "5", "8", "9", "11", "2", "4"]
     let sentier = ["3", "1", "4", "5", "7", "8", "9", "11", "14"]
     let sentierBleed = ["3", "1", "4", "5", "7", "8", "9", "11", "12", "14"]
+    // Spec 061 N5, a roundel's whole box inside `inner`: on the squares Grands Boulevards' 5 (and 12 at 300²) and
+    // République's 7 (and 4 at 300²) find no place.
     let expected: [(Int, [[String]])] = [
       (2, Array(repeating: ["1"], count: 5)),
-      (3, [boulevards, boulevards, boulevards, boulevards, ["8", "9", "1", "5", "7", "11", "12", "14"]]),
-      (4, [republique, republique, republique, republique + ["14"], ["3", "5", "8", "9", "11", "2", "7", "14"]]),
-      (5, [sentier, sentier, sentierBleed, sentierBleed, ["3", "1", "5", "7", "8", "9", "11", "12", "14"]]),
+      (3, [
+        boulevards.filter { $0 != "5" }, boulevards.filter { !["5", "12"].contains($0) }, boulevards, boulevards,
+        ["8", "9", "1", "5", "7", "11", "12", "14"],
+      ]),
+      (4, [republique, Array(republique.dropLast()), republique, republique, ["3", "5", "8", "9", "11", "2", "14"]]),
+      (5, [sentier, sentier, sentierBleed, sentierBleed, ["3", "1", "5", "8", "9", "11", "14"]]),
     ]
     for (card, lists) in expected {
       for (frame, lines) in zip(Self.frames, lists) {

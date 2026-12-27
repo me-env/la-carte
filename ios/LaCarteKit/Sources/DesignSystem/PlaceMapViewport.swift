@@ -97,11 +97,10 @@ extension PlaceMap {
     /// The reveal framing's margin (spec 057 N4): `framingMargin`, less in a small clear area, so the room left around
     /// the centre is never negative.
     var revealMargin: CGFloat { min(Self.framingMargin, min(clear.width, clear.height) / 4) }
-    /// Where landmark labels must lie (spec 057 N10): with fades, `placeLandmarkInset` inside the frame, a fade included (a
-    /// landmark there keeps its label); without, `placeLabelInset` inside it.
+    /// Where landmark labels must lie (spec 057 N10, 061 N5): `placeLandmarkInset` inside the frame, a fade included (a
+    /// landmark there keeps its label). Every map fades, a station map card's drawing too.
     var landmarkBounds: CGRect {
-      let inset = insets == EdgeInsets() ? Theme.Station.placeLabelInset : Theme.Station.placeLandmarkInset
-      return CGRect(origin: .zero, size: size).insetBy(dx: inset, dy: inset)
+      CGRect(origin: .zero, size: size).insetBy(dx: Theme.Station.placeLandmarkInset, dy: Theme.Station.placeLandmarkInset)
     }
 
     func point(_ x: Double, _ y: Double) -> CGPoint {
@@ -505,7 +504,7 @@ extension PlaceMap {
     }
     let rings = dots.map { markRect(center: $0, diameter: dot) }
     return StationMap.RoundelScene(
-      frame: frame, inner: inner, strokes: strokes, edges: map.edges,
+      inner: inner, strokes: strokes, edges: map.edges,
       dots: rings + [markRect(center: dots[target], diameter: Theme.Station.mapTarget)], target: dots[target],
       isInside: { frame.contains(dots[$0]) }
     )
@@ -547,9 +546,7 @@ extension PlaceMap {
     _ map: NetworkMap, viewport: Viewport, answer: Int, pick: Int?, hidden: [String],
     measure: StationMap.Layout.Measure
   ) -> (served: [StationMap.Layout.Roundel], others: [StationMap.Layout.Roundel]) {
-    var scene = roundelScene(map, viewport: viewport, target: answer, inner: viewport.clear)
-    // So edgeRoundels' 2 pt inset lands on the clear area: reveal roundels stay out of the fades (N5).
-    scene.frame = viewport.clear.insetBy(dx: -2, dy: -2)
+    let scene = roundelScene(map, viewport: viewport, target: answer, inner: viewport.clear)
     let labels = drawnLabels(
       map, viewport: viewport, target: nil, names: [], answer: answer, pick: pick, hidden: hidden, roundels: [],
       measure: measure
