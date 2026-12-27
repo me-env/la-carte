@@ -479,7 +479,7 @@ public struct StudyFeature {
         return .none
 
       case let .editRequested(field):
-        guard state.isRevealed, state.editing == nil, !state.isSavingEdit, state.phase == .studying,
+        guard state.isRevealed, state.editing == nil, !state.isSavingEdit, !state.isReviewing, state.phase == .studying,
           state.canEditInline, let card = state.cards.first
         else { return .none }
         if let revealedAt = state.revealedAt, date.now < revealedAt.addingTimeInterval(0.5) { return .none }
