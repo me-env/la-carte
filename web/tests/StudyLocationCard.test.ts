@@ -488,3 +488,61 @@ describe("the Study menu (spec 049 decision 17)", () => {
     expect(screen.queryByTestId("study.menu.mapCredit")).toBeNull();
   });
 });
+
+// Spec 061 N1–N3, N10: one stage for every map card, a fixed block: the title box (the name row only, no badge row,
+// bottom-aligned 24 above the map; AC 11), the map, the answer box (the result line). No slot moves on reveal.
+describe("the map card's stage (spec 061)", () => {
+  const slots = () => {
+    const stage = screen.getByTestId("study.front");
+    expect(stage.classList.contains("grid-rows-map-card")).toBe(true);
+    expect(stage.classList.contains("content-center-safe")).toBe(true);
+    // Its map shrinks in a short stage (min-h-0); its name takes the card scale like every card face (N11).
+    expect(stage.classList.contains("min-h-0")).toBe(true);
+    expect(stage.classList.contains("map-card-type")).toBe(false);
+    const [title, map, answer] = [...stage.children] as HTMLElement[];
+    expect(title!.classList.contains("justify-end")).toBe(true);
+    expect(title!.classList.contains("pb-6")).toBe(true);
+    expect(title!.childElementCount).toBe(1);
+    const nameRow = title!.firstElementChild!;
+    expect(nameRow.classList.contains("h-map-name")).toBe(true);
+    return [nameRow!, map!, answer!];
+  };
+
+  it("place it: the name in the name row, the map (full width, 40 px fades), the result in the answer box", async () => {
+    await shown([lyon!]);
+    const [nameRow, map, answer] = slots();
+    expect(nameRow!.contains(screen.getByTestId("study.geo.name"))).toBe(true);
+    expect(map!.classList.contains("-mx-6")).toBe(true);
+    expect(map!.contains(geoMap())).toBe(true);
+    expect(geoMap().closest(".map-fade-x")!.parentElement!.classList.contains("map-fade-y")).toBe(true);
+    expect(answer!.classList.contains("pt-6")).toBe(true);
+    expect(answer!.childElementCount).toBe(0);
+    await tap(startPoint(lyon!, france));
+    await tap(startPoint(lyon!, france));
+    await fireEvent.click(screen.getByTestId("study.reveal"));
+    expect(slots()).toEqual([nameRow, map, answer]);
+    expect(answer!.contains(screen.getByTestId("study.back"))).toBe(true);
+  });
+
+  it('name it: "?" in the name row, then the name there in ink; the answer box stays empty (N3)', async () => {
+    await shown([brest!]);
+    const [nameRow, map, answer] = slots();
+    expect(nameRow!.textContent?.trim()).toBe("?");
+    expect(map!.contains(geoMap())).toBe(true);
+    await fireEvent.click(screen.getByTestId("study.reveal"));
+    const back = screen.getByTestId("study.back");
+    expect(nameRow!.contains(back)).toBe(true);
+    expect(back.textContent?.trim()).toBe("Brest");
+    expect(back.parentElement!.classList.contains("text-ink")).toBe(true);
+    expect(back.parentElement!.classList.contains("text-card-1")).toBe(true);
+    expect(answer!.childElementCount).toBe(0);
+  });
+});
+
+it("its column from md is every map card's frame (md:h-study, md:max-w-measure; spec 061 N7)", async () => {
+  await shown([lyon!]);
+  const column = document.getElementById("study-bar")!.parentElement!;
+  expect(column.classList).toContain("md:h-study");
+  expect(column.classList).toContain("md:max-w-measure");
+  expect(screen.getByTestId("study.card").classList).toContain("md:pb-8");
+});

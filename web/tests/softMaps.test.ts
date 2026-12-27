@@ -1,4 +1,4 @@
-// Soft maps everywhere (spec 057): the tall place card's fades and clear area (decision 2, design notes N4, N8; ACs 2–4)
+// Soft maps everywhere (spec 057): the place card's fades and clear area (decision 2, design notes N8; ACs 2–4; spec 061)
 // and the city base in the metro language (decision 3; ACs 8, 9), on 051a's Paris map. iOS checks the same numbers.
 import { describe, expect, it } from "vitest";
 import { cityBaseCache, extent, GEO_MIN_LAKE, shapeCityBase, zoomBucket } from "../src/lib/geoShape";
@@ -10,13 +10,12 @@ import {
   placeLabels,
   PLACE_BASE_CLEAR,
   PLACE_BASE_REACH,
-  PLACE_FADE_FRACTION,
-  PLACE_FADE_MIN,
+  PLACE_LANDMARK_INSET,
   PLACE_MAX_ZOOM,
   pxPerUnit,
   revealMargin,
   stationNamed,
-  tallFades,
+  placeFades,
   toScreen,
   toUnit,
   visiblePlaces,
@@ -28,12 +27,8 @@ import parisNetworkMap from "./fixtures/place/paris-network-map.json";
 
 const map = parisNetworkMap as unknown as NetworkMap;
 
-/** A tall frame with 056's fades (`wide`: `md` and up, the 128 px top fade). */
-const tall = (width: number, height: number, wide = false): Frame => ({
-  width,
-  height,
-  fades: tallFades(width, wide),
-});
+/** A place card's frame: the 40 px feather on all four sides (spec 061). */
+const tall = (width: number, height: number): Frame => ({ width, height, fades: placeFades });
 const within = (p: Point, r: Rect, margin = 0) =>
   p.x >= r.x + margin - 1e-9 &&
   p.x <= r.x + r.width - margin + 1e-9 &&
@@ -42,37 +37,25 @@ const within = (p: Point, r: Rect, margin = 0) =>
 const boxWithin = (box: Rect, r: Rect) =>
   within({ x: box.x, y: box.y }, r) && within({ x: box.x + box.width, y: box.y + box.height }, r);
 
-describe("the frame's fades and scale (AC 3, design notes N4, N8: no slot cap)", () => {
+describe("the frame's fades and scale (spec 061: one 40 px feather; 057 N8: no slot cap)", () => {
   it.each([
-    ["1600 × 700", tall(1600, 700), [80, 112, 80, 112], 270],
-    ["390 × 500", tall(390, 500), [80, 48, 80, 48], 147],
-    ["390 × 440", tall(390, 440), [79.2, 48, 79.2, 48], 140.8],
-    ["640 × 420 on md (top would be 128)", tall(640, 420, true), [75.6, 64, 75.6, 64], 134.4],
-    ["640 × 273 on md", tall(640, 273, true), [49.14, 64, 49.14, 64], 87.36],
-  ])("%s: fades %j, s %d, the clear area the whole frame inset by them", (_, frame, [top, right, bottom, left], s) => {
+    ["a phone's 390 × 340", tall(390, 340), 130],
+    ["a laptop's 640 × 425", tall(640, 425), 172.5],
+    ["a short 390 × 240", tall(390, 240), 80],
+  ])("%s: fades 40 on every side, s %d, the clear area the whole frame inset by them", (_, frame, s) => {
     const slot = mapSlot(frame);
     expect(slot.s).toBeCloseTo(s, 9);
-    expect(slot.fades.top).toBeCloseTo(top!, 9);
-    expect(slot.fades.right).toBeCloseTo(right!, 9);
-    expect(slot.fades.bottom).toBeCloseTo(bottom!, 9);
-    expect(slot.fades.left).toBeCloseTo(left!, 9);
-    expect(slot.clear.x).toBeCloseTo(left!, 9);
-    expect(slot.clear.y).toBeCloseTo(top!, 9);
-    expect(slot.clear.width).toBeCloseTo(frame.width - left! - right!, 9);
-    expect(slot.clear.height).toBeCloseTo(frame.height - top! - bottom!, 9);
+    expect(slot.fades).toEqual({ top: 40, right: 40, bottom: 40, left: 40 });
+    expect(slot.clear).toEqual({ x: 40, y: 40, width: frame.width - 80, height: frame.height - 80 });
   });
 
-  it("640 × 273 on md: the reveal margin is 43.68", () => {
-    expect(revealMargin(mapSlot(tall(640, 273, true)).clear)).toBeCloseTo(43.68, 9);
+  it("the reveal margin: 44 px, a quarter of a short clear area's shorter side", () => {
+    expect(revealMargin(mapSlot(tall(390, 340)).clear)).toBe(44);
+    expect(revealMargin(mapSlot(tall(390, 240)).clear)).toBe(40);
   });
 
-  it("a top or bottom fade never shrinks under 24 px, and a tall frame keeps 80 / 80", () => {
-    expect(PLACE_FADE_FRACTION).toBe(0.18);
-    expect(PLACE_FADE_MIN).toBe(24);
-    // 1600 × 130: 0.18 · 130 = 23.4, so 24.
-    const { fades } = mapSlot(tall(1600, 130));
-    expect([fades.top, fades.bottom]).toEqual([24, 24]);
-    expect(mapSlot(tall(390, 445)).fades.top).toBe(80);
+  it("a landmark stays 24 px clear of a faded frame's edge (N10)", () => {
+    expect(PLACE_LANDMARK_INSET).toBe(24);
   });
 
   it("a frame without fades (052's square, 056's maps) is its own clear area, fitted on its centre", () => {
@@ -90,7 +73,7 @@ describe("the frame's fades and scale (AC 3, design notes N4, N8: no slot cap)",
 });
 
 describe("the pan clamp on the whole frame (AC 3, N8)", () => {
-  const frames = [tall(1600, 700), tall(390, 500), tall(640, 273, true)];
+  const frames = [tall(390, 340), tall(1280, 425), tall(390, 240)];
 
   it("at any zoom and pan the frame shows nothing it doesn't show at 1×", () => {
     for (const frame of frames) {
@@ -120,9 +103,9 @@ describe("the pan clamp on the whole frame (AC 3, N8)", () => {
 
 describe("the fitted view (AC 2): every station dot in the clear area", () => {
   it.each([
-    ["390 × 500", tall(390, 500)],
-    ["1280 × 700 on md (fades 126 / 80 / 112)", tall(1280, 700, true)],
-    ["640 × 273 on md (fades 49.14 / 49.14 / 64)", tall(640, 273, true)],
+    ["390 × 340", tall(390, 340)],
+    ["1280 × 425", tall(1280, 425)],
+    ["390 × 240", tall(390, 240)],
   ])("%s", (_, frame) => {
     const { clear } = mapSlot(frame);
     for (const station of map.stations)
@@ -137,10 +120,10 @@ describe("the reveal in the clear area (AC 4): Châtelet, a far pick", () => {
   const measure = (name: string) => ({ width: 8 * name.length, height: 18 });
 
   it.each([
-    ["390 × 500", tall(390, 500), 44],
-    ["1280 × 700 on md", tall(1280, 700, true), 44],
-    ["640 × 420 on md", tall(640, 420, true), 44],
-    ["640 × 273 on md", tall(640, 273, true), 43.68],
+    ["390 × 340", tall(390, 340), 44],
+    ["1280 × 425", tall(1280, 425), 44],
+    ["640 × 425", tall(640, 425), 44],
+    ["390 × 240", tall(390, 240), 40],
   ])("%s: answer and pick the reveal margin inside it, zoom ≥ 1, both names inside it", (_, frame, m) => {
     const { clear } = mapSlot(frame);
     expect(revealMargin(clear)).toBeCloseTo(m, 9);
@@ -157,8 +140,8 @@ describe("the reveal in the clear area (AC 4): Châtelet, a far pick", () => {
     expect(boxWithin(labels.pick!, clear)).toBe(true);
   });
 
-  it("640 × 273 on md: a near pick (0.02 units) zooms in past 1×, answer and pick ≥ 20 px apart", () => {
-    const frame = tall(640, 273, true);
+  it("390 × 240: a near pick (0.02 units) zooms in past 1×, answer and pick ≥ 20 px apart", () => {
+    const frame = tall(390, 240);
     const near = { x: answer.x + 0.02, y: answer.y };
     const view = framing(fittedViewport, frame, answer, near);
     expect(view.zoom).toBeGreaterThan(1);
@@ -168,7 +151,7 @@ describe("the reveal in the clear area (AC 4): Châtelet, a far pick", () => {
 });
 
 describe("landmarks in the fades (N10): inside the frame inset by 24 px, not the clear area", () => {
-  const frame = tall(390, 500);
+  const frame = tall(390, 340);
   const place = map.base.places[0]!;
   const alone = { ...map, stations: [], base: { ...map.base, places: [place] } } as NetworkMap;
   const size = { width: 60, height: 12 };
@@ -179,15 +162,15 @@ describe("landmarks in the fades (N10): inside the frame inset by 24 px, not the
     return visiblePlaces(alone, [], view, frame, () => size);
   };
 
-  it("kept in the top fade (centre 40 px down, its box 34 px from the edge), dropped 23 px from it", () => {
-    expect(mapSlot(frame).fades.top).toBe(80);
-    expect(keptAt({ x: 195, y: 40 }).map((p) => p.name)).toEqual([place.name]);
-    expect(keptAt({ x: 195, y: 6 + PLACE_FADE_MIN - 1 })).toEqual([]);
+  it("kept in the top fade (centre 34 px down, its box 28 px from the edge), dropped 23 px from it", () => {
+    expect(mapSlot(frame).fades.top).toBe(40);
+    expect(keptAt({ x: 195, y: 34 }).map((p) => p.name)).toEqual([place.name]);
+    expect(keptAt({ x: 195, y: 6 + PLACE_LANDMARK_INSET - 1 })).toEqual([]);
   });
 
   it("kept in a side fade (centre 60 px in, box 30 px from the edge)", () => {
-    expect(keptAt({ x: 60, y: 250 }).map((p) => p.name)).toEqual([place.name]);
-    expect(keptAt({ x: 30 + PLACE_FADE_MIN - 1, y: 250 })).toEqual([]);
+    expect(keptAt({ x: 60, y: 170 }).map((p) => p.name)).toEqual([place.name]);
+    expect(keptAt({ x: 30 + PLACE_LANDMARK_INSET - 1, y: 170 })).toEqual([]);
   });
 });
 

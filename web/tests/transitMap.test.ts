@@ -3,6 +3,7 @@
 // so these check the rules, not iOS's exact pixels.
 import { describe, expect, it } from "vitest";
 import {
+  featherShare,
   clip,
   dotDiameter,
   edgePolyline,
@@ -97,10 +98,11 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
     expect(layout.labels.map((l) => l.text)).not.toContain(map.stations[0]!.name);
   });
 
-  it("keeps labels and roundels in the square, places 4 px inside it (the fade band allowed)", () => {
+  it("keeps labels in the square, places 24 px and roundels 40 px inside it (spec 061 N5)", () => {
+    const square = { x: 0, y: 0, width: side, height: side };
     for (const label of neighbours) expect(within(frame, label.rect)).toBe(true);
-    for (const label of places) expect(within(grow(frame, -2), label.rect)).toBe(true);
-    for (const roundel of layout.roundels) expect(within(frame, roundelRect(roundel))).toBe(true);
+    for (const label of places) expect(within(grow(square, -24), label.rect)).toBe(true);
+    for (const roundel of layout.roundels) expect(within(grow(square, -40), roundelRect(roundel))).toBe(true);
   });
 
   it("overlaps nothing: labels 4 px apart, roundels 6 px from each other", () => {
@@ -197,18 +199,15 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
     expect(places.length).toBeLessThanOrEqual(mapMetrics.placeLimit);
   });
 
-  it("puts each roundel on its line's stroke; another line's at the feather's inner edge (N7) or at most 36 px inside it", () => {
+  it("puts each roundel on its line's stroke, its whole box inside the square inset by the feather (spec 061 N5); one per line", () => {
     const strokes = mapStrokes(map);
-    const asked = stationLines(map).map((l) => l.line);
     expect(new Set(layout.roundels.map((r) => r.line.line)).size).toBe(layout.roundels.length);
     for (const roundel of layout.roundels) {
       const own = strokes.filter((s) => s.line.line === roundel.line.line);
       expect(Math.min(...own.map((s) => toPolyline(roundel.center, s.points)))).toBeLessThan(0.5);
-      const { x, y } = roundel.center;
+      const { x, y, width, height } = roundelRect(roundel);
       const { feather } = mapMetrics;
-      const toEdge = Math.min(x - feather, y - feather, side - feather - x, side - feather - y);
-      expect(toEdge).toBeGreaterThanOrEqual(-10.5);
-      if (!asked.includes(roundel.line.line)) expect(toEdge).toBeLessThanOrEqual(36.5);
+      expect(Math.min(x, y, side - x - width, side - y - height)).toBeGreaterThanOrEqual(feather);
     }
   });
 
@@ -227,6 +226,25 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
   });
 });
 
+describe.each(fixtures)("%s layout at a drawn size (spec 061 N5: insets are px of screen)", (_, map) => {
+  /** The nearest edge of a box, in px of a square drawn `drawn` px wide. */
+  const edgePx = (r: Rect, drawn: number) =>
+    (Math.min(r.x, r.y, side - r.x - r.width, side - r.y - r.height) * drawn) / side;
+
+  it.each([259, 300, 340, 640])("keeps roundels 40 px and places 24 px from each edge, drawn at %i px", (drawn) => {
+    const layout = layoutMap(map, textBox, drawn);
+    for (const roundel of layout.roundels) expect(edgePx(roundelRect(roundel), drawn)).toBeGreaterThanOrEqual(39.999);
+    for (const place of layout.labels.filter((l) => l.kind === "place")) {
+      expect(edgePx(place.rect, drawn)).toBeGreaterThanOrEqual(23.999);
+    }
+  });
+
+  it("drawn 1:1 (340 px), or not measured yet, is the 340 layout", () => {
+    expect(layoutMap(map, textBox, 340)).toEqual(layoutMap(map, textBox));
+    expect(layoutMap(map, textBox, 0)).toEqual(layoutMap(map, textBox));
+  });
+});
+
 describe("the edge roundels on the 049 fixtures (spec 057 N12, AC 14)", () => {
   const lines = (card: unknown) => layoutMap(mapOf(card), textBox).roundels.map((r) => r.line.line);
   const at = (card: unknown, line: string) => {
@@ -235,11 +253,14 @@ describe("the edge roundels on the 049 fixtures (spec 057 N12, AC 14)", () => {
   };
 
   it("equal N12's lists, in placement order", () => {
-    expect(lines(chateletMap)).toEqual(["1", "4", "7", "11", "14", "10"]);
+    // Spec 061 N5: a roundel's whole box inside the square inset 40, so Châtelet's 10, Grands Boulevards' 5 and
+    // République's 7 find no place and are dropped.
+    expect(lines(chateletMap)).toEqual(["1", "4", "7", "11", "14", "3"]);
     expect(lines(chateletLines)).toEqual(["1", "4", "7", "11", "14"]);
     expect(lines(laDefense)).toEqual(["1"]);
-    expect(lines(grandsBoulevards)).toEqual(["8", "9", "1", "4", "5", "7", "11", "12", "14"]);
-    expect(lines(republique)).toEqual(["3", "5", "8", "9", "11", "2", "4", "7"]);
+    // 3 on both by the onward fallback (spec 061 N5): it crosses, and no 12 / 24 / 36 px step fits.
+    expect(lines(grandsBoulevards)).toEqual(["8", "9", "1", "3", "4", "7", "11", "12", "14"]);
+    expect(lines(republique)).toEqual(["3", "5", "8", "9", "11", "2", "4"]);
     expect(lines(sentier)).toEqual(["3", "1", "4", "5", "7", "8", "9", "11", "14"]);
   });
 
@@ -267,18 +288,20 @@ describe("busy stations keep their names (the label revision, real tracks)", () 
     expect(named(chateletLines, "station").sort()).toEqual(named(chateletMap, "station").sort());
   });
 
-  it("République names six of its eight neighbours, Temple off the target's row, and Pompidou Centre", () => {
+  // Spec 061 N5: a place's whole box 24 px from the square's edge, so République's Pompidou Centre and Grands
+  // Boulevards' Louvre (in the fade's outer part) are dropped.
+  it("République names six of its eight neighbours, Temple off the target's row, and no place", () => {
     const names = named(republique, "station");
     expect(names).toHaveLength(6);
     expect(names).toEqual(
       expect.arrayContaining(["Temple", "Arts et Métiers", "Filles du Calvaire", "Goncourt", "Parmentier"]),
     );
-    expect(named(republique, "place")).toEqual(["POMPIDOU CENTRE"]);
+    expect(named(republique, "place")).toEqual([]);
   });
 
-  it("Grands Boulevards names Bonne Nouvelle, Opéra and the Louvre", () => {
+  it("Grands Boulevards names Bonne Nouvelle and Opéra, and no place", () => {
     expect(named(grandsBoulevards, "station")).toEqual(["Bonne Nouvelle", "Opéra"]);
-    expect(named(grandsBoulevards, "place")).toEqual(["LOUVRE"]);
+    expect(named(grandsBoulevards, "place")).toEqual([]);
   });
 
   // Spec 057 N12: Sentier's 3, clear of the target ring, takes Bourse's slot (a served roundel beats a name).
@@ -419,5 +442,15 @@ describe("the map's accessibility label", () => {
 
   it("leaves out an empty 'Near'", () => {
     expect(mapLabel(mapOf(laDefense), true)).toBe("Map around La Défense. Lines 1. Next to: Pont de Neuilly");
+  });
+});
+
+describe("featherShare (spec 061 N4)", () => {
+  it("is 40 px of the drawn side at any size, the square's 340 until measured, at most half", () => {
+    expect(featherShare(340)).toBeCloseTo(40 / 340, 12);
+    expect(featherShare(259)).toBeCloseTo(40 / 259, 12);
+    expect(featherShare(640)).toBeCloseTo(40 / 640, 12);
+    expect(featherShare(0)).toBeCloseTo(40 / 340, 12);
+    expect(featherShare(60)).toBe(0.5);
   });
 });

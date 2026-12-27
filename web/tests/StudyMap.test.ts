@@ -59,7 +59,7 @@ describe("a station map card", () => {
     expect(screen.queryByTestId("study.back")).toBeNull();
   });
 
-  it("reveals the name under the map with Space; the map doesn't change (AC 20)", async () => {
+  it("reveals the name in the title's name row with Space; the map doesn't change (AC 20)", async () => {
     await shown(mapCard);
     const before = placement();
     const strokes = testids("study.map.stroke").length;
@@ -181,17 +181,60 @@ describe("a lines map card", () => {
     expect(screen.getByTestId("study.map").querySelectorAll("circle.opacity-30").length).toBeGreaterThan(0);
   });
 
-  // A 600 px desktop column leaves the stage ~390 px: a fixed 340 px map pushed the answer out of it (QA 049, 1440).
-  // The map's box is sized from the stage's height minus the answer's room (app.css map-fit), the same on both faces.
+  // Spec 061 N1–N3, N10: one stage for every map card, a fixed block: the title box (its content bottom-aligned to the
+  // map), the map, the answer box. The 049 square is as tall as the map slot and centred in it. Asking the station,
+  // "?" (then the name) is in the name row and there is no badge row; asking the lines, the name and its roundels 16
+  // under it, one labelled group. The answer box is empty on both. The same on both faces (ACs 5, 11, 12).
   it.each([
-    ["the name", mapCard, "map-fit"],
-    ["the lines", linesCard, "map-fit-lines"],
-  ])("leaves room under the map for %s, before and after reveal", async (_, card, fit) => {
-    await shown(card);
-    const box = () => screen.getByTestId("study.map").parentElement!;
-    expect(box().className).toBe(fit);
+    ["the station", mapCard, "study.map.answer", null],
+    ["the lines", linesCard, "study.lines.station", "study.lines.roundel"],
+  ])(
+    "asking %s: title box, map, answer box in the map card's stage, before and after reveal",
+    async (_, card, name, badge) => {
+      await shown(card);
+      const check = () => {
+        const square = screen.getByTestId("study.map").parentElement!;
+        expect(square.classList.contains("aspect-square")).toBe(true);
+        expect(square.classList.contains("h-full")).toBe(true);
+        const stage = screen.getByTestId("study.front");
+        expect(stage.classList.contains("grid-rows-map-card")).toBe(true);
+        expect(stage.classList.contains("content-center-safe")).toBe(true);
+        const [title, middle, answer] = [...stage.children] as HTMLElement[];
+        expect(middle).toBe(square.parentElement);
+        expect(title!.classList.contains("justify-end")).toBe(true);
+        expect(title!.classList.contains("gap-4")).toBe(true);
+        expect(title!.classList.contains("pb-6")).toBe(true);
+        const [nameRow, badgeRow] = [...title!.children] as HTMLElement[];
+        expect(title!.childElementCount).toBe(badge ? 2 : 1);
+        expect(nameRow!.classList.contains("h-map-name")).toBe(true);
+        expect(nameRow!.classList.contains("justify-end")).toBe(true);
+        expect(answer!.classList.contains("pt-6")).toBe(true);
+        expect(nameRow!.contains(screen.getByTestId(name))).toBe(true);
+        if (badge) {
+          expect(badgeRow!.classList.contains("h-11")).toBe(true);
+          expect(badgeRow!.contains(screen.getAllByTestId(badge)[0]!)).toBe(true);
+        }
+        expect(answer!.childElementCount).toBe(0);
+        if (badge) expect(title!.getAttribute("data-testid")).toBe("study.lines");
+      };
+      check();
+      await press(" ");
+      check();
+    },
+  );
+
+  it('asking the station: the name replaces the "?" in the name row, in ink, cross-fading (spec 061 N3)', async () => {
+    await shown(mapCard);
     await press(" ");
-    expect(box().className).toBe(fit);
+    const cell = screen.getByTestId("study.map.answer");
+    expect(cell.classList.contains("text-card-1")).toBe(true);
+    expect(cell.classList.contains("text-ink")).toBe(true);
+    const [question, back] = [...cell.children] as HTMLElement[];
+    expect(question!.textContent).toBe("?");
+    expect(question!.classList.contains("opacity-0")).toBe(true);
+    expect(question!.classList.contains("motion-safe:animate-fade-out")).toBe(true);
+    expect(back).toBe(screen.getByTestId("study.back"));
+    expect(back!.classList.contains("motion-safe:animate-fade-in")).toBe(true);
   });
 });
 
@@ -222,7 +265,7 @@ describe("the station map's labels at another drawn size", () => {
 });
 
 describe("the base in the metro language (spec 057 AC 7)", () => {
-  it("parks, roads, then flat water over them (no shore); all of it and the dots faded over 48 px (AC 7; N6, N14)", async () => {
+  it("parks, roads, then flat water over them (no shore); all of it and the dots faded over 40 px (AC 7; N6, N14; 061)", async () => {
     await shown(mapCard);
     const map = screen.getByTestId("study.map");
     const horizontal = map.querySelector(":scope > g > g[mask] > g[mask]")!;
@@ -238,8 +281,8 @@ describe("the base in the metro language (spec 057 AC 7)", () => {
     expect(horizontal.querySelectorAll("circle").length).toBeGreaterThan(0);
     expect(map.querySelectorAll(":scope > g > circle")).toHaveLength(0);
     for (const el of screen.getAllByTestId("study.map.roundel")) expect(el.closest("[mask]")).toBeNull();
-    // Three stops each side (N14): 0 at the edge, 0.25 at 24 px, 1 at 48 px.
-    const f = 48 / 340;
+    // Three stops each side (N14): 0 at the edge, 0.25 at 20 px, 1 at 40 px (spec 061).
+    const f = 40 / 340;
     const stops = [...map.querySelectorAll("linearGradient")[0]!.querySelectorAll("stop")];
     expect(
       stops.map((stop) => [Number(stop.getAttribute("offset")), Number(stop.getAttribute("stop-opacity"))]),
@@ -251,5 +294,28 @@ describe("the base in the metro language (spec 057 AC 7)", () => {
       [1 - f / 2, 0.25],
       [1, 0],
     ]);
+  });
+});
+
+// Spec 061 N4: the 049 square's feather is 40 px of screen at any drawn size, not 40 of its 340 viewBox.
+describe("the station map's feather", () => {
+  it.each([340, 259])("drawn %d px: the masks' gradients fade over 40 px", async (drawn) => {
+    const real = Element.prototype.getBoundingClientRect;
+    const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (this.getAttribute("data-testid") !== "study.map") return real.call(this);
+      return { x: 0, y: 0, left: 0, top: 0, width: drawn, height: drawn, right: drawn, bottom: drawn, toJSON() {} };
+    });
+    await shown(mapCard);
+    const f = 40 / drawn;
+    for (const gradient of screen.getByTestId("study.map").querySelectorAll("linearGradient"))
+      expect([...gradient.querySelectorAll("stop")].map((stop) => Number(stop.getAttribute("offset")))).toEqual([
+        0,
+        f / 2,
+        f,
+        1 - f,
+        1 - f / 2,
+        1,
+      ]);
+    spy.mockRestore();
   });
 });
