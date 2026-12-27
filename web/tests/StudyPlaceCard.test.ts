@@ -556,8 +556,9 @@ describe("the start zoom and the revealed roundels (spec 057 N13, N15; ACs 15, 1
   });
 });
 
-// Spec 061: one stage for every map card: the name over its roundels 16 px apart (AC 2), 24 px above the map; the
-// result line 24 px under it (AC 3), the answer itself (`study.back`); no slot moves on reveal (AC 5).
+// Spec 061: one stage for every map card: the name over its roundels 16 px apart, 24 px above the map, bottom-aligned
+// in the title box (N10, AC 10); the result line 24 px under it (AC 3), the answer itself (`study.back`); no slot moves
+// on reveal (ACs 5, 12).
 describe("the map card's stage (spec 061)", () => {
   it("title box (name row, badge row), map, answer box (result); the same slots on both faces", async () => {
     await shown([chatelet]);
@@ -567,16 +568,19 @@ describe("the map card's stage (spec 061)", () => {
     expect(stage.classList.contains("pb-4")).toBe(true);
     const [title, map, answer] = [...stage.children] as HTMLElement[];
     expect(title!.classList.contains("pb-6")).toBe(true);
+    expect(title!.classList.contains("justify-end")).toBe(true);
+    expect(title!.classList.contains("gap-4")).toBe(true);
     const [nameRow, badgeRow] = [...title!.children] as HTMLElement[];
     expect(nameRow!.classList.contains("h-map-name")).toBe(true);
     expect(nameRow!.contains(screen.getByTestId("study.place.station"))).toBe(true);
-    expect(badgeRow!.classList.contains("mt-4")).toBe(true);
+    expect(badgeRow!.classList.contains("h-11")).toBe(true);
     expect(badgeRow!.contains(screen.getAllByTestId("study.lines.roundel")[0]!)).toBe(true);
     expect(map!.classList.contains("-mx-6")).toBe(true);
     expect(map!.contains(place())).toBe(true);
     expect(answer!.classList.contains("pt-6")).toBe(true);
     await fireEvent.click(screen.getByTestId("study.reveal"));
     expect([...stage.children]).toEqual([title, map, answer]);
+    expect([...title!.children]).toEqual([nameRow, badgeRow]);
     expect(screen.getByTestId("study.back").parentElement).toBe(answer);
   });
 });

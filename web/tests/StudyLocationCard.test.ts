@@ -489,20 +489,22 @@ describe("the Study menu (spec 049 decision 17)", () => {
   });
 });
 
-// Spec 061 N1–N3: one stage for every map card, a fixed block: the title box (a name row, a badge row, empty here),
-// the map, the answer box (the result line). No slot moves on reveal.
+// Spec 061 N1–N3, N10: one stage for every map card, a fixed block: the title box (the name row only, no badge row,
+// bottom-aligned 24 above the map; AC 11), the map, the answer box (the result line). No slot moves on reveal.
 describe("the map card's stage (spec 061)", () => {
   const slots = () => {
     const stage = screen.getByTestId("study.front");
     expect(stage.classList.contains("grid-rows-map-card")).toBe(true);
     expect(stage.classList.contains("content-center-safe")).toBe(true);
-    // Its map shrinks in a short stage (min-h-0), its type stays at scale 1 from lg (spec 061 "Addition: web stage").
+    // Its map shrinks in a short stage (min-h-0); its name takes the card scale like every card face (N11).
     expect(stage.classList.contains("min-h-0")).toBe(true);
-    expect(stage.classList.contains("map-card-type")).toBe(true);
+    expect(stage.classList.contains("map-card-type")).toBe(false);
     const [title, map, answer] = [...stage.children] as HTMLElement[];
-    const [nameRow, badgeRow] = [...title!.children] as HTMLElement[];
-    expect(nameRow!.classList.contains("h-map-name")).toBe(true);
-    expect(badgeRow!.childElementCount).toBe(0);
+    expect(title!.classList.contains("justify-end")).toBe(true);
+    expect(title!.classList.contains("pb-6")).toBe(true);
+    expect(title!.childElementCount).toBe(1);
+    const nameRow = title!.firstElementChild!;
+    expect(nameRow.classList.contains("h-map-name")).toBe(true);
     return [nameRow!, map!, answer!];
   };
 
