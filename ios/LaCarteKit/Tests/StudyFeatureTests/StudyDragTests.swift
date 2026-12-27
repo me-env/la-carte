@@ -151,6 +151,7 @@ struct StudyDragTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
     #expect(store.state.rowEcho == nil)
   }
 

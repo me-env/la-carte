@@ -38,6 +38,7 @@ struct StudyRerateTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.send(.revealTapped) {
       $0.isRevealed = true
       $0.revealedAt = reviewedAt
@@ -52,6 +53,7 @@ struct StudyRerateTests {
       $0.history.append(.init(card: self.rated(1), rating: .again))
     }
     await store.receive(\.ladderResponse)
+    await store.receive(\.delegate.statsLoaded)
 
     await store.send(.backSwiped) {
       $0.revisiting = 1
@@ -99,6 +101,7 @@ struct StudyRerateTests {
     await store.receive(\.queueResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
     #expect(sent.value.map(\.0) == [cards[1].id])
     #expect(sent.value.map(\.1) == [.good])
     #expect(sent.value.map(\.2) == [reviewedAt])
@@ -169,6 +172,7 @@ struct StudyRerateTests {
     await store.receive(\.queueResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
     #expect(sent.value == [.hard])
   }
 
@@ -368,6 +372,7 @@ struct StudyRerateTests {
       $0.phase = .caughtUp(nextDue: nil)
       $0.curves = .init()
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.skipInFlightEffects()
   }
 
@@ -428,6 +433,7 @@ struct StudyRerateTests {
     await store.receive(\.queueResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.send(.cardAppeared(cards[2].id))
     await store.finish()
 
@@ -512,6 +518,7 @@ struct StudyRerateTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.send(.backSwiped) {
       $0.revisiting = 0
     }

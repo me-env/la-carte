@@ -125,6 +125,7 @@ struct StudyReportTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
     #expect(sent.value.map(\.0) == [cards[0].id])
     #expect(sent.value.map(\.1) == [reason])
     #expect(sent.value.map(\.2) == [nil])
@@ -172,6 +173,7 @@ struct StudyReportTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
     #expect(sent.value.map(\.0) == [.other])
     #expect(sent.value.map(\.1) == ["typo in the answer"])
     await clock.advance(by: .seconds(2))
@@ -217,6 +219,7 @@ struct StudyReportTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: after)
     }
+    await store.receive(\.delegate.statsLoaded)
     #expect(store.state.ladder?.counter?.count == 2)
     await clock.advance(by: StudyFeature.noticeDuration)
     await store.receive(\.noticeExpired) {
@@ -250,6 +253,7 @@ struct StudyReportTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: after)
     }
+    await store.receive(\.delegate.statsLoaded)
     await clock.advance(by: StudyFeature.noticeDuration)
     await store.receive(\.noticeExpired) {
       $0.notice = nil
@@ -283,6 +287,7 @@ struct StudyReportTests {
       $0.phase = .caughtUp(nextDue: nil)
       $0.curves = CurvesFeature.State()
     }
+    await store.receive(\.delegate.statsLoaded)
     await clock.advance(by: .seconds(2))
     await store.receive(\.noticeExpired) {
       $0.notice = nil
@@ -322,6 +327,7 @@ struct StudyReportTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func refreshIsSkippedWhileAReportIsInFlight() async {
@@ -471,12 +477,14 @@ struct StudyReportTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
     #expect(sent.value.map(\.0) == [photoCard.id])
     #expect(sent.value.map(\.1) == [.brokenPhoto])
     #expect(sent.value.map(\.2) == [String(repeating: "x", count: 500)])
 
     // The report may not have landed: the card is not served again this session, nor reported twice.
     await store.send(.queueResponse(.success(.init(cards: [photoCard, cards[0]], stats: .plain)), afterRating: false, attempts: 1))
+    await store.receive(\.delegate.statsLoaded)
     await store.send(.photoLoadFailed(cardID: photoCard.id, url: url, side: .front))
     #expect(sent.value.count == 1)
   }
@@ -506,6 +514,7 @@ struct StudyReportTests {
       $0.cards = [sibling]
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func aSkippedCardWhoseReportFailedComesBackOnTheNextLoad() async {
@@ -534,12 +543,14 @@ struct StudyReportTests {
       $0.phase = .caughtUp(nextDue: nil)
       $0.curves = CurvesFeature.State()
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.send(.scenePhaseChanged(.active))
     await store.receive(\.queueResponse) {
       $0.ladder = Ladder(stats: .plain)
       $0.cards = [photoCard]
       $0.phase = .studying
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func aBrokenAnswerPhotoIsReportedOnceAndTheCardStays() async {
@@ -559,7 +570,9 @@ struct StudyReportTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.send(.queueResponse(.success(.init(cards: [nameCard, cards[0]], stats: .plain)), afterRating: false, attempts: 1))
+    await store.receive(\.delegate.statsLoaded)
     await store.send(.photoLoadFailed(cardID: nameCard.id, url: "https://example.org/a.jpg", side: .back))
     #expect(sent.value.map(\.0) == [nameCard.id])
     #expect(sent.value.map(\.1) == [.brokenPhoto])
@@ -581,6 +594,7 @@ struct StudyReportTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: .plain)
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   private func revealed(_ cards: [Card], ladder: DeckStats? = nil) -> StudyFeature.State {

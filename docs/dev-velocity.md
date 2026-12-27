@@ -196,7 +196,12 @@ nothing. `_ios-env.sh` mounts any image that isn't (after a reboot or replug; ~0
 - **Duplicate devices** (2026-11-28: a second iOS 27 `iPhone 17`, made by the pool at 13:26 while the service didn't
   list the images, before that guard existed; `name=iPhone 17,OS=latest` then matched two devices and `ios-test.sh`
   failed with "Unable to find a device"): pool runs target their device by UDID, slot 1 too, and with two devices of
-  one name take the lowest UDID and warn. To remove the extra one, holding that slot's lock:
+  one name take the lowest UDID and warn. 2026-12-19 03:11–05:15, while Xcode components were being installed, the
+  iOS 27 runtime wasn't ready: every team device was listed but unavailable, and the pool and `sim-devices.sh` made a
+  second copy of 8 of them (`iPhone 17`, `iPhone 17 Pro`, `iPhone 17 Pro Max`, `la-carte-ui-2..5`, `la-carte-unit-2`);
+  once the runtime was back, `ios-build.sh`'s `name=…,OS=latest` failed with "multiple devices matched". Now
+  `sim_create` refuses while a device of that name exists on the runtime, available or not, and `ios-build.sh`
+  targets its device by UDID too (`sim_dest` in `_ios-env.sh`, same lowest-UDID pick and warning). To remove the extra one, holding that slot's lock:
   `xcrun simctl shutdown <udid>`, `hdiutil detach` its folder, `xcrun simctl delete <udid>`, then delete
   `<udid>.sparsebundle`. In that order: `simctl delete` on a still-mounted device fails (it can't move the mount
   point) and leaves an empty `Deleting-*` folder.

@@ -55,6 +55,7 @@ struct StudyLadderTests {
       $0.phase = .studying
       $0.ladder = Ladder(stats: stats)
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func noCardsIsCaughtUpFromTheSameStats() async {
@@ -76,6 +77,7 @@ struct StudyLadderTests {
       $0.curves = CurvesFeature.State()
       $0.ladder = Ladder(stats: stats)
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.receive(\.upcomingResponse) { $0.upcoming = .init(at: self.nextDue, cards: []) }
     await store.send(.scenePhaseChanged(.background))
   }
@@ -123,10 +125,33 @@ struct StudyLadderTests {
       $0.ladder = Ladder(stats: after)
       $0.notice = .stepDone("Reviews")
     }
+    await store.receive(\.delegate.statsLoaded)
     await clock.advance(by: StudyFeature.noticeDuration)
     await store.receive(\.noticeExpired) {
       $0.notice = nil
     }
+  }
+
+  /// Backlog 167: the ladder fetched after a rating must not stay in flight while the app is suspended.
+  @Test func goingToTheBackgroundCancelsTheLadderInFlight() async {
+    let store = TestStore(initialState: studying(cards, ladder: stats(reviews: (1, 3)))) {
+      StudyFeature()
+    } withDependencies: { [cards] in
+      $0.apiClient.review = { _, _ in Reviewed(card: cards[0]) }
+      // Only cancellation ends it: uncancelled, the store would finish with it in flight.
+      $0.apiClient.stats = { try await Task.never() }
+    }
+
+    await store.send(.ratingTapped(.good)) {
+      $0.isReviewing = true
+    }
+    await store.receive(\.reviewResponse) {
+      $0.history = [.init(card: cards[0], rating: .good)]
+      $0.isReviewing = false
+      $0.isRevealed = false
+      $0.cards.removeFirst()
+    }
+    await store.send(.scenePhaseChanged(.background))
   }
 
   @Test func aRatingThatCompletesNoStepShowsNoNotice() async {
@@ -150,6 +175,7 @@ struct StudyLadderTests {
     await store.receive(\.ladderResponse) {
       $0.ladder = Ladder(stats: after)
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func aFailedPostRatingFetchKeepsTheLadderAndThePhase() async {
@@ -201,6 +227,7 @@ struct StudyLadderTests {
       $0.phase = .caughtUp(nextDue: self.nextDue)
       $0.curves = CurvesFeature.State()
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.receive(\.upcomingResponse) { $0.upcoming = .init(at: self.nextDue, cards: []) }
     await store.send(.scenePhaseChanged(.background))
   }
@@ -232,6 +259,7 @@ struct StudyLadderTests {
       $0.ladder = Ladder(stats: after)
       $0.notice = .stepDone("15 new")
     }
+    await store.receive(\.delegate.statsLoaded)
     await clock.advance(by: StudyFeature.noticeDuration)
     await store.receive(\.noticeExpired) {
       $0.notice = nil
@@ -260,6 +288,7 @@ struct StudyLadderTests {
       $0.phase = .caughtUp(nextDue: self.nextDue)
       $0.curves = CurvesFeature.State()
     }
+    await store.receive(\.delegate.statsLoaded)
     await store.receive(\.upcomingResponse) { $0.upcoming = .init(at: self.nextDue, cards: []) }
     await store.send(.scenePhaseChanged(.background))
   }
@@ -278,6 +307,7 @@ struct StudyLadderTests {
     await store.receive(\.queueResponse) {
       $0.ladder = Ladder(stats: after)
     }
+    await store.receive(\.delegate.statsLoaded)
   }
 
   @Test func aLoadCancelsAPendingRatingLadderSoItsOlderStatsNeverLand() async {
@@ -314,6 +344,7 @@ struct StudyLadderTests {
     await store.receive(\.queueResponse) {
       $0.ladder = Ladder(stats: fresh)
     }
+    await store.receive(\.delegate.statsLoaded)
     await clock.advance(by: .seconds(5))
   }
 
