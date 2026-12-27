@@ -13,6 +13,7 @@ reworded bullet counts as new.
 
 ## Changes
 
+- Map cards share one layout: the title, the map and your answer always sit in the same place, and nothing jumps when the answer shows.
 - Coming back to the app is faster: it loads your cards once instead of several times at once.
 - Opening the app no longer flashes "Can't reach your deck" when a load failed while your phone was asleep; a brief network blip is retried quietly.
 - Cards list: a spinner while your cards load, and closing a search no longer jumps. The "Questions" filter is now "Q&A".
