@@ -220,14 +220,16 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
   - **One map-card stage (spec 061).** Place, station map, lines map and location cards share one stack: title slot,
     map, answer slot. The map is the full width, 340 tall (iOS `mapCardHeight`, web `--spacing-map-card`), never
     under 240, with one 40 feather on all four sides; it has the same frame and centre on every map card and both
-    faces. The title box (one name row + 16 + one roundel row, reserved even when empty) + 24 + map + 24 + one result
-    line is one fixed block, centred in the stage and lifted 8 (061 N1–N3), so the name, badges, map and result sit at
-    the same y on every map card; a card with no title shows "?" in the name row and its name there on reveal; a
+    faces. The title box (reserved height: one name row + 16 + one roundel row) + 24 + map + 24 + one result
+    line is one fixed block, centred in the stage and lifted 8 (061 N1–N3), so the map and result sit at the same y on
+    every map card; inside the title box the name (and badges, only when the card has them) are bottom-aligned 24
+    above the map, spare height above the name (061 N10); a card with no title shows "?" in the name row and its name there on reveal; a
     short stage shrinks the map, not a slot. Fades are 40 of screen on every layer and framing; roundels and names
     stay ≥ 24 inside the frame (N4, N5).
   - **Web desktop height.** Every map card's stage keeps `md:pb-8` instead of `md:pb-16 lg:pb-24` (48 px from the
-    answer to the rating labels = the 2× rule over the 24 px gaps) and ignores `--card-scale`: the column's height is
-    the limit, so the map is ≈ 259 px at 1280×800 and ≈ 299 at 1280×900 and taller (column capped at 720, 061 N6); the
+    answer to the rating labels = the 2× rule over the 24 px gaps) and keeps the map and roundels unscaled: the column's
+    height is the limit, so the map is ≈ 246 px at 1280×800 and ≈ 286 at 1280×900 and taller; the name takes
+    `--card-scale` like every card face (061 N11) (column capped at 720, 061 N6); the
     location map sits in the 640 column like the others (N7).
   - **Gallery:** the `PlaceMap` #Preview (fitted, zoomed, selected, right, wrong); full-screen renders
     `screen-study-place-*` (`ScreenColorTests/StudyRenders`) and the web harness `study-place-*` / `app-study-place*`.
