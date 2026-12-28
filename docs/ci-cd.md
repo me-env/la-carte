@@ -53,7 +53,8 @@ next to `main`'s running run and take its slots, so it can sit with queued shard
 If `main` has been running or pending for over an hour, `gh run list -s queued` and `-s in_progress`: cancel branch
 runs (re-run them later) and a nightly whose E2E already failed (its deploy is skipped anyway). GitHub can also
 cancel a macOS job it cannot place ("The job was not acquired by Runner of type hosted", run 45692283093): the run
-ends red/cancelled, the next run retests it. While `main` has no green run, `ci/changes.sh` diffs against the last
+ends red/cancelled and `rerun-unacquired.yml` re-runs its failed jobs (*Runner and Xcode*).
+While `main` has no green run, `ci/changes.sh` diffs against the last
 green one, so even API-only pushes run the full iOS suite: fix red `main` first.
 
 Speed settings (measured 2026-11-22, run 45032373007):
@@ -260,7 +261,26 @@ Every macOS job runs `ci/toolchain.sh` right after setup-xcode: it prints the ru
 `ci/summary.sh` modes (failure summary, shard test time) print that file at the top, so a failure or a slow shard
 shows its image and toolchain on the run's page.
 Simulators: `iPhone 17` on iOS 27.2; the image also has iPhone 17e, 18 Pro, 18 Pro Max, Air.
-`testflight.yml` stops before archiving if the iOS SDK is below 27. `.github/actionlint.yaml` declares the
+`testflight.yml` stops before archiving if the iOS SDK is below 27.
+
+**Jobs that never get a runner.** Since 2026-12-25 about half of the `ci.yml` runs had macOS jobs cancelled after
+15–60 min in the queue with "The job was not acquired by Runner of type hosted even after multiple attempts", no
+runner name and no step (e.g. runs 51817550363, 52133647697, 52184686049 on 3 attempts, 52204821337 with only 2
+macOS jobs queued and nothing else running). Checked 2026-12-28: not our setup. The `xcode-27` label is still valid
+and unchanged (runner-images README, image 20261216.0451 "Deployed"; no deprecation or rename announcement); the
+repo's Actions are enabled; billing shows the macOS minutes fully discounted (public repo, free plan, no spending
+limit hit); no other repo of the org was running macOS jobs. Other public repos report the same on `xcode-27` since
+early December ([community#215053](https://github.com/orgs/community/discussions/215053), e.g.
+[vitruvian-core#5920](https://github.com/VitruvianSoftware/vitruvian-core/issues/5920),
+[bible-on-site#4257](https://github.com/bible-on-site/bible-on-site/issues/4257)): GitHub-side xcode-27 capacity,
+no status incident. Not fixable by a label: `macos-26` has only Xcode 26 (ITMS-90725 above), `xcode-27-xlarge`
+needs a paid plan. Mitigation: `rerun-unacquired.yml` (`workflow_run` on CI, UI tests (selected), TestFlight,
+renders, Ad Hoc) waits 5 min, then `ci/rerun-unacquired.sh` re-runs the run's failed jobs, only if one of them has
+that annotation and no runner, no job that had a runner failed (`--failed` would re-run a real failure too, so such a
+run stays red), the branch has not moved on, and the run is below 3 attempts. GitHub may not fire
+`workflow_run` again for an attempt the workflow token started, so count on one automatic re-run; re-run by hand
+after that (`gh run rerun <id> --failed`). Dry run on a past run: `ci/rerun-unacquired.sh <run-id> --dry-run`.
+`.github/actionlint.yaml` declares the
 `xcode-27` label (actionlint 1.7.12 does not know it yet).
 
 ## Releasing the app
