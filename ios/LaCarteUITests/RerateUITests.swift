@@ -228,8 +228,8 @@ final class RerateUITests: XCTestCase {
   /// QA 061 R4 (code-review follow-up to R3 bug B): a revealed card keeps its double tap (edit / report), so one tap on
   /// it may hold the touch while it waits for a second tap. A rating drag started right after that tap must still rate.
   /// Each mode runs on the three cards of one launch; the same drag with no tap, and after a tap plus 1 s, are controls
-  /// (they prove the drag itself rates). Lost drags are counted per mode. QA 061 R4: "at once" lost 6 of 6 on the 061
-  /// tree and 6 of 6 on main ab51246b (controls 0), so it's a known pre-existing bug, expected to fail until fixed.
+  /// (they prove the drag itself rates). Lost drags are counted per mode. QA 061 R4: "at once" lost 6 of 6 before the
+  /// UIKit double tap (a529d7af); it must lose none now.
   @MainActor
   func testRerate_dragRightAfterTapOnRevealedCard() {
     var lost: [String: Int] = [:]
@@ -265,7 +265,6 @@ final class RerateUITests: XCTestCase {
     print("dragAfterTap lost of 3: \(lost)")
     XCTAssertEqual(lost["no tap"], 0, "control: the drag alone didn't rate")
     XCTAssertEqual(lost["tap + 1 s"], 0, "control: the drag 1 s after a tap didn't rate")
-    XCTExpectFailure("QA 061 R4 bug C (pre-existing): a revealed card's double tap holds the touch", strict: false)
     XCTAssertEqual(lost["tap, at once"], 0, "rating drags right after a tap on a revealed card were lost (of 3)")
   }
 
