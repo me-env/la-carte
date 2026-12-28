@@ -268,6 +268,128 @@ final class RerateUITests: XCTestCase {
     XCTAssertEqual(lost["tap, at once"], 0, "rating drags right after a tap on a revealed card were lost (of 3)")
   }
 
+  // MARK: - Backlog 173: a rating tap right after a back then forward swipe (or a back swipe) is never ignored
+
+  /// Backlog 173: after rating a card, a back swipe then a forward swipe, a tap on Forgot could be ignored for good
+  /// (its button's accessibility frame was the whole card's after a pop). Per appearance, one launch: rate serendipity,
+  /// back + forward (fast), reveal la carte, tap Forgot → ephemeral; back (past la carte), tap Got it → live again; back
+  /// + forward (slow), reveal ephemeral, tap Forgot → no card left. Every tap must act within 3 s, with no settle wait.
+  @MainActor
+  func testRerate_forgotAfterBackForward() {
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = launch(api: .mock)
+      rateFirstCardGood(app)
+
+      edgeSwipe(app, from: 0, to: 0.7)
+      assertPast(app, card: 0, rated: "Got it")
+      edgeSwipe(app, from: 1, to: 0.3)
+      assertLive(app, front: Self.cards[1].front, counter: "2 new")
+      revealCard(app, back: Self.cards[1].back)
+      snapshot("study-173-revealed-after-back-forward", appearance: appearance)
+      el(app, "study.rate.again").tap()
+      XCTAssertTrue(poll(timeout: 3) { self.el(app, "study.front").label == Self.cards[2].front },
+                    "Forgot after back + forward ignored: front still '\(el(app, "study.front").label)'")
+
+      edgeSwipe(app, from: 0, to: 0.7)
+      assertPast(app, card: 1, rated: "Forgot")
+      snapshot("study-173-past-forgot", appearance: appearance)
+      el(app, "study.rate.good").tap()
+      XCTAssertTrue(poll(timeout: 3) { !self.el(app, "study.rated").exists },
+                    "Got it on the past card after a back swipe ignored")
+      assertLive(app, front: Self.cards[2].front, counter: nil)
+
+      edgeSwipe(app, from: 0, to: 0.7, velocity: .slow, hold: 0.4)
+      assertPast(app, card: 1, rated: "Got it")
+      edgeSwipe(app, from: 1, to: 0.3, velocity: .slow, hold: 0.4)
+      assertLive(app, front: Self.cards[2].front, counter: nil)
+      revealCard(app, back: Self.cards[2].back)
+      el(app, "study.rate.again").tap()
+      XCTAssertTrue(poll(timeout: 3) { !self.el(app, "study.front").exists
+                      || self.el(app, "study.front").label != Self.cards[2].front },
+                    "Forgot after a slow back + forward ignored")
+      snapshot("study-173-done", appearance: appearance)
+      app.terminate()
+    }
+  }
+
+  /// Backlog 173 / dbc65b8a: a pop the finger doesn't drive (keeping a past rating) onto a revealed live card: the live
+  /// rating row is rebuilt when the pop settles. Its buttons, and `study.reveal` after a pop onto an unrevealed card,
+  /// must keep their own small frames (not the card's), and a tap on them must act at once. Logs every frame.
+  @MainActor
+  func testRerate_keepPopToRevealedCard() {
+    var staleReveal: [(String, CGRect, Bool)] = []
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = launch(api: .mock)
+      waitForLabel(el(app, "study.front"), Self.cards[0].front)
+      Thread.sleep(forTimeInterval: 1)
+      let atLaunch = el(app, "study.reveal").frame  // baseline: no pop yet
+      print("frames at launch: study.reveal \(atLaunch)")
+      rateFirstCardGood(app)
+      // Finger-driven back + forward onto the unrevealed live card: study.reveal's frame once settled (checked last).
+      edgeSwipe(app, from: 0, to: 0.7)
+      assertPast(app, card: 0, rated: "Got it")
+      edgeSwipe(app, from: 1, to: 0.3)
+      assertLive(app, front: Self.cards[1].front, counter: "2 new")
+      Thread.sleep(forTimeInterval: 1)
+      let afterSwipes = el(app, "study.reveal").frame
+      print("frames after back + forward swipes: study.reveal \(afterSwipes)")
+      revealCard(app, back: Self.cards[1].back)
+      edgeSwipe(app, from: 0, to: 0.7)
+      assertPast(app, card: 0, rated: "Got it")
+      el(app, "study.rate.good").tap()  // keep: the app pops forward on its own
+      waitForAbsence(el(app, "study.rated"), "still on the past card after keeping its rating")
+      waitForLabel(el(app, "study.back"), Self.cards[1].back)
+      assertSmallFrames(app, ["study.rate.again", "study.rate.good"], "after a keep pop onto a revealed card")
+      snapshot("study-keep-pop-revealed", appearance: appearance)
+      el(app, "study.rate.again").tap()
+      XCTAssertTrue(poll(timeout: 3) { self.el(app, "study.front").label == Self.cards[2].front },
+                    "Forgot right after a keep pop ignored")
+
+      edgeSwipe(app, from: 0, to: 0.7)
+      assertPast(app, card: 1, rated: "Forgot")
+      el(app, "study.rate.again").tap()  // keep again, onto the unrevealed live card
+      waitForAbsence(el(app, "study.rated"), "still on the past card after keeping its rating")
+      // Mid-pop (XCUITest already calls the app idle): logged only, the pop is still sliding.
+      let reveal = el(app, "study.reveal")
+      print("frames mid-pop: study.reveal \(reveal.frame) hittable \(reveal.isHittable)")
+      Thread.sleep(forTimeInterval: 1)  // the pop has settled
+      let afterKeep = reveal.frame, hittable = reveal.isHittable
+      print("frames after a keep pop onto an unrevealed card: study.reveal \(afterKeep) hittable \(hittable)")
+      // A real touch where "Show answer" is drawn (bottom centre, 22 pt above the row's bottom): the touch path.
+      let card = el(app, "study.card").frame
+      app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: card.midX, dy: card.maxY + 38)).tap()
+      waitForLabel(el(app, "study.back"), Self.cards[2].back, timeout: 3)
+      XCTAssertTrue(atLaunch.height < 120, "study.reveal at launch: \(atLaunch)")
+      staleReveal += [("\(appearance) after back + forward swipes", afterSwipes, true),
+                      ("\(appearance) after a keep pop", afterKeep, hittable)]
+      app.terminate()
+    }
+    // QA rerate-after-back bug 1 (app bug, also on main): after a pop onto an unrevealed card, study.reveal's
+    // accessibility frame is the card + button (16, 122, 370 x 702) instead of the 101 x 44 button. Checked after the
+    // loop (an expected failure still stops the test). Remove the XCTExpectFailure once fixed.
+    XCTExpectFailure("study.reveal keeps the card's frame after a pop (QA rerate-after-back bug 1)",
+                     options: .nonStrict()) {
+      for (context, frame, hittable) in staleReveal {
+        XCTAssertTrue(frame.height < 120 && hittable, "study.reveal stale \(context): \(frame), hittable \(hittable)")
+      }
+    }
+  }
+
+  @MainActor
+  private func assertSmallFrames(_ app: XCUIApplication, _ ids: [String], _ context: String,
+                                 file: StaticString = #filePath, line: UInt = #line) {
+    let card = el(app, "study.card").frame
+    print("frames \(context): study.card \(card)")
+    for id in ids {
+      let frame = el(app, id).frame
+      print("frames \(context): \(id) \(frame)")
+      XCTAssertTrue(frame.height < 120 && frame.width < card.width * 0.8,
+                    "\(id) has a stale frame \(frame) \(context) (card \(card))", file: file, line: line)
+    }
+  }
+
   // MARK: - Accessibility identifiers: "at rest only the visible layer is in the accessibility tree"
 
   /// Also what keeps the existing Study tests' "no rating buttons before reveal" checks true (AC 21).
