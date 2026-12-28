@@ -9,7 +9,7 @@
 Input: the out_dir of `marketing/build-app-store.py` (docs/marketing/app-store-media.md, dark, 6.9"):
 - app-preview-6.9.mp4          the 15 s App Preview → the demo video, without its sign-in tail
 - iphone-6.9-2-person.png      Hermann Ebbinghaus revealed → person still
-- iphone-6.9-3-metro-map.png   the 049 map card around Châtelet, the station a "?" → metro still
+- iphone-6.9-3-metro-map.png   the 061 map card around Châtelet, the station a "?" → metro still
 
 Outputs (600 x 1304, 2x of a 300 px wide phone): the H.264 MP4 demo (no audio, faststart) and its WebP poster, the
 WebP stills. The App Store set is dark only, so there is one file each: the page shows the dark screen in both

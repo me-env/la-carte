@@ -13,10 +13,10 @@ App Preview and screenshots, not re-recorded.
 
 | File | Size | What |
 |---|---|---|
-| `app-demo-dark.mp4` | 600×1304, 13.2 s, 279 kB | H.264, no audio, faststart, loops: the App Preview without its sign-in tail. "State invalidation bug" (the owner's basic card, backlog 163) revealed and swiped to Got it, Ada Lovelace's portrait revealed and swiped, Châtelet on metro line 1 revealed in the strip and rated Got it, "All caught up" with the logo (2.5 s), back to the first card through the bare background |
+| `app-demo-dark.mp4` | 600×1304, 13.5 s, 289 kB | H.264, no audio, faststart, loops: the App Preview without its sign-in tail. "State invalidation bug" (the owner's basic card, backlog 163) revealed and swiped to Got it, Ada Lovelace's portrait revealed and swiped, Châtelet on metro line 1 revealed in the strip and rated Got it, "All caught up" with the logo (2.5 s), back to the first card through the bare background |
 | `app-demo-dark-poster.webp` | 600×1304, 8 kB | The video's first frame ("State invalidation bug", "Show answer", 3 to review) |
 | `person-dark.webp` | 600×1304, 36 kB | App Store shot 2 without its frame: Hermann Ebbinghaus revealed, "Discovered the forgetting curve", Forgot / Got it |
-| `metro-dark.webp` | 600×1304, 29 kB | App Store shot 3 without its frame (1.0.13, 2026-12-25): the spec 049 map card of central Paris around Châtelet (lines 1, 3, 4, 7, 10, 11, 14 and their neighbours, the Seine), its edges blending softly into the background (spec 057), the centre station a large ring with no name, "?" under the map, "Show answer". No credit on the card (049 decision 17); see "Map credit" below |
+| `metro-dark.webp` | 600×1304, 33 kB | App Store shot 3 without its frame (1.0.14, 2026-12-28): the spec 061 map card of central Paris around Châtelet (lines 1, 3, 4, 7, 10, 11, 14 and their neighbours, the Seine), the map the screen's full width in the fixed 340 pt slot, its edges feathered into the background, the centre station a large ring with no name, "?" in the title slot above the map, "Show answer". No credit on the card (049 decision 17); see "Map credit" below |
 | `widget-{light,dark}.webp` | 510×510, 8–9 kB each | The small widget: "8 to review", 9-day streak (2026-11-28; the App Store set has no widget) |
 
 **One scheme.** The App Store set is dark, so the page shows the dark demo and screens in both schemes,
@@ -65,7 +65,7 @@ length), so a new preview with other timings needs no edit here.
   1. person (caption: Put names to faces): "A person card, revealed: a portrait of Hermann Ebbinghaus, “Discovered the forgetting curve”, and the
      Forgot and Got it buttons"
   2. metro: "A metro card: a small map of central Paris with its metro lines and nearby stations, the station at
-     the centre left unnamed, a question mark under the map" · caption: Learn the metro · credit: © OpenStreetMap contributors
+     the centre left unnamed, a question mark above the map" · caption: Learn the metro · credit: © OpenStreetMap contributors
   3. widget: "The small Home Screen widget: 8 to review, and a 9-day streak shown as a grid of dots" · caption: Your
      streak on the Home Screen
 - Three lines (bold lead, then the line):
