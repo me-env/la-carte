@@ -49,6 +49,7 @@ struct PopLayer: ViewModifier {
 
   func body(content: Content) -> some View {
     content
+      .environment(\.isPopLayerShown, role == .shown)
       // On every edge, so a scroll view inside never reaches the safe area and scrolls under the top bar.
       .padding(Theme.Spacing.m)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -106,6 +107,11 @@ struct PopLayer: ViewModifier {
     guard !reduceMotion, case let .newer(progress) = role else { return 0 }
     return 1 - progress
   }
+}
+
+extension EnvironmentValues {
+  /// False while the screen is one of a pop's two layers, hidden from accessibility.
+  @Entry var isPopLayerShown = true
 }
 
 /// A pan from one screen edge, as UIKit's back swipe, but from anywhere within `Theme.Pop.edge` of it: a thumb lands a

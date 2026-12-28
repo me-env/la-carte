@@ -14,6 +14,7 @@ struct StudyCardView: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @Environment(\.cardStyle) private var cardStyle
+  @Environment(\.isPopLayerShown) private var isPopLayerShown
   @FocusState private var focusedField: StudyFeature.State.Field?
   /// Where the rating drag came down, in the card's coordinates: the dial's center. Visual only.
   @State private var touchDown: CGPoint?
@@ -103,6 +104,9 @@ struct StudyCardView: View {
           if isRevealed {
             ratingRow(ratingButton)
               .disabled(isSending)
+              // New buttons when a pop starts and settles: a button shown to accessibility again could keep the whole
+              // card's frame, so a UI test's tap landed on the card instead (backlog 173).
+              .id(isPopLayerShown)
               .transition(.opacity)
           } else {
             Button { sendAnimated(.revealTapped) } label: { textButtonLabel("Show answer") }
