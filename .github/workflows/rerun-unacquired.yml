@@ -1,7 +1,8 @@
 name: Re-run jobs without a runner
 # GitHub cancels xcode-27 jobs it cannot place ("The job was not acquired by Runner of type hosted even after
 # multiple attempts", docs/ci-cd.md → Runner and Xcode). When a macOS workflow ends red with such a job, re-run its
-# failed jobs, after a pause, up to 3 attempts in total. Real failures (a job that had a runner) are never re-run.
+# failed jobs, after a pause, up to 3 attempts in total. Real failures are never re-run: a run with a job that failed
+# on a runner is left red.
 # workflow_run only fires for this file on the default branch.
 
 on:
@@ -10,8 +11,9 @@ on:
     types: [completed]
 
 permissions:
-  actions: write  # gh run rerun
-  checks: read    # job annotations
+  actions: write   # gh run rerun
+  checks: read     # job annotations
+  contents: read   # checkout
 
 jobs:
   rerun:
@@ -20,6 +22,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
       - name: Wait for xcode-27 capacity
         run: sleep 300
       - name: Re-run jobs that never got a runner

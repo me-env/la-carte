@@ -276,7 +276,8 @@ early December ([community#215053](https://github.com/orgs/community/discussions
 no status incident. Not fixable by a label: `macos-26` has only Xcode 26 (ITMS-90725 above), `xcode-27-xlarge`
 needs a paid plan. Mitigation: `rerun-unacquired.yml` (`workflow_run` on CI, UI tests (selected), TestFlight,
 renders, Ad Hoc) waits 5 min, then `ci/rerun-unacquired.sh` re-runs the run's failed jobs, only if one of them has
-that annotation and no runner, the branch has not moved on, and the run is below 3 attempts. GitHub may not fire
+that annotation and no runner, no job that had a runner failed (`--failed` would re-run a real failure too, so such a
+run stays red), the branch has not moved on, and the run is below 3 attempts. GitHub may not fire
 `workflow_run` again for an attempt the workflow token started, so count on one automatic re-run; re-run by hand
 after that (`gh run rerun <id> --failed`). Dry run on a past run: `ci/rerun-unacquired.sh <run-id> --dry-run`.
 `.github/actionlint.yaml` declares the
