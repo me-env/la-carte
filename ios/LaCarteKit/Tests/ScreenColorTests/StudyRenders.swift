@@ -52,6 +52,12 @@ struct StudyRenders {
       state.networkMaps = [NetworkMap.parisFixture.version: .parisFixture]
       shots.append(("place-\(name)", state, false))
     }
+    // Spec 064: La Défense, a single-line station: one roundel and no mark on both faces.
+    for (name, revealed) in [("single-q", false), ("single-gaveup", true)] {
+      var state = studying([Card].placeFixtures[0], revealed: revealed)
+      state.networkMaps = [NetworkMap.parisFixture.version: .parisFixture]
+      shots.append(("place-\(name)", state, false))
+    }
     // Spec 052: the "where is it" map cards, 049's static map (no network map yet) and the zoomable one, front; the
     // zoomable Châtelet revealed (`screen-study-map<049|052>-<name>-…png`).
     let maps = [Card].stationMapFixtures

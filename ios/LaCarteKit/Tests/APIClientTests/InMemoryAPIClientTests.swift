@@ -25,7 +25,7 @@ struct InMemoryAPIClientTests {
     let due = try await client.dueCards(20)
     #expect(due.prefix(3).map(\.prompt) == [["place"], ["place"], ["map"]])
     #expect(due.prefix(2).map(\.transit?.place?.station) == ["La Défense", "Châtelet"])
-    #expect(due[1].front == "Place on the map: Châtelet (lines 1 · 4 · 7 · 11 · 14)")
+    #expect(due[1].front == "Place on the map: Châtelet (line 1 and other lines)")
     let place = try #require(due[0].transit?.place)
     #expect(try await client.networkMap(place.networkId) == .parisFixture)
     await #expect(throws: APIError.self) { try await client.networkMap(UUID()) }
