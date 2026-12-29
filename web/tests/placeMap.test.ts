@@ -866,6 +866,22 @@ describe("the place card's start view (spec 061 N13, AC16) and revealed roundels
     expect(startViewport({ width: 402, height: 468, fades: placeFades }, [])).toEqual(fittedViewport);
   });
 
+  it("the edge cases, as iOS: under 2 stations the fitted view; a flat axis doesn't limit the zoom; then clamped", () => {
+    const phone = { width: 402, height: 468, fades: placeFades };
+    expect(startViewport(phone, [{ x: 0.3, y: 0.2 }])).toEqual(fittedViewport);
+    // A horizontal row: the width alone sets the zoom.
+    const row = [-0.5, 0, 0.5].map((x) => ({ x, y: 0 }));
+    const { s, clear } = mapSlot(phone);
+    expect(startViewport(phone, row).zoom).toBeCloseTo((clear.width - 40) / (1 * s), 9);
+    // Two stations on one spot: no axis limits it, the clamp does.
+    expect(
+      startViewport(phone, [
+        { x: 0, y: 0 },
+        { x: 0, y: 0 },
+      ]).zoom,
+    ).toBe(PLACE_MAX_ZOOM);
+  });
+
   it("pinch-out reaches 1× from the start view, which shows every station (061 AC16)", () => {
     const phone = { width: 402, height: 468, fades: placeFades };
     const out = zoomAt(startViewport(phone, map.stations), phone, { x: 201, y: 234 }, 0.5);

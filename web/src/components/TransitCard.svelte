@@ -217,7 +217,7 @@
   {@const target = stationMap.stations[0]?.name ?? null}
   {@const onNetwork = !!(zoom && network && target !== null && network.stations.some((s) => s.name === target))}
   <MapCardStage
-    square={!onNetwork}
+    square={onNetwork ? undefined : stationMap.ask === "lines" ? "bottom" : "top"}
     nameRow={stationMap.ask === "lines" ? linesName : stationName}
     badgeRow={stationMap.ask === "lines" ? linesRoundels : undefined}
     group={stationMap.ask === "lines"
@@ -244,7 +244,8 @@
           />
         {/key}
       {:else}
-        <!-- 049's static square (`square`): the frame's shorter side, bottom-aligned, the title on it (061 N10, N14). -->
+        <!-- 049's static square (`square`): the frame's shorter side; a lines map's bottom-aligned, the title on it (061
+             N10, N14), a station ask's (052's fallback included) at the frame's top, where the network map's starts. -->
         <StationMap map={stationMap} {revealed} />
       {/if}
     {/snippet}

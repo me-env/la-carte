@@ -6,13 +6,15 @@
 import { isCapsule } from "./transit";
 import type { MapEdge, MapStation, TransitLine, TransitMap } from "./types";
 
-/** The sizes in px of the 340 px square (design notes: the same numbers as iOS `Theme.Station`). */
+/** The sizes in px (design notes: the same numbers as iOS `Theme.Station`). The square is drawn at its side on screen,
+ *  1 unit = 1 px (spec 061 N14): the geometry scales with the side, every size here stays. */
 export const mapMetrics = {
+  /** The side when not measured yet (the 049 square before N14). */
   side: 340,
-  /** The fade band: the window −1…1 maps into the square inset by it (300 px across, 150 px per unit). */
+  /** The fade band: the window −1…1 maps into the square inset by it (at 340: 300 px across, 150 px per unit). */
   fade: 20,
   /** The feather (spec 061, iOS `mapFeather`): the drawing fades over the square's outer 40 px, 0 → 0.25 at half → 1,
-   *  scaled with the side (N14's stops); the roundels sit where their line crosses this far in (spec 057 N7, N11). */
+   *  at every side (N14's stops); the roundels sit where their line crosses this far in (spec 057 N7, N11). */
   feather: 40,
   stroke: 5,
   casing: 1.5,
@@ -38,7 +40,7 @@ export const mapMetrics = {
    *  bottom are not the letter's body. */
   labelEndInset: 0.2,
   placeLimit: 3,
-  /** A place's whole box keeps this far (px of screen) from the square's edge, out of the fade's outer part (spec 061 N5). */
+  /** A place's whole box keeps this far from the square's edge, out of the fade's outer part (spec 061 N5). */
   placeInset: 24,
   placeShift: 12,
   road: 3,
@@ -46,8 +48,9 @@ export const mapMetrics = {
   offLineDot: 0.3,
 };
 
-const { side, fade, feather } = mapMetrics;
-const unit = (side - 2 * fade) / 2;
+const { fade, feather } = mapMetrics;
+/** Px per window unit in a square `side` px wide: −1…1 fills it inside the fade band. */
+export const unitOf = (side: number) => (side - 2 * fade) / 2;
 
 export interface Point {
   x: number;
@@ -70,28 +73,31 @@ export interface Size {
 export type TextKind = "station" | "place";
 export type Measure = (text: string, kind: TextKind) => Size;
 
-/** A window coordinate in the square's px. */
-export function point(x: number, y: number): Point {
+/** A window coordinate in the px of a square `side` px wide. */
+export function point(x: number, y: number, side = mapMetrics.side): Point {
+  const unit = unitOf(side);
   return { x: side / 2 + x * unit, y: side / 2 + y * unit };
 }
 
-/** An outside station that still lies in the 340 px square: |x|, |y| ≤ 1 + fade / unit. */
-const inSquare = (s: MapStation) => !s.inside && Math.max(Math.abs(s.x), Math.abs(s.y)) <= 1 + fade / unit;
+/** An outside station that still lies in the square: |x|, |y| ≤ 1 + fade / unit. */
+const inSquare = (s: MapStation, side: number) =>
+  !s.inside && Math.max(Math.abs(s.x), Math.abs(s.y)) <= 1 + fade / unitOf(side);
 
-/** An edge's track in px, `a` to `b`. An outside end still inside the 340 px square (in the fade band) continues past
- *  the square along the last segment, so the stroke reaches the square's edge; one beyond the square already does. */
-export function edgePolyline(map: TransitMap, edge: MapEdge): Point[] {
+/** An edge's track in px, `a` to `b`. An outside end still inside the square (in the fade band) continues past the
+ *  square along the last segment, so the stroke reaches the square's edge; one beyond the square already does. */
+export function edgePolyline(map: TransitMap, edge: MapEdge, side = mapMetrics.side): Point[] {
   const a = map.stations[edge.a]!;
   const b = map.stations[edge.b]!;
-  const points = [point(a.x, a.y)];
-  for (let i = 0; i + 1 < edge.points.length; i += 2) points.push(point(edge.points[i]!, edge.points[i + 1]!));
-  points.push(point(b.x, b.y));
+  const at = (x: number, y: number) => point(x, y, side);
+  const points = [at(a.x, a.y)];
+  for (let i = 0; i + 1 < edge.points.length; i += 2) points.push(at(edge.points[i]!, edge.points[i + 1]!));
+  points.push(at(b.x, b.y));
   const beyond = (from: Point, to: Point): Point => {
     const length = Math.max(Math.hypot(to.x - from.x, to.y - from.y), 0.001);
     return { x: to.x + ((to.x - from.x) / length) * side, y: to.y + ((to.y - from.y) / length) * side };
   };
-  if (inSquare(b)) points.push(beyond(points.at(-2)!, points.at(-1)!));
-  if (inSquare(a)) points.unshift(beyond(points[1]!, points[0]!));
+  if (inSquare(b, side)) points.push(beyond(points.at(-2)!, points.at(-1)!));
+  if (inSquare(a, side)) points.unshift(beyond(points[1]!, points[0]!));
   return points;
 }
 
@@ -117,9 +123,9 @@ export interface MapStroke {
 
 /** Every stroke: a shared edge's lines side by side, `stroke` apart centre to centre, centred on its track, in `lines`
  *  order (AC 23). */
-export function mapStrokes(map: TransitMap): MapStroke[] {
+export function mapStrokes(map: TransitMap, side = mapMetrics.side): MapStroke[] {
   return map.edges.flatMap((edge, index) => {
-    const track = edgePolyline(map, edge);
+    const track = edgePolyline(map, edge, side);
     const count = edge.lines.length;
     return edge.lines.map((label, k) => ({
       edge: index,
@@ -396,14 +402,15 @@ export function edgeRoundels(scene: RoundelScene, lines: TransitLine[], served: 
 /** Places a map's roundels, neighbour labels and places, in priority order (spec 057 N11): the target, the asked
  *  station's roundels, neighbours nearest the target first, at most `placeLimit` places nearest first, then the other
  *  lines' roundels. A later item never moves an earlier one; one that fits nowhere is dropped (049 AC 24).
- *  `drawn` is the square's side on screen (px; 0 = not measured, taken at 340): the feather and the place inset are px
- *  of screen (spec 061 N5), so they are converted to the drawing's 340 units. */
+ *  `drawn` is the square's side on screen (px; 0 = not measured, taken at 340), as iOS `Layout`'s `side`: the layout is
+ *  in its px, the positions scale with it, the sizes (labels, dots, roundels, insets) don't (spec 061 N5, N14). */
 export function layoutMap(map: TransitMap, measure: Measure, drawn = 0): MapLayout {
   const m = mapMetrics;
-  const units = side / (drawn > 0 ? drawn : side);
+  const side = drawn > 0 ? drawn : m.side;
+  const at = (x: number, y: number) => point(x, y, side);
   const frame = inset({ x: 0, y: 0, width: side, height: side }, 2);
   /** The roundels sit on its edge (N7, N11). */
-  const inner = inset({ x: 0, y: 0, width: side, height: side }, feather * units);
+  const inner = inset({ x: 0, y: 0, width: side, height: side }, feather);
   const linesAt = linesAtStations(map);
 
   // Dots by station index, so a label can ignore its own.
@@ -411,12 +418,12 @@ export function layoutMap(map: TransitMap, measure: Measure, drawn = 0): MapLayo
   map.stations.forEach((station, index) => {
     if (!station.inside) return;
     const r = dotDiameter(map, index, linesAt) / 2;
-    const c = point(station.x, station.y);
+    const c = at(station.x, station.y);
     dots.set(index, { x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r });
   });
   const taken: Rect[] = [];
   const segments: { a: Point; b: Point; from: number; to: number }[] = [];
-  const strokes = mapStrokes(map);
+  const strokes = mapStrokes(map, side);
   for (const stroke of strokes) {
     const edge = map.edges[stroke.edge]!;
     for (let s = 1; s < stroke.points.length; s++) {
@@ -454,7 +461,7 @@ export function layoutMap(map: TransitMap, measure: Measure, drawn = 0): MapLayo
       b: map.edges[s.edge]!.b,
     })),
     dots: [...dots.values()],
-    target: point(0, 0),
+    target: at(0, 0),
     isInside: (index) => map.stations[index]!.inside,
   };
   const own = linesAt.get(0) ?? [];
@@ -469,7 +476,7 @@ export function layoutMap(map: TransitMap, measure: Measure, drawn = 0): MapLayo
   // The target's keep-out: its row band (ring + clearance above and below) 75 px either side, its column band 40 px
   // above and below. A label may enter the row band only beyond its own dot with that dot on the label's row, the
   // column band only beyond it with the dot in the label's column: its dot between it and the target.
-  const centre = point(0, 0);
+  const centre = at(0, 0);
   const band = m.target / 2 + m.labelClearance;
   const inKeepOut = (rect: Rect, own: Point, ownRadius: number) => {
     const row = { x: centre.x - 75, y: centre.y - band, width: 150, height: 2 * band };
@@ -490,7 +497,7 @@ export function layoutMap(map: TransitMap, measure: Measure, drawn = 0): MapLayo
   for (const { station, index } of order) {
     const text = station.name!;
     const size = measure(text, "station");
-    const c = point(station.x, station.y);
+    const c = at(station.x, station.y);
     const r = dotDiameter(map, index, linesAt) / 2 + m.labelGap;
     const away = Math.atan2(c.y - centre.y, c.x - centre.x);
     // Away half first (within 90° of "away from the target"); in each half, beside (E/W) before the diagonals before
@@ -558,7 +565,7 @@ export function layoutMap(map: TransitMap, measure: Measure, drawn = 0): MapLayo
         };
         const owned = [...dots.keys()].every((j) => {
           if (j === index) return true;
-          const o = point(map.stations[j]!.x, map.stations[j]!.y);
+          const o = at(map.stations[j]!.x, map.stations[j]!.y);
           if (j === 0) return distance(o, rect) - m.target / 2 >= mine - (r - m.labelGap) + 12;
           const far = Math.hypot(o.x - anchor.x, o.y - anchor.y);
           const ring = dotDiameter(map, j, linesAt) / 2;
@@ -613,14 +620,14 @@ export function layoutMap(map: TransitMap, measure: Measure, drawn = 0): MapLayo
   // Places, nearest the target first, at most `placeLimit`: centred on the point, else above, below, beside, then the
   // same a second row out; inside the square inset `placeInset` (spec 061 N5), 6 px clear of dots; a line may cross
   // one, never run along it.
-  const placeArea = inset({ x: 0, y: 0, width: side, height: side }, m.placeInset * units);
+  const placeArea = inset({ x: 0, y: 0, width: side, height: side }, m.placeInset);
   const places = [...map.base.places].sort((p, q) => Math.hypot(p.x, p.y) - Math.hypot(q.x, q.y));
   let shown = 0;
   for (const place of places) {
     if (shown >= m.placeLimit) break;
     const text = placeText(place.name);
     const size = measure(text, "place");
-    const c = point(place.x, place.y);
+    const c = at(place.x, place.y);
     const beside = size.width / 2 + 6;
     const v = m.placeShift;
     const offsets = [
@@ -720,12 +727,12 @@ export function mapLabel(map: TransitMap, revealed: boolean): string {
 }
 
 /** The SVG path data of a polyline or a polygon's rings (window coordinates, flat `x, y`). */
-export function pathData(rings: number[][], closed: boolean): string {
+export function pathData(rings: number[][], closed: boolean, side = mapMetrics.side): string {
   return rings
     .map((flat) => {
       const parts: string[] = [];
       for (let i = 0; i + 1 < flat.length; i += 2) {
-        const p = point(flat[i]!, flat[i + 1]!);
+        const p = point(flat[i]!, flat[i + 1]!, side);
         parts.push(`${i === 0 ? "M" : "L"}${round(p.x)} ${round(p.y)}`);
       }
       return parts.join("") + (closed ? "Z" : "");

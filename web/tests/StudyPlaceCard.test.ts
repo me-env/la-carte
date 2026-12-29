@@ -1,6 +1,6 @@
 // Place cards in Study (spec 051 ACs 11–20, 23): the name, roundels and the network's map with unnamed dots, a tap
 // on a dot that reveals at once (no pending state: owner 2026-12-17), pan and zoom, the three revealed states, and the 050 gestures around the map.
-// Driven through the real store and a fake api on 051a's fixtures; the map's frame is stubbed at 402 × 340 px, an
+// Driven through the real store and a fake api on 051a's fixtures; the map's frame is stubbed at 402 × 468 px, an
 // iPhone's (jsdom has no layout), so dots sit where `lib/placeMap.ts` puts them.
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -31,7 +31,7 @@ vi.mock("../src/lib/placeMap", async (actual) => {
 const chatelet = chateletPlace as unknown as Card;
 const laDefense = { ...(laDefensePlace as unknown as Card), id: "la-defense" };
 const map = parisNetworkMap as unknown as NetworkMap;
-const phone = { width: 402, height: 340 };
+const phone = { width: 402, height: 468 };
 let frame = phone;
 /** The frame as the map sees it: the 40 px feather (spec 061), the fitted view in its clear area. */
 const placeFrame = { ...phone, fades: placeFades };
@@ -51,7 +51,7 @@ beforeEach(() => {
   frame = phone;
   start.real = false;
   vi.spyOn(Date, "now").mockImplementation(() => now);
-  // The map's frame: 402 × 340 at the page's origin (started at 1×: `start` above).
+  // The map's frame: 402 × 468 at the page's origin (started at 1×: `start` above).
   const real = Element.prototype.getBoundingClientRect;
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     if (this.getAttribute("data-testid") !== "study.place") return real.call(this);

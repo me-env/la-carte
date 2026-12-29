@@ -9,7 +9,9 @@
   // nothing moves on reveal), 16 and the badge row; 24 to the map. The map: the stage's full width (out of its 24 px
   // inset), as tall as the stage leaves up to the map card's cap (`grid-rows-map-card`); its content fills the slot
   // (`absolute inset-0`) or centres itself in it. A `square` map (049's static square) is the frame's shorter side
-  // (`map-square`), at the frame's bottom, the title box riding down on it (N14). The answer box: 24, one result line.
+  // (`map-square`, the frame a size container, `map-band`): at the frame's bottom on a lines map, the title box riding
+  // down on it (N14); at its top on a station ask, so a 052 card's fallback square has the network map's title and
+  // frame top (nothing jumps when the map arrives). The answer box: 24, one result line.
   // Every card has the same block, so the map's frame and the result line sit at the same y on all four. `group` makes
   // the title box one labelled group (a lines map's name and roundels).
   let {
@@ -18,14 +20,14 @@
     map,
     answer,
     group,
-    square = false,
+    square,
   }: {
     nameRow?: Snippet;
     badgeRow?: Snippet;
     map: Snippet;
     answer?: Snippet;
     group?: { label: string; testid: string };
-    square?: boolean;
+    square?: "bottom" | "top";
   } = $props();
 </script>
 
@@ -48,11 +50,15 @@
   class="mx-auto grid min-h-0 w-full grid-rows-map-card content-center-safe self-stretch pb-4"
   data-testid="study.front"
 >
-  {#if square}
-    <div class="row-span-2 flex min-h-0 flex-col justify-end">
-      {@render titleBox()}
-      <div class="-mx-6 flex justify-center"><div class="map-square">{@render map()}</div></div>
+  {#if square === "bottom"}
+    <!-- The title box overflows the frame's top into the title row, on the square (`justify-end`). -->
+    <div class="map-band row-start-2 -mx-6 flex min-h-0 flex-col items-center justify-end">
+      <div class="self-stretch px-6">{@render titleBox()}</div>
+      <div class="map-square">{@render map()}</div>
     </div>
+  {:else if square === "top"}
+    {@render titleBox()}
+    <div class="map-band -mx-6 flex min-h-0 justify-center"><div class="map-square">{@render map()}</div></div>
   {:else}
     {@render titleBox()}
     <div class="relative -mx-6 min-h-0">{@render map()}</div>

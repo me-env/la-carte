@@ -251,15 +251,12 @@
 @utility grid-rows-map-card {
   grid-template-rows: var(--spacing-map-title) minmax(240px, var(--spacing-map-card)) var(--spacing-map-answer);
 }
-/* 049's static square in a map card's frame (spec 061 N14): the frame's shorter side, min(width, H). Read from the
-   stage (`stage-box`, its 24 px inset each side): the frame is 100cqw + 48 wide, and H is what `grid-rows-map-card`
-   gives the map, the stage's height less the title box, the answer box and the block's 16 px under it, clamped. */
+/* A map card's frame holding 049's static square (spec 061 N14): it measures itself, so the square can be its shorter side. */
+@utility map-band { container-type: size; }
+/* 049's static square in a `map-band` frame: the frame's shorter side, min(width, H). */
 @utility map-square {
   aspect-ratio: 1;
-  width: min(
-    100cqw + 48px,
-    clamp(240px, 100cqh - var(--spacing-map-title) - var(--spacing-map-answer) - 16px, var(--spacing-map-card))
-  );
+  width: min(100cqw, 100cqh);
 }
 /* A location card with a pin dropped (spec 056), Reduce Motion only: its paper, map included,
    takes the tint. Otherwise the app root inhales (below). */

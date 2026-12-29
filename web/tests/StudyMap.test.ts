@@ -182,10 +182,11 @@ describe("a lines map card", () => {
   });
 
   // Spec 061 N1–N3, N10: one stage for every map card, a fixed block: the title box (its content bottom-aligned to the
-  // map), the map, the answer box. The 049 square is the frame's shorter side (`map-square`), at the bottom of the
-  // title box and map rows with the title box on it (N14), so the title hugs it. Asking the station,
-  // "?" (then the name) is in the name row and there is no badge row; asking the lines, the name and its roundels 16
-  // under it, one labelled group. The answer box is empty on both. The same on both faces (ACs 5, 11, 12).
+  // map), the map, the answer box. The 049 square is the frame's shorter side (`map-square` in a `map-band` frame).
+  // Asking the lines, it sits at the frame's bottom with the title box on it (N14), so the title hugs it; the name and
+  // its roundels 16 under it, one labelled group. Asking the station, it sits at the frame's top under the title row,
+  // where 052's network map starts (nothing jumps when it loads); "?" (then the name) is in the name row and there is
+  // no badge row. The answer box is empty on both. The same on both faces (ACs 5, 11, 12).
   it.each([
     ["the station", mapCard, "study.map.answer", null],
     ["the lines", linesCard, "study.lines.station", "study.lines.roundel"],
@@ -196,15 +197,33 @@ describe("a lines map card", () => {
       const check = () => {
         const square = screen.getByTestId("study.map").parentElement!;
         expect(square.classList.contains("map-square")).toBe(true);
+        const band = square.parentElement!;
+        expect(band.classList.contains("map-band")).toBe(true);
         const stage = screen.getByTestId("study.front");
         expect(stage.classList.contains("grid-rows-map-card")).toBe(true);
         expect(stage.classList.contains("content-center-safe")).toBe(true);
-        const [column, answer] = [...stage.children] as HTMLElement[];
-        expect(stage.childElementCount).toBe(2);
-        expect(column!.classList.contains("row-span-2")).toBe(true);
-        expect(column!.classList.contains("justify-end")).toBe(true);
-        const [title, middle] = [...column!.children] as HTMLElement[];
-        expect(middle).toBe(square.parentElement);
+        let title: HTMLElement;
+        if (badge) {
+          // Bottom: the band in the map row, the title box in it above the square.
+          const [only, answer] = [...stage.children] as HTMLElement[];
+          expect(stage.childElementCount).toBe(2);
+          expect(only).toBe(band);
+          expect(band.classList.contains("row-start-2")).toBe(true);
+          expect(band.classList.contains("justify-end")).toBe(true);
+          expect(band.lastElementChild).toBe(square);
+          title = band.firstElementChild!.firstElementChild as HTMLElement;
+          expect(answer!.classList.contains("pt-6")).toBe(true);
+          expect(answer!.childElementCount).toBe(0);
+        } else {
+          // Top: title box, band, answer box, as the network map's.
+          const [first, middle, answer] = [...stage.children] as HTMLElement[];
+          expect(stage.childElementCount).toBe(3);
+          expect(middle).toBe(band);
+          expect(band.classList.contains("justify-end")).toBe(false);
+          title = first!;
+          expect(answer!.classList.contains("pt-6")).toBe(true);
+          expect(answer!.childElementCount).toBe(0);
+        }
         expect(title!.classList.contains("h-map-title")).toBe(true);
         expect(title!.classList.contains("justify-end")).toBe(true);
         expect(title!.classList.contains("gap-4")).toBe(true);
@@ -213,13 +232,11 @@ describe("a lines map card", () => {
         expect(title!.childElementCount).toBe(badge ? 2 : 1);
         expect(nameRow!.classList.contains("h-map-name")).toBe(true);
         expect(nameRow!.classList.contains("justify-end")).toBe(true);
-        expect(answer!.classList.contains("pt-6")).toBe(true);
         expect(nameRow!.contains(screen.getByTestId(name))).toBe(true);
         if (badge) {
           expect(badgeRow!.classList.contains("h-11")).toBe(true);
           expect(badgeRow!.contains(screen.getAllByTestId(badge)[0]!)).toBe(true);
         }
-        expect(answer!.childElementCount).toBe(0);
         if (badge) expect(title!.getAttribute("data-testid")).toBe("study.lines");
       };
       check();
@@ -266,6 +283,13 @@ describe("the station map's labels at another drawn size", () => {
     const at340 = await placementAt(1);
     expect(at340.length).toBeGreaterThan(0);
     expect(await placementAt(380 / 340)).toEqual(at340);
+  });
+
+  it("removes the measuring SVG once the texts are measured (no 0 px SVG beside the map)", async () => {
+    await shown(mapCard);
+    const map = screen.getByTestId("study.map");
+    expect(map.querySelectorAll("[data-testid='study.map.label']").length).toBeGreaterThan(0);
+    expect(map.parentElement!.querySelectorAll(":scope > svg")).toHaveLength(1);
   });
 });
 

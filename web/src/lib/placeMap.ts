@@ -143,16 +143,17 @@ function percentile(values: number[], f: number): number {
 /** The place card's start view (spec 061 N13): framed on the stations' central box (the 5th–95th percentile of their
  *  `x` and of their `y`), centred on it at the largest zoom that fits it in the clear area less half the feather on
  *  each side, never under 1×. The outlying tails run on into the fades. It doesn't depend on the target, so every card
- *  of a network starts the same; 1× stays the fitted view and stays reachable. */
+ *  of a network starts the same; 1× stays the fitted view and stays reachable. Edge cases, as iOS `placeStart`: under
+ *  2 stations, the fitted view; an axis with no spread doesn't limit the zoom; the result is clamped. */
 export function startViewport(frame: Frame, stations: Point[]): Viewport {
   const { s, clear } = mapSlot(frame);
-  if (s <= 0 || stations.length === 0) return fittedViewport;
+  if (s <= 0 || stations.length < 2) return fittedViewport;
   const band = (values: number[]) => [percentile(values, PLACE_START_TRIM), percentile(values, 1 - PLACE_START_TRIM)];
   const [left, right] = band(stations.map((p) => p.x)) as [number, number];
   const [top, bottom] = band(stations.map((p) => p.y)) as [number, number];
   const margin = mapMetrics.feather;
   const fit = (room: number, span: number) => (span > 0 ? (room - margin) / (span * s) : Infinity);
-  const zoom = Math.max(1, Math.min(fit(clear.width, right - left), fit(clear.height, bottom - top)));
+  const zoom = Math.min(fit(clear.width, right - left), fit(clear.height, bottom - top));
   return clampViewport({ zoom, center: { x: (left + right) / 2, y: (top + bottom) / 2 } }, frame);
 }
 
