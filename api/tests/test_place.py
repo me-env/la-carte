@@ -230,14 +230,23 @@ def test_place_card_json(client):  # AC 4, contract
     assert set(card["transit"]["place"]) == {"network_id", "version", "station", "hidden_places"}
 
 
-def test_place_text(session):  # AC 5
+def test_place_text(session):  # AC 5; spec 064 AC 1
     add(session)
     card = place_card(session, "Châtelet")
-    assert card.front == "Place on the map: Châtelet (lines 1 · 4 · 7 · 11 · 14)"
-    assert card.back == "Next to " + ", ".join(transit.neighbours(paris(), "Châtelet"))
+    assert card.front == "Place on the map: Châtelet (line 1 and other lines)"
+    near = ", ".join(transit.neighbours(paris(), "Châtelet"))
+    assert card.back == f"Next to {near}; lines 1 · 4 · 7 · 11 · 14"
     assert card.back.startswith("Next to Louvre–Rivoli, Hôtel de Ville, Les Halles, Cité")
     single = place_card(session, "Pont Neuf")
     assert single.front == "Place on the map: Pont Neuf (line 7)"
+    assert single.back == "Next to " + ", ".join(transit.neighbours(paris(), "Pont Neuf"))
+    assert "; lines" not in single.back
+
+
+def test_place_instructions_name_one_line():  # spec 064 AC 3
+    text = " ".join(INSTRUCTIONS.split())
+    assert "one of its lines (and whether it has others)" in text
+    assert "shows its name and lines" not in text
 
 
 # --- AC 6-8: the network map --------------------------------------------------------------------
@@ -417,8 +426,8 @@ def flat(text: str) -> str:
 async def test_agent_texts(engine):  # AC 10
     assert (
         "`place` (only on networks with `map: true`): one card per station; the app shows its "
-        "name and lines and the user taps it on a zoomable map of the whole network (`prompt` "
-        '["place"]).'
+        "name and one of its lines (and whether it has others) and the user taps it on a zoomable "
+        'map of the whole network (`prompt` ["place"]).'
     ) in flat(INSTRUCTIONS)
     assert (
         "- place (only if the network has `map: true`): find each station on a zoomable map of "

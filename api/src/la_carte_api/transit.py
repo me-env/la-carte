@@ -409,7 +409,8 @@ def _place_view(
     network_id: UUID,
 ) -> tuple[Transit, str, str]:
     """A place card (spec 051 decisions 9, 10): the network's map version and the places that
-    would give the station away; the text asks where it is and answers with its neighbours."""
+    would give the station away; the text asks where it is (one line, spec 064) and answers with its
+    neighbours, then every line when it has more than one."""
     whole, hidden = _network_ref(base, station)
     transit = Transit(
         angle=PLACE, network=network, line=None, stops=[], hidden=None, from_=None, to=None,
@@ -418,9 +419,12 @@ def _place_view(
             network_id=network_id, version=whole.version, station=station, hidden_places=hidden
         ),
     )  # fmt: skip
-    label = "lines" if len(views) > 1 else "line"
-    front = f"Place on the map: {station} ({label} {' · '.join(v.line for v in views)})"
-    return transit, front, f"Next to {', '.join(neighbours(data, station))}"
+    others = " and other lines" if len(views) > 1 else ""  # spec 064: one line, never a count
+    front = f"Place on the map: {station} (line {views[0].line}{others})"
+    back = f"Next to {', '.join(neighbours(data, station))}"
+    if len(views) > 1:
+        back += f"; lines {' · '.join(v.line for v in views)}"
+    return transit, front, back
 
 
 def neighbours(data: NetworkData, station: str) -> list[str]:
