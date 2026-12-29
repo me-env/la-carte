@@ -95,7 +95,6 @@ describe("a hidden place card (AC 11)", () => {
   it("shows the name, filled roundels and the whole network with unnamed dots", async () => {
     await shown([chatelet]);
     expect(screen.getByTestId("study.place.station").textContent?.trim()).toBe("Châtelet");
-    expect(screen.getAllByTestId("study.lines.roundel")).toHaveLength(5);
     expect(screen.getByTestId("study.front").contains(place())).toBe(true);
     expect(place().getAttribute("aria-label")).toBe("Map of Paris metro");
     expect(place().getAttribute("data-value")).toBe("Zoom 100%");
@@ -595,5 +594,62 @@ describe("the map card's stage (spec 061)", () => {
     expect([...stage.children]).toEqual([title, map, answer]);
     expect([...title!.children]).toEqual([nameRow, badgeRow]);
     expect(screen.getByTestId("study.back").parentElement).toBe(answer);
+  });
+});
+
+// Spec 064: the hidden face names one line and only whether there are others; the revealed face names every line.
+describe("the badge row (spec 064, ACs 4–6, 8, 11)", () => {
+  const roundels = (root: ParentNode = document) =>
+    [...root.querySelectorAll('[data-testid="study.lines.roundel"]')].map((el) => el.getAttribute("aria-label"));
+  const more = (root: ParentNode = document) => root.querySelector('[data-testid="study.lines.more"]');
+
+  it("hidden Châtelet: roundel 1 and a receded, unringed '+' labelled 'and other lines', no other line or count", async () => {
+    await shown([chatelet]);
+    expect(roundels()).toEqual(["1"]);
+    const mark = more()!;
+    expect(mark.getAttribute("aria-label")).toBe("and other lines");
+    expect(mark.textContent?.trim()).toBe("+");
+    expect(mark.classList).toContain("text-ink-receded");
+    expect(mark.querySelector("svg")).toBeNull();
+    const row = screen.getByRole("group", { name: "Lines" });
+    expect(row.textContent?.replace(/\s+/g, "")).toBe("11+");
+  });
+
+  it("hidden La Défense (line 1 only): one roundel, no mark", async () => {
+    await shown([laDefense]);
+    expect(roundels()).toEqual(["1"]);
+    expect(more()).toBeNull();
+  });
+
+  it("revealed Châtelet: the five lines in order, no mark; the hidden row fades out without ids", async () => {
+    await shown([chatelet]);
+    await fireEvent.click(screen.getByTestId("study.reveal"));
+    await settle();
+    expect(roundels()).toEqual(["1", "4", "7", "11", "14"]);
+    expect(more()).toBeNull();
+    const fading = screen.getByRole("group", { name: "Lines" }).querySelector('[aria-hidden="true"]')!;
+    expect(fading.classList).toContain("animate-fade-out");
+  });
+
+  it("revealed La Défense: the same single roundel, nothing animates", async () => {
+    await shown([laDefense]);
+    await fireEvent.click(screen.getByTestId("study.reveal"));
+    await settle();
+    expect(roundels()).toEqual(["1"]);
+    const row = screen.getByRole("group", { name: "Lines" });
+    expect(row.querySelector(".animate-fade-in, .animate-fade-out")).toBeNull();
+  });
+
+  it("the past card (038) shows the revealed row", async () => {
+    const { queues } = await shown([chatelet, laDefense]);
+    await tap(dotAt("Châtelet"));
+    // The rated card as the API returns it is what the past card shows.
+    queues.review.push({ ...chatelet, state: "learning", last_review: "2026-12-14T09:00:00Z" });
+    await fireEvent.click(screen.getByTestId("study.rate.again"));
+    await settle();
+    await press("b");
+    const past = screen.getByTestId("study.pastCard");
+    expect(roundels(past)).toEqual(["1", "4", "7", "11", "14"]);
+    expect(more(past)).toBeNull();
   });
 });

@@ -57,6 +57,12 @@ export function linesLabel(station: string, lines: TransitLine[], revealed: bool
     : `${station}: ${lines.length} lines`;
 }
 
+/** A place card's badge row (spec 064): while hidden, the first line and only whether there are others (never how
+ *  many: the crossing would give the station away); once revealed, every line in network order. */
+export function placeLines(lines: TransitLine[], revealed: boolean): { shown: TransitLine[]; more: boolean } {
+  return revealed || lines.length < 2 ? { shown: lines, more: false } : { shown: lines.slice(0, 1), more: true };
+}
+
 /** A station card drawn on our OpenStreetMap base map: a map card (spec 049 decision 1) or a place card (spec 051). */
 export function isMapCard(card: Pick<NoteCard, "prompt">): boolean {
   return card.prompt[0] === "map" || card.prompt[0] === "place";
