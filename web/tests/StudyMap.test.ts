@@ -182,7 +182,8 @@ describe("a lines map card", () => {
   });
 
   // Spec 061 N1–N3, N10: one stage for every map card, a fixed block: the title box (its content bottom-aligned to the
-  // map), the map, the answer box. The 049 square is as tall as the map slot and centred in it. Asking the station,
+  // map), the map, the answer box. The 049 square is the frame's shorter side (`map-square`), at the bottom of the
+  // title box and map rows with the title box on it (N14), so the title hugs it. Asking the station,
   // "?" (then the name) is in the name row and there is no badge row; asking the lines, the name and its roundels 16
   // under it, one labelled group. The answer box is empty on both. The same on both faces (ACs 5, 11, 12).
   it.each([
@@ -194,13 +195,17 @@ describe("a lines map card", () => {
       await shown(card);
       const check = () => {
         const square = screen.getByTestId("study.map").parentElement!;
-        expect(square.classList.contains("aspect-square")).toBe(true);
-        expect(square.classList.contains("h-full")).toBe(true);
+        expect(square.classList.contains("map-square")).toBe(true);
         const stage = screen.getByTestId("study.front");
         expect(stage.classList.contains("grid-rows-map-card")).toBe(true);
         expect(stage.classList.contains("content-center-safe")).toBe(true);
-        const [title, middle, answer] = [...stage.children] as HTMLElement[];
+        const [column, answer] = [...stage.children] as HTMLElement[];
+        expect(stage.childElementCount).toBe(2);
+        expect(column!.classList.contains("row-span-2")).toBe(true);
+        expect(column!.classList.contains("justify-end")).toBe(true);
+        const [title, middle] = [...column!.children] as HTMLElement[];
         expect(middle).toBe(square.parentElement);
+        expect(title!.classList.contains("h-map-title")).toBe(true);
         expect(title!.classList.contains("justify-end")).toBe(true);
         expect(title!.classList.contains("gap-4")).toBe(true);
         expect(title!.classList.contains("pb-6")).toBe(true);

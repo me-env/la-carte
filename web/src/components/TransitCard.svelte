@@ -215,7 +215,9 @@
   {@const zoom = stationMap.ask === "station" ? stationMap.zoom : null}
   {@const network = zoom ? place?.map : undefined}
   {@const target = stationMap.stations[0]?.name ?? null}
+  {@const onNetwork = !!(zoom && network && target !== null && network.stations.some((s) => s.name === target))}
   <MapCardStage
+    square={!onNetwork}
     nameRow={stationMap.ask === "lines" ? linesName : stationName}
     badgeRow={stationMap.ask === "lines" ? linesRoundels : undefined}
     group={stationMap.ask === "lines"
@@ -223,7 +225,7 @@
       : undefined}
   >
     {#snippet map()}
-      {#if zoom && network && target !== null && network.stations.some((s) => s.name === target)}
+      {#if zoom && network && onNetwork}
         <!-- 052: the network's map in the map card's frame, no border: its drawing fades over its outer 40 px
              (`edge="station"`). -->
         {#key card.id}
@@ -242,10 +244,8 @@
           />
         {/key}
       {:else}
-        <!-- 049's static square, as tall as the map card's frame, centred in it. -->
-        <div class="mx-auto aspect-square h-full">
-          <StationMap map={stationMap} {revealed} />
-        </div>
+        <!-- 049's static square (`square`): the frame's shorter side, bottom-aligned, the title on it (061 N10, N14). -->
+        <StationMap map={stationMap} {revealed} />
       {/if}
     {/snippet}
   </MapCardStage>

@@ -32,6 +32,7 @@ import {
   startViewport,
   stationNamed,
   placeFades,
+  pxPerUnit,
   toScreen,
   toUnit,
   trackSegments,
@@ -814,25 +815,69 @@ describe("a station map card on the network's map (spec 052)", () => {
   });
 });
 
-describe("the place card's start view and revealed roundels (spec 057 N13, N15; ACs 15, 17)", () => {
+describe("the place card's start view (spec 061 N13, AC16) and revealed roundels (spec 057 N13; AC17)", () => {
   const wide = { width: 640, height: 425, fades: placeFades };
 
-  it("starts at z0 = max(1, max(W, H) / (3.2·s)), centred: 1.159 on a laptop's 640 × 425 slot, the base across its width", () => {
-    const v = startViewport(wide);
-    expect(v.zoom).toBeCloseTo(1.159, 3);
-    expect(zoomText(v.zoom)).toBe("Zoom 116%");
-    expect(v.center).toEqual({ x: 0, y: 0 });
-    // The base's ±1.6 square reaches both side edges (its own fade overlapping the side fades).
-    expect(toScreen(v, wide, { x: -1.6, y: 0 }).x).toBeLessThanOrEqual(0.5);
-    expect(toScreen(v, wide, { x: 1.6, y: 0 }).x).toBeGreaterThanOrEqual(639.5);
-    expect(startViewport({ width: 390, height: 340, fades: placeFades }).zoom).toBe(1);
-    expect(startViewport({ width: 1280, height: 425, fades: placeFades }).zoom).toBeCloseTo(2.319, 3);
+  // Spec 061 N13, AC16: the central box (5th–95th percentile of x and of y, index round(f·(n−1))) fitted in the clear
+  // area less half the feather each side; computed here from the fixture, independently of the module.
+  const centralBox = () => {
+    const band = (values: number[]) => {
+      const sorted = [...values].sort((a, b) => a - b);
+      const pick = (f: number) => sorted[Math.round(f * (sorted.length - 1))]!;
+      return [pick(0.05), pick(0.95)] as const;
+    };
+    const [left, right] = band(map.stations.map((p) => p.x));
+    const [top, bottom] = band(map.stations.map((p) => p.y));
+    return { left, right, top, bottom };
+  };
+  const inside = (p: Point, r: Rect) => p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height;
+
+  it("starts on the stations' central box: Paris on an iPhone 17 Pro's 402 × 468 frame at 1.94×, width-bound, ≈ 312 px a unit (061 N13)", () => {
+    const phone = { width: 402, height: 468, fades: placeFades };
+    const box = centralBox();
+    const { s, clear } = mapSlot(phone);
+    const fit = Math.min(
+      (clear.width - 40) / ((box.right - box.left) * s),
+      (clear.height - 40) / ((box.bottom - box.top) * s),
+    );
+    const v = startViewport(phone, map.stations);
+    expect(Math.abs(v.zoom / fit - 1)).toBeLessThan(0.02);
+    expect(v.zoom).toBeCloseTo(1.937, 3);
+    expect(pxPerUnit(phone, v.zoom)).toBeCloseTo(311.9, 1);
+    expect(v.center).toEqual({ x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 });
+    // The box's left and right edges sit half the feather (20 px) inside the clear area; its top and bottom inside.
+    expect(toScreen(v, phone, { x: box.left, y: 0 }).x).toBeCloseTo(clear.x + 20, 6);
+    expect(toScreen(v, phone, { x: box.right, y: 0 }).x).toBeCloseTo(clear.x + clear.width - 20, 6);
+    expect(toScreen(v, phone, { x: 0, y: box.top }).y).toBeGreaterThanOrEqual(clear.y + 20);
+    expect(toScreen(v, phone, { x: 0, y: box.bottom }).y).toBeLessThanOrEqual(clear.y + clear.height - 20);
+    // The core in the clear area, the tails (14 to Orly, 1 to La Défense) running on into the fades.
+    const shown = map.stations.filter((p) => inside(toScreen(v, phone, p), clear));
+    expect(shown.length).toBeGreaterThanOrEqual(285);
+    expect(shown.length).toBeLessThan(map.stations.length);
+    expect(inside(toScreen(v, phone, at("La Défense")), clear)).toBe(false);
+  });
+
+  it("the web's frames: 1.93× on a 390 × 468 phone, 1.83× on a laptop's 640 × 246 (height-bound); never under 1×", () => {
+    expect(startViewport({ width: 390, height: 468, fades: placeFades }, map.stations).zoom).toBeCloseTo(1.926, 3);
+    expect(startViewport({ width: 640, height: 246, fades: placeFades }, map.stations).zoom).toBeCloseTo(1.833, 3);
+    // A network spread past the unit square's corners would fit under 1×: it starts at the fitted view.
+    const spread = [-1, -0.9, 0.9, 1].flatMap((x) => [-1, 1].map((y) => ({ x, y })));
+    expect(startViewport({ width: 402, height: 468, fades: placeFades }, spread)).toEqual(fittedViewport);
+    expect(startViewport({ width: 402, height: 468, fades: placeFades }, [])).toEqual(fittedViewport);
+  });
+
+  it("pinch-out reaches 1× from the start view, which shows every station (061 AC16)", () => {
+    const phone = { width: 402, height: 468, fades: placeFades };
+    const out = zoomAt(startViewport(phone, map.stations), phone, { x: 201, y: 234 }, 0.5);
+    expect(out).toEqual(fittedViewport);
+    const { clear } = mapSlot(phone);
+    expect(map.stations.every((p) => inside(toScreen(out, phone, p), clear))).toBe(true);
   });
 
   it("revealed, framed on Pont de Neuilly and La Défense at 640 × 425: line 1 first, clear of the labels and ring", () => {
     const answer = at("Pont de Neuilly");
     const pick = at("La Défense");
-    const v = framing(startViewport(wide), wide, answer, pick);
+    const v = framing(startViewport(wide, map.stations), wide, answer, pick);
     const labels = placeLabels(map, [], v, wide, (name) => textBox(name.toUpperCase(), "place"), {
       answer: { c: toScreen(v, wide, answer), diameter: 26, size: textBox("Pont de Neuilly", "station") },
       pick: { c: toScreen(v, wide, pick), diameter: 22, size: textBox("La Défense", "station") },
