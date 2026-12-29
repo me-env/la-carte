@@ -64,6 +64,9 @@ struct StudyRenders {
     var revealedMap = studying(maps[0], revealed: true)
     revealedMap.networkMaps = [NetworkMap.parisFixture.version: .parisFixture]
     shots.append(("map052-chatelet-rev", revealedMap, false))
+    // Spec 061 N14: the lines-map card's square, front and revealed (`screen-study-map049-lines-<q|rev>-…png`).
+    shots.append(("map049-lines-q", studying(maps[1]), false))
+    shots.append(("map049-lines-rev", studying(maps[1], revealed: true), false))
     // A held rating drag (spec 019): the dial is centred, since the touch point is view state. The store holds the
     // projected value only, so an "up" drag renders as the "right" one of the same length (UI tests hold it with
     // `-studySwipePreviewUp`). Forgot, Hard, dead zone left, touch-down, dead zone right, Got it, Easy.

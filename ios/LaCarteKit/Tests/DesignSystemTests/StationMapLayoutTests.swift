@@ -38,7 +38,7 @@ struct StationMapLayoutTests {
     let layout = Self.layout(Self.maps[index])
     let boxes = layout.roundels.map(\.rect) + layout.labels.map(\.rect)
     for i in boxes.indices {
-      #expect(Layout.frame.contains(boxes[i]), "\(boxes[i]) leaves the square")
+      #expect(layout.frame.contains(boxes[i]), "\(boxes[i]) leaves the square")
       for j in boxes.indices where j > i {
         #expect(!boxes[i].insetBy(dx: -1.99, dy: -1.99).intersects(boxes[j].insetBy(dx: -1.99, dy: -1.99)), "\(i) \(j)")
       }
@@ -48,8 +48,9 @@ struct StationMapLayoutTests {
   /// Spec 061 N5: a roundel's whole box lies inside the fades.
   @Test(arguments: maps.indices)
   func aRoundelLiesInsideTheFades(_ index: Int) {
-    for roundel in Self.layout(Self.maps[index]).roundels {
-      #expect(Layout.feathered.contains(roundel.rect), "\(roundel.line.line) in the fade")
+    let layout = Self.layout(Self.maps[index])
+    for roundel in layout.roundels {
+      #expect(layout.feathered.contains(roundel.rect), "\(roundel.line.line) in the fade")
     }
   }
 
@@ -62,7 +63,7 @@ struct StationMapLayoutTests {
         #expect(!dot.rect.insetBy(dx: -3.99, dy: -3.99).intersects(label.rect), "\(label.text) on dot \(dot.station)")
       }
       #expect(layout.isOwn(label.rect, by: own), "\(label.text) reads as another dot's")
-      #expect(!Layout.isInKeepOut(label.rect, of: own), "\(label.text) on the target's row or column")
+      #expect(!layout.isInKeepOut(label.rect, of: own), "\(label.text) on the target's row or column")
     }
   }
 
@@ -70,9 +71,27 @@ struct StationMapLayoutTests {
   func aPlaceStaysInsideTheSquareAndClearOfDots(_ index: Int) {
     let layout = Self.layout(Self.maps[index])
     for place in layout.labels where place.isPlace {
-      #expect(Layout.landmarks.contains(place.rect), "\(place.text) within 24 of the square's edge (spec 061 N5)")
+      #expect(layout.landmarks.contains(place.rect), "\(place.text) within 24 of the square's edge (spec 061 N5)")
       #expect(!layout.dots.contains { $0.rect.insetBy(dx: -5.99, dy: -5.99).intersects(place.rect) }, "\(place.text) on a dot")
     }
+  }
+
+  /// Spec 061 N14: the lines card's square grows to its band (402 on an iPhone 17 Pro); the geometry scales about the
+  /// centre, the dots keep their size, and the labels and roundels keep their rules.
+  @Test(arguments: maps.indices)
+  func aBiggerSquareScalesTheGeometryAndKeepsTheRules(_ index: Int) {
+    let map = Self.maps[index]
+    let small = Self.layout(map), big = Layout(map, measure: .system(.large), side: 402)
+    let ratio = big.unit / small.unit
+    #expect(small.dots.count == big.dots.count)
+    for (a, b) in zip(small.dots, big.dots) {
+      #expect(a.diameter == b.diameter)
+      #expect(abs((b.center.x - big.center.x) - (a.center.x - small.center.x) * ratio) < 1e-9)
+      #expect(abs((b.center.y - big.center.y) - (a.center.y - small.center.y) * ratio) < 1e-9)
+    }
+    #expect((big.roundels.map(\.rect) + big.labels.map(\.rect)).allSatisfy(big.frame.contains))
+    #expect(big.roundels.allSatisfy { big.feathered.contains($0.rect) })
+    #expect(big.labels.filter(\.isPlace).allSatisfy { big.landmarks.contains($0.rect) })
   }
 
   /// The label rules' results on real payloads at iOS text sizes; the web runs the same rules (QA bug 1 fix: a3c659b).
@@ -222,7 +241,7 @@ struct StationMapLayoutTests {
   func roundelsKeepOffTheTargetAndTheLabels(_ index: Int) {
     let layout = Self.layout(Self.maps[index])
     for roundel in layout.roundels {
-      #expect(Layout.distance(Layout.center, roundel.rect) >= 33, "\(roundel.line.line) by the target")
+      #expect(Layout.distance(layout.center, roundel.rect) >= 33, "\(roundel.line.line) by the target")
       #expect(!layout.labels.contains { StationMap.overlaps($0.rect, roundel.rect) }, "\(roundel.line.line) on a label")
     }
   }
@@ -272,7 +291,7 @@ struct StationMapLayoutTests {
     let strokes = layout.strokes.filter { $0.edge == edge }
     #expect(strokes.map(\.line.line) == ["8", "9"])
     #expect(strokes.allSatisfy { $0.isShared })
-    let track = Layout.track(grandsBoulevards.edges[edge], grandsBoulevards.stations)
+    let track = layout.track(grandsBoulevards.edges[edge], grandsBoulevards.stations)
     for (k, point) in track.enumerated() {
       let a = strokes[0].points[k], b = strokes[1].points[k]
       #expect(abs((a.x + b.x) / 2 - point.x) < 0.001 && abs((a.y + b.y) / 2 - point.y) < 0.001)
@@ -284,15 +303,15 @@ struct StationMapLayoutTests {
   @Test(arguments: maps.indices)
   func anEdgeToAStationOutsideRunsPastTheSquareAndOnlyAStationInsideItContinues(_ index: Int) {
     let map = Self.maps[index]
-    let square = CGRect(x: 0, y: 0, width: Layout.side, height: Layout.side)
-    let limit = 1 + Theme.Station.mapFade / Layout.unit
+    let layout = Self.layout(map)
+    let limit = 1 + Theme.Station.mapFade / layout.unit
     for edge in map.edges {
       let ends = [map.stations[edge.a], map.stations[edge.b]]
-      let track = Layout.track(edge, map.stations)
+      let track = layout.track(edge, map.stations)
       let continued = ends.filter { !$0.inside && abs($0.x) <= limit && abs($0.y) <= limit }.count
       #expect(track.count == 2 + edge.points.count / 2 + continued)
       if ends.contains(where: { !$0.inside }) {
-        #expect(track.contains { !square.contains($0) })
+        #expect(track.contains { !layout.square.contains($0) })
       }
     }
   }

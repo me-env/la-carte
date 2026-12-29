@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Every map card's stage (spec 061 N1): one block, the title box, `placeMapGap`, the map, `placeAnswerGap`, the answer
 /// box, centred in the stage and lifted `placeOpticalLift`. Both boxes have fixed heights (their worst case, N2, N3), so
-/// the map and the result line sit at the same y on every map card (N10).
+/// the map's band and the result line sit at the same y on every map card (N10). A map shorter than its band (049's
+/// square) sits at the band's bottom and the title follows it down, so the title still hugs the map (N14).
 struct MapCardStage: Layout {
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
     proposal.replacingUnspecifiedDimensions()
@@ -15,19 +16,24 @@ struct MapCardStage: Layout {
     let (title, map, answer) = (subviews[0], subviews[1], subviews[2])
     let titleHeight = title.sizeThatFits(width).height
     let block = Self.block(stage: bounds.height, title: titleHeight, answer: answer.sizeThatFits(width).height)
-    let mapTop = bounds.minY + block.top + titleHeight + Theme.Station.placeMapGap
-    title.place(at: CGPoint(x: bounds.midX, y: bounds.minY + block.top), anchor: .top, proposal: width)
+    let band = ProposedViewSize(width: bounds.width, height: block.map)
+    let mapHeight = min(map.sizeThatFits(band).height, block.map)
+    let bandTop = bounds.minY + block.top + titleHeight + Theme.Station.placeMapGap
+    let mapTop = bandTop + block.map - mapHeight
+    title.place(
+      at: CGPoint(x: bounds.midX, y: mapTop - Theme.Station.placeMapGap - titleHeight), anchor: .top, proposal: width
+    )
     map.place(
-      at: CGPoint(x: bounds.midX, y: mapTop), anchor: .top, proposal: ProposedViewSize(width: bounds.width, height: block.map)
+      at: CGPoint(x: bounds.midX, y: mapTop), anchor: .top, proposal: ProposedViewSize(width: bounds.width, height: mapHeight)
     )
     answer.place(
-      at: CGPoint(x: bounds.midX, y: mapTop + block.map + Theme.Station.placeAnswerGap), anchor: .top, proposal: width
+      at: CGPoint(x: bounds.midX, y: bandTop + block.map + Theme.Station.placeAnswerGap), anchor: .top, proposal: width
     )
   }
 
-  /// The block's top in the stage and the map's height: `mapCardHeight`, or what the stage leaves once both boxes and
-  /// both gaps are whole, never under `mapCardMinHeight`. The block is centred and lifted, never above the stage's top;
-  /// past the minimum it starts `Spacing.m` under it.
+  /// The block's top in the stage and the map band's height: what the stage leaves once both boxes and both gaps are
+  /// whole, between `mapCardMinHeight` and `mapCardHeight` (spec 061 N12). The block is centred and lifted, never above
+  /// the stage's top; past the minimum it starts `Spacing.m` under it.
   static func block(stage: CGFloat, title: CGFloat, answer: CGFloat) -> (top: CGFloat, map: CGFloat) {
     let room = stage - title - answer - Theme.Station.placeMapGap - Theme.Station.placeAnswerGap
     let map = min(max(room, Theme.Station.mapCardMinHeight), Theme.Station.mapCardHeight)

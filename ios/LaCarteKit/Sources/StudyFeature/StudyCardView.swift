@@ -576,7 +576,7 @@ struct StudyCardView: View {
 
   /// A "where is it" map card on its network's map once that is here (spec 052): the screen's width, pan and pinch
   /// while hidden, a tap reveals, frozen once revealed. Else (a lines ask, no network map yet, or one without the asked
-  /// station), 049's static map, a square centred in the same band.
+  /// station), 049's static map: the largest square the band holds, screen-wide at most (061 N14).
   @ViewBuilder
   private func stationMap(_ map: TransitMap) -> some View {
     if map.ask == .station, let zoom = map.zoom, let network = store.networkMaps[zoom.version],
@@ -587,12 +587,14 @@ struct StudyCardView: View {
         .padding(.horizontal, -Theme.Spacing.m)
         .id(card.id)
     } else {
-      // A short stage's band is under 340: the fixed square scales down into it.
-      GeometryReader { proxy in
-        StationMap(map: map, revealed: isRevealed)
-          .scaleEffect(min(1, proxy.size.height / Theme.Station.maxWidth))
-          .frame(width: proxy.size.width, height: proxy.size.height)
-      }
+      Color.clear
+        .aspectRatio(1, contentMode: .fit)
+        .overlay {
+          GeometryReader { proxy in
+            StationMap(map: map, revealed: isRevealed, side: proxy.size.width)
+          }
+        }
+        .padding(.horizontal, -Theme.Spacing.m)
     }
   }
 

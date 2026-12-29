@@ -258,9 +258,9 @@ public enum Theme {
     /// Landmark labels (spec 057 N10, 061 N5: the 049 square's too) and a station map card's offered names (061 N5) lie
     /// this far inside a map's frame, a fade included: out of the fade's outer half.
     public static let placeLandmarkInset = Spacing.l
-    /// Every map card's map frame height (spec 061): the square cards' side. A short stage shrinks it, never under
-    /// `mapCardMinHeight`.
-    public static let mapCardHeight = maxWidth
+    /// The cap on every map card's map frame height (spec 061 N12): the frame takes what the stage leaves, up to this
+    /// (past it a portrait map reads as a poster), never under `mapCardMinHeight`.
+    public static let mapCardHeight: CGFloat = 520
     public static let mapCardMinHeight: CGFloat = 240
     /// A map card's station name → its line badges: one header (spec 061).
     public static let mapTitleGap = Spacing.m

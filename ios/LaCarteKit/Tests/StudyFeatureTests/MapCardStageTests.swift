@@ -5,20 +5,28 @@ import Testing
 
 @testable import StudyFeature
 
-/// Spec 061 N1: every map card's block (title box, 24, map, 24, answer box) is centred in the stage and lifted 8, the
-/// map 340 tall, or what a short stage leaves, never under 240 (AC 7).
+/// Spec 061 N1, N12: every map card's block (title box, 24, map, 24, answer box) is centred in the stage and lifted 8,
+/// the map what the stage leaves, between 240 (AC 7) and 520.
 struct MapCardStageTests {
-  /// An iPhone 17 Pro's stage, between the top bar and the action row, and its boxes at the default text size.
+  /// An iPhone 17 Pro's stage, between the top bar and the action row, and its boxes at the default text size: the
+  /// title box reserves the name row, 16, the roundel row and 24 (N10); the answer box the result line.
   static let stage: CGFloat = 689
-  static let (title, answer): (CGFloat, CGFloat) = (89, 20)
+  static let (title, answer): (CGFloat, CGFloat) = (124 + 2.0 / 3, 46 + 2.0 / 3)
 
-  /// N1's iPhone 17 Pro figures: name ≈ 195, badges ≈ 248–284, map ≈ 308–648, result ≈ 672–692 (stage at 106.7).
-  @Test func theBlockIsCentredAndLiftedOnThe17Pro() {
+  /// N12, AC 14: on an iPhone 17 Pro the map takes the stage, ≈ 468 tall, and the block fills it.
+  @Test func theMapTakesTheStageOnThe17Pro() {
     let block = MapCardStage.block(stage: Self.stage, title: Self.title, answer: Self.answer)
-    #expect(block.map == 340)
-    #expect(block.top == 88)
+    #expect(abs(block.map - 468) <= 2)
+    #expect(block.top == 0)
+    #expect(abs(Self.title + 24 + block.map + 24 + Self.answer - Self.stage) < 1e-9)
+  }
+
+  /// N12: a taller stage (a Pro Max) caps the map at 520 and centres the block, lifted.
+  @Test func aTallStageCapsTheMap() {
+    let block = MapCardStage.block(stage: 800, title: Self.title, answer: Self.answer)
+    #expect(block.map == Theme.Station.mapCardHeight)
     let height = Self.title + 24 + block.map + 24 + Self.answer
-    #expect(block.top + height / 2 == Self.stage / 2 - Theme.Station.placeOpticalLift)
+    #expect(abs(block.top + height / 2 - (800 / 2 - Theme.Station.placeOpticalLift)) < 1e-9)
   }
 
   @Test func aShortStageShrinksTheMapToKeepBothBoxesWhole() {
