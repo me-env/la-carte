@@ -606,7 +606,7 @@ struct StudyCardView: View {
       mapTitle {
         promptName(place.station, id: "study.place.station")
       } badges: {
-        TransitLinesRow(lines: transit.lines, revealed: true, roundelIdentifier: "study.lines.roundel")
+        placeLines(transit.lines)
           .frame(maxWidth: Theme.Station.maxWidth)
       }
       placeMap(place)
@@ -625,6 +625,41 @@ struct StudyCardView: View {
     // A new card starts from the fitted view, and fades in as every card does.
     .id(card.id)
     .transition(.asymmetric(insertion: AnyTransition.opacity.animation(Theme.Motion.standard), removal: .identity))
+  }
+
+  /// The place card's roundels (spec 064): the hidden row and the revealed one cross-fade in place, so the first
+  /// roundel fades from one spot into the other and nothing slides; a single line is one row that never changes.
+  private func placeLines(_ lines: [TransitLine]) -> some View {
+    let hidden = PlaceLines(lines, revealed: false)
+    let revealed = PlaceLines(lines, revealed: true)
+    return ZStack {
+      if hidden == revealed {
+        placeLinesRow(revealed)
+      } else {
+        placeLinesRow(hidden)
+          .opacity(isRevealed ? 0 : 1)
+          .accessibilityHidden(isRevealed)
+        placeLinesRow(revealed)
+          .opacity(isRevealed ? 1 : 0)
+          .accessibilityHidden(!isRevealed)
+      }
+    }
+    .animation(Theme.Motion.standard, value: isRevealed)
+  }
+
+  private func placeLinesRow(_ content: PlaceLines) -> some View {
+    HStack(spacing: Theme.Spacing.s) {
+      TransitLinesRow(lines: content.shown, revealed: true, roundelIdentifier: "study.lines.roundel")
+      if content.more {
+        Image(systemName: "plus")
+          .font(.title3.weight(.semibold))
+          .foregroundStyle(Theme.recededInk)
+          .frame(width: Theme.Station.roundelSmall, height: Theme.Station.roundelSmall)
+          .accessibilityElement(children: .ignore)
+          .accessibilityLabel("and other lines")
+          .accessibilityIdentifier("study.lines.more")
+      }
+    }
   }
 
   /// The map once its network's map is here; a spinner until then, or the error and a retry, in the same slot
