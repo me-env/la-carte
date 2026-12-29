@@ -1,6 +1,6 @@
 // Place cards in Study (spec 051 ACs 11–20, 23): the name, roundels and the network's map with unnamed dots, a tap
 // on a dot that reveals at once (no pending state: owner 2026-12-17), pan and zoom, the three revealed states, and the 050 gestures around the map.
-// Driven through the real store and a fake api on 051a's fixtures; the map's frame is stubbed at 402 × 340 px, an
+// Driven through the real store and a fake api on 051a's fixtures; the map's frame is stubbed at 402 × 468 px, an
 // iPhone's (jsdom has no layout), so dots sit where `lib/placeMap.ts` puts them.
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,16 +14,24 @@ import chateletPlace from "./fixtures/place/chatelet-place.json";
 import laDefensePlace from "./fixtures/place/la-defense-place.json";
 import parisNetworkMap from "./fixtures/place/paris-network-map.json";
 
-// The real module, with `revealRoundels` counted (N13: placed once per reveal).
+// The real module, with `revealRoundels` counted (N13: placed once per reveal), and the map started at 1×, the
+// pinch-out floor (spec 061 N13), so taps land on the fitted view's dots; the start view's own tests set
+// `start.real` (and `lib/placeMap.ts`'s tests pin it).
+const start = vi.hoisted(() => ({ real: false }));
 vi.mock("../src/lib/placeMap", async (actual) => {
   const real = await actual<typeof import("../src/lib/placeMap")>();
-  return { ...real, revealRoundels: vi.fn(real.revealRoundels) };
+  return {
+    ...real,
+    revealRoundels: vi.fn(real.revealRoundels),
+    startViewport: (...args: Parameters<typeof real.startViewport>) =>
+      start.real ? real.startViewport(...args) : real.fittedViewport,
+  };
 });
 
 const chatelet = chateletPlace as unknown as Card;
 const laDefense = { ...(laDefensePlace as unknown as Card), id: "la-defense" };
 const map = parisNetworkMap as unknown as NetworkMap;
-const phone = { width: 402, height: 340 };
+const phone = { width: 402, height: 468 };
 let frame = phone;
 /** The frame as the map sees it: the 40 px feather (spec 061), the fitted view in its clear area. */
 const placeFrame = { ...phone, fades: placeFades };
@@ -41,8 +49,9 @@ const dotOf = (name: string) =>
 const now = Date.parse("2026-12-14T09:00:00Z");
 beforeEach(() => {
   frame = phone;
+  start.real = false;
   vi.spyOn(Date, "now").mockImplementation(() => now);
-  // The map's frame: 402 × 340 at the page's origin (it starts at 1×, spec 057 N15).
+  // The map's frame: 402 × 468 at the page's origin (started at 1×: `start` above).
   const real = Element.prototype.getBoundingClientRect;
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     if (this.getAttribute("data-testid") !== "study.place") return real.call(this);
@@ -476,18 +485,22 @@ describe("the soft frame (spec 057)", () => {
 describe("the start zoom and the revealed roundels (spec 057 N13, N15; ACs 15, 17)", () => {
   const roundels = () => screen.queryAllByTestId("study.place.roundel").map((el) => el.textContent?.trim());
 
-  it("a laptop's 640 × 425 slot starts at Zoom 116%, centred; a 1280 × 425 one at 232%; an iPhone's at 100%", async () => {
-    frame = { width: 640, height: 425 };
+  it("starts on the stations' central box (061 N13): Zoom 193% on a 390 × 468 phone frame, 183% on a 640 × 246 laptop one, the same for every target", async () => {
+    start.real = true;
+    frame = { width: 390, height: 468 };
     await shown([chatelet]);
-    expect(place().getAttribute("data-value")).toBe("Zoom 116%");
+    expect(place().getAttribute("data-value")).toBe("Zoom 193%");
+    const drawnAt = () => place().querySelector("g[transform]")?.getAttribute("transform");
+    const chateletStart = drawnAt();
+    expect(chateletStart).toContain("scale(");
     cleanup();
-    frame = { width: 1280, height: 425 };
-    await shown([chatelet]);
-    expect(place().getAttribute("data-value")).toBe("Zoom 232%");
+    await shown([laDefense]);
+    expect(place().getAttribute("data-value")).toBe("Zoom 193%");
+    expect(drawnAt()).toBe(chateletStart);
     cleanup();
-    frame = phone;
+    frame = { width: 640, height: 246 };
     await shown([chatelet]);
-    expect(place().getAttribute("data-value")).toBe("Zoom 100%");
+    expect(place().getAttribute("data-value")).toBe("Zoom 183%");
   });
 
   it("none on the front, none on a 1× reveal; a zoomed reveal labels the lines leaving the clear area, the answer's first, under the fades (061 N4)", async () => {

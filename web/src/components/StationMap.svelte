@@ -16,27 +16,25 @@
     polylineData,
     type Size,
     type TextKind,
+    unitOf,
   } from "../lib/transitMap";
   import { shapeCityBase } from "../lib/geoShape";
   import type { TransitMap } from "../lib/types";
 
-  // A station map (spec 049 "Design notes"): one inline 340 px SVG square. Bottom up: parks, roads, water (flat, shaped
-  // once at the square's scale, spec 057 N6), the lines' casing then their strokes, dots (all faded over the outer
+  // A station map (spec 049 "Design notes"): one inline SVG square, drawn at its side on screen, 1 unit = 1 px (spec 061
+  // N14: the positions scale with the side, labels, dots, strokes and roundels keep their size; 340 until measured).
+  // Bottom up: parks, roads, water (flat, shaped at the square's scale, spec 057 N6), the lines' casing then their strokes, dots (all faded over the outer
   // 40 px of screen at any drawn size, `featherShare`, by two nested masks, specs 057 N14, 061 N4), roundels,
   // neighbour labels, places; no corner credit (the Study menu and the station view carry it). `ask` lines: no strokes or roundels on the front,
   // every dot the same neutral ring; on reveal they fade in and dots on none of the lines recede. Labels come from one
-  // layout per payload (`layoutMap`), measured here with `getBBox()` at 340 px whatever the drawn size, so both faces
-  // have the same labels in the same places; the roundels' and places' insets are px of screen, so they follow the drawn side. Line colours are SVG attributes (data); everything else is a token class.
+  // layout per payload and side (`layoutMap`), measured here with `getBBox()` at 1 unit = 1 px, so both faces have the
+  // same labels in the same places. Line colours are SVG attributes (data); everything else is a token class.
   let { map, revealed }: { map: TransitMap; revealed: boolean } = $props();
 
   const id = $props.id();
   const askLines = $derived(map.ask === "lines");
   const linesAt = $derived(linesAtStations(map));
-  const strokes = $derived(mapStrokes(map));
   const colorOf = (line: string | undefined) => map.lines.find((l) => l.line === line)?.color;
-  /** The base in the metro language, at the square's fixed scale (1 px a point), clipped by the server at ±1.14. */
-  const unit = (m.side - 2 * m.fade) / 2;
-  const base = $derived(shapeCityBase(map.base, 1 / unit));
 
   /** Every text the layout measures, drawn invisibly once to read its box. */
   const texts = $derived<{ kind: TextKind; text: string }[]>([
@@ -52,7 +50,9 @@
   const halo = "stroke-background";
 
   let measurer: SVGGElement | undefined = $state();
-  let sizes: Record<string, Size> | undefined = $state();
+  /** The boxes of `texts`, once measured: the measurer is then removed (no empty SVG left in the layout). */
+  let measured: { texts: typeof texts; boxes: Record<string, Size> } | undefined = $state.raw();
+  const sizes = $derived(measured?.texts === texts ? measured.boxes : undefined);
   $effect(() => {
     if (!measurer) return;
     const elements = measurer.querySelectorAll("text");
@@ -61,10 +61,14 @@
       const box = elements[i]?.getBBox();
       boxes[`${kind}:${text}`] = { width: Math.ceil(box?.width ?? 0), height: Math.ceil(box?.height ?? 0) };
     });
-    sizes = boxes;
+    measured = { texts, boxes };
   });
-  /** The square's drawn side (px): the feather and the roundels' and places' insets are px of screen (spec 061 N4, N5). */
+  /** The square's drawn side (px; 0 until measured, then drawn at 340). */
   let drawnSide = $state(0);
+  const side = $derived(drawnSide > 0 ? drawnSide : m.side);
+  const strokes = $derived(mapStrokes(map, side));
+  /** The base in the metro language, at the square's scale (1 px a point), clipped by the server at ±1.14. */
+  const base = $derived(shapeCityBase(map.base, 1 / unitOf(side)));
   const measureSide = (el: SVGSVGElement) => {
     const measure = () => (drawnSide = el.getBoundingClientRect().width);
     measure();
@@ -73,14 +77,14 @@
     return () => observer.disconnect();
   };
   const layout = $derived(
-    sizes && layoutMap(map, (text, kind) => sizes![`${kind}:${text}`] ?? { width: 0, height: 0 }, drawnSide),
+    sizes && layoutMap(map, (text, kind) => sizes![`${kind}:${text}`] ?? { width: 0, height: 0 }, side),
   );
   const showLines = $derived(!askLines || revealed);
 </script>
 
 <svg
   class="block aspect-square w-full"
-  viewBox="0 0 {m.side} {m.side}"
+  viewBox="0 0 {side} {side}"
   role="img"
   aria-label={mapLabel(map, revealed)}
   data-testid="study.map"
@@ -88,14 +92,14 @@
 >
   <defs>
     {#each [["h", "1", "0"], ["v", "0", "1"]] as [axis, x2, y2] (axis)}
-      {@const f = featherShare(drawnSide)}
+      {@const f = featherShare(side)}
       <linearGradient id="{id}-{axis}" x1="0" y1="0" {x2} {y2}>
         {#each featherStops(f) as [offset, opacity], i (i)}
           <stop {offset} stop-color="white" stop-opacity={opacity} />
         {/each}
       </linearGradient>
-      <mask id="{id}-mask-{axis}" maskUnits="userSpaceOnUse" x="0" y="0" width={m.side} height={m.side}>
-        <rect width={m.side} height={m.side} fill="url(#{id}-{axis})" />
+      <mask id="{id}-mask-{axis}" maskUnits="userSpaceOnUse" x="0" y="0" width={side} height={side}>
+        <rect width={side} height={side} fill="url(#{id}-{axis})" />
       </mask>
     {/each}
   </defs>
@@ -105,7 +109,7 @@
     <g mask="url(#{id}-mask-v)">
       <g mask="url(#{id}-mask-h)">
         {#each base.parks as rings, i (i)}
-          <path class="fill-map-park" fill-rule="evenodd" d={pathData(rings, true)} />
+          <path class="fill-map-park" fill-rule="evenodd" d={pathData(rings, true, side)} />
         {/each}
         <!-- Roads under the water (N6): no road crosses a river. -->
         {#each map.base.roads as road, i (i)}
@@ -114,11 +118,11 @@
             stroke-width={m.road}
             stroke-linecap="round"
             stroke-linejoin="round"
-            d={pathData([road], false)}
+            d={pathData([road], false, side)}
           />
         {/each}
         {#each base.water as rings, i (i)}
-          <path class="fill-map-sea" fill-rule="evenodd" d={pathData(rings, true)} />
+          <path class="fill-map-sea" fill-rule="evenodd" d={pathData(rings, true, side)} />
         {/each}
         {#if showLines}
           <g class={askLines ? "animate-fade-in" : undefined}>
@@ -128,7 +132,7 @@
                 stroke-width={casingWidth(edge)}
                 stroke-linecap="round"
                 stroke-linejoin="round"
-                d={polylineData(edgePolyline(map, edge))}
+                d={polylineData(edgePolyline(map, edge, side))}
               />
             {/each}
             {#each strokes as stroke, i (i)}
@@ -146,7 +150,7 @@
         {/if}
         {#each map.stations as station, i (i)}
           {#if station.inside}
-            {@const c = point(station.x, station.y)}
+            {@const c = point(station.x, station.y, side)}
             {@const lines = linesAt.get(i) ?? []}
             {@const d = dotDiameter(map, i, linesAt)}
             {@const inked = i === 0 || (!askLines && lines.length > 1)}
@@ -213,13 +217,15 @@
   </g>
 </svg>
 
-<!-- Each text once, invisible, for its box: in its own unscaled SVG (1 unit = 1 px, as the map at 340 px), not in the
-     map, where the browser hints the text at the drawn size and the box (viewBox units) drifts with the map's width,
-     the ceil'd sizes and the labels with it (QA: République lost Temple at 380 px). -->
-<svg class="invisible absolute" width="0" height="0" aria-hidden="true">
-  <g bind:this={measurer}>
-    {#each texts as { kind, text }, i (i)}
-      <text class={textClass[kind]} dominant-baseline="central">{text}</text>
-    {/each}
-  </g>
-</svg>
+<!-- Each text once, invisible, for its box, until measured: in its own unscaled SVG (1 unit = 1 px, as the map), not
+     in the map, where the box would change with every resize while the side is measured (QA: République lost Temple
+     at 380 px). -->
+{#if !sizes}
+  <svg class="invisible absolute" width="0" height="0" aria-hidden="true">
+    <g bind:this={measurer}>
+      {#each texts as { kind, text }, i (i)}
+        <text class={textClass[kind]} dominant-baseline="central">{text}</text>
+      {/each}
+    </g>
+  </svg>
+{/if}

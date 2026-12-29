@@ -226,22 +226,78 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
   });
 });
 
-describe.each(fixtures)("%s layout at a drawn size (spec 061 N5: insets are px of screen)", (_, map) => {
-  /** The nearest edge of a box, in px of a square drawn `drawn` px wide. */
-  const edgePx = (r: Rect, drawn: number) =>
-    (Math.min(r.x, r.y, side - r.x - r.width, side - r.y - r.height) * drawn) / side;
+describe.each(fixtures)("%s layout at a drawn side (spec 061 N5, N14: 1 unit = 1 px)", (_, map) => {
+  /** The nearest edge of a box, in px of a square `drawn` px wide. */
+  const edgePx = (r: Rect, drawn: number) => Math.min(r.x, r.y, drawn - r.x - r.width, drawn - r.y - r.height);
 
-  it.each([259, 300, 340, 640])("keeps roundels 40 px and places 24 px from each edge, drawn at %i px", (drawn) => {
+  it.each([259, 300, 340, 390, 402, 640])(
+    "keeps roundels 40 px and places 24 px from each edge, drawn at %i px",
+    (drawn) => {
+      const layout = layoutMap(map, textBox, drawn);
+      for (const roundel of layout.roundels) expect(edgePx(roundelRect(roundel), drawn)).toBeGreaterThanOrEqual(39.999);
+      for (const place of layout.labels.filter((l) => l.kind === "place")) {
+        expect(edgePx(place.rect, drawn)).toBeGreaterThanOrEqual(23.999);
+      }
+    },
+  );
+
+  it.each([259, 390, 402, 640])("scales the positions, not the sizes, drawn at %i px", (drawn) => {
     const layout = layoutMap(map, textBox, drawn);
-    for (const roundel of layout.roundels) expect(edgePx(roundelRect(roundel), drawn)).toBeGreaterThanOrEqual(39.999);
-    for (const place of layout.labels.filter((l) => l.kind === "place")) {
-      expect(edgePx(place.rect, drawn)).toBeGreaterThanOrEqual(23.999);
+    for (const label of layout.labels) {
+      const size = textBox(label.text, label.kind);
+      expect([label.rect.width, label.rect.height]).toEqual([size.width, size.height]);
+    }
+    for (const roundel of layout.roundels) expect(roundelRect(roundel).height).toBe(mapMetrics.roundel);
+    const ratio = (drawn - 2 * fade) / (side - 2 * fade);
+    for (const s of map.stations) {
+      const big = point(s.x, s.y, drawn);
+      const small = point(s.x, s.y);
+      expect(big.x - drawn / 2).toBeCloseTo((small.x - side / 2) * ratio, 9);
+      expect(big.y - drawn / 2).toBeCloseTo((small.y - side / 2) * ratio, 9);
     }
   });
 
-  it("drawn 1:1 (340 px), or not measured yet, is the 340 layout", () => {
+  it("drawn at 340 px, or not measured yet, is the 340 layout", () => {
     expect(layoutMap(map, textBox, 340)).toEqual(layoutMap(map, textBox));
     expect(layoutMap(map, textBox, 0)).toEqual(layoutMap(map, textBox));
+  });
+});
+
+describe("the labels at the bigger squares (spec 061 N14: 390 px web phone, 402 px iPhone 17 Pro)", () => {
+  // The same rules at every side; a bigger square spreads the stations, so more labels fit.
+  const names = (card: unknown, drawn: number) => layoutMap(mapOf(card), textBox, drawn).labels.map((l) => l.text);
+  const chatelet = ["Pont Neuf", "Cité", "Les Halles", "Pont Marie", "Pyramides", "SAINTE-CHAPELLE"];
+
+  it.each([
+    [
+      "Châtelet map",
+      chateletMap,
+      390,
+      ["Pont Neuf", "Cité", "Les Halles", "Pont Marie", "Pyramides", "SAINTE-CHAPELLE", "NOTRE-DAME", "LOUVRE"],
+    ],
+    ["Châtelet map", chateletMap, 402, [...chatelet, "POMPIDOU CENTRE", "NOTRE-DAME"]],
+    ["Châtelet lines", chateletLines, 390, ["Hôtel de Ville", ...chatelet, "NOTRE-DAME", "LOUVRE"]],
+    ["Châtelet lines", chateletLines, 402, ["Hôtel de Ville", ...chatelet, "POMPIDOU CENTRE", "NOTRE-DAME"]],
+    ["La Défense", laDefense, 390, ["Pont de Neuilly"]],
+    ["La Défense", laDefense, 402, ["Pont de Neuilly"]],
+    ["Grands Boulevards", grandsBoulevards, 390, ["Bonne Nouvelle", "Opéra"]],
+    ["Grands Boulevards", grandsBoulevards, 402, ["Bonne Nouvelle", "Opéra"]],
+    [
+      "République",
+      republique,
+      390,
+      ["Temple", "Jacques Bonsergent", "Filles du Calvaire", "Arts et Métiers", "Goncourt", "Parmentier"],
+    ],
+    [
+      "République",
+      republique,
+      402,
+      ["Temple", "Jacques Bonsergent", "Oberkampf", "Filles du Calvaire", "Arts et Métiers", "Goncourt", "Parmentier"],
+    ],
+    ["Sentier", sentier, 390, ["Bourse", "Arts et Métiers", "LOUVRE"]],
+    ["Sentier", sentier, 402, ["Bourse", "Arts et Métiers", "Quatre-Septembre", "LOUVRE"]],
+  ])("%s at %i px", (_, card, drawn, expected) => {
+    expect(names(card, drawn)).toEqual(expected);
   });
 });
 
