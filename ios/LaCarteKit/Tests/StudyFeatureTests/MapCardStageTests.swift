@@ -56,6 +56,17 @@ struct MapCardStageTests {
     }
   }
 
+  /// N14, AC 14: a "?" card's fallback square is pinned to the band's top, so its title stays put when the network
+  /// map (the whole band) replaces it; the lines-map square sits at the band's bottom, the title hugging it.
+  @Test func aStationCardsFallbackSquareKeepsTheTitleWhereTheNetworkMapPutsIt() {
+    let block = MapCardStage.block(stage: Self.stage, title: Self.title, answer: Self.answer)
+    let square: CGFloat = 402
+    let fallback = MapCardStage.mapOffset(band: block.map, map: square, pinnedTop: true)
+    let network = MapCardStage.mapOffset(band: block.map, map: block.map, pinnedTop: true)
+    #expect(fallback == network)
+    #expect(MapCardStage.mapOffset(band: block.map, map: square, pinnedTop: false) == block.map - square)
+  }
+
   @Test func underTheMinimumTheBlockStartsAtTheTop() {
     let block = MapCardStage.block(stage: 400, title: 100, answer: 50)
     #expect(block.map == Theme.Station.mapCardMinHeight)

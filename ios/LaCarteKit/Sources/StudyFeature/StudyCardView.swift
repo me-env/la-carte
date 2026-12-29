@@ -538,7 +538,7 @@ struct StudyCardView: View {
   /// over its map, or a lines ask's name and "?" roundels over its map, filled in place. Read-only, as every station
   /// card; `study.front` wraps the whole card.
   private func stationMapCard(_ transit: Transit, _ map: TransitMap) -> some View {
-    MapCardStage {
+    MapCardStage(pinsMapTop: map.ask == .station) {
       switch map.ask {
       case .station:
         mapTitle {
@@ -591,7 +591,9 @@ struct StudyCardView: View {
         .aspectRatio(1, contentMode: .fit)
         .overlay {
           GeometryReader { proxy in
-            StationMap(map: map, revealed: isRevealed, side: proxy.size.width)
+            if proxy.size.width > 0 {
+              StationMap(map: map, revealed: isRevealed, side: proxy.size.width)
+            }
           }
         }
         .padding(.horizontal, -Theme.Spacing.m)

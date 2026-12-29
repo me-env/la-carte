@@ -418,6 +418,22 @@ struct PlaceMapViewportTests {
     #expect(start.zoom == 1 && start.center == .zero)
   }
 
+  /// A network spread past the unit square's corners would fit under 1×: it starts at the fitted view, as the web's
+  /// `spread` case.
+  @Test func aSpreadOutNetworkStartsFitted() {
+    let spread = [-1, -0.9, 0.9, 1].flatMap { x in [-1.0, 1].map { NetworkMapStation(name: "\(x),\($0)", x: x, y: $0) } }
+    let start = Viewport.placeStart(size: Self.phone.size, insets: Self.phone.insets, stations: spread)
+    #expect(start == Viewport(size: Self.phone.size, insets: Self.phone.insets))
+  }
+
+  /// Stations on one horizontal line: the flat axis doesn't limit the zoom, the width alone frames them.
+  @Test func aFlatNetworkIsFramedOnItsSpreadAxis() {
+    let line = [-0.5, 0, 0.5].map { NetworkMapStation(name: "\($0)", x: $0, y: 0.2) }
+    let start = Viewport.placeStart(size: Self.phone.size, insets: Self.phone.insets, stations: line)
+    let fit = (Self.phone.clear.width - Theme.Station.mapFeather) / Self.phone.fittedScale
+    #expect(abs(start.zoom - min(fit, start.maxZoom)) < 1e-9)
+  }
+
   static func revealRoundels(_ viewport: Viewport, answer: String, pick: String?) -> [StationMap.Layout.Roundel] {
     let index = { (name: String) in Self.map.stations.firstIndex { $0.name == name }! }
     let roundels = PlaceMap.revealRoundels(

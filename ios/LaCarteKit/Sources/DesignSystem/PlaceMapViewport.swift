@@ -149,8 +149,8 @@ extension PlaceMap {
 
     /// A place card's start view (spec 061 N13): framed on the stations' central box, the 5th–95th percentile of their
     /// x and of their y (`sorted[round((n − 1) · p)]`), so outlying tails run into the fade instead of shrinking the
-    /// core. Centred on the box, at the largest zoom that fits it in the clear area less `mapFeather / 2` each side,
-    /// never under 1×. The same for every card of a network.
+    /// core. Centred on the box, at the largest zoom that fits it in the clear area less `mapFeather / 2` each side
+    /// (an axis without spread doesn't limit it), then clamped. Fewer than 2 stations: the fitted view. The same for every card of a network.
     static func placeStart(size: CGSize, insets: EdgeInsets, stations: [NetworkMapStation]) -> Viewport {
       let fitted = Viewport(size: size, insets: insets)
       guard stations.count > 1, fitted.fittedScale > 0 else { return fitted }
@@ -161,12 +161,12 @@ extension PlaceMap {
       }
       let (x, y) = (band(stations.map(\.x)), band(stations.map(\.y)))
       let margin = Theme.Station.mapFeather
-      let zoom = min(
-        (fitted.clear.width - margin) / max((x.high - x.low) * fitted.fittedScale, 1),
-        (fitted.clear.height - margin) / max((y.high - y.low) * fitted.fittedScale, 1)
-      )
+      func fit(_ room: CGFloat, _ spread: CGFloat) -> CGFloat {
+        spread > 0 ? (room - margin) / (spread * fitted.fittedScale) : .infinity
+      }
+      let zoom = min(fit(fitted.clear.width, x.high - x.low), fit(fitted.clear.height, y.high - y.low))
       return Viewport(
-        size: size, insets: insets, zoom: max(1, zoom), center: CGPoint(x: (x.low + x.high) / 2, y: (y.low + y.high) / 2)
+        size: size, insets: insets, zoom: zoom, center: CGPoint(x: (x.low + x.high) / 2, y: (y.low + y.high) / 2)
       ).clamped()
     }
 
