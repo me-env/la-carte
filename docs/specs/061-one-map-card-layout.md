@@ -1,6 +1,6 @@
 # 061 — One layout for every map card
 
-Status: ready (design-lead), revision 1 (N1–N9) and revision 2 (N10–N11) after the blind A/Bs, binding, at the end; A/B gate again before merge
+Status: ready (design-lead), revision 1 (N1–N9) and revision 2 (N10–N11) after the blind A/Bs, revision 3 (N12–N14, map size and place start zoom, 1.0.14 feedback), binding, at the end; A/B gate again before merge
 Owners: ios-engineer ∥ web-engineer → code-reviewer → design-critic (blind A/B) → qa-validator
 Depends on: 049, 051, 052, 054, 056, 057 (all merged). Leaves backlog 168 (057b: badges, labels, rings) as is.
 Feedback: f5a3e6f7 (2026-12-25, 1.0.13, place card Châtelet): "Padding is wrong between title map and line number
@@ -306,3 +306,76 @@ back: 255.9 → **246.1** at 1280 × 800 and 295.9 → **286.1** at 1280 × 900 
 Docs: `docs/design-system.md` (map-card stage, web desktop height) and `docs/design/web-app.md` (§6 row, §15) are
 updated in this commit. Next: ios-engineer and web-engineer implement N10 (web also N11) on their branches. QA re-pins
 the frames, and design-lead reruns the blind A/B.
+
+## Revision 3, the map fills the stage and the place card starts on the network (design-lead, 2026-12-29)
+
+Feedback on 1.0.14, the Paris metro place card: bfbbb891 "I think we can improve the design of this page. I think the
+map is too small." and a22716aa "The map should be a bit more zoomed in." Backlog 174(1): ≈ 160 pt empty between the
+map and "Show answer". **N12–N14 are binding and replace `mapCardHeight` = 340 (the "Map frame" row, N1's `H`) and
+N8's place start zoom.** N1's block, N10's title, the fades (40), the answer box and "nothing moves on reveal" stand.
+
+Measured (iOS `StudyRenders` `place-q`, light, `screen-sample.py --scale 3 bands`, ink in pt): today the map frame is
+306–646 but the whole network draws in ≈ 190 × 250 of it, because the fitted view frames the basemap's ±1.6 square,
+not the stations; the line-14 tail to Orly sets the height, so the core of Paris is ≈ 110 pt across. Under the map:
+157 pt of paper to "Show answer" (the reserved result line, then nothing).
+
+**N12. The map takes the stage.** `H` = stage − title box − answer box − both gaps, clamped to `mapCardMinHeight`
+240 … `mapCardHeight` **520** (now a cap, so a Pro Max does not get a poster). The block then fills the stage, so
+`placeOpticalLift` has nothing left to lift and drops out on a full-size stage. iPhone 17 Pro: **H ≈ 468** (was 340),
+frame ≈ 255–723; bar ink → name ink 43 (was 97; 1.0.13's "pressed" was 23); map ink → "Show answer" 80 (was 157,
+the reserved result line is in it); revealed: map ink → result 31, result → rating row 34. Short stages are unchanged
+(the 240 floor and the top-anchored fallback, AC7). *Why:* the map is the card's answer surface, and the spare height
+was the owner's "too small". The cap is 520, not unbounded: past ≈ 1.3 × width a portrait map reads as a poster and
+the name drifts away from it.
+
+**N13. The place card starts framed on the network, not the basemap.** Start view (replaces 057 N15 for place cards):
+centre = the middle of the stations' central box, zoom = the largest that fits that box in the clear area less
+`mapFeather / 2` each side, never under 1×. The **central box** is the 5th–95th percentile of station x and of station
+y, so outlying tails (Paris: line 14 to Orly, 1 to La Défense, 11 east) run on into the fade instead of shrinking the
+core. Paris on iPhone 17 Pro: z0 ≈ 1.94 on the 468 frame (width-bound), ≈ 312 pt per unit against 130 today (≈ 2.4 × linear), 289
+of 321 stations inside the clear area, the rest in the fade or just past it, every line visibly leaving the frame
+toward them. Same start for every card of a network (no hint from the framing: it does not depend on the target).
+1× stays the pinch-out floor, so the whole network is one pinch away; the reveal framing (051 decision 7) is
+unchanged. *Why:* "more zoomed in" without hiding the search area: the dense core, where most targets are, reads
+without pinching, and a tail target is found by following its line (the badges name it).
+
+**N14. The other map cards share the frame (one stage, 061's point).**
+- 052 zoom ("?" station) and location cards (paris / france / world): take N12's `H` as is. Their start framings
+  already use the frame's shorter side (052 `window`) or fit their area, so they gain context, not a different zoom.
+- 049 static square (lines map, and the fallback before the network map loads): its side becomes **min(frame width,
+  `H`)** (iPhone 17 Pro: 402, was 340), geometry scaled, labels at their own Dynamic Type size, bottom-aligned in the
+  band so N10's "title hugs the map" holds (the prototype kept 340 centred and the "?" floated ≈ 48 pt above it:
+  don't ship that). If scaling `StationMap` is more than a parameter, keep 340 and pin it to the band's top instead.
+- Web: the same rules (parity, AC1). 390 × 844: `--spacing-map-card` becomes the stage's remainder, capped at 520 px;
+  desktop is height-bound already (map 246 / 286 at 1280 × 800 / 900, N11), so there only N13 changes
+  what you see. `placeMap.ts`'s start uses the same central box.
+
+Tokens: `Theme.Station.mapCardHeight` 340 → **520** (now a cap, no longer `maxWidth`); web `--spacing-map-card: 520px`. Accessibility and Reduce Motion: no new
+motion; Dynamic Type grows the title box and `H` gives the room back, as before.
+
+Prototype (iOS, place / 052 / location only, not 049, not web): `MapCardStage.block` with
+`min(max(room, mapCardMinHeight), mapCardHeight)` and a
+`Viewport.placeStart(size:insets:stations:)` with the central box, ≈ 18 lines; renders were made from it for the A/B.
+
+### Acceptance criteria, revision 3 (replace AC1's 340 and AC9's 306.3; the rest stand)
+
+14. *(N12)* iPhone 17 Pro: the map frame is 468 ± 2 pt tall on every map card (049 included, at its band), its top
+    the same ± 1 on all of them, front and revealed; iPhone SE keeps AC7. Web 390 × 844: the same arithmetic, ± 2 px.
+15. *(N12)* Map frame bottom → result line top = 24 ± 1 (AC3), and the result line → action row ink ≥ 24.
+16. *(N13)* Place card start on Paris: zoom = the central-box fit ± 2 % (unit test on `placeStart` with the Paris
+    fixture), identical for two different target stations; pinch-out reaches 1× and shows every station.
+17. *(N14)* Lines-map card: name row bottom → map top 24 ± 1 (N10 holds with the bigger square).
+
+Blind A/B (design-critic, 7 pairs: place front and revealed light/dark, 052 "?", location Lyon dark and Eiffel
+Tower light, with the prototype at 16 pt margins, H ≈ 436): **the proposal won 7 of 7, mean 7.3 against 5.3** (place
+fronts 7–4 twice, reveals 8–6 twice, "?" 8–6, location 6–5 and 7–6). The critic's must-fix on balance (52 above the
+title against 104 under the map) is N12 as written (the 16 pt margins dropped, the map +32), re-rendered and measured, not re-judged blind. Its
+"fit every terminus" is declined: that fit was tried first and gives z0 ≈ 1.0 on Paris (line 14 to Orly sets the
+height), which is the owner's complaint. Tails run into the fade instead, and the owner should confirm that trade.
+Findings in both versions, not this revision: station labels on strokes ("Hôtel de Ville" on line 11, "Louvre–Rivoli"
+against 7, backlog 174(2)), and on location cards a start view with no country outline (Lyon), river polylines that stop
+mid-map, low-contrast dark rivers, and metro lines on the Paris location map heavier than the place card's (new backlog
+items).
+
+Next: ios-engineer and web-engineer implement N12–N14 on a branch, QA re-pins
+frames (057 AC17's start zoom, 061 AC9 → AC14), design-lead reruns the blind A/B on the built branch before merge.
