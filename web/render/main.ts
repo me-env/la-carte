@@ -14,7 +14,8 @@
 // study-map-zoomedout, study-map-panned, study-map-static (049's map while the network map loads), study-map-terminus, study-map-shared, study-map-republique, study-map-sentier,
 // study-linesmap-front, study-linesmap-revealed, study-map-menu, editor-station-map;
 // place cards (spec 051): study-place-front, study-place-zoomed, study-place-selected, study-place-right,
-// study-place-wrong, study-place-gaveup, study-place-loading, study-place-error, editor-station-place;
+// study-place-wrong, study-place-gaveup, study-place-single-front, study-place-single-revealed (La Défense, spec 064),
+// study-place-loading, study-place-error, editor-station-place;
 // location cards (spec 056): study-geo-place-front (Lyon), study-geo-place-pinned, study-geo-place-right,
 // study-geo-place-close, study-geo-place-far, study-geo-place-gaveup, study-geo-name-front, study-geo-name-revealed
 // (Brest), study-geo-paris-place-front (Eiffel Tower), study-geo-paris-name-revealed (Arc de Triomphe),
@@ -69,6 +70,7 @@ import noteStationMap from "../tests/fixtures/station-map/note-station-map.json"
 import republiqueMap from "../tests/fixtures/station-map/republique-map.json";
 import sentierMap from "../tests/fixtures/station-map/sentier-map.json";
 import chateletPlace from "../tests/fixtures/place/chatelet-place.json";
+import laDefensePlace from "../tests/fixtures/place/la-defense-place.json";
 import parisNetworkMap from "../tests/fixtures/place/paris-network-map.json";
 import ankiDone from "./anki/done.json";
 import ankiDuplicates from "./anki/duplicates.json";
@@ -145,6 +147,8 @@ const longAnswerLayoutD = card("bd", "Which internal tool owns the service route
 const mapCard = (json: unknown) => json as Card;
 /** Châtelet's place card (spec 051), on 051a's Paris map. */
 const placeCard = chateletPlace as unknown as Card;
+/** La Défense (line 1 only) as a place card (spec 064): the single-line row, no "+". */
+const singlePlaceCard = laDefensePlace as unknown as Card;
 const [lyonCard, brestCard, eiffelCard, arcCard, tokyoCard] = geoCards as unknown as Card[];
 /** Brest as a place card (the fixture's is a name card): a coast, started 0.45 half-widths east and 0.2 south of it,
  *  as the API's start rule would. */
@@ -651,6 +655,8 @@ const screens: Record<string, () => unknown> = {
       s.reveal();
     }),
   "study-place-gaveup": () => study(store([placeCard]), (s) => s.reveal()),
+  "study-place-single-front": () => study(store([singlePlaceCard])),
+  "study-place-single-revealed": () => study(store([singlePlaceCard]), (s) => s.reveal()),
   "study-place-loading": () => study(store([placeCard], {}, null)),
   "study-place-error": () => study(store([placeCard], {}, new ApiError("offline"))),
   "editor-station-place": () => {
