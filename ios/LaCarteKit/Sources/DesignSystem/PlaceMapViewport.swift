@@ -147,14 +147,26 @@ extension PlaceMap {
       return next
     }
 
-    /// A place card's start view (spec 057 N15): centred on the fitted centre, zoomed until the base's ±1.6 square
-    /// reaches the frame's longer side, `z0 = max(1, max(W, H) / (3.2 · s))`, so a wide slot starts filled. An iPhone's
-    /// slot starts at 1×, the fitted view.
-    static func placeStart(size: CGSize, insets: EdgeInsets) -> Viewport {
+    /// A place card's start view (spec 061 N13): framed on the stations' central box, the 5th–95th percentile of their
+    /// x and of their y (`sorted[round((n − 1) · p)]`), so outlying tails run into the fade instead of shrinking the
+    /// core. Centred on the box, at the largest zoom that fits it in the clear area less `mapFeather / 2` each side
+    /// (an axis without spread doesn't limit it), then clamped. Fewer than 2 stations: the fitted view. The same for every card of a network.
+    static func placeStart(size: CGSize, insets: EdgeInsets, stations: [NetworkMapStation]) -> Viewport {
       let fitted = Viewport(size: size, insets: insets)
-      let reach = 2 * PlaceMap.baseBound * fitted.fittedScale
+      guard stations.count > 1, fitted.fittedScale > 0 else { return fitted }
+      func band(_ values: [Double]) -> (low: CGFloat, high: CGFloat) {
+        let sorted = values.sorted()
+        let at = { (p: Double) in CGFloat(sorted[Int((Double(sorted.count - 1) * p).rounded())]) }
+        return (at(0.05), at(0.95))
+      }
+      let (x, y) = (band(stations.map(\.x)), band(stations.map(\.y)))
+      let margin = Theme.Station.mapFeather
+      func fit(_ room: CGFloat, _ spread: CGFloat) -> CGFloat {
+        spread > 0 ? (room - margin) / (spread * fitted.fittedScale) : .infinity
+      }
+      let zoom = min(fit(fitted.clear.width, x.high - x.low), fit(fitted.clear.height, y.high - y.low))
       return Viewport(
-        size: size, insets: insets, zoom: reach > 0 ? max(1, max(size.width, size.height) / reach) : 1
+        size: size, insets: insets, zoom: zoom, center: CGPoint(x: (x.low + x.high) / 2, y: (y.low + y.high) / 2)
       ).clamped()
     }
 

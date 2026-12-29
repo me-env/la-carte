@@ -8,22 +8,25 @@ import UIKit
 public struct StationMap: View {
   let map: TransitMap
   let revealed: Bool
+  let side: CGFloat
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
   @State private var cache = LayoutCache()
   @State private var cityCache = CityCache()
 
-  public init(map: TransitMap, revealed: Bool) {
+  /// `side` is the square's: its geometry scales, its labels, dots and strokes keep their size (spec 061 N14).
+  public init(map: TransitMap, revealed: Bool, side: CGFloat = Theme.Station.maxWidth) {
     self.map = map
     self.revealed = revealed
+    self.side = side
   }
 
   public var body: some View {
     let textSize = min(dynamicTypeSize, .xxxLarge)
-    let layout = cache.layout(map, textSize: textSize)
+    let layout = cache.layout(map, textSize: textSize, side: side)
     let showsLines = map.ask == .station || revealed
     ZStack(alignment: .topLeading) {
       ZStack {
-        base
+        base(layout)
         strokes(layout).opacity(showsLines ? 1 : 0)
         dots(layout.dots.filter(\.isOnLine))
         dots(layout.dots.filter { !$0.isOnLine })
@@ -37,7 +40,7 @@ public struct StationMap: View {
       .opacity(showsLines ? 1 : 0)
       drawn(layout.labels, at: \.rect, label)
     }
-    .frame(width: Layout.side, height: Layout.side)
+    .frame(width: side, height: side)
     .animation(Theme.Motion.standard, value: revealed)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(Self.accessibilityLabel(map, revealed: revealed))
@@ -62,16 +65,16 @@ public struct StationMap: View {
   }
 
   /// Parks, roads, then flat water in the metro language (spec 057 N6), shaped once at the window's scale.
-  private var base: some View {
-    let city = cityCache.base(map)
+  private func base(_ layout: Layout) -> some View {
+    let city = cityCache.base(map, unit: layout.unit)
     return Canvas { context, _ in
       let transform = CGAffineTransform(
-        a: Layout.unit, b: 0, c: 0, d: Layout.unit, tx: Layout.center.x, ty: Layout.center.y
+        a: layout.unit, b: 0, c: 0, d: layout.unit, tx: layout.center.x, ty: layout.center.y
       )
       city.drawParks(in: &context, transform: transform)
       let road = StrokeStyle(lineWidth: Theme.Station.mapRoad, lineCap: .round, lineJoin: .round)
       for line in map.base.roads {
-        context.stroke(Path { $0.addLines(Layout.points(line)) }, with: .style(Theme.Station.mapRoadColor), style: road)
+        context.stroke(Path { $0.addLines(layout.points(line)) }, with: .style(Theme.Station.mapRoadColor), style: road)
       }
       city.drawWater(in: &context, transform: transform)
     }
@@ -183,13 +186,13 @@ public struct StationMap: View {
 /// the frame.
 @MainActor
 private final class CityCache {
-  private var last: (base: TransitMap.Base, city: CityBase)?
+  private var last: (base: TransitMap.Base, unit: CGFloat, city: CityBase)?
 
-  /// The window's base at its fixed scale.
-  func base(_ map: TransitMap) -> CityBase {
-    if let last, last.base == map.base { return last.city }
-    let city = CityBase(water: map.base.water, parks: map.base.parks, unitsPerPt: Double(1 / StationMap.Layout.unit))
-    last = (map.base, city)
+  /// The window's base at the square's scale, `unit` points per window unit.
+  func base(_ map: TransitMap, unit: CGFloat) -> CityBase {
+    if let last, last.base == map.base, last.unit == unit { return last.city }
+    let city = CityBase(water: map.base.water, parks: map.base.parks, unitsPerPt: Double(1 / unit))
+    last = (map.base, unit, city)
     return city
   }
 }
@@ -200,9 +203,9 @@ private final class CityCache {
 final class LayoutCache {
   private var last: (map: TransitMap, textSize: DynamicTypeSize, layout: StationMap.Layout)?
 
-  func layout(_ map: TransitMap, textSize: DynamicTypeSize) -> StationMap.Layout {
-    if let last, last.map == map, last.textSize == textSize { return last.layout }
-    let layout = StationMap.Layout(map, measure: .system(UIContentSizeCategory(textSize)))
+  func layout(_ map: TransitMap, textSize: DynamicTypeSize, side: CGFloat) -> StationMap.Layout {
+    if let last, last.map == map, last.textSize == textSize, last.layout.side == side { return last.layout }
+    let layout = StationMap.Layout(map, measure: .system(UIContentSizeCategory(textSize)), side: side)
     last = (map, textSize, layout)
     return layout
   }
