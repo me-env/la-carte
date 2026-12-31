@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import {
   expect,
@@ -59,6 +60,8 @@ async function importPlace(): Promise<User> {
   const imported = await rest(user, "POST", "/networks", { network: "Paris metro", angles: ["place"], lines: ["1"] });
   expect(imported.network.map, "Paris metro is mapped").toBe(true);
   expect(imported.cards_added, "line 1: one place card per station").toBe(25);
+  const map = await rest(user, "GET", `/networks/${imported.network.id}/map`);
+  expect(map.version, "the API's Paris map is the fixture the start-zoom math reads").toBe(PARIS.version);
   return user;
 }
 
@@ -95,12 +98,41 @@ async function tapDot(page: Page, index: number) {
   await tapAt(page, await centre(page, index));
 }
 
-/** Spec 057 N15 on spec 061's frame: the place card's start zoom for its frame (W × H CSS px), as "Zoom n%" reads it.
- *  061: the frame fades over 40 px on all four sides (057 N4's 80 / 48 / 0.18 × H shrink is gone). */
+/** The Paris network map the API serves (`importPlace` checks GET /networks/{id}/map against its version). */
+const PARIS = JSON.parse(
+  readFileSync(new URL("../../api/tests/fixtures/place/paris-network-map.json", import.meta.url), "utf8"),
+) as { version: string; stations: { name: string; x: number; y: number }[] };
+
+/** Spec 061 N13: the stations' central box, the 5th–95th percentile of x and of y (`sorted[round((n − 1) · p)]`). */
+function centralBox(stations: { x: number; y: number }[]) {
+  const band = (v: number[]) => {
+    const s = [...v].sort((a, b) => a - b);
+    const at = (p: number) => s[Math.round((s.length - 1) * p)]!;
+    return [at(0.05), at(0.95)] as const;
+  };
+  const [left, right] = band(stations.map((p) => p.x));
+  const [top, bottom] = band(stations.map((p) => p.y));
+  return { left, right, top, bottom };
+}
+
+/** Spec 061 N13 (replaces 057 N15 / 061 N8 for place cards): the place card's start zoom on its frame (W × H CSS px):
+ *  the largest zoom fitting the central box in the clear area (frame less 40 px fades) less 20 px each side, ≥ 1×. */
 function startZoom(frame: { width: number; height: number }) {
-  const { width: W, height: H } = frame;
-  const s = Math.min(W - 2 * 40, H - 2 * 40) / 2;
-  return Math.max(1, Math.max(W, H) / (3.2 * s));
+  const cw = frame.width - 80;
+  const ch = frame.height - 80;
+  const s = Math.min(cw, ch) / 2;
+  const b = centralBox(PARIS.stations);
+  return Math.max(1, Math.min((cw - 40) / ((b.right - b.left) * s), (ch - 40) / ((b.bottom - b.top) * s)));
+}
+
+/** AC 16: "Zoom n%" within ± 2 % of the central-box fit. */
+function expectStartZoom(value: string | null, frame: { width: number; height: number }, what: string) {
+  const got = Number(/^Zoom (\d+)%$/.exec(value ?? "")?.[1]);
+  const want = startZoom(frame) * 100;
+  note({ type: `${what}: start zoom`, description: `${value}, central-box fit ${want.toFixed(1)} %` });
+  expect(Math.abs(got - want), `${what}: ${value}, want ${want.toFixed(1)} % ± 2 % (061 AC 16)`).toBeLessThanOrEqual(
+    want * 0.02,
+  );
 }
 
 const zoomPctOf = (value: string | null) => Number(value!.replace(/\D/g, ""));
@@ -119,8 +151,10 @@ async function emptySpot(page: Page) {
     }),
   );
   const clear = (x: number, y: number) => dots.every((d) => Math.hypot(d.x - x, d.y - y) > 40);
-  for (let ry = 0.15; ry <= 0.85; ry += 0.05)
-    for (let rx = 0.15; rx <= 0.7; rx += 0.05) {
+  // 061 R3: the place card starts at ≈ 193 % on the central box at 390, so the dense core fills the middle: search the
+  // whole frame but its outer 5 % (taps in the fades still count, 057).
+  for (let ry = 0.05; ry <= 0.95; ry += 0.025)
+    for (let rx = 0.05; rx <= 0.85; rx += 0.025) {
       const p = { x: map.x + map.width * rx, y: map.y + map.height * ry };
       if (clear(p.x, p.y) && clear(p.x + 30, p.y)) return p;
     }
@@ -302,7 +336,7 @@ async function expectHidden(page: Page, what: string) {
 }
 
 /** AC 11: name, filled roundels, map fitted under them, Show answer under it, 321 unnamed dots, no names in the DOM. */
-async function expectFront(page: Page, name: string, roundels: string[]) {
+async function expectFront(page: Page, name: string, roundels: string[], more = false) {
   await expect(id(page, "study.place.station")).toHaveText(name);
   await expect(id(page, "study.place")).toHaveAttribute("aria-label", "Map of Paris metro");
   // 057 N15 / AC 17: the front starts at z0 (N15 on the slot as built; spec 061 N8: 100 % on 390-wide, ≈ 241 % at
@@ -311,18 +345,20 @@ async function expectFront(page: Page, name: string, roundels: string[]) {
   const slotBox = (await id(page, "study.place").boundingBox())!;
   const z0 = startZoom(slotBox);
   note({ type: `${name} slot`, description: `${slotBox.width}×${slotBox.height} at ${vp.width}×${vp.height}` });
-  await expect(id(page, "study.place")).toHaveAttribute("data-value", `Zoom ${Math.round(z0 * 100)}%`);
-  // Spec 061 N8: 390 × 340 frame, 340 − 80 = 260 clear, 390 / (3.2 × 130) < 1, so the front starts at 1×; 1280 × 800:
-  // 640 × 246.1 (061 R2 N11), 640 / (3.2 × 83.05) = 241 %; 1280 × 900: 640 × 286.1, 640 / (3.2 × 103.05) = 194 %.
-  if (vp.width < 768) expectZoomNear(await id(page, "study.place").getAttribute("data-value"), 100, "390 × 844 front");
+  await expect(id(page, "study.place")).toHaveAttribute("data-value", /^Zoom \d+%$/);
+  expectStartZoom(await id(page, "study.place").getAttribute("data-value"), slotBox, `${name} front`);
+  // Spec 061 N13 on R3's frames: 390 × 468 → 193 %; 1280 × 800 (640 × 246.1) → 183 %; 1280 × 900 (640 × 286.1) → 195 %.
+  if (vp.width < 768) expectZoomNear(await id(page, "study.place").getAttribute("data-value"), 193, "390 × 844 front");
   if (vp.width === 1280 && vp.height === 800)
-    expectZoomNear(await id(page, "study.place").getAttribute("data-value"), 241, "AC 17 (N8): 1280 × 800 front");
+    expectZoomNear(await id(page, "study.place").getAttribute("data-value"), 183, "AC 17 (N13): 1280 × 800 front");
   if (vp.width === 1280 && vp.height === 900)
-    expectZoomNear(await id(page, "study.place").getAttribute("data-value"), 194, "AC 17 (N8): 1280 × 900 front");
+    expectZoomNear(await id(page, "study.place").getAttribute("data-value"), 195, "AC 17 (N13): 1280 × 900 front");
   note({ type: `${name} front start`, description: `${(z0 * 100).toFixed(1)} %` });
   const lines = id(page, "study.lines.roundel");
   await expect(lines).toHaveCount(roundels.length);
   for (const [i, r] of (await lines.all()).entries()) await expect(r).toHaveAccessibleName(roundels[i]!);
+  // Spec 064 AC 4 / 5: one line on the hidden face, and the "+" only when the station has others.
+  await expect(id(page, "study.lines.more"), `${name} front: study.lines.more`).toHaveCount(more ? 1 : 0);
   await expect(id(page, "study.place.dot")).toHaveCount(321);
   await expect(id(page, "study.place.selected")).toHaveCount(0);
   await expectHidden(page, `${name} front`);
@@ -374,13 +410,13 @@ async function expectFront(page: Page, name: string, roundels: string[]) {
     expect.soft(b.radius, "a rounded corner on the map slot").toBe("0px");
     expect.soft(b.shadow, "a shadow/ring on the map slot").toBe("none");
   }
-  // Spec 061 (R2 N11): the map card's frame, 340 tall at 390 × 844, 246.1 at 1280 × 800, 286.1 at 1280 × 900.
+  // Spec 061 R3 (N12): the map takes the stage, 468 ± 2 at 390 × 844; 246.1 at 1280 × 800, 286.1 at 1280 × 900 (N11).
   const vh = page.viewportSize()!.height;
-  const want = vw < 768 ? 340 : vh === 800 ? 246.1 : vh === 900 ? 286.1 : null;
+  const want = vw < 768 ? 468 : vh === 800 ? 246.1 : vh === 900 ? 286.1 : null;
   if (want !== null)
     expect
-      .soft(Math.abs(map.height - want), `map ${map.width}×${map.height}, want ${want} tall (061 AC 1)`)
-      .toBeLessThanOrEqual(1);
+      .soft(Math.abs(map.height - want), `map ${map.width}×${map.height}, want ${want} tall (061 AC 1 / 14)`)
+      .toBeLessThanOrEqual(2);
   expect(map.y + map.height, "map inside the viewport").toBeLessThanOrEqual(page.viewportSize()!.height);
 }
 
@@ -544,15 +580,20 @@ for (const size of sizes) {
         await expect(id(page, "study.place.station")).not.toHaveText("La Défense");
         // The next card starts at its own z0 (its slot: a two-line name leaves a shorter one).
         await page.waitForTimeout(300);
-        const nextPct = Math.round(startZoom((await id(page, "study.place").boundingBox())!) * 100);
-        await expect(id(page, "study.place")).toHaveAttribute("data-value", `Zoom ${nextPct}%`);
+        // Spec 061 N13: every card of a network starts the same (the central box, not the target).
+        expectStartZoom(
+          await id(page, "study.place").getAttribute("data-value"),
+          (await id(page, "study.place").boundingBox())!,
+          "next card",
+        );
         const reviewed = (await rest(user, "GET", "/cards")).filter(
           (c: { fields: { name: string }; last_review: string | null }) =>
             c.fields.name === "La Défense" && c.last_review,
         );
         expect(reviewed.length, "Got it didn't post La Défense's review").toBe(1);
         await serveFirst(page, user, "Châtelet");
-        await expectFront(page, "Châtelet", ["1", "4", "7", "11", "14"]);
+        // Spec 064 AC 4: Châtelet lists all its lines (1 4 7 11 14) even on a line-1 import: hidden "1 +".
+        await expectFront(page, "Châtelet", ["1"], true);
         const startPct = await zoomPct(page);
         await expectPaper(page, paper.background, "Châtelet front");
         await expectEdgesPaper(page, paper.background, "Châtelet front");
@@ -771,6 +812,327 @@ for (const size of sizes) {
   }
 }
 
+// Spec 064: the place card names one line. Paris lines 1, 4, 7, 11, 14 imported with `place` only (Châtelet is on all
+// five, La Défense on 1 only); every other card rated Good over REST, so La Défense and Châtelet are the due cards.
+// Hidden Châtelet: one roundel "1" and a bare receded "+" (`study.lines.more`, "and other lines"), no other line or count;
+// revealed (Show answer, then a wrong tap, then a right tap, each after an Again that re-serves the same card, spec
+// 048): 1 4 7 11 14, no mark, the name, map and badge row where they were. Every frame of each Again → next front is
+// sampled (rAF + MutationObserver) for a flash of the revealed row on the re-served hidden face.
+// Shots: web-study-place-oneline-{front,revealed,single}-<w>-<scheme>.png.
+
+const ONELINE_LINES = ["1", "4", "7", "11", "14"];
+
+type Box4 = { x: number; y: number; width: number; height: number };
+
+/** The place card's badge row (the stage's 44 px row) and its "Lines" group. */
+async function badgeRowOf(page: Page) {
+  return id(page, "study.front")
+    .first()
+    .evaluate((s) => {
+      const r = (e: Element) => {
+        const b = e.getBoundingClientRect();
+        return { x: b.x, y: b.y, width: b.width, height: b.height };
+      };
+      const group = s.querySelector('[role="group"][aria-label="Lines"]');
+      const row = group?.parentElement ?? null;
+      return { row: row ? r(row) : null, group: group ? r(group) : null };
+    });
+}
+
+/** Visible line marks in the badge row (every role=img, the fading-out copy included), with their opacity chain. */
+async function visibleMarks(page: Page) {
+  return page.evaluate(() => {
+    const group = document.querySelector('[data-testid="study.front"] [role="group"][aria-label="Lines"]');
+    if (!group) return [];
+    const opacity = (e: Element | null) => {
+      let o = 1;
+      for (let n = e; n && n !== document.body; n = n.parentElement) o *= Number(getComputedStyle(n).opacity);
+      return o;
+    };
+    return [...group.querySelectorAll('[role="img"]')]
+      .map((e) => ({ label: e.getAttribute("aria-label") ?? "", opacity: opacity(e) }))
+      .filter((m) => m.opacity > 0.05);
+  });
+}
+
+/** Records every frame from now: the station name, whether the face is hidden (Show answer present, no rating row),
+ *  and the visible marks in the badge row. */
+async function watchRow(page: Page) {
+  await page.evaluate(() => {
+    const frames: { t: number; station: string; hidden: boolean; marks: string[] }[] = [];
+    const t0 = performance.now();
+    const look = () => {
+      const station = document.querySelector('[data-testid="study.place.station"]')?.textContent?.trim() ?? "";
+      const hidden =
+        !!document.querySelector('[data-testid="study.reveal"]') &&
+        !document.querySelector('[data-testid="study.rate.good"]');
+      const group = document.querySelector('[data-testid="study.front"] [role="group"][aria-label="Lines"]');
+      const opacity = (e: Element | null) => {
+        let o = 1;
+        for (let n = e; n && n !== document.body; n = n.parentElement) o *= Number(getComputedStyle(n).opacity);
+        return o;
+      };
+      const marks = group
+        ? [...group.querySelectorAll('[role="img"]')]
+            .filter((e) => opacity(e) > 0.05 && e.getBoundingClientRect().width > 0)
+            .map((e) => e.getAttribute("aria-label") ?? "")
+        : [];
+      frames.push({ t: Math.round(performance.now() - t0), station, hidden, marks });
+    };
+    const mo = new MutationObserver(look);
+    mo.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+    let on = true;
+    const tick = () => {
+      look();
+      if (on) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    (window as unknown as { __row: unknown }).__row = { frames, stop: () => ((on = false), mo.disconnect()) };
+  });
+}
+
+async function stopRow(page: Page) {
+  return page.evaluate(() => {
+    const w = (
+      window as unknown as {
+        __row: { stop: () => void; frames: { t: number; station: string; hidden: boolean; marks: string[] }[] };
+      }
+    ).__row;
+    w.stop();
+    return w.frames;
+  });
+}
+
+/** Spec 064 AC 4: the hidden Châtelet face: one roundel "1", one receded bare "+", no other line or count. */
+async function expectOneLineFront(page: Page, scheme: "light" | "dark", what: string) {
+  const roundels = id(page, "study.lines.roundel");
+  await expect(roundels, `${what}: roundels`).toHaveCount(1);
+  await expect(roundels.first()).toHaveAccessibleName("1");
+  const more = id(page, "study.lines.more");
+  await expect(more, `${what}: study.lines.more`).toHaveCount(1);
+  await expect(more).toBeVisible();
+  await expect(more).toHaveAccessibleName("and other lines");
+  await expect(more).toHaveText("+");
+  const look = await more.evaluate((e) => {
+    const probe = document.createElement("span");
+    probe.className = "text-ink-receded";
+    e.parentElement!.append(probe);
+    const want = getComputedStyle(probe).color;
+    probe.remove();
+    const cs = getComputedStyle(e);
+    const r = e.getBoundingClientRect();
+    const roundel = document.querySelector('[data-testid="study.lines.roundel"]')!.getBoundingClientRect();
+    return {
+      color: cs.color,
+      want,
+      background: cs.backgroundColor,
+      border: cs.borderTopWidth + cs.borderRightWidth + cs.borderBottomWidth + cs.borderLeftWidth,
+      shadow: cs.boxShadow,
+      outline: cs.outlineStyle,
+      svg: e.querySelectorAll("svg, circle, rect").length,
+      fontSize: cs.fontSize,
+      fontWeight: cs.fontWeight,
+      box: { width: r.width, height: r.height },
+      midDy: r.y + r.height / 2 - (roundel.y + roundel.height / 2),
+      gap: r.x - (roundel.x + roundel.width),
+    };
+  });
+  note({ type: `${what}: mark (${scheme})`, description: JSON.stringify(look) });
+  expect.soft(look.color, `${what}: the mark isn't text-ink-receded (064 AC 11)`).toBe(look.want);
+  expect.soft(look.background, `${what}: the mark has a fill`).toBe("rgba(0, 0, 0, 0)");
+  expect.soft(look.border, `${what}: the mark has a ring`).toBe("0px0px0px0px");
+  expect.soft(look.shadow, `${what}: the mark has a shadow ring`).toBe("none");
+  expect.soft(look.svg, `${what}: the mark draws a shape`).toBe(0);
+  expect.soft(look.box, `${what}: the mark's box (size-7)`).toEqual({ width: 28, height: 28 });
+  expect.soft(Math.abs(look.midDy), `${what}: mark off the roundel's middle`).toBeLessThanOrEqual(0.5);
+  expect.soft(Math.abs(look.gap - 8), `${what}: roundel → mark gap ${look.gap} (gap-2)`).toBeLessThanOrEqual(0.5);
+  // No other line and no count anywhere on the card's visible text.
+  const text = await id(page, "study.front")
+    .first()
+    .evaluate((e) => (e as HTMLElement).innerText);
+  const words = text.split(/\s+/).filter(Boolean);
+  for (const l of ["4", "7", "11", "14"])
+    expect.soft(words, `${what}: "${l}" shown on the hidden card`).not.toContain(l);
+  expect.soft(/\+\s*\d/.test(text), `${what}: a count on the hidden card ('${text}')`).toBe(false);
+  expect.soft(await visibleMarks(page), `${what}: visible marks`).toEqual([
+    { label: "1", opacity: 1 },
+    { label: "and other lines", opacity: 1 },
+  ]);
+}
+
+/** Spec 064 AC 6: revealed, five roundels 1 4 7 11 14 in order, no `study.lines.more` (none visible, none named). */
+async function expectAllLines(page: Page, what: string) {
+  const roundels = id(page, "study.lines.roundel");
+  await expect(roundels, `${what}: roundels`).toHaveCount(5);
+  for (const [i, r] of (await roundels.all()).entries()) await expect(r).toHaveAccessibleName(ONELINE_LINES[i]!);
+  await expect(id(page, "study.lines.more"), `${what}: study.lines.more`).toHaveCount(0);
+  await page.waitForTimeout(700); // the cross-fade
+  const marks = await visibleMarks(page);
+  expect
+    .soft(
+      marks.map((m) => m.label),
+      `${what}: visible marks after the cross-fade`,
+    )
+    .toEqual(ONELINE_LINES);
+  // The faded-out hidden copy stays out of the accessibility tree.
+  await expect(page.getByRole("img", { name: "and other lines" }), `${what}: an accessible "+"`).toHaveCount(0);
+}
+
+async function stageBoxes(page: Page) {
+  const b = await badgeRowOf(page);
+  return {
+    station: (await id(page, "study.place.station").boundingBox())! as Box4,
+    map: (await id(page, "study.place").boundingBox())! as Box4,
+    badgeRow: b.row!,
+    badgeGroupHeight: b.group!.height,
+  };
+}
+
+function expectStill(
+  a: Awaited<ReturnType<typeof stageBoxes>>,
+  b: Awaited<ReturnType<typeof stageBoxes>>,
+  what: string,
+) {
+  const deltas: Record<string, number> = {};
+  for (const key of ["station", "map", "badgeRow"] as const)
+    for (const k of ["x", "y", "width", "height"] as const)
+      deltas[`${key}.${k}`] = Math.round((b[key][k] - a[key][k]) * 10) / 10;
+  deltas.badgeGroupHeight = Math.round((b.badgeGroupHeight - a.badgeGroupHeight) * 10) / 10;
+  note({ type: `${what}: reveal deltas (px)`, description: JSON.stringify(deltas) });
+  for (const [k, d] of Object.entries(deltas)) {
+    // The badge row's content re-centres under the cross-fade (accepted); its own box and height stay.
+    expect.soft(Math.abs(d), `${what}: ${k} moved ${d} px on reveal (064 AC 7)`).toBeLessThanOrEqual(1);
+  }
+}
+
+/** Again on the revealed Châtelet card: the same card comes back hidden (spec 048), and no frame of the hand-over
+ *  shows the revealed row (more than one roundel, or any of 4 7 11 14) on the hidden face. */
+async function againAndWatch(page: Page, what: string) {
+  await watchRow(page);
+  await id(page, "study.rate.again").click();
+  await expect(id(page, "study.reveal"), `${what}: no hidden face after Again`).toBeVisible({ timeout: 15_000 });
+  await expect(id(page, "study.place.station"), `${what}: Again didn't re-serve Châtelet`).toHaveText("Châtelet");
+  await page.waitForTimeout(1200);
+  const frames = await stopRow(page);
+  const flash = frames.filter(
+    (f) =>
+      f.hidden &&
+      f.station === "Châtelet" &&
+      (f.marks.filter((m) => m !== "and other lines").length > 1 ||
+        f.marks.some((m) => ["4", "7", "11", "14"].includes(m))),
+  );
+  const states = [
+    ...new Set(frames.map((f) => `${f.station}|${f.hidden ? "hidden" : "revealed"}|${f.marks.join(" ")}`)),
+  ];
+  note({
+    type: `${what}: Again hand-over`,
+    description: `${frames.length} samples; states in order: ${states.join(" → ")}; flash frames ${flash.length}${flash.length ? ` (first at ${flash[0]!.t} ms: ${flash[0]!.marks.join(" ")})` : ""}`,
+  });
+  expect.soft(flash.length, `${what}: the revealed row flashed on the re-served hidden face`).toBe(0);
+}
+
+for (const size of [
+  { width: 390, height: 844 },
+  { width: 1280, height: 800 },
+]) {
+  for (const scheme of ["light", "dark"] as const) {
+    test.describe(() => {
+      test.use({
+        viewport: size,
+        deviceScaleFactor: 2,
+        colorScheme: scheme,
+        hasTouch: size.width === 390,
+        allowConsole: webkitShot,
+      });
+
+      test(`place_oneLine_${size.width}_${scheme}: hidden "1 +", revealed 1 4 7 11 14 in place (Show answer, wrong, right), single-line La Défense, no flash on Again (064 AC 4-7, 11)`, async ({
+        page,
+        browserName,
+      }) => {
+        test.setTimeout(240_000);
+        const capture = (state: string) => shot(page, browserName, `web-${state}-${size.width}-${scheme}`);
+        const user = await newUser();
+        // Line 1 is enough: a place card lists every line of its station (Châtelet 1 4 7 11 14, La Défense 1).
+        const imported = await rest(user, "POST", "/networks", {
+          network: "Paris metro",
+          angles: ["place"],
+          lines: ["1"],
+        });
+        note({ type: "oneLine import", description: `cards_added ${imported.cards_added}` });
+        const cards: { id: string; fields: { name: string } }[] = await rest(user, "GET", "/cards");
+        for (const c of cards)
+          if (c.fields.name !== "Châtelet" && c.fields.name !== "La Défense")
+            await rest(user, "POST", `/cards/${c.id}/review`, { rating: "good" });
+        const [first] = await rest(user, "GET", "/cards/due?limit=1");
+        note({
+          type: "oneLine first due",
+          description: `${first?.transit?.place?.station}: ${(first?.transit?.lines ?? []).map((l: { line: string }) => l.line).join(" ")}`,
+        });
+        await signIn(page, user);
+        await expect(id(page, "study.place")).toBeVisible();
+        await page.mouse.move(0, 0);
+        await page.waitForTimeout(600);
+
+        // La Défense (line 1 only), when it is served first: one roundel, no mark, on both faces (AC 5).
+        if ((await id(page, "study.place.station").textContent())?.trim() === "La Défense") {
+          await expect(id(page, "study.lines.roundel")).toHaveCount(1);
+          await expect(id(page, "study.lines.roundel").first()).toHaveAccessibleName("1");
+          await expect(id(page, "study.lines.more"), "La Défense: a mark on a single-line card").toHaveCount(0);
+          await capture("study-place-oneline-single");
+          const before = await stageBoxes(page);
+          await id(page, "study.reveal").click();
+          await expect(id(page, "study.rate.good")).toBeVisible();
+          await expect(id(page, "study.lines.roundel")).toHaveCount(1);
+          await expect(id(page, "study.lines.more")).toHaveCount(0);
+          await page.waitForTimeout(700);
+          expect
+            .soft(await visibleMarks(page), "La Défense revealed: one roundel")
+            .toEqual([{ label: "1", opacity: 1 }]);
+          expectStill(before, await stageBoxes(page), "La Défense");
+          await id(page, "study.rate.good").click();
+        } else note({ type: "oneLine order", description: "Châtelet served before La Défense" });
+
+        // Châtelet hidden: "1 +".
+        await expect(id(page, "study.place.station")).toHaveText("Châtelet");
+        await expect(id(page, "study.reveal")).toBeVisible();
+        await page.mouse.move(0, 0);
+        await page.waitForTimeout(700);
+        await expectOneLineFront(page, scheme, "Châtelet front");
+        await capture("study-place-oneline-front");
+
+        // 1. Show answer.
+        let before = await stageBoxes(page);
+        await id(page, "study.reveal").click();
+        await expect(id(page, "study.rate.good")).toBeVisible();
+        await expectAllLines(page, "Châtelet Show answer");
+        expectStill(before, await stageBoxes(page), "Châtelet Show answer");
+        await capture("study-place-oneline-revealed");
+
+        // 2. Again → the same card, hidden again (no flash); a wrong tap (Les Halles).
+        await againAndWatch(page, "Again 1");
+        await page.mouse.move(0, 0);
+        await page.waitForTimeout(400);
+        await expectOneLineFront(page, scheme, "Châtelet re-served");
+        before = await stageBoxes(page);
+        await tapDot(page, DOT.lesHalles);
+        await expect(id(page, "study.place.result")).toHaveText("You picked Les Halles · 0.4 km away");
+        await expectAllLines(page, "Châtelet wrong tap");
+        expectStill(before, await stageBoxes(page), "Châtelet wrong tap");
+
+        // 3. Again → the same card; a right tap.
+        await againAndWatch(page, "Again 2");
+        await page.mouse.move(0, 0);
+        await page.waitForTimeout(400);
+        before = await stageBoxes(page);
+        await tapDot(page, DOT.chatelet);
+        await expect(id(page, "study.place.result")).toHaveText("Right");
+        await expectAllLines(page, "Châtelet right tap");
+        expectStill(before, await stageBoxes(page), "Châtelet right tap");
+      });
+    });
+  }
+}
+
 test.describe(() => {
   test.use({
     viewport: { width: 390, height: 844 },
@@ -849,8 +1211,12 @@ test.describe(() => {
     fail = false;
     await id(page, "study.place.retry").click();
     await expect(id(page, "study.place")).toBeVisible();
-    const z0 = startZoom((await id(page, "study.place").boundingBox())!);
-    await expect(id(page, "study.place")).toHaveAttribute("data-value", `Zoom ${Math.round(z0 * 100)}%`);
+    await page.waitForTimeout(300);
+    expectStartZoom(
+      await id(page, "study.place").getAttribute("data-value"),
+      (await id(page, "study.place").boundingBox())!,
+      "after Try again",
+    );
   });
 
   test("place_editor_390: the station view lists Place (AC 24)", async ({ page, browserName }) => {
@@ -896,9 +1262,9 @@ for (const scheme of ["light", "dark"] as const) {
         type: "1280×900 slot / start",
         description: `${frame.width}×${frame.height}, z0 ${(z0 * 100).toFixed(1)} %, value ${await id(page, "study.place").getAttribute("data-value")}`,
       });
-      // AC 17 (spec 057 e; 061 N8): the formula on the frame drawn, and ≈ 194 % on the 640 × 286.1 frame (061 R2).
-      await expect(id(page, "study.place")).toHaveAttribute("data-value", `Zoom ${Math.round(z0 * 100)}%`);
-      expectZoomNear(await id(page, "study.place").getAttribute("data-value"), 194, "AC 17 (N8): 1280 × 900 front");
+      // AC 17 (061 R3 N13): the central-box fit on the frame drawn, ≈ 195 % on the 640 × 286.1 frame.
+      expectStartZoom(await id(page, "study.place").getAttribute("data-value"), frame, "Pont de Neuilly 1280 × 900");
+      expectZoomNear(await id(page, "study.place").getAttribute("data-value"), 195, "AC 17 (N13): 1280 × 900 front");
       await expectBaseFillsWidth(page, PAPER[scheme].background, "Pont de Neuilly front 900");
       await expect(id(page, "study.place.roundel"), "front: roundels").toHaveCount(0);
       await shot(page, browserName, `web-study-place-front-pontdeneuilly-1280x900-${scheme}`);
@@ -1048,7 +1414,7 @@ test.describe(() => {
 
     // The map's keys still work after mouse presses on it (no focus needed).
     const start = await id(page, "study.place").getAttribute("data-value");
-    expectZoomNear(start, 241, "AC 17 (N8): 1280 × 800 front");
+    expectZoomNear(start, 183, "AC 17 (N13): 1280 × 800 front");
     await page.keyboard.press("+");
     await expect(id(page, "study.place")).not.toHaveAttribute("data-value", start!);
     await page.keyboard.press("-");

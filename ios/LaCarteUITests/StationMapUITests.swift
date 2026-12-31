@@ -299,11 +299,13 @@ final class StationMapUITests: XCTestCase {
       XCTAssertTrue(poll(timeout: 10) { self.zoom(app) != nil }, "study.map has no zoom value: not the zoomable map")
       Thread.sleep(forTimeInterval: 0.6)
 
-      // AC 5: the 340 pt square, target centred, z0 from the window (Châtelet: (170 - 20) / (0.0943 · 170) = 936 %).
+      // AC 5: target centred, z0 from the window on the frame's shorter side (spec 061 N14 keeps 052's framing on the
+      // bigger band: Châtelet on 402 wide, s = 201, (201 - 20) / (0.0943 · 201) = 955 %; was 936 % on the 340 band).
       assertMapBlock(app, "Châtelet zoomable front")
       let start = view(app)
-      note("Châtelet start: \(start)")
-      XCTAssertEqual(Double(start.zoom), 935.7, accuracy: 2, "Châtelet start zoom")
+      let side = min(map.frame.width, map.frame.height) / 2
+      note("Châtelet start: \(start), want \((side - 20) / (0.0943 * side) * 100) %")
+      XCTAssertEqual(Double(start.zoom), Double((side - 20) / (0.0943 * side) * 100), accuracy: 2, "Châtelet start zoom")
       assertCentred(app, "Châtelet start")
       XCTAssertTrue(map.label.hasPrefix("Map around the hidden station. Lines 1, 4, 7, 11, 14."), "label: \(map.label)")
       assertNameAbsent(app, "Châtelet")
@@ -401,10 +403,10 @@ final class StationMapUITests: XCTestCase {
       el(app, "study.card").tap()
       assertRatingsShown(app)
       el(app, "study.rate.good").tap()
-      zoomStates(app, "La Défense", shot: "study-map-terminus", expected: 449.3, centred: false, appearance: appearance)
+      zoomStates(app, "La Défense", shot: "study-map-terminus", halfWidth: 0.19638, centred: false, appearance: appearance)
       // AC 10: the next card starts on its own window (La Défense was left zoomed out).
       el(app, "study.rate.good").tap()
-      zoomStates(app, "Grands Boulevards", shot: "study-map-shared", expected: 935.7, centred: true, appearance: appearance)
+      zoomStates(app, "Grands Boulevards", shot: "study-map-shared", halfWidth: 0.0943, centred: true, appearance: appearance)
       app.terminate()
     }
   }
@@ -521,7 +523,9 @@ final class StationMapUITests: XCTestCase {
 
   /// A map card's three states: start framing (value, target inside or centred), pinched out, revealed by a tap.
   @MainActor
-  private func zoomStates(_ app: XCUIApplication, _ name: String, shot: String, expected: Double, centred: Bool,
+  /// `halfWidth`: the card's window (052 decision 4); the start zoom is `(s − 20) / (halfWidth · s)` on the frame's
+  /// shorter side (s = 201 on the 061 R3 band; was 170: La Défense 449 → 459 %, Grands Boulevards 936 → 955 %).
+  private func zoomStates(_ app: XCUIApplication, _ name: String, shot: String, halfWidth: Double, centred: Bool,
                           appearance: XCUIDevice.Appearance, file: StaticString = #filePath, line: UInt = #line) {
     XCTAssertTrue(poll(timeout: 10) { !self.el(app, "study.back").exists && self.answerText(app) == "?" && self.zoom(app) != nil },
                   "\(name): no zoomable hidden map card", file: file, line: line)
@@ -530,7 +534,8 @@ final class StationMapUITests: XCTestCase {
     assertMapBlock(app, name, file: file, line: line)
     assertNameAbsent(app, name, file: file, line: line)
     let start = view(app)
-    note("\(name) start: \(start)")
+    let s = Double(min(map.frame.width, map.frame.height) / 2), expected = (s - 20) / (halfWidth * s) * 100
+    note("\(name) start: \(start), want \(expected) %")
     XCTAssertEqual(Double(start.zoom), expected, accuracy: 2, "\(name): start zoom", file: file, line: line)
     XCTAssertTrue(map.frame.contains(el(app, "study.map.target").frame), "\(name): target outside the frame",
                   file: file, line: line)
@@ -633,8 +638,8 @@ final class StationMapUITests: XCTestCase {
     snapshot("\(shot)-revealed", appearance: appearance)
   }
 
-  /// The map on spec 061's stage, no credit drawn on it (AC 19/21, decision 17): 049's static map a 340 pt square
-  /// centred in the card, 052's zoomable map the screen's width; both 340 tall at the stage's centre. A hidden station's
+  /// The map on spec 061's stage, no credit drawn on it (AC 19/21, decision 17): 049's static map a min(width, H)
+  /// square (R3 N14), 052's zoomable map the screen's width; both in the 468 pt band (R3 N12). A hidden station's
   /// answer slot 24 under the map; a lines ask's name and roundels (`study.lines`) above it: name → roundels 16,
   /// roundels → map 24 (061 AC 2-4).
   @MainActor
@@ -659,12 +664,12 @@ final class StationMapUITests: XCTestCase {
                      file: file, line: line)
       XCTAssertEqual(m.maxX, window.maxX, accuracy: 1, "\(what): zoomable map doesn't reach the right edge (061)",
                      file: file, line: line)
-    } else {
-      XCTAssertEqual(m.width, 340, accuracy: 0.5, "\(what): map not 340 pt wide", file: file, line: line)
-      XCTAssertEqual(m.height, 340, accuracy: 0.5, "\(what): map not square", file: file, line: line)
     }
     XCTAssertEqual(m.midX, card.midX, accuracy: 1, "\(what): map not centred in the card", file: file, line: line)
-    assertMapCardFrame(app, m, what, file: file, line: line)
+    // Spec 061 N14: 049's static square is min(width, H) on a side, bottom-aligned under the lines card's title, at the
+    // band's top on the fallback "?" card (the "?" stays where the zoomable map card puts it).
+    let square: SquareAlign? = zoom(app) != nil ? nil : (answer == "study.lines" ? .bottom : .top)
+    assertMapCardFrame(app, m, what, square: square, file: file, line: line)
     XCTAssertFalse(el(app, "study.map.credit").exists, "\(what): study.map.credit on the card", file: file, line: line)
     let shown = app.descendants(matching: .any)
       .matching(NSPredicate(format: "label CONTAINS %@", Self.credit)).allElementsBoundByIndex.filter(\.exists)
