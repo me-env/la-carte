@@ -169,11 +169,11 @@ async function expectCleanLayout(page: Page, what: string) {
     expect
       .soft(Math.abs(map.width - vw), `${what}: zoomable map ${map.width} wide, not full width`)
       .toBeLessThanOrEqual(0.5);
-  // R3 N12 / N14: the band takes the stage, capped at 520 (468 at 390 × 844); 049's square is min(width, band).
+  // R3 N12 / N14: the band takes the stage, capped at 520 (461.9 at 390 × 844, N12 amended); 049's square is min(width, band).
   expect.soft(map.height, `${what}: map ${map.height} tall (cap 520)`).toBeLessThanOrEqual(520.5);
   expect.soft(map.height, `${what}: map ${map.height} tall (floor 240)`).toBeGreaterThanOrEqual(239.5);
   if (vw === 390) {
-    const want = zoomable ? 468 : 390;
+    const want = zoomable ? 461.9 : 390;
     expect
       .soft(Math.abs(map.height - want), `${what}: map ${map.height} tall at 390, want ${want} ± 2 (061 AC 14)`)
       .toBeLessThanOrEqual(2);
@@ -865,7 +865,9 @@ for (const scheme of ["light", "dark"] as const) {
       await page.waitForTimeout(300);
       const row = id(page, "study.menu.mapCredit");
 
-      // The Study menu on a map card has the map-data row: right-click on the map (inside the card).
+      // The Study menu on a map card has the map-data row: right-click on the map (inside the card). The double-click
+      // above may leave "Châtelet" selected, and a selection keeps the browser's own menu (Copy; Study.svelte): clear it.
+      await page.evaluate(() => window.getSelection()?.removeAllRanges());
       await id(page, "study.map").click({ button: "right" });
       await expect(row).toBeVisible();
       await expect(row).toHaveText(ATTRIBUTION);
@@ -938,13 +940,13 @@ test.describe(() => {
     await page.waitForTimeout(300);
     const swapped = await mapSquare(page);
     // Spec 061 R3 N14: the fallback square (min(width, H) = 390) sits at the band's top, the zoomable map fills the
-    // band (468): same top and centre x, so the "?" above it stays put; only the bottom grows.
+    // band (461.9): same top and centre x, so the "?" above it stays put; only the bottom grows.
     note("fallback swap", `square ${JSON.stringify(square)} → zoomable ${JSON.stringify(swapped)}`);
     expect.soft(Math.abs(swapped.y - square.y), "swap: the map's top moved (N14)").toBeLessThanOrEqual(0.5);
     expect
       .soft(Math.abs(square.height - Math.min(390, swapped.height)), "loading: square side ≠ min(width, H)")
       .toBeLessThanOrEqual(0.5);
-    expect.soft(Math.abs(swapped.height - 468), "swapped: band not 468 ± 2").toBeLessThanOrEqual(2);
+    expect.soft(Math.abs(swapped.height - 461.9), "swapped: band not 461.9 ± 2").toBeLessThanOrEqual(2);
     expect
       .soft(Math.abs(swapped.x + swapped.width / 2 - (square.x + square.width / 2)), "swap: the map's centre x moved")
       .toBeLessThanOrEqual(0.5);
@@ -1043,12 +1045,15 @@ const N12: Record<"Châtelet" | "Grands Boulevards", Record<string, string[]> & 
     "390x340": ["1", "4", "7", "11", "14", "3", "10"],
     // 061 R3 (N12, 390 × 468 band): measured on int/map-place 251686bb, Chromium and WebKit alike.
     "390x468": ["1", "4", "7", "11", "14", "3", "8", "9", "10"],
+    // N12 amended 2027-01-01 (390 × 461.9 band).
+    "390x462": ["1", "4", "7", "11", "14", "3", "8", "9", "10"],
     "640x286": ["1", "4", "7", "11", "14", "3", "5", "8", "9"],
     served: ["1", "4", "7", "11", "14"],
   },
   "Grands Boulevards": {
     "390x340": ["8", "9", "1", "3", "4", "5", "7", "11", "12", "14"],
     "390x468": ["8", "9", "1", "3", "4", "5", "7", "11", "12", "14"],
+    "390x462": ["8", "9", "1", "3", "4", "5", "7", "11", "12", "14"],
     "640x286": ["8", "9", "1", "3", "4", "5", "7", "11", "12", "14"],
     served: ["8", "9"],
   },

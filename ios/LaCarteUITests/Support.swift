@@ -844,14 +844,16 @@ extension XCTestCase {
 /// sits 24 above the map. On the iPhone 17 Pro (402 × 874 pt, the UI pool's model) the map sits at the same y on all
 /// four cards, both faces.
 enum MapCardStage {
-  /// Spec 061 Revision 3 (N12, AC 14): the map takes the stage, `H` ≈ 468 on the iPhone 17 Pro (± 2).
-  static let height: CGFloat = 468
+  /// Spec 061 Revision 3 (N12, AC 14 amended 2027-01-01): the map takes the stage below a 20 pt headroom over the
+  /// title box, `H` = 455.3 on the iPhone 17 Pro (frame 266.7–722, ± 2).
+  static let height: CGFloat = 455.3
   static let heightTolerance: CGFloat = 2
-  /// The band's bottom on the iPhone 17 Pro, measured on int/map-place 251686bb (spec N12: frame ≈ 255–723): every
+  /// The band's bottom on the iPhone 17 Pro (amended AC 14: frame 266.7–722): every
   /// map card's band ends here, front and revealed (AC 14 "its top the same": the height is checked on its own).
   static let bandBottom: CGFloat = 722
-  /// The name row's top, measured on 251686bb: 122 with badges (16 + 44 + 24 above the map), 182 without (24; N10).
-  static func nameTop(badges: Bool) -> CGFloat { badges ? 122 : 182 }
+  /// The name row's top (amended AC 14: title box 142–242.67): 142 with badges (16 + 44 + 24 above the map), 202
+  /// without (24; N10).
+  static func nameTop(badges: Bool) -> CGFloat { badges ? 142 : 202 }
   static let titleGap: CGFloat = 16, mapGap: CGFloat = 24, answerGap: CGFloat = 24
   /// The badge row is one roundel row: 44 pt on iOS (`roundelLarge`, the map cards' roundels).
   static let badgeRow: CGFloat = 44
@@ -864,7 +866,7 @@ enum MapCardStage {
 enum SquareAlign { case bottom, top }
 
 extension XCTestCase {
-  /// Spec 061 AC 14 (N12): the map band is 468 ± 2 tall (soft: the layout checks after it still run) and, on the
+  /// Spec 061 AC 14 (N12, amended): the map band is 455.3 ± 2 tall (soft: the layout checks after it still run) and, on the
   /// iPhone 17 Pro, ends at `MapCardStage.bandBottom` ± 1 on every card. `square`: the frame is 049's static square in
   /// that band (side min(width, H)), aligned as given.
   @MainActor
@@ -892,7 +894,7 @@ extension XCTestCase {
     let stop = continueAfterFailure
     continueAfterFailure = true
     XCTAssertEqual(band.height, MapCardStage.height, accuracy: MapCardStage.heightTolerance,
-                   "\(what): map band \(band.height) pt tall, spec 468 ± 2 (061 AC 14)", file: file, line: line)
+                   "\(what): map band \(band.height) pt tall, spec 455.3 ± 2 (061 AC 14 amended)", file: file, line: line)
     continueAfterFailure = stop
     if square == nil {
       XCTAssertEqual(map.maxY, bottom, accuracy: 1, "\(what): map bottom not the band's (061 AC 14)",

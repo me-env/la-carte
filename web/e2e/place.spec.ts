@@ -347,7 +347,7 @@ async function expectFront(page: Page, name: string, roundels: string[], more = 
   note({ type: `${name} slot`, description: `${slotBox.width}×${slotBox.height} at ${vp.width}×${vp.height}` });
   await expect(id(page, "study.place")).toHaveAttribute("data-value", /^Zoom \d+%$/);
   expectStartZoom(await id(page, "study.place").getAttribute("data-value"), slotBox, `${name} front`);
-  // Spec 061 N13 on R3's frames: 390 × 468 → 193 %; 1280 × 800 (640 × 246.1) → 183 %; 1280 × 900 (640 × 286.1) → 195 %.
+  // Spec 061 N13 on R3's frames: 390 × 461.9 → 193 % (width-bound); 1280 × 800 (640 × 246.1) → 183 %; 1280 × 900 (640 × 286.1) → 195 %.
   if (vp.width < 768) expectZoomNear(await id(page, "study.place").getAttribute("data-value"), 193, "390 × 844 front");
   if (vp.width === 1280 && vp.height === 800)
     expectZoomNear(await id(page, "study.place").getAttribute("data-value"), 183, "AC 17 (N13): 1280 × 800 front");
@@ -410,9 +410,9 @@ async function expectFront(page: Page, name: string, roundels: string[], more = 
     expect.soft(b.radius, "a rounded corner on the map slot").toBe("0px");
     expect.soft(b.shadow, "a shadow/ring on the map slot").toBe("none");
   }
-  // Spec 061 R3 (N12): the map takes the stage, 468 ± 2 at 390 × 844; 246.1 at 1280 × 800, 286.1 at 1280 × 900 (N11).
+  // Spec 061 R3 (N12): the map takes the stage, 461.9 ± 2 at 390 × 844 (amended 2027-01-01); 246.1 at 1280 × 800, 286.1 at 1280 × 900 (N11).
   const vh = page.viewportSize()!.height;
-  const want = vw < 768 ? 468 : vh === 800 ? 246.1 : vh === 900 ? 286.1 : null;
+  const want = vw < 768 ? 461.9 : vh === 800 ? 246.1 : vh === 900 ? 286.1 : null;
   if (want !== null)
     expect
       .soft(Math.abs(map.height - want), `map ${map.width}×${map.height}, want ${want} tall (061 AC 1 / 14)`)
@@ -551,11 +551,11 @@ for (const size of sizes) {
         await expectPaper(page, paper.background, "revealed");
         // N11 / N13 on spec 061's frame: at 390 the reveal framing is 1× and no line leaves the clear area (no roundel);
         // at 1280 × 800 the 240 px band cuts line 1's track, so it gets its roundel, served first (as 1280 × 900 below).
-        if (size.width < 768)
-          await expect(id(page, "study.place.roundel"), "1× right reveal: no roundel (N11)").toHaveCount(0);
-        else {
+        // 061 R3: the right reveal keeps the start view (≈ 193 % at 390, ≈ 183 % at 1280 × 800), which cuts line 1's
+        // track at both widths: its roundel may show, served first.
+        {
           const roundels = (await id(page, "study.place.roundel").allTextContents()).map((t) => t.trim());
-          note({ type: "1280 right reveal roundels", description: roundels.join(", ") || "none" });
+          note({ type: `${size.width} right reveal roundels`, description: roundels.join(", ") || "none" });
           if (roundels.length) expect(roundels[0], "N13: the served line's roundel first").toBe("1");
         }
         columns.push({ state: "La Défense right", ...(await column(page)) });
@@ -1010,7 +1010,9 @@ function expectStill(
 async function againAndWatch(page: Page, what: string) {
   await watchRow(page);
   await id(page, "study.rate.again").click();
-  await expect(id(page, "study.reveal"), `${what}: no hidden face after Again`).toBeVisible({ timeout: 15_000 });
+  // The API serves a failed card again after its learning step (≈ 1 min, "Next card in …" until then; the iOS live
+  // run saw 45 s): Châtelet is the only card left, so wait past it.
+  await expect(id(page, "study.reveal"), `${what}: no hidden face after Again`).toBeVisible({ timeout: 100_000 });
   await expect(id(page, "study.place.station"), `${what}: Again didn't re-serve Châtelet`).toHaveText("Châtelet");
   await page.waitForTimeout(1200);
   const frames = await stopRow(page);
@@ -1049,7 +1051,7 @@ for (const size of [
         page,
         browserName,
       }) => {
-        test.setTimeout(240_000);
+        test.setTimeout(480_000);
         const capture = (state: string) => shot(page, browserName, `web-${state}-${size.width}-${scheme}`);
         const user = await newUser();
         // Line 1 is enough: a place card lists every line of its station (Châtelet 1 4 7 11 14, La Défense 1).

@@ -12,13 +12,13 @@ import { delta, grab, rgbOf } from "./pixels";
 // The stage (`study.front`) holds three boxes: title (reserved: name row, 16, roundel row, 24; N10: its content
 // bottom-aligned to the map, the badge row drawn only on cards with badges), map, answer (24, result line).
 // `mapStage_*` (one test per window × scheme, all five cards so they can be compared):
-//   AC 1 / 9 / 13 / 14 (N6, N7, N10-N12): map frame 468 ± 2 tall at 390 (R3 N12; was 340), 246.1 at 1280 × 800,
-//     286.1 at 1280 × 900, its top 199.1 / 284.9 / 314.9, the same top, height and width (390 / 640) on every card,
+//   AC 1 / 9 / 13 / 14 (N6, N7, N10-N12): map frame 461.9 ± 2 tall at 390 (R3 N12 amended; was 340), 246.1 at 1280 × 800,
+//     286.1 at 1280 × 900, its top 205.1 / 284.9 / 314.9, the same top, height and width (390 / 640) on every card,
 //     front and revealed; the lines card's 049 square min(width, H) on a side, at the band's bottom (N14, AC 17);
 //   AC 10 / 17: place and lines: name row bottom → badge row top 16 ± 1, badge row bottom → drawn map top 24 ± 1; name
-//     row top 76 / 152 / 182;
+//     row top 82 / 152 / 182;
 //   AC 11: hidden station, location place-it / name-it: no badge row, name row bottom → map 24 ± 1; name row top
-//     136 / 212 / 242;
+//     142 / 212 / 242;
 //   AC 12: a card has its badge row on both faces or on neither;
 //   AC 13: the name's computed font-size = `--text-card-1` (34 px at 390, 42.5 at 1280), its ink = main's place title;
 //   AC 3: map bottom → result line top 24 ± 1, the result line at the same y on every card;
@@ -65,12 +65,12 @@ const sizes = [
   {
     width: 390,
     height: 844,
-    // R3 N12: the map takes the stage (467.9 measured on int/map-place 251686bb; spec 468 ± 2).
-    map: 468,
+    // R3 N12 amended 2027-01-01: 6 px headroom over the title box, map ≈ 461.9 ± 2 (bar ink → name ink 43).
+    map: 461.9,
     mapTol: 2,
     mapWidth: 390,
-    mapTop: 199.1,
-    nameTop: { badges: 76, none: 136 },
+    mapTop: 205.1,
+    nameTop: { badges: 82, none: 142 },
     font: 34,
     tag: "390",
   },
@@ -678,9 +678,11 @@ for (const size of sizes) {
 
           // AC 3, 9-13: the block's gaps and frames per card type.
           for (const [face, m] of Object.entries(n)) {
-            expect
-              .soft(Math.abs(m.mapToResult - 24), `${what} ${face}: map → result ${m.mapToResult}`)
-              .toBeLessThanOrEqual(1);
+            if (kind !== "lines")
+              expect
+                .soft(Math.abs(m.mapToResult - 24), `${what} ${face}: map → result ${m.mapToResult}`)
+                .toBeLessThanOrEqual(1);
+            else note(`${what} ${face}: lines answer box (empty) top`, String(m.resultTop));
             expect
               .soft(
                 Math.abs(m.slotTop - size.mapTop),
@@ -770,7 +772,10 @@ for (const size of sizes) {
         // at one y per group (with badges / without).
         note(`mapStage ${browserName} ${size.tag} ${scheme} all`, JSON.stringify(all));
         const groups: [string, (k: string) => boolean, readonly (keyof ReturnType<typeof numbers>)[]][] = [
-          ["all", () => true, ["slotTop", "slotH", "slotW", "resultTop"]],
+          ["all", () => true, ["slotTop", "slotH", "slotW"]],
+          // R3 N14: the lines card's answer box is empty and (its band placed in row 2) lands in the grid's first row;
+          // the result line is compared on the four other cards.
+          ["result line", (k) => !k.startsWith("lines"), ["resultTop"]],
           // R3 N14: lines is checked on its own (its title hugs the bottom-aligned square), so "with badges" is the
           // place card's two faces.
           ["with badges", (k) => k.startsWith("place"), ["nameTop", "nameRowTop", "badgeTop"]],
