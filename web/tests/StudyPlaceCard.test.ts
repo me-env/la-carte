@@ -578,6 +578,8 @@ describe("the map card's stage (spec 061)", () => {
     expect(stage.classList.contains("grid-rows-map-card")).toBe(true);
     expect(stage.classList.contains("content-center-safe")).toBe(true);
     expect(stage.classList.contains("pb-4")).toBe(true);
+    // 6 px over the title box (N12 amended): bar ink → name ink 43 on a 390 × 844 phone, the map 6 px shorter.
+    expect(stage.classList.contains("pt-1.5")).toBe(true);
     const [title, map, answer] = [...stage.children] as HTMLElement[];
     expect(title!.classList.contains("pb-6")).toBe(true);
     expect(title!.classList.contains("justify-end")).toBe(true);

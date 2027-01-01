@@ -630,20 +630,19 @@ struct StudyCardView: View {
   }
 
   /// The place card's roundels (spec 064): the hidden row and the revealed one cross-fade in place, so the first
-  /// roundel fades from one spot into the other and nothing slides; a single line is one row that never changes.
+  /// roundel fades from one spot into the other and nothing slides; a single line is one row that never changes. Only
+  /// the face's own row is in the view (the other one fades out as it leaves): a row kept at opacity 0, even
+  /// `accessibilityHidden`, still showed its roundels and "+" to accessibility and the UI tests.
   private func placeLines(_ lines: [TransitLine]) -> some View {
     let hidden = PlaceLines(lines, revealed: false)
     let revealed = PlaceLines(lines, revealed: true)
     return ZStack {
       if hidden == revealed {
         placeLinesRow(revealed)
+      } else if isRevealed {
+        placeLinesRow(revealed).transition(.opacity)
       } else {
-        placeLinesRow(hidden)
-          .opacity(isRevealed ? 0 : 1)
-          .accessibilityHidden(isRevealed)
-        placeLinesRow(revealed)
-          .opacity(isRevealed ? 1 : 0)
-          .accessibilityHidden(!isRevealed)
+        placeLinesRow(hidden).transition(.opacity)
       }
     }
     .animation(Theme.Motion.standard, value: isRevealed)
