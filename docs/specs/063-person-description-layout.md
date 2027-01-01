@@ -30,7 +30,7 @@ cases as vitest tests.
 
 1. Trim. A description of ≤ 24 characters (`CardText.shortLimit`), or one with the writer's own line breaks,
    is **left as it is**: one paragraph, today's 042 layout.
-2. **Headline**: the text before the first spaced em dash `" — "` (or spaced en dash `" – "`). Without one, the
+2. **Headline**: the text before the first spaced em dash `" — "`. Without one, the
    first sentence, if there are at least two. A sentence ends at `. ` / `! ` / `? ` followed by an uppercase
    letter, unless the word before the period is one letter (an initial, "J. Smith") or a known abbreviation
    (Mr, Mrs, Ms, Dr, St, Jr, Sr, Inc, Ltd, Co, vs, No, Prof, approx, Dept, e.g, i.e). A headline longer than 80
@@ -45,7 +45,8 @@ cases as vitest tests.
    - A line that doesn't end in `.` `!` `?` `…` or `:` gets a closing `.`. Every line then ends the same way,
      headline included (round 2 found a mix of lines with and without full stops).
    The stored text, copy and VoiceOver keep the writer's text.
-6. A spaced hyphen `" - "` is **not** a separator (ranges such as "2019 - 2024").
+6. A spaced hyphen `" - "` or spaced en dash `" – "` is **not** a separator (ranges such as "2019 - 2024" or
+   "Head of Sales 2019 – 2024, Oslo").
 7. Stray punctuation: every line (headline included) is trimmed of `, ; : - – —` and spaces at both ends, so a
    list dash ("- runs the rota"), a dangling comma or colon ("Role: — …", "Projects: ; …") or a lone "-" item never
    shows. A line left empty is dropped; a headline left empty means no shape (one paragraph). Inner punctuation
@@ -98,7 +99,7 @@ for the fallback. Card list rows, the note editor and the widget are unchanged (
 ### Web change (web-engineer)
 
 `PersonCard.svelte`: when the parsed shape has a headline, render it as a `<span class="block">`
-(`text-card-small font-medium` as the prompt, `text-base` as the answer). Render one `<span class="block">` per
+(`text-card-3 font-medium` (22 px, like `cardFaceSmall`) as the prompt, `text-base` as the answer). Render one `<span class="block">` per
 detail line (`text-base` as the prompt, 15 px as the answer, `ink`, `max-w-caption mx-auto`). Use
 `text-center text-balance` and `mt-4` between blocks, and apply `descriptionRuns` to each line. Mark the shaped lines
 `aria-hidden="true"` and add the raw string once in an `sr-only` span (AC 17). Unshaped descriptions keep today's path, and `fitToWidestLine` /
@@ -155,7 +156,7 @@ text is drawn exactly as before this spec.
 | 1 | A description of ≤ 24 characters after trimming ("Pastry chef, Lyon.") has no shape. | unit (iOS + web) |
 | 2 | A description containing a line break ("Head of Sales, Oslo.\nAsk about the Q3 plan.") has no shape. | unit (iOS + web) |
 | 3 | The text before the first spaced em dash `" — "` is the headline, the rest gives the details: "Head of Platform, Northern Europe, Copenhagen. — Previously ran developer relations at Contoso (2019–2024); joined Fabrikam in Sep 2025." → headline "Head of Platform, Northern Europe, Copenhagen.", details ["Previously ran developer relations at Contoso (2019–2024)", "joined Fabrikam in Sep 2025."]. | unit (iOS + web) |
-| 4 | A spaced en dash `" – "` works like the em dash ("Audio lead, North Radio – runs the morning desk" → headline "Audio lead, North Radio"). A spaced hyphen `" - "` never splits. | unit (iOS + web) |
+| 4 | A spaced en dash `" – "` or hyphen `" - "` never splits ("Board member 2019 – 2024 at the Oslo rowing club" → no headline). | unit (iOS + web) |
 | 5 | Without a dash, a text of two or more sentences has its first sentence as headline ("Product designer at Northwind, Lisbon. Leads the onboarding redesign." → "Product designer at Northwind, Lisbon." / ["Leads the onboarding redesign."]). A single sentence without a dash has no shape. | unit (iOS + web) |
 | 6 | A period after a one-letter word or a listed abbreviation (Mr, Mrs, Ms, Dr, St, Jr, Sr, Inc, Ltd, Co, vs, No, Prof, approx, Dept, e.g, i.e; case-insensitive) does not end a sentence, nor does one followed by a lowercase letter ("Works with Dr. Moreau at St. Anne hospital in Lyon", "Reports to J. Smith on the platform team, Berlin" → no shape). | unit (iOS + web) |
 | 7 | A headline longer than 80 characters (after trimming) means no shape. | unit (iOS + web) |

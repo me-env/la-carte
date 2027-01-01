@@ -24,8 +24,8 @@ struct PersonDescriptionTests {
     #expect(shape.details == ["Leads the onboarding redesign."])
   }
 
-  @Test func enDashCountsLikeEmDash() {
-    #expect(PersonDescription("Audio lead, North Radio – runs the morning desk").headline == "Audio lead, North Radio")
+  @Test func spacedEnDashIsNoSeparator() {
+    #expect(PersonDescription("Board member 2019 – 2024 at the Oslo rowing club").headline == nil)
   }
 
   @Test func shortOrUnshapedTextStaysOneParagraph() {
@@ -65,6 +65,7 @@ struct PersonDescriptionTests {
   @Test func innerPunctuationAndRangesStay() {
     let shape = PersonDescription("Analyst, Oslo — covers 2019 - 2024: rates, FX; e-mail first")
     #expect(shape.details == ["covers 2019 - 2024: rates, FX", "e-mail first"])
+    #expect(PersonDescription("Board member 2019 - 2024 at the Oslo rowing club").headline == nil)
   }
 
   @Test func linesAreDrawnAsSentences() {

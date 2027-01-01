@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A person's free-text description, laid out from its own punctuation (spec 063): the part before the first spaced
+/// A person's free-text description, laid out from its own punctuation (spec 063): the part before the first spaced em
 /// dash (or, without one, the first sentence) is the headline, the rest is split into short lines at "; " and at
 /// sentence ends. The text itself is never changed beyond dropping those separators; a description that is already
 /// short, has the writer's own line breaks, or has no separator stays one paragraph.
@@ -24,7 +24,7 @@ public struct PersonDescription: Equatable, Sendable {
     }
     var head: String
     var rest: String
-    if let dash = text.range(of: " — ") ?? text.range(of: " – ") {
+    if let dash = text.range(of: " — ") {
       head = String(text[..<dash.lowerBound])
       rest = String(text[dash.upperBound...])
     } else {
