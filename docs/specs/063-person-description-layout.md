@@ -1,6 +1,9 @@
 # 063 Person description layout
 
-Status: **approved by the owner** (2027-01-01). Design notes by design-lead; iOS implemented, web next.
+Status: in-progress (approved by the owner 2027-01-01; iOS implemented in `0110a6c1`, web on `feat/063-web`,
+MCP wording below for api-engineer). Design notes by design-lead.
+Owners: ios-engineer (done) / web-engineer / api-engineer (MCP wording only) / qa-validator
+Design reference: this spec's renders (`screen-study-063-*`, below); layout base specs 014d, 042, 017 #17.
 Backlog: 162. Owner feedback `b01bf782` (2026-12-11, "is that really the prettiest way we can show the text"),
 `4a2ad891` (2026-12-27, a person card with a role, " — ", then details: "could use the ':,-' to improve
 formatting"), Telegram thread 65d8cb (person-card layout).
@@ -97,19 +100,31 @@ for the fallback. Card list rows, the note editor and the widget are unchanged (
 `PersonCard.svelte`: when the parsed shape has a headline, render it as a `<span class="block">`
 (`text-card-small font-medium` as the prompt, `text-base` as the answer). Render one `<span class="block">` per
 detail line (`text-base` as the prompt, 15 px as the answer, `ink`, `max-w-caption mx-auto`). Use
-`text-center text-balance` and `mt-4` between blocks, and apply `descriptionRuns` to each line. Put an
-`aria-label` with the raw string on the wrapper. Unshaped descriptions keep today's path, and `fitToWidestLine` /
+`text-center text-balance` and `mt-4` between blocks, and apply `descriptionRuns` to each line. Mark the shaped lines
+`aria-hidden="true"` and add the raw string once in an `sr-only` span (AC 17). Unshaped descriptions keep today's path, and `fitToWidestLine` /
 `leads` apply only there. Same fixtures as the iOS renders for web-e2e screenshots.
 
-### MCP guidance (api-engineer, small)
+### MCP guidance (api-engineer, small): decided, yes
 
-Agents already write this shape. Making it explicit keeps it predictable and costs nothing. In the server
-instructions (`api/src/la_carte_api/mcp_server.py`, the person bullet near line 59 and the `make_cards` /
-`add_people` text near line 192), after "the shortest useful description", add:
-*"If more is worth keeping, write the role first, then ' — ', then details separated by '; ' (e.g. "Staff
-Engineer, Payments, Oslo — owns the ledger; runs on-call"). The app shows the part before ' — ' as a headline
-and each '; ' part on its own line."*
-The server does no validation or rewriting.
+Agents already write this shape, and the app now rewards it, so the server says so once. It stays a nudge for
+descriptions that are *longer than a role anyway*: the "shortest useful description" rule and the minimalist-card
+rule are unchanged, so a one-role description ("Mistral CEO") is still the default. No validation, no rewriting.
+
+Exact wording (ASCII quotes as in the surrounding text; the dash is U+2014 with a space each side):
+
+1. `INSTRUCTIONS`, the `person` bullet (`api/src/la_carte_api/mcp_server.py` ~line 59). After
+   `description (optional free text, e.g. "Mistral CEO").` insert:
+   ```
+   If more is worth keeping, put the role first, then " — ", then the details separated by "; "
+   (e.g. "Staff Engineer, Payments, Oslo — owns the ledger; runs on-call"): the app shows the
+   role as a headline and each detail on its own line.
+   ```
+2. `ADD_PEOPLE` prompt (~line 192), after `the shortest useful description (e.g. "Mistral CEO").` insert the same
+   three lines, indented to the bullet. `ADD_PEOPLE` is a `str.format` template: the wording has no braces, keep it so.
+3. The `add_notes` tool description (~line 340) is not changed (it points to the instructions).
+
+pytest (api-engineer): `INSTRUCTIONS` and the rendered `add_people` prompt each contain
+`then " — ", then the details separated by "; "`.
 
 ## Renders (design-lead, 2026-12-29)
 
@@ -129,8 +144,72 @@ Run it before and after the iOS change for QA's comparison.
   receded above an `ink` description. That is the spec 017 #17 weight transfer (the prompt recedes); worth
   revisiting with the owner separately.
 
-## Open for the architect
+## Acceptance criteria
 
-- ACs: the parsing cases (as the unit tests), the three sides × light/dark/forest renders, a VoiceOver label equal
-  to the raw string, web parity on the same fixtures (`web/src/lib/cardText.test.ts`).
-- Whether the web Cards list preview uses the shape too (proposal: no).
+Parsing: one case per row, the same inputs and expected outputs in iOS `DesignSystemTests/PersonDescriptionTests`
+(exists) and web `web/src/lib/cardText.test.ts` (to port). "No shape" means `headline == nil` (web: `null`) and the
+text is drawn exactly as before this spec.
+
+| # | Criterion (observable) | Validated by |
+|---|---|---|
+| 1 | A description of ≤ 24 characters after trimming ("Pastry chef, Lyon.") has no shape. | unit (iOS + web) |
+| 2 | A description containing a line break ("Head of Sales, Oslo.\nAsk about the Q3 plan.") has no shape. | unit (iOS + web) |
+| 3 | The text before the first spaced em dash `" — "` is the headline, the rest gives the details: "Head of Platform, Northern Europe, Copenhagen. — Previously ran developer relations at Contoso (2019–2024); joined Fabrikam in Sep 2025." → headline "Head of Platform, Northern Europe, Copenhagen.", details ["Previously ran developer relations at Contoso (2019–2024)", "joined Fabrikam in Sep 2025."]. | unit (iOS + web) |
+| 4 | A spaced en dash `" – "` works like the em dash ("Audio lead, North Radio – runs the morning desk" → headline "Audio lead, North Radio"). A spaced hyphen `" - "` never splits. | unit (iOS + web) |
+| 5 | Without a dash, a text of two or more sentences has its first sentence as headline ("Product designer at Northwind, Lisbon. Leads the onboarding redesign." → "Product designer at Northwind, Lisbon." / ["Leads the onboarding redesign."]). A single sentence without a dash has no shape. | unit (iOS + web) |
+| 6 | A period after a one-letter word or a listed abbreviation (Mr, Mrs, Ms, Dr, St, Jr, Sr, Inc, Ltd, Co, vs, No, Prof, approx, Dept, e.g, i.e; case-insensitive) does not end a sentence, nor does one followed by a lowercase letter ("Works with Dr. Moreau at St. Anne hospital in Lyon", "Reports to J. Smith on the platform team, Berlin" → no shape). | unit (iOS + web) |
+| 7 | A headline longer than 80 characters (after trimming) means no shape. | unit (iOS + web) |
+| 8 | Details are split at sentence ends and at `"; "`, in order; a colon does not split ("Works on the ledger: refunds, payouts and reconciliation; runs the on-call rota. Mentors two new hires." → 3 lines, the colon kept in the first). | unit (iOS + web) |
+| 9 | Only the dash and `;` separators are removed; full stops, commas, colons, "etc." and "..." stay ("Chef, Lyon — bakes bread, cakes, etc.; teaches classes..." → ["bakes bread, cakes, etc.", "teaches classes..."]). | unit (iOS + web) |
+| 10 | Every line, headline included, is trimmed of spaces and `, ; : - – —` at both ends; empty lines are dropped; a headline left empty means no shape ("Designer, Studio North: — - leads the brand work,; -; Projects: ; mentors juniors -" → "Designer, Studio North" / ["leads the brand work", "Projects", "mentors juniors"]; ":, — runs the bakery…" → no shape). Inner punctuation stays ("covers 2019 - 2024: rates, FX", "e-mail first"). | unit (iOS + web) |
+| 11 | Drawn lines (`displayed`): an all-lowercase first word gets a capital ("also mentors…" → "Also mentors…"), a first word with an inner capital stays ("iOS lead" → "iOS lead."); a line not ending in `. ! ? … :` gets a closing "."; "(2019–2024) contractor?" is unchanged. | unit (iOS + web) |
+| 12 | Question side (the description is the prompt, not revealed): the headline is drawn in `cardFaceSmall` and each detail in `body`, all `ink`, centred, each line balanced, `Spacing.m` (16 pt) between blocks; detail lines are at most 288 pt (web: `max-w-caption`) wide. | unit (screen test `shapedPersonDescriptionIsCentred`) + UI screenshot |
+| 13 | Question side: the answer hint ("Photo and name?") sits `Spacing.xl` below a shaped description and `Spacing.m` below an unshaped one. | UI screenshot |
+| 14 | Answer side (name or photo asked, revealed), with and without a photo: the name is unchanged above; the headline is `body` regular and the details `subheadline` (15 pt), `ink`, centred, detail lines within 288 pt also on a no-photo card. | unit (screen test) + UI screenshot |
+| 15 | Revealing a description prompt crossfades as today; the shaped headline and details recede to `recededInk` (spec 017 #17), with no other motion. | UI screenshot |
+| 16 | An unshaped description is drawn exactly as spec 042 (a 3+-line block left-aligned with an even rag, centred as a block): `personDescriptionWrapsEvenly` still passes. | unit (screen test) + UI screenshot |
+| 17 | VoiceOver / screen readers read a shaped description once, as the **raw stored string** (punctuation and case as written, no added full stops or capitals), not line by line. iOS: one element with `accessibilityLabel` = raw string. Web: the raw string in an `sr-only` span and the shaped lines `aria-hidden="true"` (an `aria-label` on a generic `div` is not reliably announced). | unit (iOS: label check; web: vitest/DOM) + UI (iOS `staticTexts[raw]` exists inside `study.front` / `study.back`; web Playwright `toContainText` on the accessible text) |
+| 18 | The stored text never changes: no API request carries a shaped value; the note editor, card lists, search and the widget show the raw string (card lists and the widget stay one-line previews). | UI (open the note editor on a shaped person: field shows the raw string) |
+| 19 | Light and dark: all shaped text uses `ink` / `recededInk` tokens, legible in both; with the typewriter card style (spec 041) the headline is visibly larger than the details. | UI screenshots |
+| 20 | Web parity: the same fixtures give the same headline and lines (rows 1–11) and the same layout (rows 12–17) on the web study screen. | unit (vitest) + web e2e screenshots |
+| 21 | MCP: `INSTRUCTIONS` and the `add_people` prompt contain the wording in "MCP guidance" above; nothing else in the API changes. | unit (pytest) |
+
+## Screens & states: QA screenshots
+
+Fixtures: synthetic people only, the three renders' descriptions (`short` "Pastry chef, Lyon.", `dash`, `list`, as
+in `StudyRenders.personDescriptionShapes`) plus `unshaped` (the one-sentence fixture of
+`personDescriptionWrapsEvenly`). Each in light and dark; names `study-063-<shape>-<side>`:
+
+| Side | Meaning | Shapes |
+|---|---|---|
+| `desc-q` | description is the prompt, not revealed | short, dash, list, unshaped |
+| `desc-rev` | the same, revealed (receded prompt) | list |
+| `name-rev` | name asked, revealed, with photo | short, dash, list, unshaped |
+| `nophoto-rev` | name asked, revealed, no photo | dash, list |
+
+Plus `study-063-list-desc-q-typewriter` (light) for row 19, and `cards-063-editor-list` (note editor, raw string) for
+row 18. Web (`qa/screenshots/<run>/web/`): the same `desc-q`, `name-rev` and `nophoto-rev` for `dash`, `list` and
+`unshaped`, light and dark. Full screens, never crops.
+
+## TCA shape (iOS)
+
+None: no State, Action or dependency changes. `PersonDescription` / `PersonDescriptionText` are pure
+`DesignSystem` types used by `StudyCardView` (done in `0110a6c1`).
+
+## API / MCP changes
+
+No endpoint or model change, so no `APIClient` / `types.ts` / decoding change. MCP server text only (see "MCP
+guidance").
+
+## Accessibility identifiers
+
+Unchanged. `study.front` stays on the prompt row and `study.back` on the revealed answer, on iOS and web; the
+shaped text is one element inside them (row 17), so no per-line ids. `study.answerHint` and `study.photo` unchanged.
+
+## Out of scope
+
+- The web Cards list preview and the iOS card list rows: they keep the raw one-line preview (decided: no shape).
+- The note editor, the widget, search and copy: raw string.
+- Merging short `;` items back into one line, splitting at `:` (see the A/B notes).
+- The receded name on answer screens (the critic's spec 017 #17 note): a separate question for the owner.
+- Any new field, migration or API validation of the description.
