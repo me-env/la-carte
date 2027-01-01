@@ -168,11 +168,11 @@ export interface MapLabel {
   rect: Rect;
 }
 
-/** A landmark (spec 066): its marker's box on its point, its name's box beside it (null: the marker alone). */
+/** A landmark (spec 066): its marker's box on its point, its name's box beside it. */
 export interface MapLandmark {
   text: string;
   marker: Rect;
-  label: Rect | null;
+  label: Rect;
 }
 
 export interface MapRoundel {
@@ -409,7 +409,7 @@ export function edgeRoundels(scene: RoundelScene, lines: TransitLine[], served: 
 
 /** Places a map's roundels, neighbour labels and landmarks, in priority order (spec 057 N11): the target, the asked
  *  station's roundels, neighbours nearest the target first, the landmarks in server order (spec 066, `placeLandmarks`:
- *  markers, then their labels, all inside the square inset by `edgeInset`), then the other lines' roundels. A later item never moves an earlier one; one that fits nowhere is dropped (049 AC 24).
+ *  one at a time, marker and label or neither, all inside the square inset by `edgeInset`), then the other lines' roundels. A later item never moves an earlier one; one that fits nowhere is dropped (049 AC 24).
  *  `drawn` is the square's side on screen (px; 0 = not measured, taken at 340), as iOS `Layout`'s `side`: the layout is
  *  in its px, the positions scale with it, the sizes (labels, dots, roundels, insets) don't (spec 061 N5, N14). */
 export function layoutMap(map: TransitMap, measure: Measure, drawn = 0): MapLayout {
@@ -643,7 +643,7 @@ export function layoutMap(map: TransitMap, measure: Measure, drawn = 0): MapLayo
       bounds: frame,
     },
   ).map(({ name, marker, label }) => ({ text: name, marker, label }));
-  for (const landmark of landmarks) taken.push(landmark.marker, ...(landmark.label ? [landmark.label] : []));
+  for (const landmark of landmarks) taken.push(landmark.marker, landmark.label);
 
   const others = edgeRoundels(
     scene,

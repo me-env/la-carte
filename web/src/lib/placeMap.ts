@@ -426,9 +426,9 @@ export function casingWidth(edge: MapEdge, zoom: number): number {
 // The rule, the same on iOS (all in px at the layout view; a box "clears" another when they don't overlap):
 // 1. Offered station names (a 052 card, `mapNames`), first: a landmark never moves a station name.
 // 2. Landmarks (from `PLACE_MIN_PLACE_ZOOM`, minus `hidden_places`), in server order, by `placeLandmarks` (spec 066,
-//    `lib/mapLabels.ts`): the markers, clear of the marks drawn (the asked ring grown by `LANDMARK_RING_ROOM`), the
-//    offered names and the markers kept before, never tested against dots or tracks; then each label beside its own
-//    marker, or none.
+//    `lib/mapLabels.ts`), one at a time, marker and label or nothing: the marker clears the marks drawn (the asked
+//    ring grown by `LANDMARK_RING_ROOM`), the offered names and every landmark kept before, never tested against dots
+//    or tracks; its label also clears the dots. A landmark whose label has no valid side is not drawn.
 // 3. Revealed names, the answer's then the pick's. Sides in order: the answer's right, left, above, below, then the
 //    diagonals upper-right, upper-left, lower-right, lower-left; the pick's the side opposite the answer's first
 //    (upper-right ↔ lower-left), then the others in that order. A side's box is `labelRect`. A name is "clear" when
@@ -438,8 +438,7 @@ export function casingWidth(edge: MapEdge, zoom: number): number {
 //    length under its box (each segment clipped to the box grown by its half casing width), the first on ties (lower
 //    by at most `TRACK_TIE`); else the first side. (The 056 location map, which `revealLabels` gets its frame, also
 //    keeps a name inside the clear area, else the first side inside it.)
-// 4. A landmark label whose box, grown by `PLACE_LABEL_CLEARANCE`, overlaps a name of step 3 is dropped (its marker
-//    stays); a marker that does is dropped with its label.
+// 4. A landmark whose marker or label, grown by `PLACE_LABEL_CLEARANCE`, overlaps a name of step 3 is dropped whole.
 
 const opposite: Record<LabelSide, LabelSide> = {
   right: "left",
@@ -555,19 +554,19 @@ export function revealLabels(
   return { answer: a.rect, pick: p.rect };
 }
 
-/** A landmark laid out at one view, in that view's frame px: its marker's box and its label's (null: drawn alone). */
+/** A landmark laid out at one view, in that view's frame px: its marker's box and its label's. */
 export interface PlacedLandmark {
   name: string;
   anchor: Point;
   marker: Rect;
-  label: Rect | null;
+  label: Rect;
 }
 
-/** A landmark fixed to the map (spec 065): its marker on its unit point, its label (if any) a fixed box beside it. */
+/** A landmark fixed to the map (spec 065): its marker on its unit point, its label a fixed box beside it. */
 export interface MapLandmark {
   name: string;
   anchor: Point;
-  label: MapLabel | null;
+  label: MapLabel;
 }
 
 /** Step 2: the landmarks at this view, clear of `marks` (marks or boxes already drawn) and of the asked `ring` (its
@@ -602,12 +601,12 @@ export function visiblePlaces(
 
 /** A landmark's marker and label boxes: what a revealed name prefers to clear, and a roundel must. */
 export function landmarkRects({ marker, label }: PlacedLandmark): Rect[] {
-  return label ? [marker, label] : [marker];
+  return [marker, label];
 }
 
 /** A landmark laid out at `view`, fixed to its point. */
 function fixedLandmark({ name, anchor, label }: PlacedLandmark, view: Viewport, frame: Frame): MapLandmark {
-  return { name, anchor, label: label && fixed({ name, anchor, rect: label }, view, frame) };
+  return { name, anchor, label: fixed({ name, anchor, rect: label }, view, frame) };
 }
 
 /** Where a fixed landmark is drawn at this view: its marker's box on its point and its label's box beside it. */
@@ -617,7 +616,7 @@ export function landmarkAt(landmark: MapLandmark, viewport: Viewport, frame: Fra
     name: landmark.name,
     anchor: landmark.anchor,
     marker: markRect({ c, diameter: LANDMARK_MARKER }),
-    label: landmark.label && labelAt(landmark.label, viewport, frame),
+    label: labelAt(landmark.label, viewport, frame),
   };
 }
 
@@ -671,8 +670,8 @@ export function placeLabels(
   const drawn = marks.map((m) => ({ c: toScreen(view, frame, m.at), diameter: m.diameter }));
   const nameBoxes = names.map((n) => labelAt(n, view, frame));
   return visiblePlaces(map, hidden, view, frame, measure, drawn, ring && toScreen(view, frame, ring))
-    .filter((p) => clearOf(p.marker, nameBoxes))
-    .map((p) => fixedLandmark({ ...p, label: p.label && clearOf(p.label, nameBoxes) ? p.label : null }, view, frame));
+    .filter((p) => clearOf(p.marker, nameBoxes) && clearOf(p.label, nameBoxes))
+    .map((p) => fixedLandmark(p, view, frame));
 }
 
 // ---------- A station map card on the network's map (spec 052) ----------

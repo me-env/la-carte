@@ -227,9 +227,7 @@
         {@render text("station", label.text, label.rect, "study.map.label")}
       {/each}
       {#each layout.landmarks as landmark (landmark.text)}
-        {#if landmark.label}
-          {@render text("place", landmark.text, landmark.label, "study.map.place")}
-        {/if}
+        {@render text("place", landmark.text, landmark.label, "study.map.place")}
       {/each}
     {/if}
   </g>

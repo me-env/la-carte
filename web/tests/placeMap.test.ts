@@ -366,10 +366,9 @@ describe("drawing", () => {
     expect(names(visiblePlaces(m, [], view, frame, measure))).toEqual(["Left", "Top", "Right", "Out"]);
   });
 
-  /** The side a landmark's label took at `view`, or null (the marker alone). */
-  const sideOf = (place: { name: string; anchor: Point; label: Rect | null }, v: Viewport = view, f = frame) => {
+  /** The side a landmark's label took at `view`. */
+  const sideOf = (place: { name: string; anchor: Point; label: Rect }, v: Viewport = view, f = frame) => {
     const label = place.label;
-    if (!label) return null;
     const c = toScreen(v, f, place.anchor);
     const size = { width: label.width, height: label.height };
     return landmarkSides.find((side) => {
@@ -378,14 +377,25 @@ describe("drawing", () => {
     });
   };
   const size = measure();
+  /** A station dot in each of the eight label boxes of a landmark at 100, 100 (an 80 × 12 label). */
+  const boxes = [
+    { x: 152, y: 100 },
+    { x: 48, y: 100 },
+    { x: 100, y: 118 },
+    { x: 100, y: 82 },
+    { x: 152, y: 118 },
+    { x: 152, y: 82 },
+    { x: 48, y: 118 },
+    { x: 48, y: 82 },
+  ];
 
   it("a marker is 16 px on its point; its label beside it, 4 px from the marker's edge (spec 066 Design 1, 2)", () => {
     const [a] = visiblePlaces(tiny({ A: { x: 100, y: 100 } }), [], view, frame, measure);
     nearRect(a!.marker, { x: 92, y: 92, width: 16, height: 16 });
-    nearRect(a!.label!, { x: 112, y: 94, ...size });
+    nearRect(a!.label, { x: 112, y: 94, ...size });
   });
 
-  it("markers clear marks, offered names and earlier markers by 4 px, never dots (spec 066 decision 1.2, 4)", () => {
+  it("markers clear marks, offered names and earlier landmarks by 4 px, never dots (spec 066 decision 1.2, 4; AC 3)", () => {
     // A 22 px mark: its edge 4 px from the marker's box (x 92…108) is too close, 4.01 is clear.
     const mark = (x: number) => [{ c: { x, y: 100 }, diameter: 22 }];
     const a = tiny({ A: { x: 100, y: 100 } });
@@ -398,10 +408,10 @@ describe("drawing", () => {
     expect(
       names(visiblePlaces(tiny({ A: { x: 100, y: 100 }, B: { x: 100, y: 120.01 } }), [], view, frame, measure)),
     ).toEqual(["A", "B"]);
-    // A station dot right on the point: the marker stays (drawn under it).
-    expect(
-      names(visiblePlaces(tiny({ A: { x: 100, y: 100 } }, [{ x: 100, y: 100 }]), [], view, frame, measure)),
-    ).toEqual(["A"]);
+    // A station dot right on the point, its label's right side clear: the landmark is drawn whole (marker under the dot).
+    const [onDot] = visiblePlaces(tiny({ A: { x: 100, y: 100 } }, [{ x: 100, y: 100 }]), [], view, frame, measure);
+    expect(onDot!.name).toBe("A");
+    expect(sideOf(onDot!)).toBe("right");
   });
 
   it("the asked ring keeps 16 px more room from a marker (spec 066 decision 1.2, AC 5)", () => {
@@ -428,12 +438,26 @@ describe("drawing", () => {
     expect(sideOf(at(112 - r + 0.01))).toBe("left");
   });
 
-  it("a label never drops or moves a marker: the first's right would cover the second's marker, so it goes left (AC 6)", () => {
+  it("landmarks are placed whole in server order: the first's right covers the second's marker, the second goes (AC 6)", () => {
     // B's marker (x 134…150) lies in A's right box (x 112…192).
-    const [a, b] = visiblePlaces(tiny({ A: { x: 100, y: 100 }, B: { x: 142, y: 100 } }), [], view, frame, measure);
-    expect(names([a!, b!])).toEqual(["A", "B"]);
-    expect(sideOf(a!)).toBe("left");
-    expect(sideOf(b!)).toBe("right");
+    const [a, ...rest] = visiblePlaces(
+      tiny({ A: { x: 100, y: 100 }, B: { x: 142, y: 100 } }),
+      [],
+      view,
+      frame,
+      measure,
+    );
+    expect(a!.name).toBe("A");
+    expect(sideOf(a!)).toBe("right");
+    expect(rest).toEqual([]);
+  });
+
+  it("a first landmark with no valid side is dropped and blocks nothing: the second is placed as if it weren't there (AC 6)", () => {
+    // A dot in each of A's eight label boxes; B's marker (x 111…127) lies within 4 px of A's (x 92…108).
+    const m = tiny({ A: { x: 100, y: 100 }, B: { x: 119, y: 119 } }, boxes);
+    const alone = visiblePlaces(tiny({ B: { x: 119, y: 119 } }, boxes), [], view, frame, measure);
+    expect(names(alone)).toEqual(["B"]);
+    expect(visiblePlaces(m, [], view, frame, measure)).toEqual(alone);
   });
 
   it("a valid side clear of tracks wins over an earlier valid side a track crosses (AC 7)", () => {
@@ -457,21 +481,9 @@ describe("drawing", () => {
     expect(at(192 + half + 2.01)).toBe("right");
   });
 
-  it("with every side crossed, the least track; with no valid side, the marker alone (AC 8)", () => {
-    // A dot in each of the eight boxes: no side is valid, the marker stays without its name.
-    const boxes = [
-      { x: 152, y: 100 },
-      { x: 48, y: 100 },
-      { x: 100, y: 118 },
-      { x: 100, y: 82 },
-      { x: 152, y: 118 },
-      { x: 152, y: 82 },
-      { x: 48, y: 118 },
-      { x: 48, y: 82 },
-    ];
-    const [alone] = visiblePlaces(tiny({ A: { x: 100, y: 100 } }, boxes), [], view, frame, measure);
-    expect(alone!.name).toBe("A");
-    expect(alone!.label).toBeNull();
+  it("with no valid side, neither the marker nor the label is drawn (AC 8)", () => {
+    // A dot in each of the eight boxes: no side is valid, so no landmark.
+    expect(visiblePlaces(tiny({ A: { x: 100, y: 100 } }, boxes), [], view, frame, measure)).toEqual([]);
   });
 
   it("the sides facing away from the asked ring first, each half in the landmark order (spec 066 decision 1.3)", () => {
@@ -493,7 +505,7 @@ describe("drawing", () => {
     expect(sideOf(visiblePlaces(a, [], view, frame, measure)[0]!)).toBe("left");
   });
 
-  it("revealed: names avoid the markers and labels they can; a name over a label drops it, over a marker both (AC 8)", () => {
+  it("revealed: names avoid the landmarks they can; a name over a landmark's label or marker drops both (AC 8)", () => {
     // Bucket 4 is laid out at 4 · 2^-1/4 ×: the map given in px there.
     const lay = layoutViewport(4);
     const tinyAt = (places: Record<string, Point>) => ({
@@ -511,53 +523,38 @@ describe("drawing", () => {
     const a = revealNames(right, [], 4, frame, measure, answer, null);
     expect(drawn(a.answer).x).toBeCloseTo(200 - 17 - 60, 9);
     expect(names(placeLabels(right, [], 4, frame, measure, answer.at, [], [a.answer]))).toEqual(["R"]);
-    // A name (fixed to a point) over R's label (right, x 272…352): the label goes, the marker stays.
+    // A name (fixed to a point) over R's label (right, x 272…352): the marker goes with it.
     const name = (box: Rect) => ({
       name: "N",
       anchor: toUnit(lay, frame, c),
       box: { ...box, x: box.x - c.x, y: box.y - c.y },
     });
-    const [kept] = placeLabels(
-      right,
-      [],
-      4,
-      frame,
-      measure,
-      null,
-      [],
-      [name({ x: 300, y: 195, width: 40, height: 10 })],
-    );
-    expect(kept!.name).toBe("R");
-    expect(kept!.label).toBeNull();
+    expect(
+      placeLabels(right, [], 4, frame, measure, null, [], [name({ x: 300, y: 195, width: 40, height: 10 })]),
+    ).toEqual([]);
     // Over R's marker (x 252…268): both go.
     expect(
       placeLabels(right, [], 4, frame, measure, null, [], [name({ x: 240, y: 195, width: 10, height: 10 })]),
     ).toEqual([]);
-    // Hidden: no names, every landmark with its label.
-    expect(placeLabels(right, [], 4, frame, measure)[0]!.label).not.toBeNull();
+    // Hidden: no names, the landmark drawn.
+    expect(names(placeLabels(right, [], 4, frame, measure))).toEqual(["R"]);
   });
 
-  it("on the Paris fixture, 390 × 340, layout zoom 3.36, no marks: 25 of 30 markers, the central ones among them (AC 3)", () => {
+  it("on the Paris fixture, 390 × 340, no marks: only named landmarks, the central ones once their names fit (AC 3)", () => {
     const card = { width: 390, height: 340, fades: placeFades };
     const lay = layoutViewport(zoomBucket(3.8));
     expect(lay.zoom).toBeCloseTo(3.36, 2);
-    const kept = visiblePlaces(map, [], lay, card, (name) => textBox(name, "place"));
-    expect(kept).toHaveLength(25);
-    expect(names(kept)).toEqual(
-      expect.arrayContaining([
-        "Louvre",
-        "Notre-Dame",
-        "Sacré-Cœur",
-        "Eiffel Tower",
-        "Musée d'Orsay",
-        "Panthéon",
-        "Catacombs",
-      ]),
-    );
-    // The Catacombs' marker overlaps Denfert-Rochereau's dot.
-    const catacombs = kept.find((k) => k.name === "Catacombs")!;
-    const dot = placeSize(PLACE_DOT, lay.zoom);
-    const denfert = markRect({ c: toScreen(lay, card, at("Denfert-Rochereau")), diameter: dot });
+    const measurePlace = (name: string) => textBox(name, "place");
+    const kept = visiblePlaces(map, [], lay, card, measurePlace);
+    expect(kept.every((k) => k.label.width > 0)).toBe(true);
+    expect(names(kept)).not.toContain("Louvre");
+    // At 6× the Louvre and the Catacombs are named; the Catacombs' marker overlaps Denfert-Rochereau's dot.
+    const six = { ...lay, zoom: 6 };
+    const deeper = visiblePlaces(map, [], six, card, measurePlace);
+    expect(names(deeper)).toEqual(expect.arrayContaining(["Louvre", "Catacombs"]));
+    const catacombs = deeper.find((k) => k.name === "Catacombs")!;
+    const dot = placeSize(PLACE_DOT, six.zoom);
+    const denfert = markRect({ c: toScreen(six, card, at("Denfert-Rochereau")), diameter: dot });
     const overlaps = (p: Rect, q: Rect) =>
       p.x < q.x + q.width && q.x < p.x + p.width && p.y < q.y + q.height && q.y < p.y + p.height;
     expect(overlaps(catacombs.marker, denfert)).toBe(true);
@@ -834,7 +831,7 @@ describe("a station map card on the network's map (spec 052)", () => {
     expect(lines(republiqueCard, 340)).toEqual(["3", "5", "8", "9", "11", "2", "4"]);
     expect(lines(republiqueCard, 300)).toEqual(["3", "5", "8", "9", "11", "2"]);
     expect(lines(sentierCard, 340)).toEqual(["3", "1", "4", "5", "7", "8", "9", "11", "14"]);
-    // Spec 066: the Louvre's and Pompidou Centre's markers, kept now, take 11's place at 300².
+    // Spec 066: the landmarks drawn since (the Louvre and Pompidou Centre among them, named) take 11's place at 300².
     expect(lines(sentierCard, 300)).toEqual(["3", "1", "4", "5", "7", "8", "9", "14"]);
     for (const side of [340, 300]) expect(lines(laDefenseCard, side)).toEqual(["1"]);
   });
@@ -903,10 +900,9 @@ describe("a station map card on the network's map (spec 052)", () => {
     };
     expect(lines(chateletCard)).toEqual(["1", "4", "7", "11", "14", "3"]);
     expect(lines(laDefenseCard)).toEqual(["1"]);
-    // Grands Boulevards' 12 meets an offered name, with no 24 px inset on the names any more.
-    expect(lines(grandsBoulevardsCard)).toEqual(["8", "9", "1", "5", "7", "11", "14"]);
-    // Spec 066: Sentier's landmarks (markers kept now) take the place of 1, 9 and 14.
-    expect(lines(sentierCard)).toEqual(["3", "5", "8", "11"]);
+    // Spec 066: Grands Boulevards' 12 finds room once the landmark whose name didn't fit is no longer drawn.
+    expect(lines(grandsBoulevardsCard)).toEqual(["8", "9", "1", "5", "7", "11", "12", "14"]);
+    expect(lines(sentierCard)).toEqual(["3", "1", "5", "8", "9", "11", "14"]);
     // République's 14, iOS's row: the Louvre's label no longer sits where its centred name did (spec 066).
     expect(lines(republiqueCard)).toEqual(["3", "5", "8", "9", "11", "2", "14"]);
     const hideAll = map.base.places.map((p) => p.name);
@@ -1385,35 +1381,16 @@ describe("landmark markers (spec 066)", () => {
       const c = toScreen(v, f, p.anchor);
       const side = landmarkSides.find((s) => {
         const r = labelRect(c, LANDMARK_MARKER, measurePlace(p.name), s);
-        return label !== null && Math.abs(r.x - label.x) < 1e-6 && Math.abs(r.y - label.y) < 1e-6;
+        return Math.abs(r.x - label.x) < 1e-6 && Math.abs(r.y - label.y) < 1e-6;
       });
-      return [p.name, side ?? null];
+      return [p.name, side];
     });
 
-  it("the Paris place fixture at 3.36× in 390 × 340: 25 markers, these sides (AC 3, AC 12)", () => {
+  it("the Paris place fixture at 3.36× in 390 × 340: these landmarks, on these sides (AC 3, AC 12)", () => {
     const card = { width: 390, height: 340, fades: placeFades };
     const bucket = zoomBucket(3.8);
     expect(sides(placeLabels(map, [], bucket, card, measurePlace), layoutViewport(bucket), card)).toEqual([
-      ["Eiffel Tower", null],
-      ["Louvre", null],
-      ["Notre-Dame", null],
-      ["Sacré-Cœur", null],
-      ["Arc de Triomphe", null],
-      ["Panthéon", null],
-      ["Pompidou Centre", null],
-      ["Palais Garnier", null],
-      ["Musée d'Orsay", null],
-      ["Luxembourg Gardens", null],
-      ["Montparnasse Tower", null],
-      ["Place des Vosges", null],
-      ["Grand Palais", null],
-      ["Luxor Obelisk", null],
-      ["Buttes-Chaumont Park", null],
-      ["Jardin des Plantes", null],
       ["La Villette Park", "upper-right"],
-      ["Moulin Rouge", null],
-      ["Montsouris Park", null],
-      ["Catacombs", null],
       ["Stade de France", "right"],
       ["Bois de Boulogne", "left"],
       ["Bois de Vincennes", "right"],
@@ -1422,14 +1399,41 @@ describe("landmark markers (spec 066)", () => {
     ]);
   });
 
-  it("the hidden Châtelet place card zoomed to 3.8× on Châtelet (laid out at 3.36×) shows the Louvre and Notre-Dame markers (AC 9)", () => {
+  it("the Paris place fixture at 6× in 390 × 340: these landmarks, on these sides (AC 12)", () => {
+    const card = { width: 390, height: 340, fades: placeFades };
+    const v = { ...layoutViewport(zoomBucket(3.8)), zoom: 6 };
+    const placed = visiblePlaces(map, [], v, card, measurePlace);
+    const table = placed.map((p) => [
+      p.name,
+      landmarkSides.find((s) => {
+        const r = labelRect(toScreen(v, card, p.anchor), LANDMARK_MARKER, measurePlace(p.name), s);
+        return Math.abs(r.x - p.label.x) < 1e-6 && Math.abs(r.y - p.label.y) < 1e-6;
+      }),
+    ]);
+    expect(table).toEqual([
+      ["Eiffel Tower", "upper-right"],
+      ["Louvre", "left"],
+      ["Sacré-Cœur", "left"],
+      ["Panthéon", "left"],
+      ["La Villette Park", "upper-right"],
+      ["Montsouris Park", "below"],
+      ["Catacombs", "upper-right"],
+      ["Stade de France", "right"],
+      ["Bois de Boulogne", "right"],
+      ["Bois de Vincennes", "right"],
+      ["Parc des Princes", "lower-left"],
+      ["Basilica of Saint-Denis", "left"],
+    ]);
+  });
+
+  it("the hidden Châtelet place card at 3.8× on Châtelet (laid out at 3.36×): no central landmark, every one named (AC 9)", () => {
     const card = { width: 390, height: 340, fades: placeFades };
     const v = clampViewport({ zoom: 3.8, center: at("Châtelet") }, card);
     const onScreen = (r: Rect) => r.x >= 0 && r.y >= 0 && r.x + r.width <= card.width && r.y + r.height <= card.height;
     const shown = placeLabels(map, [], zoomBucket(v.zoom), card, measurePlace)
       .map((p) => landmarkAt(p, v, card))
       .filter((p) => onScreen(p.marker));
-    expect(shown.map((p) => p.name)).toEqual(expect.arrayContaining(["Louvre", "Notre-Dame"]));
+    expect(shown.map((p) => p.name)).toEqual(["La Villette Park"]);
   });
 
   // The Anvers map card (spec 066 AC 1, AC 12): Sacré-Cœur's marker and its name beside it, away from the ring.
@@ -1452,7 +1456,7 @@ describe("landmark markers (spec 066)", () => {
     const table = sides(labels.places, lay, frame);
     expect(table.find(([name]) => name === "Sacré-Cœur")).toEqual(["Sacré-Cœur", "above"]);
     expect(table).toEqual([
-      ["Eiffel Tower", "right"],
+      ["Eiffel Tower", "below"],
       ["Louvre", "left"],
       ["Notre-Dame", "lower-right"],
       ["Sacré-Cœur", "above"],
@@ -1466,7 +1470,6 @@ describe("landmark markers (spec 066)", () => {
       ["Sainte-Chapelle", "left"],
       ["Place des Vosges", "upper-left"],
       ["Canal Saint-Martin", "right"],
-      ["Champ de Mars", "below"],
       ["Grand Palais", "lower-left"],
       ["Luxor Obelisk", "below"],
       ["Place Vendôme", "left"],
@@ -1502,7 +1505,6 @@ describe("landmark markers (spec 066)", () => {
       const { marker, label } = landmarkAt(place, lay, frame);
       expect(overlaps(grown(marker, 4), grown(ring, 16))).toBe(false);
       for (const n of names) expect(overlaps(grown(marker, 4), n)).toBe(false);
-      if (!label) continue;
       expect(overlaps(grown(label, 4), grown(ring, 16))).toBe(false);
       for (const n of names) expect(overlaps(grown(label, 4), n)).toBe(false);
       for (const s of map.stations) {

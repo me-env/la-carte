@@ -194,15 +194,17 @@ export function sidesAway(dot: Point, target: Point, order: LabelSide[] = labelS
 
 // ---------- Landmarks (spec 066) ----------
 //
-// A landmark is a marker on its point and, when there is room, its name beside it. Given the layout's marks and
-// offered names (`taken`, the asked ring already grown by `LANDMARK_RING_ROOM`), in server order:
-// 1. Markers: a marker's box is kept when, grown by `PLACE_LABEL_CLEARANCE`, it clears `taken` and every marker kept
-//    before it. Never tested against station dots or tracks: a marker is drawn under the dots (decision 4).
-// 2. Labels, each beside its own marker (`labelRect` with the marker's size), sides in `landmarkSides` order, those
-//    facing away from the asked ring first. A side is valid when its box clears every dot's box grown by
-//    `PLACE_DOT_CLEARANCE`, and, grown by `PLACE_LABEL_CLEARANCE`, `taken`, every other kept marker and every label
-//    kept before it. The first valid side `LANDMARK_TRACK_ROOM` off every track's casing wins, else the valid side with
-//    the least track under it (`leastTrack`); no valid side: the marker is drawn alone.
+// A landmark is a marker on its point with its name beside it: both or neither (decision 4). Given the layout's marks
+// and offered names (`taken`, the asked ring already grown by `LANDMARK_RING_ROOM`), one landmark at a time, in server
+// order:
+// - its marker's box must clear, grown by `PLACE_LABEL_CLEARANCE`, `taken` and the marker and label of every landmark
+//   kept before it. Never tested against station dots or tracks: a marker is drawn under the dots;
+// - its label goes beside it (`labelRect` with the marker's size), sides in `landmarkSides` order, those facing away
+//   from the asked ring first. A side is valid when its box clears every dot's box grown by `PLACE_DOT_CLEARANCE`, and,
+//   grown by `PLACE_LABEL_CLEARANCE`, `taken` and the marker and label of every landmark kept before it. The first
+//   valid side `LANDMARK_TRACK_ROOM` off every track's casing wins, else the valid side with the least track under it
+//   (`leastTrack`);
+// - no valid side: the landmark is not drawn at all, and blocks nothing after it.
 // The 049 square also keeps every marker and label inside its `bounds`.
 
 /** A landmark to place: its name, its point in px and its label's size. */
@@ -225,34 +227,29 @@ export interface LandmarkRoom {
   bounds: Rect | null;
 }
 
-/** The landmarks kept, in server order: each marker's box and its label's box (null: no room for it). */
+/** The landmarks kept, in server order: each marker's box and its label's box. */
 export function placeLandmarks<T extends LandmarkSpot>(
   spots: T[],
   room: LandmarkRoom,
-): (T & { marker: Rect; label: Rect | null })[] {
+): (T & { marker: Rect; label: Rect })[] {
   const fits = (r: Rect) => room.bounds === null || inside(r, room.bounds);
-  const kept: (T & { marker: Rect })[] = [];
+  const dots = room.dots.map((d) => grow(d, PLACE_DOT_CLEARANCE));
+  const kept: (T & { marker: Rect; label: Rect })[] = [];
   for (const spot of spots) {
     const marker = markRect({ c: spot.c, diameter: LANDMARK_MARKER });
-    if (fits(marker) && clearOf(marker, [...room.taken, ...kept.map((k) => k.marker)])) kept.push({ ...spot, marker });
-  }
-  const dots = room.dots.map((d) => grow(d, PLACE_DOT_CLEARANCE));
-  const labels: Rect[] = [];
-  return kept.map((landmark) => {
-    const others = kept.filter((k) => k !== landmark).map((k) => k.marker);
-    const order = room.ring ? sidesAway(landmark.c, room.ring, landmarkSides) : landmarkSides;
+    const taken = [...room.taken, ...kept.flatMap((k) => [k.marker, k.label])];
+    if (!fits(marker) || !clearOf(marker, taken)) continue;
+    const order = room.ring ? sidesAway(spot.c, room.ring, landmarkSides) : landmarkSides;
     const valid = order
-      .map((side) => labelRect(landmark.c, LANDMARK_MARKER, landmark.size, side))
-      .filter(
-        (r) => fits(r) && !dots.some((d) => intersects(r, d)) && clearOf(r, [...room.taken, ...others, ...labels]),
-      );
+      .map((side) => labelRect(spot.c, LANDMARK_MARKER, spot.size, side))
+      .filter((r) => fits(r) && !dots.some((d) => intersects(r, d)) && clearOf(r, taken));
     const label =
       valid.find((r) =>
         room.tracks.every((s) => !segmentHitsRect(s.a, s.b, grow(r, s.halfWidth + LANDMARK_TRACK_ROOM))),
       ) ?? leastTrack(valid, room.tracks);
-    if (label) labels.push(label);
-    return { ...landmark, label: label ?? null };
-  });
+    if (label) kept.push({ ...spot, marker, label });
+  }
+  return kept;
 }
 
 /** The landmark glyph (spec 066, after SF Symbols' `building.columns.fill` at 9 pt bold): a pediment, four columns and

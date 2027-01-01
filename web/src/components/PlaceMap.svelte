@@ -782,20 +782,18 @@
         <!-- Names: the landmarks', then a station map card's offered names, then the revealed ones. -->
         <g class="pointer-events-none" aria-hidden="true">
           {#each places as place (place.name)}
-            {#if place.label}
-              <text
-                class={[textClass.place, halo, "fill-map-landmark"]}
-                x={place.label.x}
-                y={place.label.y + place.label.height / 2}
-                dominant-baseline="central"
-                paint-order="stroke"
-                stroke-width={2 * mapMetrics.halo}
-                stroke-linejoin="round"
-                data-testid="study.place.landmark"
-              >
-                {place.name}
-              </text>
-            {/if}
+            <text
+              class={[textClass.place, halo, "fill-map-landmark"]}
+              x={place.label.x}
+              y={place.label.y + place.label.height / 2}
+              dominant-baseline="central"
+              paint-order="stroke"
+              stroke-width={2 * mapMetrics.halo}
+              stroke-linejoin="round"
+              data-testid="study.place.landmark"
+            >
+              {place.name}
+            </text>
           {/each}
           {#each offeredNames as placed (placed.name)}
             <g

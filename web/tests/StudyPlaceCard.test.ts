@@ -399,13 +399,16 @@ describe("zoom and gestures (ACs 12, 20)", () => {
     expect(layouts.mock.calls.length).toBe(calls);
   });
 
-  it("landmarks at 4× (spec 066): markers under the dots, names over them, sentence case; a tap on a marker picks the nearest station (AC 4, 13)", async () => {
+  it("landmarks at 8× (spec 066): each marker named, under the dots, names over them, sentence case; a tap on a marker picks the nearest station (AC 3, 4, 13)", async () => {
     const { store } = await shown([chatelet]);
     await press("+");
     await press("+");
+    await press("+");
+    expect(place().getAttribute("data-value")).toBe("Zoom 800%");
     const markers = screen.getAllByTestId("study.place.landmarkMarker");
     const dots = screen.getAllByTestId("study.place.dot");
     const labels = screen.getAllByTestId("study.place.landmark");
+    expect(labels).toHaveLength(markers.length);
     const before = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
     for (const marker of markers) expect(before(marker, dots[0]!)).toBe(true);
     for (const label of labels) {

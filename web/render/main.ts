@@ -15,6 +15,7 @@
 // study-map-zoomedout, study-map-panned, study-map-static (049's map while the network map loads), study-map-terminus, study-map-shared, study-map-republique, study-map-sentier,
 // study-linesmap-front, study-linesmap-revealed, study-map-menu, editor-station-map;
 // place cards (spec 051): study-place-front, study-place-zoomed, study-place-central (≈ 3.8× on Châtelet, spec 066),
+// study-place-central-6x (≈ 6×),
 // study-place-selected, study-place-right,
 // study-place-wrong, study-place-gaveup, study-place-single-front, study-place-single-revealed (La Défense, spec 064),
 // study-place-loading, study-place-error, editor-station-place;
@@ -519,6 +520,24 @@ function tapStation(name: string) {
   map.dispatchEvent(new PointerEvent("pointerdown", { ...init, bubbles: true }));
   map.dispatchEvent(new PointerEvent("pointerup", { ...init, bubbles: true }));
 }
+/** The place card zoomed by the wheel from its start view to `zoom`, at Châtelet's dot. */
+function zoomAtChatelet(zoom: number) {
+  const map = document.querySelector<SVGSVGElement>('[data-testid="study.place"]')!;
+  const box = map.getBoundingClientRect();
+  const network = parisNetworkMap as NetworkMap;
+  const frame = { width: box.width, height: box.height, fades: placeFades };
+  const start = placeStart(frame, network.stations);
+  const p = toScreen(start, frame, stationNamed(network, "Châtelet")!);
+  map.dispatchEvent(
+    new WheelEvent("wheel", {
+      deltaY: -Math.log(zoom / start.zoom) / 0.003,
+      clientX: box.left + p.x,
+      clientY: box.top + p.y,
+      cancelable: true,
+    }),
+  );
+}
+
 /** The station map card's zoomable map (spec 052) once it has taken its start framing: zoomed by the wheel by
  *  `factor` at its centre, then dragged by `pan` px. */
 async function moveStationMap(factor: number, pan = { x: 0, y: 0 }) {
@@ -663,24 +682,9 @@ const screens: Record<string, () => unknown> = {
         new WheelEvent("wheel", { deltaY: -Math.log(6) / 0.003, clientX: x, clientY: y, cancelable: true }),
       );
     }),
-  "study-place-central": () =>
-    study(store([placeCard]), () => {
-      // From the start view to 3.8×, zoomed at Châtelet's dot (laid out at 3.36×: spec 065's bucket).
-      const map = document.querySelector<SVGSVGElement>('[data-testid="study.place"]')!;
-      const box = map.getBoundingClientRect();
-      const network = parisNetworkMap as NetworkMap;
-      const frame = { width: box.width, height: box.height, fades: placeFades };
-      const start = placeStart(frame, network.stations);
-      const p = toScreen(start, frame, stationNamed(network, "Châtelet")!);
-      map.dispatchEvent(
-        new WheelEvent("wheel", {
-          deltaY: -Math.log(3.8 / start.zoom) / 0.003,
-          clientX: box.left + p.x,
-          clientY: box.top + p.y,
-          cancelable: true,
-        }),
-      );
-    }),
+  // From the start view to 3.8× (laid out at 3.36×: spec 065's bucket) or 6×, zoomed at Châtelet's dot (spec 066).
+  "study-place-central": () => study(store([placeCard]), () => zoomAtChatelet(3.8)),
+  "study-place-central-6x": () => study(store([placeCard]), () => zoomAtChatelet(6)),
   "study-place-selected": () => study(store([placeCard]), () => tapStation("Les Halles")),
   "study-place-right": () =>
     study(store([placeCard]), (s) => {
