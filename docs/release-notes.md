@@ -13,6 +13,7 @@ reworded bullet counts as new.
 
 ## Changes
 
+- Maps: names stay put while you move the map instead of rearranging themselves.
 - People cards: a long description now shows the role as a headline and each detail on its own line.
 - Placing a station: the card shows one of its lines and a "+" when there are others, so you can't just look for where lines cross.
 - Map cards: the map is bigger and starts zoomed in closer.
