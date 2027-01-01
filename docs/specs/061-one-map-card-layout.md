@@ -54,7 +54,7 @@ and nothing moves on reveal.
 |---|---|---|---|
 | Map frame | The screen's full width (057 bleed), height `mapCardHeight` = **340** (= `Station.maxWidth`, the square cards' side today). Short stage: shrinks to the height that keeps the title and answer slots whole, never under `mapCardMinHeight` 240; under that the stage keeps 240 and the slots stack from the stage's top (Spacing.m in). Same frame on the place card, the 052 zoom card (was a 340 square: `PlaceMap` takes any frame) and the location cards. The 049 static map (`StationMap`, lines ask and fallback) keeps its fixed 340 square, centred in the band: same height, same centre | `Theme.Station.mapCardHeight = maxWidth`, `mapCardMinHeight = 240`; replaces `placeMapHeight` 470 / `placeMapMinHeight` | `--spacing-map-card: 340px`, **not** × `--card-scale` (see "Addition: web stage"), `min-h-60`; replaces `h-place-map` and the `flex-1` place slot |
 | Map fades | One feather on all four sides of every map: `mapFeather` **40** (057 N7's square value). The bleed frame no longer uses 80 / N4's shrink at the top and bottom: 0.18 × 340 = 61 would eat a third of a 340 band. Sides: 40 too (was 48) | `PlaceMapSlot` and `mapCardFrame` pass `EdgeInsets(40)` | `map-fade-y` / `map-fade-x` with `--map-fade-*: 40px` on the map-card slot |
-| Map position | Centre = the stage's centre lifted by `placeOpticalLift` 8 (054's optical centre). Made by giving the title and answer slots equal flexible height: `VStack(spacing: 0) { title.frame(maxHeight: .infinity, alignment: .bottom); map.frame(height: H); answer.frame(maxHeight: .infinity, alignment: .top) }.padding(.bottom, 2 * placeOpticalLift)` | as written; out of the card `ScrollView` for all four (the place and location cards already are; the 049/052 cards leave it too: nothing scrolls once the map is fixed) | `grid grid-rows-[minmax(var(--spacing-map-title),1fr)_minmax(240px,var(--spacing-map-card))_minmax(var(--spacing-map-answer),1fr)] pb-4`, title `self-end`, answer `self-start` (see "Addition: web stage") |
+| Map position | One fixed block (title box, map, answer box) centred in the stage, never less than `placeTitleHeadroom` 20 under its top (N1, N12 as amended; `MapCardStage.block`) | as written; out of the card `ScrollView` for all four (the place and location cards already are; the 049/052 cards leave it too: nothing scrolls once the map is fixed) | `grid grid-rows-[minmax(var(--spacing-map-title),1fr)_minmax(240px,var(--spacing-map-card))_minmax(var(--spacing-map-answer),1fr)] pb-4`, title `self-end`, answer `self-start` (see "Addition: web stage") |
 | Title slot | Station name (`.cardFace`, recedes on reveal as today), then its line badges when the card has them. **Name → badges `Spacing.m` 16** (one header, not two blocks). **Title → map frame `Spacing.l` 24** | new `Theme.Station.mapTitleGap = Spacing.m`; `placeMapGap` 24 stays | `gap-4`, `pb-6` |
 | Answer slot | Its text 24 under the map frame on every card (`placeAnswerGap`): the place / location result line, the hidden station's "?" → name (`mapAnswer`, unchanged), the location name-it answer row. Reserved on both faces as today | place result: `placeAnswerGap` 24 (was 12) | `pt-6` (place result was `mt-3`) |
 
@@ -125,7 +125,7 @@ file names and hands them to design-critic. If the branch doesn't clearly win, i
 - iOS: one private `mapCardStage(title:map:answer:)` in `StudyCardView` used by all four cards replaces the three
   hand-tuned stacks (place `VStack(spacing: 12)` + `24`, the scroll-view square stack, `locationCard`'s spacer
   pair); keep the per-card `study.front` / `study.back` containers and their ids. Tokens only: `Spacing.m`,
-  `Spacing.l`, `placeOpticalLift`, `mapCardHeight`, `mapCardMinHeight`, `mapFeather`.
+  `Spacing.l`, `placeTitleHeadroom`, `mapCardHeight`, `mapCardMinHeight`, `mapFeather`.
 - Remove `placeMapHeight`, `placeMapMinHeight`, `placeFadeFraction`, `placeFadeMin` once unused; update the gallery
   (`LA_CARTE_SCREEN=station-map`, `GeoMapGallery`) to the 340 band.
 - Web: one `MapCardStage` snippet or component shared by `TransitCard.svelte` and `LocationCard.svelte`; drop
@@ -178,10 +178,10 @@ The branch won 12 of 12 blind pairs (mean 6.7 against 4.25), and design-critic s
 
 **N1. One fixed block, centred: the stage is anchored by its content, not by the map (critic 1, 5).** The title box,
 24, the map, 24 and the answer box have fixed heights (N2, N3) and stack as one block; the block is centred in the
-stage and lifted by `placeOpticalLift` 8. Every card has the same block, so the name, the badges, the map and the
+stage (N12 as amended: at least `placeTitleHeadroom` 20 under the stage's top). Every card has the same block, so the name, the badges, the map and the
 result line sit at the same y on every map card, and spare height splits above and below instead of all landing
 under the map. iOS: `VStack(spacing: 0) { titleBox; map.frame(height: H).padding(.vertical, Spacing.l); answerBox }`
-centred in the stage, `.padding(.bottom, 2 * placeOpticalLift)`; the flexible `maxHeight: .infinity` slots go.
+centred in the stage (`MapCardStage.block`, see N12); the flexible `maxHeight: .infinity` slots go.
 `H` = min(`mapCardHeight`, stage − title box − answer box − 48), never under `mapCardMinHeight` (then the block
 starts at the stage's top, Spacing.m in, as before). iPhone 17 Pro (stage ink 106.7–795.7, block 89 + 24 + 340 + 24
 + 20 = 497): name frame ≈ 195, badges ≈ 248–284, map ≈ 308–648, result ≈ 672–692, then ≈ 104 to the action row
@@ -320,21 +320,21 @@ not the stations; the line-14 tail to Orly sets the height, so the core of Paris
 157 pt of paper to "Show answer" (the reserved result line, then nothing).
 
 **N12. The map takes the stage.** `H` = stage − title box − answer box − both gaps, clamped to `mapCardMinHeight`
-240 … `mapCardHeight` **520** (now a cap, so a Pro Max does not get a poster). The block then fills the stage, so
-`placeOpticalLift` has nothing left to lift and drops out on a full-size stage. iPhone 17 Pro: **H ≈ 468** (was 340),
-frame ≈ 255–723; bar ink → name ink 43 (was 97; 1.0.13's "pressed" was 23); map ink → "Show answer" 80 (was 157,
-the reserved result line is in it); revealed: map ink → result 31, result → rating row 34. **Amended 2027-01-01 (design-lead, after 1f746c61):** 468 came from a prototype whose title box was 89 pt; the built
-title box is 100.67 (name row 40.67 + 16 + roundel row 44), so the formula gives 475.3 and, with the 8 pt lift of
-1f746c61, a 467.3 band whose name ink sits only ≈ 30 under the bar ink (1.0.13's "pressed" was 23). The owner approved
-the renders with the name ≈ 43 under the bar; the start zoom he approved is width-bound, so a slightly shorter band
-does not change it. Decision: keep the title where the approved renders had it, let the band give the 12 pt. iOS: the
-block keeps **20 pt of headroom over the title box** (`placeTitleHeadroom` = `Spacing.l − Spacing.xs`, replacing the
-8 pt `placeOpticalLift` reserve in `MapCardStage.block`) and stays bottom-anchored as now, so iPhone 17 Pro (stage
-122–766): **title box 142–242.67, map frame 266.7–722 (H = 455.3), answer box 746–766; bar ink → name ink 43 ± 2;
-map ink → "Show answer" unchanged**. Web 390 × 844: the same visible rule, **bar ink → name ink 43 ± 2 px** (today 37):
-take the 6 px from the map, so `--spacing-map-card` resolves to ≈ 462 (today 467.9); map ink → "Show answer" stays 93
-± 2. iOS and web match on the visible gap, not on H: each band is its own stage's remainder. Start zoom (N13) is
-unchanged on both: width-bound, 1.937 ± 2 %. Short stages are unchanged
+240 … `mapCardHeight` **520** (now a cap, so a Pro Max does not get a poster). **Amended 2027-01-01 (design-lead,
+after 1f746c61; the first figures, H ≈ 468 from a prototype with an 89 pt title box, are superseded):** the built title
+box is 100.67 (name row 40.67 + 16 + roundel row 44) and the owner approved the renders with the name ≈ 43 under the
+bar, so the title stays there and the band gives the difference. iOS (`MapCardStage.block`): room = stage − title box −
+answer box − both gaps; H = clamp(room − `placeTitleHeadroom`, 240, 520) with `placeTitleHeadroom` = 20
+(`Spacing.l − Spacing.xs`); the block's top = max((room − H) / 2, min(`placeTitleHeadroom`, room − H)), so it is
+centred, never closer than 20 to the stage's top, and on a stage where only the 240 floor fits the headroom gives way
+before the block overflows. Below room 240 it starts `Spacing.m` down, as before (AC7). (The old 8 pt
+`placeOpticalLift` is gone.) iPhone 17 Pro (stage 122–766): **title box 142–242.67, map frame 266.67–722
+(H = 455.3), answer box 746–766; bar ink → name ink 43 ± 2**; revealed: map ink → result 31, result → rating row 34.
+Web 390 × 844: the same visible rule, **bar ink → name ink 43 ± 2 px**: the stage keeps 6 px of headroom over the
+block (`pt-1.5`), taken from the map, so the map row (`minmax(240px, var(--spacing-map-card))`) resolves to ≈ 462;
+`--spacing-map-card` stays 520 px, the cap. Map ink → "Show answer" 93 ± 2. iOS and web match on the visible gap, not
+on H: each band is its own stage's remainder. Start zoom (N13) is width-bound on both, 1.937 ± 2 %, so the shorter
+band does not change it. Short stages are unchanged
 (the 240 floor and the top-anchored fallback, AC7). *Why:* the map is the card's answer surface, and the spare height
 was the owner's "too small". The cap is 520, not unbounded: past ≈ 1.3 × width a portrait map reads as a poster and
 the name drifts away from it.
@@ -343,7 +343,7 @@ the name drifts away from it.
 centre = the middle of the stations' central box, zoom = the largest that fits that box in the clear area less
 `mapFeather / 2` each side, never under 1×. The **central box** is the 5th–95th percentile of station x and of station
 y, so outlying tails (Paris: line 14 to Orly, 1 to La Défense, 11 east) run on into the fade instead of shrinking the
-core. Paris on iPhone 17 Pro: z0 ≈ 1.94 on the 468 frame (width-bound), ≈ 312 pt per unit against 130 today (≈ 2.4 × linear), 289
+core. Paris on iPhone 17 Pro: z0 ≈ 1.94 on the 455.3 frame (width-bound), ≈ 312 pt per unit against 130 today (≈ 2.4 × linear), 289
 of 321 stations inside the clear area, the rest in the fade or just past it, every line visibly leaving the frame
 toward them. Same start for every card of a network (no hint from the framing: it does not depend on the target).
 1× stays the pinch-out floor, so the whole network is one pinch away; the reveal framing (051 decision 7) is
