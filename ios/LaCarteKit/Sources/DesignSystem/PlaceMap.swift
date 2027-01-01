@@ -286,11 +286,10 @@ extension PlaceMap {
         Canvas { context, _ in
           drawBase(&context, city: city)
           drawLines(&context)
+          PlaceMarks.drawLandmarks(&context, labels.places.map { $0.marker(in: viewport) }, paper: paper)
           drawDots(&context)
         }
         .accessibilityHidden(true)
-        Canvas { context, _ in drawPlaces(&context, labels.places) }
-          .accessibilityHidden(true)
         if let answer, let answerRect = labels.answer?.box(in: viewport) {
           Group {
             if let pick, let pickRect = labels.pick?.box(in: viewport) {
@@ -317,6 +316,8 @@ extension PlaceMap {
             .accessibilityLabel("Asked station")
             .accessibilityIdentifier("study.map.target")
         }
+        Canvas { context, _ in drawLandmarkNames(&context, labels.places) }
+          .accessibilityHidden(true)
         ForEach(labels.names, id: \.name) { name in
           drawn(at: name.box(in: viewport)) { halo(name.name, color: Theme.ink) }
             .transition(reduceMotion ? .identity : .opacity.animation(Theme.Motion.standard))
@@ -405,14 +406,14 @@ extension PlaceMap {
       }
     }
 
-    /// The landmarks of the layout, each centred on its point.
-    private func drawPlaces(_ context: inout GraphicsContext, _ places: [PlaceLabel]) {
+    /// The landmarks' names, each in its box beside its marker, over the marks.
+    private func drawLandmarkNames(_ context: inout GraphicsContext, _ places: [Landmark]) {
       for place in places {
-        let text = Text(place.name.uppercased()).font(Theme.Station.mapPlaceFont).kerning(Theme.Station.mapPlaceTracking)
-        let ink = context.resolve(text.foregroundStyle(Theme.secondaryInk))
-        let box = place.box(in: viewport)
-        let center = CGPoint(x: box.midX, y: box.midY)
+        guard let box = place.label(in: viewport) else { continue }
+        let text = Text(place.name).font(Theme.Station.mapLandmarkFont)
+        let ink = context.resolve(text.foregroundStyle(Theme.Station.mapLandmark))
         let halo = context.resolve(text.foregroundStyle(paper))
+        let center = CGPoint(x: box.midX, y: box.midY)
         for step in 0..<16 {
           let angle = Double(step) * .pi / 8
           let offset = CGPoint(x: Theme.Station.mapHalo * cos(angle), y: Theme.Station.mapHalo * sin(angle))

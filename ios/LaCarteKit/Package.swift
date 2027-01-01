@@ -188,7 +188,7 @@ let package = Package(
     .target(name: "DesignSystem", dependencies: ["APIClient"], resources: [.process("Resources")]),
     .testTarget(
       name: "DesignSystemTests", dependencies: ["DesignSystem", "APIClient"],
-      exclude: ["Fixtures/make-geoShape-web.ts"], resources: [.copy("Fixtures/geoShape-web.json")]
+      exclude: ["Fixtures/make-geoShape-web.ts"], resources: [.copy("Fixtures/geoShape-web.json"), .copy("Fixtures/anvers-map.json")]
     ),
   ],
   swiftLanguageModes: [.v6]

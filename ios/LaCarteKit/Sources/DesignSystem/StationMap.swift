@@ -28,6 +28,7 @@ public struct StationMap: View {
       ZStack {
         base(layout)
         strokes(layout).opacity(showsLines ? 1 : 0)
+        markers(layout.markers)
         dots(layout.dots.filter(\.isOnLine))
         dots(layout.dots.filter { !$0.isOnLine })
           .opacity(map.ask == .lines && revealed ? Theme.Station.mapOffLineDot : 1)
@@ -117,6 +118,11 @@ public struct StationMap: View {
     }
   }
 
+  /// The landmarks' markers (spec 066), as the place map draws them.
+  private func markers(_ boxes: [CGRect]) -> some View {
+    Canvas { context, _ in PlaceMarks.drawLandmarks(&context, boxes, paper: Theme.background) }
+  }
+
   /// Draws each item's view centred on its rect, as pixels: a `Canvas` has no accessibility children, so the map's
   /// texts and their halo copies stay out of the tree (XCUITest still saw them under `accessibilityHidden`).
   private func drawn<Item, Content: View>(
@@ -136,12 +142,9 @@ public struct StationMap: View {
   }
 
   private func label(_ label: Layout.Label) -> some View {
-    let text =
-      label.isPlace
-      ? Text(label.text).font(Theme.Station.mapPlaceFont).kerning(Theme.Station.mapPlaceTracking)
-      : Text(label.text).font(Theme.Station.mapLabelFont)
+    let text = Text(label.text).font(label.isPlace ? Theme.Station.mapLandmarkFont : Theme.Station.mapLabelFont)
     return text
-      .foregroundStyle(label.isPlace ? Theme.recededInk : Theme.ink)
+      .foregroundStyle(label.isPlace ? Theme.Station.mapLandmark : Theme.ink)
       .lineLimit(1)
       .fixedSize()
       .background { halo(text) }

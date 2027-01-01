@@ -163,17 +163,16 @@ public enum Theme {
     /// A neighbour's name on the zoomable map (spec 052): the target's ring stays this much farther from it than the
     /// name's own dot's ring, so it never reads as the answer.
     public static let mapNameTargetMargin: CGFloat = 12
-    /// A place label's shift above, below or beside its point.
-    public static let mapPlaceShift: CGFloat = 12
-    public static let mapPlaceLimit = 3
-    public static let mapPlaceTracking: CGFloat = 0.6
     /// A lines card's revealed dot on none of the drawn lines.
     public static let mapOffLineDot = 0.3
     public static let mapRoad: CGFloat = 3
     /// Station names to read.
     public static let mapLabelFont = Font.footnote
-    /// Landmarks: map furniture, uppercased and tracked.
-    public static let mapPlaceFont = Font.caption2.weight(.semibold)
+    /// A landmark's name (spec 066): a station name's size, semibold, so weight and colour tell them apart.
+    public static let mapLandmarkFont = Font.footnote.weight(.semibold)
+    /// Landmarks' badge and name (spec 066): a muted ochre, no Paris line colour nor an ink, 4.7:1 on `background`
+    /// in light, 8.1:1 in dark and forest.
+    public static let mapLandmark = ThemeColor(light: 0x8A6A2E, dark: 0xCFAE6E, forest: 0xCFAE6E)
     /// Base layers: parks and roads 1.13–1.29:1 against `background`, far below every line colour (water: `mapSea`).
     public static let mapPark = ThemeColor(light: 0xE3EBD9, dark: 0x202A20, forest: 0x132A1C)
     public static let mapRoadColor = ThemeColor(light: 0xECECE6, dark: 0x2A2A2A, forest: 0x1A2A21)
@@ -197,9 +196,20 @@ public enum Theme {
     /// A wrong pick's paper ×, on the receded selected mark.
     public static let placePickCross: CGFloat = 7
     public static let placePickCrossWidth: CGFloat = 1.5
-    /// The room a landmark keeps around a station dot. 1, not 2: 2 dropped the Louvre at 6× on a phone,
+    /// The room a landmark's name keeps around a station dot. 1, not 2: 2 dropped the Louvre at 6× on a phone,
     /// and the label's line box already leaves air above and below its glyphs.
     public static let placeDotClearance: CGFloat = 1
+    /// A landmark's marker (spec 066): a continuous rounded square this wide at every zoom, under the station dots.
+    public static let placeLandmark: CGFloat = 16
+    public static let placeLandmarkCorner: CGFloat = 4.5
+    /// Its `building.columns.fill` glyph, bold.
+    public static let placeLandmarkGlyph: CGFloat = 9
+    /// The paper around the marker, drawn as a stroke twice as wide under its fill.
+    public static let placeLandmarkHalo: CGFloat = 1.5
+    /// The extra room a landmark and its name keep from the asked ring: closer, the name read as the answer's caption.
+    public static let placeLandmarkRingMargin: CGFloat = 16
+    /// A landmark's name prefers a side this far off every track's casing.
+    public static let placeLandmarkTrackMargin: CGFloat = 2
     /// The room a label keeps around marks, other labels and (a revealed name) landmarks.
     public static let placeLabelClearance: CGFloat = 4
     /// Between a mark's outer edge and its revealed name.
@@ -255,7 +265,7 @@ public enum Theme {
     public static let geoShore: CGFloat = 1.5
     /// A map card's fades (spec 061): `mapFeather` on all four sides, its full-width frame included.
     public static let mapCardFades = EdgeInsets(top: mapFeather, leading: mapFeather, bottom: mapFeather, trailing: mapFeather)
-    /// Landmark labels (spec 057 N10, 061 N5: the 049 square's too) and a station map card's offered names (061 N5) lie
+    /// Landmark markers and labels (spec 057 N10, 061 N5, 066: the 049 square's) and a station map card's offered names (061 N5) lie
     /// this far inside a map's frame, a fade included: out of the fade's outer half.
     public static let placeLandmarkInset = Spacing.l
     /// The cap on every map card's map frame height (spec 061 N12): the frame takes what the stage leaves, up to this

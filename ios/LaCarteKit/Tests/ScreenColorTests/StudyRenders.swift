@@ -309,6 +309,23 @@ struct StudyRenders {
     }
   }
 
+  /// Spec 066's landmark markers on the hidden Châtelet place card's map at 3.8× (laid out at 3.36×), centred on
+  /// Châtelet, in the phone's 402 × 468 map slot on a full screen: `screen-study-place-landmarks-central-…png`.
+  @Test func placeLandmarks() throws {
+    let map = NetworkMap.parisFixture
+    let chatelet = try #require(map.stations.first { $0.name == "Châtelet" })
+    for look in Self.looks {
+      let view = PlaceMapSlot { insets in
+        PlaceMap(map: map, insets: insets, zoom: 3.8, center: CGPoint(x: chatelet.x, y: chatelet.y))
+      }
+      .frame(width: 402, height: 468)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .background(Theme.background)
+      .environment(\._accessibilityReduceMotion, true)
+      _ = try Screen(view, look, name: "study-place-landmarks-central")
+    }
+  }
+
   /// Spec 021's popover rows, on a surface stand-in for the system glass: `screen-study-milestones-<state>-…png`.
   @Test func milestones() throws {
     for (name, stats) in Ladders.states {
