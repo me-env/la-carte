@@ -17,7 +17,6 @@
     mapCardLabels,
     mapCardRoundels,
     placeFades,
-    markRect,
     pinned,
     PLACE_BASE_CLEAR,
     PLACE_BASE_REACH,
@@ -64,7 +63,7 @@
     type Size,
   } from "../lib/transitMap";
   import type { NetworkMap, TransitLine } from "../lib/types";
-  import { LANDMARK_GLYPH } from "../lib/mapLabels";
+  import { LANDMARK_GLYPH, markRect } from "../lib/mapLabels";
   import LandmarkMarker from "./LandmarkMarker.svelte";
 
   // A place card's map (spec 051 "Web", "Design notes"): one inline SVG filling its frame. The network (base layers,

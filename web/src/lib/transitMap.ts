@@ -169,7 +169,7 @@ export interface MapLabel {
 }
 
 /** A landmark (spec 066): its marker's box on its point, its name's box beside it. */
-export interface MapLandmark {
+export interface SquareLandmark {
   text: string;
   marker: Rect;
   label: Rect;
@@ -184,7 +184,7 @@ export interface MapRoundel {
 export interface MapLayout {
   roundels: MapRoundel[];
   labels: MapLabel[];
-  landmarks: MapLandmark[];
+  landmarks: SquareLandmark[];
 }
 
 // Rect helpers, with CGRect's semantics so the rules read as on iOS.
@@ -409,7 +409,8 @@ export function edgeRoundels(scene: RoundelScene, lines: TransitLine[], served: 
 
 /** Places a map's roundels, neighbour labels and landmarks, in priority order (spec 057 N11): the target, the asked
  *  station's roundels, neighbours nearest the target first, the landmarks in server order (spec 066, `placeLandmarks`:
- *  one at a time, marker and label or neither, all inside the square inset by `edgeInset`), then the other lines' roundels. A later item never moves an earlier one; one that fits nowhere is dropped (049 AC 24).
+ *  one at a time, marker and label or neither, all inside the square inset by `edgeInset`), then the other lines'
+ *  roundels. A later item never moves an earlier one; one that fits nowhere is dropped (049 AC 24).
  *  `drawn` is the square's side on screen (px; 0 = not measured, taken at 340), as iOS `Layout`'s `side`: the layout is
  *  in its px, the positions scale with it, the sizes (labels, dots, roundels, insets) don't (spec 061 N5, N14). */
 export function layoutMap(map: TransitMap, measure: Measure, drawn = 0): MapLayout {
@@ -626,8 +627,8 @@ export function layoutMap(map: TransitMap, measure: Measure, drawn = 0): MapLayo
     }
   }
 
-  // Landmarks (spec 066): clear of the target's ring grown by `LANDMARK_RING_ROOM`, the roundels and the names; their
-  // labels also clear the dots and keep off the tracks.
+  // Landmarks (spec 066): marker and label clear of the dots, the target's ring grown by `LANDMARK_RING_ROOM`, the
+  // roundels and the names; the labels also keep off the tracks.
   const tracks: TrackSegment[] = map.edges.flatMap((edge) => {
     const points = edgePolyline(map, edge, side);
     return points.slice(1).map((b, i) => ({ a: points[i]!, b, halfWidth: casingWidth(edge) / 2 }));

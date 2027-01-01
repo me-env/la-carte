@@ -40,20 +40,6 @@ import {
   type TrackSegment,
 } from "./mapLabels";
 
-export {
-  labelRect,
-  markRect,
-  PLACE_DOT_CLEARANCE,
-  PLACE_LABEL_CLEARANCE,
-  PLACE_LABEL_GAP,
-  segmentHitsRect,
-  sidesAway,
-  trackUnder,
-  type LabelSide,
-  type PlaceMark,
-  type TrackSegment,
-} from "./mapLabels";
-
 /** A size that follows the zoom: `min` at 1×, `max` at `PLACE_MAX_ZOOM` (design notes, "Size curve"). */
 export type SizeRange = readonly [number, number];
 
@@ -426,9 +412,10 @@ export function casingWidth(edge: MapEdge, zoom: number): number {
 // The rule, the same on iOS (all in px at the layout view; a box "clears" another when they don't overlap):
 // 1. Offered station names (a 052 card, `mapNames`), first: a landmark never moves a station name.
 // 2. Landmarks (from `PLACE_MIN_PLACE_ZOOM`, minus `hidden_places`), in server order, by `placeLandmarks` (spec 066,
-//    `lib/mapLabels.ts`), one at a time, marker and label or nothing: the marker clears the marks drawn (the asked
-//    ring grown by `LANDMARK_RING_ROOM`), the offered names and every landmark kept before, never tested against dots
-//    or tracks; its label also clears the dots. A landmark whose label has no valid side is not drawn.
+//    `lib/mapLabels.ts`), one at a time, marker and label or nothing: the marker, exactly on its point, and its label
+//    clear every dot and the marks drawn (the asked ring grown by `LANDMARK_RING_ROOM`), the offered names and every
+//    landmark kept before; a track may pass under the marker. A landmark whose marker fails or whose label has no
+//    valid side is not drawn.
 // 3. Revealed names, the answer's then the pick's. Sides in order: the answer's right, left, above, below, then the
 //    diagonals upper-right, upper-left, lower-right, lower-left; the pick's the side opposite the answer's first
 //    (upper-right ↔ lower-left), then the others in that order. A side's box is `labelRect`. A name is "clear" when
@@ -599,7 +586,6 @@ export function visiblePlaces(
   }).map(({ name, anchor, marker, label }) => ({ name, anchor, marker, label }));
 }
 
-/** A landmark's marker and label boxes: what a revealed name prefers to clear, and a roundel must. */
 export function landmarkRects({ marker, label }: PlacedLandmark): Rect[] {
   return [marker, label];
 }

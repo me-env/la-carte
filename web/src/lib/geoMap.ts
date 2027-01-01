@@ -16,9 +16,9 @@ import {
   pxPerUnit,
   toScreen,
   toUnit,
-  type TrackSegment,
   type Viewport,
 } from "./placeMap";
+import type { TrackSegment } from "./mapLabels";
 import { offsetPolyline, type Point, type Size } from "./transitMap";
 import type { AreaMap, AreaTrack, Geo, GeoStart, TransitLine } from "./types";
 

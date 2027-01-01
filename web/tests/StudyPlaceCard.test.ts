@@ -399,7 +399,7 @@ describe("zoom and gestures (ACs 12, 20)", () => {
     expect(layouts.mock.calls.length).toBe(calls);
   });
 
-  it("landmarks at 8× (spec 066): each marker named, under the dots, names over them, sentence case; a tap on a marker picks the nearest station (AC 3, 4, 13)", async () => {
+  it("landmarks at 8× (spec 066): each marker named, markers before the dots, names after them, sentence case; a tap on a marker picks the nearest station (AC 3, 4, 13)", async () => {
     const { store } = await shown([chatelet]);
     await press("+");
     await press("+");
@@ -424,12 +424,19 @@ describe("zoom and gestures (ACs 12, 20)", () => {
       expect(marker.querySelector("rect")!.getAttribute("width")).toBe("16");
       expect(marker.getAttribute("class")).toContain("pointer-events-none");
     }
-    // The Catacombs' marker sits on Denfert-Rochereau's dot: a tap there picks the station.
-    const denfert = dotOf("Denfert-Rochereau");
-    const d = { x: Number(denfert.getAttribute("cx")), y: Number(denfert.getAttribute("cy")) };
-    const catacombs = markers.map(markerAt).find((m) => Math.hypot(m.x - d.x, m.y - d.y) < 16)!;
-    await tap(catacombs);
-    expect(store.placePick).toBe("Denfert-Rochereau");
+    // A tap on the marker nearest a dot picks that dot's station.
+    const closest = (m: { x: number; y: number }) =>
+      dots
+        .map((dot, i) => ({
+          name: map.stations[i]!.name,
+          gap: Math.hypot(m.x - Number(dot.getAttribute("cx")), m.y - Number(dot.getAttribute("cy"))),
+        }))
+        .sort((p, q) => p.gap - q.gap)[0]!;
+    const [marker] = markers.map(markerAt).sort((p, q) => closest(p).gap - closest(q).gap);
+    const station = closest(marker!);
+    expect(station.gap).toBeLessThan(22);
+    await tap(marker!);
+    expect(store.placePick).toBe(station.name);
   });
 
   it("the wheel zooms at the pointer: the dot under it stays", async () => {

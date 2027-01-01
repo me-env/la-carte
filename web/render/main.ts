@@ -15,7 +15,7 @@
 // study-map-zoomedout, study-map-panned, study-map-static (049's map while the network map loads), study-map-terminus, study-map-shared, study-map-republique, study-map-sentier,
 // study-linesmap-front, study-linesmap-revealed, study-map-menu, editor-station-map;
 // place cards (spec 051): study-place-front, study-place-zoomed, study-place-central (≈ 3.8× on Châtelet, spec 066),
-// study-place-central-6x (≈ 6×),
+// study-place-central-6x (≈ 6×), study-place-central-6-8x (≈ 6.8×),
 // study-place-selected, study-place-right,
 // study-place-wrong, study-place-gaveup, study-place-single-front, study-place-single-revealed (La Défense, spec 064),
 // study-place-loading, study-place-error, editor-station-place;
@@ -682,9 +682,11 @@ const screens: Record<string, () => unknown> = {
         new WheelEvent("wheel", { deltaY: -Math.log(6) / 0.003, clientX: x, clientY: y, cancelable: true }),
       );
     }),
-  // From the start view to 3.8× (laid out at 3.36×: spec 065's bucket) or 6×, zoomed at Châtelet's dot (spec 066).
+  // From the start view to 3.8×, 6× or 6.8× (laid out at 3.36×, 4.76×, 6.73×: spec 065's buckets), zoomed at
+  // Châtelet's dot (spec 066).
   "study-place-central": () => study(store([placeCard]), () => zoomAtChatelet(3.8)),
   "study-place-central-6x": () => study(store([placeCard]), () => zoomAtChatelet(6)),
+  "study-place-central-6-8x": () => study(store([placeCard]), () => zoomAtChatelet(6.8)),
   "study-place-selected": () => study(store([placeCard]), () => tapStation("Les Halles")),
   "study-place-right": () =>
     study(store([placeCard]), (s) => {
