@@ -104,8 +104,8 @@ iOS on iPhone 17 Pro and web at 390 × 844 and 1280 × 800, mock deck, light and
 5. No element of any map card moves on reveal (frames equal ± 0.5 between front and revealed shots), as today.
 6. Every map's four edges fade to the paper over 40 pt **of screen** (web: CSS px at every window size, N4): the
    outermost row/column = paper, fully opaque at 40 in, the 049 static square and the 052 zoom included, on the
-   front, revealed (after any reveal reframe) and after a pan or pinch. No roundel or station-name box is within
-   24 pt of a frame edge (N5).
+   front, revealed (after any reveal reframe) and after a pan or pinch. No roundel box, and no station-name box on
+   the 049 static square, is within 24 pt of a frame edge (N5; names on the 052 zoom: spec 065).
 7. iPhone SE (3rd gen) 375 × 667: all four cards show the title, the whole map (≥ 240 tall) and the answer slot
    without scrolling or overlap.
 8a. *(N9)* `study.front` exists on every map card's front; on iOS the 038 back-swipe works from the screen edge
@@ -219,6 +219,9 @@ box ≥ 24 from every frame edge (else dropped, like a collision); the reveal fi
 roundels inside `inner`. 057 AC14 must hold on the new frames, including Grands Boulevards' line 7 roundel on the
 390 × 340 zoom card, which the branch lost; N12's fixture lists are re-derived for the bleed frames (QA updates
 fixtures, architect notes it in 057). *Why:* badges 10–20 px from the edge read as clipped, and they are the cue.
+*Zoomable maps: superseded by 065 (no frame test; layout per zoom bucket).* The 24 rule now applies only to the 049
+static square and to roundels; station names on the 052 zoom have no frame test (a name over the edge is cut by the
+frame and muted by the fade).
 
 **N6. Web desktop: the numbers (critic 3).** The critic's "≈ 130" is the review sheet's scale: the panels show a
 1280-px window 610 px wide (× 0.477), and 277.8 × 0.477 = 132. The element rects are right (map 240 at 1280 × 800,

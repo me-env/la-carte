@@ -255,18 +255,14 @@ struct PlaceMapViewportTests {
     #expect(Self.names(m, hidden: ["A"]) == ["B"])
   }
 
-  /// Spec 061 N5: every map fades, so a landmark's whole box lies `placeLandmarkInset` (24) inside the frame.
-  @Test func aLandmarkLiesInsideTheFrameInsetBy24() {
-    // 80 × 12 boxes: x from 24 is in, from 23 out; the same at the far edges.
-    let near = Self.tiny([
-      "In": CGPoint(x: 64, y: 100), "Out": CGPoint(x: 63, y: 200), "Top": CGPoint(x: 200, y: 30),
-      "High": CGPoint(x: 200, y: 29),
+  /// Spec 065 decision 2 (AC 3): no frame test; a landmark across the frame's edge, or wholly outside it, is kept and
+  /// left to the frame's clip and fade.
+  @Test func aLandmarkAcrossTheFrameEdgeIsKept() {
+    let edge = Self.tiny([
+      "Left": CGPoint(x: 10, y: 100), "Top": CGPoint(x: 200, y: 2), "Right": CGPoint(x: 340, y: 300),
+      "Out": CGPoint(x: 200, y: 600),
     ])
-    #expect(Self.names(near) == ["In", "Top"])
-    let far = Self.tiny([
-      "In": CGPoint(x: 342 - 64, y: 100), "Out": CGPoint(x: 342 - 63, y: 200), "Low": CGPoint(x: 200, y: 480 - 29),
-    ])
-    #expect(Self.names(far) == ["In"])
+    #expect(Self.names(edge) == ["Left", "Top", "Right", "Out"])
   }
 
   @Test func aLandmarkClearsDotsByTheirClearanceMarksAndEarlierLandmarksBy4() {
@@ -288,12 +284,13 @@ struct PlaceMapViewportTests {
     let size = CGSize(width: 60, height: 14)
     let answer = PlaceMap.LabelMark(center: CGPoint(x: 200, y: 200), diameter: 26, size: size)
     func labels(_ m: NetworkMap, marks: [CGRect] = [], answer: PlaceMap.LabelMark?) -> (
-      places: [String], answer: CGRect?, pick: CGRect?
+      places: [String], answer: CGRect?
     ) {
       let l = PlaceMap.placeLabels(
         m, hidden: [], viewport: Self.three, measure: Self.measure, answer: answer, pick: nil, marks: marks
       )
-      return (l.places.map(\.name), l.answer, l.pick)
+      let name = answer.flatMap { answer in l.sides.map { PlaceMap.labelRect(answer, $0.answer) } }
+      return (l.places.map(\.name), name)
     }
     // A landmark where the answer's right-side name would go: the name goes left, the landmark stays.
     let right = Self.tiny(["R": CGPoint(x: 260, y: 200)])
@@ -310,7 +307,7 @@ struct PlaceMapViewportTests {
     #expect(b.places == ["L", "U", "D"])
     // Hidden: no names, landmarks clear a drawn mark.
     let c = labels(right, marks: [PlaceMap.markRect(center: CGPoint(x: 260, y: 200), diameter: 22)], answer: nil)
-    #expect(c.places == [] && c.answer == nil && c.pick == nil)
+    #expect(c.places == [] && c.answer == nil)
   }
 
   /// Châtelet's revealed name, answered at 16× (centred on it) in a frame, and its view's tracks.
@@ -327,7 +324,7 @@ struct PlaceMapViewportTests {
       map, hidden: [], viewport: viewport, measure: { measure.place($0.uppercased()) }, answer: answer,
       pick: nil
     )
-    return (answer, labels.answer, PlaceMap.trackSegments(map, viewport))
+    return (answer, labels.sides.map { PlaceMap.labelRect(answer, $0.answer) }, PlaceMap.trackSegments(map, viewport))
   }
 
   /// The length of track (each segment within the box grown by its half casing) under a box.
@@ -460,10 +457,10 @@ struct PlaceMapViewportTests {
     let roundels = Self.revealRoundels(viewport, answer: "Pont de Neuilly", pick: "La Défense")
     let target = Self.map.stations.firstIndex { $0.name == "Pont de Neuilly" }!
     let labels = PlaceMap.drawnLabels(
-      Self.map, viewport: viewport, target: nil, names: [], answer: target,
+      Self.map, layout: viewport.labelLayout(start: viewport), target: nil, names: [], answer: target,
       pick: Self.map.stations.firstIndex { $0.name == "La Défense" }, hidden: [], roundels: [], measure: .system(.large)
     )
-    let boxes = [labels.answer, labels.pick].compactMap(\.self) + labels.places.map(\.box)
+    let boxes = ([labels.answer, labels.pick].compactMap(\.self) + labels.places).map { $0.box(in: viewport) }
     let center = viewport.point(answer.x, answer.y)
     #expect(viewport.clear.contains(center) && viewport.clear.contains(viewport.point(pick.x, pick.y)))
     for roundel in roundels {

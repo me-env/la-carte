@@ -67,26 +67,26 @@ struct StationMapZoomTests {
   /// The cards with a start framing (all but the lines card).
   nonisolated static let zoomCards = cards.indices.filter { cards[$0].zoom != nil }
 
+  /// The card's offered names in `viewport`'s zoom bucket (spec 065), clear of `roundels` (drawn at `viewport`).
   static func names(
-    _ card: TransitMap, _ viewport: Viewport, roundels: [CGRect], measure: (String) -> CGSize = measure.label
+    _ card: TransitMap, _ viewport: Viewport, roundels: [CGRect], measure: StationMap.Layout.Measure = measure
   ) -> [PlaceMap.PlaceLabel] {
-    PlaceMap.offeredNames(
-      map, names: card.stations.dropFirst().compactMap(\.name).map(index), target: index(card.stations[0].name),
-      viewport: viewport, roundels: roundels, measure: measure
-    )
+    PlaceMap.drawnLabels(
+      map, layout: viewport.labelLayout(start: start(card, viewport.size)), target: index(card.stations[0].name),
+      names: card.stations.dropFirst().compactMap(\.name).map(index), answer: nil, pick: nil,
+      hidden: card.zoom?.hiddenPlaces ?? [], roundels: roundels.map { PlaceMap.PlaceLabel(name: "", box: $0, in: viewport) },
+      measure: measure
+    ).names
   }
 
   /// The names drawn at the start framing with the web's measure, each with the side it took ("Cité right").
   static func sides(_ card: TransitMap, _ frame: CGSize) -> [String] {
     let viewport = start(card, frame)
-    let names = names(card, viewport, roundels: served(card, viewport), measure: webMeasure.label)
-    let diameter = Theme.Station.placeSize(Theme.Station.placeDot, zoom: viewport.zoom)
+    let names = names(card, viewport, roundels: served(card, viewport), measure: webMeasure)
+    let diameter = Theme.Station.placeSize(Theme.Station.placeDot, zoom: viewport.labelLayout(start: viewport).zoom)
     return names.map { name in
-      let station = map.stations[index(name.name)]
-      let mark = PlaceMap.LabelMark(
-        center: viewport.point(station.x, station.y), diameter: diameter, size: webMeasure.label(name.name)
-      )
-      let side = PlaceMap.LabelSide.allCases.first { PlaceMap.labelRect(mark, $0) == name.box }
+      let size = webMeasure.label(name.name)
+      let side = PlaceMap.LabelSide.allCases.first { PlaceMap.labelOffset(diameter: diameter, size: size, $0) == name.offset }
       return "\(name.name) \(side.map { "\($0)" } ?? "?")"
     }
   }
@@ -148,7 +148,7 @@ struct StationMapZoomTests {
   }
 
   /// AC 11: the web's table (`placeMap.test.ts`), with its measure: which names each card draws at its start framing, and
-  /// on which side.
+  /// on which side (laid out at the start's zoom, spec 065; no frame test).
   @Test func namesTakeTheSameSidesAsOnTheWeb() {
     for frame in [Self.frames[0], Self.frames[2], Self.frames[3]] {
       #expect(
@@ -158,14 +158,20 @@ struct StationMapZoomTests {
         ]
       )
     }
-    // At 300² no Pyramides (a served roundel beats a name, spec 057 N11) and no Louvre–Rivoli (24 from the edges, 061 N5).
-    #expect(Self.sides(Self.chatelet, Self.frames[1]) == ["Hôtel de Ville upperRight", "Pont Neuf lowerLeft", "Cité lowerRight"])
+    // Without 061 N5's 24 pt inset, 300² keeps all but Les Halles; Pyramides goes upper-left, away from a roundel.
+    #expect(
+      Self.sides(Self.chatelet, Self.frames[1]) == [
+        "Hôtel de Ville upperRight", "Pont Neuf lowerLeft", "Cité lowerRight", "Louvre–Rivoli lowerLeft", "Pont Marie right",
+        "Pyramides upperLeft",
+      ]
+    )
     #expect(
       Self.sides(Self.chatelet, Self.frames[4]) == ["Pont Neuf lowerLeft", "Cité below", "Louvre–Rivoli lowerLeft", "Pyramides right"]
     )
-    for frame in Self.frames {
-      #expect(Self.sides(Self.laDefense, frame) == ["Pont de Neuilly lowerLeft"])
+    for frame in Self.frames.dropLast() {
+      #expect(Self.sides(Self.laDefense, frame) == ["Pont de Neuilly upperRight"])
     }
+    #expect(Self.sides(Self.laDefense, Self.frames[4]) == ["Pont de Neuilly lowerLeft"])
   }
 
   /// AC 11: every name drawn is 24 inside the frame (spec 061 N5), clear of the target, the roundels and the other
@@ -174,33 +180,35 @@ struct StationMapZoomTests {
   func namesNeverCollide(_ card: Int, _ size: CGSize) {
     let card = Self.cards[card]
     let viewport = Self.start(card, size)
-    let roundels = Self.roundels(card, viewport).map(\.rect)
-    let names = Self.names(card, viewport, roundels: Self.served(card, viewport))
+    let layout = viewport.labelLayout(start: viewport)
+    let served = Self.served(card, viewport)
+    let roundels = served.map { PlaceMap.PlaceLabel(name: "", box: $0, in: viewport).box(in: layout) }
+    let names = Self.names(card, viewport, roundels: served)
     let target = Self.map.stations[Self.index(card.stations[0].name)]
-    let targetBox = PlaceMap.markRect(center: viewport.point(target.x, target.y), diameter: Theme.Station.mapTarget)
-    let frame = CGRect(origin: .zero, size: size).insetBy(dx: 24, dy: 24)
-    let dots = Self.map.stations.map { viewport.point($0.x, $0.y) }
+    let targetBox = PlaceMap.markRect(center: layout.point(target.x, target.y), diameter: Theme.Station.mapTarget)
+    let dots = Self.map.stations.map { layout.point($0.x, $0.y) }
     func distance(_ p: CGPoint, _ r: CGRect) -> CGFloat {
       hypot(max(r.minX - p.x, 0, p.x - r.maxX), max(r.minY - p.y, 0, p.y - r.maxY))
     }
     for (i, name) in names.enumerated() {
-      #expect(frame.contains(name.box), "\(name.name)")
-      let grown = name.box.insetBy(dx: -4, dy: -4)
+      let box = name.box(in: layout)
+      let grown = box.insetBy(dx: -4, dy: -4)
       #expect(!grown.intersects(targetBox), "\(name.name)")
       #expect(!roundels.contains { grown.intersects($0) }, "\(name.name)")
-      #expect(!names[(i + 1)...].contains { grown.intersects($0.box) }, "\(name.name)")
+      #expect(!names[(i + 1)...].contains { grown.intersects($0.box(in: layout)) }, "\(name.name)")
       let own = Self.index(name.name)
-      let nearest = dots.indices.min { distance(dots[$0], name.box) < distance(dots[$1], name.box) }
+      let nearest = dots.indices.min { distance(dots[$0], box) < distance(dots[$1], box) }
       #expect(nearest == own, "\(name.name)")
     }
   }
 
-  /// Decision 5: below 3× no name is drawn. In a large frame, so that at 3× the neighbours sit clear of the target.
-  @Test func noNamesBelow3x() {
+  /// Decision 5, per zoom bucket (spec 065): names show in the buckets laid out from 3× on, the first from 2^1.75 ≈ 3.36×.
+  /// In a large frame, so that there the neighbours sit clear of the target.
+  @Test func noNamesBelowTheBucketLaidOutAt3x() {
     var viewport = Self.start(Self.chatelet, side: 1000)
-    viewport.zoom = 2.99
+    viewport.zoom = 3.3
     #expect(Self.names(Self.chatelet, viewport.clamped(), roundels: []).isEmpty)
-    viewport.zoom = 3
+    viewport.zoom = 3.4
     #expect(!Self.names(Self.chatelet, viewport.clamped(), roundels: []).isEmpty)
   }
 
@@ -220,8 +228,10 @@ struct StationMapZoomTests {
     }
     #expect(Array(roundels.map(\.line.line).prefix(served.count)) == served, "\(card.stations[0].name ?? "")")
     let labels = PlaceMap.drawnLabels(
-      Self.map, viewport: viewport, target: target, names: card.stations.dropFirst().compactMap(\.name).map(Self.index),
-      answer: nil, pick: nil, hidden: card.zoom?.hiddenPlaces ?? [], roundels: Self.served(card, viewport),
+      Self.map, layout: viewport.labelLayout(start: viewport), target: target,
+      names: card.stations.dropFirst().compactMap(\.name).map(Self.index), answer: nil, pick: nil,
+      hidden: card.zoom?.hiddenPlaces ?? [],
+      roundels: Self.served(card, viewport).map { PlaceMap.PlaceLabel(name: "", box: $0, in: viewport) },
       measure: Self.measure
     )
     for roundel in roundels {
@@ -233,7 +243,7 @@ struct StationMapZoomTests {
       }
       #expect(onStroke, "\(roundel.line.line) off its stroke")
       #expect(StationMap.Layout.distance(scene.target, roundel.rect) >= 33, "\(roundel.line.line) by the target")
-      let boxes = labels.names.map(\.box) + labels.places.map(\.box)
+      let boxes = (labels.names + labels.places).map { $0.box(in: viewport) }
       #expect(!boxes.contains { StationMap.overlaps($0, roundel.rect) }, "\(roundel.line.line) on a label")
     }
   }
@@ -256,12 +266,12 @@ struct StationMapZoomTests {
     let sentier = ["3", "1", "4", "5", "7", "8", "9", "11", "14"]
     let sentierBleed = ["3", "1", "4", "5", "7", "8", "9", "11", "12", "14"]
     // Spec 061 N5, a roundel's whole box inside `inner`: on the squares Grands Boulevards' 5 (and 12 at 300²) and
-    // République's 7 (and 4 at 300²) find no place.
+    // République's 7 (and 4 at 300²) find no place; on 402 × 240 Grands Boulevards' 12 meets a name (no inset, 065).
     let expected: [(Int, [[String]])] = [
       (2, Array(repeating: ["1"], count: 5)),
       (3, [
         boulevards.filter { $0 != "5" }, boulevards.filter { !["5", "12"].contains($0) }, boulevards, boulevards,
-        ["8", "9", "1", "5", "7", "11", "12", "14"],
+        ["8", "9", "1", "5", "7", "11", "14"],
       ]),
       (4, [republique, Array(republique.dropLast()), republique, republique, ["3", "5", "8", "9", "11", "2", "14"]]),
       (5, [sentier, sentier, sentierBleed, sentierBleed, ["3", "1", "5", "8", "9", "11", "14"]]),

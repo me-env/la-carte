@@ -25,9 +25,12 @@ public struct PlaceMap: View {
   /// The map left its start view: a station map card's roundels are gone for the rest of the card, and a new frame
   /// size no longer restarts it.
   @State private var hasMoved: Bool
+  /// The start view at the current frame size and fades, from `start(_:)`: a place card's sorts every station.
+  @State private var startView: Viewport?
   @State private var reveal = RevealStart()
   @State private var cache = BaseCache()
   @State private var roundelCache = RoundelCache()
+  @State private var labelCache = LabelCache()
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -76,12 +79,12 @@ public struct PlaceMap: View {
     let target = index(card?.stations.first?.name)
     let measure = StationMap.Layout.Measure.system(UIContentSizeCategory(textSize))
     let roundels = roundels(textSize, measure: measure)
+    let labels = labels(textSize, target: target, roundels: roundels.avoided, measure: measure)
     ZStack {
       Drawing(
         map: map, cache: cache, viewport: viewport, pick: index(pick), answer: index(answer), target: target,
-        names: names, roundels: roundels.roundels, served: roundels.served, roundelView: roundels.view,
-        hiddenPlaces: hiddenPlaces,
-        measure: measure, reduceMotion: reduceMotion, fadesEdges: card != nil
+        labels: labels, roundels: roundels.roundels, roundelView: roundels.view, reduceMotion: reduceMotion,
+        fadesEdges: card != nil
       )
       Gestures(
         viewport: $viewport, label: card.map { StationMap.accessibilityLabel($0, revealed: frozen) } ?? "Map of \(map.network)",
@@ -106,7 +109,7 @@ public struct PlaceMap: View {
     }
     .onChange(of: viewport) {
       reveal.track(viewport)
-      guard !hasMoved, let start = start(viewport.size), viewport.hasMoved(from: start) else { return }
+      guard !hasMoved, let startView, viewport.hasMoved(from: startView) else { return }
       withAnimation(reduceMotion ? nil : Theme.Motion.standard) { hasMoved = true }
     }
     .dynamicTypeSize(textSize)
@@ -117,7 +120,8 @@ public struct PlaceMap: View {
   /// leaves it.
   private func relayout() {
     viewport.insets = insets
-    let start = hasMoved ? nil : start(viewport.size)
+    startView = start(viewport.size)
+    let start = hasMoved ? nil : startView
     if answer == nil, let start {
       viewport = start
     } else if answer == nil || reveal.hasMoved {
@@ -157,22 +161,42 @@ public struct PlaceMap: View {
     (card?.stations.dropFirst() ?? []).compactMap { index($0.name) }
   }
 
+  /// The labels of the view's zoom bucket (spec 065), laid out once per bucket: a pan never moves them off their points.
+  /// Once revealed, the reveal framing's bucket is laid out at its zoom, as the start's is before.
+  private func labels(
+    _ textSize: DynamicTypeSize, target: Int?, roundels: [PlaceLabel], measure: StationMap.Layout.Measure
+  ) -> Labels {
+    guard viewport.fittedScale > 0 else { return Labels() }
+    let key = LabelCache.Key(
+      map: map, viewport: viewport, start: reveal.settled ?? startView, textSize: textSize, target: target,
+      names: names, answer: index(answer), pick: index(pick), hidden: hiddenPlaces, roundels: roundels
+    )
+    return labelCache.labels(key) {
+      PlaceMap.drawnLabels(
+        map, layout: key.layout, target: target, names: names, answer: index(answer), pick: index(pick),
+        hidden: hiddenPlaces, roundels: roundels, measure: measure
+      )
+    }
+  }
+
   /// The edge roundels (spec 057 N11): a station map card's, placed at its start framing, until the map first moves,
-  /// with the served ones its names and landmarks keep clear of; a revealed place card's, placed at its reveal framing
-  /// (N13), until the map leaves it, with that view: they show once the framing settles.
+  /// with the served ones its names and landmarks keep clear of while the zoom stays in the start's bucket (spec 065
+  /// decision 4); a revealed place card's, placed at its reveal framing (N13), until the map leaves it, with that view:
+  /// they show once the framing settles.
   private func roundels(
     _ textSize: DynamicTypeSize, measure: StationMap.Layout.Measure
-  ) -> (roundels: [StationMap.Layout.Roundel], served: [CGRect], view: Viewport?) {
+  ) -> (roundels: [StationMap.Layout.Roundel], avoided: [PlaceLabel], view: Viewport?) {
     if let card {
-      guard !hasMoved, let start = start(viewport.size), let target = index(card.stations.first?.name) else {
-        return ([], [], nil)
-      }
+      guard let start = startView, let target = index(card.stations.first?.name) else { return ([], [], nil) }
       let (served, others) = roundelCache.roundels(start, textSize: textSize) {
         PlaceMap.cardRoundels(
           map, card: card, target: target, names: names, hidden: hiddenPlaces, viewport: start, measure: measure
         )
       }
-      return (served + others, served.map(\.rect), nil)
+      let avoided =
+        start.labelLayout(start: start) == viewport.labelLayout(start: start)
+        ? served.map { PlaceLabel(name: $0.line.line, box: $0.rect, in: start) } : []
+      return (hasMoved ? [] : served + others, avoided, nil)
     }
     guard let answer = index(answer), let settled = reveal.view else { return ([], [], nil) }
     let roundels = roundelCache.roundels(settled, textSize: textSize, pick: index(pick)) {
@@ -188,19 +212,20 @@ extension PlaceMap {
   /// A revealed place card's settled framing, which its roundels are placed on (spec 057 N13), and whether the map has
   /// left it since: then they are gone for the rest of the card, as a station map card's.
   struct RevealStart: Equatable {
-    private var start: Viewport?
+    /// The settled framing, whose zoom bucket the labels are laid out at its zoom (spec 065).
+    private(set) var settled: Viewport?
     private(set) var hasMoved = false
 
     /// The view to place the roundels on: none once the map has left it.
-    var view: Viewport? { hasMoved ? nil : start }
+    var view: Viewport? { hasMoved ? nil : settled }
 
     /// The reveal framing settled on `viewport` (none before the first layout, or without an answer).
     mutating func settle(on viewport: Viewport, revealed: Bool) {
-      start = revealed && viewport.fittedScale > 0 ? viewport : nil
+      settled = revealed && viewport.fittedScale > 0 ? viewport : nil
     }
 
     mutating func track(_ viewport: Viewport) {
-      guard !hasMoved, let start, viewport.hasMoved(from: start) else { return }
+      guard !hasMoved, let settled, viewport.hasMoved(from: settled) else { return }
       hasMoved = true
     }
   }
@@ -229,16 +254,14 @@ extension PlaceMap {
     nonisolated var viewport: Viewport
     let pick: Int?
     let answer: Int?
-    /// A station map card's asked station and its offered names (spec 052).
+    /// A station map card's asked station (spec 052).
     let target: Int?
-    let names: [Int]
-    /// The edge roundels (spec 057 N11): a station map card's, which its names and landmarks avoid, or a revealed
-    /// place card's, drawn once the drawing reaches `roundelView` (the reveal framing has settled).
+    /// Laid out per zoom bucket, drawn at their points on this frame's viewport (spec 065).
+    let labels: Labels
+    /// The edge roundels (spec 057 N11): a station map card's, or a revealed place card's, drawn once the drawing
+    /// reaches `roundelView` (the reveal framing has settled).
     let roundels: [StationMap.Layout.Roundel]
-    let served: [CGRect]
     let roundelView: Viewport?
-    let hiddenPlaces: [String]
-    let measure: StationMap.Layout.Measure
     let reduceMotion: Bool
     /// A station map card (spec 061 N4): everything drawn fades over `mapFeather` on every edge, its marks, names and
     /// roundels too.
@@ -257,10 +280,6 @@ extension PlaceMap {
     private var paper: ThemeColor { Theme.background }
 
     var body: some View {
-      let labels = PlaceMap.drawnLabels(
-        map, viewport: viewport, target: target, names: names, answer: answer, pick: pick, hidden: hiddenPlaces,
-        roundels: served, measure: measure
-      )
       let shownRoundels = roundelView.map { viewport.hasMoved(from: $0) } == true ? [] : roundels
       let city = viewport.fittedScale > 0 ? cache.city(map, unitsPerPt: viewport.unitsPerPt) : nil
       let drawing = ZStack {
@@ -272,9 +291,9 @@ extension PlaceMap {
         .accessibilityHidden(true)
         Canvas { context, _ in drawPlaces(&context, labels.places) }
           .accessibilityHidden(true)
-        if let answer, let answerRect = labels.answer {
+        if let answer, let answerRect = labels.answer?.box(in: viewport) {
           Group {
-            if let pick, let pickRect = labels.pick {
+            if let pick, let pickRect = labels.pick?.box(in: viewport) {
               label(map.stations[pick].name, color: Theme.secondaryInk, in: pickRect)
               pickMark
                 .position(point(pick))
@@ -299,7 +318,7 @@ extension PlaceMap {
             .accessibilityIdentifier("study.map.target")
         }
         ForEach(labels.names, id: \.name) { name in
-          drawn(at: name.box) { halo(name.name, color: Theme.ink) }
+          drawn(at: name.box(in: viewport)) { halo(name.name, color: Theme.ink) }
             .transition(reduceMotion ? .identity : .opacity.animation(Theme.Motion.standard))
         }
         PlaceMarks.roundels(shownRoundels, reduceMotion: reduceMotion)
@@ -386,12 +405,13 @@ extension PlaceMap {
       }
     }
 
-    /// The landmarks `PlaceMap.placeLabels` kept, each centred in its box.
+    /// The landmarks of the layout, each centred on its point.
     private func drawPlaces(_ context: inout GraphicsContext, _ places: [PlaceLabel]) {
       for place in places {
         let text = Text(place.name.uppercased()).font(Theme.Station.mapPlaceFont).kerning(Theme.Station.mapPlaceTracking)
         let ink = context.resolve(text.foregroundStyle(Theme.secondaryInk))
-        let center = CGPoint(x: place.box.midX, y: place.box.midY)
+        let box = place.box(in: viewport)
+        let center = CGPoint(x: box.midX, y: box.midY)
         let halo = context.resolve(text.foregroundStyle(paper))
         for step in 0..<16 {
           let angle = Double(step) * .pi / 8
@@ -474,6 +494,51 @@ extension PlaceMap {
       return roundels
     }
   }
+
+  /// The last labels laid out and what they were laid out for: a layout walks every dot and track, too slow for every
+  /// frame of a pan; keyed on the zoom bucket's layout view, never the centre (spec 065 AC 10).
+  @MainActor
+  final class LabelCache {
+    struct Key: Equatable {
+      var version: String
+      var layout: Viewport
+      var textSize: DynamicTypeSize
+      var target: Int?
+      var names: [Int]
+      var answer: Int?
+      var pick: Int?
+      var hidden: [String]
+      var roundels: [PlaceLabel]
+    }
+
+    private var last: (key: Key, labels: Labels)?
+    /// How many times it laid labels out, for AC 10's test.
+    private(set) var layouts = 0
+
+    func labels(_ key: Key, layOut: () -> Labels) -> Labels {
+      if let last, last.key == key { return last.labels }
+      let labels = layOut()
+      last = (key, labels)
+      layouts += 1
+      return labels
+    }
+  }
+}
+
+extension PlaceMap.LabelCache.Key {
+  /// The key at `viewport`: its zoom bucket's layout view (`start`'s bucket at `start`'s zoom), never its centre.
+  init(
+    map: NetworkMap, viewport: PlaceMap.Viewport, start: PlaceMap.Viewport?, textSize: DynamicTypeSize, target: Int?,
+    names: [Int], answer: Int?, pick: Int?, hidden: [String], roundels: [PlaceMap.PlaceLabel]
+  ) {
+    self.init(
+      version: map.version, layout: viewport.labelLayout(start: start), textSize: textSize, target: target,
+      names: names, answer: answer, pick: pick, hidden: hidden, roundels: roundels
+    )
+  }
+}
+
+extension PlaceMap {
 
   /// A scroll view's pinch, pan, momentum and rubber-banding, without its drawing: an empty content view zooms, and
   /// its zoom and offset come back as the viewport the `Drawing` draws, so strokes stay crisp and constant in width.

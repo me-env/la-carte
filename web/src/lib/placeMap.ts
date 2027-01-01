@@ -19,6 +19,7 @@ import {
   type Size,
 } from "./transitMap";
 import type { MapEdge, NetworkMap, NetworkMapStation, TransitLine } from "./types";
+import { zoomBucket } from "./geoShape";
 
 /** A size that follows the zoom: `min` at 1×, `max` at `PLACE_MAX_ZOOM` (design notes, "Size curve"). */
 export type SizeRange = readonly [number, number];
@@ -113,9 +114,6 @@ export interface MapSlot {
 }
 
 const noInsets: Insets = { top: 0, right: 0, bottom: 0, left: 0 };
-
-/** A label's inset from a faded frame's edge: a landmark's (spec 057 N10), a station map card's names (spec 061 N5). */
-export const PLACE_LANDMARK_INSET = 24;
 
 /** The frame's fades, its clear area, and `s` and the fitted centre from it. A frame without fades is its own clear
  *  area (051, 052, 056 as before). */
@@ -386,20 +384,27 @@ export function casingWidth(edge: MapEdge, zoom: number): number {
 
 // ---------- Labels ----------
 //
-// The rule, the same on iOS (all in frame px; a box "clears" another when they don't overlap):
+// Fixed labels (spec 065): a zoomable map lays its labels out once per zoom bucket (`zoomBucket`'s half octave), at
+// the bucket's lower edge (`layoutViewport`: the tightest spacing the bucket draws; the bucket holding the card's
+// framed zoom, its start or once revealed its reveal framing, at that zoom, so that view keeps all its names: manager,
+// 2027-01-01), and keeps each as its unit point plus a box in px around it (`MapLabel`). A pan moves a label with its
+// point and never lays it out again; a zoom within the bucket neither. No rule looks at the frame's edges: a label
+// over an edge is cut by the frame and fades under its 40 px feather. The revealed names follow the same rule: laid
+// out again at each bucket, so the answer's and the pick's never overlap in the bucket viewed (manager, 2027-01-01).
+//
+// The rule, the same on iOS (all in px at the layout view; a box "clears" another when they don't overlap):
 // 1. Landmarks (from `PLACE_MIN_PLACE_ZOOM`, minus `hidden_places`), in server order, each centred on its point: kept
-//    only if its box lies fully inside the frame inset by `PLACE_LABEL_INSET` (a faded frame: `PLACE_LANDMARK_INSET`, spec
-//    057 N10, so a landmark in a fade keeps its label; a station map card too, spec 061 N5), clears every station dot's box grown by
-//    `PLACE_DOT_CLEARANCE`, and, grown by `PLACE_LABEL_CLEARANCE`, clears every mark drawn (answer, pick) and
-//    every landmark kept before it.
+//    only if its box clears every station dot's box grown by `PLACE_DOT_CLEARANCE`, and, grown by
+//    `PLACE_LABEL_CLEARANCE`, clears every mark drawn (answer, pick) and every landmark kept before it.
 // 2. Revealed names, the answer's then the pick's. Sides in order: the answer's right, left, above, below, then the
 //    diagonals upper-right, upper-left, lower-right, lower-left; the pick's the side opposite the answer's first
 //    (upper-right ↔ lower-left), then the others in that order. A side's box is `labelRect`. A name is "clear" when
-//    its box is inside the frame and clears the other marks and (the pick) the answer's name, all grown by
-//    `PLACE_LABEL_CLEARANCE`. Take the first clear side that also clears every line stroke (an edge's track grown by
-//    half its casing width) and every landmark of step 1 grown by `PLACE_LABEL_CLEARANCE`; else the clear side with
-//    the least track length under its box (each segment clipped to the box grown by its half casing width), the first
-//    on ties (lower by at most `TRACK_TIE`); else the first inside the frame; else the first side.
+//    its box clears the other marks and (the pick) the answer's name, all grown by `PLACE_LABEL_CLEARANCE`. Take the
+//    first clear side that also clears every line stroke (an edge's track grown by half its casing width) and every
+//    landmark of step 1 grown by `PLACE_LABEL_CLEARANCE`; else the clear side with the least track length under its
+//    box (each segment clipped to the box grown by its half casing width), the first on ties (lower by at most
+//    `TRACK_TIE`); else the first side. (The 056 location map, which `revealLabels` gets its frame, also keeps a
+//    name inside the clear area, else the first side inside it.)
 // 3. A landmark of step 1 whose box, grown by `PLACE_LABEL_CLEARANCE`, overlaps a name of step 2 is dropped.
 
 export type LabelSide =
@@ -425,13 +430,53 @@ const opposite: Record<LabelSide, LabelSide> = {
   "lower-left": "upper-right",
 };
 
-/** Landmarks keep this far inside the frame's edges. */
-export const PLACE_LABEL_INSET = 8;
 /** The room a landmark keeps around a station dot. 1, not 2: 2 dropped the Louvre at 6× on a phone, and the label's
  * line box already leaves air above and below its glyphs. */
 export const PLACE_DOT_CLEARANCE = 1;
 /** The room a label keeps around marks and other labels. */
 export const PLACE_LABEL_CLEARANCE = 4;
+
+/** A label fixed to the map (spec 065): its name, the unit point it belongs to, and its box in px with its origin at
+ *  that point as drawn. */
+export interface MapLabel {
+  name: string;
+  anchor: Point;
+  box: Rect;
+}
+
+/** A label laid out at one view, in that view's frame px: its box and its unit point. */
+export interface PlacedLabel {
+  name: string;
+  anchor: Point;
+  rect: Rect;
+}
+
+/** The view a zoom bucket's labels are laid out at: the bucket's lower edge (`bucket · 2^-1/4`), or `framedZoom` when
+ *  it lies in that bucket (the card's start, or its reveal framing, keeps its names). Its centre changes no label, as
+ *  no rule looks at the frame's edges. */
+export function layoutViewport(bucket: number, framedZoom: number | null = null): Viewport {
+  const zoom = framedZoom !== null && zoomBucket(framedZoom) === bucket ? framedZoom : bucket * 2 ** -0.25;
+  return { zoom, center: { x: 0, y: 0 } };
+}
+
+/** A label laid out at `view`, fixed to its point. */
+function fixed({ name, anchor, rect }: PlacedLabel, view: Viewport, frame: Frame): MapLabel {
+  const c = toScreen(view, frame, anchor);
+  return { name, anchor, box: { ...rect, x: rect.x - c.x, y: rect.y - c.y } };
+}
+
+/** Where a fixed label is drawn at this view: its box beside its point, whatever the pan. */
+export function labelAt({ anchor, box }: MapLabel, viewport: Viewport, frame: Frame): Rect {
+  const c = toScreen(viewport, frame, anchor);
+  return { ...box, x: c.x + box.x, y: c.y + box.y };
+}
+
+/** A roundel drawn at `view` as a label fixed to its centre: its box at any view is `labelAt` (spec 065 decision 4,
+ *  the start roundels the labels avoid). */
+export function roundelLabel(roundel: MapRoundel, view: Viewport, frame: Frame): MapLabel {
+  const anchor = toUnit(view, frame, roundel.center);
+  return fixed({ name: roundel.line.line, anchor, rect: roundelRect(roundel) }, view, frame);
+}
 
 /** A mark drawn on the map: its centre and its outer diameter (halo or ring included). */
 export interface PlaceMark {
@@ -558,17 +603,17 @@ export function labelRect(c: Point, diameter: number, size: Size, side: LabelSid
   }
 }
 
-/** Step 2 for one name: a side by the tiers above. */
+/** Step 2 for one name: a side by the tiers above (`bounds` null: no frame test, a zoomable map). */
 function chooseSide(
   mark: NamedMark,
   order: LabelSide[],
-  bounds: Rect,
+  bounds: Rect | null,
   avoid: Rect[],
   strokes: TrackSegment[],
   landmarks: Rect[],
 ): { side: LabelSide; rect: Rect } {
   const options = order.map((side) => ({ side, rect: labelRect(mark.c, mark.diameter, mark.size, side) }));
-  const fits = options.filter((o) => inside(o.rect, bounds));
+  const fits = bounds ? options.filter((o) => inside(o.rect, bounds)) : options;
   const clear = fits.filter((o) => clearOf(o.rect, avoid));
   const open = clear.find(
     (o) => clearOf(o.rect, landmarks) && strokes.every((s) => !segmentHitsRect(s.a, s.b, grow(o.rect, s.halfWidth))),
@@ -584,15 +629,16 @@ function chooseSide(
   return least ?? fits[0] ?? options[0]!;
 }
 
-/** Step 2: the revealed names (the answer's, and a wrong pick's), each beside its mark. */
+/** Step 2: the revealed names (the answer's, and a wrong pick's), each beside its mark. `frame` keeps them inside its
+ *  clear area (the 056 location map); null on a zoomable network map, which has no frame test (spec 065). */
 export function revealLabels(
-  frame: Frame,
+  frame: Frame | null,
   answer: NamedMark,
   pick: NamedMark | null,
   strokes: TrackSegment[] = [],
   landmarks: Rect[] = [],
 ): { answer: Rect; pick: Rect | null } {
-  const bounds = mapSlot(frame).clear;
+  const bounds = frame && mapSlot(frame).clear;
   const pickMarks = pick ? [markRect(pick)] : [];
   const a = chooseSide(answer, sides, bounds, pickMarks, strokes, landmarks);
   if (!pick) return { answer: a.rect, pick: null };
@@ -602,8 +648,8 @@ export function revealLabels(
   return { answer: a.rect, pick: p.rect };
 }
 
-/** Step 1: the landmarks drawn at this view (decision 10, design notes), clear of the dots and `marks` (marks or
- *  boxes already drawn), each whole box at least `margin` from every frame edge. */
+/** Step 1: the landmarks at this view (decision 10, design notes), clear of the dots and `marks` (marks or boxes
+ *  already drawn), wherever they fall in the frame (spec 065). */
 export function visiblePlaces(
   map: NetworkMap,
   hidden: string[],
@@ -611,49 +657,82 @@ export function visiblePlaces(
   frame: Frame,
   measure: (name: string) => Size,
   marks: (PlaceMark | Rect)[] = [],
-  margin = frame.fades ? PLACE_LANDMARK_INSET : PLACE_LABEL_INSET,
-): { name: string; rect: Rect }[] {
+): PlacedLabel[] {
   if (viewport.zoom < PLACE_MIN_PLACE_ZOOM) return [];
   const dot = placeSize(PLACE_DOT, viewport.zoom) + 2 * PLACE_DOT_CLEARANCE;
   const dots = map.stations.map((s) => markRect({ c: toScreen(viewport, frame, s), diameter: dot }));
   const markBoxes = marks.map((m) => ("c" in m ? markRect(m) : m));
-  const whole = { x: 0, y: 0, width: frame.width, height: frame.height };
-  const kept: { name: string; rect: Rect }[] = [];
+  const kept: PlacedLabel[] = [];
   for (const place of map.base.places) {
     if (hidden.includes(place.name)) continue;
-    const c = toScreen(viewport, frame, place);
+    const anchor = { x: place.x, y: place.y };
+    const c = toScreen(viewport, frame, anchor);
     const size = measure(place.name);
     const rect = { x: c.x - size.width / 2, y: c.y - size.height / 2, ...size };
-    if (!inside(rect, whole, margin)) continue;
     if (dots.some((d) => intersects(rect, d))) continue;
-    if (!clearOf(rect, [...markBoxes, ...kept.map((k) => k.rect)])) continue;
-    kept.push({ name: place.name, rect });
+    const taken = [...markBoxes, ...kept.map((k) => k.rect)];
+    if (!clearOf(rect, taken)) continue;
+    kept.push({ name: place.name, anchor, rect });
   }
   return kept;
 }
 
-/** Steps 1–3: the landmarks and the revealed names (`answer` null while hidden). */
+/** A mark at its unit point: its outer diameter (halo or ring included). */
+export interface MarkAt {
+  at: Point;
+  diameter: number;
+}
+
+/** A revealed station's mark, with its name and the name's size. */
+export interface NamedMarkAt extends MarkAt {
+  name: string;
+  size: Size;
+}
+
+/** Steps 1–2 for a zoom bucket: the answer's and the pick's names, fixed to their stations while the view stays in
+ *  the bucket (laid out at `framedZoom`, the reveal framing's zoom, in its own bucket). */
+export function revealNames(
+  map: NetworkMap,
+  hidden: string[],
+  bucket: number,
+  frame: Frame,
+  measure: (name: string) => Size,
+  answer: NamedMarkAt,
+  pick: NamedMarkAt | null,
+  framedZoom: number | null = null,
+): { answer: MapLabel; pick: MapLabel | null } {
+  const view = layoutViewport(bucket, framedZoom);
+  const mark = (m: NamedMarkAt) => ({ c: toScreen(view, frame, m.at), diameter: m.diameter, size: m.size });
+  const [a, p] = [mark(answer), pick && mark(pick)];
+  const landmarks = visiblePlaces(map, hidden, view, frame, measure, p ? [a, p] : [a]);
+  const names = revealLabels(
+    null,
+    a,
+    p,
+    trackSegments(map, view, frame),
+    landmarks.map((l) => l.rect),
+  );
+  const fix = (m: NamedMarkAt, rect: Rect) => fixed({ name: m.name, anchor: m.at, rect }, view, frame);
+  return { answer: fix(answer, names.answer), pick: pick && names.pick ? fix(pick, names.pick) : null };
+}
+
+/** Steps 1 and 3 for a zoom bucket: the landmarks, clear of the `marks` drawn and of the revealed `names`. */
 export function placeLabels(
   map: NetworkMap,
   hidden: string[],
-  viewport: Viewport,
+  bucket: number,
   frame: Frame,
   measure: (name: string) => Size,
-  marks: { answer: NamedMark | null; pick: NamedMark | null },
-): { places: { name: string; rect: Rect }[]; answer: Rect | null; pick: Rect | null } {
-  const drawn = [marks.answer, marks.pick].filter((m) => m !== null);
-  const candidates = visiblePlaces(map, hidden, viewport, frame, measure, drawn);
-  if (!marks.answer) return { places: candidates, answer: null, pick: null };
-  const strokes = trackSegments(map, viewport, frame);
-  const names = revealLabels(
-    frame,
-    marks.answer,
-    marks.pick,
-    strokes,
-    candidates.map((p) => p.rect),
-  );
-  const nameBoxes = [names.answer, ...(names.pick ? [names.pick] : [])];
-  return { places: candidates.filter((p) => clearOf(p.rect, nameBoxes)), ...names };
+  marks: MarkAt[] = [],
+  names: MapLabel[] = [],
+  framedZoom: number | null = null,
+): MapLabel[] {
+  const view = layoutViewport(bucket, framedZoom);
+  const drawn = marks.map((m) => ({ c: toScreen(view, frame, m.at), diameter: m.diameter }));
+  const nameBoxes = names.map((n) => labelAt(n, view, frame));
+  return visiblePlaces(map, hidden, view, frame, measure, drawn)
+    .filter((p) => clearOf(p.rect, nameBoxes))
+    .map((p) => fixed(p, view, frame));
 }
 
 // ---------- A station map card on the network's map (spec 052) ----------
@@ -718,15 +797,14 @@ export function sidesAway(dot: Point, target: Point): LabelSide[] {
 }
 
 /** The offered names at this view ("Design notes", "Names"), nearest first (payload order), each beside its own dot or
- *  not drawn. A name is drawn only from `PLACE_MIN_PLACE_ZOOM`, with its dot's box inside the frame and
- *  `PLACE_LABEL_CLEARANCE` clear of the target's box. A side (`sidesAway` order, `labelRect`) is valid when its box is
- *  (a) inside the frame inset `PLACE_LANDMARK_INSET` (spec 061 N5: clear of the 40 px fade's outer part); (b) `PLACE_LABEL_CLEARANCE` clear of the target's box, every other
- *  dot, `avoid` (the roundels shown) and the names placed before; (c) every other dot's ring at least
- *  `MAP_NAME_DOT_MARGIN` farther from it than its own dot's ring; (d) the target's ring at least
+ *  not drawn, wherever it falls in the frame (spec 065: no frame test; a name over the edge is cut and faded). A name
+ *  is drawn only from `PLACE_MIN_PLACE_ZOOM`, with its dot's box `PLACE_LABEL_CLEARANCE` clear of the target's box. A
+ *  side (`sidesAway` order, `labelRect`) is valid when its box is (a) `PLACE_LABEL_CLEARANCE` clear of the target's
+ *  box, every other dot, `avoid` (the start roundels) and the names placed before; (b) every other dot's ring at
+ *  least `MAP_NAME_DOT_MARGIN` farther from it than its own dot's ring; (c) the target's ring at least
  *  `MAP_NAME_TARGET_MARGIN` farther. The first valid side clear of every track (the box grown by the halo, a track by
  *  half its casing) wins; else the valid side with the least track under it (`trackUnder`, the first unless another
- *  is lower by more than `TRACK_TIE`). Only the track segments crossing the frame are tested (the same result, cheaper
- *  while pinching). */
+ *  is lower by more than `TRACK_TIE`). */
 export function mapNames(
   map: NetworkMap,
   viewport: Viewport,
@@ -735,22 +813,21 @@ export function mapNames(
   names: string[],
   measure: (name: string) => Size,
   avoid: Rect[] = [],
-): { name: string; rect: Rect }[] {
+): PlacedLabel[] {
   if (viewport.zoom < PLACE_MIN_PLACE_ZOOM) return [];
   const targetAt = toScreen(viewport, frame, target);
   const targetRadius = mapMetrics.target / 2;
   const targetBox = markRect({ c: targetAt, diameter: mapMetrics.target });
   const dot = placeSize(PLACE_DOT, viewport.zoom);
-  const dots = map.stations.map((s) => ({ name: s.name, c: toScreen(viewport, frame, s) }));
-  const whole = { x: 0, y: 0, width: frame.width, height: frame.height };
-  const bounds = mapSlot(frame).clear;
-  const strokes = trackSegments(map, viewport, frame).filter((s) => segmentHitsRect(s.a, s.b, whole));
-  const placed: { name: string; rect: Rect }[] = [];
+  const dots = map.stations.map((s) => ({ station: s, c: toScreen(viewport, frame, s) }));
+  const strokes = trackSegments(map, viewport, frame);
+  const placed: PlacedLabel[] = [];
   for (const name of names) {
-    const own = dots.find((d) => d.name === name);
+    const own = dots.find((d) => d.station.name === name);
     if (!own || name === target.name) continue;
     const ownBox = markRect({ c: own.c, diameter: dot });
-    if (!inside(ownBox, bounds) || !clearOf(ownBox, [targetBox])) continue;
+    if (!clearOf(ownBox, [targetBox])) continue;
+    const anchor = { x: own.station.x, y: own.station.y };
     const others = dots.filter((d) => d !== own);
     const obstacles = [
       targetBox,
@@ -762,7 +839,7 @@ export function mapNames(
     const valid = sidesAway(own.c, targetAt)
       .map((side) => labelRect(own.c, dot, size, side))
       .filter((rect) => {
-        if (!inside(rect, bounds, PLACE_LANDMARK_INSET) || !clearOf(rect, obstacles)) return false;
+        if (!clearOf(rect, obstacles)) return false;
         const mine = distanceTo(own.c, rect) - dot / 2;
         return (
           others.every((d) => distanceTo(d.c, rect) - dot / 2 >= mine + MAP_NAME_DOT_MARGIN) &&
@@ -780,38 +857,35 @@ export function mapNames(
         if (under < fewest - TRACK_TIE) [rect, fewest] = [r, under];
       }
     }
-    if (rect) placed.push({ name, rect });
+    if (rect) placed.push({ name, anchor, rect });
   }
   return placed;
 }
 
-/** A station map card's labels: the names first (`mapNames`, clear of the roundels shown), then the landmarks (051
- *  step 1, clear of the target, the names and the roundels), as iOS. */
+/** A station map card's labels for a zoom bucket (spec 065): the names first (`mapNames`), then the landmarks (051
+ *  step 1, clear of the target and the names), both clear of `pinned` (the start roundels, `roundelLabel`, in their
+ *  bucket only), as iOS. */
 export function mapCardLabels(
   map: NetworkMap,
   hidden: string[],
-  viewport: Viewport,
+  bucket: number,
   frame: Frame,
   measure: (kind: "station" | "place", name: string) => Size,
   target: NetworkMapStation,
   names: string[],
-  roundels: MapRoundel[],
-): { places: { name: string; rect: Rect }[]; names: { name: string; rect: Rect }[] } {
-  const roundelBoxes = roundels.map(roundelRect);
-  const placed = mapNames(map, viewport, frame, target, names, (name) => measure("station", name), roundelBoxes);
-  const targetMark = { c: toScreen(viewport, frame, target), diameter: mapMetrics.target };
-  const marks = [targetMark, ...placed.map((p) => p.rect), ...roundelBoxes];
-  // A station map card's landmarks keep the names' inset: their whole box out of the fade's outer part (spec 061 N5).
-  const places = visiblePlaces(
-    map,
-    hidden,
-    viewport,
-    frame,
-    (name) => measure("place", name),
-    marks,
-    PLACE_LANDMARK_INSET,
-  );
-  return { places, names: placed };
+  pinned: MapLabel[] = [],
+  startZoom: number | null = null,
+): { places: MapLabel[]; names: MapLabel[] } {
+  const view = layoutViewport(bucket, startZoom);
+  const avoid = pinned.map((p) => labelAt(p, view, frame));
+  const placed = mapNames(map, view, frame, target, names, (name) => measure("station", name), avoid);
+  const marks = [
+    { c: toScreen(view, frame, target), diameter: mapMetrics.target },
+    ...placed.map((p) => p.rect),
+    ...avoid,
+  ];
+  const places = visiblePlaces(map, hidden, view, frame, (name) => measure("place", name), marks);
+  return { places: places.map((p) => fixed(p, view, frame)), names: placed.map((p) => fixed(p, view, frame)) };
 }
 
 // ---------- Edge roundels on the network's map (spec 057 N11) ----------
@@ -879,8 +953,10 @@ export function mapCardRoundels(
     own,
     [],
   );
-  const labels = mapCardLabels(map, hidden, start, frame, measure, target, names, served);
-  const taken = [...served.map(roundelRect), ...labels.names.map((n) => n.rect), ...labels.places.map((p) => p.rect)];
+  const pinned = served.map((r) => roundelLabel(r, start, frame));
+  const labels = mapCardLabels(map, hidden, zoomBucket(start.zoom), frame, measure, target, names, pinned, start.zoom);
+  const drawn = [...labels.names, ...labels.places].map((label) => labelAt(label, start, frame));
+  const taken = [...served.map(roundelRect), ...drawn];
   const others = edgeRoundels(
     scene,
     lines.filter((l) => !own.includes(l.line)),
