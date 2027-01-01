@@ -434,6 +434,7 @@ jobs:
             tests: >-
               -only-testing:LaCarteUITests/StudyMilestonesUITests
               -only-testing:LaCarteUITests/StudyAnswerAlignUITests
+              -only-testing:LaCarteUITests/PersonDescriptionUITests
               -only-testing:LaCarteUITests/LogoUITests
               -only-testing:LaCarteUITests/CardFontUITests/testCardFont_study_light
           - name: connect-ai-agents
@@ -501,6 +502,7 @@ jobs:
               -skip-testing:LaCarteUITests/ThemeUITests
               -skip-testing:LaCarteUITests/ReportUITests
               -skip-testing:LaCarteUITests/StudyAnswerAlignUITests
+              -skip-testing:LaCarteUITests/PersonDescriptionUITests
               -skip-testing:LaCarteUITests/LogoUITests
               -skip-testing:LaCarteUITests/StudyMilestonesUITests
               -skip-testing:LaCarteUITests/RefreshUITests

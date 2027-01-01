@@ -380,7 +380,7 @@ A class or test split out of its class is named by its tests.
 | study-menu | StudyMenu without `doubleTapNeverOpensFullMenu` 14.8, StudyLengths 7.4 | 22.2 |
 | ratings | Ratings 14.9, Deck `testDeckLabels_*` 6.3, StudyMenu `doubleTapNeverOpensFullMenu` 2.2 | 23.4 |
 | theme-report | Theme without `forcedSchemesAndBackToSystem` 8.4, Report 16.1 | 24.5 |
-| study-logo | StudyAnswerAlign 8.1, StudyMilestones 5.4, Logo 4.3, CardFont `study_light` 3.9 | 21.7 |
+| study-logo | StudyAnswerAlign 8.1, StudyMilestones 5.4, Logo 4.3, CardFont `study_light` 3.9, PersonDescription ≈ 2 (estimate, spec 063) | ≈ 23.7 |
 | connect-ai-agents | ConnectAI `codingAgentGuidesAndToken_*_{light,dark}` 19.4, Activity 4.9 | 24.3 |
 | connect-ai-guides | ConnectAI, the other tests 17.4, CardFont `settingsControlsLiveAndRelaunch` 5.2 | 22.6 |
 | settings-tokens | Settings without `testSettings_reminder*` 13.0, AccessTokens 6.4, Transit without `studyStrips` 3.8 | 23.2 |

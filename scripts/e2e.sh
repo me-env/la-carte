@@ -129,6 +129,7 @@ DEFAULT_ONLY=(
   "-only-testing:LaCarteUITests/InstantFrameUITests/testInstantFrame_resume_liveAPI"
   "-only-testing:LaCarteUITests/NotesUITests/testNoteEditor_personCreateDelete_liveAPI"
   "-only-testing:LaCarteUITests/NotesUITests/testNotesStudy_unreachablePhoto_liveAPI"
+  "-only-testing:LaCarteUITests/PersonDescriptionUITests/testPersonDescription_studyKeepsRaw_liveAPI"
   "-only-testing:LaCarteUITests/RerateUITests/testRerate_rateBackRerate_liveAPI"
   "-only-testing:LaCarteUITests/ReportUITests/testReport_dropCard_liveAPI"
   "-only-testing:LaCarteUITests/PlaceMapUITests/testPlace_importedPlace_liveAPI"
