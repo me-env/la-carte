@@ -2,7 +2,7 @@ import DesignSystem
 import SwiftUI
 
 /// Every map card's stage (spec 061 N1): one block, the title box, `placeMapGap`, the map, `placeAnswerGap`, the answer
-/// box, centred in the stage and lifted `placeOpticalLift`, at least `placeTitleHeadroom` under its top. Both boxes have
+/// box, centred in the stage, at least `placeTitleHeadroom` under its top. Both boxes have
 /// fixed heights (their worst case, N2, N3), so the map's band and the result line sit at the same y on every map card
 /// (N10). A map shorter than its band (049's square) sits at the band's bottom and the title follows it down, so the
 /// title still hugs the map (N14); unless `pinsMapTop`: a 052 card's fallback square sits at the band's top, so nothing
@@ -42,13 +42,13 @@ struct MapCardStage: Layout {
 
   /// The block's top in the stage and the map band's height: what the stage leaves once both boxes, both gaps and
   /// `placeTitleHeadroom` over the title are whole, between `mapCardMinHeight` and `mapCardHeight` (spec 061 N12:
-  /// 455.3 on an iPhone 17 Pro). The block is centred and lifted, never closer than the headroom to the stage's top;
-  /// past the minimum it starts `Spacing.m` under it.
+  /// 455.3 on an iPhone 17 Pro). The block is centred, never closer than the headroom to the stage's top; when only
+  /// the minimum map fits, the headroom gives way first so the block stays whole; under it, it starts `Spacing.m` down.
   static func block(stage: CGFloat, title: CGFloat, answer: CGFloat) -> (top: CGFloat, map: CGFloat) {
     let headroom = Theme.Station.placeTitleHeadroom
     let room = stage - title - answer - Theme.Station.placeMapGap - Theme.Station.placeAnswerGap
     let map = min(max(room - headroom, Theme.Station.mapCardMinHeight), Theme.Station.mapCardHeight)
-    guard room - headroom >= Theme.Station.mapCardMinHeight else { return (Theme.Spacing.m, map) }
-    return (max((room - map) / 2 - Theme.Station.placeOpticalLift, headroom), map)
+    guard room >= Theme.Station.mapCardMinHeight else { return (Theme.Spacing.m, map) }
+    return (max((room - map) / 2, min(headroom, room - map)), map)
   }
 }

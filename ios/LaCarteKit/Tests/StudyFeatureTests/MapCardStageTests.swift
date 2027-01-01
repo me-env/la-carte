@@ -5,8 +5,8 @@ import Testing
 
 @testable import StudyFeature
 
-/// Spec 061 N1, N12: every map card's block (title box, 24, map, 24, answer box) is centred in the stage and lifted 8,
-/// at least 20 under the stage's top, the map what the stage leaves, between 240 (AC 7) and 520.
+/// Spec 061 N1, N12: every map card's block (title box, 24, map, 24, answer box) is centred in the stage, at least 20
+/// under the stage's top, the map what the stage leaves, between 240 (AC 7) and 520.
 struct MapCardStageTests {
   /// An iPhone 17 Pro's stage as laid out (y 122–766: 16 under the top bar, 16 over the action row), and its boxes at
   /// the default text size, as the UI tests measure them: the title box the name row (40.67), 16 and the 44 pt roundel
@@ -24,12 +24,12 @@ struct MapCardStageTests {
     #expect(abs(block.top + Self.title + 24 + block.map + 24 + Self.answer - Self.stage) < 1e-9)
   }
 
-  /// N12: a taller stage (a Pro Max) caps the map at 520 and centres the block, lifted.
+  /// N12: a hypothetical tall stage (taller than any iPhone's) caps the map at 520 and centres the block.
   @Test func aTallStageCapsTheMap() {
     let block = MapCardStage.block(stage: 800, title: Self.title, answer: Self.answer)
     #expect(block.map == Theme.Station.mapCardHeight)
     let height = Self.title + 24 + block.map + 24 + Self.answer
-    #expect(abs(block.top + height / 2 - (800 / 2 - Theme.Station.placeOpticalLift)) < 1e-9)
+    #expect(abs(block.top + height / 2 - 800 / 2) < 1e-9)
   }
 
   @Test func aShortStageShrinksTheMapToKeepBothBoxesWhole() {
@@ -38,21 +38,31 @@ struct MapCardStageTests {
     #expect(block.top == Theme.Station.placeTitleHeadroom)
   }
 
+  /// AC 7: with room for a 240 map but not for the headroom too (room 250), the headroom gives way: the block ends at
+  /// the stage's bottom instead of overflowing it.
+  @Test func aShortStageGivesUpHeadroomBeforeOverflowing() {
+    let block = MapCardStage.block(stage: 100 + 50 + 48 + 250, title: 100, answer: 50)
+    #expect(block.map == Theme.Station.mapCardMinHeight)
+    #expect(block.top == 10)
+  }
+
   /// Over third-of-a-point stages and boxes: whenever 240 fits, the block is whole inside the stage, at least 20 under
-  /// its top, and centred lifted unless that would put it closer.
+  /// its top when the headroom fits too, and centred unless that would put it closer.
   @Test func everyFittingStageCentresTheBlock() {
-    let (lift, headroom) = (Theme.Station.placeOpticalLift, Theme.Station.placeTitleHeadroom)
+    let headroom = Theme.Station.placeTitleHeadroom
     for step in 0...960 {
       let stage = 400 + CGFloat(step) / 3
       for title in [60 + 1.0 / 3, 89, 95 + 2.0 / 3, 120 + 1.0 / 3] {
         for answer in [20, 20 + 1.0 / 3, 46 + 2.0 / 3] {
-          guard stage - title - answer - 48 - headroom >= Theme.Station.mapCardMinHeight else { continue }
+          let room = stage - title - answer - 48
+          guard room >= Theme.Station.mapCardMinHeight else { continue }
           let block = MapCardStage.block(stage: stage, title: title, answer: answer)
           let height = title + 48 + block.map + answer
           #expect(block.map >= Theme.Station.mapCardMinHeight && block.map <= Theme.Station.mapCardHeight)
-          #expect(block.top >= headroom && block.top + height <= stage + 1e-9, "\(stage), \(title), \(answer)")
-          if (stage - height) / 2 >= headroom + lift {
-            #expect(abs(block.top + height / 2 - (stage / 2 - lift)) < 1e-9, "\(stage), \(title), \(answer)")
+          #expect(block.top >= min(headroom, stage - height), "\(stage), \(title), \(answer)")
+          #expect(block.top + height <= stage + 1e-9, "\(stage), \(title), \(answer)")
+          if (stage - height) / 2 >= headroom {
+            #expect(abs(block.top + height / 2 - stage / 2) < 1e-9, "\(stage), \(title), \(answer)")
           }
         }
       }
