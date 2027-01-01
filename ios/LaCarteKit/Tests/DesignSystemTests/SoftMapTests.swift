@@ -136,7 +136,8 @@ struct SoftMapTests {
         answer: mark(a, Theme.Station.mapTarget), pick: mark(p, Theme.Station.placeSelected)
       )
       // Spec 065 decision 3: no clear-area test for the names; one may run into the fade.
-      _ = try [#require(labels.answer), #require(labels.pick)]
+      let sides = try #require(labels.sides)
+      _ = try #require(sides.pick)
     }
   }
 

@@ -25,6 +25,8 @@ public struct PlaceMap: View {
   /// The map left its start view: a station map card's roundels are gone for the rest of the card, and a new frame
   /// size no longer restarts it.
   @State private var hasMoved: Bool
+  /// The start view at the current frame size and fades, from `start(_:)`: a place card's sorts every station.
+  @State private var startView: Viewport?
   @State private var reveal = RevealStart()
   @State private var cache = BaseCache()
   @State private var roundelCache = RoundelCache()
@@ -107,7 +109,7 @@ public struct PlaceMap: View {
     }
     .onChange(of: viewport) {
       reveal.track(viewport)
-      guard !hasMoved, let start = start(viewport.size), viewport.hasMoved(from: start) else { return }
+      guard !hasMoved, let startView, viewport.hasMoved(from: startView) else { return }
       withAnimation(reduceMotion ? nil : Theme.Motion.standard) { hasMoved = true }
     }
     .dynamicTypeSize(textSize)
@@ -118,7 +120,8 @@ public struct PlaceMap: View {
   /// leaves it.
   private func relayout() {
     viewport.insets = insets
-    let start = hasMoved ? nil : start(viewport.size)
+    startView = start(viewport.size)
+    let start = hasMoved ? nil : startView
     if answer == nil, let start {
       viewport = start
     } else if answer == nil || reveal.hasMoved {
@@ -164,14 +167,13 @@ public struct PlaceMap: View {
     _ textSize: DynamicTypeSize, target: Int?, roundels: [PlaceLabel], measure: StationMap.Layout.Measure
   ) -> Labels {
     guard viewport.fittedScale > 0 else { return Labels() }
-    let layout = viewport.labelLayout(start: answer == nil ? start(viewport.size) : reveal.settled ?? start(viewport.size))
     let key = LabelCache.Key(
-      version: map.version, layout: layout, textSize: textSize, target: target, names: names, answer: index(answer),
-      pick: index(pick), hidden: hiddenPlaces, roundels: roundels
+      map: map, viewport: viewport, start: reveal.settled ?? startView, textSize: textSize, target: target,
+      names: names, answer: index(answer), pick: index(pick), hidden: hiddenPlaces, roundels: roundels
     )
     return labelCache.labels(key) {
       PlaceMap.drawnLabels(
-        map, layout: layout, target: target, names: names, answer: index(answer), pick: index(pick),
+        map, layout: key.layout, target: target, names: names, answer: index(answer), pick: index(pick),
         hidden: hiddenPlaces, roundels: roundels, measure: measure
       )
     }
@@ -185,7 +187,7 @@ public struct PlaceMap: View {
     _ textSize: DynamicTypeSize, measure: StationMap.Layout.Measure
   ) -> (roundels: [StationMap.Layout.Roundel], avoided: [PlaceLabel], view: Viewport?) {
     if let card {
-      guard let start = start(viewport.size), let target = index(card.stations.first?.name) else { return ([], [], nil) }
+      guard let start = startView, let target = index(card.stations.first?.name) else { return ([], [], nil) }
       let (served, others) = roundelCache.roundels(start, textSize: textSize) {
         PlaceMap.cardRoundels(
           map, card: card, target: target, names: names, hidden: hiddenPlaces, viewport: start, measure: measure
@@ -521,6 +523,22 @@ extension PlaceMap {
       return labels
     }
   }
+}
+
+extension PlaceMap.LabelCache.Key {
+  /// The key at `viewport`: its zoom bucket's layout view (`start`'s bucket at `start`'s zoom), never its centre.
+  init(
+    map: NetworkMap, viewport: PlaceMap.Viewport, start: PlaceMap.Viewport?, textSize: DynamicTypeSize, target: Int?,
+    names: [Int], answer: Int?, pick: Int?, hidden: [String], roundels: [PlaceMap.PlaceLabel]
+  ) {
+    self.init(
+      version: map.version, layout: viewport.labelLayout(start: start), textSize: textSize, target: target,
+      names: names, answer: answer, pick: pick, hidden: hidden, roundels: roundels
+    )
+  }
+}
+
+extension PlaceMap {
 
   /// A scroll view's pinch, pan, momentum and rubber-banding, without its drawing: an empty content view zooms, and
   /// its zoom and offset come back as the viewport the `Drawing` draws, so strokes stay crisp and constant in width.

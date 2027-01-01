@@ -284,12 +284,13 @@ struct PlaceMapViewportTests {
     let size = CGSize(width: 60, height: 14)
     let answer = PlaceMap.LabelMark(center: CGPoint(x: 200, y: 200), diameter: 26, size: size)
     func labels(_ m: NetworkMap, marks: [CGRect] = [], answer: PlaceMap.LabelMark?) -> (
-      places: [String], answer: CGRect?, pick: CGRect?
+      places: [String], answer: CGRect?
     ) {
       let l = PlaceMap.placeLabels(
         m, hidden: [], viewport: Self.three, measure: Self.measure, answer: answer, pick: nil, marks: marks
       )
-      return (l.places.map(\.name), l.answer, l.pick)
+      let name = answer.flatMap { answer in l.sides.map { PlaceMap.labelRect(answer, $0.answer) } }
+      return (l.places.map(\.name), name)
     }
     // A landmark where the answer's right-side name would go: the name goes left, the landmark stays.
     let right = Self.tiny(["R": CGPoint(x: 260, y: 200)])
@@ -306,7 +307,7 @@ struct PlaceMapViewportTests {
     #expect(b.places == ["L", "U", "D"])
     // Hidden: no names, landmarks clear a drawn mark.
     let c = labels(right, marks: [PlaceMap.markRect(center: CGPoint(x: 260, y: 200), diameter: 22)], answer: nil)
-    #expect(c.places == [] && c.answer == nil && c.pick == nil)
+    #expect(c.places == [] && c.answer == nil)
   }
 
   /// Châtelet's revealed name, answered at 16× (centred on it) in a frame, and its view's tracks.
@@ -323,7 +324,7 @@ struct PlaceMapViewportTests {
       map, hidden: [], viewport: viewport, measure: { measure.place($0.uppercased()) }, answer: answer,
       pick: nil
     )
-    return (answer, labels.answer, PlaceMap.trackSegments(map, viewport))
+    return (answer, labels.sides.map { PlaceMap.labelRect(answer, $0.answer) }, PlaceMap.trackSegments(map, viewport))
   }
 
   /// The length of track (each segment within the box grown by its half casing) under a box.

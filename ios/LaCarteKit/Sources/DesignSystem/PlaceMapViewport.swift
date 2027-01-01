@@ -452,10 +452,10 @@ extension PlaceMap {
   nonisolated static func placeLabels(
     _ map: NetworkMap, hidden: [String], viewport: Viewport, measure: (String) -> CGSize,
     answer: LabelMark?, pick: LabelMark?, marks drawn: [CGRect] = []
-  ) -> (places: [PlaceLabel], answer: CGRect?, pick: CGRect?, sides: RevealSides?) {
+  ) -> (places: [PlaceLabel], sides: RevealSides?) {
     let marks = [answer?.box, pick?.box].compactMap(\.self) + drawn
     let candidates = visiblePlaces(map, hidden: hidden, viewport: viewport, measure: measure, marks: marks)
-    guard let answer else { return (candidates, nil, nil, nil) }
+    guard let answer else { return (candidates, nil) }
     let sides = revealSides(
       answer: answer, pick: pick, in: nil, tracks: trackSegments(map, viewport),
       landmarks: candidates.map { $0.box(in: viewport) }
@@ -464,7 +464,7 @@ extension PlaceMap {
     let pickBox = pick.flatMap { mark in sides.pick.map { labelRect(mark, $0) } }
     let nameBoxes = [answerBox] + (pickBox.map { [$0] } ?? [])
     let places = candidates.filter { isClear($0.box(in: viewport), of: nameBoxes) }
-    return (places, answerBox, pickBox, sides)
+    return (places, sides)
   }
 
   /// Step 2 for one name: the first side by the tiers of the rule.

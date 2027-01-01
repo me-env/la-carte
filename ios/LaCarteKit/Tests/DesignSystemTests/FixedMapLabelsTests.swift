@@ -216,17 +216,35 @@ struct FixedMapLabelsTests {
     }
   }
 
+  static func key(_ view: Viewport, start: Viewport? = nil) -> PlaceMap.LabelCache.Key {
+    PlaceMap.LabelCache.Key(
+      map: map, viewport: view, start: start, textSize: .large, target: nil, names: [], answer: nil, pick: nil,
+      hidden: [], roundels: []
+    )
+  }
+
+  /// AC 10: the cache key takes the view's zoom step, never its centre.
+  @Test func theLabelKeyIgnoresTheCentre() {
+    var a = Self.phone
+    a.zoom = 4
+    a.center = Self.unit("Châtelet")
+    var b = a
+    b.center = Self.unit("Nation")
+    #expect(Self.key(a) == Self.key(b))
+    #expect(Self.key(a, start: Self.fourX) == Self.key(b, start: Self.fourX))
+    var c = a
+    c.zoom = 6
+    #expect(Self.key(a) != Self.key(c))
+  }
+
   /// AC 10: a pan and a pinch within the bucket lay the labels out once; the next bucket once more.
   @Test func labelsAreLaidOutOncePerBucket() {
     let cache = PlaceMap.LabelCache()
     func draw(_ view: Viewport) {
-      let key = PlaceMap.LabelCache.Key(
-        version: Self.map.version, layout: view.labelLayout(), textSize: .large, target: nil, names: [],
-        answer: nil, pick: nil, hidden: [], roundels: []
-      )
+      let key = Self.key(view)
       _ = cache.labels(key) {
         PlaceMap.drawnLabels(
-          Self.map, layout: view.labelLayout(), target: nil, names: [], answer: nil, pick: nil, hidden: [], roundels: [],
+          Self.map, layout: key.layout, target: nil, names: [], answer: nil, pick: nil, hidden: [], roundels: [],
           measure: Self.measure
         )
       }
