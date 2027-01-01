@@ -484,7 +484,7 @@ describe("the soft frame (spec 057)", () => {
 describe("the start zoom and the revealed roundels (spec 057 N13, N15; ACs 15, 17)", () => {
   const roundels = () => screen.queryAllByTestId("study.place.roundel").map((el) => el.textContent?.trim());
 
-  it("starts on the stations' central box (061 N13): Zoom 193% on a 390 × 468 phone frame, 183% on a 640 × 246 laptop one, the same for every target", async () => {
+  it("starts on the stations' central box (061 N13): Zoom 193% on a 390 × 468 phone frame, the base's width fill (246%) on a 640 × 246 laptop one, the same for every target", async () => {
     start.real = true;
     frame = { width: 390, height: 468 };
     await shown([chatelet]);
@@ -499,7 +499,7 @@ describe("the start zoom and the revealed roundels (spec 057 N13, N15; ACs 15, 1
     cleanup();
     frame = { width: 640, height: 246 };
     await shown([chatelet]);
-    expect(place().getAttribute("data-value")).toBe("Zoom 183%");
+    expect(place().getAttribute("data-value")).toBe("Zoom 246%");
   });
 
   it("none on the front, none on a 1× reveal; a zoomed reveal labels the lines leaving the clear area, the answer's first, under the fades (061 N4)", async () => {
