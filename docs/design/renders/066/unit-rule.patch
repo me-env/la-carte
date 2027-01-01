@@ -1,0 +1,41 @@
+--- a/web/src/lib/mapLabels.ts	2027-01-02 00:11:23
++++ b/web/src/lib/mapLabels.ts	2027-01-02 00:10:57
+@@ -231,28 +231,23 @@
+   room: LandmarkRoom,
+ ): (T & { marker: Rect; label: Rect | null })[] {
+   const fits = (r: Rect) => room.bounds === null || inside(r, room.bounds);
+-  const kept: (T & { marker: Rect })[] = [];
++  const dots = room.dots.map((d) => grow(d, PLACE_DOT_CLEARANCE));
++  const kept: (T & { marker: Rect; label: Rect })[] = [];
+   for (const spot of spots) {
+     const marker = markRect({ c: spot.c, diameter: LANDMARK_MARKER });
+-    if (fits(marker) && clearOf(marker, [...room.taken, ...kept.map((k) => k.marker)])) kept.push({ ...spot, marker });
+-  }
+-  const dots = room.dots.map((d) => grow(d, PLACE_DOT_CLEARANCE));
+-  const labels: Rect[] = [];
+-  return kept.map((landmark) => {
+-    const others = kept.filter((k) => k !== landmark).map((k) => k.marker);
+-    const order = room.ring ? sidesAway(landmark.c, room.ring, landmarkSides) : landmarkSides;
++    const taken = [...room.taken, ...kept.flatMap((k) => [k.marker, k.label])];
++    if (!fits(marker) || !clearOf(marker, taken)) continue;
++    const order = room.ring ? sidesAway(spot.c, room.ring, landmarkSides) : landmarkSides;
+     const valid = order
+-      .map((side) => labelRect(landmark.c, LANDMARK_MARKER, landmark.size, side))
+-      .filter(
+-        (r) => fits(r) && !dots.some((d) => intersects(r, d)) && clearOf(r, [...room.taken, ...others, ...labels]),
+-      );
++      .map((side) => labelRect(spot.c, LANDMARK_MARKER, spot.size, side))
++      .filter((r) => fits(r) && !dots.some((d) => intersects(r, d)) && clearOf(r, taken));
+     const label =
+       valid.find((r) =>
+         room.tracks.every((s) => !segmentHitsRect(s.a, s.b, grow(r, s.halfWidth + LANDMARK_TRACK_ROOM))),
+       ) ?? leastTrack(valid, room.tracks);
+-    if (label) labels.push(label);
+-    return { ...landmark, label: label ?? null };
+-  });
++    if (label) kept.push({ ...spot, marker, label });
++  }
++  return kept;
+ }
+ 
+ /** The landmark glyph (spec 066, after SF Symbols' `building.columns.fill` at 9 pt bold): a pediment, four columns and
