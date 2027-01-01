@@ -5,7 +5,8 @@
 // Screens: signin-idle, signin-error, study-front, study-revealed, study-long, study-phrase, study-planet, study-compound,
 // study-person-front, study-person-revealed, study-person-caption, study-person-question, study-person-chain,
 // long answers (spec 042): study-basic-long-answer, study-basic-long-answer-layoutD, study-person-nophoto-description-long,
-// study-person-nophoto-description-short, study-person-photo-description; study-milestones, study-report, study-report-other, study-edit,
+// study-person-nophoto-description-short, study-person-photo-description; person descriptions shaped (spec 063):
+// study-063-<dash|list>-<desc-q|name-rev|nophoto-rev>; study-milestones, study-report, study-report-other, study-edit,
 // study-caughtup, study-empty, study-offline, study-shortcuts; deck-list, deck-search, deck-nomatch, deck-menu,
 // deck-empty, deck-offline, editor-new-basic, editor-new-person, editor-edit-person, editor-invalid, editor-discard,
 // editor-notfound; station cards (spec 039): study-strip-front, study-strip-revealed, study-strip-terminus,
@@ -124,6 +125,23 @@ function person(prompt: string[], description = "Wrote the first program"): Card
   const answer = ["photo", "name", "description"].filter((name) => !prompt.includes(name));
   return { ...card("p", "", ""), type: "person", prompt, answer, fields };
 }
+
+/** Spec 063: the iOS `personDescriptionShapes` fixtures, as the question, revealed under a photo, without a photo. */
+const shapes: Record<string, string> = {
+  dash:
+    "Head of Platform Partnerships, Northern Europe, Copenhagen. — Previously ran developer relations at " +
+    "Contoso (2019–2024) and co-founded a small analytics studio; joined Fabrikam in Sep 2025.",
+  list:
+    "Staff Engineer, Payments, Oslo. — Works on the ledger: refunds, payouts and reconciliation; runs the " +
+    "on-call rota; also mentors two new hires.",
+};
+const shapeScreens = Object.fromEntries(
+  Object.entries(shapes).flatMap(([name, text]) => [
+    [`study-063-${name}-desc-q`, () => study(store([person(["description"], text)]))],
+    [`study-063-${name}-name-rev`, () => study(store([person(["name"], text)]), (s) => s.reveal())],
+    [`study-063-${name}-nophoto-rev`, () => study(store([personNoPhoto(text)]), (s) => s.reveal())],
+  ]),
+);
 
 /** A person card without a photo (spec 042): name → description. */
 function personNoPhoto(description: string): Card {
@@ -589,6 +607,7 @@ const screens: Record<string, () => unknown> = {
   "study-phrase": () => study(store([phrase]), (s) => s.reveal()),
   "study-planet": () => study(store([planet]), (s) => s.reveal()),
   "study-compound": () => study(store([compound]), (s) => s.reveal()),
+  ...shapeScreens,
   "study-person-front": () => study(store([person(["photo"])])),
   "study-person-revealed": () => study(store([person(["photo"])]), (s) => s.reveal()),
   "study-person-caption": () => study(store([person(["photo"], longDescription)]), (s) => s.reveal()),

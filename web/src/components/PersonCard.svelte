@@ -2,10 +2,12 @@
   import {
     answerHint,
     descriptionRuns,
+    displayed,
     fitToWidestLine,
     leads,
     lineCount,
     paragraphs,
+    personDescription,
     promptTier,
     tierClass,
   } from "../lib/cardText";
@@ -41,6 +43,10 @@
   // `whitespace-nowrap` span (`descriptionRuns`); a word wider than the line still breaks, never clips. Each paragraph
   // is its own block (`paragraphs`): Chromium balances a block only up to its first newline.
   const cardStyle = getCardStyle();
+  // A description with a role line and details is shaped from its punctuation instead (spec 063): a centred headline
+  // over one line per sentence or "; " item. The measuring and leading below are for an unshaped one only.
+  const shape = $derived(personDescription(card.fields.description ?? ""));
+  const shapedPrompt = $derived(card.prompt.includes("description") && shape.headline !== null);
   const description = $derived(paragraphs(card.fields.description ?? "").map(descriptionRuns));
   const descriptionCaption = $derived(!card.prompt.includes("description") && rows.includes("photo"));
   let descriptionEl = $state<HTMLElement>();
@@ -119,6 +125,28 @@
     >
       <CardText text={card.fields.name ?? ""} weight="font-medium" />
     </p>
+  {:else if shape.headline}
+    <!-- Screen readers get the writer's own text once (AC 17); the shaped lines are for the eye only. -->
+    <div
+      class={[
+        "w-full max-w-card text-center text-balance wrap-break-word transition-colors",
+        isPrompt && revealed ? "text-ink-receded" : "text-ink",
+        !isPrompt && revealed && "animate-fade-in",
+      ]}
+      data-testid={testid}
+    >
+      <div class="flex flex-col items-center gap-4" aria-hidden="true">
+        {@render shapedLine(shape.headline, isPrompt ? "text-card-3" : "text-card-body", isPrompt)}
+        {#each shape.details as line, index (index)}
+          {@render shapedLine(
+            line,
+            isPrompt ? "text-card-body max-w-caption" : "text-card-caption max-w-caption",
+            false,
+          )}
+        {/each}
+      </div>
+      <span class="sr-only">{card.fields.description}</span>
+    </div>
   {:else}
     <p
       bind:this={descriptionEl}
@@ -137,6 +165,15 @@
         </span>{/each}
     </p>
   {/if}
+{/snippet}
+
+{#snippet shapedLine(line: string, classes: string, medium: boolean)}
+  {@const weight = medium ? "font-medium" : "font-normal"}
+  <span class={["block card-type", classes, weight]}>
+    {#each descriptionRuns(displayed(line)) as run, index (index)}{#if run.joined}<span class="whitespace-nowrap">
+          <CardText text={run.text} {weight} />
+        </span>{:else}<CardText text={run.text} {weight} />{/if}{/each}
+  </span>
 {/snippet}
 
 {#snippet answerHintText(classes: string)}
@@ -161,7 +198,8 @@
       {@render row(name)}
     {/each}
     {#if !revealed}
-      {@render answerHintText("")}
+      <!-- Under a shaped prompt the hint sits 40 px below (iOS xl, AC 13), so it doesn't read as one more line. -->
+      {@render answerHintText(shapedPrompt ? "mt-6" : "")}
     {/if}
   {/if}
 </div>

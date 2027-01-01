@@ -146,3 +146,80 @@ export function fitToWidestLine(el: HTMLElement, fit: boolean) {
   const width = widestLine(rects);
   if (width > 0) el.style.width = `${Math.ceil(width)}px`;
 }
+
+/** A person description shaped from its own punctuation (spec 063), a port of iOS `PersonDescription`: the part before
+ *  the first spaced dash (or, without one, the first sentence) is the headline, the rest is split into lines at "; "
+ *  and at sentence ends. `headline` null: the description stays one paragraph (short, the writer's own line breaks,
+ *  or no separator). */
+export type PersonShape = { headline: string | null; details: string[] };
+
+/** Longer than this, a first sentence isn't a role line. */
+export const headlineLimit = 80;
+/** Abbreviations whose period isn't a sentence end. */
+const abbreviations = new Set([
+  "mr", "mrs", "ms", "dr", "st", "jr", "sr", "inc", "ltd", "co", "vs", "no", "prof", "approx", "dept", "e.g", "i.e",
+]); // prettier-ignore
+
+export function personDescription(raw: string): PersonShape {
+  const none = { headline: null, details: [] };
+  const text = raw.trim();
+  if (length(text) <= shortLimit || /[\n\r\v\f\u0085\u2028\u2029]/.test(text)) return none;
+  let head: string;
+  let rest: string;
+  const dash = text.includes(" — ") ? " — " : text.includes(" – ") ? " – " : null;
+  if (dash) {
+    const at = text.indexOf(dash);
+    head = text.slice(0, at);
+    rest = text.slice(at + dash.length);
+  } else {
+    const all = sentences(text);
+    if (all.length < 2) return none;
+    head = all[0] ?? "";
+    rest = all.slice(1).join(" ");
+  }
+  head = trimmedEnds(head);
+  if (!head || length(head) > headlineLimit) return none;
+  const details = sentences(rest)
+    .flatMap((sentence) => sentence.split("; "))
+    .map(trimmedEnds)
+    .filter(Boolean);
+  return { headline: head, details };
+}
+
+/** Splits at ". " (also "! ", "? ") followed by an uppercase letter, unless the word before is an initial or an
+ *  abbreviation. Each sentence keeps its own punctuation. */
+export function sentences(text: string): string[] {
+  const result: string[] = [];
+  let start = 0;
+  for (let index = 0; index < text.length - 2; index++) {
+    const char = text.charAt(index);
+    if (!".!?".includes(char) || text[index + 1] !== " ") continue;
+    const word = (text.slice(start, index).split(" ").filter(Boolean).pop() ?? "").toLowerCase();
+    const isAbbreviation = char === "." && (length(word) === 1 || abbreviations.has(word));
+    const next = String.fromCodePoint(text.codePointAt(index + 2)!);
+    if (/\p{Lu}/u.test(next) && !isAbbreviation) {
+      result.push(text.slice(start, index + 1));
+      start = index + 2;
+      index = start - 1;
+    }
+  }
+  result.push(text.slice(start));
+  return result.map((sentence) => sentence.trim()).filter(Boolean);
+}
+
+/** Trims spaces and stray punctuation at both ends (a list dash, a dangling comma or colon, a lone "-"); the writer's
+ *  full stops, ellipses and inner punctuation stay. */
+export function trimmedEnds(text: string): string {
+  return text.replace(/^[\s,;:\-–—]+|[\s,;:\-–—]+$/gu, "");
+}
+
+/** A line as drawn: a lowercase first word gets a capital (one with a capital inside, "iOS", stays), and a line not
+ *  ending in . ! ? … or : gets a full stop. Display only: the stored text and the aria-label keep the writer's text. */
+export function displayed(line: string): string {
+  const firstWord = line.split(/\s/)[0] ?? "";
+  const first = String.fromCodePoint(line.codePointAt(0) ?? 32);
+  let shown = line;
+  if (/\p{Ll}/u.test(first) && !/\p{Lu}/u.test(firstWord)) shown = first.toUpperCase() + line.slice(first.length);
+  const last = [...shown].pop();
+  return last && !".!?…:".includes(last) ? `${shown}.` : shown;
+}
