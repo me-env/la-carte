@@ -411,6 +411,54 @@ final class StationMapUITests: XCTestCase {
     }
   }
 
+  /// Spec 065 AC 3, 4: Châtelet's 052 card at its start view (roundels, names), then the target dragged to each edge
+  /// (right, left, back, down, up: 30 pt off the frame's edge) and back, then zoomed in one step and dragged so the
+  /// names near the target cross the right edge. The target's measured delta is each pan: QA shifts the shot before by it
+  /// and compares (`qa/tools/rigid-shift.py`, fades left out), so a name that hops side, appears or vanishes on a pan
+  /// shows as a blob; start → first move may differ only by the roundels (they go on the first move, 057 N11).
+  @MainActor
+  func testStationMap_panLabelsFixed() {
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = launch(api: .mockStationMap)
+      skipPlaceCards(app)
+      waitForAnswer(app, "?")
+      let map = el(app, "study.map")
+      XCTAssertTrue(poll(timeout: 10) { self.zoom(app) != nil }, "study.map has no zoom value: not the zoomable map")
+      Thread.sleep(forTimeInterval: 0.8)
+      let f = map.frame
+      var last = view(app)
+      note("065 \(appearance == .dark ? "dark" : "light") frame \(f), start \(last)")
+      snapshot("stationmap-pan-start", appearance: appearance)
+      let w = f.width / 2 - 30, h = f.height / 2 - 30
+      func pan(_ name: String, _ d: CGVector) {
+        drag(app, from: CGPoint(x: f.midX - d.dx / 2, y: f.midY - d.dy / 2), by: d)
+        Thread.sleep(forTimeInterval: 1.0)
+        let now = view(app)
+        note("065 pan \(name) \(d): target \(last.target) → \(now.target), delta (\(now.target.x - last.target.x), "
+             + "\(now.target.y - last.target.y)), zoom \(now.zoom)")
+        XCTAssertEqual(now.zoom, last.zoom, "\(name): a pan changed the zoom")
+        assertStillHidden(app, "pan \(name)")
+        last = now
+        snapshot("stationmap-pan-\(name)", appearance: appearance)
+      }
+      pan("right", CGVector(dx: w, dy: 0))
+      pan("left", CGVector(dx: -2 * w, dy: 0))
+      pan("centre", CGVector(dx: w, dy: 0))
+      pan("down", CGVector(dx: 0, dy: h))
+      pan("up", CGVector(dx: 0, dy: -2 * h))
+      pan("back", CGVector(dx: 0, dy: h))
+      // One zoom step in, then the target toward the right edge: names around it cross the edge.
+      map.pinch(withScale: 1.6, velocity: 1)
+      Thread.sleep(forTimeInterval: 1.0)
+      last = view(app)
+      note("065 zoomed: \(last)")
+      snapshot("stationmap-pan-zoomed", appearance: appearance)
+      pan("edge", CGVector(dx: f.maxX - 60 - last.target.x, dy: 0))
+      app.terminate()
+    }
+  }
+
   /// Spec 061 + 038 (as `PlaceMapUITests.testPlace_edgeSwipeOverFullWidthMap`): the 052 zoomable map now spans the
   /// screen, but a left-edge swipe over it, zoomed in (where any other drag pans), is still the back swipe: the past
   /// card (Châtelet's place card), not a pan of the map under the finger.
