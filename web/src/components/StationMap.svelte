@@ -11,7 +11,6 @@
     mapMetrics as m,
     mapStrokes,
     pathData,
-    placeText,
     point,
     polylineData,
     type Size,
@@ -19,13 +18,15 @@
     unitOf,
   } from "../lib/transitMap";
   import { shapeCityBase } from "../lib/geoShape";
+  import { LANDMARK_GLYPH } from "../lib/mapLabels";
+  import LandmarkMarker from "./LandmarkMarker.svelte";
   import type { TransitMap } from "../lib/types";
 
   // A station map (spec 049 "Design notes"): one inline SVG square, drawn at its side on screen, 1 unit = 1 px (spec 061
   // N14: the positions scale with the side, labels, dots, strokes and roundels keep their size; 340 until measured).
-  // Bottom up: parks, roads, water (flat, shaped at the square's scale, spec 057 N6), the lines' casing then their strokes, dots (all faded over the outer
-  // 40 px of screen at any drawn size, `featherShare`, by two nested masks, specs 057 N14, 061 N4), roundels,
-  // neighbour labels, places; no corner credit (the Study menu and the station view carry it). `ask` lines: no strokes or roundels on the front,
+  // Bottom up: parks, roads, water (flat, shaped at the square's scale, spec 057 N6), the lines' casing then their strokes,
+  // landmark markers (spec 066), dots (all faded over the outer 40 px of screen at any drawn size, `featherShare`, by two
+  // nested masks, specs 057 N14, 061 N4), roundels, neighbour labels, landmark labels; no corner credit (the Study menu and the station view carry it). `ask` lines: no strokes or roundels on the front,
   // every dot the same neutral ring; on reveal they fade in and dots on none of the lines recede. Labels come from one
   // layout per payload and side (`layoutMap`), measured here with `getBBox()` at 1 unit = 1 px, so both faces have the
   // same labels in the same places. Line colours are SVG attributes (data); everything else is a token class.
@@ -41,11 +42,11 @@
     ...map.stations.flatMap((s, i) =>
       i > 0 && s.inside && s.name !== null ? [{ kind: "station" as const, text: s.name }] : [],
     ),
-    ...map.base.places.map((place) => ({ kind: "place" as const, text: placeText(place.name) })),
+    ...map.base.places.map((place) => ({ kind: "place" as const, text: place.name })),
   ]);
   const textClass: Record<TextKind, string> = {
     station: "text-footnote",
-    place: "text-caption2 font-semibold tracking-map-place",
+    place: "text-footnote font-semibold",
   };
   const halo = "stroke-background";
 
@@ -91,6 +92,7 @@
   {@attach measureSide}
 >
   <defs>
+    <path id="{id}-landmark" d={LANDMARK_GLYPH} />
     {#each [["h", "1", "0"], ["v", "0", "1"]] as [axis, x2, y2] (axis)}
       {@const f = featherShare(side)}
       <linearGradient id="{id}-{axis}" x1="0" y1="0" {x2} {y2}>
@@ -105,7 +107,7 @@
   </defs>
 
   <g aria-hidden="true">
-    <!-- Faded: the base map, the casing, the strokes, the dots. -->
+    <!-- Faded: the base map, the casing, the strokes, the landmark markers, the dots. -->
     <g mask="url(#{id}-mask-v)">
       <g mask="url(#{id}-mask-h)">
         {#each base.parks as rings, i (i)}
@@ -148,6 +150,14 @@
             {/each}
           </g>
         {/if}
+        {#each layout?.landmarks ?? [] as landmark (landmark.text)}
+          <LandmarkMarker
+            c={{ x: landmark.marker.x + landmark.marker.width / 2, y: landmark.marker.y + landmark.marker.height / 2 }}
+            glyph="#{id}-landmark"
+            paper="background"
+            testid="study.map.placeMarker"
+          />
+        {/each}
         {#each map.stations as station, i (i)}
           {#if station.inside}
             {@const c = point(station.x, station.y, side)}
@@ -199,19 +209,25 @@
           {/each}
         </g>
       {/if}
-      {#each layout.labels as label, i (i)}
+      {#snippet text(kind: TextKind, value: string, rect: { x: number; y: number; height: number }, testid: string)}
         <text
-          class={[textClass[label.kind], halo, label.kind === "place" ? "fill-ink-receded" : "fill-ink"]}
-          x={label.rect.x}
-          y={label.rect.y + label.rect.height / 2}
+          class={[textClass[kind], halo, kind === "place" ? "fill-map-landmark" : "fill-ink"]}
+          x={rect.x}
+          y={rect.y + rect.height / 2}
           dominant-baseline="central"
           paint-order="stroke"
           stroke-width={2 * m.halo}
           stroke-linejoin="round"
-          data-testid={label.kind === "place" ? "study.map.place" : "study.map.label"}
+          data-testid={testid}
         >
-          {label.text}
+          {value}
         </text>
+      {/snippet}
+      {#each layout.labels as label, i (i)}
+        {@render text("station", label.text, label.rect, "study.map.label")}
+      {/each}
+      {#each layout.landmarks as landmark (landmark.text)}
+        {@render text("place", landmark.text, landmark.label, "study.map.place")}
       {/each}
     {/if}
   </g>

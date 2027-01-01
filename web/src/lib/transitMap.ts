@@ -4,6 +4,7 @@
 // window (`Transit.map`); this only lays it out.
 
 import { isCapsule } from "./transit";
+import { LANDMARK_RING_ROOM, placeLandmarks, type TrackSegment } from "./mapLabels";
 import type { MapEdge, MapStation, TransitLine, TransitMap } from "./types";
 
 /** The sizes in px (design notes: the same numbers as iOS `Theme.Station`). The square is drawn at its side on screen,
@@ -39,12 +40,10 @@ export const mapMetrics = {
   /** Its own lines may still pass above or below a first or last letter: this many label heights of the box's top and
    *  bottom are not the letter's body. */
   labelEndInset: 0.2,
-  placeLimit: 3,
-  /** A station name's text box or a place's whole box keeps this far from the square's edge, out of the fade's outer
-   *  part (spec 061 N5), else it is dropped. The name's halo stroke is not counted: N5 is measured on the text's own
-   *  box (the browser's getBoundingClientRect). */
+  /** A station name's text box, a landmark's marker and its label keep this far from the square's edge, out of the
+   *  fade's outer part (spec 061 N5; spec 066 decision 3), else the name, the marker or that label side is dropped. The
+   *  name's halo stroke is not counted: N5 is measured on the text's own box (the browser's getBoundingClientRect). */
   edgeInset: 24,
-  placeShift: 12,
   road: 3,
   /** A lines card's dot on none of the drawn lines, once revealed. */
   offLineDot: 0.3,
@@ -71,7 +70,7 @@ export interface Size {
   height: number;
 }
 
-/** What a text measures: a neighbour's name or a place (already uppercased). */
+/** What a text measures: a neighbour's name or a landmark's. */
 export type TextKind = "station" | "place";
 export type Measure = (text: string, kind: TextKind) => Size;
 
@@ -163,11 +162,17 @@ export function dotDiameter(map: TransitMap, index: number, linesAt: Map<number,
   return (linesAt.get(index)?.length ?? 0) > 1 ? mapMetrics.interchange : mapMetrics.dot;
 }
 
+/** A neighbour's name. */
 export interface MapLabel {
-  kind: "station" | "place";
-  /** As drawn: a place is uppercased. */
   text: string;
   rect: Rect;
+}
+
+/** A landmark (spec 066): its marker's box on its point, its name's box beside it. */
+export interface MapLandmark {
+  text: string;
+  marker: Rect;
+  label: Rect;
 }
 
 export interface MapRoundel {
@@ -179,6 +184,7 @@ export interface MapRoundel {
 export interface MapLayout {
   roundels: MapRoundel[];
   labels: MapLabel[];
+  landmarks: MapLandmark[];
 }
 
 // Rect helpers, with CGRect's semantics so the rules read as on iOS.
@@ -401,9 +407,9 @@ export function edgeRoundels(scene: RoundelScene, lines: TransitLine[], served: 
   return placed;
 }
 
-/** Places a map's roundels, neighbour labels and places, in priority order (spec 057 N11): the target, the asked
- *  station's roundels, neighbours nearest the target first, at most `placeLimit` places nearest first, then the other
- *  lines' roundels. A later item never moves an earlier one; one that fits nowhere is dropped (049 AC 24).
+/** Places a map's roundels, neighbour labels and landmarks, in priority order (spec 057 N11): the target, the asked
+ *  station's roundels, neighbours nearest the target first, the landmarks in server order (spec 066, `placeLandmarks`:
+ *  one at a time, marker and label or neither, all inside the square inset by `edgeInset`), then the other lines' roundels. A later item never moves an earlier one; one that fits nowhere is dropped (049 AC 24).
  *  `drawn` is the square's side on screen (px; 0 = not measured, taken at 340), as iOS `Layout`'s `side`: the layout is
  *  in its px, the positions scale with it, the sizes (labels, dots, roundels, insets) don't (spec 061 N5, N14). */
 export function layoutMap(map: TransitMap, measure: Measure, drawn = 0): MapLayout {
@@ -615,60 +621,29 @@ export function layoutMap(map: TransitMap, measure: Measure, drawn = 0): MapLayo
       if (pick) break;
     }
     if (pick) {
-      labels.push({ kind: "station", text, rect: pick });
+      labels.push({ text, rect: pick });
       taken.push(pick);
     }
   }
 
-  // Places, nearest the target first, at most `placeLimit`: centred on the point, else above, below, beside, then the
-  // same a second row out; inside the square inset `edgeInset` (spec 061 N5), 6 px clear of dots; a line may cross
-  // one, never run along it.
-  const placeArea = inset({ x: 0, y: 0, width: side, height: side }, m.edgeInset);
-  const places = [...map.base.places].sort((p, q) => Math.hypot(p.x, p.y) - Math.hypot(q.x, q.y));
-  let shown = 0;
-  for (const place of places) {
-    if (shown >= m.placeLimit) break;
-    const text = placeText(place.name);
-    const size = measure(text, "place");
-    const c = at(place.x, place.y);
-    const beside = size.width / 2 + 6;
-    const v = m.placeShift;
-    const offsets = [
-      [0, 0],
-      [0, -v],
-      [0, v],
-      [beside, 0],
-      [-beside, 0],
-      [beside, -v],
-      [-beside, -v],
-      [beside, v],
-      [-beside, v],
-      [0, -2 * v],
-      [0, 2 * v],
-      [beside, -2 * v],
-      [-beside, -2 * v],
-      [beside, 2 * v],
-      [-beside, 2 * v],
-    ] as const;
-    const fits: { rect: Rect; clear: boolean }[] = [];
-    for (const [dx, dy] of offsets) {
-      const rect = {
-        x: c.x + dx - size.width / 2,
-        y: c.y + dy - size.height / 2,
-        width: size.width,
-        height: size.height,
-      };
-      if (!containsRect(placeArea, rect) || hitsDot(rect, null, 6) || hitsTaken(rect, m.labelClearance)) continue;
-      if (strokeCover(rect) > rect.height) continue;
-      fits.push({ rect, clear: !crossesStroke(inset(rect, -3)) });
-    }
-    const pick = (fits.find((f) => f.clear) ?? fits[0])?.rect;
-    if (pick) {
-      labels.push({ kind: "place", text, rect: pick });
-      taken.push(pick);
-      shown++;
-    }
-  }
+  // Landmarks (spec 066): clear of the target's ring grown by `LANDMARK_RING_ROOM`, the roundels and the names; their
+  // labels also clear the dots and keep off the tracks.
+  const tracks: TrackSegment[] = map.edges.flatMap((edge) => {
+    const points = edgePolyline(map, edge, side);
+    return points.slice(1).map((b, i) => ({ a: points[i]!, b, halfWidth: casingWidth(edge) / 2 }));
+  });
+  const ring = dots.get(0);
+  const landmarks = placeLandmarks(
+    map.base.places.map((place) => ({ name: place.name, c: at(place.x, place.y), size: measure(place.name, "place") })),
+    {
+      taken: [...(ring ? [inset(ring, -LANDMARK_RING_ROOM)] : []), ...taken],
+      ring: ring ? centre : null,
+      dots: [...dots.values()],
+      tracks,
+      bounds: frame,
+    },
+  ).map(({ name, marker, label }) => ({ text: name, marker, label }));
+  for (const landmark of landmarks) taken.push(landmark.marker, landmark.label);
 
   const others = edgeRoundels(
     scene,
@@ -676,7 +651,7 @@ export function layoutMap(map: TransitMap, measure: Measure, drawn = 0): MapLayo
     own,
     taken,
   );
-  return { roundels: [...served, ...others], labels };
+  return { roundels: [...served, ...others], labels, landmarks };
 }
 
 /** The feather as a share of a side drawn `length` px long (spec 061 N4): 40 px of screen at every size, whatever the
@@ -696,11 +671,6 @@ export function featherStops(f: number): [number, number][] {
     [1 - f / 2, 0.25],
     [1, 0],
   ];
-}
-
-/** A place as drawn: uppercased in the string itself, so `getBBox()` measures what is drawn. */
-export function placeText(name: string): string {
-  return name.toLocaleUpperCase("en");
 }
 
 /** The asked station's lines, network order. */
