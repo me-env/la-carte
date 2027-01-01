@@ -97,9 +97,9 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
     expect(layout.labels.map((l) => l.text)).not.toContain(map.stations[0]!.name);
   });
 
-  it("keeps station names 24 px inside the square with their halo stroke (WebKit's box), places 24 px and roundels 40 px (spec 061 N5)", () => {
+  it("keeps station names' text boxes and places 24 px inside the square, roundels 40 px (spec 061 N5)", () => {
     const square = { x: 0, y: 0, width: side, height: side };
-    for (const label of neighbours) expect(within(grow(square, -24), grow(label.rect, 2 * mapMetrics.halo))).toBe(true);
+    for (const label of neighbours) expect(within(grow(square, -24), label.rect)).toBe(true);
     for (const label of places) expect(within(grow(square, -24), label.rect)).toBe(true);
     for (const roundel of layout.roundels) expect(within(grow(square, -40), roundelRect(roundel))).toBe(true);
   });
@@ -231,7 +231,7 @@ describe.each(fixtures)("%s layout at a drawn side (spec 061 N5, N14: 1 unit = 1
 
   // 246.1 / 286.1: the lines map card's square at 1280 × 800 / 900 (QA 061 R3: Pont Neuf 17.8 px from the edge).
   it.each([246.1, 259, 286.1, 300, 340, 390, 402, 640])(
-    "keeps roundels 40 px, places 24 px and station names with their halo stroke 24 px from each edge, drawn at %s px",
+    "keeps roundels 40 px, places and station names' text boxes 24 px from each edge, drawn at %s px",
     (drawn) => {
       const layout = layoutMap(map, textBox, drawn);
       for (const roundel of layout.roundels) expect(edgePx(roundelRect(roundel), drawn)).toBeGreaterThanOrEqual(39.999);
@@ -239,7 +239,7 @@ describe.each(fixtures)("%s layout at a drawn side (spec 061 N5, N14: 1 unit = 1
         expect(edgePx(place.rect, drawn)).toBeGreaterThanOrEqual(23.999);
       }
       for (const name of layout.labels.filter((l) => l.kind === "station")) {
-        expect(edgePx(grow(name.rect, 2 * mapMetrics.halo), drawn)).toBeGreaterThanOrEqual(23.999);
+        expect(edgePx(name.rect, drawn)).toBeGreaterThanOrEqual(23.999);
       }
     },
   );
@@ -347,7 +347,7 @@ describe("busy stations keep their names (the label revision, real tracks)", () 
     expect(named(chateletLines, "station").sort()).toEqual(named(chateletMap, "station").sort());
   });
 
-  // Spec 061 N5: a place's whole box, and a station name's with its halo stroke, 24 px from the square's edge, so
+  // Spec 061 N5: a place's whole box, and a station name's text box, 24 px from the square's edge, so
   // République's Pompidou Centre and Parmentier and Grands Boulevards' Louvre and Opéra (in the fade's outer part) are
   // dropped.
   it("République names five of its eight neighbours, Temple off the target's row, and no place", () => {

@@ -40,9 +40,9 @@ export const mapMetrics = {
    *  bottom are not the letter's body. */
   labelEndInset: 0.2,
   placeLimit: 3,
-  /** A station name's or a place's whole box keeps this far from the square's edge, out of the fade's outer part
-   *  (spec 061 N5), else it is dropped. A station name's box counts its halo stroke's full width (`2 · halo`) on every
-   *  side: that is the box WebKit reports for stroked text (QA 061 R3: "Pyramides" crossed the edge at 1280 × 800). */
+  /** A station name's text box or a place's whole box keeps this far from the square's edge, out of the fade's outer
+   *  part (spec 061 N5), else it is dropped. The name's halo stroke is not counted: N5 is measured on the text's own
+   *  box (the browser's getBoundingClientRect). */
   edgeInset: 24,
   placeShift: 12,
   road: 3,
@@ -410,8 +410,8 @@ export function layoutMap(map: TransitMap, measure: Measure, drawn = 0): MapLayo
   const m = mapMetrics;
   const side = drawn > 0 ? drawn : m.side;
   const at = (x: number, y: number) => point(x, y, side);
-  /** Where a station name's glyph box goes (N5): `edgeInset` in, plus its halo stroke. */
-  const frame = inset({ x: 0, y: 0, width: side, height: side }, m.edgeInset + 2 * m.halo);
+  /** Where a station name's text box goes (N5). */
+  const frame = inset({ x: 0, y: 0, width: side, height: side }, m.edgeInset);
   /** The roundels sit on its edge (N7, N11). */
   const inner = inset({ x: 0, y: 0, width: side, height: side }, feather);
   const linesAt = linesAtStations(map);
