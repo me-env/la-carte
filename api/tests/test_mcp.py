@@ -9,6 +9,7 @@ from sqlmodel import Session, select
 
 from la_carte_api import deck
 from la_carte_api.config import Settings
+from la_carte_api.mcp_server import ADD_PEOPLE, INSTRUCTIONS
 from la_carte_api.models import NoteCreate, Rating, ReviewLog, utcnow
 
 pytestmark = pytest.mark.anyio
@@ -335,3 +336,10 @@ async def test_server_info_lists_the_icon_at_the_public_url(engine):
         ]
     async with mcp_client(engine) as client:
         assert client.server_info.icons is None
+
+
+def test_person_description_layout_wording() -> None:
+    """Spec 063: INSTRUCTIONS and add_people explain the "role — detail; detail" shape."""
+    wording = 'then " — ", then the details separated by "; "'
+    assert wording in INSTRUCTIONS
+    assert wording in ADD_PEOPLE.format(text="", directions="")
