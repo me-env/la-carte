@@ -140,7 +140,7 @@ Web: `--color-map-sea`, `--color-map-coast`, `--color-map-park`, `--color-map-ro
 | 14 | *(N11, N12)* Roundels on the 049 fixtures and on the 052 start framing (340, 300) equal N12's lists on both clients; every served line has one and comes first; no roundel box is within 33 pt of the target's centre; no non-served roundel overlaps a label | unit (both) |
 | 15 | *(N11, N13; manager 2026-12-23)* Revealed place card, web 1280 × 900, Pont de Neuilly answer, La Défense pick: `study.place.roundel` "1" on its stroke, served lines first and clear of labels and ring; a line that only clips a corner of the clear area (line 3's west end at 1280) gets no badge under N11's crossing rule, and that is accepted; the front shows none; they go on the first move where the card can move | UI (web) + unit (both) |
 | 16 | *(N14)* B and C fade: 50 % opacity at 30–34 pt from each edge, the four edges within 2 pt of each other | UI (both, `screen-sample`) |
-| 17 | *(N15)* Place card front at 1280 × 800 / 900 starts at `Zoom 229%` and the base reaches both side fades; iPhone and 390-wide web start as before (`Zoom 100%`, 115 % on 390 × 540) | UI (web) + unit (both) |
+| 17 | *(N15; zoom figures now 061 AC16, the side-fade reach still binding)* Place card front at 1280 × 800 / 900 starts at `Zoom 229%` and the base reaches both side fades; iPhone and 390-wide web start as before (`Zoom 100%`, 115 % on 390 × 540) | UI (web) + unit (both) |
 
 ## Screens & states
 Screenshots QA captures: iOS light, dark and forest (iPhone 17 Pro); web 390×844 and 1280×900, light and dark.
@@ -421,6 +421,9 @@ filling 640 px at `s` = 87 would need ±3.7 (±47 km). So the start view zooms i
 - Trade-off, accepted for the landscape slot: at 1280 × 800 stations beyond ±0.44 units vertically (the outer
   northern and southern stretches) start in the top/bottom fades or past the frame; they are a scroll away. Decision
   2's "every station in the clear area at 1×" holds at 1×, no longer at the start on `md`+.
+- *Later (061 N13, 2027-01-01):* the place start zoom is max(061's central-box fit, this width fill), centred on the
+  stations' central box. The width fill stays a floor, so AC 17's "base reaches both side fades" still holds for
+  place cards; its zoom figures become 061 AC16's (phones 193–194 %, 1280 × 800 ≈ 229 %, 1280 × 900 195 %).
 - AC 2 gains: 640 × 273 starts at `z0` 2.289 ± 0.001 and the base covers the frame's full width (a base road or
   water pixel within 70 px of both side edges at mid-height); 402 × 463 starts at 1.
 

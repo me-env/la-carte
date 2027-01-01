@@ -339,9 +339,13 @@ band does not change it. Short stages are unchanged
 was the owner's "too small". The cap is 520, not unbounded: past ≈ 1.3 × width a portrait map reads as a poster and
 the name drifts away from it.
 
-**N13. The place card starts framed on the network, not the basemap.** Start view (replaces 057 N15 for place cards):
-centre = the middle of the stations' central box, zoom = the largest that fits that box in the clear area less
-`mapFeather / 2` each side, never under 1×. The **central box** is the 5th–95th percentile of station x and of station
+**N13. The place card starts framed on the network, not the basemap.** Start view (amends 057 N15 for place cards;
+amended 2027-01-01): centre = the middle of the stations' central box, zoom = **max(box fit, 057 N15's width fill)**,
+never under 1×. *Box fit* = the largest zoom that fits that box in the clear area less `mapFeather / 2` each side;
+*width fill* = 057 N15's `max(W, H) / (3.2 · s)`, so the base still reaches both side fades (057 AC17 holds for
+place cards). On phones the width fill is never the larger, so nothing changes there (iOS and web 390: 193–194 %,
+box fit); web 1280 × 800 starts at the width fill (≈ 229 %; the box fit alone, 183 %, left bare paper inside the side
+fades); web 1280 × 900 stays at the box fit (195 %). The **central box** is the 5th–95th percentile of station x and of station
 y, so outlying tails (Paris: line 14 to Orly, 1 to La Défense, 11 east) run on into the fade instead of shrinking the
 core. Paris on iPhone 17 Pro: z0 ≈ 1.94 on the 455.3 frame (width-bound), ≈ 312 pt per unit against 130 today (≈ 2.4 × linear), 289
 of 321 stations inside the clear area, the rest in the fade or just past it, every line visibly leaving the frame
@@ -358,7 +362,7 @@ without pinching, and a tail target is found by following its line (the badges n
   band so N10's "title hugs the map" holds (the prototype kept 340 centred and the "?" floated ≈ 48 pt above it:
   don't ship that). If scaling `StationMap` is more than a parameter, keep 340 and pin it to the band's top instead.
 - Web: the same rules (parity, AC1). 390 × 844: `--spacing-map-card` becomes the stage's remainder, capped at 520 px;
-  desktop is height-bound already (map 246 / 286 at 1280 × 800 / 900, N11), so there only N13 changes
+  desktop is height-bound already (map 246 / 286 at 1280 × 800 / 900, N11), so there only N13 (and its width-fill floor at 1280 × 800) changes
   what you see. `placeMap.ts`'s start uses the same central box.
 
 Tokens: `Theme.Station.mapCardHeight` 340 → **520** (now a cap, no longer `maxWidth`); web `--spacing-map-card: 520px`. Accessibility and Reduce Motion: no new
@@ -374,8 +378,10 @@ Prototype (iOS, place / 052 / location only, not 049, not web): `MapCardStage.bl
     the same ± 1 on all of them, front and revealed; iPhone SE keeps AC7. Web 390 × 844: bar ink → name ink 43 ± 2 px, map ≈ 462 ± 2 px, map ink →
     "Show answer" 93 ± 2.
 15. *(N12)* Map frame bottom → result line top = 24 ± 1 (AC3), and the result line → action row ink ≥ 24.
-16. *(N13)* Place card start on Paris: zoom = the central-box fit ± 2 % (unit test on `placeStart` with the Paris
-    fixture), identical for two different target stations; pinch-out reaches 1× and shows every station.
+16. *(N13, amended 2027-01-01)* Place card start on Paris: zoom = max(central-box fit, 057 N15's width fill) ± 2 %
+    (unit test on `placeStart` with the Paris fixture, both branches: iPhone 17 Pro and 390 × 844 → the box fit,
+    193–194 %; 1280 × 800 → the width fill, ≈ 229 %, with 057 AC17's "base reaches both side fades"; 1280 × 900 →
+    the box fit, 195 %), identical for two different target stations; pinch-out reaches 1× and shows every station.
 17. *(N14)* Lines-map card: name row bottom → map top 24 ± 1 (N10 holds with the bigger square).
 
 Blind A/B (design-critic, 7 pairs: place front and revealed light/dark, 052 "?", location Lyon dark and Eiffel
