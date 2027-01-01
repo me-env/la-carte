@@ -3,8 +3,9 @@
 
   // Every map card's stage (spec 061 N1–N3, N6, N12, N14): one block, centred in the stage (`content-center-safe`: a
   // stage too short for it, the map at its 240 px floor, starts it at the top and scrolls, so the name row never slides
-  // up under the bar), 16 px under it and 6 px of headroom over it (N12 amended: the bar's ink 43 px over the name's on a
-  // 390 × 844 phone, the 6 px taken from the map). The title box keeps every card's worst-case height (name row + 16 + a 44 px
+  // up under the bar), 16 px under it and, at phone width only (under `md`, the study layout's breakpoint), 6 px of
+  // headroom over it (N12 amended: the bar's ink 43 px over the name's on a 390 × 844 phone, the 6 px taken from the
+  // map; desktop keeps Rev 2's table). The title box keeps every card's worst-case height (name row + 16 + a 44 px
   // roundel row + 24), its content bottom-aligned to the map (N10): the name row (one card-1 line at the card scale,
   // N11; the text bottom-aligned so a wrapped name grows upward), then, only on a card with badges (on both faces, so
   // nothing moves on reveal), 16 and the badge row; 24 to the map. The map: the stage's full width (out of its 24 px
@@ -48,7 +49,7 @@
 
 <!-- min-h-0: the stage's row never grows to the map card's content, so the map shrinks in a short stage. -->
 <div
-  class="mx-auto grid min-h-0 w-full grid-rows-map-card content-center-safe self-stretch pt-1.5 pb-4"
+  class="mx-auto grid min-h-0 w-full grid-rows-map-card content-center-safe self-stretch pt-1.5 pb-4 md:pt-0"
   data-testid="study.front"
 >
   {#if square === "bottom"}
