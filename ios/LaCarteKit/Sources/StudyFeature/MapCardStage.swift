@@ -39,13 +39,15 @@ struct MapCardStage: Layout {
     pinnedTop ? 0 : band - map
   }
 
-  /// The block's top in the stage and the map band's height: what the stage leaves once both boxes and both gaps are
-  /// whole, between `mapCardMinHeight` and `mapCardHeight` (spec 061 N12). The block is centred and lifted, never above
-  /// the stage's top; past the minimum it starts `Spacing.m` under it.
+  /// The block's top in the stage and the map band's height: what the stage leaves once both boxes, both gaps and
+  /// `placeOpticalLift` of headroom over the title are whole, between `mapCardMinHeight` and `mapCardHeight` (spec 061
+  /// N12: 468 on an iPhone 17 Pro). The block is centred and lifted, never closer than the headroom to the stage's top;
+  /// past the minimum it starts `Spacing.m` under it.
   static func block(stage: CGFloat, title: CGFloat, answer: CGFloat) -> (top: CGFloat, map: CGFloat) {
+    let headroom = Theme.Station.placeOpticalLift
     let room = stage - title - answer - Theme.Station.placeMapGap - Theme.Station.placeAnswerGap
-    let map = min(max(room, Theme.Station.mapCardMinHeight), Theme.Station.mapCardHeight)
-    guard room >= Theme.Station.mapCardMinHeight else { return (Theme.Spacing.m, map) }
-    return (max((room - map) / 2 - Theme.Station.placeOpticalLift, 0), map)
+    let map = min(max(room - headroom, Theme.Station.mapCardMinHeight), Theme.Station.mapCardHeight)
+    guard room - headroom >= Theme.Station.mapCardMinHeight else { return (Theme.Spacing.m, map) }
+    return (max((room - map) / 2 - Theme.Station.placeOpticalLift, headroom), map)
   }
 }
