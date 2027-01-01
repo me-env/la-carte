@@ -140,10 +140,11 @@ struct ScreenColorTests {
   /// A person card's long description (docs/design-system.md, "Line breaking"; user bug, v1.0.4: "Jun 2026." alone
   /// under four full lines). As the prompt: left-aligned lines with an even rag and no stub, the block centred on the
   /// screen. As the caption: centred lines within the caption width, the last neither a stub nor the widest.
+  /// One sentence with no " — ": spec 063 leaves it unshaped.
   @Test func personDescriptionWrapsEvenly() throws {
     let date = Date(timeIntervalSince1970: 1_767_225_600)
-    let description = "Solutions Engineer, Field Engineering EMEA, Lyon. — SE staffed full-time on the "
-      + "Harbor Freight Assistant project (Jul 2026–Feb 2027); joined Acme in Jun 2026."
+    let description = "Solutions Engineer, Field Engineering EMEA, Lyon, SE staffed full-time on the "
+      + "Harbor Freight Assistant project (Jul 2026–Feb 2027), joined Acme in Jun 2026."
     let fields = ["photo": "https://invalid.example/p.jpg", "name": "Ada Example", "description": description]
     for (prompt, answer, revealed) in [(["description"], ["photo", "name"], false), (["name"], ["photo", "description"], true)] {
       let card = Card(id: UUID(), type: .person, prompt: prompt, answer: answer, fields: fields,
@@ -167,6 +168,28 @@ struct ScreenColorTests {
         #expect(last.width >= 0.4 * widest.width, "\(paragraph)")
         #expect(paragraph.allSatisfy { abs($0.minX - widest.minX) <= 2 }, "\(paragraph)")  // left-aligned
         #expect(abs(widest.minX - (screen.size.width - widest.maxX)) <= 4, "\(widest)")  // block centred
+      }
+    }
+  }
+
+  /// Spec 063: a description with a role line is drawn centred, one line per part, as the prompt and as the caption.
+  @Test func shapedPersonDescriptionIsCentred() throws {
+    let date = Date(timeIntervalSince1970: 1_767_225_600)
+    let description = "Solutions Engineer, Field Engineering EMEA, Lyon. — SE staffed full-time on the "
+      + "Harbor Freight Assistant project (Jul 2026–Feb 2027); joined Acme in Jun 2026."
+    let fields = ["photo": "https://invalid.example/p.jpg", "name": "Ada Example", "description": description]
+    for (prompt, answer, revealed) in [(["description"], ["photo", "name"], false), (["name"], ["photo", "description"], true)] {
+      let card = Card(id: UUID(), type: .person, prompt: prompt, answer: answer, fields: fields,
+                      front: "", back: "", due: date, createdAt: date, updatedAt: date)
+      var state = StudyFeature.State()
+      state.cards = [card]
+      state.phase = .studying
+      state.isRevealed = revealed
+      let screen = try Screen(StudyView(store: Store(initialState: state) { EmptyReducer() }), Self.looks[0])
+      let lines = screen.inkLines(in: screen.band(0.14, 0.85)).filter { $0.width > 40 }
+      try #require(lines.count >= 4, "\(prompt): got \(lines)")
+      for line in lines.suffix(4) {
+        #expect(abs(line.minX - (screen.size.width - line.maxX)) <= 4, "\(prompt): \(line) not centred")
       }
     }
   }
