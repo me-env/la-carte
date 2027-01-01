@@ -1453,3 +1453,156 @@ test.describe(() => {
     await shot(page, browserName, "web-study-place-doubleclick-1280-light");
   });
 });
+
+// Spec 065: labels stay put while panning. Châtelet's hidden place card at ≈ 4× ("+" once from the ≈ 193 % start at
+// 390: bucket 4, laid out at 3.36×, so landmarks show), dragged 120 px right, 240 left, 120 right, 120 down, 240 up.
+// After each drag every landmark's text box moves by exactly Châtelet's dot's delta (± 0.5), none appears or
+// vanishes (AC 2, 6), one crossing an edge stays drawn (AC 3). Then at the start zoom a tap on La Défense reveals the
+// wrong pick framed with Châtelet at the east margin: its name may run into the fade (065 decision 2; the revealed map
+// is frozen, 051 AC 16, so it is not panned). Shots: web-place-pan-{start,moved,edge}-390-<scheme>.png.
+
+type Rect = { x: number; y: number; width: number; height: number };
+
+/** Every landmark's text box (no halo: getBoundingClientRect), keyed by its text. */
+async function landmarkRects(page: Page): Promise<Record<string, Rect>> {
+  return id(page, "study.place.landmark").evaluateAll((nodes) =>
+    Object.fromEntries(
+      nodes.map((n) => {
+        const r = n.getBoundingClientRect();
+        return [n.textContent!.trim(), { x: r.x, y: r.y, width: r.width, height: r.height }];
+      }),
+    ),
+  );
+}
+
+/** Which frame edges a box crosses (part in, part out). */
+function crossing(r: Rect, f: Rect): string[] {
+  const out: string[] = [];
+  if (r.x < f.x && r.x + r.width > f.x) out.push("left");
+  if (r.x < f.x + f.width && r.x + r.width > f.x + f.width) out.push("right");
+  if (r.y < f.y && r.y + r.height > f.y) out.push("top");
+  if (r.y < f.y + f.height && r.y + r.height > f.y + f.height) out.push("bottom");
+  return out;
+}
+
+/** AC 2 / 4 on screen: the same labels, each moved by the reference point's delta (± 0.5 px). */
+function expectMovedWith(
+  before: Record<string, Rect>,
+  after: Record<string, Rect>,
+  by: { x: number; y: number },
+  what: string,
+) {
+  expect
+    .soft(Object.keys(after).sort(), `${what}: the set of labels changed on a pan`)
+    .toEqual(Object.keys(before).sort());
+  for (const [text, a] of Object.entries(before)) {
+    const b = after[text];
+    if (!b) continue;
+    const dx = b.x - a.x - by.x;
+    const dy = b.y - a.y - by.y;
+    expect
+      .soft(
+        Math.max(Math.abs(dx), Math.abs(dy)),
+        `${what}: '${text}' off the pan by (${dx.toFixed(2)}, ${dy.toFixed(2)})`,
+      )
+      .toBeLessThanOrEqual(0.5);
+  }
+}
+
+for (const scheme of ["light", "dark"] as const) {
+  test.describe(() => {
+    test.use({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 2,
+      colorScheme: scheme,
+      hasTouch: true,
+      allowConsole: webkitShot,
+    });
+
+    test(`place_panLabels_390_${scheme}: landmarks move exactly with a pan at ≈ 4×, same set and sides; a name at the edge is cut (065 AC 2, 3, 6)`, async ({
+      page,
+      browserName,
+    }) => {
+      test.setTimeout(120_000);
+      const capture = (state: string) => shot(page, browserName, `web-${state}-390-${scheme}`);
+      const user = await importPlace();
+      await signIn(page, user);
+      await serveFirst(page, user, "Châtelet");
+      await page.waitForTimeout(400);
+      const startPct = await zoomPct(page);
+      await page.keyboard.press("+");
+      await expect.poll(() => zoomPct(page)).toBeGreaterThanOrEqual(336);
+      await page.waitForTimeout(500);
+      note({ type: "065 zoom", description: `${startPct} % → ${await zoomPct(page)} %` });
+      const frame = (await id(page, "study.place").boundingBox())!;
+      let before = await landmarkRects(page);
+      expect(Object.keys(before).length, "no landmark at ≈ 4× (AC 6: from a layout zoom ≥ 3)").toBeGreaterThan(0);
+      let dotBefore = await centre(page, DOT.chatelet);
+      note({ type: "065 start landmarks", description: Object.keys(before).join(", ") });
+      await capture("place-pan-start");
+      const crossed: string[] = [];
+      const moves = [
+        ["moved", 120, 0],
+        ["left", -240, 0],
+        ["back", 120, 0],
+        ["down", 0, 120],
+        ["up", 0, -240],
+      ] as const;
+      for (const [name, dx, dy] of moves) {
+        const from = { x: frame.x + frame.width / 2 - dx / 2, y: frame.y + frame.height / 2 - dy / 2 };
+        await page.mouse.move(from.x, from.y);
+        await page.mouse.down();
+        await page.mouse.move(from.x + dx, from.y + dy, { steps: 10 });
+        await page.mouse.up();
+        await page.waitForTimeout(400);
+        const dot = await centre(page, DOT.chatelet);
+        const by = { x: dot.x - dotBefore.x, y: dot.y - dotBefore.y };
+        const after = await landmarkRects(page);
+        note({
+          type: `065 pan ${name} (${dx}, ${dy})`,
+          description: `map moved (${by.x.toFixed(2)}, ${by.y.toFixed(2)}); ${Object.keys(after).join(", ")}`,
+        });
+        expect(Math.hypot(by.x, by.y), `${name}: the drag didn't pan`).toBeGreaterThan(20);
+        expectMovedWith(before, after, by, `pan ${name}`);
+        for (const [text, r] of Object.entries(after)) {
+          const edges = crossing(r, frame);
+          if (edges.length) crossed.push(`${text} (${name}: ${edges.join("+")})`);
+        }
+        await expectHidden(page, `pan ${name}`);
+        if (name === "moved") await capture("place-pan-moved");
+        before = after;
+        dotBefore = dot;
+      }
+      note({ type: "065 labels crossing an edge", description: crossed.join("; ") || "none" });
+      expect.soft(crossed.length, "no landmark crossed an edge in the pans (AC 3 not exercised)").toBeGreaterThan(0);
+
+      // Wrong pick at the start zoom: La Défense (west), so Châtelet is framed at the east margin.
+      await page.keyboard.press("-");
+      await page.waitForTimeout(400);
+      await tapDot(page, DOT.laDefense);
+      await expect(id(page, "study.place.pick")).toHaveAttribute("aria-label", "Your pick: La Défense");
+      await page.waitForTimeout(900);
+      const names = await page.locator('[data-testid="study.place.answer"] ~ g text').evaluateAll((nodes) =>
+        nodes
+          .filter((n) => !n.closest('[data-testid$=".roundel"]'))
+          .map((n) => {
+            const r = n.getBoundingClientRect();
+            return { text: n.textContent!.trim(), x: r.x, y: r.y, width: r.width, height: r.height };
+          }),
+      );
+      const f = (await id(page, "study.place").boundingBox())!;
+      note({
+        type: "065 revealed names",
+        description:
+          names
+            .map((n) => `${n.text} [${n.x.toFixed(1)}, ${(n.x + n.width).toFixed(1)}] ${crossing(n, f).join("+")}`)
+            .join("; ") + ` frame [${f.x}, ${f.x + f.width}]`,
+      });
+      expect(
+        names.map((n) => n.text),
+        "the revealed names are drawn",
+      ).toEqual(["Châtelet", "La Défense"]);
+      await capture("place-pan-edge");
+    });
+  });
+}

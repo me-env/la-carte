@@ -286,6 +286,57 @@ final class PlaceMapUITests: XCTestCase {
     app.terminate()
   }
 
+  // MARK: - Spec 065: labels stay put while panning
+
+  /// Spec 065 AC 2, 3, 6: Châtelet's hidden place card pinched to ≈ 4× (landmarks shown), then panned 120 pt right,
+  /// 240 left, 120 right, 120 down, 240 up (UIScrollView at .slow: no fling). Every landmark must move with the map:
+  /// QA compares each shot with the one before by a rigid shift (`qa/tools/rigid-shift.py`, the 40 pt fades left out),
+  /// so a label that flips side, appears or vanishes on a pan is a blob. Then at 1× a tap on La Défense reveals the
+  /// wrong pick framed with Châtelet at the east margin (`place-pan-edge`: a revealed map is frozen, 051 AC 16, so the
+  /// name reaches the edge through the framing, not a pan). Labels are drawn in a Canvas (no elements): judged on shots.
+  @MainActor
+  func testPlace_panLabelsFixed() {
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = launch(api: .mockStationMap, arguments: ["-uiTesting"])
+      waitForStation(app, "La Défense")
+      el(app, "study.reveal").tap()
+      XCTAssertTrue(el(app, "study.rate.good").waitFor(timeout: 5), "La Défense: no rating row")
+      el(app, "study.rate.good").tap()
+      waitForStation(app, "Châtelet")
+      let map = el(app, "study.place")
+      Thread.sleep(forTimeInterval: 0.6)
+      let start = zoomPercent(app) ?? 0
+      map.pinch(withScale: 400 / max(start, 100), velocity: 1)
+      Thread.sleep(forTimeInterval: 1.2)
+      let zoomed = zoomPercent(app) ?? 0
+      note("065 \(appearance == .dark ? "dark" : "light"): start \(start) %, pinched to \(zoomed) %, frame \(map.frame)")
+      XCTAssertGreaterThanOrEqual(zoomed, 336, "not in a landmark bucket (≥ 3.36×)")
+      let f = map.frame
+      snapshot("place-pan-start", appearance: appearance)
+      let moves: [(String, CGVector)] = [("moved", CGVector(dx: 120, dy: 0)), ("left", CGVector(dx: -240, dy: 0)),
+                                         ("back", CGVector(dx: 120, dy: 0)), ("down", CGVector(dx: 0, dy: 120)),
+                                         ("up", CGVector(dx: 0, dy: -240))]
+      for (name, d) in moves {
+        drag(app, from: CGPoint(x: f.midX - d.dx / 2, y: f.midY - d.dy / 2), by: d)
+        Thread.sleep(forTimeInterval: 1.0)
+        note("065 pan \(name) \(d): zoom \(map.value as? String ?? "nil")")
+        XCTAssertEqual(zoomPercent(app) ?? 0, zoomed, accuracy: 0.5, "\(name): a pan changed the zoom")
+        assertHidden(app, "pan \(name)")
+        snapshot("place-pan-\(name)", appearance: appearance)
+      }
+      pinchOut(app)
+      Thread.sleep(forTimeInterval: 0.8)
+      tap(app, at: point(app, "La Défense"))
+      XCTAssertTrue(el(app, "study.place.pick").waitFor(timeout: 5), "La Défense tap: no pick")
+      Thread.sleep(forTimeInterval: 1.2)
+      note("065 edge: zoom \(map.value as? String ?? "nil"), answer \(el(app, "study.place.answer").frame), "
+           + "pick \(el(app, "study.place.pick").frame), frame \(map.frame)")
+      snapshot("place-pan-edge", appearance: appearance)
+      app.terminate()
+    }
+  }
+
   // MARK: - Spec 057 AC 5
 
   /// Spec 057 AC 5: the place map spans the screen, but the left-edge swipe is still the back swipe (038), not a pan,

@@ -217,7 +217,9 @@ async function expectCleanLayout(page: Page, what: string) {
       items.push([`${kind} '${(await el.textContent())!.trim()}'`, b]);
     }
   }
-  for (const [name, b] of items) {
+  // Spec 065 decision 2: on the zoomable map labels are laid out on the map, not in the frame: one over an edge is cut
+  // by it, one off it stays in the layout (drawn, clipped). Inside-the-frame holds for 049's static square only.
+  for (const [name, b] of zoomable ? [] : items) {
     expect.soft(b.x >= -0.5 && b.y >= -0.5, `${what}: ${name} leaves the square ${JSON.stringify(b)}`).toBe(true);
     expect
       .soft(
@@ -1098,8 +1100,8 @@ async function expectLabelClearance(page: Page, what: string) {
   note(`${what} name clearance (px, text box)`, Number.isFinite(min) ? min.toFixed(1) : "no names");
 }
 
-/** Spec 061 AC 6 / N5 on screen: every roundel box inside `inner` (the frame inset 40), every station-name or landmark
- *  box ≥ 24 px from the frame's edges (the smallest distances are noted). */
+/** Spec 061 AC 6 / N5 on screen: every roundel box inside `inner` (the frame inset 40); since spec 065 (AC 8) the
+ *  station names' 24 px rule no longer applies on the 052 zoom: their smallest distance is noted only. */
 async function expectEdgeClearance(page: Page, what: string) {
   const frame = (await id(page, "study.map").boundingBox())!;
   const out: Record<string, number> = {};
@@ -1116,10 +1118,12 @@ async function expectEdgeClearance(page: Page, what: string) {
       );
       out[sel] = Math.min(out[sel] ?? Infinity, Math.round(d * 10) / 10);
       const text = ((await l.textContent()) ?? "").trim();
-      const need = sel === "study.map.roundel" ? 40 : 24;
-      expect
-        .soft(d, `${what}: ${sel} '${text}' ${d.toFixed(1)} px from the edge (≥ ${need})`)
-        .toBeGreaterThanOrEqual(need - 0.5);
+      // Spec 065 AC 8: on the 052 zoom, 061 AC 6's check holds for the roundels only (40 px in); a station name may
+      // reach the fade (decision 2), so its distance is noted, not asserted.
+      if (sel === "study.map.roundel")
+        expect
+          .soft(d, `${what}: ${sel} '${text}' ${d.toFixed(1)} px from the edge (≥ 40)`)
+          .toBeGreaterThanOrEqual(39.5);
     }
   note(`${what} edge clearance (px)`, JSON.stringify(out));
 }
@@ -1322,6 +1326,117 @@ for (const size of sizes) {
       const c = await featherProfile(page, paper);
       await shot(page, browserName, `web-study-map-feather-c-probe-${size.width}-light`);
       expectFeather(c, `C ${browserName} ${size.width}`);
+    });
+  });
+}
+
+// Spec 065: labels stay put while panning, on a 052 station map card (Anvers, Paris line 2, real API). At the start
+// view (roundels, names), then the target dragged to each edge (30 px off it: right, left, centre, down, up, back):
+// after each drag the same offered names and landmarks, each text box moved by exactly the target's delta (± 0.5)
+// (AC 4; the start's names keep their places once the roundels go, decision 4). Then one zoom step in ("+") and the
+// target dragged toward the bottom edge, so names and SACRÉ-CŒUR (north of Anvers) cross the top edge: same check
+// (AC 3). Shots: web-stationmap-pan-{start,right,edge}-390-<scheme>.png.
+
+/** Every offered name's and landmark's text box (no halo), keyed by kind and text. */
+async function labelRects(page: Page): Promise<Record<string, Box>> {
+  const out: Record<string, Box> = {};
+  for (const sel of ["study.map.label", "study.place.landmark"])
+    for (const l of await id(page, sel).all())
+      out[`${sel}:${((await l.textContent()) ?? "").trim()}`] = await textBox(l);
+  return out;
+}
+
+function edgesCrossed(r: Box, f: Box): string[] {
+  const out: string[] = [];
+  if (r.x < f.x && r.x + r.width > f.x) out.push("left");
+  if (r.x < f.x + f.width && r.x + r.width > f.x + f.width) out.push("right");
+  if (r.y < f.y && r.y + r.height > f.y) out.push("top");
+  if (r.y < f.y + f.height && r.y + r.height > f.y + f.height) out.push("bottom");
+  return out;
+}
+
+for (const scheme of ["light", "dark"] as const) {
+  test.describe(() => {
+    test.use({
+      viewport: { width: 390, height: 844 },
+      deviceScaleFactor: 2,
+      colorScheme: scheme,
+      hasTouch: true,
+      allowConsole: webkitShot,
+    });
+
+    test(`map_panLabels_390_${scheme}: Anvers's names and landmarks move exactly with every pan, to each edge and zoomed in (065 AC 3, 4)`, async ({
+      page,
+      browserName,
+    }) => {
+      test.setTimeout(180_000);
+      const capture = (state: string) => shot(page, browserName, `web-${state}-390-${scheme}`);
+      const user = await importParis({ network: "Paris metro", angles: ["neighbours"], lines: ["2"] });
+      await signIn(page, user);
+      await cardFor(page, user, "Anvers");
+      const frame = await mapSquare(page);
+      let before = await labelRects(page);
+      let at = await centreOf(page, "study.map.target");
+      note(`065 Anvers start ${browserName} ${scheme}`, `${await zoomOf(page)} %: ${Object.keys(before).join(", ")}`);
+      expect(Object.keys(before).length, "Anvers start: no names").toBeGreaterThan(0);
+      await capture("stationmap-pan-start");
+      const crossed: string[] = [];
+      async function pan(name: string, dx: number, dy: number) {
+        const from = { x: frame.x + frame.width / 2 - dx / 2, y: frame.y + frame.height / 2 - dy / 2 };
+        await dragOnMap(page, from, { x: dx, y: dy });
+        await page.waitForTimeout(300);
+        const now = await centreOf(page, "study.map.target");
+        const by = { x: now.x - at.x, y: now.y - at.y };
+        const after = await labelRects(page);
+        note(
+          `065 pan ${name} (${dx.toFixed(0)}, ${dy.toFixed(0)})`,
+          `target moved (${by.x.toFixed(2)}, ${by.y.toFixed(2)}) to ${now.x.toFixed(0)},${now.y.toFixed(0)}; ` +
+            Object.keys(after).join(", "),
+        );
+        expect(Math.hypot(by.x, by.y), `${name}: the drag didn't pan`).toBeGreaterThan(20);
+        expect
+          .soft(Object.keys(after).sort(), `${name}: the set of names changed on a pan`)
+          .toEqual(Object.keys(before).sort());
+        for (const [key, a] of Object.entries(before)) {
+          const b = after[key];
+          if (!b) continue;
+          const ex = b.x - a.x - by.x;
+          const ey = b.y - a.y - by.y;
+          expect
+            .soft(
+              Math.max(Math.abs(ex), Math.abs(ey)),
+              `${name}: ${key} off the pan by (${ex.toFixed(2)}, ${ey.toFixed(2)})`,
+            )
+            .toBeLessThanOrEqual(0.5);
+        }
+        for (const [key, r] of Object.entries(after)) {
+          const edges = edgesCrossed(r, frame);
+          if (edges.length) crossed.push(`${key} (${name}: ${edges.join("+")})`);
+        }
+        await expectStillHidden(page, `pan ${name}`);
+        before = after;
+        at = now;
+      }
+      const w = frame.width / 2 - 30;
+      const h = frame.height / 2 - 30;
+      await pan("right", w, 0);
+      await capture("stationmap-pan-right");
+      await pan("left", -2 * w, 0);
+      await pan("centre", w, 0);
+      await pan("down", 0, h);
+      await pan("up", 0, -2 * h);
+      await pan("back", 0, h);
+
+      // One zoom step in ("+"), then the target toward the bottom edge: what is north of it crosses the top edge.
+      await page.keyboard.press("+");
+      await page.waitForTimeout(600);
+      before = await labelRects(page);
+      at = await centreOf(page, "study.map.target");
+      note(`065 Anvers zoomed ${browserName} ${scheme}`, `${await zoomOf(page)} %: ${Object.keys(before).join(", ")}`);
+      await pan("edge", 0, frame.y + frame.height - 70 - at.y);
+      note(`065 Anvers crossing ${browserName} ${scheme}`, crossed.join("; ") || "none");
+      expect.soft(crossed.length, "no name crossed an edge (AC 3 not exercised)").toBeGreaterThan(0);
+      await capture("stationmap-pan-edge");
     });
   });
 }
