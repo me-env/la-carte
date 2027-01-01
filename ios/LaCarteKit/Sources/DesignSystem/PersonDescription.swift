@@ -145,8 +145,7 @@ public struct PersonDescriptionText: View {
             .frame(maxWidth: Self.measure)
         }
       }
-      .accessibilityElement(children: .ignore)
-      .accessibilityLabel(Text(verbatim: text))
+      .accessibilityRepresentation { Text(verbatim: text) }
     } else {
       EvenText(text, font: font, alignment: alignment)
     }
