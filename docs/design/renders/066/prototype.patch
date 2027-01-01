@@ -1,0 +1,122 @@
+diff --git a/ios/LaCarteKit/Sources/DesignSystem/PlaceMap.swift b/ios/LaCarteKit/Sources/DesignSystem/PlaceMap.swift
+index 1e1b85d2..bf8cb2d0 100644
+--- a/ios/LaCarteKit/Sources/DesignSystem/PlaceMap.swift
++++ b/ios/LaCarteKit/Sources/DesignSystem/PlaceMap.swift
+@@ -389,10 +389,22 @@ extension PlaceMap {
+     /// The landmarks `PlaceMap.placeLabels` kept, each centred in its box.
+     private func drawPlaces(_ context: inout GraphicsContext, _ places: [PlaceLabel]) {
+       for place in places {
+-        let text = Text(place.name.uppercased()).font(Theme.Station.mapPlaceFont).kerning(Theme.Station.mapPlaceTracking)
+-        let ink = context.resolve(text.foregroundStyle(Theme.secondaryInk))
+-        let center = CGPoint(x: place.box.midX, y: place.box.midY)
++        if let m = place.marker {
++          let d = Theme.Station.placeLandmarkMarker
++          let rect = CGRect(x: m.x - d / 2, y: m.y - d / 2, width: d, height: d)
++          let shape = Path(roundedRect: rect, cornerRadius: 4.5, style: .continuous)
++          context.stroke(shape, with: .style(paper), lineWidth: 3)
++          context.fill(shape, with: .style(Theme.Station.mapLandmark))
++          context.draw(
++            context.resolve(Text(Image(systemName: "building.columns.fill")).font(.system(size: 9, weight: .bold)).foregroundStyle(paper)),
++            at: m
++          )
++        }
++        guard let rect = place.label else { continue }
++        let text = Text(place.name).font(.footnote.weight(.semibold))
++        let ink = context.resolve(text.foregroundStyle(Theme.Station.mapLandmark))
+         let halo = context.resolve(text.foregroundStyle(paper))
++        let center = CGPoint(x: rect.midX, y: rect.midY)
+         for step in 0..<16 {
+           let angle = Double(step) * .pi / 8
+           let offset = CGPoint(x: Theme.Station.mapHalo * cos(angle), y: Theme.Station.mapHalo * sin(angle))
+diff --git a/ios/LaCarteKit/Sources/DesignSystem/PlaceMapViewport.swift b/ios/LaCarteKit/Sources/DesignSystem/PlaceMapViewport.swift
+index f4ec3e29..8ca88ed4 100644
+--- a/ios/LaCarteKit/Sources/DesignSystem/PlaceMapViewport.swift
++++ b/ios/LaCarteKit/Sources/DesignSystem/PlaceMapViewport.swift
+@@ -270,7 +270,11 @@ extension PlaceMap {
+   /// A landmark drawn at this view, centred in `box`.
+   struct PlaceLabel: Equatable {
+     var name: String
++    /// What it takes on the map: a landmark's label and marker together.
+     var box: CGRect
++    /// A landmark's marker centre and its label's own box (nil for a station name: `box` is its label).
++    var marker: CGPoint? = nil
++    var label: CGRect? = nil
+   }
+ 
+   nonisolated static func markRect(center: CGPoint, diameter: CGFloat) -> CGRect {
+@@ -349,15 +353,27 @@ extension PlaceMap {
+     let dot = Theme.Station.placeSize(Theme.Station.placeDot, zoom: viewport.zoom) + 2 * Theme.Station.placeDotClearance
+     let dots = map.stations.map { markRect(center: viewport.point($0.x, $0.y), diameter: dot) }
+     var kept: [PlaceLabel] = []
++    let tracks = trackSegments(map, viewport)
+     for place in map.base.places where !hidden.contains(place.name) {
+       let c = viewport.point(place.x, place.y)
+-      let size = measure(place.name)
+-      let box = CGRect(x: c.x - size.width / 2, y: c.y - size.height / 2, width: size.width, height: size.height)
+-      guard isInside(box, viewport.landmarkBounds),
+-        !dots.contains(where: { overlaps(box, $0) }),
+-        isClear(box, of: marks + kept.map(\.box))
+-      else { continue }
+-      kept.append(PlaceLabel(name: place.name, box: box))
++      let mark = LabelMark(center: c, diameter: Theme.Station.placeLandmarkMarker, size: measure(place.name))
++      let markBox = mark.box
++      let fits: (CGRect) -> Bool = { box in
++        isInside(box, viewport.landmarkBounds)
++          && !dots.contains(where: { overlaps(box, $0) })
++          && isClear(box, of: marks + kept.map(\.box))
++      }
++      guard fits(markBox), isClear(markBox, of: marks.map { $0.insetBy(dx: -8, dy: -8) }) else { continue }
++      let sides: [LabelSide] = [.right, .left, .below, .above, .lowerRight, .upperRight, .lowerLeft, .upperLeft]
++      let valid = sides.map { side in
++        let label = labelRect(mark, side)
++        return (label: label, box: label.union(markBox))
++      }.filter { fits($0.box) }
++      let open = valid.first { option in
++        !tracks.contains { segmentHitsRect($0.a, $0.b, option.label.insetBy(dx: -$0.halfWidth, dy: -$0.halfWidth)) }
++      }
++      let option = open ?? leastTrack(valid.map(\.label), tracks).map { valid[$0] } ?? (label: CGRect.null, box: markBox)
++      kept.append(PlaceLabel(name: place.name, box: option.box, marker: c, label: option.label.isNull ? nil : option.label))
+     }
+     return kept
+   }
+@@ -583,7 +599,7 @@ extension PlaceMap {
+       } ?? []
+     let marks = target.map { [markRect(center: point($0), diameter: Theme.Station.mapTarget)] } ?? []
+     let labels = placeLabels(
+-      map, hidden: hidden, viewport: viewport, measure: { measure.place($0.uppercased()) },
++      map, hidden: hidden, viewport: viewport, measure: { measure.place($0) },
+       answer: answer.map { mark($0, diameter: Theme.Station.mapTarget) },
+       pick: pick.map { mark($0, diameter: pickDiameter) }, marks: marks + roundels + offered.map(\.box)
+     )
+diff --git a/ios/LaCarteKit/Sources/DesignSystem/StationMapLayout.swift b/ios/LaCarteKit/Sources/DesignSystem/StationMapLayout.swift
+index 7394d075..7e103b96 100644
+--- a/ios/LaCarteKit/Sources/DesignSystem/StationMapLayout.swift
++++ b/ios/LaCarteKit/Sources/DesignSystem/StationMapLayout.swift
+@@ -69,10 +69,10 @@ extension StationMap {
+         let traits = UITraitCollection(preferredContentSizeCategory: category)
+         let label = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: traits)
+         let caption = UIFont.preferredFont(forTextStyle: .caption2, compatibleWith: traits)
+-        let place = UIFont.systemFont(ofSize: caption.pointSize, weight: .semibold)
++        let place = UIFont.systemFont(ofSize: label.pointSize, weight: .semibold)
+         return Measure(
+           label: { size($0, label, kern: 0) },
+-          place: { size($0, place, kern: Theme.Station.mapPlaceTracking) }
++          place: { size($0, place, kern: 0) }
+         )
+       }
+ 
+diff --git a/ios/LaCarteKit/Sources/DesignSystem/Theme.swift b/ios/LaCarteKit/Sources/DesignSystem/Theme.swift
+index 33b47304..8088298a 100644
+--- a/ios/LaCarteKit/Sources/DesignSystem/Theme.swift
++++ b/ios/LaCarteKit/Sources/DesignSystem/Theme.swift
+@@ -200,6 +200,10 @@ public enum Theme {
+     /// The room a landmark keeps around a station dot. 1, not 2: 2 dropped the Louvre at 6× on a phone,
+     /// and the label's line box already leaves air above and below its glyphs.
+     public static let placeDotClearance: CGFloat = 1
++    /// A landmark's marker (feedback 6d284863): a small diamond at its point, so its name never reads as a station's.
++    public static let placeLandmarkMarker: CGFloat = 16
++    /// Landmarks' colour: a muted ochre, apart from every line colour and from the inks.
++    public static let mapLandmark = ThemeColor(light: 0x8A6A2E, dark: 0xCFAE6E, forest: 0xCFAE6E)
+     /// The room a label keeps around marks, other labels and (a revealed name) landmarks.
+     public static let placeLabelClearance: CGFloat = 4
+     /// Between a mark's outer edge and its revealed name.
