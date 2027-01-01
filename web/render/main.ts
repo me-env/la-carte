@@ -14,7 +14,8 @@
 // station maps (spec 049, zoomable from 052): study-map-front, study-map-revealed (after zooming out to ≈3×),
 // study-map-zoomedout, study-map-panned, study-map-static (049's map while the network map loads), study-map-terminus, study-map-shared, study-map-republique, study-map-sentier,
 // study-linesmap-front, study-linesmap-revealed, study-map-menu, editor-station-map;
-// place cards (spec 051): study-place-front, study-place-zoomed, study-place-selected, study-place-right,
+// place cards (spec 051): study-place-front, study-place-zoomed, study-place-central (≈ 3.8× on Châtelet, spec 066),
+// study-place-selected, study-place-right,
 // study-place-wrong, study-place-gaveup, study-place-single-front, study-place-single-revealed (La Défense, spec 064),
 // study-place-loading, study-place-error, editor-station-place;
 // location cards (spec 056): study-geo-place-front (Lyon), study-geo-place-pinned, study-geo-place-right,
@@ -46,7 +47,7 @@ import { ApiError, type Api } from "../src/lib/api";
 import { navigate } from "../src/lib/router";
 import type { Session } from "../src/lib/session";
 import { kmPerUnit, project, startViewport } from "../src/lib/geoMap";
-import { fittedViewport, stationNamed, toScreen } from "../src/lib/placeMap";
+import { fittedViewport, placeFades, startViewport as placeStart, stationNamed, toScreen } from "../src/lib/placeMap";
 import type { AnkiImportReport, AreaMap, Card, DeckStats, NetworkMap, Note, PersonalToken } from "../src/lib/types";
 import geoCards from "../tests/fixtures/geo/cards.json";
 import franceAreaMap from "../tests/fixtures/geo/france.json";
@@ -660,6 +661,24 @@ const screens: Record<string, () => unknown> = {
       const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
       map.dispatchEvent(
         new WheelEvent("wheel", { deltaY: -Math.log(6) / 0.003, clientX: x, clientY: y, cancelable: true }),
+      );
+    }),
+  "study-place-central": () =>
+    study(store([placeCard]), () => {
+      // From the start view to 3.8×, zoomed at Châtelet's dot (laid out at 3.36×: spec 065's bucket).
+      const map = document.querySelector<SVGSVGElement>('[data-testid="study.place"]')!;
+      const box = map.getBoundingClientRect();
+      const network = parisNetworkMap as NetworkMap;
+      const frame = { width: box.width, height: box.height, fades: placeFades };
+      const start = placeStart(frame, network.stations);
+      const p = toScreen(start, frame, stationNamed(network, "Châtelet")!);
+      map.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY: -Math.log(3.8 / start.zoom) / 0.003,
+          clientX: box.left + p.x,
+          clientY: box.top + p.y,
+          cancelable: true,
+        }),
       );
     }),
   "study-place-selected": () => study(store([placeCard]), () => tapStation("Les Halles")),

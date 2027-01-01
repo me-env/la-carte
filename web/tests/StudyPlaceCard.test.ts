@@ -44,6 +44,11 @@ const insideClear = ({ x, y }: { x: number; y: number }, margin: number) =>
   y >= clear.y + margin - 1e-9 &&
   y <= clear.y + clear.height - margin + 1e-9;
 const dotAt = (name: string) => toScreen(fittedViewport, placeFrame, stationNamed(map, name)!);
+/** A landmark marker's centre, from its `translate(x y)`. */
+const markerAt = (el: Element) => {
+  const [, x, y] = el.getAttribute("transform")!.match(/translate\((\S+) (\S+)\)/)!;
+  return { x: Number(x), y: Number(y) };
+};
 const dotOf = (name: string) =>
   screen.getAllByTestId("study.place.dot")[map.stations.findIndex((s) => s.name === name)]!;
 
@@ -358,8 +363,12 @@ describe("zoom and gestures (ACs 12, 20)", () => {
         x: Number(el.getAttribute("x")),
         y: Number(el.getAttribute("y")),
       }));
+    /** Every marker's centre, from its `translate(x y)`. */
+    const markers = () => screen.getAllByTestId("study.place.landmarkMarker").map(markerAt);
     const start = landmarks();
+    const startMarkers = markers();
     expect(start.length).toBeGreaterThan(0);
+    expect(startMarkers.length).toBeGreaterThanOrEqual(start.length);
     const layouts = vi.mocked(placeMap.placeLabels);
     const calls = layouts.mock.calls.length;
     for (const [dx, dy] of [
@@ -377,11 +386,47 @@ describe("zoom and gestures (ACs 12, 20)", () => {
         expect(Math.abs(l.x - start[i]!.x - dx)).toBeLessThanOrEqual(0.5);
         expect(Math.abs(l.y - start[i]!.y - dy)).toBeLessThanOrEqual(0.5);
       });
+      const movedMarkers = markers();
+      expect(movedMarkers).toHaveLength(startMarkers.length);
+      movedMarkers.forEach((m, i) => {
+        expect(Math.abs(m.x - startMarkers[i]!.x - dx)).toBeLessThanOrEqual(0.5);
+        expect(Math.abs(m.y - startMarkers[i]!.y - dy)).toBeLessThanOrEqual(0.5);
+      });
       await fireEvent.pointerDown(place(), { ...pointer, clientX: 200 + dx, clientY: 230 + dy });
       await fireEvent.pointerMove(place(), { ...pointer, clientX: 200, clientY: 230 });
       await fireEvent.pointerUp(place(), { ...pointer, clientX: 200, clientY: 230 });
     }
     expect(layouts.mock.calls.length).toBe(calls);
+  });
+
+  it("landmarks at 4× (spec 066): markers under the dots, names over them, sentence case; a tap on a marker picks the nearest station (AC 4, 13)", async () => {
+    const { store } = await shown([chatelet]);
+    await press("+");
+    await press("+");
+    const markers = screen.getAllByTestId("study.place.landmarkMarker");
+    const dots = screen.getAllByTestId("study.place.dot");
+    const labels = screen.getAllByTestId("study.place.landmark");
+    const before = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    for (const marker of markers) expect(before(marker, dots[0]!)).toBe(true);
+    for (const label of labels) {
+      expect(before(dots.at(-1)!, label)).toBe(true);
+      expect(map.base.places.map((p) => p.name)).toContain(label.textContent?.trim());
+      expect(label.getAttribute("class")).toContain("fill-map-landmark");
+    }
+    // One glyph for every marker, 16 px, never a tap target.
+    const glyphs = new Set(markers.map((m) => m.querySelector("use")!.getAttribute("href")));
+    expect(glyphs.size).toBe(1);
+    expect(document.querySelector(`path${[...glyphs][0]}`)).not.toBeNull();
+    for (const marker of markers) {
+      expect(marker.querySelector("rect")!.getAttribute("width")).toBe("16");
+      expect(marker.getAttribute("class")).toContain("pointer-events-none");
+    }
+    // The Catacombs' marker sits on Denfert-Rochereau's dot: a tap there picks the station.
+    const denfert = dotOf("Denfert-Rochereau");
+    const d = { x: Number(denfert.getAttribute("cx")), y: Number(denfert.getAttribute("cy")) };
+    const catacombs = markers.map(markerAt).find((m) => Math.hypot(m.x - d.x, m.y - d.y) < 16)!;
+    await tap(catacombs);
+    expect(store.placePick).toBe("Denfert-Rochereau");
   });
 
   it("the wheel zooms at the pointer: the dot under it stays", async () => {

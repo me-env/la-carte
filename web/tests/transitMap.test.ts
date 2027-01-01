@@ -82,8 +82,10 @@ function toPolyline(p: Point, points: Point[]): number {
 
 describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
   const layout = layoutMap(map, textBox);
-  const neighbours = layout.labels.filter((l) => l.kind === "station");
-  const places = layout.labels.filter((l) => l.kind === "place");
+  const neighbours = layout.labels;
+  const places = layout.landmarks;
+  /** Every landmark label drawn. */
+  const placeLabels = places.flatMap((l) => (l.label ? [l.label] : []));
 
   it("is deterministic: the same payload gives the same layout", () => {
     expect(layoutMap(map, textBox)).toEqual(layout);
@@ -97,18 +99,19 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
     expect(layout.labels.map((l) => l.text)).not.toContain(map.stations[0]!.name);
   });
 
-  it("keeps station names' text boxes and places 24 px inside the square, roundels 40 px (spec 061 N5)", () => {
+  it("keeps station names' text boxes, landmark markers and labels 24 px inside the square, roundels 40 px (spec 061 N5; spec 066 AC 11)", () => {
     const square = { x: 0, y: 0, width: side, height: side };
     for (const label of neighbours) expect(within(grow(square, -24), label.rect)).toBe(true);
-    for (const label of places) expect(within(grow(square, -24), label.rect)).toBe(true);
+    for (const rect of [...places.map((l) => l.marker), ...placeLabels])
+      expect(within(grow(square, -24), rect)).toBe(true);
     for (const roundel of layout.roundels) expect(within(grow(square, -40), roundelRect(roundel))).toBe(true);
   });
 
-  it("overlaps nothing: labels 4 px apart, roundels 6 px from each other", () => {
-    const labels = layout.labels.map((l) => l.rect);
+  it("overlaps nothing: labels and markers 4 px apart (a label and its own marker 4 px), roundels 6 px from each other", () => {
+    const labels = [...layout.labels.map((l) => l.rect), ...places.map((l) => l.marker), ...placeLabels];
     const roundels = layout.roundels.map(roundelRect);
     labels.forEach((r, i) => {
-      for (const other of labels.slice(i + 1)) expect(overlap(grow(r, 4), other)).toBe(false);
+      for (const other of labels.slice(i + 1)) expect(overlap(grow(r, 3.999), other)).toBe(false);
       for (const roundel of roundels) expect(overlap(grow(r, 4), roundel)).toBe(false);
     });
     roundels.forEach((r, i) => {
@@ -144,7 +147,8 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
         }
       }
     }
-    for (const label of places) for (const dot of all) expect(overlap(grow(dot.rect, 6), label.rect)).toBe(false);
+    // A landmark label clears every dot by PLACE_DOT_CLEARANCE (spec 066); its marker may sit under one (decision 4).
+    for (const label of placeLabels) for (const dot of all) expect(overlap(grow(dot.rect, 1), label)).toBe(false);
     for (const roundel of layout.roundels) {
       for (const dot of all) expect(overlap(grow(dot.rect, 4), roundelRect(roundel))).toBe(false);
     }
@@ -194,8 +198,13 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
     }
   });
 
-  it("shows at most 3 places", () => {
-    expect(places.length).toBeLessThanOrEqual(mapMetrics.placeLimit);
+  it("keeps landmark markers 16 px at 1× and the asked ring's 16 px more room (spec 066 AC 2, AC 5)", () => {
+    const ring = dots(map).find((d) => d.index === 0)!.rect;
+    for (const { marker, label } of places) {
+      expect([marker.width, marker.height]).toEqual([16, 16]);
+      expect(overlap(grow(marker, 4), grow(ring, 16))).toBe(false);
+      if (label) expect(overlap(grow(label, 4), grow(ring, 16))).toBe(false);
+    }
   });
 
   it("puts each roundel on its line's stroke, its whole box inside the square inset by the feather (spec 061 N5); one per line", () => {
@@ -221,6 +230,9 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
     for (const roundel of layout.roundels) {
       expect(distance(target, roundelRect(roundel))).toBeGreaterThanOrEqual(33);
       for (const label of layout.labels) expect(overlap(roundelRect(roundel), label.rect)).toBe(false);
+      for (const rect of [...places.map((l) => l.marker), ...placeLabels]) {
+        expect(overlap(roundelRect(roundel), rect)).toBe(false);
+      }
     }
   });
 });
@@ -235,10 +247,12 @@ describe.each(fixtures)("%s layout at a drawn side (spec 061 N5, N14: 1 unit = 1
     (drawn) => {
       const layout = layoutMap(map, textBox, drawn);
       for (const roundel of layout.roundels) expect(edgePx(roundelRect(roundel), drawn)).toBeGreaterThanOrEqual(39.999);
-      for (const place of layout.labels.filter((l) => l.kind === "place")) {
-        expect(edgePx(place.rect, drawn)).toBeGreaterThanOrEqual(23.999);
+      for (const place of layout.landmarks) {
+        for (const rect of [place.marker, ...(place.label ? [place.label] : [])]) {
+          expect(edgePx(rect, drawn)).toBeGreaterThanOrEqual(23.999);
+        }
       }
-      for (const name of layout.labels.filter((l) => l.kind === "station")) {
+      for (const name of layout.labels) {
         expect(edgePx(name.rect, drawn)).toBeGreaterThanOrEqual(23.999);
       }
     },
@@ -247,8 +261,12 @@ describe.each(fixtures)("%s layout at a drawn side (spec 061 N5, N14: 1 unit = 1
   it.each([259, 390, 402, 640])("scales the positions, not the sizes, drawn at %i px", (drawn) => {
     const layout = layoutMap(map, textBox, drawn);
     for (const label of layout.labels) {
-      const size = textBox(label.text, label.kind);
+      const size = textBox(label.text, "station");
       expect([label.rect.width, label.rect.height]).toEqual([size.width, size.height]);
+    }
+    for (const { text, marker, label } of layout.landmarks) {
+      expect([marker.width, marker.height]).toEqual([16, 16]);
+      if (label) expect([label.width, label.height]).toEqual(Object.values(textBox(text, "place")));
     }
     for (const roundel of layout.roundels) expect(roundelRect(roundel).height).toBe(mapMetrics.roundel);
     const ratio = (drawn - 2 * fade) / (side - 2 * fade);
@@ -267,38 +285,80 @@ describe.each(fixtures)("%s layout at a drawn side (spec 061 N5, N14: 1 unit = 1
 });
 
 describe("the labels at the bigger squares (spec 061 N14: 390 px web phone, 402 px iPhone 17 Pro)", () => {
-  // The same rules at every side; a bigger square spreads the stations, so more labels fit.
-  const names = (card: unknown, drawn: number) => layoutMap(mapOf(card), textBox, drawn).labels.map((l) => l.text);
-  const chatelet = ["Pont Neuf", "Cité", "Les Halles", "Pont Marie", "Pyramides", "SAINTE-CHAPELLE"];
+  // The same rules at every side; a bigger square spreads the stations, so more labels fit. Landmarks (spec 066): a
+  // marker each, "(alone)" when its label found no side.
+  const names = (card: unknown, drawn: number) => {
+    const layout = layoutMap(mapOf(card), textBox, drawn);
+    return [
+      ...layout.labels.map((l) => l.text),
+      ...layout.landmarks.map((l) => (l.label ? l.text : `${l.text} (alone)`)),
+    ];
+  };
+  const chatelet = ["Pont Neuf", "Cité", "Les Halles", "Pont Marie", "Pyramides"];
+  const chateletPlaces = ["Louvre", "Notre-Dame", "Pompidou Centre", "Sainte-Chapelle"];
 
   it.each([
+    ["Châtelet map", chateletMap, 390, [...chatelet, ...chateletPlaces]],
+    ["Châtelet map", chateletMap, 402, [...chatelet, ...chateletPlaces]],
     [
-      "Châtelet map",
-      chateletMap,
+      "Châtelet lines",
+      chateletLines,
       390,
-      ["Pont Neuf", "Cité", "Les Halles", "Pont Marie", "Pyramides", "SAINTE-CHAPELLE", "NOTRE-DAME", "LOUVRE"],
+      ["Hôtel de Ville", ...chatelet, "Louvre", "Notre-Dame (alone)", "Pompidou Centre", "Sainte-Chapelle"],
     ],
-    ["Châtelet map", chateletMap, 402, [...chatelet, "POMPIDOU CENTRE", "NOTRE-DAME"]],
-    ["Châtelet lines", chateletLines, 390, ["Hôtel de Ville", ...chatelet, "NOTRE-DAME", "LOUVRE"]],
-    ["Châtelet lines", chateletLines, 402, ["Hôtel de Ville", ...chatelet, "POMPIDOU CENTRE", "NOTRE-DAME"]],
+    ["Châtelet lines", chateletLines, 402, ["Hôtel de Ville", ...chatelet, ...chateletPlaces]],
     ["La Défense", laDefense, 390, ["Pont de Neuilly"]],
     ["La Défense", laDefense, 402, ["Pont de Neuilly"]],
-    ["Grands Boulevards", grandsBoulevards, 390, ["Bonne Nouvelle", "Opéra"]],
-    ["Grands Boulevards", grandsBoulevards, 402, ["Bonne Nouvelle", "Opéra"]],
+    [
+      "Grands Boulevards",
+      grandsBoulevards,
+      390,
+      ["Bonne Nouvelle", "Opéra", "Pompidou Centre", "Palais Garnier (alone)", "Place Vendôme"],
+    ],
+    [
+      "Grands Boulevards",
+      grandsBoulevards,
+      402,
+      ["Bonne Nouvelle", "Opéra", "Pompidou Centre", "Palais Garnier (alone)", "Place Vendôme"],
+    ],
     [
       "République",
       republique,
       390,
-      ["Temple", "Jacques Bonsergent", "Filles du Calvaire", "Arts et Métiers", "Goncourt", "Parmentier"],
+      [
+        "Temple",
+        "Jacques Bonsergent",
+        "Filles du Calvaire",
+        "Arts et Métiers",
+        "Goncourt",
+        "Parmentier",
+        "Pompidou Centre",
+        "Canal Saint-Martin (alone)",
+      ],
     ],
     [
       "République",
       republique,
       402,
-      ["Temple", "Jacques Bonsergent", "Oberkampf", "Filles du Calvaire", "Arts et Métiers", "Goncourt", "Parmentier"],
+      [
+        "Temple",
+        "Jacques Bonsergent",
+        "Oberkampf",
+        "Filles du Calvaire",
+        "Arts et Métiers",
+        "Goncourt",
+        "Parmentier",
+        "Pompidou Centre",
+        "Canal Saint-Martin (alone)",
+      ],
     ],
-    ["Sentier", sentier, 390, ["Bourse", "Arts et Métiers", "LOUVRE"]],
-    ["Sentier", sentier, 402, ["Bourse", "Arts et Métiers", "Quatre-Septembre", "LOUVRE"]],
+    ["Sentier", sentier, 390, ["Bourse", "Arts et Métiers", "Louvre", "Pompidou Centre", "Palais Garnier (alone)"]],
+    [
+      "Sentier",
+      sentier,
+      402,
+      ["Bourse", "Arts et Métiers", "Quatre-Septembre", "Louvre", "Pompidou Centre", "Palais Garnier (alone)"],
+    ],
   ])("%s at %i px", (_, card, drawn, expected) => {
     expect(names(card, drawn)).toEqual(expected);
   });
@@ -313,14 +373,14 @@ describe("the edge roundels on the 049 fixtures (spec 057 N12, AC 14)", () => {
 
   it("equal N12's lists, in placement order", () => {
     // Spec 061 N5: a roundel's whole box inside the square inset 40, so Châtelet's 10, Grands Boulevards' 5 and
-    // République's 7 find no place and are dropped.
+    // République's 7 find no place and are dropped; spec 066: Grands Boulevards' 11 gives way to the landmarks.
     expect(lines(chateletMap)).toEqual(["1", "4", "7", "11", "14", "3"]);
     expect(lines(chateletLines)).toEqual(["1", "4", "7", "11", "14"]);
     expect(lines(laDefense)).toEqual(["1"]);
     // 3 on both by the onward fallback (spec 061 N5): it crosses, and no 12 / 24 / 36 px step fits.
-    expect(lines(grandsBoulevards)).toEqual(["8", "9", "1", "3", "4", "7", "11", "12", "14"]);
+    expect(lines(grandsBoulevards)).toEqual(["8", "9", "1", "3", "4", "7", "12", "14"]);
     expect(lines(republique)).toEqual(["3", "5", "8", "9", "11", "2", "4"]);
-    expect(lines(sentier)).toEqual(["3", "1", "4", "5", "7", "8", "9", "11", "14"]);
+    expect(lines(sentier)).toEqual(["3", "1", "4", "5", "7", "8", "9", "14"]);
   });
 
   it("Sentier's 3 slides off the target ring to (98, 148); République's 2 sits at (255, 59)", () => {
@@ -330,46 +390,87 @@ describe("the edge roundels on the 049 fixtures (spec 057 N12, AC 14)", () => {
 });
 
 describe("busy stations keep their names (the label revision, real tracks)", () => {
-  const named = (card: unknown, kind: "station" | "place") =>
-    layoutMap(mapOf(card), textBox)
-      .labels.filter((l) => l.kind === kind)
-      .map((l) => l.text);
+  const named = (card: unknown, kind: "station" | "place") => {
+    const layout = layoutMap(mapOf(card), textBox);
+    return kind === "station" ? layout.labels.map((l) => l.text) : layout.landmarks.map((l) => l.text);
+  };
 
   // Louvre–Rivoli has no slot left: line 7 runs between it and its dot, through its last letter (QA 049).
-  it("Châtelet names six of its seven neighbours, all but Louvre–Rivoli, and Sainte-Chapelle and the Louvre", () => {
+  it("Châtelet names six of its seven neighbours, all but Louvre–Rivoli, and marks Sainte-Chapelle and the Louvre", () => {
     expect(named(chateletMap, "station").sort()).toEqual(
       ["Cité", "Hôtel de Ville", "Les Halles", "Pont Marie", "Pont Neuf", "Pyramides"].sort(),
     );
-    expect(named(chateletMap, "place")).toEqual(expect.arrayContaining(["SAINTE-CHAPELLE", "LOUVRE"]));
+    expect(named(chateletMap, "place")).toEqual(expect.arrayContaining(["Sainte-Chapelle", "Louvre"]));
   });
 
   it("Châtelet's lines map names the same six neighbours", () => {
     expect(named(chateletLines, "station").sort()).toEqual(named(chateletMap, "station").sort());
   });
 
-  // Spec 061 N5: a place's whole box, and a station name's text box, 24 px from the square's edge, so
-  // République's Pompidou Centre and Parmentier and Grands Boulevards' Louvre and Opéra (in the fade's outer part) are
-  // dropped.
-  it("République names five of its eight neighbours, Temple off the target's row, and no place", () => {
+  // Spec 061 N5: a station name's text box 24 px from the square's edge, so République's Parmentier and Grands
+  // Boulevards' Opéra (in the fade's outer part) are dropped; a landmark's marker too (spec 066 AC 11), so Grands
+  // Boulevards' Louvre (y 0.96) is.
+  it("République names five of its eight neighbours, Temple off the target's row, and marks two landmarks", () => {
     const names = named(republique, "station");
     expect(names).toHaveLength(5);
     expect(names).toEqual(expect.arrayContaining(["Temple", "Arts et Métiers", "Filles du Calvaire", "Goncourt"]));
-    expect(named(republique, "place")).toEqual([]);
+    expect(named(republique, "place")).toEqual(["Pompidou Centre", "Canal Saint-Martin"]);
   });
 
-  it("Grands Boulevards names Bonne Nouvelle, and no place", () => {
+  it("Grands Boulevards names Bonne Nouvelle, and marks Pompidou Centre and Palais Garnier, not the Louvre", () => {
     expect(named(grandsBoulevards, "station")).toEqual(["Bonne Nouvelle"]);
-    expect(named(grandsBoulevards, "place")).toEqual([]);
+    expect(named(grandsBoulevards, "place")).toEqual(["Pompidou Centre", "Palais Garnier"]);
   });
 
   // Spec 057 N12: Sentier's 3, clear of the target ring, takes Bourse's slot (a served roundel beats a name).
-  it("Sentier names Arts et Métiers and the Louvre", () => {
+  it("Sentier names Arts et Métiers and marks the Louvre, Pompidou Centre and Palais Garnier", () => {
     expect(named(sentier, "station")).toEqual(["Arts et Métiers"]);
-    expect(named(sentier, "place")).toEqual(["LOUVRE"]);
+    expect(named(sentier, "place")).toEqual(["Louvre", "Pompidou Centre", "Palais Garnier"]);
   });
 
   it("La Défense names Pont de Neuilly, never Esplanade de La Défense (it gives the answer away)", () => {
     expect(named(laDefense, "station")).toEqual(["Pont de Neuilly"]);
+  });
+});
+
+describe("landmarks on the static square (spec 066 decision 3, AC 11)", () => {
+  const withPlaces = (card: unknown, places: { name: string; x: number; y: number }[]): TransitMap => {
+    const map = mapOf(card);
+    return { ...map, base: { ...map.base, places } };
+  };
+
+  it("drops a marker whose box would leave the square inset by 24, keeps one just inside", () => {
+    // 150 px per unit at 340: x −0.93 puts the marker's left edge at 22.5 px, x −0.9 at 27.
+    const map = withPlaces(laDefense, [
+      { name: "Out", x: -0.93, y: 0.5 },
+      { name: "In", x: -0.9, y: -0.5 },
+    ]);
+    expect(layoutMap(map, textBox).landmarks.map((l) => l.text)).toEqual(["In"]);
+  });
+
+  it("a label side leaving the inset square is invalid: the label stays inside it", () => {
+    const map = withPlaces(laDefense, [{ name: "In", x: -0.9, y: -0.5 }]);
+    const [landmark] = layoutMap(map, textBox).landmarks;
+    const square = { x: 0, y: 0, width: side, height: side };
+    // Its left (the second side) would leave the square.
+    expect(landmark!.label).not.toBeNull();
+    expect(landmark!.label!.x).toBeGreaterThan(landmark!.marker.x);
+    expect(within(grow(square, -24), landmark!.label!)).toBe(true);
+  });
+
+  it("keeps markers in server order, a later one dropped by an earlier one, not by a dot", () => {
+    const map = mapOf(laDefense);
+    // Every inside dot but the target's: a marker on it is kept (decision 4).
+    const onDots = map.stations
+      .slice(1)
+      .filter((s) => s.inside)
+      .map((s, i) => ({ name: `D${i}`, x: s.x, y: s.y }));
+    const kept = layoutMap(withPlaces(laDefense, onDots), textBox).landmarks.map((l) => l.text);
+    expect(kept.length).toBeGreaterThan(0);
+    // Two markers 10 px apart: the second is dropped (16 + 4 needed), the first kept.
+    const first = onDots.find((d) => kept.includes(d.name))!;
+    const pair = [first, { name: "Later", x: first.x + 10 / 150, y: first.y }];
+    expect(layoutMap(withPlaces(laDefense, pair), textBox).landmarks.map((l) => l.text)).toEqual([first.name]);
   });
 });
 
