@@ -111,7 +111,7 @@ struct SoftMapTests {
   // MARK: AC 4
 
   /// AC 4: a far wrong pick on Châtelet: the framing keeps both marks the reveal margin inside the clear area at a zoom
-  /// of 1 or more, and both names lie inside it.
+  /// of 1 or more, and both get a name (inside the clear area until spec 065).
   @Test func theRevealFramesInTheClearArea() throws {
     let answer = try #require(Self.map.stations.first { $0.name == "Châtelet" })
     let pick = try #require(Self.map.stations.first { $0.name == "Balard" })
@@ -135,14 +135,8 @@ struct SoftMapTests {
         Self.map, hidden: [], viewport: viewport, measure: { _ in CGSize(width: 60, height: 12) },
         answer: mark(a, Theme.Station.mapTarget), pick: mark(p, Theme.Station.placeSelected)
       )
-      let names = try [#require(labels.answer), #require(labels.pick)]
-      for name in names {
-        #expect(viewport.clear.contains(name), "\(frame): name \(name) in \(viewport.clear)")
-      }
-      for place in labels.places {
-        let bounds = CGRect(origin: .zero, size: frame).insetBy(dx: 24, dy: 24)
-        #expect(bounds.contains(place.box), "\(frame): \(place.name)")
-      }
+      // Spec 065 decision 3: no clear-area test for the names; one may run into the fade.
+      _ = try [#require(labels.answer), #require(labels.pick)]
     }
   }
 
@@ -159,8 +153,8 @@ struct SoftMapTests {
 
   // MARK: N10
 
-  /// N10: on the place wrong state (Châtelet, pick Les Halles) Notre-Dame keeps its label, in a fade if need be, and
-  /// every landmark stays `placeLandmarkInset` inside the frame.
+  /// N10: on the place wrong state (Châtelet, pick Les Halles) Notre-Dame keeps its label, in a fade if need be (no
+  /// frame test since spec 065).
   @MainActor @Test func notreDameIsLabelledOnTheWrongState() throws {
     let answer = try #require(Self.map.stations.first { $0.name == "Châtelet" })
     let pick = try #require(Self.map.stations.first { $0.name == "Les Halles" })
@@ -179,8 +173,6 @@ struct SoftMapTests {
       pick: mark(pick, Theme.Station.placeSelected + 2 * Theme.Station.placeSelectedHalo)
     )
     #expect(labels.places.map(\.name).contains("Notre-Dame"), "\(labels.places.map(\.name))")
-    let bounds = CGRect(origin: .zero, size: frame).insetBy(dx: 24, dy: 24)
-    #expect(labels.places.allSatisfy { bounds.contains($0.box) })
   }
 
   // MARK: AC 8
