@@ -1,6 +1,6 @@
 // A person card's description follows design-system.md "Line breaking": as the question, 3+ lines lead (left, balanced);
 // as a caption, centred and balanced within the photo's width. Lines break only at spaces, the text stays the same.
-import { render, screen } from "@testing-library/svelte";
+import { cleanup, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import PersonCard from "../src/components/PersonCard.svelte";
 import { descriptionRuns, paragraphs } from "../src/lib/cardText";
@@ -10,14 +10,19 @@ const text =
   "Solutions Engineer, Field Engineering EMEA, Lyon. — SE staffed full-time on the Harbor Freight Assistant project " +
   "(Jul 2026–Feb 2027); joined Acme in Jun 2026.";
 
+/** No spaced dash and one sentence: no shape (spec 063), so today's 042 layout. */
+const unshaped =
+  "Solutions Engineer in Field Engineering EMEA, staffed full-time on the Harbor Freight Assistant project " +
+  "(Jul 2026–Feb 2027); joined Acme in Jun 2026.";
+
 function card(prompt: string[], fields: Record<string, string> = {}) {
   const base = personCard("p", prompt);
-  return { ...base, fields: { ...base.fields, description: text, ...fields } };
+  return { ...base, fields: { ...base.fields, description: unshaped, ...fields } };
 }
 
 function description(prompt: string[], revealed: boolean, fields: Record<string, string> = {}) {
   render(PersonCard, { props: { card: card(prompt, fields), revealed, onPhotoFailed() {} } });
-  return screen.getByText((_, el) => el?.tagName === "P" && el.textContent === (fields.description ?? text));
+  return screen.getByText((_, el) => el?.tagName === "P" && el.textContent === (fields.description ?? unshaped));
 }
 
 /** Makes every element measure `lines` lines of 25 px. */
@@ -114,7 +119,7 @@ describe("PersonCard description", () => {
   });
 
   it("a long chain has no nowrap span, so it wraps inside the column", () => {
-    const chain = "2019 – 2020 – 2021 – 2022 – 2023 – 2024 – 2025 – 2026 – 2027 – 2028 – 2029 – 2030";
+    const chain = "2019 - 2020 - 2021 - 2022 - 2023 - 2024 - 2025 - 2026 - 2027 - 2028 - 2029 - 2030"; // " – " would shape (063)
     const el = description(["photo"], true, { description: chain });
     expect(el.textContent).toBe(chain);
     expect(el.querySelector(".whitespace-nowrap")).toBeNull();
@@ -142,5 +147,69 @@ describe("PersonCard description", () => {
     measure(2);
     const el = description(["description"], false);
     expect(el.className.split(" ")).toEqual(expect.arrayContaining(["text-center", "text-balance"]));
+  });
+});
+
+// Spec 063: a description with a role line is shaped, centred, one block per line; screen readers get the raw text.
+describe("PersonCard shaped description", () => {
+  const raw = "Staff Engineer, Payments, Oslo — works on the ledger; runs the on-call rota";
+
+  function shaped(prompt: string[], revealed: boolean, fields: Record<string, string> = {}) {
+    render(PersonCard, {
+      props: { card: card(prompt, { description: raw, ...fields }), revealed, onPhotoFailed() {} },
+    });
+    const lines = [...document.querySelectorAll("[aria-hidden='true'] > span.block")] as HTMLElement[];
+    return { lines, text: lines.map((line) => line.textContent?.replace(/\s+/g, " ").trim()) };
+  }
+
+  it("draws the headline and each detail as a sentence on its own line", () => {
+    expect(shaped(["photo"], true).text).toEqual([
+      "Staff Engineer, Payments, Oslo.",
+      "Works on the ledger.",
+      "Runs the on-call rota.",
+    ]);
+  });
+
+  it("as the question: a medium card-3 headline over card-body details, centred, details within the caption", () => {
+    const { lines } = shaped(["description"], false);
+    expect(lines[0]!.className.split(" ")).toEqual(expect.arrayContaining(["text-card-3", "font-medium"]));
+    expect(lines[1]!.className.split(" ")).toEqual(
+      expect.arrayContaining(["text-card-body", "font-normal", "max-w-caption"]),
+    );
+    expect(lines[0]!.closest("[data-testid='study.front']")!.className).toContain("text-center");
+  });
+
+  it("as the answer: a regular card-body headline over card-caption details, with or without a photo", () => {
+    for (const fields of [{}, { photo: "" }] as Record<string, string>[]) {
+      const { lines } = shaped(["name"], true, fields);
+      expect(lines[0]!.className.split(" ")).toEqual(expect.arrayContaining(["text-card-body", "font-normal"]));
+      expect(lines[1]!.className.split(" ")).toEqual(expect.arrayContaining(["text-card-caption", "max-w-caption"]));
+      cleanup();
+    }
+  });
+
+  it("screen readers read the raw string once; the shaped lines are hidden from them", () => {
+    shaped(["description"], false);
+    const front = screen.getByTestId("study.front");
+    expect(front.querySelector(".sr-only")!.textContent).toBe(raw);
+    expect(front.querySelector("[aria-hidden='true']")!.textContent).toContain("Works on the ledger.");
+  });
+
+  it("recedes when revealed as the prompt", () => {
+    shaped(["description"], true);
+    expect(screen.getByTestId("study.front").className).toContain("text-ink-receded");
+  });
+
+  it("the hint sits 40 px below a shaped prompt, 16 px below an unshaped one", () => {
+    shaped(["description"], false);
+    expect(screen.getByTestId("study.answerHint").className).toContain("mt-6");
+    cleanup();
+    render(PersonCard, { props: { card: card(["description"]), revealed: false, onPhotoFailed() {} } });
+    expect(screen.getByTestId("study.answerHint").className).not.toContain("mt-6");
+  });
+
+  it("an unshaped description keeps the 042 paragraph", () => {
+    const el = description(["description"], false);
+    expect(el.querySelector(".sr-only")).toBeNull();
   });
 });
