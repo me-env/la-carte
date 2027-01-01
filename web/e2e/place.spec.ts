@@ -117,19 +117,25 @@ function centralBox(stations: { x: number; y: number }[]) {
 
 /** Spec 061 N13 (replaces 057 N15 / 061 N8 for place cards): the place card's start zoom on its frame (W × H CSS px):
  *  the largest zoom fitting the central box in the clear area (frame less 40 px fades) less 20 px each side, ≥ 1×. */
+/** Spec 061 N13 (amended 2027-01-01): max(central-box fit, 057 N15's width fill), never under 1×. */
 function startZoom(frame: { width: number; height: number }) {
   const cw = frame.width - 80;
   const ch = frame.height - 80;
   const s = Math.min(cw, ch) / 2;
   const b = centralBox(PARIS.stations);
-  return Math.max(1, Math.min((cw - 40) / ((b.right - b.left) * s), (ch - 40) / ((b.bottom - b.top) * s)));
+  const boxFit = Math.min((cw - 40) / ((b.right - b.left) * s), (ch - 40) / ((b.bottom - b.top) * s));
+  // 057 N15's width fill with the start centred on the central box (x = its middle), not on 0: the base (±1.6 units)
+  // reaches both side edges, so no bare paper shows inside the side fades (057 AC 17). Centred, it is W / (3.2 · s).
+  const x = (b.left + b.right) / 2;
+  const widthFill = Math.max(frame.width / 2 / ((1.6 + x) * s), frame.width / 2 / ((1.6 - x) * s));
+  return Math.max(1, boxFit, widthFill);
 }
 
-/** AC 16: "Zoom n%" within ± 2 % of the central-box fit. */
+/** AC 16: "Zoom n%" within ± 2 % of max(central-box fit, width fill). */
 function expectStartZoom(value: string | null, frame: { width: number; height: number }, what: string) {
   const got = Number(/^Zoom (\d+)%$/.exec(value ?? "")?.[1]);
   const want = startZoom(frame) * 100;
-  note({ type: `${what}: start zoom`, description: `${value}, central-box fit ${want.toFixed(1)} %` });
+  note({ type: `${what}: start zoom`, description: `${value}, max(box fit, width fill) ${want.toFixed(1)} %` });
   expect(Math.abs(got - want), `${what}: ${value}, want ${want.toFixed(1)} % ± 2 % (061 AC 16)`).toBeLessThanOrEqual(
     want * 0.02,
   );
@@ -347,12 +353,9 @@ async function expectFront(page: Page, name: string, roundels: string[], more = 
   note({ type: `${name} slot`, description: `${slotBox.width}×${slotBox.height} at ${vp.width}×${vp.height}` });
   await expect(id(page, "study.place")).toHaveAttribute("data-value", /^Zoom \d+%$/);
   expectStartZoom(await id(page, "study.place").getAttribute("data-value"), slotBox, `${name} front`);
-  // Spec 061 N13 on R3's frames: 390 × 461.9 → 193 % (width-bound); 1280 × 800 (640 × 246.1) → 183 %; 1280 × 900 (640 × 286.1) → 195 %.
+  // Spec 061 N13 (amended 2027-01-01) on R3's frames: 390 × 461.9 → 193 % (box fit, unchanged); at 1280 the
+  // max(box fit, width fill) rule above is the expectation (expectStartZoom).
   if (vp.width < 768) expectZoomNear(await id(page, "study.place").getAttribute("data-value"), 193, "390 × 844 front");
-  if (vp.width === 1280 && vp.height === 800)
-    expectZoomNear(await id(page, "study.place").getAttribute("data-value"), 183, "AC 17 (N13): 1280 × 800 front");
-  if (vp.width === 1280 && vp.height === 900)
-    expectZoomNear(await id(page, "study.place").getAttribute("data-value"), 195, "AC 17 (N13): 1280 × 900 front");
   note({ type: `${name} front start`, description: `${(z0 * 100).toFixed(1)} %` });
   const lines = id(page, "study.lines.roundel");
   await expect(lines).toHaveCount(roundels.length);
@@ -551,7 +554,7 @@ for (const size of sizes) {
         await expectPaper(page, paper.background, "revealed");
         // N11 / N13 on spec 061's frame: at 390 the reveal framing is 1× and no line leaves the clear area (no roundel);
         // at 1280 × 800 the 240 px band cuts line 1's track, so it gets its roundel, served first (as 1280 × 900 below).
-        // 061 R3: the right reveal keeps the start view (≈ 193 % at 390, ≈ 183 % at 1280 × 800), which cuts line 1's
+        // 061 R3: the right reveal keeps the start view (≈ 193 % at 390, ≈ 246 % at 1280 × 800, 061 N13 max rule), which cuts line 1's
         // track at both widths: its roundel may show, served first.
         {
           const roundels = (await id(page, "study.place.roundel").allTextContents()).map((t) => t.trim());
@@ -1264,9 +1267,8 @@ for (const scheme of ["light", "dark"] as const) {
         type: "1280×900 slot / start",
         description: `${frame.width}×${frame.height}, z0 ${(z0 * 100).toFixed(1)} %, value ${await id(page, "study.place").getAttribute("data-value")}`,
       });
-      // AC 17 (061 R3 N13): the central-box fit on the frame drawn, ≈ 195 % on the 640 × 286.1 frame.
+      // AC 16 / 057 AC 17 (061 N13 amended 2027-01-01): max(box fit, width fill) on the frame drawn.
       expectStartZoom(await id(page, "study.place").getAttribute("data-value"), frame, "Pont de Neuilly 1280 × 900");
-      expectZoomNear(await id(page, "study.place").getAttribute("data-value"), 195, "AC 17 (N13): 1280 × 900 front");
       await expectBaseFillsWidth(page, PAPER[scheme].background, "Pont de Neuilly front 900");
       await expect(id(page, "study.place.roundel"), "front: roundels").toHaveCount(0);
       await shot(page, browserName, `web-study-place-front-pontdeneuilly-1280x900-${scheme}`);
@@ -1416,7 +1418,7 @@ test.describe(() => {
 
     // The map's keys still work after mouse presses on it (no focus needed).
     const start = await id(page, "study.place").getAttribute("data-value");
-    expectZoomNear(start, 183, "AC 17 (N13): 1280 × 800 front");
+    expectStartZoom(start, (await id(page, "study.place").boundingBox())!, "AC 16 (N13 max rule): 1280 × 800 front");
     await page.keyboard.press("+");
     await expect(id(page, "study.place")).not.toHaveAttribute("data-value", start!);
     await page.keyboard.press("-");

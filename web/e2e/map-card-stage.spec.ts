@@ -342,10 +342,23 @@ async function edgeClearance(page: Page, kind: Kind, what: string) {
   const frame = (await boxOf(page, MAP_ID[kind]))!;
   const prefix = MAP_ID[kind];
   const items: { what: string; box: Box }[] = [];
-  for (const sel of [`${prefix}.roundel`, `${prefix}.label`, "study.place.roundel", "study.place.label"])
+  for (const sel of [
+    `${prefix}.roundel`,
+    `${prefix}.label`,
+    "study.map.place",
+    "study.place.roundel",
+    "study.place.label",
+  ])
     for (const l of await id(page, sel).all()) {
       if (!(await l.isVisible())) continue;
-      const box = (await l.boundingBox())!;
+      // 061 N5 (manager decision 2027-01-01): names / landmarks on their own text box, without the 4 px paper halo
+      // (WebKit's boundingBox includes the stroke; getBoundingClientRect does not). Roundels: their whole box.
+      const box = sel.endsWith(".roundel")
+        ? (await l.boundingBox())!
+        : await l.evaluate((e) => {
+            const r = e.getBoundingClientRect();
+            return { x: r.x, y: r.y, width: r.width, height: r.height };
+          });
       items.push({ what: `${sel} '${((await l.textContent()) ?? "").trim()}'`, box });
     }
   let min = Infinity;

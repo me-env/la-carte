@@ -59,14 +59,20 @@ const EXPECTED_WEBKIT: Record<string, { labels: string[]; places: string[] }> = 
 
 /** 061 R3 N14: 049's square is min(width, H) on a side at 1 unit = 1 px with labels at their own size, so a bigger
  *  square fits more names and a smaller one fewer. Per side (rounded px), measured on int/map-place 251686bb. */
-const EXPECTED_SIDE: Record<string, Record<number, { labels: string[]; places: string[] }>> = {
+const EXPECTED_SIDE: Record<string, Record<number, { labels: string[]; places: string[]; subset?: boolean }>> = {
   Châtelet: {
     390: {
       labels: ["Hôtel de Ville", "Pont Neuf", "Cité", "Les Halles", "Pont Marie", "Pyramides"],
       places: ["SAINTE-CHAPELLE", "LOUVRE", "NOTRE-DAME"],
     },
-    // 1440 × 900 (square 286): Les Halles, Pont Marie and every landmark dropped (labels at their own size, N14).
-    286: { labels: ["Hôtel de Ville", "Pont Neuf", "Cité", "Pyramides"], places: [] },
+    // 1440 × 900 (square 286): not a fixed list since 061 N5's 24 px edge rule (int/map-place 89981dd9): the names
+    // that fit ≥ 24 px in depend on each engine's text box. Asserted by rule: a non-empty subset of 049's six,
+    // no landmark, every name's text box ≥ 24 px in (expectLabelClearance), no overlap (expectCleanLayout).
+    286: {
+      labels: ["Hôtel de Ville", "Pont Neuf", "Cité", "Les Halles", "Pont Marie", "Pyramides"],
+      places: [],
+      subset: true,
+    },
   },
 };
 
@@ -259,7 +265,12 @@ async function expectNames(page: Page, station: string, browser: string, map: Tr
   note(`${station} names on side ${side || "zoomable"}`, JSON.stringify(want));
   const labels = await texts(id(page, "study.map.label"));
   const places = await texts(id(page, "study.map.place"));
-  if (MAC_FONTS) {
+  if (MAC_FONTS && "subset" in want && want.subset) {
+    for (const l of labels) expect.soft(want.labels, `${station}: label '${l}' not one of 049's`).toContain(l);
+    expect.soft(labels.length, `${station}: no label drawn`).toBeGreaterThan(0);
+    expect.soft([...places].sort(), `${station} places`).toEqual([...want.places].sort());
+    await expectLabelClearance(page, `${station} names (side ${side})`);
+  } else if (MAC_FONTS) {
     expect.soft([...labels].sort(), `${station} labels`).toEqual([...want.labels].sort());
     expect.soft([...places].sort(), `${station} places`).toEqual([...want.places].sort());
   } else {
@@ -1059,6 +1070,34 @@ const N12: Record<"Châtelet" | "Grands Boulevards", Record<string, string[]> & 
   },
 };
 
+/** A name's own text box (no halo stroke), in page px. */
+async function textBox(l: Locator): Promise<Box> {
+  return l.evaluate((e) => {
+    const r = e.getBoundingClientRect();
+    return { x: r.x, y: r.y, width: r.width, height: r.height };
+  });
+}
+
+/** 061 N5 on the lines map: every station name's and landmark's text box ≥ 24 px from the frame's edges. */
+async function expectLabelClearance(page: Page, what: string) {
+  const frame = (await id(page, "study.map").boundingBox())!;
+  let min = Infinity;
+  for (const sel of ["study.map.label", "study.map.place"])
+    for (const l of await id(page, sel).all()) {
+      const b = await textBox(l);
+      const d = Math.min(
+        b.x - frame.x,
+        b.y - frame.y,
+        frame.x + frame.width - (b.x + b.width),
+        frame.y + frame.height - (b.y + b.height),
+      );
+      min = Math.min(min, d);
+      const text = ((await l.textContent()) ?? "").trim();
+      expect.soft(d, `${what}: ${sel} '${text}' ${d.toFixed(1)} px from the edge (≥ 24)`).toBeGreaterThanOrEqual(23.5);
+    }
+  note(`${what} name clearance (px, text box)`, Number.isFinite(min) ? min.toFixed(1) : "no names");
+}
+
 /** Spec 061 AC 6 / N5 on screen: every roundel box inside `inner` (the frame inset 40), every station-name or landmark
  *  box ≥ 24 px from the frame's edges (the smallest distances are noted). */
 async function expectEdgeClearance(page: Page, what: string) {
@@ -1066,7 +1105,9 @@ async function expectEdgeClearance(page: Page, what: string) {
   const out: Record<string, number> = {};
   for (const sel of ["study.map.roundel", "study.map.label"])
     for (const l of await id(page, sel).all()) {
-      const b = (await l.boundingBox())!;
+      // 061 N5 (manager decision 2027-01-01): a name is measured on its own text box, without the 4 px paper halo;
+      // WebKit's boundingBox includes the stroke, getBoundingClientRect does not.
+      const b = sel === "study.map.label" ? await textBox(l) : (await l.boundingBox())!;
       const d = Math.min(
         b.x - frame.x,
         b.y - frame.y,
