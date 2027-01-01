@@ -23,10 +23,10 @@ push to main ──┬─ API ────────────────�
                ├─ iOS unit tests                     ├─► Deploy API (Dokploy) → wait → scripts/api-live-check.sh
                └─ iOS UI build (once: build-for-testing → artifact `ui-products`)
                     ├─ iOS E2E (live API), same build ┘    ≈ 19 min after the run starts
-                    └─ iOS UI, 16 shards (light + dark), no build: download, boot, test
+                    └─ iOS UI, 17 shards (light + dark), no build: download, boot, test
                          notes │ deck │ edit-study │ widget │ study-menu │ ratings │ theme-report │ study-logo │
                          connect-ai-agents │ connect-ai-guides │ settings-tokens │ settings-reminder │ signin-notes │ curves-lines │
-                         transit-maps │ rest
+                         geo-map │ place-station-maps │ rest
 
 nightly 03:00 UTC (schedule) and manual run (workflow_dispatch): same jobs as a push to main. The nightly runs
 nothing when `main`'s HEAD already passed (a push run or its re-run): on 2026-12-18 it re-tested green 20132d6 and took
@@ -387,7 +387,8 @@ A class or test split out of its class is named by its tests.
 | settings-reminder | Settings `testSettings_reminder*` 17.0, Study 1.9, Theme `forcedSchemesAndBackToSystem` 4.0 | 22.9 |
 | signin-notes | SignIn 16.1 (two stalled attempts in 50000782574; ≈ 11 without), Notes `personCreateEditDelete` 5.5, CardFont `study_dark` 2.4 | 24.0 |
 | curves-lines | Curves 9.6, StudyLineBreak 7.5, DeckFilter 7.4 | 24.5 |
-| transit-maps | StationMap 13.1, PlaceMap 8.5, GeoMap ≈ 6 (estimate, spec 056) | ≈ 27.6 |
+| geo-map | GeoMap 14.6 (2027-01-01, see below) | 14.6 |
+| place-station-maps | StationMap 10.6 (zoom 3.1), PlaceMap 7.4 (2027-01-01, see below) | 18.0 |
 | rest | InstantFrame 11.2, Rerate 7.3, StudyRevealLift 1.4, Launch 1.0, StudyLatency (live only, skips) + any new class | 20.9 |
 
 Each shard job ≈ tests + ≈ 2 min (xcodebuild start, export) + ≈ 6–8 min (setup, download, boot, upload): ≈ 25–33
@@ -446,6 +447,12 @@ rest and settings-tokens had room. Moved: Study + Theme `forcedSchemesAndBackToS
 Transit `studyStrips` → `notes`, the rest of Transit → `settings-tokens`; StudyRevealLift and Launch → `rest`;
 StudyMenu `doubleTapNeverOpensFullMenu` → `ratings`. Every shard now 20.9–24.5. A 17th shard would not shorten the
 run (5 macOS slots: the suite runs in waves either way) and costs ≈ 8 job-minutes.
+2027-01-01: `transit-maps` (GeoMap + PlaceMap + StationMap) outgrew its shard: 39 min job on 3d09814b (run
+53128231843, 31.1 min of tests: Geo 14.1, Place 6.4, Station 10.6), then on 22a1c37a (run 53189942994) 23 tests
+passed in ≈ 31 min and the deadline stopped `StationMap/testStationMap_zoom` (3.1 min when green). Split by class, not
+by raising the deadline: `geo-map` (GeoMap, 14.1–15.1 min) and `place-station-maps` (PlaceMap 6.4–8.3 + StationMap
+10.6, ≈ 17–19 min). Both under the 24 min rule; `geo-map` has room for the next map class. Cost: ≈ +8 macOS
+job-minutes per full run (one more setup + download + boot).
 
 **Quarantine** (`-skip-testing` in the shard, `ci.yml`). A quarantined test still runs locally and in
 `ui-only.yml`; the owner fixes it, then removes the skip.
