@@ -323,7 +323,18 @@ not the stations; the line-14 tail to Orly sets the height, so the core of Paris
 240 … `mapCardHeight` **520** (now a cap, so a Pro Max does not get a poster). The block then fills the stage, so
 `placeOpticalLift` has nothing left to lift and drops out on a full-size stage. iPhone 17 Pro: **H ≈ 468** (was 340),
 frame ≈ 255–723; bar ink → name ink 43 (was 97; 1.0.13's "pressed" was 23); map ink → "Show answer" 80 (was 157,
-the reserved result line is in it); revealed: map ink → result 31, result → rating row 34. Short stages are unchanged
+the reserved result line is in it); revealed: map ink → result 31, result → rating row 34. **Amended 2027-01-01 (design-lead, after 1f746c61):** 468 came from a prototype whose title box was 89 pt; the built
+title box is 100.67 (name row 40.67 + 16 + roundel row 44), so the formula gives 475.3 and, with the 8 pt lift of
+1f746c61, a 467.3 band whose name ink sits only ≈ 30 under the bar ink (1.0.13's "pressed" was 23). The owner approved
+the renders with the name ≈ 43 under the bar; the start zoom he approved is width-bound, so a slightly shorter band
+does not change it. Decision: keep the title where the approved renders had it, let the band give the 12 pt. iOS: the
+block keeps **20 pt of headroom over the title box** (`placeTitleHeadroom` = `Spacing.l − Spacing.xs`, replacing the
+8 pt `placeOpticalLift` reserve in `MapCardStage.block`) and stays bottom-anchored as now, so iPhone 17 Pro (stage
+122–766): **title box 142–242.67, map frame 266.7–722 (H = 455.3), answer box 746–766; bar ink → name ink 43 ± 2;
+map ink → "Show answer" unchanged**. Web 390 × 844: the same visible rule, **bar ink → name ink 43 ± 2 px** (today 37):
+take the 6 px from the map, so `--spacing-map-card` resolves to ≈ 462 (today 467.9); map ink → "Show answer" stays 93
+± 2. iOS and web match on the visible gap, not on H: each band is its own stage's remainder. Start zoom (N13) is
+unchanged on both: width-bound, 1.937 ± 2 %. Short stages are unchanged
 (the 240 floor and the top-anchored fallback, AC7). *Why:* the map is the card's answer surface, and the spare height
 was the owner's "too small". The cap is 520, not unbounded: past ≈ 1.3 × width a portrait map reads as a poster and
 the name drifts away from it.
@@ -359,8 +370,9 @@ Prototype (iOS, place / 052 / location only, not 049, not web): `MapCardStage.bl
 
 ### Acceptance criteria, revision 3 (replace AC1's 340 and AC9's 306.3; the rest stand)
 
-14. *(N12)* iPhone 17 Pro: the map frame is 468 ± 2 pt tall on every map card (049 included, at its band), its top
-    the same ± 1 on all of them, front and revealed; iPhone SE keeps AC7. Web 390 × 844: the same arithmetic, ± 2 px.
+14. *(N12, amended 2027-01-01)* iPhone 17 Pro: the map frame is 455.3 ± 2 pt tall (266.7–722), bar ink → name ink 43 ± 2, on every map card (049 included, at its band), its top
+    the same ± 1 on all of them, front and revealed; iPhone SE keeps AC7. Web 390 × 844: bar ink → name ink 43 ± 2 px, map ≈ 462 ± 2 px, map ink →
+    "Show answer" 93 ± 2.
 15. *(N12)* Map frame bottom → result line top = 24 ± 1 (AC3), and the result line → action row ink ≥ 24.
 16. *(N13)* Place card start on Paris: zoom = the central-box fit ± 2 % (unit test on `placeStart` with the Paris
     fixture), identical for two different target stations; pinch-out reaches 1× and shows every station.
