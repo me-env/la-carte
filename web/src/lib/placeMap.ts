@@ -471,19 +471,11 @@ export function labelAt({ anchor, box }: MapLabel, viewport: Viewport, frame: Fr
   return { ...box, x: c.x + box.x, y: c.y + box.y };
 }
 
-/** Boxes drawn at another view than the layout's (a station map card's start roundels, spec 065 decision 4). */
-export interface PinnedBoxes {
-  boxes: Rect[];
-  at: Viewport;
-}
-
-/** `pinned` moved into the layout view's px as seen from a label at `anchor`: a label there clears them in the
- *  layout when, drawn at `pinned.at`, it clears them there. */
-function pinnedFor(pinned: PinnedBoxes | null, view: Viewport, frame: Frame, anchor: Point): Rect[] {
-  if (!pinned) return [];
-  const here = toScreen(view, frame, anchor);
-  const there = toScreen(pinned.at, frame, anchor);
-  return pinned.boxes.map((r) => ({ ...r, x: r.x + here.x - there.x, y: r.y + here.y - there.y }));
+/** A roundel drawn at `view` as a label fixed to its centre: its box at any view is `labelAt` (spec 065 decision 4,
+ *  the start roundels the labels avoid). */
+export function roundelLabel(roundel: MapRoundel, view: Viewport, frame: Frame): MapLabel {
+  const anchor = toUnit(view, frame, roundel.center);
+  return fixed({ name: roundel.line.line, anchor, rect: roundelRect(roundel) }, view, frame);
 }
 
 /** A mark drawn on the map: its centre and its outer diameter (halo or ring included). */
@@ -656,8 +648,8 @@ export function revealLabels(
   return { answer: a.rect, pick: p.rect };
 }
 
-/** Step 1: the landmarks at this view (decision 10, design notes), clear of the dots, `marks` (marks or boxes already
- *  drawn) and `pinned`, wherever they fall in the frame (spec 065). */
+/** Step 1: the landmarks at this view (decision 10, design notes), clear of the dots and `marks` (marks or boxes
+ *  already drawn), wherever they fall in the frame (spec 065). */
 export function visiblePlaces(
   map: NetworkMap,
   hidden: string[],
@@ -665,7 +657,6 @@ export function visiblePlaces(
   frame: Frame,
   measure: (name: string) => Size,
   marks: (PlaceMark | Rect)[] = [],
-  pinned: PinnedBoxes | null = null,
 ): PlacedLabel[] {
   if (viewport.zoom < PLACE_MIN_PLACE_ZOOM) return [];
   const dot = placeSize(PLACE_DOT, viewport.zoom) + 2 * PLACE_DOT_CLEARANCE;
@@ -679,7 +670,7 @@ export function visiblePlaces(
     const size = measure(place.name);
     const rect = { x: c.x - size.width / 2, y: c.y - size.height / 2, ...size };
     if (dots.some((d) => intersects(rect, d))) continue;
-    const taken = [...markBoxes, ...pinnedFor(pinned, viewport, frame, anchor), ...kept.map((k) => k.rect)];
+    const taken = [...markBoxes, ...kept.map((k) => k.rect)];
     if (!clearOf(rect, taken)) continue;
     kept.push({ name: place.name, anchor, rect });
   }
@@ -809,7 +800,7 @@ export function sidesAway(dot: Point, target: Point): LabelSide[] {
  *  not drawn, wherever it falls in the frame (spec 065: no frame test; a name over the edge is cut and faded). A name
  *  is drawn only from `PLACE_MIN_PLACE_ZOOM`, with its dot's box `PLACE_LABEL_CLEARANCE` clear of the target's box. A
  *  side (`sidesAway` order, `labelRect`) is valid when its box is (a) `PLACE_LABEL_CLEARANCE` clear of the target's
- *  box, every other dot, `pinned` (the start roundels) and the names placed before; (b) every other dot's ring at
+ *  box, every other dot, `avoid` (the start roundels) and the names placed before; (b) every other dot's ring at
  *  least `MAP_NAME_DOT_MARGIN` farther from it than its own dot's ring; (c) the target's ring at least
  *  `MAP_NAME_TARGET_MARGIN` farther. The first valid side clear of every track (the box grown by the halo, a track by
  *  half its casing) wins; else the valid side with the least track under it (`trackUnder`, the first unless another
@@ -821,7 +812,7 @@ export function mapNames(
   target: NetworkMapStation,
   names: string[],
   measure: (name: string) => Size,
-  pinned: PinnedBoxes | null = null,
+  avoid: Rect[] = [],
 ): PlacedLabel[] {
   if (viewport.zoom < PLACE_MIN_PLACE_ZOOM) return [];
   const targetAt = toScreen(viewport, frame, target);
@@ -841,7 +832,7 @@ export function mapNames(
     const obstacles = [
       targetBox,
       ...others.map((d) => markRect({ c: d.c, diameter: dot })),
-      ...pinnedFor(pinned, viewport, frame, anchor),
+      ...avoid,
       ...placed.map((p) => p.rect),
     ];
     const size = measure(name);
@@ -872,8 +863,8 @@ export function mapNames(
 }
 
 /** A station map card's labels for a zoom bucket (spec 065): the names first (`mapNames`), then the landmarks (051
- *  step 1, clear of the target and the names), both clear of `pinned` (the start roundels, in their bucket only), as
- *  iOS. */
+ *  step 1, clear of the target and the names), both clear of `pinned` (the start roundels, `roundelLabel`, in their
+ *  bucket only), as iOS. */
 export function mapCardLabels(
   map: NetworkMap,
   hidden: string[],
@@ -882,13 +873,18 @@ export function mapCardLabels(
   measure: (kind: "station" | "place", name: string) => Size,
   target: NetworkMapStation,
   names: string[],
-  pinned: PinnedBoxes | null = null,
+  pinned: MapLabel[] = [],
   startZoom: number | null = null,
 ): { places: MapLabel[]; names: MapLabel[] } {
   const view = layoutViewport(bucket, startZoom);
-  const placed = mapNames(map, view, frame, target, names, (name) => measure("station", name), pinned);
-  const marks = [{ c: toScreen(view, frame, target), diameter: mapMetrics.target }, ...placed.map((p) => p.rect)];
-  const places = visiblePlaces(map, hidden, view, frame, (name) => measure("place", name), marks, pinned);
+  const avoid = pinned.map((p) => labelAt(p, view, frame));
+  const placed = mapNames(map, view, frame, target, names, (name) => measure("station", name), avoid);
+  const marks = [
+    { c: toScreen(view, frame, target), diameter: mapMetrics.target },
+    ...placed.map((p) => p.rect),
+    ...avoid,
+  ];
+  const places = visiblePlaces(map, hidden, view, frame, (name) => measure("place", name), marks);
   return { places: places.map((p) => fixed(p, view, frame)), names: placed.map((p) => fixed(p, view, frame)) };
 }
 
@@ -957,7 +953,7 @@ export function mapCardRoundels(
     own,
     [],
   );
-  const pinned = { boxes: served.map(roundelRect), at: start };
+  const pinned = served.map((r) => roundelLabel(r, start, frame));
   const labels = mapCardLabels(map, hidden, zoomBucket(start.zoom), frame, measure, target, names, pinned, start.zoom);
   const drawn = [...labels.names, ...labels.places].map((label) => labelAt(label, start, frame));
   const taken = [...served.map(roundelRect), ...drawn];

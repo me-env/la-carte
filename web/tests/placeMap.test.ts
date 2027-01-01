@@ -28,6 +28,7 @@ import {
   resultText,
   revealNames,
   revealRoundels,
+  roundelLabel,
   revealLabels,
   roundelScene,
   segmentHitsRect,
@@ -557,7 +558,7 @@ describe("a station map card on the network's map (spec 052)", () => {
     const v = start(card, frame);
     const { served } = roundelsOf(card, frame);
     const target = at(card.stations[0]!.name!);
-    const pinned = { boxes: served.map(roundelRect), at: v };
+    const pinned = served.map((r) => roundelLabel(r, v, frame));
     return mapCardLabels(map, hidden, zoomBucket(v.zoom), frame, measureLabel, target, offered(card), pinned, v.zoom);
   };
 
@@ -1033,8 +1034,7 @@ describe("fixed map labels (spec 065)", () => {
     expect(placeLabels(map, [], zoomBucket(3.5), phone, measurePlace)).toEqual(
       placeLabels(map, [], zoomBucket(4.6), phone, measurePlace),
     );
-    const card = (zoom: number) =>
-      mapCardLabels(map, [], zoomBucket(zoom), square, measureLabel, target, offered, null);
+    const card = (zoom: number) => mapCardLabels(map, [], zoomBucket(zoom), square, measureLabel, target, offered);
     expect(card(7)).toEqual(card(9.4));
     // Crossing into the next bucket may change the set (collisions at its own layout zoom).
     expect(card(9.6).names.length).toBeGreaterThanOrEqual(card(9.4).names.length);
@@ -1105,7 +1105,7 @@ describe("fixed map labels (spec 065)", () => {
 
   it("a station map card: the start names on the same sides after panning the target to each edge (AC 4)", () => {
     const v = windowViewport(target, chateletCard.zoom!.half_width, square);
-    const start = mapCardLabels(map, [], zoomBucket(v.zoom), square, measureLabel, target, offered, null);
+    const start = mapCardLabels(map, [], zoomBucket(v.zoom), square, measureLabel, target, offered);
     expect(start.names.length).toBeGreaterThan(0);
     for (const [dx, dy] of [
       [150, 0],
@@ -1115,9 +1115,7 @@ describe("fixed map labels (spec 065)", () => {
     ] as const) {
       const moved = panBy(v, square, dx, dy);
       expect(moved.zoom).toBe(v.zoom);
-      expect(mapCardLabels(map, [], zoomBucket(moved.zoom), square, measureLabel, target, offered, null)).toEqual(
-        start,
-      );
+      expect(mapCardLabels(map, [], zoomBucket(moved.zoom), square, measureLabel, target, offered)).toEqual(start);
       for (const label of start.names) {
         const shift = {
           x: toScreen(moved, square, label.anchor).x - toScreen(v, square, label.anchor).x,
@@ -1183,7 +1181,7 @@ describe("fixed map labels (spec 065)", () => {
 
   it("the Châtelet card's labels clear each other and every other dot across their bucket (AC 7)", () => {
     const bucket = 8;
-    const labels = mapCardLabels(map, [], bucket, square, measureLabel, target, offered, null);
+    const labels = mapCardLabels(map, [], bucket, square, measureLabel, target, offered);
     const all = [...labels.names, ...labels.places];
     for (const zoom of [bucket * 2 ** -0.25, bucket, bucket * 2 ** 0.24]) {
       const v = { zoom, center: target };

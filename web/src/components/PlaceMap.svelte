@@ -35,6 +35,7 @@
     placeStrokes,
     revealNames,
     revealRoundels,
+    roundelLabel,
     startViewport,
     stationNamed,
     svgTransform,
@@ -210,16 +211,17 @@
   let startZoom = $state<number | null>(null);
   /** The reveal framing's zoom, set once on reveal: from then on its bucket is laid out at it instead. */
   let revealZoom = $state<number | null>(null);
-  /** The reveal framing has settled: until then the names keep the reveal framing's layout, through its animation. */
-  let revealSettled = $state(false);
   const framedZoom = $derived(revealZoom ?? startZoom);
-  /** The revealed names, laid out again at each bucket like every label (spec 065), so they never overlap. */
+  /** The bucket the place card's labels are laid out for: the reveal framing's from the reveal on, through its
+   *  animation (a revealed map is frozen there), as iOS. */
+  const placeBucket = $derived(revealZoom !== null ? zoomBucket(revealZoom) : bucket);
+  /** The revealed names, laid out once at the reveal framing, like every label (spec 065), so they never overlap. */
   const revealedNames = $derived(
     revealZoom !== null && answer && station
       ? revealNames(
           map,
           hiddenPlaces,
-          revealSettled ? bucket : zoomBucket(revealZoom),
+          placeBucket,
           frame,
           measurePlace,
           { at: answer, name: station, diameter: mapMetrics.target, size: sizeOf("station", station) },
@@ -233,7 +235,7 @@
     placeLabels(
       map,
       hiddenPlaces,
-      bucket,
+      placeBucket,
       frame,
       measurePlace,
       revealed && answer
@@ -271,12 +273,13 @@
   );
   const cardRoundels = $derived(moved ? null : startRoundels);
   const targetAt = $derived(targetStation && toScreen(viewport, frame, targetStation));
+  /** The served roundels as labels fixed to their centres, taken once on the start framing. */
+  const servedLabels = $derived.by(() => {
+    const view = start;
+    return view && startRoundels ? startRoundels.served.map((r) => roundelLabel(r, view, frame)) : [];
+  });
   /** The start bucket's labels avoid the served roundels and keep their places once those go (spec 065 decision 4). */
-  const startPinned = $derived(
-    start && startRoundels && zoomBucket(start.zoom) === bucket
-      ? { boxes: startRoundels.served.map(roundelRect), at: start }
-      : null,
-  );
+  const startPinned = $derived(start && zoomBucket(start.zoom) === bucket ? servedLabels : []);
   const cardLabels = $derived(
     targetStation &&
       mapCardLabels(map, hiddenPlaces, bucket, frame, measureLabel, targetStation, offered, startPinned, startZoom),
@@ -364,7 +367,6 @@
       revealZoom = to.zoom;
       const settle = () => {
         start = to;
-        revealSettled = true;
         revealTaken =
           answerName && revealedNames
             ? [
