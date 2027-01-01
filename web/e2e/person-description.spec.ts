@@ -25,7 +25,11 @@ const shapes: Shape[] = [
       "Staff Engineer, Payments, Oslo. — Works on the ledger: refunds, payouts and reconciliation; runs the " +
       "on-call rota; also mentors two new hires.",
     headline: "Staff Engineer, Payments, Oslo.",
-    details: ["Works on the ledger: refunds, payouts and reconciliation.", "Runs the on-call rota.", "Also mentors two new hires."],
+    details: [
+      "Works on the ledger: refunds, payouts and reconciliation.",
+      "Runs the on-call rota.",
+      "Also mentors two new hires.",
+    ],
   },
   {
     id: "unshaped",
@@ -108,7 +112,12 @@ async function expectRawOnce(el: Locator, s: Shape, what: string) {
 
 /** Rows 12 / 14: lines as expected, centred on `axis`, gaps 16 px, detail lines within max-w-caption. */
 function checkShaped(bs: Block[], s: Shape, question: boolean, axis: number, what: string) {
-  expect.soft(bs.map((b) => b.text), `${what}: shaped lines`).toEqual([s.headline, ...(s.details ?? [])]);
+  expect
+    .soft(
+      bs.map((b) => b.text),
+      `${what}: shaped lines`,
+    )
+    .toEqual([s.headline, ...(s.details ?? [])]);
   const [head, ...details] = bs;
   if (!head) return;
   // 22 / 17 as the prompt (cardFaceSmall / body), 17 / 15 as the answer (body / subheadline), at card scale 1.
@@ -121,7 +130,9 @@ function checkShaped(bs: Block[], s: Shape, question: boolean, axis: number, wha
   }
   for (const b of bs) {
     expect.soft(b.align, `${what}: centred "${b.text}"`).toBe("center");
-    expect.soft(Math.abs(mid(b) - axis), `${what}: line centred on the card "${b.text}" (${mid(b)} vs ${axis})`).toBeLessThanOrEqual(2);
+    expect
+      .soft(Math.abs(mid(b) - axis), `${what}: line centred on the card "${b.text}" (${mid(b)} vs ${axis})`)
+      .toBeLessThanOrEqual(2);
     expect.soft(b.color, `${what}: one colour for every line`).toBe(head.color);
   }
 }
@@ -153,18 +164,25 @@ for (const scheme of ["light", "dark"] as const) {
       },
     });
 
-    test(`person_description_${scheme}: shaped headline and lines, unshaped fallback`, async ({ page, browserName }) => {
+    test(`person_description_${scheme}: shaped headline and lines, unshaped fallback`, async ({
+      page,
+      browserName,
+    }) => {
       test.setTimeout(120_000);
       const user = await newUser();
       const photo = `${user.base}/icon.png`;
       // Creation order = due order: per shape, description prompt, name prompt (photo), name prompt (no photo).
       for (const s of shapes) {
-        await addNote(user, "person", { photo, name: `Ada ${s.id} Q`, description: s.text }, [{ prompt: ["description"] }]);
+        await addNote(user, "person", { photo, name: `Ada ${s.id} Q`, description: s.text }, [
+          { prompt: ["description"] },
+        ]);
         await addNote(user, "person", { photo, name: `Ada ${s.id} N`, description: s.text }, [{ prompt: ["name"] }]);
         if (s.headline)
           await addNote(user, "person", { name: `Ada ${s.id} P`, description: s.text }, [{ prompt: ["name"] }]);
       }
-      await addNote(user, "person", { photo, name: "Ada range Q", description: range.text }, [{ prompt: ["description"] }]);
+      await addNote(user, "person", { photo, name: "Ada range Q", description: range.text }, [
+        { prompt: ["description"] },
+      ]);
       // No request may carry a shaped value (AC 18): every body sent is checked for the displayed-only lines.
       const sent: string[] = [];
       page.on("request", (r) => {
