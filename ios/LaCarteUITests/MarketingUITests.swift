@@ -238,7 +238,13 @@ final class MarketingUITests: XCTestCase {
     settle(1)
     // Decision 6 (051): a unit point of the network map → screen at 1×. Owner decision 2026-12-19: one tap on a
     // station dot reveals at once (no selected state, no confirm tap; the Inhale is for location cards' free pin).
-    // Spec 057: the fit is on the clear area (frame minus its fades), as `PlaceMapUITests`.
+    // Spec 057: the fit is on the clear area (frame minus its fades), as `PlaceMapUITests`. Spec 061 N13: the card
+    // starts on the network's central box, La Défense in the left fade: pinch out to 1× first, then tap its dot.
+    for _ in 0..<5 where (place.value as? String) != "Zoom 100%" {
+      place.pinch(withScale: 0.25, velocity: -1)
+      settle(0.8)
+    }
+    XCTAssertEqual(place.value as? String, "Zoom 100%", "La Défense: pinch out didn't reach 1×")
     let dot = PlaceMapUITests.screenPoint(place.frame, PlaceMapUITests.stations["La Défense"]!)
     app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: dot.x, dy: dot.y)).tap()
     waitForLabel(el(app, "study.place.result"), "Right")
@@ -250,6 +256,13 @@ final class MarketingUITests: XCTestCase {
     el(app, "study.rate.good").tap()
     waitForLabel(el(app, "study.place.station"), "Châtelet")
     XCTAssertTrue(el(app, "study.place").waitFor(timeout: 10), "Châtelet: no place map")
+    // Spec 064 AC 4: the hidden place card names one line and a "+" (it used to count five roundels).
+    let hidden = app.descendants(matching: .any).matching(identifier: "study.lines.roundel")
+    let stop = continueAfterFailure
+    continueAfterFailure = true  // soft: the store shots after it still get taken
+    XCTAssertEqual(hidden.allElementsBoundByIndex.map(\.label), ["1"], "Châtelet place: hidden roundels")
+    XCTAssertEqual(el(app, "study.lines.more").label, "and other lines", "Châtelet place: no 'other lines' mark")
+    continueAfterFailure = stop
     el(app, "study.reveal").tap()
     XCTAssertTrue(el(app, "study.rate.good").waitFor(timeout: 5), "Châtelet place: no rating row")
     el(app, "study.rate.good").tap()

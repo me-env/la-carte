@@ -42,6 +42,12 @@ final class PlaceMapUITests: XCTestCase {
       waitForStation(app, "La Défense")
       assertFront(app, "La Défense", roundels: ["1"])
       snapshot("study-place-front-ladefense", appearance: appearance)
+      snapshot("study-place-oneline-single", appearance: appearance)  // spec 064: one roundel, no mark
+
+      // Spec 061 AC 16 (N13): the card starts on the central box (La Défense sits in the left fade); pinch-out reaches
+      // 1×, the whole network. The 051 checks below run at 1×, as before.
+      pinchOut(app)
+      snapshot("study-place-ladefense-1x", appearance: appearance)
 
       // AC 14: an empty spot and a tap off the map change nothing.
       tap(app, at: point(app, Self.empty))
@@ -96,7 +102,7 @@ final class PlaceMapUITests: XCTestCase {
 
       // Châtelet: the next card, unselected, fitted.
       waitForStation(app, "Châtelet")
-      assertFront(app, "Châtelet", roundels: ["1", "4", "7", "11", "14"])
+      assertFront(app, "Châtelet", roundels: ["1"], more: true)
       assertPaper(app, palette.background, "Châtelet front")
       snapshot("study-place-front", appearance: appearance)
 
@@ -130,7 +136,8 @@ final class PlaceMapUITests: XCTestCase {
       XCTAssertEqual(el(app, "study.place.pick").label, "Your pick: Les Halles", "pick label")
       assertRatings(app)
       Thread.sleep(forTimeInterval: 1.0)
-      assertSameFrames(chateletFront, stageFrames(app), "Châtelet reveal (061 AC 5)")
+      assertSameFrames(chateletFront, stageFrames(app), "Châtelet reveal (061 AC 5, 064 AC 7)")
+      assertRevealedLines(app, "Châtelet wrong")
       // Spec 061 AC 3: the result row (`study.back`) still 24 under the map once revealed; the text logged.
       assertGap(el(app, "study.place").frame, el(app, "study.back").frame, MapCardStage.answerGap,
                 "Châtelet: map → result row (revealed)")
@@ -173,9 +180,45 @@ final class PlaceMapUITests: XCTestCase {
       XCTAssertTrue(el(app, "study.rated").waitFor(timeout: 5), "left-edge swipe: no past card")
       XCTAssertTrue(el(app, "study.place.answer").waitFor(timeout: 5), "past card: no answer on the place map")
       XCTAssertFalse(el(app, "study.place.pick").exists, "past card shows the pick (history keeps none)")
+      assertRevealedLines(app, "Châtelet past card (064 AC 8)")
       note("past card: \(el(app, "study.rated").label), answer \(el(app, "study.place.answer").frame)")
       Thread.sleep(forTimeInterval: 0.6)
       snapshot("study-place-past", appearance: appearance)
+      app.terminate()
+    }
+  }
+
+  // MARK: - Spec 061 AC 16 (N13), spec 064 AC 4-7
+
+  /// The start view on the network's central box, the same for two targets: on La Défense's card a tap where the
+  /// start view draws Châtelet picks Châtelet; on Châtelet's card a tap where it draws Les Halles picks Les Halles.
+  /// Châtelet's hidden face "1 +", revealed 1 4 7 11 14 in place.
+  @MainActor
+  func testPlace_startView() {
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = launch(api: .mockStationMap, arguments: ["-uiTesting"])
+      waitForStation(app, "La Défense")
+      assertStartZoom(app, "La Défense")
+      let laDefenseZoom = el(app, "study.place").value as? String
+      snapshot("study-place-start-ladefense", appearance: appearance)
+      tap(app, at: startPoint(app, "Châtelet"))
+      XCTAssertTrue(el(app, "study.place.pick").waitFor(timeout: 5), "La Défense: no pick after a tap on Châtelet's start-view dot")
+      XCTAssertEqual(el(app, "study.place.pick").label, "Your pick: Châtelet", "La Défense's card doesn't start on the central box")
+      el(app, "study.rate.good").tap()
+
+      waitForStation(app, "Châtelet")
+      XCTAssertEqual(el(app, "study.place").value as? String, laDefenseZoom, "Châtelet starts at another zoom (061 N13)")
+      assertFront(app, "Châtelet", roundels: ["1"], more: true)
+      Thread.sleep(forTimeInterval: 0.4)
+      snapshot("study-place-oneline-front", appearance: appearance)
+      let front = stageFrames(app)
+      tap(app, at: startPoint(app, "Les Halles"))
+      waitForLabel(el(app, "study.place.result"), "You picked Les Halles · 0.4 km away")
+      assertRevealedLines(app, "Châtelet revealed")
+      Thread.sleep(forTimeInterval: 1.0)
+      assertSameFrames(front, stageFrames(app), "Châtelet start-view reveal (064 AC 7)")
+      snapshot("study-place-oneline-revealed", appearance: appearance)
       app.terminate()
     }
   }
@@ -238,7 +281,8 @@ final class PlaceMapUITests: XCTestCase {
     snapshot("study-place-error", appearance: .light)
     retry.tap()
     XCTAssertTrue(el(app, "study.place").waitFor(timeout: 15), "Try again didn't load the map")
-    XCTAssertEqual(el(app, "study.place").value as? String, "Zoom 100%")
+    Thread.sleep(forTimeInterval: 0.5)
+    assertStartZoom(app, "after Try again")
     app.terminate()
   }
 
@@ -314,6 +358,7 @@ final class PlaceMapUITests: XCTestCase {
     Thread.sleep(forTimeInterval: 0.6)
     assertPaper(app, Palette.forest.background, "forest front")
     snapshot("study-place-front-forest", appearance: .light)
+    pinchOut(app)
     tap(app, at: point(app, "La Défense"))
     assertRevealedAtOnce(app, Palette.forest.background, "forest La Défense")
     waitForLabel(el(app, "study.place.result"), "Right")
@@ -400,6 +445,7 @@ final class PlaceMapUITests: XCTestCase {
     waitForStation(app, "La Défense", timeout: 20)
     assertFront(app, "La Défense", roundels: ["1"])
     snapshot("study-place-live-front", appearance: .light)
+    pinchOut(app)
     tap(app, at: point(app, try unit("La Défense")))
     waitForLabel(el(app, "study.place.result"), "Right", timeout: 10)
     XCTAssertEqual(el(app, "study.place.answer").label, "La Défense")
@@ -420,6 +466,84 @@ final class PlaceMapUITests: XCTestCase {
     app.terminate()
   }
 
+  /// Spec 064 live: Paris lines 1 4 7 11 14 with `place` in the empty e2e API, every card but Châtelet's rated Good over
+  /// REST. Hidden "1 +", revealed 1 4 7 11 14; Again: the API re-serves the (re)learning card at once (spec 048), and
+  /// its new hidden face must never show the revealed row (no flash). Sampled as fast as XCUITest can; the recording
+  /// (`--record`) is the frame-level evidence. Network removed afterwards (net zero).
+  @MainActor
+  func testPlace_againRequeueOneLine_liveAPI() throws {
+    guard let url = ProcessInfo.processInfo.environment["LA_CARTE_EMPTY_API_URL"], !url.isEmpty else {
+      throw XCTSkip("LA_CARTE_EMPTY_API_URL not set — run scripts/e2e.sh")
+    }
+    let (status, data) = liveCall("\(url)/networks", method: "POST",
+                                  body: #"{"network":"Paris metro","angles":["place"],"lines":["1","4","7","11","14"]}"#)
+    let imported = data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+    let id = try XCTUnwrap((imported?["network"] as? [String: Any])?["id"] as? String, "import failed (\(status))")
+    addTeardownBlock { _ = liveCall("\(url)/networks/\(id)", method: "DELETE") }
+    // Rate every other card Good, so Châtelet's place card is the only one left: Again then re-serves the same card.
+    var rated = 0, chatelet = 0
+    for _ in 0..<5 {
+      let (_, due) = liveCall("\(url)/cards/due?limit=200")
+      let cards = (due.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [[String: Any]]) ?? []
+      let others = cards.filter { (((($0["transit"] as? [String: Any])?["place"] as? [String: Any])?["station"]) as? String) != "Châtelet" }
+      chatelet = cards.count - others.count
+      let otherIDs = Set(others.compactMap { $0["id"] as? String })
+      if let c = cards.first(where: { !otherIDs.contains($0["id"] as? String ?? "") }) {
+        note("Châtelet front text: \(c["front"] ?? "nil"), back: \(c["back"] ?? "nil")")
+        XCTAssertEqual(c["front"] as? String, "Place on the map: Châtelet (line 1 and other lines)", "064 AC 1 text front")
+      }
+      if others.isEmpty { break }
+      for card in others {
+        _ = liveCall("\(url)/cards/\(card["id"] as! String)/review", method: "POST", body: #"{"rating":"good"}"#)
+        rated += 1
+      }
+    }
+    XCTAssertEqual(chatelet, 1, "Châtelet's place card isn't the one due card left")
+    note("rated \(rated) other cards; Châtelet due: \(chatelet)")
+
+    XCUIDevice.shared.appearance = .light
+    let app = launch(api: .live(url), arguments: ["-uiTesting"])
+    waitForStation(app, "Châtelet", timeout: 20)
+    let roundels = app.descendants(matching: .any).matching(identifier: "study.lines.roundel")
+    continueAfterFailure = true  // the 064 checks are soft: the Again re-queue below still runs
+    XCTAssertEqual(roundels.allElementsBoundByIndex.map(\.label), ["1"], "live Châtelet hidden roundels (064 AC 4)")
+    assertMoreMark(app, true, "live Châtelet front")
+    snapshot("study-place-live-oneline-front", appearance: .light)
+    el(app, "study.reveal").tap()
+    assertRevealedLines(app, "live Châtelet revealed")
+    Thread.sleep(forTimeInterval: 0.8)
+    snapshot("study-place-live-oneline-revealed", appearance: .light)
+
+    // Again: the same card comes back hidden. Sample the row until the new front settles.
+    note("again tap at \(Date().timeIntervalSince1970)")
+    el(app, "study.rate.again").tap()
+    var samples: [String] = [], flashes: [[String]] = []
+    // The API brings the failed card back after its learning step (≈ 1 min; "All caught up · Next card in …" until
+    // then): sample until it is back and has been on screen for 2 s.
+    var end = Date().addingTimeInterval(100), back = false
+    while Date() < end {
+      let labels = roundels.allElementsBoundByIndex.filter { $0.exists && !$0.frame.isEmpty }.map(\.label)
+      let station = el(app, "study.place.station")
+      let hidden = el(app, "study.reveal").exists
+      if back || samples.count % 20 == 0 { samples.append("\(String(format: "%.2f", end.timeIntervalSinceNow)) \(station.exists ? station.label : "-") "
+                     + "hidden=\(hidden) \(labels)") }
+      if hidden, station.exists, station.label == "Châtelet", labels.count > 1 { flashes.append(labels) }
+      if !back, station.exists { back = true; end = Date().addingTimeInterval(2); note("Châtelet back at \(Date().timeIntervalSince1970)") }
+      if !back { Thread.sleep(forTimeInterval: 0.25) }
+    }
+    note("again samples (\(samples.count)): \(samples.joined(separator: " | "))")
+    // Accessibility-tree samples only: the tree may list the faded layer (see the hidden-face check); the recording
+    // decides whether anything was drawn.
+    note("again: hidden samples listing more than one roundel: \(flashes.count)")
+    waitForStation(app, "Châtelet", timeout: 10)
+    XCTAssertTrue(el(app, "study.reveal").waitFor(timeout: 5), "Again: Châtelet not served hidden again")
+    snapshot("study-place-live-oneline-requeued-tree", appearance: .light)
+    XCTAssertEqual(roundels.allElementsBoundByIndex.map(\.label), ["1"], "re-queued Châtelet hidden roundels")
+    assertMoreMark(app, true, "re-queued Châtelet front")
+    snapshot("study-place-live-oneline-requeued", appearance: .light)
+    app.terminate()
+  }
+
   // MARK: - helpers
 
   @MainActor
@@ -433,15 +557,21 @@ final class PlaceMapUITests: XCTestCase {
   /// AC 11: name, filled roundels, the map at 1× under them filling the width between margins, Show answer under it,
   /// no selection, no rating, no station name as text on the map.
   @MainActor
-  private func assertFront(_ app: XCUIApplication, _ name: String, roundels: [String],
+  private func assertFront(_ app: XCUIApplication, _ name: String, roundels: [String], more: Bool = false,
                            file: StaticString = #filePath, line: UInt = #line) {
     let map = el(app, "study.place"), station = el(app, "study.place.station"), window = app.windows.firstMatch.frame
     let lines = app.descendants(matching: .any).matching(identifier: "study.lines.roundel").allElementsBoundByIndex
     note("\(name) front: station \(station.frame), roundels \(lines.map(\.frame)), map \(map.frame), "
          + "reveal \(el(app, "study.reveal").frame), window \(window)")
     assertStudyFront(app, name, file: file, line: line)
-    XCTAssertEqual(lines.map(\.label), roundels, "\(name): roundels", file: file, line: line)
-    XCTAssertEqual(map.value as? String, "Zoom 100%", "\(name): not the fitted view", file: file, line: line)
+    // Spec 064 AC 4 / 5: the hidden face names one line, and a bare "+" says only that there are others. Soft, so the
+    // layout checks after it still run when the accessibility tree lists more.
+    let stop = continueAfterFailure
+    continueAfterFailure = true
+    XCTAssertEqual(lines.map(\.label), roundels, "\(name): roundels in the accessibility tree (064 AC 4)", file: file, line: line)
+    assertMoreMark(app, more, "\(name) front", file: file, line: line)
+    continueAfterFailure = stop
+    assertStartZoom(app, "\(name) front", file: file, line: line)
     XCTAssertEqual(map.label, "Map of Paris metro", "\(name): map label", file: file, line: line)
     XCTAssertLessThan(station.frame.maxY, map.frame.minY, "\(name): name not above the map", file: file, line: line)
     if let last = lines.last { XCTAssertLessThan(last.frame.maxY, map.frame.minY, "\(name): roundels not above the map",
@@ -510,8 +640,91 @@ final class PlaceMapUITests: XCTestCase {
     return CGPoint(x: c.midX + unit.x * s, y: c.midY + unit.y * s)
   }
 
+  /// Spec 061 N13: the Paris network's central box, the 5th–95th percentile of station x and of station y
+  /// (`sorted[round((n − 1) · p)]`), computed by QA from the fixture (321 stations, version 1ed318636b85).
+  static let centralBox = (left: -0.4859, right: 0.4183, top: -0.5906, bottom: 0.2376)
+
+  /// Spec 061 N13: a place card's start view on a frame: centred on the central box, the largest zoom fitting it in the
+  /// clear area less `mapFeather / 2` (20) each side, never under 1×, then clamped like a scroll view (057).
+  static func startView(_ f: CGRect) -> (zoom: CGFloat, centre: CGPoint) {
+    let c = clearArea(f), s = min(c.width, c.height) / 2, b = centralBox
+    let zoom = max(1, min((c.width - 40) / ((b.right - b.left) * s), (c.height - 40) / ((b.bottom - b.top) * s)))
+    let slack = 1 - 1 / zoom
+    func limit(_ v: CGFloat, _ half: CGFloat) -> CGFloat { min(max(v, -half / s * slack), half / s * slack) }
+    let centre = CGPoint(x: limit((b.left + b.right) / 2, f.width / 2), y: limit((b.top + b.bottom) / 2, f.height / 2))
+    return (zoom, centre)
+  }
+
+  /// A unit point on screen in the start view (N13): `mid + (p − centre) · s · zoom`.
+  static func startPoint(_ f: CGRect, _ unit: CGPoint) -> CGPoint {
+    let c = clearArea(f), s = min(c.width, c.height) / 2, v = startView(f)
+    return CGPoint(x: c.midX + (unit.x - v.centre.x) * s * v.zoom, y: c.midY + (unit.y - v.centre.y) * s * v.zoom)
+  }
+
+  /// The zoom `study.place` reads ("Zoom 194%"), in percent.
+  @MainActor
+  private func zoomPercent(_ app: XCUIApplication) -> Double? {
+    guard let v = el(app, "study.place").value as? String, v.hasPrefix("Zoom "), v.hasSuffix("%") else { return nil }
+    return Double(v.dropFirst(5).dropLast())
+  }
+
+  /// Spec 061 AC 16 (N13): the place card starts at the central-box fit ± 2 %.
+  @MainActor
+  private func assertStartZoom(_ app: XCUIApplication, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+    let want = Self.startView(el(app, "study.place").frame).zoom * 100
+    let got = zoomPercent(app)
+    note("\(what): start zoom \(got.map { "\($0)" } ?? "nil") %, central-box fit \(want) %")
+    XCTAssertEqual(got ?? -1, want, accuracy: want * 0.02, "\(what): not the central-box start (061 AC 16)",
+                   file: file, line: line)
+  }
+
+  @MainActor
+  private func startPoint(_ app: XCUIApplication, _ name: String) -> CGPoint {
+    Self.startPoint(el(app, "study.place").frame, Self.stations[name]!)
+  }
+
   @MainActor
   private func clearArea(_ app: XCUIApplication) -> CGRect { Self.clearArea(el(app, "study.place").frame) }
+
+  /// Spec 064 AC 6 / 8: the revealed face lists every line in order, and no mark.
+  @MainActor
+  private func assertRevealedLines(_ app: XCUIApplication, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+    let roundels = app.descendants(matching: .any).matching(identifier: "study.lines.roundel")
+    let stop = continueAfterFailure
+    continueAfterFailure = true  // soft: the tree may also list the faded hidden layer (reported); the flow goes on
+    XCTAssertTrue(poll(timeout: 3) { roundels.allElementsBoundByIndex.map(\.label) == ["1", "4", "7", "11", "14"] },
+                  "\(what): revealed roundels \(roundels.allElementsBoundByIndex.map(\.label)) (064 AC 6)", file: file, line: line)
+    note("\(what): roundels \(roundels.allElementsBoundByIndex.map { "\($0.label) \($0.frame)" })")
+    assertMoreMark(app, false, what, file: file, line: line)
+    continueAfterFailure = stop
+  }
+
+  /// Spec 064: `study.lines.more`, labelled "and other lines", after the one roundel on a hidden 2+-line card; absent
+  /// on single-line cards and once revealed. No text on the card reads another line or a count.
+  @MainActor
+  private func assertMoreMark(_ app: XCUIApplication, _ shown: Bool, _ what: String,
+                              file: StaticString = #filePath, line: UInt = #line) {
+    let marks = app.descendants(matching: .any).matching(identifier: "study.lines.more").allElementsBoundByIndex
+      .filter { $0.exists && !$0.frame.isEmpty }
+    note("\(what): more marks \(marks.map { "\($0.label) \($0.frame)" })")
+    XCTAssertEqual(marks.count, shown ? 1 : 0, "\(what): study.lines.more count (064)", file: file, line: line)
+    guard shown, let mark = marks.first else { return }
+    XCTAssertEqual(mark.label, "and other lines", "\(what): mark label (064 AC 4)", file: file, line: line)
+    let roundels = app.descendants(matching: .any).matching(identifier: "study.lines.roundel").allElementsBoundByIndex
+    if let r = roundels.filter({ $0.label == "1" && $0.frame.maxX < mark.frame.minX }).max(by: { $0.frame.maxX < $1.frame.maxX }) {
+      note("\(what): roundel 1 \(r.frame) → mark \(mark.frame): gap \(mark.frame.minX - r.frame.maxX)")
+      XCTAssertEqual(mark.frame.midY, r.frame.midY, accuracy: 1, "\(what): mark not on the roundel's middle",
+                     file: file, line: line)
+    }
+    var texts: [String] = []
+    func walk(_ node: XCUIElementSnapshot) {
+      if node.elementType == .staticText, !node.label.isEmpty { texts.append(node.label) }
+      node.children.forEach(walk)
+    }
+    if let root = try? el(app, "study.front").snapshot() { walk(root) }
+    let leaks = texts.filter { t in ["4", "7", "11", "14"].contains(t) || t.range(of: #"\+\s*\d"#, options: .regularExpression) != nil }
+    XCTAssertTrue(leaks.isEmpty, "\(what): the hidden card shows other lines or a count: \(leaks)", file: file, line: line)
+  }
 
   @MainActor
   private func assertHidden(_ app: XCUIApplication, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
@@ -624,8 +837,10 @@ final class PlaceMapUITests: XCTestCase {
     let back = el(app, "study.back").frame
     var result = ["station": el(app, "study.place.station").frame, "map": el(app, "study.place").frame,
                   "back top": CGRect(x: 0, y: back.minY, width: 0, height: 0)]
-    let roundels = app.descendants(matching: .any).matching(identifier: "study.lines.roundel").allElementsBoundByIndex
-    for (i, r) in roundels.enumerated() { result["roundel\(i)"] = r.frame }
+    // Spec 064 AC 7: the badge row's top and height (its content changes from "1 +" to every line, centred).
+    if let r = app.descendants(matching: .any).matching(identifier: "study.lines.roundel").allElementsBoundByIndex.first {
+      result["badge row"] = CGRect(x: 0, y: r.frame.minY, width: 0, height: r.frame.height)
+    }
     return result
   }
 

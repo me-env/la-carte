@@ -132,6 +132,7 @@ DEFAULT_ONLY=(
   "-only-testing:LaCarteUITests/RerateUITests/testRerate_rateBackRerate_liveAPI"
   "-only-testing:LaCarteUITests/ReportUITests/testReport_dropCard_liveAPI"
   "-only-testing:LaCarteUITests/PlaceMapUITests/testPlace_importedPlace_liveAPI"
+  "-only-testing:LaCarteUITests/PlaceMapUITests/testPlace_againRequeueOneLine_liveAPI"
   "-only-testing:LaCarteUITests/StationMapUITests/testStationMap_importedMap_liveAPI"
   "-only-testing:LaCarteUITests/StudyEditUITests/testStudyEdit_appendToBack_liveAPI"
   "-only-testing:LaCarteUITests/StudyLatencyUITests/testStudyLatency_loggedAndForwarded_liveAPI"

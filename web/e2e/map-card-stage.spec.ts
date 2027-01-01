@@ -12,12 +12,13 @@ import { delta, grab, rgbOf } from "./pixels";
 // The stage (`study.front`) holds three boxes: title (reserved: name row, 16, roundel row, 24; N10: its content
 // bottom-aligned to the map, the badge row drawn only on cards with badges), map, answer (24, result line).
 // `mapStage_*` (one test per window × scheme, all five cards so they can be compared):
-//   AC 1 / 9 / 13 (N6, N7, N10, N11): map frame 340 tall at 390, 246.1 at 1280 × 800, 286.1 at 1280 × 900, its top
-//     263 / 284.9 / 314.9, the same top, height and width (390 / 640) on every card, front and revealed;
-//   AC 10: place and lines: name row bottom → badge row top 16 ± 1, badge row bottom → map 24 ± 1; name row top 140 /
-//     152 / 182;
+//   AC 1 / 9 / 13 / 14 (N6, N7, N10-N12): map frame 461.9 ± 2 tall at 390 (R3 N12 amended; was 340), 246.1 at 1280 × 800,
+//     286.1 at 1280 × 900, its top 205.1 / 284.9 / 314.9, the same top, height and width (390 / 640) on every card,
+//     front and revealed; the lines card's 049 square min(width, H) on a side, at the band's bottom (N14, AC 17);
+//   AC 10 / 17: place and lines: name row bottom → badge row top 16 ± 1, badge row bottom → drawn map top 24 ± 1; name
+//     row top 82 / 152 / 182;
 //   AC 11: hidden station, location place-it / name-it: no badge row, name row bottom → map 24 ± 1; name row top
-//     199.9 / 212 / 242;
+//     142 / 212 / 242;
 //   AC 12: a card has its badge row on both faces or on neither;
 //   AC 13: the name's computed font-size = `--text-card-1` (34 px at 390, 42.5 at 1280), its ink = main's place title;
 //   AC 3: map bottom → result line top 24 ± 1, the result line at the same y on every card;
@@ -64,10 +65,12 @@ const sizes = [
   {
     width: 390,
     height: 844,
-    map: 340,
+    // R3 N12 amended 2027-01-01: 6 px headroom over the title box, map ≈ 461.9 ± 2 (bar ink → name ink 43).
+    map: 461.9,
+    mapTol: 2,
     mapWidth: 390,
-    mapTop: 263,
-    nameTop: { badges: 140, none: 199.9 },
+    mapTop: 205.1,
+    nameTop: { badges: 82, none: 142 },
     font: 34,
     tag: "390",
   },
@@ -75,6 +78,7 @@ const sizes = [
     width: 1280,
     height: 800,
     map: 246.1,
+    mapTol: 1,
     mapWidth: 640,
     mapTop: 284.9,
     nameTop: { badges: 152, none: 212 },
@@ -85,6 +89,7 @@ const sizes = [
     width: 1280,
     height: 900,
     map: 286.1,
+    mapTol: 1,
     mapWidth: 640,
     mapTop: 314.9,
     nameTop: { badges: 182, none: 242 },
@@ -207,7 +212,13 @@ async function stageOf(page: Page) {
         const b = e.getBoundingClientRect();
         return { x: b.x, y: b.y, width: b.width, height: b.height };
       };
-      const [title, slot, answer] = [...s.children];
+      // R3 N14: a lines map puts its title box inside the band, on the bottom-aligned square (`map-band`, then the
+      // answer box); every other card stacks title box, map slot (a band on a station ask's fallback), answer box.
+      const kids = [...s.children];
+      const inBand = kids[0]!.classList.contains("map-band");
+      const [title, slot, answer] = inBand
+        ? [kids[0]!.firstElementChild!.firstElementChild!, kids[0]!, kids[1]!]
+        : [kids[0]!, kids[1]!, kids[2]!];
       const [nameRow, badgeRow] = [...title!.children];
       const nameEl = nameRow!.querySelector("p, span, [data-testid]") ?? nameRow!;
       const cs = getComputedStyle(nameEl);
@@ -268,8 +279,9 @@ function numbers(m: Measured) {
     slotW: r1(m.slot.width),
     resultTop: r1(m.resultTop),
     nameToBadges: m.badgeRow ? r1(m.badgeRow.y - (m.nameRow.y + m.nameRow.height)) : null,
-    badgesToMap: m.badgeRow ? r1(m.slot.y - (m.badgeRow.y + m.badgeRow.height)) : null,
-    nameToMap: r1(m.slot.y - (m.nameRow.y + m.nameRow.height)),
+    // To the drawn frame's top (the lines card's square sits at the band's bottom, R3 N14 / AC 17).
+    badgesToMap: m.badgeRow ? r1(map.y - (m.badgeRow.y + m.badgeRow.height)) : null,
+    nameToMap: r1(map.y - (m.nameRow.y + m.nameRow.height)),
     fontSize: m.fontSize,
     mapToResult: r1(m.resultTop - (m.slot.y + m.slot.height)),
   };
@@ -330,10 +342,23 @@ async function edgeClearance(page: Page, kind: Kind, what: string) {
   const frame = (await boxOf(page, MAP_ID[kind]))!;
   const prefix = MAP_ID[kind];
   const items: { what: string; box: Box }[] = [];
-  for (const sel of [`${prefix}.roundel`, `${prefix}.label`, "study.place.roundel", "study.place.label"])
+  for (const sel of [
+    `${prefix}.roundel`,
+    `${prefix}.label`,
+    "study.map.place",
+    "study.place.roundel",
+    "study.place.label",
+  ])
     for (const l of await id(page, sel).all()) {
       if (!(await l.isVisible())) continue;
-      const box = (await l.boundingBox())!;
+      // 061 N5 (manager decision 2027-01-01): names / landmarks on their own text box, without the 4 px paper halo
+      // (WebKit's boundingBox includes the stroke; getBoundingClientRect does not). Roundels: their whole box.
+      const box = sel.endsWith(".roundel")
+        ? (await l.boundingBox())!
+        : await l.evaluate((e) => {
+            const r = e.getBoundingClientRect();
+            return { x: r.x, y: r.y, width: r.width, height: r.height };
+          });
       items.push({ what: `${sel} '${((await l.textContent()) ?? "").trim()}'`, box });
     }
   let min = Infinity;
@@ -554,7 +579,8 @@ for (const size of sizes) {
           // AC 8a: the front carries study.front, one stage of three boxes.
           await expect(id(page, "study.front"), `${what}: study.front on the front`).toHaveCount(1);
           const front = await measure(page, kind);
-          expect.soft(front.children, `${what}: the stage's boxes`).toBe(3);
+          // R3 N14: the lines card's title box rides in the band on its bottom-aligned square: band + answer box.
+          expect.soft(front.children, `${what}: the stage's boxes`).toBe(kind === "lines" ? 2 : 3);
           await expectEdgesPaper(page, kind, paper, browserName, `${what} front`);
           note(`${what} front clearance`, JSON.stringify(await edgeClearance(page, kind, `${what} front`)));
           await shot(page, browserName, `web-study-mapstage-${kind}-front-${size.tag}-${scheme}`);
@@ -638,8 +664,11 @@ for (const size of sizes) {
           // AC 1: map height and width for this window; the frame fills the slot (the lines square: side = band).
           for (const [face, m] of Object.entries(n)) {
             expect
-              .soft(Math.abs(m.slotH - size.map), `${what} ${face}: map ${m.slotH} tall, want ${size.map} ± 1`)
-              .toBeLessThanOrEqual(1);
+              .soft(
+                Math.abs(m.slotH - size.map),
+                `${what} ${face}: map ${m.slotH} tall, want ${size.map} ± ${size.mapTol} (AC 1 / 14)`,
+              )
+              .toBeLessThanOrEqual(size.mapTol);
             expect
               .soft(Math.abs(m.slotW - size.mapWidth), `${what} ${face}: map ${m.slotW} wide, want ${size.mapWidth}`)
               .toBeLessThanOrEqual(1);
@@ -647,9 +676,13 @@ for (const size of sizes) {
           const fm = front.boxes.map!;
           if (kind === "lines") {
             expect.soft(Math.abs(fm.width - fm.height), `${what}: square`).toBeLessThanOrEqual(0.5);
+            // R3 N14: side min(frame width, H), bottom-aligned in the band.
+            const side = Math.min(front.slot.width, front.slot.height);
             expect
-              .soft(Math.abs(fm.height - front.slot.height), `${what}: square side = band`)
+              .soft(Math.abs(fm.height - side), `${what}: square side ${fm.height}, want min(width, H) ${side}`)
               .toBeLessThanOrEqual(0.5);
+            const dy = fm.y + fm.height - (front.slot.y + front.slot.height);
+            expect.soft(Math.abs(dy), `${what}: square bottom ${dy} px off the band's (N14)`).toBeLessThanOrEqual(0.5);
             const dx = fm.x + fm.width / 2 - (front.slot.x + front.slot.width / 2);
             expect.soft(Math.abs(dx), `${what}: square off-centre by ${dx}`).toBeLessThanOrEqual(0.5);
           } else
@@ -658,16 +691,21 @@ for (const size of sizes) {
 
           // AC 3, 9-13: the block's gaps and frames per card type.
           for (const [face, m] of Object.entries(n)) {
-            expect
-              .soft(Math.abs(m.mapToResult - 24), `${what} ${face}: map → result ${m.mapToResult}`)
-              .toBeLessThanOrEqual(1);
+            if (kind !== "lines")
+              expect
+                .soft(Math.abs(m.mapToResult - 24), `${what} ${face}: map → result ${m.mapToResult}`)
+                .toBeLessThanOrEqual(1);
+            else note(`${what} ${face}: lines answer box (empty) top`, String(m.resultTop));
             expect
               .soft(
                 Math.abs(m.slotTop - size.mapTop),
                 `${what} ${face}: map top ${m.slotTop}, want ${size.mapTop} ± 1 (AC 9)`,
               )
               .toBeLessThanOrEqual(1);
-            const wantName = BADGES[kind] ? size.nameTop.badges : size.nameTop.none;
+            // R3 N14: the lines card's title hugs its square (side min(width, H)) at the band's bottom, so it sits
+            // band − side lower than the place card's (77.9 px at 390, 0 on desktop where the square fills the band).
+            const lift = kind === "lines" ? m.slotH - Math.min(m.slotW, m.slotH) : 0;
+            const wantName = (BADGES[kind] ? size.nameTop.badges : size.nameTop.none) + lift;
             expect
               .soft(
                 Math.abs(m.nameRowTop - wantName),
@@ -747,8 +785,13 @@ for (const size of sizes) {
         // at one y per group (with badges / without).
         note(`mapStage ${browserName} ${size.tag} ${scheme} all`, JSON.stringify(all));
         const groups: [string, (k: string) => boolean, readonly (keyof ReturnType<typeof numbers>)[]][] = [
-          ["all", () => true, ["slotTop", "slotH", "slotW", "resultTop"]],
-          ["with badges", (k) => BADGES[k.split(" ")[0] as Kind], ["nameTop", "nameRowTop", "badgeTop"]],
+          ["all", () => true, ["slotTop", "slotH", "slotW"]],
+          // R3 N14: the lines card's answer box is empty and (its band placed in row 2) lands in the grid's first row;
+          // the result line is compared on the four other cards.
+          ["result line", (k) => !k.startsWith("lines"), ["resultTop"]],
+          // R3 N14: lines is checked on its own (its title hugs the bottom-aligned square), so "with badges" is the
+          // place card's two faces.
+          ["with badges", (k) => k.startsWith("place"), ["nameTop", "nameRowTop", "badgeTop"]],
           ["without badges", (k) => !BADGES[k.split(" ")[0] as Kind], ["nameTop", "nameRowTop"]],
         ];
         for (const [group, pick, keys] of groups)

@@ -844,12 +844,16 @@ extension XCTestCase {
 /// sits 24 above the map. On the iPhone 17 Pro (402 × 874 pt, the UI pool's model) the map sits at the same y on all
 /// four cards, both faces.
 enum MapCardStage {
-  static let height: CGFloat = 340
-  /// N1 on the iPhone 17 Pro, as measured on ca8b01a9: the map frame's top 306.3 (spec ≈ 308).
-  static let mapTop: CGFloat = 306.3
-  /// The name row's top: 181.7 with badges (above 16 + 44 + 24), 241.6 without (24 above the map; N10, AC 10 / 11).
-  static func nameTop(badges: Bool) -> CGFloat { badges ? 181.7 : 241.6 }
-  static var centreY: CGFloat { mapTop + height / 2 }
+  /// Spec 061 Revision 3 (N12, AC 14 amended 2027-01-01): the map takes the stage below a 20 pt headroom over the
+  /// title box, `H` = 455.3 on the iPhone 17 Pro (frame 266.7–722, ± 2).
+  static let height: CGFloat = 455.3
+  static let heightTolerance: CGFloat = 2
+  /// The band's bottom on the iPhone 17 Pro (amended AC 14: frame 266.7–722): every
+  /// map card's band ends here, front and revealed (AC 14 "its top the same": the height is checked on its own).
+  static let bandBottom: CGFloat = 722
+  /// The name row's top (amended AC 14: title box 142–242.67): 142 with badges (16 + 44 + 24 above the map), 202
+  /// without (24; N10).
+  static func nameTop(badges: Bool) -> CGFloat { badges ? 142 : 202 }
   static let titleGap: CGFloat = 16, mapGap: CGFloat = 24, answerGap: CGFloat = 24
   /// The badge row is one roundel row: 44 pt on iOS (`roundelLarge`, the map cards' roundels).
   static let badgeRow: CGFloat = 44
@@ -857,17 +861,43 @@ enum MapCardStage {
   static func nameToMap(badges: Bool) -> CGFloat { badges ? titleGap + badgeRow + mapGap : mapGap }
 }
 
+/// Spec 061 N14: the 049 static square (lines map, fallback) is min(width, H) on a side, in the band: bottom-aligned on
+/// the lines card (N10, the title hugs it), at the band's top on the fallback (the "?" doesn't move when the map loads).
+enum SquareAlign { case bottom, top }
+
 extension XCTestCase {
-  /// Spec 061 AC 1 / 1a: the map frame is 340 ± 1 tall and, on the iPhone 17 Pro, its top is `MapCardStage.mapTop` ± 1.
+  /// Spec 061 AC 14 (N12, amended): the map band is 455.3 ± 2 tall (soft: the layout checks after it still run) and, on the
+  /// iPhone 17 Pro, ends at `MapCardStage.bandBottom` ± 1 on every card. `square`: the frame is 049's static square in
+  /// that band (side min(width, H)), aligned as given.
   @MainActor
-  func assertMapCardFrame(_ app: XCUIApplication, _ map: CGRect, _ what: String,
+  func assertMapCardFrame(_ app: XCUIApplication, _ map: CGRect, _ what: String, square: SquareAlign? = nil,
                           file: StaticString = #filePath, line: UInt = #line) {
     let window = app.windows.firstMatch.frame
     XCTContext.runActivity(named: "061 \(what): map \(map), centre y \(map.midY), window \(window.size)") { _ in }
-    XCTAssertEqual(map.height, MapCardStage.height, accuracy: 1, "\(what): map not 340 pt tall (061 AC 1)",
-                   file: file, line: line)
-    if window.width == 402, window.height == 874 {
-      XCTAssertEqual(map.minY, MapCardStage.mapTop, accuracy: 1, "\(what): map top not the block's (061 AC 1a, N1)",
+    guard window.width == 402, window.height == 874 else { return }
+    let bottom = MapCardStage.bandBottom
+    var band = map
+    if let square {
+      XCTAssertEqual(map.width, window.width, accuracy: 1, "\(what): square not the screen's width (061 N14)",
+                     file: file, line: line)
+      XCTAssertEqual(map.height, map.width, accuracy: 0.5, "\(what): static map not square (061 N14)",
+                     file: file, line: line)
+      switch square {
+      case .bottom:
+        XCTAssertEqual(map.maxY, bottom, accuracy: 1, "\(what): square not bottom-aligned in the band (061 N14)",
+                       file: file, line: line)
+        return
+      case .top:
+        band = CGRect(x: map.minX, y: map.minY, width: map.width, height: bottom - map.minY)
+      }
+    }
+    let stop = continueAfterFailure
+    continueAfterFailure = true
+    XCTAssertEqual(band.height, MapCardStage.height, accuracy: MapCardStage.heightTolerance,
+                   "\(what): map band \(band.height) pt tall, spec 455.3 ± 2 (061 AC 14 amended)", file: file, line: line)
+    continueAfterFailure = stop
+    if square == nil {
+      XCTAssertEqual(map.maxY, bottom, accuracy: 1, "\(what): map bottom not the band's (061 AC 14)",
                      file: file, line: line)
     }
   }
@@ -882,7 +912,9 @@ extension XCTestCase {
     XCTContext.runActivity(named: "061 \(what): name row \(name), map \(map), badges \(badges)") { _ in }
     assertGap(name, map, MapCardStage.nameToMap(badges: badges),
               "\(what): name row → map (\(badges ? "16 + badge row + 24" : "24, no badge row"))", file: file, line: line)
-    if window.width == 402, window.height == 874 {
+    // The lines card's square is bottom-aligned (061 N14): its title hugs the square, lower than on the band cards.
+    let bottomSquare = abs(map.width - map.height) <= 0.5 && abs(map.maxY - MapCardStage.bandBottom) <= 1
+    if window.width == 402, window.height == 874, !bottomSquare {
       XCTAssertEqual(name.minY, MapCardStage.nameTop(badges: badges), accuracy: 1,
                      "\(what): name row top not the block's (061 AC 10 / 11)", file: file, line: line)
     }

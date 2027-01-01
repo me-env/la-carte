@@ -57,6 +57,25 @@ const EXPECTED_WEBKIT: Record<string, { labels: string[]; places: string[] }> = 
   Sentier: { labels: ["Bourse", "Arts et Métiers"], places: ["LOUVRE"] },
 };
 
+/** 061 R3 N14: 049's square is min(width, H) on a side at 1 unit = 1 px with labels at their own size, so a bigger
+ *  square fits more names and a smaller one fewer. Per side (rounded px), measured on int/map-place 251686bb. */
+const EXPECTED_SIDE: Record<string, Record<number, { labels: string[]; places: string[]; subset?: boolean }>> = {
+  Châtelet: {
+    390: {
+      labels: ["Hôtel de Ville", "Pont Neuf", "Cité", "Les Halles", "Pont Marie", "Pyramides"],
+      places: ["SAINTE-CHAPELLE", "LOUVRE", "NOTRE-DAME"],
+    },
+    // 1440 × 900 (square 286): not a fixed list since 061 N5's 24 px edge rule (int/map-place 89981dd9): the names
+    // that fit ≥ 24 px in depend on each engine's text box. Asserted by rule: a non-empty subset of 049's six,
+    // no landmark, every name's text box ≥ 24 px in (expectLabelClearance), no overlap (expectCleanLayout).
+    286: {
+      labels: ["Hôtel de Ville", "Pont Neuf", "Cité", "Les Halles", "Pont Marie", "Pyramides"],
+      places: [],
+      subset: true,
+    },
+  },
+};
+
 const id = (page: Page, testid: string) => page.getByTestId(testid);
 
 /** A measured value for the report: on the test's annotations and in the log. */
@@ -138,9 +157,15 @@ async function expectCleanLayout(page: Page, what: string) {
   // (spec 052 in the map card's full-width band). The band is 340 px, less on a short stage, never under 240; no
   // --card-scale (380 from lg before 061).
   const map = await mapSquare(page);
-  // Glyph boxes are in the SVG's units: 049's 340 viewBox, or the zoomable map's own px.
+  // Glyph boxes are in the SVG's units: 049's viewBox (its side in px, R3 N14: min(width, H), 390 at 390 × 844), or
+  // the zoomable map's own px.
   const zoomable = (await id(page, "study.map").getAttribute("data-value")) !== null;
-  const inner = zoomable ? (await id(page, "study.map").boundingBox())! : { width: 340, height: 340 };
+  const inner = zoomable
+    ? (await id(page, "study.map").boundingBox())!
+    : await id(page, "study.map").evaluate((n) => {
+        const vb = (n as SVGSVGElement).viewBox.baseVal;
+        return { width: vb.width, height: vb.height };
+      });
   const vw = page.viewportSize()!.width;
   if (!zoomable)
     expect
@@ -150,10 +175,15 @@ async function expectCleanLayout(page: Page, what: string) {
     expect
       .soft(Math.abs(map.width - vw), `${what}: zoomable map ${map.width} wide, not full width`)
       .toBeLessThanOrEqual(0.5);
-  expect.soft(map.height, `${what}: map ${map.height} tall (cap 340)`).toBeLessThanOrEqual(340.5);
+  // R3 N12 / N14: the band takes the stage, capped at 520 (461.9 at 390 × 844, N12 amended); 049's square is min(width, band).
+  expect.soft(map.height, `${what}: map ${map.height} tall (cap 520)`).toBeLessThanOrEqual(520.5);
   expect.soft(map.height, `${what}: map ${map.height} tall (floor 240)`).toBeGreaterThanOrEqual(239.5);
-  if (vw === 390)
-    expect.soft(Math.abs(map.height - 340), `${what}: map ${map.height} tall at 390`).toBeLessThanOrEqual(0.5);
+  if (vw === 390) {
+    const want = zoomable ? 461.9 : 390;
+    expect
+      .soft(Math.abs(map.height - want), `${what}: map ${map.height} tall at 390, want ${want} ± 2 (061 AC 14)`)
+      .toBeLessThanOrEqual(2);
+  }
   const stage = (await id(page, "study.card").boundingBox())!;
   const answer = (await id(page, "study.lines").count())
     ? [id(page, "study.lines.station"), id(page, "study.lines.roundel")]
@@ -228,10 +258,19 @@ async function expectAnswer(page: Page, text: string) {
 }
 
 async function expectNames(page: Page, station: string, browser: string, map: TransitMap) {
-  const want = (browser === "webkit" && EXPECTED_WEBKIT[station]) || EXPECTED[station]!;
+  const zoomable = (await id(page, "study.map").getAttribute("data-value")) !== null;
+  const side = zoomable ? 0 : Math.round((await id(page, "study.map").boundingBox())!.width);
+  const want =
+    EXPECTED_SIDE[station]?.[side] ?? ((browser === "webkit" && EXPECTED_WEBKIT[station]) || EXPECTED[station]!);
+  note(`${station} names on side ${side || "zoomable"}`, JSON.stringify(want));
   const labels = await texts(id(page, "study.map.label"));
   const places = await texts(id(page, "study.map.place"));
-  if (MAC_FONTS) {
+  if (MAC_FONTS && "subset" in want && want.subset) {
+    for (const l of labels) expect.soft(want.labels, `${station}: label '${l}' not one of 049's`).toContain(l);
+    expect.soft(labels.length, `${station}: no label drawn`).toBeGreaterThan(0);
+    expect.soft([...places].sort(), `${station} places`).toEqual([...want.places].sort());
+    await expectLabelClearance(page, `${station} names (side ${side})`);
+  } else if (MAC_FONTS) {
     expect.soft([...labels].sort(), `${station} labels`).toEqual([...want.labels].sort());
     expect.soft([...places].sort(), `${station} places`).toEqual([...want.places].sort());
   } else {
@@ -837,7 +876,9 @@ for (const scheme of ["light", "dark"] as const) {
       await page.waitForTimeout(300);
       const row = id(page, "study.menu.mapCredit");
 
-      // The Study menu on a map card has the map-data row: right-click on the map (inside the card).
+      // The Study menu on a map card has the map-data row: right-click on the map (inside the card). The double-click
+      // above may leave "Châtelet" selected, and a selection keeps the browser's own menu (Copy; Study.svelte): clear it.
+      await page.evaluate(() => window.getSelection()?.removeAllRanges());
       await id(page, "study.map").click({ button: "right" });
       await expect(row).toBeVisible();
       await expect(row).toHaveText(ATTRIBUTION);
@@ -909,10 +950,14 @@ test.describe(() => {
     await expect(id(page, "study.map")).toHaveAttribute("data-value", /^Zoom \d+%$/);
     await page.waitForTimeout(300);
     const swapped = await mapSquare(page);
-    // Spec 061: 049's square sits centred in the map card's band, the zoomable map fills the band: same height and
-    // centre, the full width (390) instead of the square's 340.
-    for (const k of ["y", "height"] as const)
-      expect.soft(Math.abs(swapped[k] - square[k]), `swap: the map's ${k} moved`).toBeLessThanOrEqual(0.5);
+    // Spec 061 R3 N14: the fallback square (min(width, H) = 390) sits at the band's top, the zoomable map fills the
+    // band (461.9): same top and centre x, so the "?" above it stays put; only the bottom grows.
+    note("fallback swap", `square ${JSON.stringify(square)} → zoomable ${JSON.stringify(swapped)}`);
+    expect.soft(Math.abs(swapped.y - square.y), "swap: the map's top moved (N14)").toBeLessThanOrEqual(0.5);
+    expect
+      .soft(Math.abs(square.height - Math.min(390, swapped.height)), "loading: square side ≠ min(width, H)")
+      .toBeLessThanOrEqual(0.5);
+    expect.soft(Math.abs(swapped.height - 461.9), "swapped: band not 461.9 ± 2").toBeLessThanOrEqual(2);
     expect
       .soft(Math.abs(swapped.x + swapped.width / 2 - (square.x + square.width / 2)), "swap: the map's centre x moved")
       .toBeLessThanOrEqual(0.5);
@@ -1009,15 +1054,49 @@ function expectRoundelRules(scene: Awaited<ReturnType<typeof roundelScene>>, ser
 const N12: Record<"Châtelet" | "Grands Boulevards", Record<string, string[]> & { served: string[] }> = {
   Châtelet: {
     "390x340": ["1", "4", "7", "11", "14", "3", "10"],
+    // 061 R3 (N12, 390 × 468 band): measured on int/map-place 251686bb, Chromium and WebKit alike.
+    "390x468": ["1", "4", "7", "11", "14", "3", "8", "9", "10"],
+    // N12 amended 2027-01-01 (390 × 461.9 band).
+    "390x462": ["1", "4", "7", "11", "14", "3", "8", "9", "10"],
     "640x286": ["1", "4", "7", "11", "14", "3", "5", "8", "9"],
     served: ["1", "4", "7", "11", "14"],
   },
   "Grands Boulevards": {
     "390x340": ["8", "9", "1", "3", "4", "5", "7", "11", "12", "14"],
+    "390x468": ["8", "9", "1", "3", "4", "5", "7", "11", "12", "14"],
+    "390x462": ["8", "9", "1", "3", "4", "5", "7", "11", "12", "14"],
     "640x286": ["8", "9", "1", "3", "4", "5", "7", "11", "12", "14"],
     served: ["8", "9"],
   },
 };
+
+/** A name's own text box (no halo stroke), in page px. */
+async function textBox(l: Locator): Promise<Box> {
+  return l.evaluate((e) => {
+    const r = e.getBoundingClientRect();
+    return { x: r.x, y: r.y, width: r.width, height: r.height };
+  });
+}
+
+/** 061 N5 on the lines map: every station name's and landmark's text box ≥ 24 px from the frame's edges. */
+async function expectLabelClearance(page: Page, what: string) {
+  const frame = (await id(page, "study.map").boundingBox())!;
+  let min = Infinity;
+  for (const sel of ["study.map.label", "study.map.place"])
+    for (const l of await id(page, sel).all()) {
+      const b = await textBox(l);
+      const d = Math.min(
+        b.x - frame.x,
+        b.y - frame.y,
+        frame.x + frame.width - (b.x + b.width),
+        frame.y + frame.height - (b.y + b.height),
+      );
+      min = Math.min(min, d);
+      const text = ((await l.textContent()) ?? "").trim();
+      expect.soft(d, `${what}: ${sel} '${text}' ${d.toFixed(1)} px from the edge (≥ 24)`).toBeGreaterThanOrEqual(23.5);
+    }
+  note(`${what} name clearance (px, text box)`, Number.isFinite(min) ? min.toFixed(1) : "no names");
+}
 
 /** Spec 061 AC 6 / N5 on screen: every roundel box inside `inner` (the frame inset 40), every station-name or landmark
  *  box ≥ 24 px from the frame's edges (the smallest distances are noted). */
@@ -1026,7 +1105,9 @@ async function expectEdgeClearance(page: Page, what: string) {
   const out: Record<string, number> = {};
   for (const sel of ["study.map.roundel", "study.map.label"])
     for (const l of await id(page, sel).all()) {
-      const b = (await l.boundingBox())!;
+      // 061 N5 (manager decision 2027-01-01): a name is measured on its own text box, without the 4 px paper halo;
+      // WebKit's boundingBox includes the stroke, getBoundingClientRect does not.
+      const b = sel === "study.map.label" ? await textBox(l) : (await l.boundingBox())!;
       const d = Math.min(
         b.x - frame.x,
         b.y - frame.y,
