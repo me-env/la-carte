@@ -456,7 +456,7 @@ struct PlaceMapViewportTests {
     let roundels = Self.revealRoundels(viewport, answer: "Pont de Neuilly", pick: "La Défense")
     let target = Self.map.stations.firstIndex { $0.name == "Pont de Neuilly" }!
     let labels = PlaceMap.drawnLabels(
-      Self.map, layout: viewport.labelLayout(), reveal: viewport.labelLayout(), target: nil, names: [], answer: target,
+      Self.map, layout: viewport.labelLayout(start: viewport), target: nil, names: [], answer: target,
       pick: Self.map.stations.firstIndex { $0.name == "La Défense" }, hidden: [], roundels: [], measure: .system(.large)
     )
     let boxes = ([labels.answer, labels.pick].compactMap(\.self) + labels.places).map { $0.box(in: viewport) }

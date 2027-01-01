@@ -159,20 +159,19 @@ public struct PlaceMap: View {
   }
 
   /// The labels of the view's zoom bucket (spec 065), laid out once per bucket: a pan never moves them off their points.
+  /// Once revealed, the reveal framing's bucket is laid out at its zoom, as the start's is before.
   private func labels(
     _ textSize: DynamicTypeSize, target: Int?, roundels: [PlaceLabel], measure: StationMap.Layout.Measure
   ) -> Labels {
     guard viewport.fittedScale > 0 else { return Labels() }
-    let start = start(viewport.size)
-    let layout = viewport.labelLayout(start: start)
-    let settled = answer == nil ? nil : reveal.settled?.labelLayout(start: start)
+    let layout = viewport.labelLayout(start: answer == nil ? start(viewport.size) : reveal.settled ?? start(viewport.size))
     let key = LabelCache.Key(
-      version: map.version, layout: layout, reveal: settled, textSize: textSize, target: target, names: names,
-      answer: index(answer), pick: index(pick), hidden: hiddenPlaces, roundels: roundels
+      version: map.version, layout: layout, textSize: textSize, target: target, names: names, answer: index(answer),
+      pick: index(pick), hidden: hiddenPlaces, roundels: roundels
     )
     return labelCache.labels(key) {
       PlaceMap.drawnLabels(
-        map, layout: layout, reveal: settled, target: target, names: names, answer: index(answer), pick: index(pick),
+        map, layout: layout, target: target, names: names, answer: index(answer), pick: index(pick),
         hidden: hiddenPlaces, roundels: roundels, measure: measure
       )
     }
@@ -200,8 +199,7 @@ public struct PlaceMap: View {
     guard let answer = index(answer), let settled = reveal.view else { return ([], [], nil) }
     let roundels = roundelCache.roundels(settled, textSize: textSize, pick: index(pick)) {
       PlaceMap.revealRoundels(
-        map, viewport: settled, start: start(viewport.size), answer: answer, pick: index(pick), hidden: hiddenPlaces,
-        measure: measure
+        map, viewport: settled, answer: answer, pick: index(pick), hidden: hiddenPlaces, measure: measure
       )
     }
     return (roundels.served + roundels.others, [], settled)
@@ -212,7 +210,7 @@ extension PlaceMap {
   /// A revealed place card's settled framing, which its roundels are placed on (spec 057 N13), and whether the map has
   /// left it since: then they are gone for the rest of the card, as a station map card's.
   struct RevealStart: Equatable {
-    /// The settled framing, which the revealed names also take their sides on (spec 065 decision 3).
+    /// The settled framing, whose zoom bucket the labels are laid out at its zoom (spec 065).
     private(set) var settled: Viewport?
     private(set) var hasMoved = false
 
@@ -502,7 +500,6 @@ extension PlaceMap {
     struct Key: Equatable {
       var version: String
       var layout: Viewport
-      var reveal: Viewport?
       var textSize: DynamicTypeSize
       var target: Int?
       var names: [Int]

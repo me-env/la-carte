@@ -6,7 +6,7 @@ import Testing
 @testable import DesignSystem
 
 /// Spec 065: on a zoomable map the labels are laid out once per zoom bucket, in map coordinates, so a pan moves them
-/// exactly with their points; the revealed names keep the sides they took on the reveal framing.
+/// exactly with their points; the reveal framing's bucket is laid out at its zoom, as a start's is.
 @MainActor
 struct FixedMapLabelsTests {
   typealias Viewport = PlaceMap.Viewport
@@ -26,10 +26,10 @@ struct FixedMapLabelsTests {
     return CGPoint(x: station.x, y: station.y)
   }
 
-  /// A revealed place card's labels at `view`, its names' sides chosen on `settled`'s layout.
+  /// A revealed place card's labels at `view`, settled on the reveal framing `settled`.
   static func revealed(_ view: Viewport, settled: Viewport, answer: String, pick: String?) -> Labels {
     PlaceMap.drawnLabels(
-      map, layout: view.labelLayout(), reveal: settled.labelLayout(), target: nil, names: [], answer: index(answer),
+      map, layout: view.labelLayout(start: settled), target: nil, names: [], answer: index(answer),
       pick: pick.map(index), hidden: [], roundels: [], measure: measure
     )
   }
@@ -52,7 +52,7 @@ struct FixedMapLabelsTests {
     a.center = Self.unit("Châtelet")
     var b = a
     b.center = Self.unit("Nation")
-    #expect(a.labelLayout() == b.labelLayout())
+    #expect(a.labelLayout(start: Self.fourX) == b.labelLayout(start: Self.fourX))
     let labelsA = Self.revealed(a, settled: Self.fourX, answer: "Châtelet", pick: nil)
     #expect(!labelsA.places.isEmpty)
     #expect(labelsA == Self.revealed(b, settled: Self.fourX, answer: "Châtelet", pick: nil))
@@ -123,20 +123,50 @@ struct FixedMapLabelsTests {
     #expect(abs(out.labelLayout().zoom - GeoShape.zoomBucket(out.zoom) * pow(2, -0.25)) < 1e-12)
   }
 
-  /// AC 5: the answer's and the pick's sides, chosen on the reveal framing, survive any pan and any pinch.
-  @Test func revealedNamesKeepTheirSidesThroughPansAndPinches() throws {
-    let settled = Self.phone.framing(answer: Self.map.stations[Self.index("Châtelet")], pick: Self.map.stations[Self.index("Les Halles")])
+  static let nearMiss = phone.framing(
+    answer: map.stations[index("Châtelet")], pick: map.stations[index("Les Halles")]
+  )
+
+  /// AC 5 (manager's decision): the reveal framing's bucket is laid out at its zoom; the answer's and the pick's sides
+  /// survive any pan and any pinch within it.
+  @Test func revealedNamesKeepTheirSidesWithinTheRevealBucket() throws {
+    let settled = Self.nearMiss
+    #expect(settled.labelLayout(start: settled).zoom == settled.zoom)
     let labels = Self.revealed(settled, settled: settled, answer: "Châtelet", pick: "Les Halles")
     let answer = try #require(labels.answer), pick = try #require(labels.pick)
     #expect(answer.anchor == Self.unit("Châtelet") && pick.anchor == Self.unit("Les Halles"))
     let middle = CGPoint(x: 201, y: 234)
-    let views =
-      Self.pans.map { settled.panned(by: $0) } + [0.2, 0.5, 0.7, 1.3].map { settled.zoomed(by: $0, at: middle) }
-      + [settled.zoomed(by: 0.3, at: .zero).panned(by: CGSize(width: 60, height: -40))]
-    for view in views {
-      let after = Self.revealed(view, settled: settled, answer: "Châtelet", pick: "Les Halles")
-      #expect(after.answer == answer && after.pick == pick, "zoom \(view.zoom)")
+    let pinches = [0.9, 0.95, 1.05, 1.1].map { settled.zoomed(by: $0, at: middle) }.filter {
+      GeoShape.zoomBucket($0.zoom) == GeoShape.zoomBucket(settled.zoom)
     }
+    #expect(pinches.count >= 2)
+    for view in Self.pans.map({ settled.panned(by: $0) }) + pinches {
+      let after = Self.revealed(view, settled: settled, answer: "Châtelet", pick: "Les Halles")
+      #expect(after == labels, "zoom \(view.zoom)")
+    }
+  }
+
+  /// Manager's decision: zoomed out of the reveal framing bucket by bucket down to 1×, each bucket lays the revealed
+  /// names out again, so the answer's and the pick's never overlap, at the bucket's lowest zoom or where the pinch
+  /// stops.
+  @Test func zoomingOutOfTheRevealRelaysTheNames() throws {
+    let settled = Self.nearMiss
+    #expect(settled.zoom >= 8)
+    let middle = CGPoint(x: 201, y: 234)
+    var view = settled
+    var buckets: Set<CGFloat> = []
+    while view.zoom > 1 {
+      view = view.zoomed(by: pow(2, -0.5), at: middle)
+      var lowest = view
+      lowest.zoom = max(view.labelLayout(start: settled).zoom, 1)
+      for view in [view, lowest] {
+        buckets.insert(GeoShape.zoomBucket(view.zoom))
+        let labels = Self.revealed(view, settled: settled, answer: "Châtelet", pick: "Les Halles")
+        let answer = try #require(labels.answer?.box(in: view)), pick = try #require(labels.pick?.box(in: view))
+        #expect(!StationMap.overlaps(answer, pick), "zoom \(view.zoom)")
+      }
+    }
+    #expect(buckets.count >= 4)
   }
 
   /// AC 6: a pinch within one bucket keeps the layout (labels move with their points); crossing a bucket lays them out
@@ -163,7 +193,7 @@ struct FixedMapLabelsTests {
   }
 
   /// AC 7: laid out at the bucket's lowest zoom, labels clear each other at every zoom of the bucket, and landmarks
-  /// the dots (revealed in this bucket: pinched out of it, the names keep their sides, AC 5, and may meet).
+  /// the dots.
   @Test(arguments: [4.0, 5.66, 8, 11.3])
   func labelsClearEachOtherAcrossTheBucket(_ bucket: Double) {
     var settled = Self.phone
@@ -191,7 +221,7 @@ struct FixedMapLabelsTests {
     let cache = PlaceMap.LabelCache()
     func draw(_ view: Viewport) {
       let key = PlaceMap.LabelCache.Key(
-        version: Self.map.version, layout: view.labelLayout(), reveal: nil, textSize: .large, target: nil, names: [],
+        version: Self.map.version, layout: view.labelLayout(), textSize: .large, target: nil, names: [],
         answer: nil, pick: nil, hidden: [], roundels: []
       )
       _ = cache.labels(key) {

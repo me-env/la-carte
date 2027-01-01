@@ -229,9 +229,9 @@ extension PlaceMap {
   //    `placeLabelClearance`, clears every drawn mark and every landmark kept before.
   // 2. Revealed names, the answer's then the pick's, on the first side (right, left, above, below, then the diagonals)
   //    clear of the other marks (and, the pick, the answer's name), of the tracks and of the landmarks; else clear of the
-  //    marks with the least track length under it (first on ties); else the first side. Chosen once, on the settled
-  //    reveal framing, they keep those sides for the card (spec 065 decision 3). The 056 geo map's name also keeps
-  //    inside the clear area (the frame inset by its fades): `revealLabels`.
+  //    marks with the least track length under it (first on ties); else the first side. Chosen once per zoom bucket,
+  //    as the landmarks are: the reveal framing's bucket at its zoom. The 056 geo map's name also keeps inside the
+  //    clear area (the frame inset by its fades): `revealLabels`.
   // 3. A landmark whose box, grown by `placeLabelClearance`, overlaps a name is dropped.
 
   /// A revealed mark whose name is placed beside it: its centre and drawn diameter, and the name's size, in points.
@@ -447,21 +447,19 @@ extension PlaceMap {
     return (labelRect(answer, sides.answer), pick.flatMap { mark in sides.pick.map { labelRect(mark, $0) } })
   }
 
-  /// Steps 1–3 at one view, without a frame test: the landmarks and the revealed names (`answer` nil while hidden), on
-  /// `fixed` sides when given; landmarks also clear the `drawn` boxes (a station map card's target, roundels and names).
+  /// Steps 1–3 at one view, without a frame test: the landmarks and the revealed names (`answer` nil while hidden);
+  /// landmarks also clear the `drawn` boxes (a station map card's target, roundels and names).
   nonisolated static func placeLabels(
     _ map: NetworkMap, hidden: [String], viewport: Viewport, measure: (String) -> CGSize,
-    answer: LabelMark?, pick: LabelMark?, fixed: RevealSides? = nil, marks drawn: [CGRect] = []
+    answer: LabelMark?, pick: LabelMark?, marks drawn: [CGRect] = []
   ) -> (places: [PlaceLabel], answer: CGRect?, pick: CGRect?, sides: RevealSides?) {
     let marks = [answer?.box, pick?.box].compactMap(\.self) + drawn
     let candidates = visiblePlaces(map, hidden: hidden, viewport: viewport, measure: measure, marks: marks)
     guard let answer else { return (candidates, nil, nil, nil) }
-    let sides =
-      fixed
-      ?? revealSides(
-        answer: answer, pick: pick, in: nil, tracks: trackSegments(map, viewport),
-        landmarks: candidates.map { $0.box(in: viewport) }
-      )
+    let sides = revealSides(
+      answer: answer, pick: pick, in: nil, tracks: trackSegments(map, viewport),
+      landmarks: candidates.map { $0.box(in: viewport) }
+    )
     let answerBox = labelRect(answer, sides.answer)
     let pickBox = pick.flatMap { mark in sides.pick.map { labelRect(mark, $0) } }
     let nameBoxes = [answerBox] + (pickBox.map { [$0] } ?? [])
@@ -613,18 +611,17 @@ extension PlaceMap {
     return (served, others)
   }
 
-  /// A revealed place card's roundels (spec 057 N11, N13) at its settled framing (`start`: the card's start view, for
-  /// `labelLayout`): where lines run out of the clear area, the answer's lines (`served`) first, all clear of its labels
+  /// A revealed place card's roundels (spec 057 N11, N13) at its settled framing, which its bucket's labels are laid out
+  /// on: where lines run out of the clear area, the answer's lines (`served`) first, all clear of its labels
   /// and marks, which keep their places, and inside the clear area, out of the fades (spec 061 N5). None at 1×: no line
   /// crosses the clear area's edge there.
   nonisolated static func revealRoundels(
-    _ map: NetworkMap, viewport: Viewport, start: Viewport? = nil, answer: Int, pick: Int?, hidden: [String],
+    _ map: NetworkMap, viewport: Viewport, answer: Int, pick: Int?, hidden: [String],
     measure: StationMap.Layout.Measure
   ) -> (served: [StationMap.Layout.Roundel], others: [StationMap.Layout.Roundel]) {
     let scene = roundelScene(map, viewport: viewport, target: answer, inner: viewport.clear)
-    let layout = viewport.labelLayout(start: start)
     let labels = drawnLabels(
-      map, layout: layout, reveal: layout, target: nil, names: [], answer: answer, pick: pick,
+      map, layout: viewport.labelLayout(start: viewport), target: nil, names: [], answer: answer, pick: pick,
       hidden: hidden, roundels: [], measure: measure
     )
     let pickMark = pick.map {
@@ -645,26 +642,18 @@ extension PlaceMap {
 
   /// What a map draws in one zoom bucket, laid out on its `layout` (`Viewport.labelLayout`), by the label rules: its
   /// landmarks, a revealed place card's answer and pick names, a station map card's offered names. A station map card's
-  /// target, `roundels` and names go first; landmarks keep clear of them. The revealed names take the sides they took
-  /// on `reveal`, the settled reveal framing's layout (spec 065 decision 3), or on this layout without one.
+  /// target, `roundels` and names go first; landmarks keep clear of them.
   nonisolated static func drawnLabels(
-    _ map: NetworkMap, layout: Viewport, reveal: Viewport? = nil, target: Int?, names: [Int], answer: Int?,
+    _ map: NetworkMap, layout: Viewport, target: Int?, names: [Int], answer: Int?,
     pick: Int?, hidden: [String], roundels: [PlaceLabel], measure: StationMap.Layout.Measure
   ) -> Labels {
-    func marks(_ view: Viewport) -> (answer: LabelMark?, pick: LabelMark?) {
-      func mark(_ index: Int, _ diameter: CGFloat) -> LabelMark {
-        let station = map.stations[index]
-        return LabelMark(
-          center: view.point(station.x, station.y), diameter: diameter, size: measure.label(station.name)
-        )
-      }
-      return (answer.map { mark($0, Theme.Station.mapTarget) }, pick.map { mark($0, pickDiameter) })
+    func mark(_ index: Int, _ diameter: CGFloat) -> LabelMark {
+      let station = map.stations[index]
+      return LabelMark(
+        center: layout.point(station.x, station.y), diameter: diameter, size: measure.label(station.name)
+      )
     }
     let place = { (name: String) in measure.place(name.uppercased()) }
-    let fixed = reveal.flatMap { reveal in
-      let (answer, pick) = marks(reveal)
-      return placeLabels(map, hidden: hidden, viewport: reveal, measure: place, answer: answer, pick: pick).sides
-    }
     let roundelBoxes = roundels.map { $0.box(in: layout) }
     let offered =
       target.map {
@@ -673,9 +662,9 @@ extension PlaceMap {
     let targetBox = target.map { index in
       markRect(center: layout.point(map.stations[index].x, map.stations[index].y), diameter: Theme.Station.mapTarget)
     }
-    let (answerMark, pickMark) = marks(layout)
     let labels = placeLabels(
-      map, hidden: hidden, viewport: layout, measure: place, answer: answerMark, pick: pickMark, fixed: fixed,
+      map, hidden: hidden, viewport: layout, measure: place, answer: answer.map { mark($0, Theme.Station.mapTarget) },
+      pick: pick.map { mark($0, pickDiameter) },
       marks: [targetBox].compactMap(\.self) + roundelBoxes + offered.map { $0.box(in: layout) }
     )
     func name(_ index: Int?, _ diameter: CGFloat, _ side: LabelSide?) -> PlaceLabel? {
