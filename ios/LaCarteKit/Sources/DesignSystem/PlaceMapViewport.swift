@@ -97,10 +97,15 @@ extension PlaceMap {
     /// The reveal framing's margin (spec 057 N4): `framingMargin`, less in a small clear area, so the room left around
     /// the centre is never negative.
     var revealMargin: CGFloat { min(Self.framingMargin, min(clear.width, clear.height) / 4) }
-    /// Where landmark labels must lie (spec 057 N10, 061 N5): `placeLandmarkInset` inside the frame, a fade included (a
-    /// landmark there keeps its label). Every map fades, a station map card's drawing too.
-    var landmarkBounds: CGRect {
-      CGRect(origin: .zero, size: size).insetBy(dx: Theme.Station.placeLandmarkInset, dy: Theme.Station.placeLandmarkInset)
+    /// The view labels are laid out on (spec 065 decision 1): this frame, centred, at the lowest zoom of this zoom's
+    /// half-octave bucket, where the bucket's labels are tightest; in the bucket of the card's `start` view, at the
+    /// start's zoom, so the start keeps every name it has room for. A pan, or a pinch within the bucket, keeps it.
+    func labelLayout(start: Viewport? = nil) -> Viewport {
+      let bucket = GeoShape.zoomBucket(zoom)
+      let startZoom = start.flatMap { GeoShape.zoomBucket($0.zoom) == bucket ? $0.zoom : nil }
+      return Viewport(
+        size: size, insets: insets, zoom: startZoom ?? bucket * pow(2, -0.25), maxZoom: maxZoom, clamp: clamp
+      )
     }
 
     func point(_ x: Double, _ y: Double) -> CGPoint {
@@ -215,15 +220,18 @@ extension PlaceMap {
     }
   }
 
-  // The label rule, the same as the web's `placeLabels` (all in frame points; a box "clears" another when they don't
-  // overlap; "the clear area" is the frame inset by its fades, spec 057):
+  // The label rule, the same as the web's `placeLabels` (all in points on the layout view; a box "clears" another when
+  // they don't overlap). A zoomable map lays its labels out once per zoom bucket, on `Viewport.labelLayout`, and draws
+  // each at its point plus a fixed offset: a pan moves them with the map, and no rule looks at the frame (spec 065); a
+  // label over the edge is cut by the frame and muted by its fade.
   // 1. Landmarks (from `placeMinPlaceZoom`, minus the card's hidden ones), in server order, each centred on its point:
-  //    kept only if its box lies inside `Viewport.landmarkBounds` (spec 057 N10), clears every station dot's box grown by
-  //    `placeDotClearance`, and, grown by `placeLabelClearance`, clears every drawn mark and every landmark kept before.
+  //    kept only if its box clears every station dot's box grown by `placeDotClearance`, and, grown by
+  //    `placeLabelClearance`, clears every drawn mark and every landmark kept before.
   // 2. Revealed names, the answer's then the pick's, on the first side (right, left, above, below, then the diagonals)
-  //    that is inside the clear area and clear of the other marks (and, the pick, the answer's name), of the tracks and of
-  //    the landmarks; else inside, clear of the marks and with the least track length under it (first on ties); else
-  //    inside; else the first side.
+  //    clear of the other marks (and, the pick, the answer's name), of the tracks and of the landmarks; else clear of the
+  //    marks with the least track length under it (first on ties); else the first side. Chosen once, on the settled
+  //    reveal framing, they keep those sides for the card (spec 065 decision 3). The 056 geo map's name also keeps
+  //    inside the clear area (the frame inset by its fades): `revealLabels`.
   // 3. A landmark whose box, grown by `placeLabelClearance`, overlaps a name is dropped.
 
   /// A revealed mark whose name is placed beside it: its centre and drawn diameter, and the name's size, in points.
@@ -279,10 +287,41 @@ extension PlaceMap {
     var halfWidth: CGFloat
   }
 
-  /// A landmark drawn at this view, centred in `box`.
+  /// A label of one layout (spec 065): its box sits at a fixed offset from its unit point, so it moves with the map.
   struct PlaceLabel: Equatable {
     var name: String
-    var box: CGRect
+    /// The unit point it belongs to.
+    var anchor: CGPoint
+    /// Its box with the anchor's point at the origin.
+    var offset: CGRect
+
+    init(name: String, anchor: CGPoint, offset: CGRect) {
+      self.name = name
+      self.anchor = anchor
+      self.offset = offset
+    }
+
+    /// A box drawn at `viewport` (a roundel), anchored at its centre.
+    init(name: String, box: CGRect, in viewport: Viewport) {
+      self.init(
+        name: name, anchor: viewport.unit(CGPoint(x: box.midX, y: box.midY)),
+        offset: CGRect(x: -box.width / 2, y: -box.height / 2, width: box.width, height: box.height)
+      )
+    }
+
+    func box(in viewport: Viewport) -> CGRect {
+      let point = viewport.point(anchor.x, anchor.y)
+      return offset.offsetBy(dx: point.x, dy: point.y)
+    }
+  }
+
+  /// A map's labels for one zoom bucket (spec 065): its landmarks, a revealed place card's answer and pick names, a
+  /// station map card's offered names.
+  struct Labels: Equatable {
+    var places: [PlaceLabel] = []
+    var answer: PlaceLabel?
+    var pick: PlaceLabel?
+    var names: [PlaceLabel] = []
   }
 
   nonisolated static func markRect(center: CGPoint, diameter: CGFloat) -> CGRect {
@@ -292,18 +331,22 @@ extension PlaceMap {
   /// A name's box on one side of its mark: `placeLabelGap` from the mark's outer edge, centred on the other axis; on a
   /// diagonal, that gap from the outer edge on both axes.
   nonisolated static func labelRect(_ mark: LabelMark, _ side: LabelSide) -> CGRect {
-    let gap = mark.diameter / 2 + Theme.Station.placeLabelGap
-    let (c, size) = (mark.center, mark.size)
+    labelOffset(diameter: mark.diameter, size: mark.size, side).offsetBy(dx: mark.center.x, dy: mark.center.y)
+  }
+
+  /// `labelRect` around a mark centred at the origin.
+  nonisolated static func labelOffset(diameter: CGFloat, size: CGSize, _ side: LabelSide) -> CGRect {
+    let gap = diameter / 2 + Theme.Station.placeLabelGap
     let origin =
       switch side {
-      case .right: CGPoint(x: c.x + gap, y: c.y - size.height / 2)
-      case .left: CGPoint(x: c.x - gap - size.width, y: c.y - size.height / 2)
-      case .above: CGPoint(x: c.x - size.width / 2, y: c.y - gap - size.height)
-      case .below: CGPoint(x: c.x - size.width / 2, y: c.y + gap)
-      case .upperRight: CGPoint(x: c.x + gap, y: c.y - gap - size.height)
-      case .upperLeft: CGPoint(x: c.x - gap - size.width, y: c.y - gap - size.height)
-      case .lowerRight: CGPoint(x: c.x + gap, y: c.y + gap)
-      case .lowerLeft: CGPoint(x: c.x - gap - size.width, y: c.y + gap)
+      case .right: CGPoint(x: gap, y: -size.height / 2)
+      case .left: CGPoint(x: -gap - size.width, y: -size.height / 2)
+      case .above: CGPoint(x: -size.width / 2, y: -gap - size.height)
+      case .below: CGPoint(x: -size.width / 2, y: gap)
+      case .upperRight: CGPoint(x: gap, y: -gap - size.height)
+      case .upperLeft: CGPoint(x: -gap - size.width, y: -gap - size.height)
+      case .lowerRight: CGPoint(x: gap, y: gap)
+      case .lowerLeft: CGPoint(x: -gap - size.width, y: gap)
       }
     return CGRect(origin: origin, size: size)
   }
@@ -353,72 +396,93 @@ extension PlaceMap {
     }
   }
 
-  /// Step 1: the landmarks drawn at this view, clear of the dots and of the drawn `marks` (their boxes).
+  /// Step 1: a layout's landmarks, each anchored at its point, clear of the dots and of the drawn `marks` (their boxes).
   nonisolated static func visiblePlaces(
     _ map: NetworkMap, hidden: [String], viewport: Viewport, measure: (String) -> CGSize, marks: [CGRect] = []
   ) -> [PlaceLabel] {
     guard viewport.zoom >= Theme.Station.placeMinPlaceZoom else { return [] }
     let dot = Theme.Station.placeSize(Theme.Station.placeDot, zoom: viewport.zoom) + 2 * Theme.Station.placeDotClearance
     let dots = map.stations.map { markRect(center: viewport.point($0.x, $0.y), diameter: dot) }
-    var kept: [PlaceLabel] = []
+    var kept: [(label: PlaceLabel, box: CGRect)] = []
     for place in map.base.places where !hidden.contains(place.name) {
-      let c = viewport.point(place.x, place.y)
       let size = measure(place.name)
-      let box = CGRect(x: c.x - size.width / 2, y: c.y - size.height / 2, width: size.width, height: size.height)
-      guard isInside(box, viewport.landmarkBounds),
-        !dots.contains(where: { overlaps(box, $0) }),
-        isClear(box, of: marks + kept.map(\.box))
-      else { continue }
-      kept.append(PlaceLabel(name: place.name, box: box))
+      let label = PlaceLabel(
+        name: place.name, anchor: CGPoint(x: place.x, y: place.y),
+        offset: CGRect(x: -size.width / 2, y: -size.height / 2, width: size.width, height: size.height)
+      )
+      let box = label.box(in: viewport)
+      guard !dots.contains(where: { overlaps(box, $0) }), isClear(box, of: marks + kept.map(\.box)) else { continue }
+      kept.append((label, box))
     }
-    return kept
+    return kept.map(\.label)
   }
 
-  /// Step 2: the revealed names (the answer's, and a wrong pick's), each beside its mark, in the clear area of a
-  /// `frame` with these fades.
+  /// The sides the revealed names took (step 2).
+  struct RevealSides: Equatable {
+    var answer: LabelSide
+    var pick: LabelSide?
+  }
+
+  /// Step 2: the sides of the revealed names (the answer's, and a wrong pick's), each beside its mark, inside `bounds`
+  /// when given.
+  nonisolated static func revealSides(
+    answer: LabelMark, pick: LabelMark?, in bounds: CGRect?, tracks: [TrackSegment] = [], landmarks: [CGRect] = []
+  ) -> RevealSides {
+    let a = chooseSide(answer, LabelSide.allCases, bounds, avoid: pick.map { [$0.box] } ?? [], tracks, landmarks)
+    guard let pick else { return RevealSides(answer: a) }
+    let away = a.opposite
+    let order = [away] + LabelSide.allCases.filter { $0 != away }
+    let p = chooseSide(pick, order, bounds, avoid: [answer.box, labelRect(answer, a)], tracks, landmarks)
+    return RevealSides(answer: a, pick: p)
+  }
+
+  /// Step 2 inside the clear area of a `frame` with these fades: the 056 geo map's name, which never pans.
   nonisolated static func revealLabels(
     frame: CGSize, insets: EdgeInsets = EdgeInsets(), answer: LabelMark, pick: LabelMark?,
     tracks: [TrackSegment] = [], landmarks: [CGRect] = []
   ) -> (answer: CGRect, pick: CGRect?) {
-    let bounds = Viewport(size: frame, insets: insets).clear
-    let a = chooseSide(answer, LabelSide.allCases, bounds, avoid: pick.map { [$0.box] } ?? [], tracks, landmarks)
-    guard let pick else { return (a.box, nil) }
-    let away = a.side.opposite
-    let order = [away] + LabelSide.allCases.filter { $0 != away }
-    let p = chooseSide(pick, order, bounds, avoid: [answer.box, a.box], tracks, landmarks)
-    return (a.box, p.box)
+    let sides = revealSides(
+      answer: answer, pick: pick, in: Viewport(size: frame, insets: insets).clear, tracks: tracks, landmarks: landmarks
+    )
+    return (labelRect(answer, sides.answer), pick.flatMap { mark in sides.pick.map { labelRect(mark, $0) } })
   }
 
-  /// Steps 1–3: the landmarks and the revealed names (`answer` nil while hidden); landmarks also clear the `drawn` boxes
-  /// (a station map card's target, roundels and names).
+  /// Steps 1–3 at one view, without a frame test: the landmarks and the revealed names (`answer` nil while hidden), on
+  /// `fixed` sides when given; landmarks also clear the `drawn` boxes (a station map card's target, roundels and names).
   nonisolated static func placeLabels(
     _ map: NetworkMap, hidden: [String], viewport: Viewport, measure: (String) -> CGSize,
-    answer: LabelMark?, pick: LabelMark?, marks drawn: [CGRect] = []
-  ) -> (places: [PlaceLabel], answer: CGRect?, pick: CGRect?) {
+    answer: LabelMark?, pick: LabelMark?, fixed: RevealSides? = nil, marks drawn: [CGRect] = []
+  ) -> (places: [PlaceLabel], answer: CGRect?, pick: CGRect?, sides: RevealSides?) {
     let marks = [answer?.box, pick?.box].compactMap(\.self) + drawn
     let candidates = visiblePlaces(map, hidden: hidden, viewport: viewport, measure: measure, marks: marks)
-    guard let answer else { return (candidates, nil, nil) }
-    let names = revealLabels(
-      frame: viewport.size, insets: viewport.insets, answer: answer, pick: pick, tracks: trackSegments(map, viewport),
-      landmarks: candidates.map(\.box)
-    )
-    let nameBoxes = [names.answer] + (names.pick.map { [$0] } ?? [])
-    return (candidates.filter { isClear($0.box, of: nameBoxes) }, names.answer, names.pick)
+    guard let answer else { return (candidates, nil, nil, nil) }
+    let sides =
+      fixed
+      ?? revealSides(
+        answer: answer, pick: pick, in: nil, tracks: trackSegments(map, viewport),
+        landmarks: candidates.map { $0.box(in: viewport) }
+      )
+    let answerBox = labelRect(answer, sides.answer)
+    let pickBox = pick.flatMap { mark in sides.pick.map { labelRect(mark, $0) } }
+    let nameBoxes = [answerBox] + (pickBox.map { [$0] } ?? [])
+    let places = candidates.filter { isClear($0.box(in: viewport), of: nameBoxes) }
+    return (places, answerBox, pickBox, sides)
   }
 
   /// Step 2 for one name: the first side by the tiers of the rule.
   private nonisolated static func chooseSide(
-    _ mark: LabelMark, _ order: [LabelSide], _ bounds: CGRect, avoid: [CGRect], _ tracks: [TrackSegment],
+    _ mark: LabelMark, _ order: [LabelSide], _ bounds: CGRect?, avoid: [CGRect], _ tracks: [TrackSegment],
     _ landmarks: [CGRect]
-  ) -> (side: LabelSide, box: CGRect) {
+  ) -> LabelSide {
     let options = order.map { (side: $0, box: labelRect(mark, $0)) }
-    let fits = options.filter { isInside($0.box, bounds) }
+    let fits = bounds.map { bounds in options.filter { isInside($0.box, bounds) } } ?? options
     let clear = fits.filter { isClear($0.box, of: avoid) }
     let open = clear.filter { option in
       isClear(option.box, of: landmarks)
         && !tracks.contains { segmentHitsRect($0.a, $0.b, option.box.insetBy(dx: -$0.halfWidth, dy: -$0.halfWidth)) }
     }
-    return open.first ?? leastTrack(clear.map(\.box), tracks).map { clear[$0] } ?? fits.first ?? options[0]
+    let chosen = open.first ?? leastTrack(clear.map(\.box), tracks).map { clear[$0] } ?? fits.first ?? options[0]
+    return chosen.side
   }
 
   /// The index of the box with the least track length under it (each segment grown by its half width); lengths within
@@ -432,60 +496,57 @@ extension PlaceMap {
     return least?.index
   }
 
-  // The station map card's names (spec 052 "Design notes", the same as the web's), all in frame points, from
-  // `placeMinPlaceZoom` on, nearest the target first. A name's dot must lie inside the frame, `placeLabelClearance` off
-  // the target's box. Its sides are 051's eight boxes, those facing away from the target first (within 90°), each half
-  // in 051's order. A side is valid when it is (a) inside the frame inset by `placeLandmarkInset`; (b) `placeLabelClearance`
-  // clear of the target's box, every other dot, the roundels shown and the names placed before; (c) every other dot's
-  // ring is at least 1 pt farther from it than its own dot's ring; (d) the target's ring at least `mapNameTargetMargin`
-  // farther. The first valid side clear of the tracks in the frame (grown by `mapHalo`) wins, else the valid side with
-  // the least track under it; no valid side, no name.
+  // The station map card's names (spec 052 "Design notes", the same as the web's), all in points on the layout view
+  // (spec 065: no frame test, they pan with the map), from `placeMinPlaceZoom` on, nearest the target first. A name's dot
+  // must lie `placeLabelClearance` off the target's box. Its sides are 051's eight boxes, those facing away from the
+  // target first (within 90°), each half in 051's order. A side is valid when it is (a) `placeLabelClearance` clear of
+  // the target's box, every other dot, the roundels and the names placed before; (b) every other dot's ring is at least
+  // 1 pt farther from it than its own dot's ring; (c) the target's ring at least `mapNameTargetMargin` farther. The first
+  // valid side clear of the tracks (grown by `mapHalo`) wins, else the valid side with the least track under it; no
+  // valid side, no name.
 
-  /// A station map card's offered names drawn at this view, in `names` order (nearest first); `names` and `target`
-  /// index the map's stations, `roundels` are the roundels' boxes.
+  /// A station map card's offered names in a layout, in `names` order (nearest first); `names` and `target` index the
+  /// map's stations, `roundels` are the roundels' boxes.
   nonisolated static func offeredNames(
     _ map: NetworkMap, names: [Int], target: Int, viewport: Viewport, roundels: [CGRect],
     measure: (String) -> CGSize
   ) -> [PlaceLabel] {
     guard viewport.zoom >= Theme.Station.placeMinPlaceZoom else { return [] }
-    let frame = CGRect(origin: .zero, size: viewport.size)
     let diameter = Theme.Station.placeSize(Theme.Station.placeDot, zoom: viewport.zoom)
     let dots = map.stations.map { viewport.point($0.x, $0.y) }
     let targetDot = dots[target]
     let targetBox = markRect(center: targetDot, diameter: Theme.Station.mapTarget)
-    // A dot farther out can't come near a name inside the frame.
-    let nearby = dots.indices.filter { frame.insetBy(dx: -50, dy: -50).contains(dots[$0]) }
-    let tracks = trackSegments(map, viewport).filter {
-      segmentHitsRect($0.a, $0.b, frame.insetBy(dx: -$0.halfWidth, dy: -$0.halfWidth))
-    }
-    var placed: [PlaceLabel] = []
+    let tracks = trackSegments(map, viewport)
+    var placed: [(label: PlaceLabel, box: CGRect)] = []
     for name in names {
       let own = dots[name]
-      let dotBox = markRect(center: own, diameter: diameter)
-      guard isInside(dotBox, frame), isClear(dotBox, of: [targetBox]) else { continue }
-      let others = nearby.filter { $0 != name }.map { dots[$0] }
+      guard isClear(markRect(center: own, diameter: diameter), of: [targetBox]) else { continue }
+      let others = dots.indices.filter { $0 != name }.map { dots[$0] }
       let marks = [targetBox] + roundels + placed.map(\.box) + others.map { markRect(center: $0, diameter: diameter) }
-      let mark = LabelMark(center: own, diameter: diameter, size: measure(map.stations[name].name))
+      let size = measure(map.stations[name].name)
       let away = CGPoint(x: own.x - targetDot.x, y: own.y - targetDot.y)
       let sides = LabelSide.allCases.filter { $0.faces(away) } + LabelSide.allCases.filter { !$0.faces(away) }
-      let valid = sides.map { labelRect(mark, $0) }.filter { box in
+      let valid = sides.map { labelOffset(diameter: diameter, size: size, $0) }.filter { offset in
+        let box = offset.offsetBy(dx: own.x, dy: own.y)
         let ownRing = distance(own, box) - diameter / 2
-        return isInside(box, frame, inset: Theme.Station.placeLandmarkInset)
-          && isClear(box, of: marks)
+        return isClear(box, of: marks)
           && others.allSatisfy { distance($0, box) - diameter / 2 >= ownRing + 1 }
           && distance(targetDot, box) - Theme.Station.mapTarget / 2 >= ownRing + Theme.Station.mapNameTargetMargin
       }
-      let open = valid.first { box in
+      let boxes = valid.map { $0.offsetBy(dx: own.x, dy: own.y) }
+      let open = boxes.firstIndex { box in
         !tracks.contains { track in
           let grown = track.halfWidth + Theme.Station.mapHalo
           return segmentHitsRect(track.a, track.b, box.insetBy(dx: -grown, dy: -grown))
         }
       }
-      if let box = open ?? leastTrack(valid, tracks).map({ valid[$0] }) {
-        placed.append(PlaceLabel(name: map.stations[name].name, box: box))
+      if let index = open ?? leastTrack(boxes, tracks) {
+        let station = map.stations[name]
+        let label = PlaceLabel(name: station.name, anchor: CGPoint(x: station.x, y: station.y), offset: valid[index])
+        placed.append((label, boxes[index]))
       }
     }
-    return placed
+    return placed.map(\.label)
   }
 
   /// The network's map as drawn at this view, for `StationMap.edgeRoundels` (spec 057 N11): every edge's lines at the
@@ -541,32 +602,36 @@ extension PlaceMap {
     let own = lines(at: target, map, card.lines)
     let served = StationMap.edgeRoundels(scene, lines: own, isServed: true, taken: [])
     let labels = drawnLabels(
-      map, viewport: viewport, target: target, names: names, answer: nil, pick: nil, hidden: hidden,
-      roundels: served.map(\.rect), measure: measure
+      map, layout: viewport.labelLayout(start: viewport), target: target, names: names, answer: nil, pick: nil,
+      hidden: hidden,
+      roundels: served.map { PlaceLabel(name: $0.line.line, box: $0.rect, in: viewport) }, measure: measure
     )
     let others = StationMap.edgeRoundels(
       scene, lines: card.lines.filter { !own.contains($0) }, isServed: false,
-      taken: served.map(\.rect) + labels.names.map(\.box) + labels.places.map(\.box)
+      taken: served.map(\.rect) + (labels.names + labels.places).map { $0.box(in: viewport) }
     )
     return (served, others)
   }
 
-  /// A revealed place card's roundels (spec 057 N11, N13) at its settled framing: where lines run out of the clear
-  /// area, the answer's lines (`served`) first, all clear of its labels and marks, which keep their places, and inside
-  /// the clear area, out of the fades (spec 061 N5). None at 1×: no line crosses the clear area's edge there.
+  /// A revealed place card's roundels (spec 057 N11, N13) at its settled framing (`start`: the card's start view, for
+  /// `labelLayout`): where lines run out of the clear area, the answer's lines (`served`) first, all clear of its labels
+  /// and marks, which keep their places, and inside the clear area, out of the fades (spec 061 N5). None at 1×: no line
+  /// crosses the clear area's edge there.
   nonisolated static func revealRoundels(
-    _ map: NetworkMap, viewport: Viewport, answer: Int, pick: Int?, hidden: [String],
+    _ map: NetworkMap, viewport: Viewport, start: Viewport? = nil, answer: Int, pick: Int?, hidden: [String],
     measure: StationMap.Layout.Measure
   ) -> (served: [StationMap.Layout.Roundel], others: [StationMap.Layout.Roundel]) {
     let scene = roundelScene(map, viewport: viewport, target: answer, inner: viewport.clear)
+    let layout = viewport.labelLayout(start: start)
     let labels = drawnLabels(
-      map, viewport: viewport, target: nil, names: [], answer: answer, pick: pick, hidden: hidden, roundels: [],
-      measure: measure
+      map, layout: layout, reveal: layout, target: nil, names: [], answer: answer, pick: pick,
+      hidden: hidden, roundels: [], measure: measure
     )
     let pickMark = pick.map {
       markRect(center: viewport.point(map.stations[$0].x, map.stations[$0].y), diameter: pickDiameter)
     }
-    let taken = [labels.answer, labels.pick, pickMark].compactMap(\.self) + labels.places.map(\.box)
+    let names = [labels.answer, labels.pick].compactMap { $0?.box(in: viewport) }
+    let taken = names + [pickMark].compactMap(\.self) + labels.places.map { $0.box(in: viewport) }
     let own = lines(at: answer, map, map.lines)
     let served = StationMap.edgeRoundels(scene, lines: own, isServed: true, taken: taken)
     let others = StationMap.edgeRoundels(
@@ -578,28 +643,53 @@ extension PlaceMap {
   /// A wrong pick's mark, its halo included.
   nonisolated static var pickDiameter: CGFloat { Theme.Station.placeSelected + 2 * Theme.Station.placeSelectedHalo }
 
-  /// What a map draws at this view, by the label rules: its landmarks, a revealed place card's answer and pick names,
-  /// a station map card's offered names. A station map card's target, `roundels` and names go first; landmarks keep
-  /// clear of them.
+  /// What a map draws in one zoom bucket, laid out on its `layout` (`Viewport.labelLayout`), by the label rules: its
+  /// landmarks, a revealed place card's answer and pick names, a station map card's offered names. A station map card's
+  /// target, `roundels` and names go first; landmarks keep clear of them. The revealed names take the sides they took
+  /// on `reveal`, the settled reveal framing's layout (spec 065 decision 3), or on this layout without one.
   nonisolated static func drawnLabels(
-    _ map: NetworkMap, viewport: Viewport, target: Int?, names: [Int], answer: Int?, pick: Int?, hidden: [String],
-    roundels: [CGRect], measure: StationMap.Layout.Measure
-  ) -> (places: [PlaceLabel], answer: CGRect?, pick: CGRect?, names: [PlaceLabel]) {
-    func point(_ index: Int) -> CGPoint { viewport.point(map.stations[index].x, map.stations[index].y) }
-    func mark(_ index: Int, diameter: CGFloat) -> LabelMark {
-      LabelMark(center: point(index), diameter: diameter, size: measure.label(map.stations[index].name))
+    _ map: NetworkMap, layout: Viewport, reveal: Viewport? = nil, target: Int?, names: [Int], answer: Int?,
+    pick: Int?, hidden: [String], roundels: [PlaceLabel], measure: StationMap.Layout.Measure
+  ) -> Labels {
+    func marks(_ view: Viewport) -> (answer: LabelMark?, pick: LabelMark?) {
+      func mark(_ index: Int, _ diameter: CGFloat) -> LabelMark {
+        let station = map.stations[index]
+        return LabelMark(
+          center: view.point(station.x, station.y), diameter: diameter, size: measure.label(station.name)
+        )
+      }
+      return (answer.map { mark($0, Theme.Station.mapTarget) }, pick.map { mark($0, pickDiameter) })
     }
+    let place = { (name: String) in measure.place(name.uppercased()) }
+    let fixed = reveal.flatMap { reveal in
+      let (answer, pick) = marks(reveal)
+      return placeLabels(map, hidden: hidden, viewport: reveal, measure: place, answer: answer, pick: pick).sides
+    }
+    let roundelBoxes = roundels.map { $0.box(in: layout) }
     let offered =
       target.map {
-        offeredNames(map, names: names, target: $0, viewport: viewport, roundels: roundels, measure: measure.label)
+        offeredNames(map, names: names, target: $0, viewport: layout, roundels: roundelBoxes, measure: measure.label)
       } ?? []
-    let marks = target.map { [markRect(center: point($0), diameter: Theme.Station.mapTarget)] } ?? []
+    let targetBox = target.map { index in
+      markRect(center: layout.point(map.stations[index].x, map.stations[index].y), diameter: Theme.Station.mapTarget)
+    }
+    let (answerMark, pickMark) = marks(layout)
     let labels = placeLabels(
-      map, hidden: hidden, viewport: viewport, measure: { measure.place($0.uppercased()) },
-      answer: answer.map { mark($0, diameter: Theme.Station.mapTarget) },
-      pick: pick.map { mark($0, diameter: pickDiameter) }, marks: marks + roundels + offered.map(\.box)
+      map, hidden: hidden, viewport: layout, measure: place, answer: answerMark, pick: pickMark, fixed: fixed,
+      marks: [targetBox].compactMap(\.self) + roundelBoxes + offered.map { $0.box(in: layout) }
     )
-    return (labels.places, labels.answer, labels.pick, offered)
+    func name(_ index: Int?, _ diameter: CGFloat, _ side: LabelSide?) -> PlaceLabel? {
+      guard let index, let side else { return nil }
+      let station = map.stations[index]
+      return PlaceLabel(
+        name: station.name, anchor: CGPoint(x: station.x, y: station.y),
+        offset: labelOffset(diameter: diameter, size: measure.label(station.name), side)
+      )
+    }
+    return Labels(
+      places: labels.places, answer: name(answer, Theme.Station.mapTarget, labels.sides?.answer),
+      pick: name(pick, pickDiameter, labels.sides?.pick), names: offered
+    )
   }
 
   /// From `p` to the nearest point of the box (0 inside it).
