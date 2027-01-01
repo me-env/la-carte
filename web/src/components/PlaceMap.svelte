@@ -208,6 +208,8 @@
   const measurePlace = (name: string) => sizeOf("place", placeText(name));
   /** The reveal framing's bucket, set once on reveal: the revealed names keep its sides for the card's life. */
   let revealBucket = $state<number | null>(null);
+  /** The card's start zoom: its bucket is laid out at it, so the start view keeps its names. */
+  let startZoom = $state<number | null>(null);
   const revealedNames = $derived(
     revealBucket !== null && answer && station
       ? revealNames(
@@ -218,6 +220,7 @@
           measurePlace,
           { at: answer, name: station, diameter: mapMetrics.target, size: sizeOf("station", station) },
           wrongPick && pick ? { at: wrongPick, name: pick, diameter: markSize, size: sizeOf("station", pick) } : null,
+          startZoom,
         )
       : null,
   );
@@ -233,6 +236,7 @@
         ? [{ at: answer, diameter: mapMetrics.target }, ...(wrongPick ? [{ at: wrongPick, diameter: markSize }] : [])]
         : [],
       revealedNames ? [revealedNames.answer, ...(revealedNames.pick ? [revealedNames.pick] : [])] : [],
+      startZoom,
     ),
   );
 
@@ -245,6 +249,7 @@
     if (start || !targetStation || halfWidth === undefined || frame.width === 0 || frame.height === 0) return;
     const at = windowViewport(targetStation, halfWidth, frame);
     start = at;
+    startZoom = at.zoom;
     viewport = at;
   });
   /** Once the view leaves `start` the roundels go, for good on this card. */
@@ -269,7 +274,8 @@
       : null,
   );
   const cardLabels = $derived(
-    targetStation && mapCardLabels(map, hiddenPlaces, bucket, frame, measureLabel, targetStation, offered, startPinned),
+    targetStation &&
+      mapCardLabels(map, hiddenPlaces, bucket, frame, measureLabel, targetStation, offered, startPinned, startZoom),
   );
   /** Every fixed label where it is drawn at this view: beside its point, whatever the pan. */
   const at = (label: MapLabel) => ({ name: label.name, rect: labelAt(label, viewport, frame) });
@@ -332,7 +338,10 @@
   $effect(() => {
     if (opened || station === undefined || frame.width === 0 || frame.height === 0) return;
     opened = true;
-    untrack(() => (viewport = startViewport(frame, map.stations)));
+    untrack(() => {
+      viewport = startViewport(frame, map.stations);
+      startZoom = viewport.zoom;
+    });
   });
 
   /** Frames the answer once revealed: animated from the hidden card, at once on a card shown revealed (038). Waits

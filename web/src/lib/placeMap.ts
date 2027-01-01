@@ -385,7 +385,8 @@ export function casingWidth(edge: MapEdge, zoom: number): number {
 // ---------- Labels ----------
 //
 // Fixed labels (spec 065): a zoomable map lays its labels out once per zoom bucket (`zoomBucket`'s half octave), at
-// the bucket's lower edge (`layoutViewport`: the tightest spacing the bucket draws), and keeps each as its unit point
+// the bucket's lower edge (`layoutViewport`: the tightest spacing the bucket draws; the bucket holding the card's start
+// zoom at that zoom, so the start view keeps all its names: manager, 2027-01-01), and keeps each as its unit point
 // plus a box in px around it (`MapLabel`). A pan moves a label with its point and never lays it out again; a zoom
 // within the bucket neither. No rule looks at the frame's edges: a label over an edge is cut by the frame and fades
 // under its 40 px feather. The revealed names are chosen once, on the reveal framing's bucket, for the card's life.
@@ -449,10 +450,12 @@ export interface PlacedLabel {
   rect: Rect;
 }
 
-/** The view a zoom bucket's labels are laid out at: the bucket's lower edge (`bucket · 2^-1/4`). Its centre changes
- *  no label, as no rule looks at the frame's edges. */
-export function layoutViewport(bucket: number): Viewport {
-  return { zoom: bucket * 2 ** -0.25, center: { x: 0, y: 0 } };
+/** The view a zoom bucket's labels are laid out at: the bucket's lower edge (`bucket · 2^-1/4`), or `startZoom` when
+ *  it lies in that bucket (the card's start view keeps its names). Its centre changes no label, as no rule looks at
+ *  the frame's edges. */
+export function layoutViewport(bucket: number, startZoom: number | null = null): Viewport {
+  const zoom = startZoom !== null && zoomBucket(startZoom) === bucket ? startZoom : bucket * 2 ** -0.25;
+  return { zoom, center: { x: 0, y: 0 } };
 }
 
 /** A label laid out at `view`, fixed to its point. */
@@ -704,8 +707,9 @@ export function revealNames(
   measure: (name: string) => Size,
   answer: NamedMarkAt,
   pick: NamedMarkAt | null,
+  startZoom: number | null = null,
 ): { answer: MapLabel; pick: MapLabel | null } {
-  const view = layoutViewport(bucket);
+  const view = layoutViewport(bucket, startZoom);
   const mark = (m: NamedMarkAt) => ({ c: toScreen(view, frame, m.at), diameter: m.diameter, size: m.size });
   const [a, p] = [mark(answer), pick && mark(pick)];
   const landmarks = visiblePlaces(map, hidden, view, frame, measure, p ? [a, p] : [a]);
@@ -729,8 +733,9 @@ export function placeLabels(
   measure: (name: string) => Size,
   marks: MarkAt[] = [],
   names: MapLabel[] = [],
+  startZoom: number | null = null,
 ): MapLabel[] {
-  const view = layoutViewport(bucket);
+  const view = layoutViewport(bucket, startZoom);
   const drawn = marks.map((m) => ({ c: toScreen(view, frame, m.at), diameter: m.diameter }));
   const nameBoxes = names.map((n) => labelAt(n, view, frame));
   return visiblePlaces(map, hidden, view, frame, measure, drawn)
@@ -877,8 +882,9 @@ export function mapCardLabels(
   target: NetworkMapStation,
   names: string[],
   pinned: PinnedBoxes | null = null,
+  startZoom: number | null = null,
 ): { places: MapLabel[]; names: MapLabel[] } {
-  const view = layoutViewport(bucket);
+  const view = layoutViewport(bucket, startZoom);
   const placed = mapNames(map, view, frame, target, names, (name) => measure("station", name), pinned);
   const marks = [{ c: toScreen(view, frame, target), diameter: mapMetrics.target }, ...placed.map((p) => p.rect)];
   const places = visiblePlaces(map, hidden, view, frame, (name) => measure("place", name), marks, pinned);
@@ -951,7 +957,7 @@ export function mapCardRoundels(
     [],
   );
   const pinned = { boxes: served.map(roundelRect), at: start };
-  const labels = mapCardLabels(map, hidden, zoomBucket(start.zoom), frame, measure, target, names, pinned);
+  const labels = mapCardLabels(map, hidden, zoomBucket(start.zoom), frame, measure, target, names, pinned, start.zoom);
   const drawn = [...labels.names, ...labels.places].map((label) => labelAt(label, start, frame));
   const taken = [...served.map(roundelRect), ...drawn];
   const others = edgeRoundels(

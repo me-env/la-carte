@@ -558,14 +558,14 @@ describe("a station map card on the network's map (spec 052)", () => {
     const { served } = roundelsOf(card, frame);
     const target = at(card.stations[0]!.name!);
     const pinned = { boxes: served.map(roundelRect), at: v };
-    return mapCardLabels(map, hidden, zoomBucket(v.zoom), frame, measureLabel, target, offered(card), pinned);
+    return mapCardLabels(map, hidden, zoomBucket(v.zoom), frame, measureLabel, target, offered(card), pinned, v.zoom);
   };
 
   /** The names of the start bucket, laid out at its lower edge `lay`, with the side each took (the table iOS checks
    *  too). */
   const drawnSides = (card: typeof chateletCard, frame: { width: number; height: number }) => {
     const v = start(card, frame);
-    const lay = layoutViewport(zoomBucket(v.zoom));
+    const lay = layoutViewport(zoomBucket(v.zoom), v.zoom);
     const target = at(card.stations[0]!.name!);
     const { served, others } = roundelsOf(card, frame);
     const roundels = [...served, ...others];
@@ -582,29 +582,34 @@ describe("a station map card on the network's map (spec 052)", () => {
     return { v, lay, target, names, roundels, sides, dot };
   };
 
-  // Spec 065: the start (9.36×) is in bucket 8, laid out at 8 · 2^-1/4 ≈ 6.73×, where the dots sit closer: Les Halles and
-  // Pont Marie no longer fit there.
-  it("Châtelet at its start in 340²: 5 of its 7 offered names (the design gate: at least 5, AC 11)", () => {
+  // Spec 065: the start bucket is laid out at the start zoom itself (manager, 2027-01-01), so the start keeps its names.
+  it("Châtelet at its start in 340²: 7 of its 7 offered names (the design gate: at least 5, AC 11)", () => {
     const { sides } = drawnSides(chateletCard, square(340));
     expect(offered(chateletCard)).toHaveLength(7);
     expect(sides).toEqual([
-      ["Hôtel de Ville", "right"],
+      ["Hôtel de Ville", "upper-right"],
       ["Pont Neuf", "lower-left"],
-      ["Cité", "lower-right"],
+      ["Cité", "right"],
+      ["Les Halles", "right"],
       ["Louvre–Rivoli", "lower-left"],
-      ["Pyramides", "upper-left"],
+      ["Pont Marie", "lower-left"],
+      ["Pyramides", "upper-right"],
     ]);
   });
 
   it("Châtelet in 300² and La Défense in both: the same rule, fewer names where they don't fit (AC 11)", () => {
     expect(drawnSides(chateletCard, square(300)).sides).toEqual([
+      ["Hôtel de Ville", "upper-right"],
       ["Pont Neuf", "lower-left"],
       ["Cité", "lower-right"],
-      // No Pyramides at 300² since spec 057 N11: a served roundel beats a name; no Hôtel de Ville since spec 065 (laid
-      // out at 6.73×, none of its sides is valid).
+      // Spec 065: no 24 px inset any more, so these three fit too (Pyramides on its upper-left, clear of the roundel).
+      ["Louvre–Rivoli", "lower-left"],
+      ["Pont Marie", "right"],
+      ["Pyramides", "upper-left"],
     ]);
+    // Spec 065: with no frame inset, its first side away from the target (upper-right) is valid.
     for (const side of [340, 300]) {
-      expect(drawnSides(laDefenseCard, square(side)).sides).toEqual([["Pont de Neuilly", "lower-left"]]);
+      expect(drawnSides(laDefenseCard, square(side)).sides).toEqual([["Pont de Neuilly", "upper-right"]]);
     }
   });
 
@@ -787,7 +792,7 @@ describe("a station map card on the network's map (spec 052)", () => {
     const v = start(chateletCard, frame);
     const roundels = roundelsOf(chateletCard, frame).served;
     const labels = startLabels(chateletCard, frame);
-    expect(labels.names).toHaveLength(5);
+    expect(labels.names).toHaveLength(7);
     const taken = [...labels.names.map((n) => labelAt(n, v, frame)), ...roundels.map(roundelRect)];
     const overlaps = (a: Rect, b: Rect) =>
       a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
@@ -984,6 +989,9 @@ describe("fixed map labels (spec 065)", () => {
 
   it("layouts take the zoom bucket: two zooms of one bucket give identical labels (AC 1, 6)", () => {
     expect(layoutViewport(4)).toEqual({ zoom: 4 * 2 ** -0.25, center: { x: 0, y: 0 } });
+    // The bucket holding the card's start zoom is laid out at it; any other bucket at its lower edge.
+    expect(layoutViewport(8, 9.36).zoom).toBe(9.36);
+    expect(layoutViewport(4, 9.36).zoom).toBe(4 * 2 ** -0.25);
     // 3.5× and 4.6× both round to bucket 4.
     expect([zoomBucket(3.5), zoomBucket(4.6)]).toEqual([4, 4]);
     expect(placeLabels(map, [], zoomBucket(3.5), phone, measurePlace)).toEqual(

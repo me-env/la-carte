@@ -90,7 +90,15 @@ describe("a hidden station map card on the network's map (AC 5)", () => {
     expect(zoom()).toBe("Zoom 936%");
     // The target centred in the frame; the offered names beside their dots; no name for the target.
     expect(target()).toEqual({ x: 170, y: 170 });
-    expect(texts("study.map.label")).toEqual(["Hôtel de Ville", "Pont Neuf", "Cité", "Louvre–Rivoli", "Pyramides"]);
+    expect(texts("study.map.label")).toEqual([
+      "Hôtel de Ville",
+      "Pont Neuf",
+      "Cité",
+      "Les Halles",
+      "Louvre–Rivoli",
+      "Pont Marie",
+      "Pyramides",
+    ]);
     const drawn = [...map().querySelectorAll("text")].filter((el) => !el.closest(".invisible"));
     expect(drawn.map((el) => el.textContent).join(" ")).not.toContain("Châtelet");
     // Spec 057 N11, N12: the served lines first (14 no longer lost to a projection), then 3 and 10.
