@@ -1,10 +1,13 @@
 # QA: 063 Person description layout
 
-Verdict: **FAIL** (one bug: on iOS VoiceOver can reach the shaped lines, AC 17. Everything else passes.)
-Date: 2027-01-01 · Simulator: iPhone 17 Pro / iOS 27 · Code: `int/person` @ 265d62bf (QA branch `qa/person`)
-Runs (local, ignored by git): `qa/screenshots/063-mock/`, `063-mock-rerun/`, `063-e2e/`, `063-web/web/<chromium|webkit>/`,
+Verdict: **PASS** (re-validated on `int/person` @ 80861189: the AC 17 bug is fixed. The first pass on 265d62bf was FAIL on AC 17 only.)
+Date: 2027-01-01 · Simulator: iPhone 17 Pro / iOS 27 · Code: `int/person` @ 80861189, first pass on 265d62bf (QA branch `qa/person`)
+Runs (local, ignored by git): re-validation `qa/screenshots/063-mock-r2/`, `063-e2e-r2/`; first pass `qa/screenshots/063-mock/`, `063-mock-rerun/`, `063-e2e/`, `063-web/web/<chromium|webkit>/`,
 `063-web-regress/`
 Commands:
+- Re-validation on 80861189: `scripts/ios-ui-test.sh --split 2 063-mock-r2` with PersonDescriptionUITests (all mock tests),
+  NotesUITests `personTextLayout` + `photoAnswerAndEmptyFieldSkipped`, CardFontUITests `study_light`: ✅ 6 passed, 0 failed
+  (1 skipped = the live test). `scripts/e2e.sh 063-e2e-r2` with `testPersonDescription_studyKeepsRaw_liveAPI`: ✅ 1/1.
 - `scripts/ios-ui-test.sh --split 2 063-mock` with PersonDescriptionUITests, NotesUITests `personTextLayout` +
   `photoAnswerAndEmptyFieldSkipped`, CardFontUITests `study_light`: ❌ only on the AC 17 checks (bug 1). CardFont
   passed on its own rerun (see "Regressions").
@@ -40,7 +43,7 @@ Commands:
 | 14 | PASS | iOS `study-063-{short,dash,list,unshaped}-name-rev-*`, `study-063-{dash,list}-nophoto-rev-*`: name above, body headline over smaller details, `ink`, centred, details ≤ 288 pt also without a photo. Web: 17/15 px, same screens. |
 | 15 | PASS | iOS `study-063-list-desc-rev-{light,dark}.png`: every line `recededInk` (#8A8A88 measured), caption style. Web `study-063-list-desc-rev-*`: all lines one receded colour. |
 | 16 | PASS | `study-063-unshaped-desc-q-*`, `study-063-range-desc-q-*` (iOS + web): left-aligned even block, centred as a block. Web person-lines + long-answer (042 checks) green. |
-| 17 | **FAIL (iOS)** / PASS (web) | iOS: bug 1. Web: the aria snapshot of `study.front` / `study.back` has the raw string exactly once and no shaped line; one `sr-only`, one `aria-hidden` column. |
+| 17 | PASS | iOS (80861189): `assertReadOnce` passes on every shaped state (desc-q, desc-rev, name-rev, nophoto-rev), light + dark (`063-mock-r2/`) and live (`063-e2e-r2/study-063-list-desc-q-live-light.png`): one static text labelled with the raw string inside `study.front` / `study.back`, no shaped line as its own element. Screens unchanged from the first pass. Web: the aria snapshot of `study.front` / `study.back` has the raw string exactly once and no shaped line; one `sr-only`, one `aria-hidden` column. |
 | 18 | PASS | `063-mock-rerun/cards-063-editor-list-{light,dark}.png`: `editor.description` value = the raw string, and the card list shows no shaped line. No stub request carried a shaped line (iOS) or browser request (web). Live: `GET /notes/{id}` description unchanged after study + rating. |
 | 19 | PASS | Light + dark on all iOS/web screens. `study-063-list-desc-q-typewriter-light.png`: the headline is visibly larger than the details (measured ink heights). |
 | 20 | PASS | Web screens match the iOS line breakdown and layout. Note A. |
@@ -62,10 +65,13 @@ The en dash range stays the 042 block.
   launch under load ("study.front missing", with e2e running alongside) and `kAXErrorServerNotFound` (the simulator's
   accessibility server). The same test passes on `main` (58 s) and then on this branch. Its person fixture is one
   sentence, so 063 leaves it unshaped.
+- Re-validation (80861189): NotesUITests `personTextLayout` / `photoAnswerAndEmptyFieldSkipped` and CardFontUITests
+  `study_light` ✅ (`063-mock-r2/`). The fix only adds an accessibility representation, so the layout doesn't change.
 - Full UI suite not run locally (UI test scope rule: CI runs it).
 
 ## Bugs
-1. **iOS: VoiceOver can reach the shaped lines (AC 17).** Steps: a person whose description is "Staff Engineer,
+None open. Fixed:
+1. **Fixed in 80861189, re-validated PASS.** **iOS: VoiceOver can reach the shaped lines (AC 17).** Steps: a person whose description is "Staff Engineer,
    Payments, Oslo. — Works on the ledger: refunds, payouts and reconciliation; runs the on-call rota; also mentors
    two new hires." → study the description → name card (or reveal a name card).
    Expected: the description is one accessibility element with the raw string, exposed as `staticTexts[raw]` inside
