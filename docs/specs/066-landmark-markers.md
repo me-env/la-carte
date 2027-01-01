@@ -10,8 +10,10 @@ Feedback: 6d284863 (owner): "In the Map it says sacre coeur but there is no like
 looks like its naming a subway station."
 Touches: iOS `DesignSystem/PlaceMapViewport.swift` (`PlaceLabel`, `visiblePlaces`, `drawnLabels`, the rule comment),
 `DesignSystem/PlaceMap.swift` (`drawPlaces`, layer order), `DesignSystem/StationMapLayout.swift` (`Measure.place`,
-049's static square: `placePlaces`), `DesignSystem/StationMap.swift` (draws `isPlace` labels), `DesignSystem/Theme.swift`;
-web `lib/placeMap.ts` (`visiblePlaces`, `placeLabels`, `mapCardLabels`, the rule comment), `lib/transitMap.ts` (static
+049's static square: `placePlaces`), `DesignSystem/StationMap.swift` (draws `isPlace` labels), `DesignSystem/Theme.swift`
+(new `placeLandmarkDotMargin` = 4);
+web `lib/mapLabels.ts` (`placeLandmarks`, new `LANDMARK_DOT_ROOM` = 4, the rule comment), `lib/placeMap.ts`
+(`visiblePlaces`, `placeLabels`, `mapCardLabels`, the rule comment), `lib/transitMap.ts` (static
 square), `components/PlaceMap.svelte`, `components/StationMap.svelte`, `app.css` (one colour token, drop
 `--tracking-map-place`).
 
@@ -69,20 +71,23 @@ pick a ×, a location answer a pin, line badges coloured discs with a number. Th
    2. *Landmarks*, one unit each (marker + label), from `placeMinPlaceZoom` (layout zoom ≥ 3, 065 decision 2)
       minus the card's hidden ones, in server order (the basemap lists the best-known first, so it is the rank). For
       each landmark:
-      - its **marker** (the 16 pt box, always exactly on its point: never nudged) must clear every station dot's box
-        grown by `placeDotClearance` (the label's test, decision 4), and, grown by `placeLabelClearance`, every drawn
-        mark (the asked ring grown by 16 pt more: round 2 found a landmark 15 pt above the ring read as the answer's
-        caption), every offered name, and the marker **and label** of every landmark kept before it. It is not tested
-        against tracks (a line may pass under a badge). A marker that fails is not drawn, nor its label;
+      - its **marker** (the 16 pt box, always exactly on its point: never nudged) is tested as its **badge**, the box
+        grown by its 1.5 pt halo (19 pt). The badge keeps **4 pt from every station dot** (its box grown by
+        `placeLandmarkDotMargin` / `LANDMARK_DOT_ROOM` = 4 clears every dot's outer box, ring included; decision 4)
+        and **2 pt off every track** (no track segment hits the badge grown by its half casing + 2 pt,
+        `placeLandmarkTrackMargin` / `LANDMARK_TRACK_ROOM`, the label's track room reused). The marker's box, grown by
+        `placeLabelClearance`, also clears every drawn mark (the asked ring grown by 16 pt more: round 2 found a
+        landmark 15 pt above the ring read as the answer's caption), every offered name, and the marker **and label**
+        of every landmark kept before it. A marker that fails any of these is not drawn, nor its label;
       - its **label** goes beside it: `placeLabelGap` (4 pt) from the marker's edge,
         `labelRect(LabelMark(center: point, diameter: 16, size:), side)`. Sides in order: right, left, below, above,
         lower right, upper right, lower left, upper left; on a card with an asked station, the sides facing away from
         it (`LabelSide.faces`, within 90° of the direction from the ring to the marker, as the pick's name uses `away`)
         come first, in that order. A side is valid when the label's box clears every station dot's box grown by
         `placeDotClearance`, and, grown by `placeLabelClearance`, every mark (the ring's + 16), offered name, and the
-        marker and label of every landmark kept before it. Take the first valid side whose label keeps 2 pt off every
-        track (each segment grown by its half casing + 2 pt); else the valid side with the least track under the label
-        (`leastTrack`);
+        marker and label of every landmark kept before it, **and its gap is empty** (decision 6): no track and no dot
+        between the name and its badge. Take the first valid side whose label keeps 2 pt off every track (each segment
+        grown by its half casing + 2 pt); else the valid side with the least track under the label (`leastTrack`);
       - **no valid side: the landmark is not drawn at all**, neither marker nor label (decision 4), and it doesn't
         block the landmarks after it.
    3. *Revealed names* (answer, then pick) as today (065 decision 3), treating markers and landmark labels as today's
@@ -101,9 +106,15 @@ pick a ×, a location answer a pin, line badges coloured discs with a number. Th
    and the label's box must also lie inside `landmarkBounds` (the square inset by 24); a marker outside is dropped, a
    label outside makes that side invalid (065 decision 5).
 4. **A landmark is drawn whole, clear of every dot, or not at all** (design-lead 2027-01-02, amended by the manager
-   after the design-critic's round 3, 2027-01-02; settles 065 QA observation 2). Both its marker and its label clear
-   every station dot's box grown by `placeDotClearance`; when either can't, the landmark is not drawn and waits for a
+   after the design-critic's round 3, 2027-01-02; settles 065 QA observation 2). Its badge (halo included) keeps 4 pt
+   from every station dot and 2 pt off every track; its label clears every station dot's box grown by
+   `placeDotClearance` and has an empty gap (decision 6); when either can't, the landmark is not drawn and waits for a
    deeper zoom step. A marker always sits exactly on its point.
+   - *Why 4 pt from dots, 2 pt from lines* (critic round 3, accepted by the manager): the first dot test grew the dot
+     by `placeDotClearance` (1 pt) against the 16 pt box, so the halo could sit 1.5 pt from a ring: at ≈ 6.8× the web
+     Sainte-Chapelle badge read as touching its dot. A badge over a line's edge reads the same way. The 2 pt line
+     margin was measured before adopting it: it changes nothing in the AC 9 frame beyond the 4 pt dot margin (same
+     sets with or without it) and never empties a zoom step, so both stay.
    - *Why whole*: the first implementation kept a marker whose name had no room: on the hidden Châtelet card at
      ≈ 3.8× that drew about 25 identical ochre squares over central Paris, 19 with no name. An unnamed badge doesn't
      say which place it is and competes with the dots the card asks about. Apple Maps does the same: a point of
@@ -111,23 +122,52 @@ pick a ×, a location answer a pin, line badges coloured discs with a number. Th
    - *Why the marker clears dots too*: the next rule let a marker sit under the dots; a dot drawn over the badge wiped
      out its glyph, so the Catacombs badge under Denfert-Rochereau read as "a station in a brown box" (critic, blind
      A/B round 3).
-   - *Measured* (web `placeMap.ts` rule with the marker's dot test added, the Paris place fixture, the shared text
-     measure `web/tests/textBox.ts`, centred on Châtelet, frame 342 × 480): at ≈ 3.8× (layout 3.36) Place Vendôme,
-     La Villette Park and Montsouris Park (Notre-Dame goes: a dot on its badge); at ≈ 6× (layout 4.76) only the
-     Panthéon (the Louvre, the Luxor Obelisk and the Catacombs go); from ≈ 6.8× (layout 6.73) the Louvre, Notre-Dame,
-     the Panthéon, the Musée d'Orsay and Sainte-Chapelle. The exact set depends on the frame (in 390 × 460 the Louvre
-     already shows at ≈ 6×); at layout 6.73 the Louvre, the Panthéon, the Musée d'Orsay and Sainte-Chapelle show in
-     every frame measured (390 × 340, 342 × 480, 390 × 460). The Catacombs never show on this fixture: Denfert-
-     Rochereau's dot is on their point.
+   - *Measured* (2027-01-02, a throwaway web vitest: the `placeMap.ts` rule with the badge's 4 pt dot and 2 pt track
+     margins and decision 6's gap test, the Paris place fixture, the shared text measure `web/tests/textBox.ts`, the
+     hidden Châtelet card in 342 × 480 zoomed from the fitted view anchored at Châtelet, landmarks whose marker is on
+     screen; side in brackets):
+
+     | Zoom (layout) | Before round 3 (1 pt dot test) | 4 pt dot margin | + 2 pt track margin | + empty gap (final) |
+     |---|---|---|---|---|
+     | ≈ 3.8× (3.36) | Place Vendôme, La Villette Park, Montsouris Park | La Villette Park, Montsouris Park | same | **none** |
+     | ≈ 6× (4.76) | Panthéon | Panthéon | same | **Panthéon [left]** |
+     | ≈ 6.8× (6.73) | Louvre, Notre-Dame, Panthéon, Musée d'Orsay, Sainte-Chapelle | Notre-Dame, Panthéon, Musée d'Orsay | same | **Panthéon [left], Musée d'Orsay [right]** |
+     | ≈ 11.3× (9.51) | | | | Louvre [left], Notre-Dame [below], Panthéon [left], Luxembourg Gardens [above], Jardin des Plantes [left] |
+
+     The 4 pt margin drops the Louvre and Sainte-Chapelle at 6.8× (dots within 4 pt of the badge) and Place Vendôme at
+     3.8×; the gap drops La Villette Park and Montsouris Park at 3.8× and Notre-Dame at 6.8× (a line between name and
+     badge on every valid side). The whole map still shows landmarks at 3.36× (390 × 340: Stade de France, Bois de
+     Boulogne, Bois de Vincennes), just none near Châtelet. The Louvre now shows from ≈ 11.3× (layout 9.51) in every
+     frame measured (342 × 480, 390 × 340, 390 × 460, and 340 × 493.9, the web's SVG in a 390 × 844 window); at
+     layout 6.73 the Panthéon and the Musée d'Orsay show in all four. The Catacombs never show on this fixture:
+     Denfert-Rochereau's dot is on their point. Central Paris gets fewer landmarks at the start zoom; that is the
+     accepted price of badges that never touch a dot or a line (manager, 2027-01-02).
    - *Why not the alternatives*: a marker allowed under the dots loses its glyph (above); nudging a marker off the
      dots moves it up to 18 pt (≈ 500 m at 3.36×) from where the place is, on a map the user learns positions from; a
      cap of N unnamed markers by rank still draws badges that say nothing; a name allowed over dots breaks the approved
      look (names never over dots).
+   - *Declined (critic round 3): skip landmarks in the edge fade at layout time.* The layout is fixed per zoom step
+     (065, decision 2): a landmark skipped because it sat in the fade at layout time would stay hidden when a later
+     pan brings it to the centre, and a landmark drawn would vanish mid-pan if the test ran again. The 40 pt fade
+     already mutes what sits over the edge.
 5. **Same rule on every map that draws landmarks**: place cards and zoomable map cards (`PlaceMap`), 049's static
    square (`StationMapLayout`), and the web's `PlaceMap.svelte` and `StationMap.svelte` (`placeMap.ts`,
    `transitMap.ts`). iOS and web keep the same markers and put each label on the same side for the same card and
    zoom bucket (065 decision 7).
-6. **Accessibility**: unchanged (the map is one element; landmarks are decoration, hidden from VoiceOver). Increase
+6. **No line or dot between a name and its badge** (critic round 3, accepted by the manager 2027-01-02). The
+   marker and its name read as one unit only when nothing crosses between them: at ≈ 6× on the web (390 × 460 frame)
+   the Musée d'Orsay's name took its upper-left side with line 5 running down between name and badge. A side's
+   **gap** is the smallest rectangle holding the marker's 16 pt box and the label's **facing edge**: its near
+   vertical edge for right and left (the gap is then 20 × 16 pt), its near horizontal edge for every other side
+   (above, below and the four diagonals, whose text sits above or below the badge's level: the gap spans the label's
+   width, down or up to the badge's far edge). A side is valid only when no station dot's box (ring included, no
+   extra room) intersects its gap and no track segment hits it grown by the segment's half casing. No valid side: the
+   landmark is dropped (decision 1.2); a label is never drawn away from its badge. The gap includes the badge itself,
+   which the 2 pt track margin and the 4 pt dot margin already keep clear; for right and left the whole gap lies within
+   those margins, so the test only bites above, below and on the diagonals. A track may still cross the label beyond
+   the gap (the `leastTrack` fallback), as it may cross a station name. (The measurement also tried the label's near
+   corner as a diagonal's facing edge: it keeps the Orsay example, so it was not adopted.)
+7. **Accessibility**: unchanged (the map is one element; landmarks are decoration, hidden from VoiceOver). Increase
    Contrast: ochre on `background` is 4.7:1 (light) and 8.1:1 (dark, forest); no change needed. No motion.
 
 Prototype (iOS `PlaceMap` path only, reference, not for merge; written before 065 and decision 4):
@@ -138,16 +178,17 @@ Prototype (iOS `PlaceMap` path only, reference, not for merge; written before 06
 |---|---|---|
 | 1 | On the Anvers station map card (front, light and dark) "Sacré-Cœur" is drawn in ochre sentence case beside an ochre columns badge centred on its point; no landmark name is uppercased or centred on its point on any map | UI (iOS + web screenshots) |
 | 2 | The marker is 16 pt (web 16 px) at 1× (static square), 3.36×, 6× and 16×, on a paper halo, with the same glyph for every landmark | unit (marker box size per zoom, iOS + web); UI |
-| 3 | Every landmark drawn has both its marker and its label; none has one without the other, on every map, zoom and card (hidden, front, revealed). A marker over a dot is not drawn: a synthetic landmark whose marker box overlaps a station dot's box grown by `placeDotClearance`, with a clear side for its label, draws neither marker nor label; moved so its marker clears the dot, it draws both, the marker centred exactly on its point. A track under a marker drops nothing | unit (iOS `PlaceMapViewportTests`, `StationMapLayoutTests`; web `placeMap.test.ts`, `transitMap` test) |
+| 3 | Every landmark drawn has both its marker and its label; none has one without the other, on every map, zoom and card (hidden, front, revealed). A marker near a dot is not drawn: a synthetic landmark whose badge (16 pt box grown by the 1.5 pt halo) comes 3.5 pt from a station dot's outer box, with a clear side for its label, draws neither marker nor label; moved to 4.5 pt, it draws both, the marker centred exactly on its point. Likewise a track whose casing comes 1.5 pt from the badge drops the landmark, 2.5 pt keeps it | unit (iOS `PlaceMapViewportTests`, `StationMapLayoutTests`; web `placeMap.test.ts`, `transitMap` test) |
 | 4 | Draw order on every map that draws landmarks: markers before the station dots, landmark labels after the dots and marks (Design 3) | UI (web: every marker element precedes the dots group, every landmark label follows it, in the SVG); iOS: code review of the layer order in `PlaceMap` and `StationMap` |
-| 5 | A landmark's marker and label never overlap a station dot (grown by `placeDotClearance`), a mark, another landmark's marker or label, an offered name or a revealed name (grown by `placeLabelClearance`); the marker keeps 16 pt more from the asked ring | unit (iOS `PlaceMapViewportTests`, `StationMapLayoutTests`; web `placeMap.test.ts`) |
+| 5 | A landmark's badge (halo included) keeps ≥ 4 pt from every station dot's outer box and ≥ 2 pt from every track's casing; its label never overlaps a station dot (grown by `placeDotClearance`); neither overlaps a mark, another landmark's marker or label, an offered name or a revealed name (grown by `placeLabelClearance`); the marker keeps 16 pt more from the asked ring | unit (iOS `PlaceMapViewportTests`, `StationMapLayoutTests`; web `placeMap.test.ts`) |
 | 6 | Landmarks are placed whole in server order: given two landmarks where the first's right side would cover the second's marker, the first takes its right side and the second is dropped (marker and label); given a first landmark with no valid side, it is dropped and the second is placed as if the first weren't there | unit (iOS + web, synthetic fixture) |
-| 7 | Given a valid side clear of tracks, the label takes it, even when an earlier side in the order is valid but crossed (synthetic track through the right side) | unit (iOS + web) |
+| 7 | Given a valid side clear of tracks, the label takes it, even when an earlier side in the order is valid but crossed (synthetic track through the right side, beyond its gap) | unit (iOS + web) |
+| 7a | (Decision 6) A side whose gap a track or a dot crosses is not taken: given a landmark whose "below" label is wider than its badge, a synthetic vertical track crossing that label's top edge 10 pt left of the marker's box (clear of the badge's 2 pt margin) makes "below" invalid and the label takes the next valid side; a dot in the same spot does the same; the Orsay case (a track down through an upper-left label's bottom edge, between name and badge) makes upper-left invalid; with the gap of every side crossed, neither marker nor label is drawn. A horizontal track through the lower half of a "below" label, clear of its top edge, leaves "below" valid (then `leastTrack` applies) | unit (iOS `PlaceMapViewportTests`, `StationMapLayoutTests`; web `placeMap.test.ts`, `transitMap` test) |
 | 8 | When no side is valid, neither the marker nor the label is drawn; a revealed name over a landmark's label or marker drops both | unit (iOS + web) |
-| 9 | On the hidden 051 place card (Châtelet) at ≈ 3.8×, ≈ 6× and ≈ 6.8×, every marker on screen is named and no marker or label overlaps a station dot. Measured example (unit, the 342 × 480 frame of decision 4, shared text measure): ≈ 3.8× shows exactly Place Vendôme, La Villette Park and Montsouris Park; ≈ 6× only the Panthéon; ≈ 6.8× includes the Louvre. On the real card (UI) only the invariant is checked, and the Louvre shows with its name by ≈ 6.8× | unit (iOS + web); UI (iOS + web) |
+| 9 | On the hidden 051 place card (Châtelet) at ≈ 3.8×, ≈ 6×, ≈ 6.8× and ≈ 11.3×, every marker on screen is named, every badge keeps ≥ 4 pt from every dot and ≥ 2 pt from every track, no label overlaps a dot, and no track or dot crosses a landmark's gap. Measured example (unit, the 342 × 480 frame of decision 4, shared text measure): ≈ 3.8× shows no landmark; ≈ 6× exactly the Panthéon (left); ≈ 6.8× exactly the Panthéon (left) and the Musée d'Orsay (right); ≈ 11.3× includes the Louvre. On the real card (UI) only the invariants are checked, and the Louvre shows with its name by ≈ 11.3× | unit (iOS + web); UI (iOS + web) |
 | 10 | (065 AC 9) On a zoomable map, a pan of 120 pt in any direction moves every marker and its label by exactly the pan (± 0.5), keeps every side and removes none, including a marker or label crossing the frame edge; a pinch within one zoom bucket neither; the layout runs once per bucket | unit (iOS `FixedMapLabelsTests`, web `placeMap.test.ts`); UI (web: marker + label rects before/after a drag) |
 | 11 | On 049's static square (the `["lines"]` card), markers and labels stay 24 inside the square; a marker whose box would leave it is dropped | unit (`StationMapLayoutTests`, web `transitMap` test); UI (existing `lines` shots) |
-| 12 | iOS and web keep the same markers and put each label on the same side for the same fixture and zoom bucket, checked on an identical frame (same width, height and zoom anchor) with the shared text measure (web `tests/textBox.ts` and its iOS twin): the Anvers map card (added to `api/tests/fixtures/station-map/` and both clients' fixtures) and the Paris place fixture at 3.36×. Renders with different frames or real fonts may keep different landmarks; that is not a parity failure | unit (iOS + web) |
+| 12 | iOS and web keep the same markers and put each label on the same side for the same fixture and zoom bucket, checked on an identical frame (same width, height and zoom anchor) with the shared text measure (web `tests/textBox.ts` and its iOS twin): the Anvers map card (added to `api/tests/fixtures/station-map/` and both clients' fixtures) and the Paris place fixture at 3.36× (in 390 × 340, measured: Stade de France, Bois de Boulogne, Bois de Vincennes). Renders with different frames or real fonts may keep different landmarks; that is not a parity failure | unit (iOS + web) |
 | 13 | Web test ids: the label keeps `study.place.landmark` (place map) / `study.map.place` (static square and 052 map); the marker gets `study.place.landmarkMarker` / `study.map.placeMarker`; neither is a tap target (a tap on a marker still picks the nearest station) | UI (web) |
 
 ## Screens & states
@@ -155,8 +196,8 @@ QA screenshots, light + dark, iOS and web (web at 390; the place card also at 12
 - `stationmap-landmark`: 052 Anvers card, front: Sacré-Cœur badge + name beside it (AC 1).
 - `stationmap-landmark-abbesses`: 052 Abbesses card, front (Sacré-Cœur is about 30 pt from the ring: dropped by the
   ring's + 16, or drawn away from it; either is correct).
-- `place-landmarks-central`: hidden 051 place card on Châtelet at ≈ 3.8×, ≈ 6× and ≈ 6.8×: only named landmarks, no
-  badge under a dot, the Louvre by ≈ 6.8× (AC 9).
+- `place-landmarks-central`: hidden 051 place card on Châtelet at ≈ 3.8×, ≈ 6×, ≈ 6.8× and ≈ 11.3×: only named
+  landmarks, every badge clear of dots and lines, nothing between a name and its badge, the Louvre by ≈ 11.3× (AC 9).
 - `place-landmark-pan-edge`: a marker and its label crossing the frame edge after a pan, cut and faded (AC 10).
 - `place-landmarks-6x`: a place card at 6× in central Paris (the design-critic's A/B render too).
 - `lines-static`: the `["lines"]` square with its markers (AC 11).
@@ -164,8 +205,8 @@ QA screenshots, light + dark, iOS and web (web at 390; the place card also at 12
 Design reference for decision 4 (before: marker alone allowed; after: named or nothing), web, 390, light and dark:
 `docs/design/renders/066/unit-{before,after}-{3.8x,6x}-{light,dark}.png`; the web rule as a patch on
 the first implementation (reference, engineers own the code): `docs/design/renders/066/unit-rule.patch`. Both predate
-the marker's dot test: the "after" renders still show the Catacombs and Canal Saint-Martin badges under a dot, which the
-rule now drops.
+the marker's dot test and round 3's margins and gap: the "after" renders still show the Catacombs and Canal
+Saint-Martin badges under a dot, and badges close to dots or lines, which the rule now drops.
 
 Before merge: design-critic blind A/B (current vs proposed) on the engineers' real renders: Anvers, Abbesses, the
 place card at ≈ 3.8× and at 6× (central Paris, where landmarks sit next to stations), light and dark.
@@ -205,6 +246,9 @@ None. No `kind` on basemap places (owner: one glyph).
   settled by the owner: one glyph).
 - Round 3 (the unit rule, markers allowed under dots): a dot over a badge wiped its glyph (Catacombs under
   Denfert-Rochereau); the manager made the marker clear dots too (decision 4). The critic's frame / fade test for
-  landmarks was declined (decision 2).
+  landmarks was declined (decision 2). Its follow-up, accepted by the manager: the badge keeps a real 4 pt from dots
+  and 2 pt from lines (decision 4; Sainte-Chapelle read as touching its dot at ≈ 6.8×), and no line or dot may cross
+  between a name and its badge (decision 6; Musée d'Orsay at ≈ 6×). Skipping landmarks in the edge fade at layout
+  time was declined (decision 4).
 - Critic note outside this spec (both versions): offered station names can cross a line ("Lamarck–Caulaincourt" over
   line 12 on the Abbesses card): backlog 179.
