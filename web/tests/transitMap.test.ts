@@ -82,7 +82,6 @@ function toPolyline(p: Point, points: Point[]): number {
 
 describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
   const layout = layoutMap(map, textBox);
-  const frame = { x: 2, y: 2, width: side - 4, height: side - 4 };
   const neighbours = layout.labels.filter((l) => l.kind === "station");
   const places = layout.labels.filter((l) => l.kind === "place");
 
@@ -98,9 +97,9 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
     expect(layout.labels.map((l) => l.text)).not.toContain(map.stations[0]!.name);
   });
 
-  it("keeps labels in the square, places 24 px and roundels 40 px inside it (spec 061 N5)", () => {
+  it("keeps station names' text boxes and places 24 px inside the square, roundels 40 px (spec 061 N5)", () => {
     const square = { x: 0, y: 0, width: side, height: side };
-    for (const label of neighbours) expect(within(frame, label.rect)).toBe(true);
+    for (const label of neighbours) expect(within(grow(square, -24), label.rect)).toBe(true);
     for (const label of places) expect(within(grow(square, -24), label.rect)).toBe(true);
     for (const roundel of layout.roundels) expect(within(grow(square, -40), roundelRect(roundel))).toBe(true);
   });
@@ -230,13 +229,17 @@ describe.each(fixtures)("%s layout at a drawn side (spec 061 N5, N14: 1 unit = 1
   /** The nearest edge of a box, in px of a square `drawn` px wide. */
   const edgePx = (r: Rect, drawn: number) => Math.min(r.x, r.y, drawn - r.x - r.width, drawn - r.y - r.height);
 
-  it.each([259, 300, 340, 390, 402, 640])(
-    "keeps roundels 40 px and places 24 px from each edge, drawn at %i px",
+  // 246.1 / 286.1: the lines map card's square at 1280 × 800 / 900 (QA 061 R3: Pont Neuf 17.8 px from the edge).
+  it.each([246.1, 259, 286.1, 300, 340, 390, 402, 640])(
+    "keeps roundels 40 px, places and station names' text boxes 24 px from each edge, drawn at %s px",
     (drawn) => {
       const layout = layoutMap(map, textBox, drawn);
       for (const roundel of layout.roundels) expect(edgePx(roundelRect(roundel), drawn)).toBeGreaterThanOrEqual(39.999);
       for (const place of layout.labels.filter((l) => l.kind === "place")) {
         expect(edgePx(place.rect, drawn)).toBeGreaterThanOrEqual(23.999);
+      }
+      for (const name of layout.labels.filter((l) => l.kind === "station")) {
+        expect(edgePx(name.rect, drawn)).toBeGreaterThanOrEqual(23.999);
       }
     },
   );
@@ -344,19 +347,18 @@ describe("busy stations keep their names (the label revision, real tracks)", () 
     expect(named(chateletLines, "station").sort()).toEqual(named(chateletMap, "station").sort());
   });
 
-  // Spec 061 N5: a place's whole box 24 px from the square's edge, so République's Pompidou Centre and Grands
-  // Boulevards' Louvre (in the fade's outer part) are dropped.
-  it("République names six of its eight neighbours, Temple off the target's row, and no place", () => {
+  // Spec 061 N5: a place's whole box, and a station name's text box, 24 px from the square's edge, so
+  // République's Pompidou Centre and Parmentier and Grands Boulevards' Louvre and Opéra (in the fade's outer part) are
+  // dropped.
+  it("République names five of its eight neighbours, Temple off the target's row, and no place", () => {
     const names = named(republique, "station");
-    expect(names).toHaveLength(6);
-    expect(names).toEqual(
-      expect.arrayContaining(["Temple", "Arts et Métiers", "Filles du Calvaire", "Goncourt", "Parmentier"]),
-    );
+    expect(names).toHaveLength(5);
+    expect(names).toEqual(expect.arrayContaining(["Temple", "Arts et Métiers", "Filles du Calvaire", "Goncourt"]));
     expect(named(republique, "place")).toEqual([]);
   });
 
-  it("Grands Boulevards names Bonne Nouvelle and Opéra, and no place", () => {
-    expect(named(grandsBoulevards, "station")).toEqual(["Bonne Nouvelle", "Opéra"]);
+  it("Grands Boulevards names Bonne Nouvelle, and no place", () => {
+    expect(named(grandsBoulevards, "station")).toEqual(["Bonne Nouvelle"]);
     expect(named(grandsBoulevards, "place")).toEqual([]);
   });
 

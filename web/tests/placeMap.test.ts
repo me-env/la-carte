@@ -30,6 +30,8 @@ import {
   segmentHitsRect,
   sidesAway,
   startViewport,
+  baseFillZoom,
+  PLACE_BASE_REACH,
   stationNamed,
   placeFades,
   pxPerUnit,
@@ -830,6 +832,10 @@ describe("the place card's start view (spec 061 N13, AC16) and revealed roundels
     const [top, bottom] = band(map.stations.map((p) => p.y));
     return { left, right, top, bottom };
   };
+  const centre = () => {
+    const box = centralBox();
+    return { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
+  };
   const inside = (p: Point, r: Rect) => p.x >= r.x && p.x <= r.x + r.width && p.y >= r.y && p.y <= r.y + r.height;
 
   it("starts on the stations' central box: Paris on an iPhone 17 Pro's 402 × 468 frame at 1.94×, width-bound, ≈ 312 px a unit (061 N13)", () => {
@@ -857,13 +863,44 @@ describe("the place card's start view (spec 061 N13, AC16) and revealed roundels
     expect(inside(toScreen(v, phone, at("La Défense")), clear)).toBe(false);
   });
 
-  it("the web's frames: 1.93× on a 390 × 468 phone, 1.83× on a laptop's 640 × 246 (height-bound); never under 1×", () => {
+  it("the web's frames: 1.93× on a 390 × 462 phone (central-box fit), never under 1×", () => {
     expect(startViewport({ width: 390, height: 468, fades: placeFades }, map.stations).zoom).toBeCloseTo(1.926, 3);
-    expect(startViewport({ width: 640, height: 246, fades: placeFades }, map.stations).zoom).toBeCloseTo(1.833, 3);
+    expect(startViewport({ width: 390, height: 461.9, fades: placeFades }, map.stations).zoom).toBeCloseTo(1.926, 3);
     // A network spread past the unit square's corners would fit under 1×: it starts at the fitted view.
     const spread = [-1, -0.9, 0.9, 1].flatMap((x) => [-1, 1].map((y) => ({ x, y })));
     expect(startViewport({ width: 402, height: 468, fades: placeFades }, spread)).toEqual(fittedViewport);
     expect(startViewport({ width: 402, height: 468, fades: placeFades }, [])).toEqual(fittedViewport);
+  });
+
+  // Manager, 2027-01-01 (057 AC17 kept for the desktop): start zoom = max(N13's central-box fit, the base's width fill).
+  it.each([
+    [246.1, 2.46, 1.833],
+    [286.1, 1.983, 1.953],
+  ])(
+    "a laptop's 640 × %s frame starts where the base fills the width: %s× (the central-box fit alone, %s×, leaves paper)",
+    (height, zoom, boxFit) => {
+      const laptop = { width: 640, height, fades: placeFades };
+      const v = startViewport(laptop, map.stations);
+      expect(v.zoom).toBeCloseTo(zoom, 3);
+      expect(v.zoom).toBeGreaterThan(boxFit);
+      expect(v.center).toEqual(centre());
+      // The base's ±1.6 square reaches both side edges of the frame (on one side exactly, the binding one).
+      const left = toScreen(v, laptop, { x: -PLACE_BASE_REACH, y: 0 }).x;
+      const right = toScreen(v, laptop, { x: PLACE_BASE_REACH, y: 0 }).x;
+      expect(left).toBeLessThanOrEqual(1e-9);
+      expect(right).toBeGreaterThanOrEqual(640 - 1e-9);
+      expect(Math.min(-left, right - 640)).toBeCloseTo(0, 9);
+    },
+  );
+
+  it("the base's width fill never binds on a phone: 390 and 402 wide start at the central-box fit", () => {
+    for (const frame of [
+      { width: 390, height: 461.9, fades: placeFades },
+      { width: 402, height: 455.3, fades: placeFades },
+    ]) {
+      expect(baseFillZoom(frame, centre().x)).toBeLessThan(1);
+    }
+    expect(baseFillZoom({ width: 640, height: 246.1, fades: placeFades }, 0)).toBeCloseTo(640 / (3.2 * 83.05), 9);
   });
 
   it("the edge cases, as iOS: under 2 stations the fitted view; a flat axis doesn't limit the zoom; then clamped", () => {

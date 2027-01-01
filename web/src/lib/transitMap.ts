@@ -40,8 +40,10 @@ export const mapMetrics = {
    *  bottom are not the letter's body. */
   labelEndInset: 0.2,
   placeLimit: 3,
-  /** A place's whole box keeps this far from the square's edge, out of the fade's outer part (spec 061 N5). */
-  placeInset: 24,
+  /** A station name's text box or a place's whole box keeps this far from the square's edge, out of the fade's outer
+   *  part (spec 061 N5), else it is dropped. The name's halo stroke is not counted: N5 is measured on the text's own
+   *  box (the browser's getBoundingClientRect). */
+  edgeInset: 24,
   placeShift: 12,
   road: 3,
   /** A lines card's dot on none of the drawn lines, once revealed. */
@@ -408,7 +410,8 @@ export function layoutMap(map: TransitMap, measure: Measure, drawn = 0): MapLayo
   const m = mapMetrics;
   const side = drawn > 0 ? drawn : m.side;
   const at = (x: number, y: number) => point(x, y, side);
-  const frame = inset({ x: 0, y: 0, width: side, height: side }, 2);
+  /** Where a station name's text box goes (N5). */
+  const frame = inset({ x: 0, y: 0, width: side, height: side }, m.edgeInset);
   /** The roundels sit on its edge (N7, N11). */
   const inner = inset({ x: 0, y: 0, width: side, height: side }, feather);
   const linesAt = linesAtStations(map);
@@ -618,9 +621,9 @@ export function layoutMap(map: TransitMap, measure: Measure, drawn = 0): MapLayo
   }
 
   // Places, nearest the target first, at most `placeLimit`: centred on the point, else above, below, beside, then the
-  // same a second row out; inside the square inset `placeInset` (spec 061 N5), 6 px clear of dots; a line may cross
+  // same a second row out; inside the square inset `edgeInset` (spec 061 N5), 6 px clear of dots; a line may cross
   // one, never run along it.
-  const placeArea = inset({ x: 0, y: 0, width: side, height: side }, m.placeInset);
+  const placeArea = inset({ x: 0, y: 0, width: side, height: side }, m.edgeInset);
   const places = [...map.base.places].sort((p, q) => Math.hypot(p.x, p.y) - Math.hypot(q.x, q.y));
   let shown = 0;
   for (const place of places) {
