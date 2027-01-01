@@ -1014,8 +1014,11 @@ struct StudyCardView: View {
       .accessibilityActions { cardActions }
       .accessibilityIdentifier("study.front")
       if let hint = card.answerHint {
+        // Under a shaped description the hint sits `xl` below, twice the gap between its lines, so it doesn't read as
+        // one more line (spec 063).
+        let isShaped = name == Card.descriptionField && PersonDescription(card.fields[name] ?? "").headline != nil
         answerHint(hint)
-          .padding(.top, Theme.Spacing.m)
+          .padding(.top, isShaped ? Theme.Spacing.xl : Theme.Spacing.m)
           // Gone before the prompt reaches it (0.15 s ease-in still showed under the moving name).
           .animation(.easeOut(duration: 0.1)) { $0.opacity(revealed ? 0 : 1) }
           .frame(height: revealed ? 0 : nil, alignment: .top)
@@ -1049,8 +1052,9 @@ struct StudyCardView: View {
       } else {
         // A 3+-line description is left-aligned like a basic card's, with an even rag and no stub last line, its block
         // centred on the hint and buttons (design-critic, 2026-12-03); revealed without a photo too, prompt or not
-        // (spec 042). One view for both alignments: the measure that picks it arrives after the first layout.
-        EvenText(text, font: font, alignment: alignment)
+        // (spec 042). One view for both alignments: the measure that picks it arrives after the first layout. A
+        // description with a role line and details is shaped from its punctuation instead, centred (spec 063).
+        PersonDescriptionText(text, isQuestion: isQuestion, font: font, alignment: alignment)
           .contentTransition(.identity)
       }
     }

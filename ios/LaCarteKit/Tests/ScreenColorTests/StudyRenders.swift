@@ -447,6 +447,36 @@ struct StudyRenders {
     }
   }
 
+  /// Spec 063's description shapes, light and dark, on the prompt side (description asked) and the answer side (name
+  /// asked, with and without a photo): `screen-study-063-<short|dash|list>-<desc-q|name-rev|nophoto-rev>-<theme>-<scheme>.png`.
+  /// Synthetic people only.
+  @Test func personDescriptionShapes() throws {
+    let dir = try #require(ProcessInfo.processInfo.environment["LA_CARTE_RENDER_DIR"])
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    let descriptions = [
+      ("short", "Pastry chef, Lyon."),
+      ("dash", "Head of Platform Partnerships, Northern Europe, Copenhagen. — Previously ran developer relations at "
+        + "Contoso (2019–2024) and co-founded a small analytics studio; joined Fabrikam in Sep 2025."),
+      ("list", "Staff Engineer, Payments, Oslo. — Works on the ledger: refunds, payouts and reconciliation; runs the "
+        + "on-call rota; also mentors two new hires."),
+    ]
+    let sides = [("desc-q", ["description"], ["photo", "name"], false, true),
+                 ("name-rev", ["name"], ["photo", "description"], true, true),
+                 ("nophoto-rev", ["name"], ["description"], true, false)]
+    for (shape, description) in descriptions {
+      for (side, prompt, answer, revealed, photo) in sides {
+        let fields = ["photo": photo ? "https://invalid.example/p.jpg" : "", "name": "Ada Example",
+                      "description": description]
+        let card = Card(id: UUID(), type: .person, prompt: prompt, answer: answer, fields: fields,
+                        front: "", back: "", due: Fixture.date, createdAt: Fixture.date, updatedAt: Fixture.date)
+        for look in Self.looks.prefix(2) {
+          _ = try Screen(StudyView(store: Store(initialState: Self.studying(card, revealed: revealed)) { EmptyReducer() }),
+                         look, name: "study-063-\(shape)-\(side)")
+        }
+      }
+    }
+  }
+
   /// A person card's description, short / medium / long, as the prompt and as the caption, with System and with
   /// spec 041's typewriter and heavier first letter, light
   /// (`screen-study-wrap-<short|medium|long>-<desc-q|name-rev>-<default|both>-light-light.png`).

@@ -11,8 +11,9 @@ import { basicCard, personCard, settle, studyStore } from "./fakes";
 
 const backB =
   "The shared configuration repository and build system that owns service routes, releases, and cluster settings.";
+// One sentence, no spaced dash: unshaped (spec 063), so it keeps the 042 paragraph.
 const descriptionP =
-  "PRX (radio side). Head of audio/video distribution projects, North Radio group. Main scoping contact: ingest " +
+  "PRX (radio side), head of audio/video distribution projects, North Radio group, main scoping contact: ingest " +
   "workflow, SFTP drop to the partner portal; entry point for the named radio tech contact (compliance referent " +
   "still TBD).";
 

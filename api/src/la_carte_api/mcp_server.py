@@ -57,7 +57,10 @@ Note types:
   Pass one direction only when the reverse isn't a meaningful question (e.g. "Capital of France?" ->
   "Paris").
 - person: photo (public http(s) URL, optional), name (required), description (optional free text,
-  e.g. "Mistral CEO"). Directions: photo -> name + description, name -> photo + description,
+  e.g. "Mistral CEO"). If more is worth keeping, put the role first,
+  then " — ", then the details separated by "; " (e.g. "Staff Engineer, Payments, Oslo — owns the
+  ledger; runs on-call"): the app shows the role as a headline and each detail on its own line.
+  Directions: photo -> name + description, name -> photo + description,
   description -> name + photo. No default: pick directions deliberately (ask the user if they
   haven't said). Each direction is one more card to review.
 - location: a place to find on a map: name (required), position (required, "lat, lon" in decimal
@@ -190,8 +193,11 @@ contain.
 
 Rules:
 - One `person` note per person: `name` (required) and `description`, the shortest useful
-  description (e.g. "Mistral CEO"). Set `photo` only to a public http(s) image URL given in the
-  text or by me; never search for or invent one.
+  description (e.g. "Mistral CEO"). If more is worth keeping, put the role first,
+  then " — ", then the details separated by "; " (e.g. "Staff Engineer, Payments, Oslo — owns the
+  ledger; runs on-call"): the app shows the role as a headline and each detail on its own line. Set
+  `photo` only to a public http(s) image URL given in the text or by me; never search for or
+  invent one.
 - Directions: each is one prompt field; the answer is every other field. Choose from
   {{"prompt": ["photo"]}} (photo -> name + description), {{"prompt": ["name"]}} (name -> photo +
   description), {{"prompt": ["description"]}} (description -> name + photo). A prompt field must be

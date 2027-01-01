@@ -79,6 +79,18 @@ struct DesignSystemGalleryContent: View {
         .frame(maxWidth: .infinity)
       }
 
+      // Spec 063: a person description shaped by its own punctuation, as the question and as the answer.
+      section("Person description") {
+        let sample = "Staff Engineer, Payments, Oslo. — Works on the ledger: refunds, payouts and reconciliation; "
+          + "runs the on-call rota."
+        VStack(spacing: Theme.Spacing.l) {
+          PersonDescriptionText(sample, isQuestion: true, font: .cardFaceSmall, alignment: .center)
+          PersonDescriptionText(sample, isQuestion: false, font: .body, alignment: .center)
+        }
+        .foregroundStyle(Theme.ink)
+        .frame(maxWidth: .infinity)
+      }
+
       // Spec 039: line colours are the data's. No blue line here: the palette check allows no blue (`gallery`).
       section("Transit") {
         transitSection
