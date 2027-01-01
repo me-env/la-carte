@@ -109,6 +109,7 @@ our map data (`map: true`, Paris today).
 9. **Text versions** for agents and old clients: front `Place on the map: Châtelet (lines 1 · 4 · 7 · 11 · 14)`,
    back `Next to <direct neighbours, transit.neighbours order, ", ">` (e.g. `Next to Les Halles, Louvre–Rivoli, …`).
    Agents quizzing by text ask "where is Châtelet?" and grade against the neighbours.
+   *(Superseded by 064: the front names one line and "and other lines"; the back adds the full list.)*
 10. **Places (landmarks)** come with the network map; per card, `place.hidden_places` lists those whose name shares
     a significant word with the asked station (049 decision 15's `_words` filter): no "Louvre" on Louvre–Rivoli.
     Clients don't draw them on that card. Places show only from `placeMinPlaceZoom` (design note), so the fitted

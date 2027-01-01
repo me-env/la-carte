@@ -76,11 +76,11 @@ Note types:
   network has one form or the other, never both. `lines` (stations with 2+ lines: which lines
   serve it; `prompt` ["lines"]): on a `map: true` network the app asks it on the same map,
   station dots without the lines. `place` (only on networks with `map: true`): one card per
-  station; the app shows its name and lines and the user taps it on a zoomable map of the whole
-  network (`prompt` ["place"]). The app draws them from `transit`; `front` /
-  `back` are a text version for you. Wrong station data is fixed through the network: check the
-  official source, then `add_network` again with corrected `data` (for a bundled network, also
-  `send_feedback` so the bundled file gets fixed). Prompt: `learn_transit`.
+  station; the app shows its name and one of its lines (and whether it has others) and the user
+  taps it on a zoomable map of the whole network (`prompt` ["place"]). The app draws them from
+  `transit`; `front` / `back` are a text version for you. Wrong station data is fixed through the
+  network: check the official source, then `add_network` again with corrected `data` (for a
+  bundled network, also `send_feedback` so the bundled file gets fixed). Prompt: `learn_transit`.
 
 Edit the note, not loose cards: to fix a typo use `update_note`; to quiz another angle use
 `add_direction`, never a second note with the same content. Check `find_notes` before adding;

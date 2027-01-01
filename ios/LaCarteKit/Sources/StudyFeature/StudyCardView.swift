@@ -538,7 +538,7 @@ struct StudyCardView: View {
   /// over its map, or a lines ask's name and "?" roundels over its map, filled in place. Read-only, as every station
   /// card; `study.front` wraps the whole card.
   private func stationMapCard(_ transit: Transit, _ map: TransitMap) -> some View {
-    MapCardStage {
+    MapCardStage(pinsMapTop: map.ask == .station) {
       switch map.ask {
       case .station:
         mapTitle {
@@ -576,7 +576,7 @@ struct StudyCardView: View {
 
   /// A "where is it" map card on its network's map once that is here (spec 052): the screen's width, pan and pinch
   /// while hidden, a tap reveals, frozen once revealed. Else (a lines ask, no network map yet, or one without the asked
-  /// station), 049's static map, a square centred in the same band.
+  /// station), 049's static map: the largest square the band holds, screen-wide at most (061 N14).
   @ViewBuilder
   private func stationMap(_ map: TransitMap) -> some View {
     if map.ask == .station, let zoom = map.zoom, let network = store.networkMaps[zoom.version],
@@ -587,12 +587,16 @@ struct StudyCardView: View {
         .padding(.horizontal, -Theme.Spacing.m)
         .id(card.id)
     } else {
-      // A short stage's band is under 340: the fixed square scales down into it.
-      GeometryReader { proxy in
-        StationMap(map: map, revealed: isRevealed)
-          .scaleEffect(min(1, proxy.size.height / Theme.Station.maxWidth))
-          .frame(width: proxy.size.width, height: proxy.size.height)
-      }
+      Color.clear
+        .aspectRatio(1, contentMode: .fit)
+        .overlay {
+          GeometryReader { proxy in
+            if proxy.size.width > 0 {
+              StationMap(map: map, revealed: isRevealed, side: proxy.size.width)
+            }
+          }
+        }
+        .padding(.horizontal, -Theme.Spacing.m)
     }
   }
 
@@ -604,7 +608,7 @@ struct StudyCardView: View {
       mapTitle {
         promptName(place.station, id: "study.place.station")
       } badges: {
-        TransitLinesRow(lines: transit.lines, revealed: true, roundelIdentifier: "study.lines.roundel")
+        placeLines(transit.lines)
           .frame(maxWidth: Theme.Station.maxWidth)
       }
       placeMap(place)
@@ -623,6 +627,40 @@ struct StudyCardView: View {
     // A new card starts from the fitted view, and fades in as every card does.
     .id(card.id)
     .transition(.asymmetric(insertion: AnyTransition.opacity.animation(Theme.Motion.standard), removal: .identity))
+  }
+
+  /// The place card's roundels (spec 064): the hidden row and the revealed one cross-fade in place, so the first
+  /// roundel fades from one spot into the other and nothing slides; a single line is one row that never changes. Only
+  /// the face's own row is in the view (the other one fades out as it leaves): a row kept at opacity 0, even
+  /// `accessibilityHidden`, still showed its roundels and "+" to accessibility and the UI tests.
+  private func placeLines(_ lines: [TransitLine]) -> some View {
+    let hidden = PlaceLines(lines, revealed: false)
+    let revealed = PlaceLines(lines, revealed: true)
+    return ZStack {
+      if hidden == revealed {
+        placeLinesRow(revealed)
+      } else if isRevealed {
+        placeLinesRow(revealed).transition(.opacity)
+      } else {
+        placeLinesRow(hidden).transition(.opacity)
+      }
+    }
+    .animation(Theme.Motion.standard, value: isRevealed)
+  }
+
+  private func placeLinesRow(_ content: PlaceLines) -> some View {
+    HStack(spacing: Theme.Spacing.s) {
+      TransitLinesRow(lines: content.shown, revealed: true, roundelIdentifier: "study.lines.roundel")
+      if content.more {
+        Image(systemName: "plus")
+          .font(.title3.weight(.semibold))
+          .foregroundStyle(Theme.recededInk)
+          .frame(width: Theme.Station.roundelSmall, height: Theme.Station.roundelSmall)
+          .accessibilityElement(children: .ignore)
+          .accessibilityLabel("and other lines")
+          .accessibilityIdentifier("study.lines.more")
+      }
+    }
   }
 
   /// The map once its network's map is here; a spinner until then, or the error and a retry, in the same slot

@@ -380,24 +380,58 @@ struct PlaceMapViewportTests {
     #expect(labels.pick.map(onTrack) == false)
   }
 
-  /// An iPhone 17 Pro's place map slot (spec 061): 402 × 340 pt with its fades.
-  static let phone = Viewport(
-    size: CGSize(width: 402, height: Theme.Station.mapCardHeight), insets: Theme.Station.mapCardFades
-  )
+  /// An iPhone 17 Pro's place map slot (spec 061 N12): 402 × 468 pt with its fades.
+  static let phone = Viewport(size: CGSize(width: 402, height: 468), insets: Theme.Station.mapCardFades)
 
-  /// Spec 057 N15, AC 17: a place card starts at `z0 = max(1, max(W, H) / (3.2 · s))`, centred: 1× on an iPhone; a
-  /// 640 × 273 slot (`s` = 87.36) at 2.289, the base's ±1.6 reaching both sides.
-  @Test func aPlaceCardStartsZoomedUntilTheBaseReachesTheLongerSide() {
-    let phone = Viewport.placeStart(size: Self.phone.size, insets: Self.phone.insets)
-    #expect(phone.zoom == 1 && phone.center == .zero)
-    let fade = (273 - 174.72) / 2
-    let wide = Viewport.placeStart(
-      size: CGSize(width: 640, height: 273), insets: EdgeInsets(top: fade, leading: 0, bottom: fade, trailing: 0)
-    )
-    #expect(abs(wide.fittedScale - 87.36) < 1e-9)
-    #expect(abs(wide.zoom - 2.289) < 0.001)
-    #expect(wide.center == .zero)
-    #expect(wide.point(-PlaceMap.baseBound, 0).x <= 0.001 && wide.point(PlaceMap.baseBound, 0).x >= 639.999)
+  /// Spec 061 N13, AC 16: a place card starts on the stations' central box (5th–95th percentile of x and of y), at the
+  /// largest zoom that fits it in the clear area less `mapFeather / 2` each side: 1.937 on Paris on an iPhone 17 Pro,
+  /// width-bound, as the web's. The start takes the network alone, so every card of it starts the same, whatever its
+  /// station.
+  @Test func aPlaceCardStartsFramedOnTheNetworksCentralBox() {
+    let stations = Self.map.stations
+    let start = Viewport.placeStart(size: Self.phone.size, insets: Self.phone.insets, stations: stations)
+    func band(_ values: [Double]) -> (Double, Double) {
+      let sorted = values.sorted()
+      return (sorted[Int((Double(sorted.count - 1) * 0.05).rounded())], sorted[Int((Double(sorted.count - 1) * 0.95).rounded())])
+    }
+    let (x, y) = (band(stations.map(\.x)), band(stations.map(\.y)))
+    let clear = Self.phone.clear, s = Self.phone.fittedScale, margin = Theme.Station.mapFeather
+    let fit = min((clear.width - margin) / ((x.1 - x.0) * s), (clear.height - margin) / ((y.1 - y.0) * s))
+    #expect(abs(start.zoom / fit - 1) < 0.02)
+    #expect(abs(start.zoom / 1.937 - 1) < 0.02, "the web's placeMap.ts start on the same frame")
+    #expect(start.clamped() == start)
+    // The box's left and right edges land `mapFeather / 2` inside the clear area; its middle at the clear area's.
+    #expect(abs(start.point(x.0, 0).x - (clear.minX + margin / 2)) < 1)
+    #expect(abs(start.point(x.1, 0).x - (clear.maxX - margin / 2)) < 1)
+    #expect(abs(start.point(0, (y.0 + y.1) / 2).y - clear.midY) < 1)
+    // Pinching out reaches 1×, where every station is in the frame.
+    var out = start
+    out.zoom = 0.5
+    out = out.clamped()
+    #expect(out.zoom == 1)
+    #expect(stations.allSatisfy { CGRect(origin: .zero, size: out.size).contains(out.point($0.x, $0.y)) })
+  }
+
+  /// No stations to frame: the fitted view.
+  @Test func aPlaceCardWithoutStationsStartsFitted() {
+    let start = Viewport.placeStart(size: Self.phone.size, insets: Self.phone.insets, stations: [])
+    #expect(start.zoom == 1 && start.center == .zero)
+  }
+
+  /// A network spread past the unit square's corners would fit under 1×: it starts at the fitted view, as the web's
+  /// `spread` case.
+  @Test func aSpreadOutNetworkStartsFitted() {
+    let spread = [-1, -0.9, 0.9, 1].flatMap { x in [-1.0, 1].map { NetworkMapStation(name: "\(x),\($0)", x: x, y: $0) } }
+    let start = Viewport.placeStart(size: Self.phone.size, insets: Self.phone.insets, stations: spread)
+    #expect(start == Viewport(size: Self.phone.size, insets: Self.phone.insets))
+  }
+
+  /// Stations on one horizontal line: the flat axis doesn't limit the zoom, the width alone frames them.
+  @Test func aFlatNetworkIsFramedOnItsSpreadAxis() {
+    let line = [-0.5, 0, 0.5].map { NetworkMapStation(name: "\($0)", x: $0, y: 0.2) }
+    let start = Viewport.placeStart(size: Self.phone.size, insets: Self.phone.insets, stations: line)
+    let fit = (Self.phone.clear.width - Theme.Station.mapFeather) / Self.phone.fittedScale
+    #expect(abs(start.zoom - min(fit, start.maxZoom)) < 1e-9)
   }
 
   static func revealRoundels(_ viewport: Viewport, answer: String, pick: String?) -> [StationMap.Layout.Roundel] {

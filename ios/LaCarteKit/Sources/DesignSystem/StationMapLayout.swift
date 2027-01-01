@@ -7,8 +7,9 @@ extension StationMap {
   /// so both faces of a card share it. Placed in priority order, a later item never moving an earlier one: the
   /// target, the asked station's roundels, neighbour labels (nearest the target first), at most `mapPlaceLimit`
   /// places, then the other lines' roundels (spec 057 N11). A label that fits nowhere is dropped, never squeezed.
-  /// Points are in the 340 pt square.
+  /// Points are in the `side` square: the geometry scales with it, the labels keep their own size (spec 061 N14).
   struct Layout: Equatable {
+    var side: CGFloat
     var casings: [Casing] = []
     var strokes: [Stroke] = []
     var dots: [Dot] = []
@@ -85,29 +86,28 @@ extension StationMap {
       }
     }
 
-    static let side = Theme.Station.maxWidth
     /// Points per window unit: −1…1 fills the square inside the fade band.
-    static let unit = (side - 2 * Theme.Station.mapFade) / 2
-    static let center = CGPoint(x: side / 2, y: side / 2)
+    var unit: CGFloat { (side - 2 * Theme.Station.mapFade) / 2 }
+    var center: CGPoint { CGPoint(x: side / 2, y: side / 2) }
+    var square: CGRect { CGRect(x: 0, y: 0, width: side, height: side) }
     /// The square inside the fades (spec 057 N7, N11, 061 N5): the lines cross its edge, roundels lie inside it.
-    static let feathered = CGRect(x: 0, y: 0, width: side, height: side)
-      .insetBy(dx: Theme.Station.mapFeather, dy: Theme.Station.mapFeather)
+    var feathered: CGRect { square.insetBy(dx: Theme.Station.mapFeather, dy: Theme.Station.mapFeather) }
     /// What a neighbour label must stay inside.
-    static let frame = CGRect(x: 0, y: 0, width: side, height: side).insetBy(dx: 2, dy: 2)
+    var frame: CGRect { square.insetBy(dx: 2, dy: 2) }
     /// What a landmark label must stay inside (spec 061 N5): out of the fade's outer half.
-    static let landmarks = CGRect(x: 0, y: 0, width: side, height: side)
-      .insetBy(dx: Theme.Station.placeLandmarkInset, dy: Theme.Station.placeLandmarkInset)
+    var landmarks: CGRect { square.insetBy(dx: Theme.Station.placeLandmarkInset, dy: Theme.Station.placeLandmarkInset) }
 
-    static func point(_ x: Double, _ y: Double) -> CGPoint {
+    func point(_ x: Double, _ y: Double) -> CGPoint {
       CGPoint(x: center.x + x * unit, y: center.y + y * unit)
     }
 
     /// Flat x, y pairs as points.
-    static func points(_ flat: [Double]) -> [CGPoint] {
+    func points(_ flat: [Double]) -> [CGPoint] {
       stride(from: 0, to: flat.count - 1, by: 2).map { point(flat[$0], flat[$0 + 1]) }
     }
 
-    init(_ map: TransitMap, measure: Measure) {
+    init(_ map: TransitMap, measure: Measure, side: CGFloat = Theme.Station.maxWidth) {
+      self.side = side
       let colors = Dictionary(map.lines.map { ($0.line, $0) }, uniquingKeysWith: { first, _ in first })
       var linesAt: [Int: [String]] = [:]
       for edge in map.edges {
@@ -121,7 +121,7 @@ extension StationMap {
       // Strokes, and their segments with the edge's ends so a label can tell its own lines from others'.
       var segments: [Segment] = []
       for (index, edge) in map.edges.enumerated() {
-        let track = Self.track(edge, map.stations)
+        let track = track(edge, map.stations)
         casings.append(Casing(points: track, width: CGFloat(edge.lines.count) * Theme.Station.mapStroke + 2 * Theme.Station.mapCasing))
         for (k, line) in edge.lines.enumerated() {
           let points = Self.offset(track, by: Self.offset(k, of: edge.lines.count))
@@ -151,7 +151,7 @@ extension StationMap {
           }
         dots.append(
           Dot(
-            station: index, center: Self.point(station.x, station.y), diameter: diameter, ring: ring,
+            station: index, center: point(station.x, station.y), diameter: diameter, ring: ring,
             isOnLine: index == 0 || !lines.isEmpty
           )
         )
@@ -160,8 +160,8 @@ extension StationMap {
       // Roundels (spec 057 N11): the asked station's lines, then the labels clear of them, then the other lines.
       let own = linesAt[0] ?? []
       let scene = RoundelScene(
-        inner: Self.feathered, strokes: strokes,
-        edges: map.edges, dots: dots.map(\.rect), target: Self.center, isInside: { map.stations[$0].inside }
+        inner: feathered, strokes: strokes,
+        edges: map.edges, dots: dots.map(\.rect), target: center, isInside: { map.stations[$0].inside }
       )
       roundels = StationMap.edgeRoundels(scene, lines: map.lines.filter { own.contains($0.line) }, isServed: true, taken: [])
       placeNeighbours(map, measure: measure, segments: segments)
@@ -201,8 +201,8 @@ extension StationMap {
       for index in order {
         guard let name = map.stations[index].name, let dot = dots.first(where: { $0.station == index }) else { continue }
         let size = measure.label(name)
-        let away = atan2(dot.center.y - Self.center.y, dot.center.x - Self.center.x)
-        let sideways: CGFloat = dot.center.x >= Self.center.x ? 1 : -1
+        let away = atan2(dot.center.y - center.y, dot.center.x - center.x)
+        let sideways: CGFloat = dot.center.x >= center.x ? 1 : -1
         let others = segments.filter { !$0.ends.contains(index) }
         let directions = (0..<8).map { Double($0) * .pi / 4 }.sorted { Self.slotKey($0, away: away) < Self.slotKey($1, away: away) }
         var slots: [Slot] = []
@@ -213,11 +213,11 @@ extension StationMap {
             : [(0, 0)]
           for (dx, dy) in shifts {
             let rect = Self.slot(dot, direction: direction, size: size).offsetBy(dx: dx, dy: dy)
-            guard Self.frame.contains(rect),
+            guard frame.contains(rect),
               !hitsDot(rect, except: index, padding: Theme.Station.mapLabelClearance),
               !hitsTaken(rect, padding: Theme.Station.mapLabelClearance),
               isOwn(rect, by: dot),
-              !Self.isInKeepOut(rect, of: dot)
+              !isInKeepOut(rect, of: dot)
             else { continue }
             slots.append(Slot(rect: rect, isAway: Self.angle(direction, from: away) <= .pi / 2 + 0.01))
           }
@@ -278,7 +278,7 @@ extension StationMap {
     /// The target's row band (ring + clearance above and below, 75 pt either side) and column band (40 pt above and
     /// below): a name there reads as the answer, unless its own dot sits between it and the target: the label lies
     /// past the dot and the dot is on the label's row (row band) or in its column (column band).
-    static func isInKeepOut(_ rect: CGRect, of own: Dot) -> Bool {
+    func isInKeepOut(_ rect: CGRect, of own: Dot) -> Bool {
       let band = Theme.Station.mapTarget / 2 + Theme.Station.mapLabelClearance
       let row = CGRect(x: center.x - 75, y: center.y - band, width: 150, height: 2 * band)
       let column = CGRect(x: center.x - band, y: center.y - 40, width: 2 * band, height: 80)
@@ -301,7 +301,7 @@ extension StationMap {
       for place in places where shown < Theme.Station.mapPlaceLimit {
         let text = place.name.uppercased()
         let size = measure.place(text)
-        let center = Self.point(place.x, place.y)
+        let center = point(place.x, place.y)
         let side = size.width / 2 + 6
         let shift = Theme.Station.mapPlaceShift
         let offsets: [(CGFloat, CGFloat)] = [
@@ -313,7 +313,7 @@ extension StationMap {
           CGRect(x: center.x + dx - size.width / 2, y: center.y + dy - size.height / 2, width: size.width, height: size.height)
         }
         .filter { rect in
-          Self.landmarks.contains(rect) && !hitsDot(rect, padding: 6)
+          landmarks.contains(rect) && !hitsDot(rect, padding: 6)
             && !hitsTaken(rect, padding: Theme.Station.mapLabelClearance)
             && Self.cover(segments, rect) <= rect.height
         }
@@ -338,9 +338,9 @@ extension StationMap {
     /// An edge's track in points; an end outside the window but inside the square continues past the square along its
     /// last segment (an end beyond the square already reaches past it, and extending a segment almost parallel to the
     /// square's edge would smear it along the fade band).
-    static func track(_ edge: TransitMap.Edge, _ stations: [TransitMap.Station]) -> [CGPoint] {
+    func track(_ edge: TransitMap.Edge, _ stations: [TransitMap.Station]) -> [CGPoint] {
       let a = stations[edge.a], b = stations[edge.b]
-      var points = [point(a.x, a.y)] + Self.points(edge.points) + [point(b.x, b.y)]
+      var points = [point(a.x, a.y)] + points(edge.points) + [point(b.x, b.y)]
       func beyond(_ from: CGPoint, _ to: CGPoint) -> CGPoint {
         let length = max(Self.norm(to.x - from.x, to.y - from.y), 0.001)
         return CGPoint(x: to.x + (to.x - from.x) / length * side, y: to.y + (to.y - from.y) / length * side)

@@ -298,12 +298,12 @@
 
   $effect(() => stopAnimation);
 
-  /** A place card starts at its start zoom (N15) on the first measured size. */
+  /** A place card starts on its stations' central box (061 N13) on the first measured size. */
   let opened = false;
   $effect(() => {
     if (opened || station === undefined || frame.width === 0 || frame.height === 0) return;
     opened = true;
-    untrack(() => (viewport = startViewport(frame)));
+    untrack(() => (viewport = startViewport(frame, map.stations)));
   });
 
   /** Frames the answer once revealed: animated from the hidden card, at once on a card shown revealed (038). Waits

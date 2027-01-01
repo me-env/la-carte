@@ -221,7 +221,8 @@ describe("decoding real API responses", () => {
       [laDefensePlace, "La Défense"],
     ] as const) {
       const card = decode<Card>(json);
-      expect(sorted(card)).toEqual(cardKeys);
+      // Copied from the API after 056 (`geo: null` on every card that isn't a location).
+      expect(sorted(card)).toEqual([...cardKeys, "geo"].sort());
       expect(sorted(card.transit!)).toEqual(transitKeys);
       expect([card.prompt, card.answer, card.transit!.angle, card.transit!.map, isKnown(card)]).toEqual([
         ["place"],

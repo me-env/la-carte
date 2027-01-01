@@ -82,7 +82,6 @@ function toPolyline(p: Point, points: Point[]): number {
 
 describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
   const layout = layoutMap(map, textBox);
-  const frame = { x: 2, y: 2, width: side - 4, height: side - 4 };
   const neighbours = layout.labels.filter((l) => l.kind === "station");
   const places = layout.labels.filter((l) => l.kind === "place");
 
@@ -98,9 +97,9 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
     expect(layout.labels.map((l) => l.text)).not.toContain(map.stations[0]!.name);
   });
 
-  it("keeps labels in the square, places 24 px and roundels 40 px inside it (spec 061 N5)", () => {
+  it("keeps station names' text boxes and places 24 px inside the square, roundels 40 px (spec 061 N5)", () => {
     const square = { x: 0, y: 0, width: side, height: side };
-    for (const label of neighbours) expect(within(frame, label.rect)).toBe(true);
+    for (const label of neighbours) expect(within(grow(square, -24), label.rect)).toBe(true);
     for (const label of places) expect(within(grow(square, -24), label.rect)).toBe(true);
     for (const roundel of layout.roundels) expect(within(grow(square, -40), roundelRect(roundel))).toBe(true);
   });
@@ -226,22 +225,82 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
   });
 });
 
-describe.each(fixtures)("%s layout at a drawn size (spec 061 N5: insets are px of screen)", (_, map) => {
-  /** The nearest edge of a box, in px of a square drawn `drawn` px wide. */
-  const edgePx = (r: Rect, drawn: number) =>
-    (Math.min(r.x, r.y, side - r.x - r.width, side - r.y - r.height) * drawn) / side;
+describe.each(fixtures)("%s layout at a drawn side (spec 061 N5, N14: 1 unit = 1 px)", (_, map) => {
+  /** The nearest edge of a box, in px of a square `drawn` px wide. */
+  const edgePx = (r: Rect, drawn: number) => Math.min(r.x, r.y, drawn - r.x - r.width, drawn - r.y - r.height);
 
-  it.each([259, 300, 340, 640])("keeps roundels 40 px and places 24 px from each edge, drawn at %i px", (drawn) => {
+  // 246.1 / 286.1: the lines map card's square at 1280 × 800 / 900 (QA 061 R3: Pont Neuf 17.8 px from the edge).
+  it.each([246.1, 259, 286.1, 300, 340, 390, 402, 640])(
+    "keeps roundels 40 px, places and station names' text boxes 24 px from each edge, drawn at %s px",
+    (drawn) => {
+      const layout = layoutMap(map, textBox, drawn);
+      for (const roundel of layout.roundels) expect(edgePx(roundelRect(roundel), drawn)).toBeGreaterThanOrEqual(39.999);
+      for (const place of layout.labels.filter((l) => l.kind === "place")) {
+        expect(edgePx(place.rect, drawn)).toBeGreaterThanOrEqual(23.999);
+      }
+      for (const name of layout.labels.filter((l) => l.kind === "station")) {
+        expect(edgePx(name.rect, drawn)).toBeGreaterThanOrEqual(23.999);
+      }
+    },
+  );
+
+  it.each([259, 390, 402, 640])("scales the positions, not the sizes, drawn at %i px", (drawn) => {
     const layout = layoutMap(map, textBox, drawn);
-    for (const roundel of layout.roundels) expect(edgePx(roundelRect(roundel), drawn)).toBeGreaterThanOrEqual(39.999);
-    for (const place of layout.labels.filter((l) => l.kind === "place")) {
-      expect(edgePx(place.rect, drawn)).toBeGreaterThanOrEqual(23.999);
+    for (const label of layout.labels) {
+      const size = textBox(label.text, label.kind);
+      expect([label.rect.width, label.rect.height]).toEqual([size.width, size.height]);
+    }
+    for (const roundel of layout.roundels) expect(roundelRect(roundel).height).toBe(mapMetrics.roundel);
+    const ratio = (drawn - 2 * fade) / (side - 2 * fade);
+    for (const s of map.stations) {
+      const big = point(s.x, s.y, drawn);
+      const small = point(s.x, s.y);
+      expect(big.x - drawn / 2).toBeCloseTo((small.x - side / 2) * ratio, 9);
+      expect(big.y - drawn / 2).toBeCloseTo((small.y - side / 2) * ratio, 9);
     }
   });
 
-  it("drawn 1:1 (340 px), or not measured yet, is the 340 layout", () => {
+  it("drawn at 340 px, or not measured yet, is the 340 layout", () => {
     expect(layoutMap(map, textBox, 340)).toEqual(layoutMap(map, textBox));
     expect(layoutMap(map, textBox, 0)).toEqual(layoutMap(map, textBox));
+  });
+});
+
+describe("the labels at the bigger squares (spec 061 N14: 390 px web phone, 402 px iPhone 17 Pro)", () => {
+  // The same rules at every side; a bigger square spreads the stations, so more labels fit.
+  const names = (card: unknown, drawn: number) => layoutMap(mapOf(card), textBox, drawn).labels.map((l) => l.text);
+  const chatelet = ["Pont Neuf", "Cité", "Les Halles", "Pont Marie", "Pyramides", "SAINTE-CHAPELLE"];
+
+  it.each([
+    [
+      "Châtelet map",
+      chateletMap,
+      390,
+      ["Pont Neuf", "Cité", "Les Halles", "Pont Marie", "Pyramides", "SAINTE-CHAPELLE", "NOTRE-DAME", "LOUVRE"],
+    ],
+    ["Châtelet map", chateletMap, 402, [...chatelet, "POMPIDOU CENTRE", "NOTRE-DAME"]],
+    ["Châtelet lines", chateletLines, 390, ["Hôtel de Ville", ...chatelet, "NOTRE-DAME", "LOUVRE"]],
+    ["Châtelet lines", chateletLines, 402, ["Hôtel de Ville", ...chatelet, "POMPIDOU CENTRE", "NOTRE-DAME"]],
+    ["La Défense", laDefense, 390, ["Pont de Neuilly"]],
+    ["La Défense", laDefense, 402, ["Pont de Neuilly"]],
+    ["Grands Boulevards", grandsBoulevards, 390, ["Bonne Nouvelle", "Opéra"]],
+    ["Grands Boulevards", grandsBoulevards, 402, ["Bonne Nouvelle", "Opéra"]],
+    [
+      "République",
+      republique,
+      390,
+      ["Temple", "Jacques Bonsergent", "Filles du Calvaire", "Arts et Métiers", "Goncourt", "Parmentier"],
+    ],
+    [
+      "République",
+      republique,
+      402,
+      ["Temple", "Jacques Bonsergent", "Oberkampf", "Filles du Calvaire", "Arts et Métiers", "Goncourt", "Parmentier"],
+    ],
+    ["Sentier", sentier, 390, ["Bourse", "Arts et Métiers", "LOUVRE"]],
+    ["Sentier", sentier, 402, ["Bourse", "Arts et Métiers", "Quatre-Septembre", "LOUVRE"]],
+  ])("%s at %i px", (_, card, drawn, expected) => {
+    expect(names(card, drawn)).toEqual(expected);
   });
 });
 
@@ -288,19 +347,18 @@ describe("busy stations keep their names (the label revision, real tracks)", () 
     expect(named(chateletLines, "station").sort()).toEqual(named(chateletMap, "station").sort());
   });
 
-  // Spec 061 N5: a place's whole box 24 px from the square's edge, so République's Pompidou Centre and Grands
-  // Boulevards' Louvre (in the fade's outer part) are dropped.
-  it("République names six of its eight neighbours, Temple off the target's row, and no place", () => {
+  // Spec 061 N5: a place's whole box, and a station name's text box, 24 px from the square's edge, so
+  // République's Pompidou Centre and Parmentier and Grands Boulevards' Louvre and Opéra (in the fade's outer part) are
+  // dropped.
+  it("République names five of its eight neighbours, Temple off the target's row, and no place", () => {
     const names = named(republique, "station");
-    expect(names).toHaveLength(6);
-    expect(names).toEqual(
-      expect.arrayContaining(["Temple", "Arts et Métiers", "Filles du Calvaire", "Goncourt", "Parmentier"]),
-    );
+    expect(names).toHaveLength(5);
+    expect(names).toEqual(expect.arrayContaining(["Temple", "Arts et Métiers", "Filles du Calvaire", "Goncourt"]));
     expect(named(republique, "place")).toEqual([]);
   });
 
-  it("Grands Boulevards names Bonne Nouvelle and Opéra, and no place", () => {
-    expect(named(grandsBoulevards, "station")).toEqual(["Bonne Nouvelle", "Opéra"]);
+  it("Grands Boulevards names Bonne Nouvelle, and no place", () => {
+    expect(named(grandsBoulevards, "station")).toEqual(["Bonne Nouvelle"]);
     expect(named(grandsBoulevards, "place")).toEqual([]);
   });
 

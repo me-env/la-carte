@@ -131,13 +131,44 @@ export function mapSlot(frame: Frame): MapSlot {
   return { s, center: { x: clear.x + clear.width / 2, y: clear.y + clear.height / 2 }, fades, clear };
 }
 
-/** The place card's start view (spec 057 N15): centred on the fitted centre, zoomed in until the base's ±1.6 square
- *  reaches the frame's longer side, `z0 = max(1, max(W, H) / (3.2·s))`, so a wide slot starts filled. 1× stays the
- *  fitted view and stays reachable. */
-export function startViewport(frame: Frame): Viewport {
-  const { s } = mapSlot(frame);
-  const zoom = s > 0 ? Math.max(1, Math.max(frame.width, frame.height) / (2 * PLACE_BASE_REACH * s)) : 1;
-  return clampViewport({ zoom, center: { x: 0, y: 0 } }, frame);
+/** The share of stations left out at each end of the place card's central box (spec 061 N13): its 5th–95th percentile. */
+export const PLACE_START_TRIM = 0.05;
+
+/** The `f` percentile of `values`: the sorted value at index `round(f·(n−1))` (spec 054's definition). */
+function percentile(values: number[], f: number): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.round(f * (sorted.length - 1))] ?? 0;
+}
+
+/** The place card's start view (spec 061 N13): framed on the stations' central box (the 5th–95th percentile of their
+ *  `x` and of their `y`), centred on it at the largest zoom that fits it in the clear area less half the feather on
+ *  each side, never under 1×. The outlying tails run on into the fades. It doesn't depend on the target, so every card
+ *  of a network starts the same; 1× stays the fitted view and stays reachable. On a wide frame the zoom is at least
+ *  `baseFillZoom`, so the base fills the width. Edge cases, as iOS `placeStart`: under
+ *  2 stations, the fitted view; an axis with no spread doesn't limit the zoom; the result is clamped. */
+export function startViewport(frame: Frame, stations: Point[]): Viewport {
+  const { s, clear } = mapSlot(frame);
+  if (s <= 0 || stations.length < 2) return fittedViewport;
+  const band = (values: number[]) => [percentile(values, PLACE_START_TRIM), percentile(values, 1 - PLACE_START_TRIM)];
+  const [left, right] = band(stations.map((p) => p.x)) as [number, number];
+  const [top, bottom] = band(stations.map((p) => p.y)) as [number, number];
+  const margin = mapMetrics.feather;
+  const fit = (room: number, span: number) => (span > 0 ? (room - margin) / (span * s) : Infinity);
+  const center = { x: (left + right) / 2, y: (top + bottom) / 2 };
+  const zoom = Math.max(
+    Math.min(fit(clear.width, right - left), fit(clear.height, bottom - top)),
+    baseFillZoom(frame, center.x),
+  );
+  return clampViewport({ zoom, center }, frame);
+}
+
+/** The zoom at which the base (±`PLACE_BASE_REACH` units), seen from a centre at `x` units, reaches both side edges
+ *  of the frame: 057 N15's width fill, `W / (3.2·s)` when centred, kept as the start's floor on a wide desktop frame
+ *  (manager, 2027-01-01) so no bare paper shows inside the side fades. Never binds on a phone (width-bound already). */
+export function baseFillZoom(frame: Frame, x: number): number {
+  const { s, center: c } = mapSlot(frame);
+  const reach = (px: number, units: number) => (units > 0 ? px / (units * s) : Infinity);
+  return Math.max(reach(c.x, PLACE_BASE_REACH + x), reach(frame.width - c.x, PLACE_BASE_REACH - x));
 }
 
 /** How many px one unit spans at this zoom. */

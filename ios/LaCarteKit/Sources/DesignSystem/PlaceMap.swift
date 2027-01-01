@@ -146,7 +146,7 @@ public struct PlaceMap: View {
   /// the first layout.
   private func start(_ size: CGSize) -> Viewport? {
     guard size.width > 0, size.height > 0 else { return nil }
-    guard let card else { return .placeStart(size: size, insets: insets) }
+    guard let card else { return .placeStart(size: size, insets: insets, stations: map.stations) }
     guard let zoom = card.zoom, let target = index(card.stations.first?.name) else { return nil }
     let station = map.stations[target]
     return .window(center: CGPoint(x: station.x, y: station.y), halfWidth: zoom.halfWidth, size: size)

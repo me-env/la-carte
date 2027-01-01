@@ -1,7 +1,7 @@
 // A station card's layout model (spec 039 AC 19) and labels (ACs 17, 20, 25), against the contract's fixtures.
 import { describe, expect, it } from "vitest";
-import { angleLabel, isCapsule, isMapCard, linesLabel, stripLabel, stripRows } from "../src/lib/transit";
-import type { Card } from "../src/lib/types";
+import { angleLabel, isCapsule, isMapCard, linesLabel, placeLines, stripLabel, stripRows } from "../src/lib/transit";
+import type { Card, TransitLine } from "../src/lib/types";
 import cardsDueStation from "./fixtures/cards-due-station.json";
 
 const cards = cardsDueStation as Card[];
@@ -92,5 +92,26 @@ describe("labels", () => {
       false,
       false,
     ]);
+  });
+});
+
+describe("placeLines (spec 064 AC 10)", () => {
+  const lines = (...names: string[]): TransitLine[] =>
+    names.map((line) => ({ line, color: "#000000", text_color: "#FFFFFF" }));
+  const shown = (row: { shown: TransitLine[]; more: boolean }) => [row.shown.map((line) => line.line), row.more];
+
+  it("hidden: the first line and a yes/no for the others, the same for 2 and 5 lines", () => {
+    expect(shown(placeLines(lines("1", "4"), false))).toEqual([["1"], true]);
+    expect(shown(placeLines(lines("1", "4", "7", "11", "14"), false))).toEqual([["1"], true]);
+  });
+
+  it("revealed: every line in order, no mark", () => {
+    expect(shown(placeLines(lines("1", "4"), true))).toEqual([["1", "4"], false]);
+    expect(shown(placeLines(lines("1", "4", "7", "11", "14"), true))).toEqual([["1", "4", "7", "11", "14"], false]);
+  });
+
+  it("one line: the roundel only, on both faces", () => {
+    expect(shown(placeLines(lines("7"), false))).toEqual([["7"], false]);
+    expect(shown(placeLines(lines("7"), true))).toEqual([["7"], false]);
   });
 });

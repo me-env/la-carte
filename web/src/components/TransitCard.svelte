@@ -1,6 +1,6 @@
 <script lang="ts">
   import { resultText } from "../lib/placeMap";
-  import { linesLabel, metrics, stripLabel, stripRows } from "../lib/transit";
+  import { linesLabel, metrics, placeLines, stripLabel, stripRows } from "../lib/transit";
   import { mapLabel } from "../lib/transitMap";
   import type { Card, NetworkMap } from "../lib/types";
   import AskedName from "./AskedName.svelte";
@@ -112,6 +112,19 @@
   </p>
 {/snippet}
 
+<!-- A place card's "and other lines" mark (spec 064 design note): a bare "+", no ring or fill, so it never reads as a
+     roundel; title 3 (iOS's size; the note's text-xl is not a token here), a 28 px box centred on the 44 px roundel's middle. -->
+{#snippet moreLines(testid?: string)}
+  <span
+    class="grid size-7 place-items-center text-title3 font-semibold text-ink-receded"
+    role="img"
+    aria-label="and other lines"
+    data-testid={testid}
+  >
+    +
+  </span>
+{/snippet}
+
 {#snippet linesRoundels()}
   {#key revealed}
     <div
@@ -149,10 +162,35 @@
       </p>
     {/snippet}
     {#snippet badgeRow()}
-      <div class="flex flex-wrap justify-center gap-2" role="group" aria-label="Lines">
-        {#each transit.lines as line (line.line)}
-          <LineRoundel {line} size={44} testid="study.lines.roundel" />
-        {/each}
+      <!-- Spec 064: hidden, the first line and a bare "+" when there are others; revealed, every line. Both rows share
+           one grid cell and cross-fade on opacity (nothing slides); a single line shows the same row on both faces. -->
+      {@const front = placeLines(transit.lines, false)}
+      {@const row = placeLines(transit.lines, revealed)}
+      <div class="grid" role="group" aria-label="Lines">
+        {#if revealed && front.more}
+          <div
+            class="col-start-1 row-start-1 flex animate-fade-out flex-wrap items-center justify-center gap-2 opacity-0"
+            aria-hidden="true"
+          >
+            {#each front.shown as line (line.line)}
+              <LineRoundel {line} size={44} />
+            {/each}
+            {@render moreLines()}
+          </div>
+        {/if}
+        <div
+          class={[
+            "col-start-1 row-start-1 flex flex-wrap items-center justify-center gap-2",
+            revealed && front.more && "animate-fade-in",
+          ]}
+        >
+          {#each row.shown as line (line.line)}
+            <LineRoundel {line} size={44} testid="study.lines.roundel" />
+          {/each}
+          {#if row.more}
+            {@render moreLines("study.lines.more")}
+          {/if}
+        </div>
       </div>
     {/snippet}
     {#snippet map()}
@@ -215,7 +253,9 @@
   {@const zoom = stationMap.ask === "station" ? stationMap.zoom : null}
   {@const network = zoom ? place?.map : undefined}
   {@const target = stationMap.stations[0]?.name ?? null}
+  {@const onNetwork = !!(zoom && network && target !== null && network.stations.some((s) => s.name === target))}
   <MapCardStage
+    square={onNetwork ? undefined : stationMap.ask === "lines" ? "bottom" : "top"}
     nameRow={stationMap.ask === "lines" ? linesName : stationName}
     badgeRow={stationMap.ask === "lines" ? linesRoundels : undefined}
     group={stationMap.ask === "lines"
@@ -223,7 +263,7 @@
       : undefined}
   >
     {#snippet map()}
-      {#if zoom && network && target !== null && network.stations.some((s) => s.name === target)}
+      {#if zoom && network && onNetwork}
         <!-- 052: the network's map in the map card's frame, no border: its drawing fades over its outer 40 px
              (`edge="station"`). -->
         {#key card.id}
@@ -242,10 +282,9 @@
           />
         {/key}
       {:else}
-        <!-- 049's static square, as tall as the map card's frame, centred in it. -->
-        <div class="mx-auto aspect-square h-full">
-          <StationMap map={stationMap} {revealed} />
-        </div>
+        <!-- 049's static square (`square`): the frame's shorter side; a lines map's bottom-aligned, the title on it (061
+             N10, N14), a station ask's (052's fallback included) at the frame's top, where the network map's starts. -->
+        <StationMap map={stationMap} {revealed} />
       {/if}
     {/snippet}
   </MapCardStage>
