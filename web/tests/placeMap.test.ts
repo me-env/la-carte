@@ -735,6 +735,42 @@ describe("a station map card on the network's map (spec 052)", () => {
       }
   });
 
+  // iOS's rows on its 240-tall minimum (`StationMapZoomTests`): the same names, sides and roundels (spec 065 AC 7).
+  it("parity with iOS on 402 × 240: Châtelet's and La Défense's names, and the cards' roundels (spec 065 decision 7)", () => {
+    const short = { width: 402, height: 240 };
+    expect(drawnSides(chateletCard, short).sides).toEqual([
+      ["Pont Neuf", "lower-left"],
+      ["Cité", "below"],
+      ["Louvre–Rivoli", "lower-left"],
+      ["Pyramides", "right"],
+    ]);
+    expect(drawnSides(laDefenseCard, short).sides).toEqual([["Pont de Neuilly", "lower-left"]]);
+    const lines = (card: typeof chateletCard) => {
+      const { served, others } = roundelsOf(card, short);
+      return [...served, ...others].map((r) => r.line.line);
+    };
+    expect(lines(chateletCard)).toEqual(["1", "4", "7", "11", "14", "3"]);
+    expect(lines(laDefenseCard)).toEqual(["1"]);
+    // Grands Boulevards' 12 meets an offered name, with no 24 px inset on the names any more.
+    expect(lines(grandsBoulevardsCard)).toEqual(["8", "9", "1", "5", "7", "11", "14"]);
+    expect(lines(sentierCard)).toEqual(["3", "1", "5", "8", "9", "11", "14"]);
+    // iOS's row also has République's 14, but iOS measures its roundel rows in the system font: with this measure the
+    // Louvre's landmark sits within 4 px of the 14's box, which is placed when the landmarks are hidden.
+    expect(lines(republiqueCard)).toEqual(["3", "5", "8", "9", "11", "2"]);
+    const hideAll = map.base.places.map((p) => p.name);
+    const { served, others } = mapCardRoundels(
+      map,
+      republiqueCard.lines,
+      hideAll,
+      start(republiqueCard, short),
+      short,
+      measureLabel,
+      at(republiqueCard.stations[0]!.name!),
+      [],
+    );
+    expect([...served, ...others].map((r) => r.line.line)).toEqual(["3", "5", "8", "9", "11", "2", "14"]);
+  });
+
   it("Grands Boulevards keeps Opéra beside its roundels (N12)", () => {
     const labels = startLabels(grandsBoulevardsCard, square(340));
     expect(labels.names.map((n) => n.name)).toEqual(["Opéra"]);
@@ -1094,31 +1130,55 @@ describe("fixed map labels (spec 065)", () => {
     }
   });
 
-  it("a revealed name keeps its side through any pan and pinch (AC 5)", () => {
-    const answer = at("Châtelet");
-    const named = revealNames(
+  /** Châtelet answered, Les Halles picked: their names laid out for `bucket`, the reveal framing's bucket at its zoom. */
+  const revealedAt = (bucket: number, framedZoom: number | null = null) =>
+    revealNames(
       map,
       [],
-      8,
+      bucket,
       phone,
       measurePlace,
-      {
-        at: answer,
-        name: "Châtelet",
-        diameter: 26,
-        size: measure("Châtelet"),
-      },
-      null,
+      { at: at("Châtelet"), name: "Châtelet", diameter: 26, size: measure("Châtelet") },
+      { at: at("Les Halles"), name: "Les Halles", diameter: 22, size: measure("Les Halles") },
+      framedZoom,
     );
+
+  it("revealed names keep their sides through any pan and any pinch within a zoom step (AC 5; manager 2027-01-01)", () => {
+    const answer = at("Châtelet");
+    const named = revealedAt(8);
     for (const v of [
       { zoom: 7, center: answer },
-      { zoom: 16, center: { x: answer.x + 0.02, y: answer.y } },
-      { zoom: 2, center: { x: 0, y: 0 } },
+      { zoom: 9.4, center: { x: answer.x + 0.02, y: answer.y } },
+      { zoom: 8, center: { x: 0, y: 0 } },
     ]) {
+      // The same layout for every view of the step, each name beside its station by the same offset.
+      expect(revealedAt(zoomBucket(v.zoom))).toEqual(named);
       const c = toScreen(v, phone, answer);
       const r = labelAt(named.answer, v, phone);
       expect({ x: r.x - c.x, y: r.y - c.y }).toEqual({ x: named.answer.box.x, y: named.answer.box.y });
     }
+  });
+
+  it("zoomed out several steps from the reveal, the answer's and the pick's names never overlap in the step viewed (manager 2027-01-01)", () => {
+    const reveal = framing(startViewport(phone, map.stations), phone, at("Châtelet"), at("Les Halles"));
+    const top = zoomBucket(reveal.zoom);
+    // The reveal step is laid out at the reveal framing's zoom.
+    expect(layoutViewport(top, reveal.zoom).zoom).toBe(reveal.zoom);
+    const steps = [top, top / 2, top / 4, top / 8];
+    expect(steps.at(-1)! * 2 ** -0.25).toBeGreaterThanOrEqual(1);
+    for (const bucket of steps) {
+      const named = revealedAt(bucket, reveal.zoom);
+      // From the step's lower edge (or the reveal zoom) to its upper edge.
+      for (const zoom of [layoutViewport(bucket, reveal.zoom).zoom, bucket, bucket * 2 ** 0.24]) {
+        const v = { zoom, center: at("Châtelet") };
+        const [a, p] = [labelAt(named.answer, v, phone), labelAt(named.pick!, v, phone)];
+        expect(overlaps(a, p), `bucket ${bucket} at ${zoom}×`).toBe(false);
+      }
+    }
+    // The sides laid out at the reveal no longer hold two steps out: there the names overlap.
+    const kept = revealedAt(top, reveal.zoom);
+    const far = { zoom: (top / 4) * 2 ** -0.25, center: at("Châtelet") };
+    expect(overlaps(labelAt(kept.answer, far, phone), labelAt(kept.pick!, far, phone))).toBe(true);
   });
 
   it("the Châtelet card's labels clear each other and every other dot across their bucket (AC 7)", () => {

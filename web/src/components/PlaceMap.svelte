@@ -206,21 +206,25 @@
   /** The zoom bucket: labels are laid out again only when it changes (spec 065), never on a pan. */
   const bucket = $derived(zoomBucket(zoom));
   const measurePlace = (name: string) => sizeOf("place", placeText(name));
-  /** The reveal framing's bucket, set once on reveal: the revealed names keep its sides for the card's life. */
-  let revealBucket = $state<number | null>(null);
   /** The card's start zoom: its bucket is laid out at it, so the start view keeps its names. */
   let startZoom = $state<number | null>(null);
+  /** The reveal framing's zoom, set once on reveal: from then on its bucket is laid out at it instead. */
+  let revealZoom = $state<number | null>(null);
+  /** The reveal framing has settled: until then the names keep the reveal framing's layout, through its animation. */
+  let revealSettled = $state(false);
+  const framedZoom = $derived(revealZoom ?? startZoom);
+  /** The revealed names, laid out again at each bucket like every label (spec 065), so they never overlap. */
   const revealedNames = $derived(
-    revealBucket !== null && answer && station
+    revealZoom !== null && answer && station
       ? revealNames(
           map,
           hiddenPlaces,
-          revealBucket,
+          revealSettled ? bucket : zoomBucket(revealZoom),
           frame,
           measurePlace,
           { at: answer, name: station, diameter: mapMetrics.target, size: sizeOf("station", station) },
           wrongPick && pick ? { at: wrongPick, name: pick, diameter: markSize, size: sizeOf("station", pick) } : null,
-          startZoom,
+          revealZoom,
         )
       : null,
   );
@@ -236,7 +240,7 @@
         ? [{ at: answer, diameter: mapMetrics.target }, ...(wrongPick ? [{ at: wrongPick, diameter: markSize }] : [])]
         : [],
       revealedNames ? [revealedNames.answer, ...(revealedNames.pick ? [revealedNames.pick] : [])] : [],
-      startZoom,
+      framedZoom,
     ),
   );
 
@@ -357,9 +361,10 @@
     framed = true;
     untrack(() => {
       const to = framing(viewport, frame, answer, wrongPick ?? null);
-      revealBucket = zoomBucket(to.zoom);
+      revealZoom = to.zoom;
       const settle = () => {
         start = to;
+        revealSettled = true;
         revealTaken =
           answerName && revealedNames
             ? [

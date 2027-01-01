@@ -385,11 +385,12 @@ export function casingWidth(edge: MapEdge, zoom: number): number {
 // ---------- Labels ----------
 //
 // Fixed labels (spec 065): a zoomable map lays its labels out once per zoom bucket (`zoomBucket`'s half octave), at
-// the bucket's lower edge (`layoutViewport`: the tightest spacing the bucket draws; the bucket holding the card's start
-// zoom at that zoom, so the start view keeps all its names: manager, 2027-01-01), and keeps each as its unit point
-// plus a box in px around it (`MapLabel`). A pan moves a label with its point and never lays it out again; a zoom
-// within the bucket neither. No rule looks at the frame's edges: a label over an edge is cut by the frame and fades
-// under its 40 px feather. The revealed names are chosen once, on the reveal framing's bucket, for the card's life.
+// the bucket's lower edge (`layoutViewport`: the tightest spacing the bucket draws; the bucket holding the card's
+// framed zoom, its start or once revealed its reveal framing, at that zoom, so that view keeps all its names: manager,
+// 2027-01-01), and keeps each as its unit point plus a box in px around it (`MapLabel`). A pan moves a label with its
+// point and never lays it out again; a zoom within the bucket neither. No rule looks at the frame's edges: a label
+// over an edge is cut by the frame and fades under its 40 px feather. The revealed names follow the same rule: laid
+// out again at each bucket, so the answer's and the pick's never overlap in the bucket viewed (manager, 2027-01-01).
 //
 // The rule, the same on iOS (all in px at the layout view; a box "clears" another when they don't overlap):
 // 1. Landmarks (from `PLACE_MIN_PLACE_ZOOM`, minus `hidden_places`), in server order, each centred on its point: kept
@@ -450,11 +451,11 @@ export interface PlacedLabel {
   rect: Rect;
 }
 
-/** The view a zoom bucket's labels are laid out at: the bucket's lower edge (`bucket · 2^-1/4`), or `startZoom` when
- *  it lies in that bucket (the card's start view keeps its names). Its centre changes no label, as no rule looks at
- *  the frame's edges. */
-export function layoutViewport(bucket: number, startZoom: number | null = null): Viewport {
-  const zoom = startZoom !== null && zoomBucket(startZoom) === bucket ? startZoom : bucket * 2 ** -0.25;
+/** The view a zoom bucket's labels are laid out at: the bucket's lower edge (`bucket · 2^-1/4`), or `framedZoom` when
+ *  it lies in that bucket (the card's start, or its reveal framing, keeps its names). Its centre changes no label, as
+ *  no rule looks at the frame's edges. */
+export function layoutViewport(bucket: number, framedZoom: number | null = null): Viewport {
+  const zoom = framedZoom !== null && zoomBucket(framedZoom) === bucket ? framedZoom : bucket * 2 ** -0.25;
   return { zoom, center: { x: 0, y: 0 } };
 }
 
@@ -697,8 +698,8 @@ export interface NamedMarkAt extends MarkAt {
   size: Size;
 }
 
-/** Steps 1–2 once, on the reveal framing's `bucket` (spec 065 decision 3): the answer's and the pick's names, fixed to
- *  their stations for the card's life. */
+/** Steps 1–2 for a zoom bucket: the answer's and the pick's names, fixed to their stations while the view stays in
+ *  the bucket (laid out at `framedZoom`, the reveal framing's zoom, in its own bucket). */
 export function revealNames(
   map: NetworkMap,
   hidden: string[],
@@ -707,9 +708,9 @@ export function revealNames(
   measure: (name: string) => Size,
   answer: NamedMarkAt,
   pick: NamedMarkAt | null,
-  startZoom: number | null = null,
+  framedZoom: number | null = null,
 ): { answer: MapLabel; pick: MapLabel | null } {
-  const view = layoutViewport(bucket, startZoom);
+  const view = layoutViewport(bucket, framedZoom);
   const mark = (m: NamedMarkAt) => ({ c: toScreen(view, frame, m.at), diameter: m.diameter, size: m.size });
   const [a, p] = [mark(answer), pick && mark(pick)];
   const landmarks = visiblePlaces(map, hidden, view, frame, measure, p ? [a, p] : [a]);
@@ -733,9 +734,9 @@ export function placeLabels(
   measure: (name: string) => Size,
   marks: MarkAt[] = [],
   names: MapLabel[] = [],
-  startZoom: number | null = null,
+  framedZoom: number | null = null,
 ): MapLabel[] {
-  const view = layoutViewport(bucket, startZoom);
+  const view = layoutViewport(bucket, framedZoom);
   const drawn = marks.map((m) => ({ c: toScreen(view, frame, m.at), diameter: m.diameter }));
   const nameBoxes = names.map((n) => labelAt(n, view, frame));
   return visiblePlaces(map, hidden, view, frame, measure, drawn)
