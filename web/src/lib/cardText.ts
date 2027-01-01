@@ -166,11 +166,10 @@ export function personDescription(raw: string): PersonShape {
   if (length(text) <= shortLimit || /[\n\r\v\f\u0085\u2028\u2029]/.test(text)) return none;
   let head: string;
   let rest: string;
-  const dash = text.includes(" — ") ? " — " : text.includes(" – ") ? " – " : null;
-  if (dash) {
-    const at = text.indexOf(dash);
+  const at = text.indexOf(" — ");
+  if (at >= 0) {
     head = text.slice(0, at);
-    rest = text.slice(at + dash.length);
+    rest = text.slice(at + " — ".length);
   } else {
     const all = sentences(text);
     if (all.length < 2) return none;

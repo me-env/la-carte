@@ -198,7 +198,7 @@
       {@render row(name)}
     {/each}
     {#if !revealed}
-      <!-- Under a shaped prompt the hint sits 40 px below (iOS xl, AC 13), so it doesn't read as one more line. -->
+      <!-- Under a shaped prompt mt-6 plus the parent's gap-4 puts the hint 40 px below (iOS xl, AC 13), so it doesn't read as one more line. -->
       {@render answerHintText(shapedPrompt ? "mt-6" : "")}
     {/if}
   {/if}

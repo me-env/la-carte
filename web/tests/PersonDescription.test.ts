@@ -119,7 +119,7 @@ describe("PersonCard description", () => {
   });
 
   it("a long chain has no nowrap span, so it wraps inside the column", () => {
-    const chain = "2019 - 2020 - 2021 - 2022 - 2023 - 2024 - 2025 - 2026 - 2027 - 2028 - 2029 - 2030"; // " – " would shape (063)
+    const chain = "2019 – 2020 – 2021 – 2022 – 2023 – 2024 – 2025 – 2026 – 2027 – 2028 – 2029 – 2030";
     const el = description(["photo"], true, { description: chain });
     expect(el.textContent).toBe(chain);
     expect(el.querySelector(".whitespace-nowrap")).toBeNull();

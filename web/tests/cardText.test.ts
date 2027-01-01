@@ -88,10 +88,8 @@ describe("personDescription", () => {
     expect(shape.details).toEqual(["Leads the onboarding redesign."]);
   });
 
-  it("an en dash counts like an em dash", () => {
-    expect(personDescription("Audio lead, North Radio – runs the morning desk").headline).toBe(
-      "Audio lead, North Radio",
-    );
+  it("a spaced en dash never splits", () => {
+    expect(personDescription("Board member 2019 – 2024 at the Oslo rowing club").headline).toBeNull();
   });
 
   it("short, single-sentence or multi-line text stays one paragraph", () => {
