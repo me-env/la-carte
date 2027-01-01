@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A person's free-text description, laid out from its own punctuation (spec 062): the part before the first spaced
+/// A person's free-text description, laid out from its own punctuation (spec 063): the part before the first spaced
 /// dash (or, without one, the first sentence) is the headline, the rest is split into short lines at "; " and at
 /// sentence ends. The text itself is never changed beyond dropping those separators; a description that is already
 /// short, has the writer's own line breaks, or has no separator stays one paragraph.
@@ -36,14 +36,14 @@ public struct PersonDescription: Equatable, Sendable {
       head = sentences[0]
       rest = sentences.dropFirst().joined(separator: " ")
     }
-    head = head.trimmingCharacters(in: .whitespaces)
+    head = Self.trimmedEnds(head)
     guard !head.isEmpty, head.count <= Self.headlineLimit else {
       self.init(headline: nil, details: [])
       return
     }
     let details = Self.sentences(rest)
       .flatMap { $0.components(separatedBy: "; ") }
-      .map(Self.trimmedEnd)
+      .map(Self.trimmedEnds)
       .filter { !$0.isEmpty }
     self.init(headline: head, details: details)
   }
@@ -79,11 +79,16 @@ public struct PersonDescription: Equatable, Sendable {
     return sentences.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
   }
 
-  /// Trims spaces and drops a closing ";" (a separator); the writer's own full stops stay.
-  static func trimmedEnd(_ text: String) -> String {
-    var text = text.trimmingCharacters(in: .whitespaces)
-    if text.hasSuffix(";") { text.removeLast() }
-    return text.trimmingCharacters(in: .whitespaces)
+  /// Punctuation that can't open or close a line on its own: a list dash, a dangling comma or colon, a separator.
+  static let strayPunctuation = Set(",;:-–—")
+
+  /// Trims spaces and stray punctuation at both ends ("- runs the rota,", "Projects:" with its list split off, a lone
+  /// "-"); the writer's full stops, ellipses and inner punctuation stay.
+  static func trimmedEnds(_ text: String) -> String {
+    var text = Substring(text)
+    while let first = text.first, first.isWhitespace || strayPunctuation.contains(first) { text.removeFirst() }
+    while let last = text.last, last.isWhitespace || strayPunctuation.contains(last) { text.removeLast() }
+    return String(text)
   }
 
   /// A line as drawn: its first letter uppercased and a closing full stop when it has none, so every line of a
@@ -101,7 +106,7 @@ public struct PersonDescription: Equatable, Sendable {
   }
 }
 
-/// A person description on the card face (spec 062). Laid out from `PersonDescription`: a medium-weight headline
+/// A person description on the card face (spec 063). Laid out from `PersonDescription`: a headline
 /// over its detail lines, centred, each line balanced. A description with no shape falls back to `EvenText` in the
 /// given font and alignment (spec 042), as before.
 public struct PersonDescriptionText: View {

@@ -438,8 +438,8 @@ struct StudyRenders {
     }
   }
 
-  /// Spec 062's description shapes, light and dark, on the prompt side (description asked) and the answer side (name
-  /// asked, with and without a photo): `screen-study-062-<short|dash|list>-<desc-q|name-rev|nophoto-rev>-<theme>-<scheme>.png`.
+  /// Spec 063's description shapes, light and dark, on the prompt side (description asked) and the answer side (name
+  /// asked, with and without a photo): `screen-study-063-<short|dash|list>-<desc-q|name-rev|nophoto-rev>-<theme>-<scheme>.png`.
   /// Synthetic people only.
   @Test func personDescriptionShapes() throws {
     let dir = try #require(ProcessInfo.processInfo.environment["LA_CARTE_RENDER_DIR"])
@@ -462,7 +462,7 @@ struct StudyRenders {
                         front: "", back: "", due: Fixture.date, createdAt: Fixture.date, updatedAt: Fixture.date)
         for look in Self.looks.prefix(2) {
           _ = try Screen(StudyView(store: Store(initialState: Self.studying(card, revealed: revealed)) { EmptyReducer() }),
-                         look, name: "study-062-\(shape)-\(side)")
+                         look, name: "study-063-\(shape)-\(side)")
         }
       }
     }

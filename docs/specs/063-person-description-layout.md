@@ -1,6 +1,6 @@
-# 062 Person description layout (draft: design-lead, for architect to finish)
+# 063 Person description layout
 
-Status: **draft**: design notes. The architect finishes the ACs, ids and the web tasks.
+Status: **approved by the owner** (2027-01-01). Design notes by design-lead; iOS implemented, web next.
 Backlog: 162. Owner feedback `b01bf782` (2026-12-11, "is that really the prettiest way we can show the text"),
 `4a2ad891` (2026-12-27, a person card with a role, " — ", then details: "could use the ':,-' to improve
 formatting"), Telegram thread 65d8cb (person-card layout).
@@ -43,6 +43,10 @@ cases as vitest tests.
      headline included (round 2 found a mix of lines with and without full stops).
    The stored text, copy and VoiceOver keep the writer's text.
 6. A spaced hyphen `" - "` is **not** a separator (ranges such as "2019 - 2024").
+7. Stray punctuation: every line (headline included) is trimmed of `, ; : - – —` and spaces at both ends, so a
+   list dash ("- runs the rota"), a dangling comma or colon ("Role: — …", "Projects: ; …") or a lone "-" item never
+   shows. A line left empty is dropped; a headline left empty means no shape (one paragraph). Inner punctuation
+   stays ("2019 - 2024: rates, FX", "e-mail").
 
 ### Layout
 
@@ -110,7 +114,7 @@ The server does no validation or rewriting.
 ## Renders (design-lead, 2026-12-29)
 
 `scripts/ios-test.sh --render -only-testing:'ScreenColorTests/StudyRenders/personDescriptionShapes()'` writes
-`screen-study-062-<short|dash|list>-<desc-q|name-rev|nophoto-rev>-<light|dark>-….png` with synthetic people.
+`screen-study-063-<short|dash|list>-<desc-q|name-rev|nophoto-rev>-<light|dark>-….png` with synthetic people.
 Run it before and after the iOS change for QA's comparison.
 
 ## Blind A/B (design-critic, 2026-12-29)

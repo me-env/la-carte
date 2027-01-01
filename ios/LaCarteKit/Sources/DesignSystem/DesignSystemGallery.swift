@@ -79,7 +79,7 @@ struct DesignSystemGalleryContent: View {
         .frame(maxWidth: .infinity)
       }
 
-      // Spec 062: a person description shaped by its own punctuation, as the question and as the answer.
+      // Spec 063: a person description shaped by its own punctuation, as the question and as the answer.
       section("Person description") {
         let sample = "Staff Engineer, Payments, Oslo. — Works on the ledger: refunds, payouts and reconciliation; "
           + "runs the on-call rota."

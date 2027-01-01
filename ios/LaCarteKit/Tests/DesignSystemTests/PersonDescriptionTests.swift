@@ -2,7 +2,7 @@ import Testing
 
 @testable import DesignSystem
 
-/// `PersonDescription` (spec 062): the shape is read from the writer's punctuation, the words are never changed.
+/// `PersonDescription` (spec 063): the shape is read from the writer's punctuation, the words are never changed.
 struct PersonDescriptionTests {
   @Test func spacedDashSplitsHeadlineFromDetails() {
     let shape = PersonDescription("Head of Platform, Northern Europe, Copenhagen. — Previously ran developer relations "
@@ -49,6 +49,22 @@ struct PersonDescriptionTests {
     let shape = PersonDescription("Chef, Lyon — bakes bread, cakes, etc.; teaches classes...")
     #expect(shape.headline == "Chef, Lyon")
     #expect(shape.details == ["bakes bread, cakes, etc.", "teaches classes..."])
+  }
+
+  @Test func strayPunctuationAtLineEndsIsDropped() {
+    let shape = PersonDescription("Designer, Studio North: — - leads the brand work,; -; Projects: ; mentors juniors -")
+    #expect(shape.headline == "Designer, Studio North")
+    #expect(shape.details == ["leads the brand work", "Projects", "mentors juniors"])
+    #expect(shape.details.map(PersonDescription.displayed) == ["Leads the brand work.", "Projects.", "Mentors juniors."])
+  }
+
+  @Test func aHeadlineOfOnlyPunctuationIsNoHeadline() {
+    #expect(PersonDescription(":, — runs the bakery on the corner of Elm Street").headline == nil)
+  }
+
+  @Test func innerPunctuationAndRangesStay() {
+    let shape = PersonDescription("Analyst, Oslo — covers 2019 - 2024: rates, FX; e-mail first")
+    #expect(shape.details == ["covers 2019 - 2024: rates, FX", "e-mail first"])
   }
 
   @Test func linesAreDrawnAsSentences() {

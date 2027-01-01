@@ -410,7 +410,7 @@ public struct CardFont: Hashable, Sendable {
   public static let cardFaceSmall = CardFont(style: .title2, weight: .medium)
   public static let cardAnswer = CardFont(style: .title2, weight: .regular)
   public static let body = CardFont(style: .body, weight: .regular)
-  /// A person description's detail lines on the answer side (spec 062).
+  /// A person description's detail lines on the answer side (spec 063).
   public static let subheadline = CardFont(style: .subheadline, weight: .regular)
 
   let style: Font.TextStyle
