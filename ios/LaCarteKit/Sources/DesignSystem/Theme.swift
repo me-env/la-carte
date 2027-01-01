@@ -269,6 +269,8 @@ public enum Theme {
     public static let placeAnswerGap = Spacing.l
     /// A map card's map sits this far above the stage's centre: the optical centre (054, 061).
     public static let placeOpticalLift = Spacing.s
+    /// A map card's headroom over its title box, so the station name keeps clear of the top bar (spec 061 N12).
+    public static let placeTitleHeadroom = Spacing.l - Spacing.xs
   }
 
   /// The memory chart (spec 035, docs/design-system.md "Memory chart"): thin lines, no grid, the lead line pink.

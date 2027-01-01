@@ -2,10 +2,11 @@ import DesignSystem
 import SwiftUI
 
 /// Every map card's stage (spec 061 N1): one block, the title box, `placeMapGap`, the map, `placeAnswerGap`, the answer
-/// box, centred in the stage and lifted `placeOpticalLift`. Both boxes have fixed heights (their worst case, N2, N3), so
-/// the map's band and the result line sit at the same y on every map card (N10). A map shorter than its band (049's
-/// square) sits at the band's bottom and the title follows it down, so the title still hugs the map (N14); unless
-/// `pinsMapTop`: a 052 card's fallback square sits at the band's top, so nothing moves when the network map arrives.
+/// box, centred in the stage and lifted `placeOpticalLift`, at least `placeTitleHeadroom` under its top. Both boxes have
+/// fixed heights (their worst case, N2, N3), so the map's band and the result line sit at the same y on every map card
+/// (N10). A map shorter than its band (049's square) sits at the band's bottom and the title follows it down, so the
+/// title still hugs the map (N14); unless `pinsMapTop`: a 052 card's fallback square sits at the band's top, so nothing
+/// moves when the network map arrives.
 struct MapCardStage: Layout {
   var pinsMapTop = false
 
@@ -40,11 +41,11 @@ struct MapCardStage: Layout {
   }
 
   /// The block's top in the stage and the map band's height: what the stage leaves once both boxes, both gaps and
-  /// `placeOpticalLift` of headroom over the title are whole, between `mapCardMinHeight` and `mapCardHeight` (spec 061
-  /// N12: 468 on an iPhone 17 Pro). The block is centred and lifted, never closer than the headroom to the stage's top;
+  /// `placeTitleHeadroom` over the title are whole, between `mapCardMinHeight` and `mapCardHeight` (spec 061 N12:
+  /// 455.3 on an iPhone 17 Pro). The block is centred and lifted, never closer than the headroom to the stage's top;
   /// past the minimum it starts `Spacing.m` under it.
   static func block(stage: CGFloat, title: CGFloat, answer: CGFloat) -> (top: CGFloat, map: CGFloat) {
-    let headroom = Theme.Station.placeOpticalLift
+    let headroom = Theme.Station.placeTitleHeadroom
     let room = stage - title - answer - Theme.Station.placeMapGap - Theme.Station.placeAnswerGap
     let map = min(max(room - headroom, Theme.Station.mapCardMinHeight), Theme.Station.mapCardHeight)
     guard room - headroom >= Theme.Station.mapCardMinHeight else { return (Theme.Spacing.m, map) }
