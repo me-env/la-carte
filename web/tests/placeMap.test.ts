@@ -20,10 +20,13 @@ import {
   PLACE_MAX_ZOOM,
   PLACE_STROKE,
   placeSize,
+  labelAt,
   labelRect,
+  layoutViewport,
   placeLabels,
   placeStrokes,
   resultText,
+  revealNames,
   revealRoundels,
   revealLabels,
   roundelScene,
@@ -44,8 +47,10 @@ import {
   windowViewport,
   zoomAt,
   zoomText,
+  type MapLabel,
   type Viewport,
 } from "../src/lib/placeMap";
+import { zoomBucket } from "../src/lib/geoShape";
 import { roundelRect, type Point, type Rect } from "../src/lib/transitMap";
 import type { Card, NetworkMap } from "../src/lib/types";
 import parisNetworkMap from "./fixtures/place/paris-network-map.json";
@@ -63,6 +68,11 @@ const at = (name: string) => stationNamed(map, name)!;
 const near = (a: { x: number; y: number }, b: { x: number; y: number }) => {
   expect(a.x).toBeCloseTo(b.x, 6);
   expect(a.y).toBeCloseTo(b.y, 6);
+};
+const nearRect = (a: Rect, b: Rect) => {
+  near(a, b);
+  expect(a.width).toBe(b.width);
+  expect(a.height).toBe(b.height);
 };
 /** 16× anchored at Châtelet's dot in the fitted view: Châtelet stays where it was. */
 const zoomed: Viewport = { zoom: 16, center: { x: -0.0403125, y: -0.1775625 } };
@@ -334,12 +344,14 @@ describe("drawing", () => {
     expect(names(visiblePlaces(m, ["A"], view, frame, measure))).toEqual(["B"]);
   });
 
-  it("a landmark lies fully inside the frame inset by 8 px", () => {
-    // 80 × 12 boxes: x from 8 is in, from 7 out; the same at the far edges.
-    const m = tiny({ In: { x: 48, y: 100 }, Out: { x: 47, y: 200 }, Top: { x: 200, y: 14 }, High: { x: 200, y: 13 } });
-    expect(names(visiblePlaces(m, [], view, frame, measure))).toEqual(["In", "Top"]);
-    const far = tiny({ In: { x: 342 - 48, y: 100 }, Out: { x: 342 - 47, y: 200 }, Low: { x: 200, y: 480 - 13 } });
-    expect(names(visiblePlaces(far, [], view, frame, measure))).toEqual(["In"]);
+  it("a landmark over the frame's edge is kept: cut by the frame, not dropped (spec 065 decision 2, AC 3)", () => {
+    const m = tiny({
+      Left: { x: 10, y: 100 },
+      Top: { x: 200, y: 2 },
+      Right: { x: 340, y: 300 },
+      Out: { x: 200, y: 520 },
+    });
+    expect(names(visiblePlaces(m, [], view, frame, measure))).toEqual(["Left", "Top", "Right", "Out"]);
   });
 
   it("a landmark clears station dots by PLACE_DOT_CLEARANCE, marks and earlier landmarks by 4 px", () => {
@@ -372,22 +384,31 @@ describe("drawing", () => {
   });
 
   it("revealed: names avoid the landmarks they can, and a landmark under a name is dropped", () => {
+    // Bucket 4 is laid out at 4 · 2^-1/4 ×: the map given in px there.
+    const lay = layoutViewport(4);
+    const tinyAt = (places: Record<string, Point>) => ({
+      ...map,
+      stations: [],
+      edges: [],
+      base: { ...map.base, places: Object.entries(places).map(([name, p]) => ({ name, ...toUnit(lay, frame, p) })) },
+    });
     const size = { width: 60, height: 14 };
-    const answer = { c: { x: 200, y: 200 }, diameter: 26, size };
+    const c = { x: 200, y: 200 };
+    const answer = { at: toUnit(lay, frame, c), name: "A", diameter: 26, size };
+    const marks = [{ at: answer.at, diameter: 26 }];
+    const drawn = (label: MapLabel) => labelAt(label, lay, frame);
     // A landmark where the answer's right-side name would go: the name goes left, the landmark stays.
-    const right = tiny({ R: { x: 260, y: 200 } });
-    const a = placeLabels(right, [], view, frame, measure, { answer, pick: null });
-    expect(a.answer!.x).toBe(200 - 17 - 60);
-    expect(names(a.places)).toEqual(["R"]);
+    const right = tinyAt({ R: { x: 260, y: 200 } });
+    const a = revealNames(right, [], 4, frame, measure, answer, null);
+    expect(drawn(a.answer).x).toBeCloseTo(200 - 17 - 60, 9);
+    expect(names(placeLabels(right, [], 4, frame, measure, marks, [a.answer]))).toEqual(["R"]);
     // Landmarks on every side: the name keeps the right, and the landmark there is dropped.
-    const all = tiny({ R: { x: 260, y: 200 }, L: { x: 140, y: 200 }, U: { x: 200, y: 175 }, D: { x: 200, y: 225 } });
-    const b = placeLabels(all, [], view, frame, measure, { answer, pick: null });
-    expect(b.answer).toEqual(labelRect(answer.c, 26, size, "right"));
-    expect(names(b.places)).toEqual(["L", "U", "D"]);
+    const all = tinyAt({ R: { x: 260, y: 200 }, L: { x: 140, y: 200 }, U: { x: 200, y: 175 }, D: { x: 200, y: 225 } });
+    const b = revealNames(all, [], 4, frame, measure, answer, null);
+    nearRect(drawn(b.answer), labelRect(c, 26, size, "right"));
+    expect(names(placeLabels(all, [], 4, frame, measure, marks, [b.answer]))).toEqual(["L", "U", "D"]);
     // Hidden: no names, every landmark.
-    const c = placeLabels(right, [], view, frame, measure, { answer: null, pick: null });
-    expect(names(c.places)).toEqual(["R"]);
-    expect(c.answer).toBeNull();
+    expect(names(placeLabels(right, [], 4, frame, measure))).toEqual(["R"]);
   });
 
   // Châtelet answered, Les Halles picked: the reveal frames both at 16×. "Châtelet" and "Les Halles" in the label font
@@ -531,45 +552,56 @@ describe("a station map card on the network's map (spec 052)", () => {
     ]);
   });
 
-  /** The names drawn at the start framing, with the side each took (the table iOS checks too). */
+  /** The start bucket's labels (spec 065), clear of the served roundels where they are drawn at the start. */
+  const startLabels = (card: typeof chateletCard, frame: { width: number; height: number }, hidden: string[] = []) => {
+    const v = start(card, frame);
+    const { served } = roundelsOf(card, frame);
+    const target = at(card.stations[0]!.name!);
+    const pinned = { boxes: served.map(roundelRect), at: v };
+    return mapCardLabels(map, hidden, zoomBucket(v.zoom), frame, measureLabel, target, offered(card), pinned);
+  };
+
+  /** The names of the start bucket, laid out at its lower edge `lay`, with the side each took (the table iOS checks
+   *  too). */
   const drawnSides = (card: typeof chateletCard, frame: { width: number; height: number }) => {
     const v = start(card, frame);
+    const lay = layoutViewport(zoomBucket(v.zoom));
     const target = at(card.stations[0]!.name!);
     const { served, others } = roundelsOf(card, frame);
     const roundels = [...served, ...others];
-    const names = mapNames(map, v, frame, target, offered(card), measure, served.map(roundelRect));
-    const dot = placeSize(PLACE_DOT, v.zoom);
+    const names = startLabels(card, frame).names.map((n) => ({ name: n.name, rect: labelAt(n, lay, frame) }));
+    const dot = placeSize(PLACE_DOT, lay.zoom);
     const sides = names.map(({ name, rect }) => {
-      const c = toScreen(v, frame, at(name));
-      const side = sidesAway(c, toScreen(v, frame, target)).find(
-        (s) => JSON.stringify(labelRect(c, dot, measure(name), s)) === JSON.stringify(rect),
-      );
+      const c = toScreen(lay, frame, at(name));
+      const side = sidesAway(c, toScreen(lay, frame, target)).find((s) => {
+        const r = labelRect(c, dot, measure(name), s);
+        return Math.abs(r.x - rect.x) < 1e-6 && Math.abs(r.y - rect.y) < 1e-6;
+      });
       return [name, side];
     });
-    return { v, target, names, roundels, sides, dot };
+    return { v, lay, target, names, roundels, sides, dot };
   };
 
-  it("Châtelet at its start in 340²: 7 of its 7 offered names (the design gate: at least 5, AC 11)", () => {
+  // Spec 065: the start (9.36×) is in bucket 8, laid out at 8 · 2^-1/4 ≈ 6.73×, where the dots sit closer: Les Halles and
+  // Pont Marie no longer fit there.
+  it("Châtelet at its start in 340²: 5 of its 7 offered names (the design gate: at least 5, AC 11)", () => {
     const { sides } = drawnSides(chateletCard, square(340));
     expect(offered(chateletCard)).toHaveLength(7);
     expect(sides).toEqual([
-      ["Hôtel de Ville", "upper-right"],
+      ["Hôtel de Ville", "right"],
       ["Pont Neuf", "lower-left"],
-      ["Cité", "right"],
-      ["Les Halles", "right"],
+      ["Cité", "lower-right"],
       ["Louvre–Rivoli", "lower-left"],
-      ["Pont Marie", "lower-left"],
-      ["Pyramides", "upper-right"],
+      ["Pyramides", "upper-left"],
     ]);
   });
 
   it("Châtelet in 300² and La Défense in both: the same rule, fewer names where they don't fit (AC 11)", () => {
     expect(drawnSides(chateletCard, square(300)).sides).toEqual([
-      ["Hôtel de Ville", "upper-right"],
       ["Pont Neuf", "lower-left"],
       ["Cité", "lower-right"],
-      // No Pyramides at 300² since spec 057 N11: a served roundel beats a name; no Louvre–Rivoli since 061 N5 (24 px
-      // from the edges).
+      // No Pyramides at 300² since spec 057 N11: a served roundel beats a name; no Hôtel de Ville since spec 065 (laid
+      // out at 6.73×, none of its sides is valid).
     ]);
     for (const side of [340, 300]) {
       expect(drawnSides(laDefenseCard, square(side)).sides).toEqual([["Pont de Neuilly", "lower-left"]]);
@@ -581,9 +613,9 @@ describe("a station map card on the network's map (spec 052)", () => {
     ["La Défense", laDefenseCard],
   ] as const)
     for (const frame of [square(340), square(300), ...bleedFrames])
-      it(`${name} in ${frame.width} × ${frame.height}: every name beside its own dot, 24 px inside (spec 061 N5), clear of marks and of each other (AC 11)`, () => {
-        const { v, target, names, roundels, dot } = drawnSides(card, frame);
-        const t = toScreen(v, frame, target);
+      it(`${name} in ${frame.width} × ${frame.height}: every name beside its own dot, clear of marks and of each other at its layout zoom (AC 11; spec 065 AC 7)`, () => {
+        const { v, lay, target, names, roundels, dot } = drawnSides(card, frame);
+        const t = toScreen(lay, frame, target);
         const targetBox = { x: t.x - 13, y: t.y - 13, width: 26, height: 26 };
         const apart = (a: Rect, b: Rect) =>
           a.x + a.width + 4 <= b.x ||
@@ -593,38 +625,39 @@ describe("a station map card on the network's map (spec 052)", () => {
         const distance = (p: Point, r: Rect) =>
           Math.hypot(Math.max(r.x - p.x, 0, p.x - r.x - r.width), Math.max(r.y - p.y, 0, p.y - r.y - r.height));
         for (const [i, { name: n, rect }] of names.entries()) {
-          const c = toScreen(v, frame, at(n));
-          expect(
-            rect.x >= 24 &&
-              rect.y >= 24 &&
-              rect.x + rect.width <= frame.width - 24 &&
-              rect.y + rect.height <= frame.height - 24,
-          ).toBe(true);
+          const c = toScreen(lay, frame, at(n));
           expect(apart(rect, targetBox)).toBe(true);
-          for (const r of roundels) expect(apart(rect, roundelRect(r))).toBe(true);
+          // The roundels where they are drawn: at the start framing, the name there too.
+          const atStart = {
+            ...rect,
+            x: rect.x + toScreen(v, frame, at(n)).x - c.x,
+            y: rect.y + toScreen(v, frame, at(n)).y - c.y,
+          };
+          for (const r of roundels) expect(apart(atStart, roundelRect(r))).toBe(true);
           for (const other of names.slice(0, i)) expect(apart(rect, other.rect)).toBe(true);
           // Its own dot is the nearest; the target's ring is 12 px farther.
           const mine = distance(c, rect) - dot / 2;
           expect(distance(t, rect) - 13).toBeGreaterThanOrEqual(mine + MAP_NAME_TARGET_MARGIN);
           for (const s of map.stations) {
             if (s.name === n) continue;
-            const o = toScreen(v, frame, s);
+            const o = toScreen(lay, frame, s);
             expect(apart(rect, { x: o.x - dot / 2, y: o.y - dot / 2, width: dot, height: dot })).toBe(true);
             expect(distance(o, rect) - dot / 2).toBeGreaterThanOrEqual(mine + 1);
           }
         }
       });
 
-  it("no names below 3×, nor for a dot outside the frame or under the target", () => {
+  it("no names below 3× nor under the target; a dot off the frame keeps its name (spec 065)", () => {
     const frame = square(340);
     const target = at("Châtelet");
     const below = { zoom: 2.99, center: target };
     expect(mapNames(map, below, frame, target, offered(chateletCard), measure)).toEqual([]);
-    // Panned left so that Pyramides (west) is off the frame: it isn't drawn.
+    // Panned left so that Pyramides (west) is off the frame: still named, beside its dot.
     const v = start(chateletCard, frame);
     const away = panBy(v, frame, -250, 0);
+    expect(toScreen(away, frame, at("Pyramides")).x).toBeLessThan(0);
     const names = mapNames(map, away, frame, target, offered(chateletCard), measure).map((n) => n.name);
-    expect(names).not.toContain("Pyramides");
+    expect(names).toContain("Pyramides");
     // At 3×, Les Halles' dot is within 4 px of the target's box: not drawn.
     const three = { zoom: 3, center: target };
     expect(mapNames(map, three, frame, target, ["Les Halles"], measure)).toEqual([]);
@@ -697,45 +730,9 @@ describe("a station map card on the network's map (spec 052)", () => {
       }
   });
 
-  it("keeps every landmark's whole box 24 px from every frame edge, else drops it (spec 061 N5)", () => {
-    for (const card of [chateletCard, grandsBoulevardsCard, laDefenseCard, republiqueCard, sentierCard])
-      for (const frame of [...bleedFrames, square(340), square(300)]) {
-        const v = start(card, frame);
-        const target = at(card.stations[0]!.name!);
-        const { served } = roundelsOf(card, frame);
-        const labels = mapCardLabels(
-          map,
-          card.zoom!.hidden_places,
-          v,
-          frame,
-          measureLabel,
-          target,
-          offered(card),
-          served,
-        );
-        for (const { rect } of labels.places)
-          expect(
-            Math.min(rect.x, rect.y, frame.width - rect.x - rect.width, frame.height - rect.y - rect.height),
-          ).toBeGreaterThanOrEqual(24);
-      }
-    // Grands Boulevards' Place Vendôme started 11 px in on the 390 × 340 front: now dropped.
-    const frame = { width: 390, height: 340 };
-    const target = at(grandsBoulevardsCard.stations[0]!.name!);
-    const { served } = roundelsOf(grandsBoulevardsCard, frame);
-    const v = start(grandsBoulevardsCard, frame);
-    const labels = mapCardLabels(map, [], v, frame, measureLabel, target, offered(grandsBoulevardsCard), served);
-    expect(labels.places.map((p) => p.name)).not.toContain("Place Vendôme");
-  });
-
-  // Spec 061 N5: the Louvre, in the fade's outer part, is dropped.
   it("Grands Boulevards keeps Opéra beside its roundels (N12)", () => {
-    const frame = square(340);
-    const v = start(grandsBoulevardsCard, frame);
-    const target = at(grandsBoulevardsCard.stations[0]!.name!);
-    const { served } = roundelsOf(grandsBoulevardsCard, frame);
-    const labels = mapCardLabels(map, [], v, frame, measureLabel, target, offered(grandsBoulevardsCard), served);
+    const labels = startLabels(grandsBoulevardsCard, square(340));
     expect(labels.names.map((n) => n.name)).toEqual(["Opéra"]);
-    expect(labels.places.map((p) => p.name)).toEqual([]);
   });
 
   for (const [name, card] of [
@@ -756,17 +753,8 @@ describe("a station map card on the network's map (spec 052)", () => {
         expect(served.map((r) => r.line.line)).toEqual(
           card.lines.filter((l) => own.includes(l.line)).map((l) => l.line),
         );
-        const labels = mapCardLabels(
-          map,
-          card.zoom!.hidden_places,
-          v,
-          frame,
-          measureLabel,
-          target,
-          offered(card),
-          served,
-        );
-        const boxes = [...labels.names.map((n) => n.rect), ...labels.places.map((p) => p.rect)];
+        const labels = startLabels(card, frame, card.zoom!.hidden_places);
+        const boxes = [...labels.names, ...labels.places].map((label) => labelAt(label, v, frame));
         const overlaps = (a: Rect, b: Rect) =>
           a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
         const dist = (p: Point, r: Rect) =>
@@ -797,23 +785,14 @@ describe("a station map card on the network's map (spec 052)", () => {
   it("landmarks drop where a name or a roundel is, and keep off the target", () => {
     const frame = square(340);
     const v = start(chateletCard, frame);
-    const target = at("Châtelet");
     const roundels = roundelsOf(chateletCard, frame).served;
-    const labels = mapCardLabels(
-      map,
-      [],
-      v,
-      frame,
-      (kind, name) => textBox(kind === "place" ? name.toUpperCase() : name, kind),
-      target,
-      offered(chateletCard),
-      roundels,
-    );
-    expect(labels.names).toHaveLength(7);
-    const taken = [...labels.names.map((n) => n.rect), ...roundels.map(roundelRect)];
+    const labels = startLabels(chateletCard, frame);
+    expect(labels.names).toHaveLength(5);
+    const taken = [...labels.names.map((n) => labelAt(n, v, frame)), ...roundels.map(roundelRect)];
     const overlaps = (a: Rect, b: Rect) =>
       a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-    for (const place of labels.places) for (const box of taken) expect(overlaps(place.rect, box)).toBe(false);
+    for (const place of labels.places)
+      for (const box of taken) expect(overlaps(labelAt(place, v, frame), box)).toBe(false);
   });
 });
 
@@ -931,11 +910,22 @@ describe("the place card's start view (spec 061 N13, AC16) and revealed roundels
     const answer = at("Pont de Neuilly");
     const pick = at("La Défense");
     const v = framing(startViewport(wide, map.stations), wide, answer, pick);
-    const labels = placeLabels(map, [], v, wide, (name) => textBox(name.toUpperCase(), "place"), {
-      answer: { c: toScreen(v, wide, answer), diameter: 26, size: textBox("Pont de Neuilly", "station") },
-      pick: { c: toScreen(v, wide, pick), diameter: 22, size: textBox("La Défense", "station") },
-    });
-    const taken = [labels.answer!, labels.pick!, ...labels.places.map((p) => p.rect)];
+    const measurePlace = (name: string) => textBox(name.toUpperCase(), "place");
+    const named = revealNames(
+      map,
+      [],
+      zoomBucket(v.zoom),
+      wide,
+      measurePlace,
+      { at: answer, name: answer.name, diameter: 26, size: textBox("Pont de Neuilly", "station") },
+      { at: pick, name: pick.name, diameter: 22, size: textBox("La Défense", "station") },
+    );
+    const marks = [
+      { at: answer, diameter: 26 },
+      { at: pick, diameter: 22 },
+    ];
+    const places = placeLabels(map, [], zoomBucket(v.zoom), wide, measurePlace, marks, [named.answer, named.pick!]);
+    const taken = [named.answer, named.pick!, ...places].map((label) => labelAt(label, v, wide));
     const roundels = revealRoundels(map, v, wide, answer, taken);
     expect(roundels[0]!.line.line).toBe("1");
     const c = toScreen(v, wide, answer);
@@ -963,5 +953,182 @@ describe("the place card's start view (spec 061 N13, AC16) and revealed roundels
   it("none on an overview reveal: at 1× no line crosses the clear area's edge", () => {
     const frame = { width: 390, height: 340, fades: placeFades };
     expect(revealRoundels(map, fittedViewport, frame, at("Châtelet"), [])).toEqual([]);
+  });
+});
+
+// Spec 065: on the zoomable maps labels are laid out once per zoom bucket, in map coordinates; a pan never lays them
+// out again, and no rule looks at the frame's edges.
+describe("fixed map labels (spec 065)", () => {
+  const phone = { width: 402, height: 468, fades: placeFades };
+  const square = { width: 340, height: 340 };
+  const measure = (name: string) => textBox(name, "station");
+  const measurePlace = (name: string) => textBox(name.toUpperCase(), "place");
+  const measureLabel = (kind: "station" | "place", name: string) =>
+    textBox(kind === "place" ? name.toUpperCase() : name, kind);
+  const chateletCard = (chateletMapCard as unknown as Card).transit!.map!;
+  const target = at("Châtelet");
+  const offered = chateletCard.stations.slice(1).flatMap((s) => (s.name ? [s.name] : []));
+  const pans = [
+    [120, 0],
+    [-120, 0],
+    [0, 120],
+    [0, -120],
+  ] as const;
+  const overlaps = (a: Rect, b: Rect) =>
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  const crossesEdge = (r: Rect, f: { width: number; height: number }) =>
+    (r.x < 0 && r.x + r.width > 0) ||
+    (r.y < 0 && r.y + r.height > 0) ||
+    (r.x < f.width && r.x + r.width > f.width) ||
+    (r.y < f.height && r.y + r.height > f.height);
+
+  it("layouts take the zoom bucket: two zooms of one bucket give identical labels (AC 1, 6)", () => {
+    expect(layoutViewport(4)).toEqual({ zoom: 4 * 2 ** -0.25, center: { x: 0, y: 0 } });
+    // 3.5× and 4.6× both round to bucket 4.
+    expect([zoomBucket(3.5), zoomBucket(4.6)]).toEqual([4, 4]);
+    expect(placeLabels(map, [], zoomBucket(3.5), phone, measurePlace)).toEqual(
+      placeLabels(map, [], zoomBucket(4.6), phone, measurePlace),
+    );
+    const card = (zoom: number) =>
+      mapCardLabels(map, [], zoomBucket(zoom), square, measureLabel, target, offered, null);
+    expect(card(7)).toEqual(card(9.4));
+    // Crossing into the next bucket may change the set (collisions at its own layout zoom).
+    expect(card(9.6).names.length).toBeGreaterThanOrEqual(card(9.4).names.length);
+  });
+
+  it("a layout doesn't depend on the view's centre: mapNames and visiblePlaces at two centres, fixed, agree (AC 1)", () => {
+    const a = { zoom: 6, center: { x: 0, y: 0 } };
+    const b = { zoom: 6, center: { x: 0.4, y: -0.3 } };
+    const fixedAt = (v: Viewport, r: { name: string; anchor: Point; rect: Rect }) => {
+      const c = toScreen(v, square, r.anchor);
+      return { name: r.name, x: r.rect.x - c.x, y: r.rect.y - c.y };
+    };
+    const names = (v: Viewport) => mapNames(map, v, square, target, offered, measure).map((r) => fixedAt(v, r));
+    const places = (v: Viewport) => visiblePlaces(map, [], v, square, measurePlace).map((r) => fixedAt(v, r));
+    expect(names(a).length).toBeGreaterThan(0);
+    expect(names(b)).toHaveLength(names(a).length);
+    names(b).forEach((n, i) => {
+      expect(n.name).toBe(names(a)[i]!.name);
+      expect(n.x).toBeCloseTo(names(a)[i]!.x, 6);
+      expect(n.y).toBeCloseTo(names(a)[i]!.y, 6);
+    });
+    expect(places(b).map((p) => p.name)).toEqual(places(a).map((p) => p.name));
+  });
+  it("a place card at 4×: a 120 px pan moves every landmark and revealed name by the pan, none removed, one over the edge kept (AC 2, 3, 5)", () => {
+    const answer = at("Châtelet");
+    const pick = at("Les Halles");
+    const v = clampViewport({ zoom: 4, center: answer }, phone);
+    const names = revealNames(
+      map,
+      [],
+      zoomBucket(v.zoom),
+      phone,
+      measurePlace,
+      { at: answer, name: "Châtelet", diameter: 26, size: measure("Châtelet") },
+      { at: pick, name: "Les Halles", diameter: 22, size: measure("Les Halles") },
+    );
+    const marks = [
+      { at: answer, diameter: 26 },
+      { at: pick, diameter: 22 },
+    ];
+    const labels = [
+      ...placeLabels(map, [], zoomBucket(v.zoom), phone, measurePlace, marks, [names.answer, names.pick!]),
+    ];
+    labels.push(names.answer, names.pick!);
+    // Three landmarks and the two names.
+    expect(labels.map((l) => l.name)).toHaveLength(5);
+    let crossed = 0;
+    for (const [dx, dy] of pans) {
+      const moved = {
+        ...v,
+        center: { x: v.center.x - dx / pxPerUnit(phone, 4), y: v.center.y - dy / pxPerUnit(phone, 4) },
+      };
+      // The same labels for the moved view: the bucket didn't change.
+      expect(
+        placeLabels(map, [], zoomBucket(moved.zoom), phone, measurePlace, marks, [names.answer, names.pick!]),
+      ).toEqual(labels.slice(0, -2));
+      for (const label of labels) {
+        const [before, after] = [labelAt(label, v, phone), labelAt(label, moved, phone)];
+        expect(Math.abs(after.x - before.x - dx)).toBeLessThanOrEqual(0.5);
+        expect(Math.abs(after.y - before.y - dy)).toBeLessThanOrEqual(0.5);
+        expect([after.width, after.height]).toEqual([before.width, before.height]);
+        if (crossesEdge(after, phone)) crossed++;
+      }
+    }
+    // At least one label over the frame's edge after a pan, still there.
+    expect(crossed).toBeGreaterThan(0);
+  });
+
+  it("a station map card: the start names on the same sides after panning the target to each edge (AC 4)", () => {
+    const v = windowViewport(target, chateletCard.zoom!.half_width, square);
+    const start = mapCardLabels(map, [], zoomBucket(v.zoom), square, measureLabel, target, offered, null);
+    expect(start.names.length).toBeGreaterThan(0);
+    for (const [dx, dy] of [
+      [150, 0],
+      [-150, 0],
+      [0, 150],
+      [0, -150],
+    ] as const) {
+      const moved = panBy(v, square, dx, dy);
+      expect(moved.zoom).toBe(v.zoom);
+      expect(mapCardLabels(map, [], zoomBucket(moved.zoom), square, measureLabel, target, offered, null)).toEqual(
+        start,
+      );
+      for (const label of start.names) {
+        const shift = {
+          x: toScreen(moved, square, label.anchor).x - toScreen(v, square, label.anchor).x,
+          y: toScreen(moved, square, label.anchor).y - toScreen(v, square, label.anchor).y,
+        };
+        const [a, b] = [labelAt(label, v, square), labelAt(label, moved, square)];
+        expect(b.x - a.x).toBeCloseTo(shift.x, 9);
+        expect(b.y - a.y).toBeCloseTo(shift.y, 9);
+      }
+    }
+  });
+
+  it("a revealed name keeps its side through any pan and pinch (AC 5)", () => {
+    const answer = at("Châtelet");
+    const named = revealNames(
+      map,
+      [],
+      8,
+      phone,
+      measurePlace,
+      {
+        at: answer,
+        name: "Châtelet",
+        diameter: 26,
+        size: measure("Châtelet"),
+      },
+      null,
+    );
+    for (const v of [
+      { zoom: 7, center: answer },
+      { zoom: 16, center: { x: answer.x + 0.02, y: answer.y } },
+      { zoom: 2, center: { x: 0, y: 0 } },
+    ]) {
+      const c = toScreen(v, phone, answer);
+      const r = labelAt(named.answer, v, phone);
+      expect({ x: r.x - c.x, y: r.y - c.y }).toEqual({ x: named.answer.box.x, y: named.answer.box.y });
+    }
+  });
+
+  it("the Châtelet card's labels clear each other and every other dot across their bucket (AC 7)", () => {
+    const bucket = 8;
+    const labels = mapCardLabels(map, [], bucket, square, measureLabel, target, offered, null);
+    const all = [...labels.names, ...labels.places];
+    for (const zoom of [bucket * 2 ** -0.25, bucket, bucket * 2 ** 0.24]) {
+      const v = { zoom, center: target };
+      const dot = placeSize(PLACE_DOT, zoom);
+      const boxes = all.map((label) => labelAt(label, v, square));
+      boxes.forEach((box, i) => {
+        for (const other of boxes.slice(i + 1)) expect(overlaps(box, other)).toBe(false);
+        for (const s of map.stations) {
+          if (s.name === all[i]!.name) continue;
+          const c = toScreen(v, square, s);
+          expect(overlaps(box, { x: c.x - dot / 2, y: c.y - dot / 2, width: dot, height: dot })).toBe(false);
+        }
+      });
+    }
   });
 });
