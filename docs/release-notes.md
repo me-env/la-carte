@@ -13,6 +13,7 @@ reworded bullet counts as new.
 
 ## Changes
 
+- People cards: a long description now shows the role as a headline and each detail on its own line.
 - Placing a station: the card shows one of its lines and a "+" when there are others, so you can't just look for where lines cross.
 - Map cards: the map is bigger and starts zoomed in closer.
 - Swiping a card to rate it right after tapping it no longer gets ignored.

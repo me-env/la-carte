@@ -38,8 +38,9 @@ const schemes = ["light", "dark"] as const;
 
 const B =
   "The shared configuration repository and build system that owns service routes, releases, and cluster settings.";
+// One sentence, no " — ": spec 063 shapes a multi-sentence description into lines, so this stays 042's paragraph.
 const P =
-  "PRX (radio side). Head of audio/video distribution projects, North Radio group. Main scoping contact: ingest workflow, SFTP drop to the partner portal; entry point for the named radio tech contact (compliance referent still TBD).";
+  "PRX (radio side), head of audio/video distribution projects at North Radio group, main scoping contact for the ingest workflow and the SFTP drop to the partner portal, entry point for the named radio tech contact (compliance referent still TBD).";
 const shortP = "Audio lead, North Radio.";
 const leadingFront =
   "Which shared repository holds the service routes, the release settings, the cluster configuration and the build system for every team in the company, and who owns it?";

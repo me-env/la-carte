@@ -35,7 +35,9 @@ const cases = [
   {
     id: "se",
     name: "Avery Stone",
-    text: "Solutions Engineer, Field Engineering EMEA, Lyon. — SE staffed full-time on the Harbor Freight Assistant project (Jul 2026–Feb 2027); joined Acme in Jun 2026.",
+    // One sentence, no " — ": unshaped (spec 063 draws a role — details description as shaped lines instead, tested in
+    // person-description.spec.ts), so this case keeps checking 042's paragraph.
+    text: "Solutions Engineer, Field Engineering EMEA, Lyon, SE staffed full-time on the Harbor Freight Assistant project (Jul 2026–Feb 2027), joined Acme in Jun 2026.",
   },
   {
     id: "newline",
