@@ -176,12 +176,13 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
     outlines, no names. Lines get a 1.5 pt `background` casing, so a line always meets paper.
   - **Two kinds of label, told apart at a glance.** Station names (direct neighbours): `.footnote` regular `ink`,
     sentence case. Places (landmarks, spec 066): a 16 pt `mapLandmark` continuous rounded square (corner 4.5) holding
-    `building.columns.fill` (9 pt bold, paper) on a 1.5 pt paper halo, centred on the point at every zoom, under the
-    dots; the name beside it, `.footnote` semibold `mapLandmark`, sentence case. Both names one line, 2 pt
-    `background` halo. Never italics, never a third style.
+    `building.columns.fill` (9 pt bold, paper) on a 1.5 pt paper halo, centred on the point at every zoom, clear of
+    every dot (else neither marker nor name); the name beside it, `.footnote` semibold `mapLandmark`, sentence case.
+    Both names one line, 2 pt `background` halo. Never italics, never a third style.
   - **One line, or nothing.** A map label never wraps, truncates or shrinks; one that fits nowhere is dropped (a
     neighbour stays in the accessibility label). Priority: target, roundels, neighbours (nearest the
-    target first), then at most 3 places (nearest first). A later label never moves an earlier one.
+    target first), landmarks in server order (each a marker and its name, or nothing; spec 066), then the other
+    lines' roundels. A later label never moves an earlier one.
   - **A label belongs to its dot.** 4 pt off the ring, beside before diagonal before above/below (above/below may
     slide sideways, away from the target before toward it), away from the target first; never on or within 4 pt of another
     dot; from its anchor (the point touching its dot) every other dot at least twice as far as its own, every other

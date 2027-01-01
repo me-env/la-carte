@@ -309,12 +309,12 @@ struct StudyRenders {
     }
   }
 
-  /// Spec 066's landmarks on the hidden Châtelet place card's map at ≈ 3.8× and ≈ 6× (AC 9), centred on Châtelet, in
-  /// the phone's 402 × 468 map slot on a full screen: `screen-study-place-landmarks-<3.8x|6x>-…png`.
+  /// Spec 066's landmarks on the hidden Châtelet place card's map at ≈ 3.8×, ≈ 6× and ≈ 6.8× (AC 9), centred on
+  /// Châtelet, in the phone's 402 × 468 map slot on a full screen: `screen-study-place-landmarks-<zoom>x-…png`.
   @Test func placeLandmarks() throws {
     let map = NetworkMap.parisFixture
     let chatelet = try #require(map.stations.first { $0.name == "Châtelet" })
-    for zoom in [3.8, 6] {
+    for (zoom, name) in [(3.8, "3.8"), (6, "6"), (6.8, "6.8")] {
       for look in Self.looks {
         let view = PlaceMapSlot { insets in
           PlaceMap(map: map, insets: insets, zoom: zoom, center: CGPoint(x: chatelet.x, y: chatelet.y))
@@ -323,7 +323,7 @@ struct StudyRenders {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.background)
         .environment(\._accessibilityReduceMotion, true)
-        _ = try Screen(view, look, name: "study-place-landmarks-\(zoom == 6 ? "6" : "3.8")x")
+        _ = try Screen(view, look, name: "study-place-landmarks-\(name)x")
       }
     }
   }

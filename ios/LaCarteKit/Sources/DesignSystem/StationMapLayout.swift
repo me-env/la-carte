@@ -6,7 +6,8 @@ extension StationMap {
   /// Where everything on a map goes (spec 049 "Design notes"), computed from the payload and the label sizes alone,
   /// so both faces of a card share it. Placed in priority order, a later item never moving an earlier one: the
   /// target, the asked station's roundels, neighbour labels (nearest the target first), landmarks, each a marker
-  /// and its name or nothing (spec 066, `PlaceMap.placeLandmarks`), then the other lines' roundels (spec 057 N11). A label that fits nowhere is dropped, never squeezed.
+  /// and its name or nothing (spec 066, `PlaceMap.placeLandmarks`), then the other lines' roundels (spec 057 N11).
+  /// A label that fits nowhere is dropped, never squeezed.
   /// Points are in the `side` square: the geometry scales with it, the labels keep their own size (spec 061 N14).
   struct Layout: Equatable {
     var side: CGFloat
@@ -14,7 +15,7 @@ extension StationMap {
     var strokes: [Stroke] = []
     var dots: [Dot] = []
     var roundels: [Roundel] = []
-    /// Landmark markers' boxes (spec 066), drawn under the dots.
+    /// Landmark markers' boxes (spec 066), clear of the dots and drawn under them.
     var markers: [CGRect] = []
     var labels: [Label] = []
 
@@ -477,9 +478,9 @@ extension StationMap {
   /// along the line, on through its drawn stations onto its next edge; a served line then every 4 pt to the line's end.
   /// The first valid one wins: wholly inside `inner`, out of the fades (spec 061 N5), 4 pt clear of every dot, 6 pt
   /// clear of `taken` and the roundels placed before, a badge's width from the target ring. A served line is never
-  /// dropped: failing that, it may touch a dot, then ignore them. Any other line with no valid candidate then tries every 4 pt along the same
-  /// onward paths to the line's end, the points inside `inner` only, same validity (spec 061 N5). One roundel a line
-  /// at most.
+  /// dropped: failing that, it may touch a dot, then ignore them. Any other line with no valid candidate then tries
+  /// every 4 pt along the same onward paths to the line's end, the points inside `inner` only, same validity (spec 061
+  /// N5). One roundel a line at most.
   nonisolated static func edgeRoundels(
     _ scene: RoundelScene, lines: [TransitLine], isServed: Bool, taken: [CGRect]
   ) -> [Layout.Roundel] {
