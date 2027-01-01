@@ -11,6 +11,7 @@
     framing,
     hasMoved,
     hitTest,
+    labelAt,
     mapCardLabels,
     mapCardRoundels,
     placeFades,
@@ -32,6 +33,7 @@
     placeSize,
     placeLabels,
     placeStrokes,
+    revealNames,
     revealRoundels,
     startViewport,
     stationNamed,
@@ -44,6 +46,7 @@
     zoomAt,
     zoomText,
     type Frame,
+    type MapLabel,
     type Viewport,
   } from "../lib/placeMap";
   import { isContextPress } from "../lib/pointer";
@@ -78,9 +81,11 @@
   // Its edges fade to the paper over 40 px of screen at every size, the last layer over everything drawn (specs 057,
   // 061 N4): `edge="place"` (a place card) by two nested CSS masks (`map-fade-y`, `map-fade-x`, = `placeFades`), the
   // fitted view in the clear area inside them; `edge="station"` (a station map card) by two nested SVG masks
-  // (`mapMetrics.feather` px, N14's stops). Roundels, names and the target sit inside the clear area (N5). The base is shaped
-  // for the zoom bucket (`shapeCityBase`): parks, roads, then flat water over them (N6); its straight ±1.6 clip fades
-  // to the paper from ±1.2 under four gradient rects in unit coordinates, under the tracks (N8).
+  // (`mapMetrics.feather` px, N14's stops). Roundels sit inside the clear area (N5). Labels are laid out once per
+  // zoom bucket and drawn beside their points (spec 065): a pan never moves one off its point, a name over the edge is
+  // cut and faded. The base is shaped for the zoom bucket (`shapeCityBase`): parks, roads, then flat water over them
+  // (N6); its straight ±1.6 clip fades to the paper from ±1.2 under four gradient rects in unit coordinates, under the
+  // tracks (N8).
   let {
     map,
     hiddenPlaces,
@@ -198,15 +203,41 @@
   const pickAt = $derived(wrongPick && toScreen(viewport, frame, wrongPick));
   /** The pick's mark: the solid dot and its halo. */
   const markSize = PLACE_SELECTED + 2 * PLACE_SELECTED_HALO;
-  /** Landmarks and the revealed names, placed by the rule in `lib/placeMap.ts`. */
-  const labels = $derived(
-    placeLabels(map, hiddenPlaces, viewport, frame, (name) => sizeOf("place", placeText(name)), {
-      answer:
-        revealed && answerAt && station
-          ? { c: answerAt, diameter: mapMetrics.target, size: sizeOf("station", station) }
-          : null,
-      pick: revealed && pickAt && pick ? { c: pickAt, diameter: markSize, size: sizeOf("station", pick) } : null,
-    }),
+  /** The zoom bucket: labels are laid out again only when it changes (spec 065), never on a pan. */
+  const bucket = $derived(zoomBucket(zoom));
+  const measurePlace = (name: string) => sizeOf("place", placeText(name));
+  /** The reveal framing's bucket, set once on reveal: the revealed names keep its sides for the card's life. */
+  let revealBucket = $state<number | null>(null);
+  /** The card's start zoom: its bucket is laid out at it, so the start view keeps its names. */
+  let startZoom = $state<number | null>(null);
+  const revealedNames = $derived(
+    revealBucket !== null && answer && station
+      ? revealNames(
+          map,
+          hiddenPlaces,
+          revealBucket,
+          frame,
+          measurePlace,
+          { at: answer, name: station, diameter: mapMetrics.target, size: sizeOf("station", station) },
+          wrongPick && pick ? { at: wrongPick, name: pick, diameter: markSize, size: sizeOf("station", pick) } : null,
+          startZoom,
+        )
+      : null,
+  );
+  /** A place card's landmarks, placed by the rule in `lib/placeMap.ts` for the bucket, clear of the revealed marks. */
+  const placeLandmarks = $derived(
+    placeLabels(
+      map,
+      hiddenPlaces,
+      bucket,
+      frame,
+      measurePlace,
+      revealed && answer
+        ? [{ at: answer, diameter: mapMetrics.target }, ...(wrongPick ? [{ at: wrongPick, diameter: markSize }] : [])]
+        : [],
+      revealedNames ? [revealedNames.answer, ...(revealedNames.pick ? [revealedNames.pick] : [])] : [],
+      startZoom,
+    ),
   );
 
   // ---------- Roundels until the first move: a station map card (052) from its start, a place card once revealed ----------
@@ -218,6 +249,7 @@
     if (start || !targetStation || halfWidth === undefined || frame.width === 0 || frame.height === 0) return;
     const at = windowViewport(targetStation, halfWidth, frame);
     start = at;
+    startZoom = at.zoom;
     viewport = at;
   });
   /** Once the view leaves `start` the roundels go, for good on this card. */
@@ -228,26 +260,29 @@
   const measureLabel = (kind: "station" | "place", name: string) =>
     kind === "place" ? sizeOf("place", placeText(name)) : sizeOf("station", name);
   /** A station map card's roundels, placed once on the start framing (N11): its names avoid the served ones only. */
-  const cardRoundels = $derived(
-    start && !moved && targetStation
+  const startRoundels = $derived(
+    start && targetStation
       ? mapCardRoundels(map, lines, hiddenPlaces, start, frame, measureLabel, targetStation, offered)
       : null,
   );
+  const cardRoundels = $derived(moved ? null : startRoundels);
   const targetAt = $derived(targetStation && toScreen(viewport, frame, targetStation));
+  /** The start bucket's labels avoid the served roundels and keep their places once those go (spec 065 decision 4). */
+  const startPinned = $derived(
+    start && startRoundels && zoomBucket(start.zoom) === bucket
+      ? { boxes: startRoundels.served.map(roundelRect), at: start }
+      : null,
+  );
   const cardLabels = $derived(
     targetStation &&
-      mapCardLabels(
-        map,
-        hiddenPlaces,
-        viewport,
-        frame,
-        measureLabel,
-        targetStation,
-        offered,
-        cardRoundels?.served ?? [],
-      ),
+      mapCardLabels(map, hiddenPlaces, bucket, frame, measureLabel, targetStation, offered, startPinned, startZoom),
   );
-  const places = $derived(cardLabels ? cardLabels.places : labels.places);
+  /** Every fixed label where it is drawn at this view: beside its point, whatever the pan. */
+  const at = (label: MapLabel) => ({ name: label.name, rect: labelAt(label, viewport, frame) });
+  const places = $derived((cardLabels ? cardLabels.places : placeLandmarks).map(at));
+  const offeredNames = $derived(cardLabels ? cardLabels.names.map(at) : []);
+  const answerName = $derived(revealedNames && labelAt(revealedNames.answer, viewport, frame));
+  const pickName = $derived(revealedNames?.pick && labelAt(revealedNames.pick, viewport, frame));
   /** What a revealed place card's roundels avoid, taken once on its settled framing: its names, landmarks and pick. */
   let revealTaken = $state<Rect[] | null>(null);
   /** A revealed place card's roundels, clear of `revealTaken` (N13): placed once, not on every frame of a move. */
@@ -303,7 +338,10 @@
   $effect(() => {
     if (opened || station === undefined || frame.width === 0 || frame.height === 0) return;
     opened = true;
-    untrack(() => (viewport = startViewport(frame, map.stations)));
+    untrack(() => {
+      viewport = startViewport(frame, map.stations);
+      startZoom = viewport.zoom;
+    });
   });
 
   /** Frames the answer once revealed: animated from the hidden card, at once on a card shown revealed (038). Waits
@@ -319,16 +357,18 @@
     framed = true;
     untrack(() => {
       const to = framing(viewport, frame, answer, wrongPick ?? null);
+      revealBucket = zoomBucket(to.zoom);
       const settle = () => {
         start = to;
-        revealTaken = labels.answer
-          ? [
-              labels.answer,
-              ...(labels.pick ? [labels.pick] : []),
-              ...(pickAt ? [markRect({ c: pickAt, diameter: markSize })] : []),
-              ...labels.places.map((p) => p.rect),
-            ]
-          : null;
+        revealTaken =
+          answerName && revealedNames
+            ? [
+                answerName,
+                ...(pickName ? [pickName] : []),
+                ...(pickAt ? [markRect({ c: pickAt, diameter: markSize })] : []),
+                ...placeLandmarks.map((p) => labelAt(p, to, frame)),
+              ]
+            : null;
       };
       if (wasHidden) animateTo(to, settle);
       else {
@@ -699,7 +739,7 @@
           />
           {@render roundelMarks()}
           <g class="pointer-events-none" aria-hidden="true">
-            {#each cardLabels.names as placed (placed.name)}
+            {#each offeredNames as placed (placed.name)}
               <g
                 class="motion-safe:animate-fade-in"
                 data-testid="{testid}.label"
@@ -741,11 +781,11 @@
               stroke-width={mapMetrics.targetRing}
             />
           </g>
-          {#if labels.answer}
+          {#if answerName}
             <g class="pointer-events-none animate-fade-in" aria-hidden="true">
-              {@render name(station, labels.answer, "fill-ink")}
-              {#if labels.pick && pick}
-                {@render name(pick, labels.pick, "fill-ink-secondary")}
+              {@render name(station, answerName, "fill-ink")}
+              {#if pickName && pick}
+                {@render name(pick, pickName, "fill-ink-secondary")}
               {/if}
             </g>
           {/if}

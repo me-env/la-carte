@@ -7,10 +7,17 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Study from "../src/components/Study.svelte";
 import { ApiError } from "../src/lib/api";
+import * as placeMap from "../src/lib/placeMap";
 import type { Card } from "../src/lib/types";
 import { settle, studyStore, withoutZoom } from "./fakes";
 import chateletMap from "./fixtures/station-map/chatelet-map.json";
 import laDefenseMap from "./fixtures/station-map/la-defense-map.json";
+
+// The real module, with `mapCardLabels` counted (spec 065 AC 10: laid out on a bucket change only, never on a pan).
+vi.mock("../src/lib/placeMap", async (actual) => {
+  const real = await actual<typeof import("../src/lib/placeMap")>();
+  return { ...real, mapCardLabels: vi.fn(real.mapCardLabels) };
+});
 
 const chatelet = chateletMap as unknown as Card;
 const laDefense = { ...(laDefenseMap as unknown as Card), id: "la-defense" };
@@ -287,4 +294,53 @@ describe("the map card's fade (spec 057 AC 6, design notes N3, N7; spec 061)", (
       if (frameHeight === 340) expect(zoom()).toBe("Zoom 936%");
     },
   );
+});
+
+describe("labels stay put while panning (spec 065)", () => {
+  /** Every drawn name and landmark: its text and where it is drawn. */
+  const drawnLabels = () =>
+    [...map().querySelectorAll('[data-testid="study.map.label"] text, [data-testid="study.place.landmark"]')].map(
+      (el) => ({
+        text: el.textContent?.trim(),
+        x: Number(el.getAttribute("x")),
+        y: Number(el.getAttribute("y")),
+      }),
+    );
+
+  /** The same labels, each moved by exactly the pan (± 0.5 px). */
+  const expectMoved = (
+    now: ReturnType<typeof drawnLabels>,
+    before: ReturnType<typeof drawnLabels>,
+    dx: number,
+    dy: number,
+  ) => {
+    expect(now.map((l) => l.text)).toEqual(before.map((l) => l.text));
+    now.forEach((l, i) => {
+      expect(Math.abs(l.x - before[i]!.x - dx)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(l.y - before[i]!.y - dy)).toBeLessThanOrEqual(0.5);
+    });
+  };
+
+  it("panning the target to each edge moves every label with it, same names and sides, laid out once (AC 2, 4, 10)", async () => {
+    const layouts = vi.mocked(placeMap.mapCardLabels);
+    await shown([chatelet]);
+    const start = drawnLabels();
+    expect(start.length).toBeGreaterThan(0);
+    const calls = layouts.mock.calls.length;
+    // Target to the right, left, bottom and top edges, each time from the start framing.
+    for (const [dx, dy] of [
+      [150, 0],
+      [-150, 0],
+      [0, 150],
+      [0, -150],
+    ] as const) {
+      await drag({ x: 170, y: 170 }, { x: dx, y: dy });
+      expect(target().x).toBeCloseTo(170 + dx, 6);
+      expect(target().y).toBeCloseTo(170 + dy, 6);
+      expectMoved(drawnLabels(), start, dx, dy);
+      await drag({ x: 170, y: 170 }, { x: -dx, y: -dy });
+    }
+    expectMoved(drawnLabels(), start, 0, 0);
+    expect(layouts.mock.calls.length).toBe(calls);
+  });
 });

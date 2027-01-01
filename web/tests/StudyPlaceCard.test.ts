@@ -23,6 +23,7 @@ vi.mock("../src/lib/placeMap", async (actual) => {
   return {
     ...real,
     revealRoundels: vi.fn(real.revealRoundels),
+    placeLabels: vi.fn(real.placeLabels),
     startViewport: (...args: Parameters<typeof real.startViewport>) =>
       start.real ? real.startViewport(...args) : real.fittedViewport,
   };
@@ -344,6 +345,43 @@ describe("zoom and gestures (ACs 12, 20)", () => {
     expect(place().getAttribute("data-value")).toBe("Zoom 1600%");
     await press("-");
     expect(place().getAttribute("data-value")).toBe("Zoom 800%");
+  });
+
+  it("at 4× a 120 px pan in any direction moves every landmark by the pan, none laid out again or removed (spec 065 AC 2, 10)", async () => {
+    await shown([chatelet]);
+    await press("+");
+    await press("+");
+    expect(place().getAttribute("data-value")).toBe("Zoom 400%");
+    const landmarks = () =>
+      screen.getAllByTestId("study.place.landmark").map((el) => ({
+        text: el.textContent?.trim(),
+        x: Number(el.getAttribute("x")),
+        y: Number(el.getAttribute("y")),
+      }));
+    const start = landmarks();
+    expect(start.length).toBeGreaterThan(0);
+    const layouts = vi.mocked(placeMap.placeLabels);
+    const calls = layouts.mock.calls.length;
+    for (const [dx, dy] of [
+      [120, 0],
+      [-120, 0],
+      [0, 120],
+      [0, -120],
+    ] as const) {
+      await fireEvent.pointerDown(place(), { ...pointer, clientX: 200, clientY: 230 });
+      await fireEvent.pointerMove(place(), { ...pointer, clientX: 200 + dx, clientY: 230 + dy });
+      await fireEvent.pointerUp(place(), { ...pointer, clientX: 200 + dx, clientY: 230 + dy });
+      const moved = landmarks();
+      expect(moved.map((l) => l.text)).toEqual(start.map((l) => l.text));
+      moved.forEach((l, i) => {
+        expect(Math.abs(l.x - start[i]!.x - dx)).toBeLessThanOrEqual(0.5);
+        expect(Math.abs(l.y - start[i]!.y - dy)).toBeLessThanOrEqual(0.5);
+      });
+      await fireEvent.pointerDown(place(), { ...pointer, clientX: 200 + dx, clientY: 230 + dy });
+      await fireEvent.pointerMove(place(), { ...pointer, clientX: 200, clientY: 230 });
+      await fireEvent.pointerUp(place(), { ...pointer, clientX: 200, clientY: 230 });
+    }
+    expect(layouts.mock.calls.length).toBe(calls);
   });
 
   it("the wheel zooms at the pointer: the dot under it stays", async () => {
