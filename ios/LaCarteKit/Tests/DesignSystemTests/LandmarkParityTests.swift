@@ -6,7 +6,7 @@ import Testing
 @testable import DesignSystem
 
 /// Spec 066 AC 12: the tables the web's `placeMap.test.ts` checks too, with its text measure
-/// (`StationMapZoomTests.webMeasure`): each kept landmark and the side its name took, nil for a marker alone.
+/// (`StationMapZoomTests.webMeasure`): each landmark drawn and the side its name took.
 @MainActor
 struct LandmarkParityTests {
   typealias Viewport = PlaceMap.Viewport
@@ -18,8 +18,8 @@ struct LandmarkParityTests {
   static func sides(_ places: [PlaceMap.Landmark]) -> [(String, Side?)] {
     places.map { place in
       let size = measure.place(place.name)
-      let side = place.label.flatMap { label in
-        PlaceMap.landmarkSides.first { PlaceMap.labelOffset(diameter: Theme.Station.placeLandmark, size: size, $0) == label }
+      let side = PlaceMap.landmarkSides.first {
+        PlaceMap.labelOffset(diameter: Theme.Station.placeLandmark, size: size, $0) == place.label
       }
       return (place.name, side)
     }
@@ -32,25 +32,57 @@ struct LandmarkParityTests {
     }
   }
 
-  /// AC 3, 12: the Paris place fixture laid out for 3.8× (3.36×) in 390 × 340: 25 markers, six with a name.
+  /// The Paris place fixture laid out for `zoom` in the 390 × 340 place card (130 pt per unit at 1×), no marks.
+  static func paris(_ zoom: CGFloat) -> (places: [PlaceMap.Landmark], layout: Viewport) {
+    let layout = Viewport(size: CGSize(width: 390, height: 340), insets: Theme.Station.mapCardFades, zoom: zoom)
+      .labelLayout()
+    return (PlaceMap.visiblePlaces(map, hidden: [], viewport: layout, measure: measure.place), layout)
+  }
+
+  /// AC 3, 12: laid out for ≈ 3.8× (at 3.36×), only the outer landmarks have room for their names: six are drawn,
+  /// each named.
   @Test func parisAt336() {
-    let layout = Viewport(
-      size: CGSize(width: 390, height: 340), insets: Theme.Station.mapCardFades, zoom: 3.8
-    ).labelLayout()
-    let places = PlaceMap.visiblePlaces(Self.map, hidden: [], viewport: layout, measure: Self.measure.place)
-    let alone = [
-      "Eiffel Tower", "Louvre", "Notre-Dame", "Sacré-Cœur", "Arc de Triomphe", "Panthéon", "Pompidou Centre",
-      "Palais Garnier", "Musée d'Orsay", "Luxembourg Gardens", "Montparnasse Tower", "Place des Vosges", "Grand Palais",
-      "Luxor Obelisk", "Buttes-Chaumont Park", "Jardin des Plantes",
-    ].map { ($0, nil as Side?) }
     Self.expectTable(
-      Self.sides(places),
-      alone + [
-        ("La Villette Park", .upperRight), ("Moulin Rouge", nil), ("Montsouris Park", nil), ("Catacombs", nil),
-        ("Stade de France", .right), ("Bois de Boulogne", .left), ("Bois de Vincennes", .right),
-        ("Parc des Princes", .upperLeft), ("Basilica of Saint-Denis", .right),
+      Self.sides(Self.paris(3.8).places),
+      [
+        ("La Villette Park", .upperRight), ("Stade de France", .right), ("Bois de Boulogne", .left),
+        ("Bois de Vincennes", .right), ("Parc des Princes", .upperLeft), ("Basilica of Saint-Denis", .right),
       ]
     )
+  }
+
+  /// AC 4, 12: laid out at 6× (the web's `visiblePlaces` view), the Louvre is named and the Catacombs are drawn,
+  /// named, their marker on Denfert-Rochereau's dot.
+  @Test func parisAt6xShowsTheCatacombsOnTheirStationsDot() throws {
+    let layout = Viewport(size: CGSize(width: 390, height: 340), insets: Theme.Station.mapCardFades, zoom: 6)
+    let places = PlaceMap.visiblePlaces(Self.map, hidden: [], viewport: layout, measure: Self.measure.place)
+    Self.expectTable(
+      Self.sides(places),
+      [
+        ("Eiffel Tower", .upperRight), ("Louvre", .left), ("Sacré-Cœur", .left), ("Panthéon", .left),
+        ("La Villette Park", .upperRight), ("Montsouris Park", .below), ("Catacombs", .upperRight),
+        ("Stade de France", .right), ("Bois de Boulogne", .right), ("Bois de Vincennes", .right),
+        ("Parc des Princes", .lowerLeft), ("Basilica of Saint-Denis", .left),
+      ]
+    )
+    let catacombs = try #require(places.first { $0.name == "Catacombs" }).marker(in: layout)
+    let denfert = try #require(Self.map.stations.first { $0.name == "Denfert-Rochereau" })
+    let dot = Theme.Station.placeSize(Theme.Station.placeDot, zoom: layout.zoom)
+    #expect(catacombs.intersects(PlaceMap.markRect(center: layout.point(denfert.x, denfert.y), diameter: dot)))
+  }
+
+  /// AC 9: the hidden Châtelet place card at 3.8× (laid out at 3.36×), centred on Châtelet: only La Villette Park's
+  /// marker is in the frame, named.
+  @Test func theChateletCardAt38xShowsOnlyNamedLandmarks() throws {
+    let chatelet = try #require(Self.map.stations.first { $0.name == "Châtelet" })
+    let view = Viewport(
+      size: CGSize(width: 390, height: 340), insets: Theme.Station.mapCardFades, zoom: 3.8,
+      center: CGPoint(x: chatelet.x, y: chatelet.y)
+    ).clamped()
+    let frame = CGRect(origin: .zero, size: view.size)
+    let shown = PlaceMap.visiblePlaces(Self.map, hidden: [], viewport: view.labelLayout(), measure: Self.measure.place)
+      .filter { frame.contains($0.marker(in: view)) }
+    #expect(shown.map(\.name) == ["La Villette Park"])
   }
 
   static let anvers: TransitMap = {
@@ -60,7 +92,7 @@ struct LandmarkParityTests {
 
   /// AC 1, 12: the Anvers map card in 390 × 340, at its start: its offered names, and Sacré-Cœur above its marker,
   /// away from the ring.
-  @Test func anversMapCard() {
+  static func anversLabels() -> PlaceMap.Labels {
     let card = Self.anvers
     let index = { (name: String) in Self.map.stations.firstIndex { $0.name == name }! }
     let target = index("Anvers")
@@ -73,20 +105,24 @@ struct LandmarkParityTests {
       Self.map, card: card, target: target, names: names, hidden: card.zoom?.hiddenPlaces ?? [], viewport: start,
       measure: Self.measure
     ).served
-    let labels = PlaceMap.drawnLabels(
+    return PlaceMap.drawnLabels(
       Self.map, layout: start.labelLayout(start: start), target: target, names: names, answer: nil, pick: nil,
       hidden: card.zoom?.hiddenPlaces ?? [],
       roundels: served.map { PlaceMap.PlaceLabel(name: $0.line.line, box: $0.rect, in: start) }, measure: Self.measure
     )
+  }
+
+  @Test func anversMapCard() {
+    let labels = Self.anversLabels()
     #expect(labels.names.map(\.name) == ["Barbès–Rochechouart", "Pigalle", "La Chapelle"])
     Self.expectTable(
       Self.sides(labels.places),
       [
-        ("Eiffel Tower", .right), ("Louvre", .left), ("Notre-Dame", .lowerRight), ("Sacré-Cœur", .above),
+        ("Eiffel Tower", .below), ("Louvre", .left), ("Notre-Dame", .lowerRight), ("Sacré-Cœur", .above),
         ("Arc de Triomphe", .right), ("Panthéon", .below), ("Pompidou Centre", .lowerRight), ("Palais Garnier", .left),
         ("Musée d'Orsay", .lowerRight), ("Luxembourg Gardens", .below), ("Montparnasse Tower", .lowerLeft),
         ("Sainte-Chapelle", .left), ("Place des Vosges", .upperLeft), ("Canal Saint-Martin", .right),
-        ("Champ de Mars", .below), ("Grand Palais", .lowerLeft), ("Luxor Obelisk", .below), ("Place Vendôme", .left),
+        ("Grand Palais", .lowerLeft), ("Luxor Obelisk", .below), ("Place Vendôme", .left),
         ("Buttes-Chaumont Park", .above), ("Jardin des Plantes", .right), ("La Villette Park", .right),
         ("Palais de Chaillot", .lowerRight), ("Montsouris Park", .left), ("Catacombs", .upperRight),
         ("Stade de France", .right), ("Bois de Boulogne", .left), ("Bois de Vincennes", .right),
@@ -108,9 +144,9 @@ struct LandmarkParityTests {
       return (placed.served + placed.others).map(\.line.line)
     }
     let cards = StationMapZoomTests.cards
-    #expect(lines(cards[3]) == ["8", "9", "1", "5", "7", "11", "14"])
+    #expect(lines(cards[3]) == ["8", "9", "1", "5", "7", "11", "12", "14"])
     #expect(lines(cards[4]) == ["3", "5", "8", "9", "11", "2", "14"])
-    #expect(lines(cards[5]) == ["3", "5", "8", "11"])
+    #expect(lines(cards[5]) == ["3", "1", "5", "8", "9", "11", "14"])
   }
 
   /// 049's static square with the web's measure: Grands Boulevards' and Sentier's 11 give way to the markers, as on

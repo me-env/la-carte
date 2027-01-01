@@ -409,7 +409,7 @@ extension PlaceMap {
     /// The landmarks' names, each in its box beside its marker, over the marks.
     private func drawLandmarkNames(_ context: inout GraphicsContext, _ places: [Landmark]) {
       for place in places {
-        guard let box = place.label(in: viewport) else { continue }
+        let box = place.label(in: viewport)
         let text = Text(place.name).font(Theme.Station.mapLandmarkFont)
         let ink = context.resolve(text.foregroundStyle(Theme.Station.mapLandmark))
         let halo = context.resolve(text.foregroundStyle(paper))

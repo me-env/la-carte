@@ -276,18 +276,19 @@ struct PlaceMapViewportTests {
     PlaceMap.labelOffset(diameter: Theme.Station.placeLandmark, size: measure(""), side)
   }
 
-  /// Spec 066 AC 3, 5: a marker is dropped only by a mark, the asked ring grown by 16 more, or an earlier marker
-  /// (each 4 pt clear); never by a station dot.
-  @Test func aMarkerYieldsToMarksTheRingAndEarlierMarkersButNotToDots() {
+  /// Spec 066 AC 3, 5: a marker yields to a mark, the asked ring grown by 16 more, or an earlier landmark (each 4 pt
+  /// clear); never to a station dot: a landmark whose marker covers a dot and whose name has room is drawn whole.
+  @Test func aMarkerYieldsToMarksTheRingAndEarlierLandmarksButNotToDots() {
     let point = CGPoint(x: 100, y: 100)  // marker 92…108
-    #expect(Self.names(Self.tiny(["A": point], stations: [point])) == ["A"])
+    let onDot = Self.landmarks(Self.tiny(["A": point], stations: [point]))
+    #expect(onDot.map(\.name) == ["A"] && onDot.map(\.label) == [Self.side(.right)])
     func mark(_ x: CGFloat) -> [CGRect] { [PlaceMap.markRect(center: CGPoint(x: x, y: 100), diameter: 22)] }
     #expect(Self.names(Self.tiny(["A": point]), marks: mark(108 + 11 + 3.99)) == [])
     #expect(Self.names(Self.tiny(["A": point]), marks: mark(108 + 11 + 4.01)) == ["A"])
     func ring(_ x: CGFloat) -> CGRect { PlaceMap.markRect(center: CGPoint(x: x, y: 100), diameter: 26) }
     #expect(Self.landmarks(Self.tiny(["A": point]), ring: ring(108 + 4 + 16 + 13 - 0.01)).isEmpty)
     #expect(Self.landmarks(Self.tiny(["A": point]), ring: ring(108 + 4 + 16 + 13 + 0.01)).map(\.name) == ["A"])
-    // Two markers: the later is dropped within 4 pt (server order wins).
+    // Two landmarks: the later is dropped within 4 pt of the earlier's marker (server order wins).
     #expect(Self.names(Self.tiny(["A": point, "B": CGPoint(x: 100, y: 119.99)])) == ["A"])
     #expect(Self.names(Self.tiny(["A": point, "B": CGPoint(x: 100, y: 120.01)])) == ["A", "B"])
   }
@@ -296,7 +297,7 @@ struct PlaceMapViewportTests {
   @Test(arguments: [3.36, 6, 16])
   func aMarkerIs16PointsAtEveryZoom(_ zoom: Double) {
     let viewport = Viewport(size: Self.size, zoom: zoom)
-    let landmark = PlaceMap.Landmark(name: "A", anchor: CGPoint(x: 0.1, y: -0.2), label: nil)
+    let landmark = PlaceMap.Landmark(name: "A", anchor: CGPoint(x: 0.1, y: -0.2), label: Self.side(.right))
     let box = landmark.marker(in: viewport)
     #expect(box.size == CGSize(width: 16, height: 16))
     #expect(CGPoint(x: box.midX, y: box.midY) == viewport.point(0.1, -0.2))
@@ -314,13 +315,27 @@ struct PlaceMapViewportTests {
     #expect(Self.landmarks(clear).map(\.label) == [Self.side(.right)])
   }
 
-  /// Spec 066 AC 6: a name never drops or moves a marker: the first landmark's right side covers the second's marker,
-  /// so both markers stay and the first's name takes its left.
-  @Test func aNameNeverDropsALaterMarker() {
+  /// Spec 066 AC 6: landmarks are placed whole in server order: the first's name takes its right, over the second's
+  /// marker, so the second is dropped, marker and name.
+  @Test func anEarlierLandmarksNameDropsALaterLandmark() {
     let m = Self.tiny(["A": CGPoint(x: 100, y: 100), "B": CGPoint(x: 150, y: 100)])
     let landmarks = Self.landmarks(m)
-    #expect(landmarks.map(\.name) == ["A", "B"])
-    #expect(landmarks.map(\.label) == [Self.side(.left), Self.side(.right)])
+    #expect(landmarks.map(\.name) == ["A"] && landmarks.map(\.label) == [Self.side(.right)])
+  }
+
+  /// Marks 5 pt off a marker at (100, 100) (its box 92…108) on its four sides, covering every side its name could take.
+  static let boxedIn = [
+    CGRect(x: 0, y: 60, width: 87, height: 80), CGRect(x: 113, y: 60, width: 100, height: 80),
+    CGRect(x: 87, y: 60, width: 26, height: 27), CGRect(x: 87, y: 113, width: 26, height: 27),
+  ]
+
+  /// Spec 066 AC 6, 8: a landmark with no valid side is not drawn, and the next is placed as if it weren't there.
+  @Test func aLandmarkWithNoRoomForItsNameIsNotDrawnAndBlocksNothing() {
+    let b = CGPoint(x: 100, y: 160)  // its marker 152…168, its name on the right 112…192 × 154…166
+    let alone = Self.landmarks(Self.tiny(["B": b]), marks: Self.boxedIn)
+    let after = Self.landmarks(Self.tiny(["A": CGPoint(x: 100, y: 100), "B": b]), marks: Self.boxedIn)
+    #expect(Self.landmarks(Self.tiny(["A": CGPoint(x: 100, y: 100)]), marks: Self.boxedIn).isEmpty)
+    #expect(after.map(\.name) == ["B"] && after == alone)
   }
 
   /// Spec 066 AC 7: a track through the right side: the name takes the left, valid and clear of it, over the earlier,
@@ -329,17 +344,6 @@ struct PlaceMapViewportTests {
     var m = Self.tiny(["A": CGPoint(x: 100, y: 100)], stations: [CGPoint(x: 150, y: 0), CGPoint(x: 150, y: 300)])
     m.edges = [.init(a: 0, b: 1, lines: ["1"])]
     #expect(Self.landmarks(m).map(\.label) == [Self.side(.left)])
-  }
-
-  /// Spec 066 AC 8: no valid side: the marker is drawn alone.
-  @Test func aMarkerWithNoRoomForItsNameStandsAlone() {
-    // Marks 5 pt off the marker's four sides (92…108) cover every side its name could take.
-    let marks = [
-      CGRect(x: 0, y: 0, width: 87, height: 400), CGRect(x: 113, y: 0, width: 300, height: 400),
-      CGRect(x: 87, y: 0, width: 26, height: 87), CGRect(x: 87, y: 113, width: 26, height: 300),
-    ]
-    let landmarks = Self.landmarks(Self.tiny(["A": CGPoint(x: 100, y: 100)]), marks: marks)
-    #expect(landmarks.map(\.name) == ["A"] && landmarks[0].label == nil)
   }
 
   /// Spec 066 decision 1.3: with an asked ring, the sides facing away from it come first.
@@ -363,37 +367,16 @@ struct PlaceMapViewportTests {
     #expect(labels.places.map(\.name) == ["R"] && labels.places[0].label == Self.side(.right))
   }
 
-  /// Spec 066 AC 8, decision 1.5: a revealed name over a landmark's name drops that name and keeps the marker; over a
-  /// marker, it drops the landmark.
-  @Test func aRevealedNameDropsTheLandmarkNameOrMarkerUnderIt() {
+  /// Spec 066 AC 8, decision 1.4: a revealed name over a landmark's name or over its marker drops the landmark whole.
+  @Test func aRevealedNameDropsTheLandmarkUnderIt() {
     let viewport = Self.three
     let a = PlaceMap.Landmark(name: "A", anchor: viewport.unit(CGPoint(x: 100, y: 100)), label: Self.side(.right))
     let b = PlaceMap.Landmark(name: "B", anchor: viewport.unit(CGPoint(x: 100, y: 200)), label: Self.side(.right))
     let overName = CGRect(x: 150, y: 90, width: 60, height: 14)
     let overMarker = CGRect(x: 80, y: 180, width: 20, height: 14)
-    let kept = PlaceMap.clearing([a, b], of: [overName, overMarker], in: viewport)
-    #expect(kept.map(\.name) == ["A"] && kept[0].label == nil)
+    #expect(PlaceMap.clearing([a, b], of: [overName], in: viewport) == [b])
+    #expect(PlaceMap.clearing([a, b], of: [overMarker], in: viewport) == [a])
     #expect(PlaceMap.clearing([a, b], of: [], in: viewport) == [a, b])
-  }
-
-  /// Spec 066 AC 3 (065 QA observation 2): on the Paris fixture in the 390 × 340 card frame, laid out at 3.36× with no
-  /// marks, markers don't yield to dots or tracks: 25 of the 30 are kept, the central ones among them, the Catacombs'
-  /// on Denfert-Rochereau's dot.
-  @Test func centralLandmarksKeepTheirMarkersAt336() throws {
-    let viewport = Viewport(size: CGSize(width: 390, height: 340), insets: Theme.Station.mapCardFades, zoom: 3.36)
-    #expect(viewport.fittedScale == 130)
-    let measure = StationMap.Layout.Measure.system(.large)
-    let kept = PlaceMap.visiblePlaces(Self.map, hidden: [], viewport: viewport, measure: measure.place)
-    let names = kept.map(\.name)
-    for name in ["Louvre", "Notre-Dame", "Sacré-Cœur", "Eiffel Tower", "Catacombs"] {
-      #expect(names.contains(name), "\(name) dropped: \(names)")
-    }
-    #expect(names.count == 25, "\(names)")
-    #expect(names == Self.map.base.places.map(\.name).filter(names.contains), "server order")
-    let catacombs = try #require(kept.first { $0.name == "Catacombs" }).marker(in: viewport)
-    let denfert = Self.station("Denfert-Rochereau")
-    let dot = Theme.Station.placeSize(Theme.Station.placeDot, zoom: 3.36)
-    #expect(catacombs.intersects(PlaceMap.markRect(center: viewport.point(denfert.x, denfert.y), diameter: dot)))
   }
 
   /// Spec 066 AC 5 on the Paris fixture at 3.36×, 6× and 16×: every kept name clears every dot (grown by
@@ -406,9 +389,9 @@ struct PlaceMapViewportTests {
     let dot = Theme.Station.placeSize(Theme.Station.placeDot, zoom: zoom) + 2 * Theme.Station.placeDotClearance
     let dots = Self.map.stations.map { PlaceMap.markRect(center: viewport.point($0.x, $0.y), diameter: dot) }
     let c = Theme.Station.placeLabelClearance
-    #expect(kept.contains { $0.label != nil })
+    #expect(!kept.isEmpty)
     for (i, place) in kept.enumerated() {
-      guard let label = place.label(in: viewport) else { continue }
+      let label = place.label(in: viewport)
       #expect(!dots.contains { StationMap.overlaps($0, label) }, "\(place.name) on a dot at \(zoom)×")
       let grown = label.insetBy(dx: -c, dy: -c)
       let others = kept.indices.filter { $0 != i }.flatMap { kept[$0].boxes(in: viewport) }

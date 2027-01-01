@@ -267,16 +267,16 @@ struct StationMapZoomTests {
     let sentierBleed = ["3", "1", "4", "5", "7", "8", "9", "11", "12", "14"]
     // Spec 061 N5, a roundel's whole box inside `inner`: on the squares Grands Boulevards' 5 (and 12 at 300²) and
     // République's 7 (and 4 at 300²) find no place; on 402 × 240 Grands Boulevards' 12 meets a name (no inset, 065).
-    // Spec 066: the other lines' roundels keep clear of the landmark markers too: Grands Boulevards' 1 and Sentier's
-    // 1, 9, 14 on 402 × 240, Sentier's 11 at 300².
+    // Spec 066: the other lines' roundels keep clear of the landmarks too: Sentier's 11 at 300²; Grands Boulevards'
+    // 12 finds room on 402 × 240 again.
     let expected: [(Int, [[String]])] = [
       (2, Array(repeating: ["1"], count: 5)),
       (3, [
         boulevards.filter { $0 != "5" }, boulevards.filter { !["5", "12"].contains($0) }, boulevards, boulevards,
-        ["8", "9", "5", "7", "11", "14"],
+        ["8", "9", "1", "5", "7", "11", "12", "14"],
       ]),
       (4, [republique, Array(republique.dropLast()), republique, republique, ["3", "5", "8", "9", "11", "2", "14"]]),
-      (5, [sentier, sentier.filter { $0 != "11" }, sentierBleed, sentierBleed, ["3", "5", "8", "11"]]),
+      (5, [sentier, sentier.filter { $0 != "11" }, sentierBleed, sentierBleed, ["3", "1", "5", "8", "9", "11", "14"]]),
     ]
     for (card, lists) in expected {
       for (frame, lines) in zip(Self.frames, lists) {

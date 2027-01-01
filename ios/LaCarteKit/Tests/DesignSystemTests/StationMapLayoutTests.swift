@@ -134,27 +134,27 @@ struct StationMapLayoutTests {
     // inside the fades, Les Halles finds no slot there at iOS sizes (the web's measure keeps it).
     let chateletNames: Set = ["Hôtel de Ville", "Pont Neuf", "Cité", "Les Halles", "Pont Marie", "Pyramides"]
     #expect(names(chatelet).neighbours == chateletNames.subtracting(["Les Halles"]))
-    // Spec 066: every landmark keeps its marker; the Louvre's and Notre-Dame's names find no side clear of the dots
-    // and names.
+    // Spec 066: a landmark is drawn named or not at all; the Louvre's and Notre-Dame's names find no side clear of
+    // the dots and names.
     #expect(names(chatelet).places == ["Pompidou Centre", "Sainte-Chapelle"])
-    #expect(names(chatelet).markers == 4)
+    #expect(names(chatelet).markers == 2)
     #expect(names(chateletLines).neighbours == chateletNames)
     #expect(names(chateletLines).places == ["Louvre", "Sainte-Chapelle"])
-    #expect(names(chateletLines).markers == 3)
+    #expect(names(chateletLines).markers == 2)
     #expect(names(republique).neighbours == ["Temple", "Filles du Calvaire", "Arts et Métiers", "Goncourt", "Parmentier"])
     #expect(names(republique).places == ["Pompidou Centre"])
-    #expect(names(republique).markers == 2)
+    #expect(names(republique).markers == 1)
     // Spec 057 N12, a label width only: iOS's Opéra is 38 pt wide, the web's 28. Left of its dot, at the web's box
     // (13.85, 166.12, 28 × 16), iOS's (3.85, 166.12, 38 × 16) reaches line 9's stroke with its first letter; the
     // slots above it hit the served 9 roundel at (30, 130.87, 20 × 20); every other slot has a stroke in an end letter.
     #expect(names(grandsBoulevards).neighbours == ["Bonne Nouvelle"])
     // Spec 061 N5: the Louvre, in the fade's outer part, is dropped.
     #expect(names(grandsBoulevards).places == ["Pompidou Centre"])
-    #expect(names(grandsBoulevards).markers == 2)
+    #expect(names(grandsBoulevards).markers == 1)
     // Spec 057 N12: the served 3, off the target ring, takes Bourse's place.
     #expect(names(sentier).neighbours == [])
     #expect(names(sentier).places == ["Louvre", "Pompidou Centre"])
-    #expect(names(sentier).markers == 3)
+    #expect(names(sentier).markers == 2)
     #expect(names(laDefense).neighbours == ["Pont de Neuilly"])
   }
 
@@ -221,7 +221,7 @@ struct StationMapLayoutTests {
     #expect(layout.labels.filter { !$0.isPlace }.allSatisfy { neighbours.contains($0.text) })
     #expect(!layout.labels.contains { $0.text == map.stations[0].name })
     let places = layout.labels.filter(\.isPlace)
-    #expect(places.count <= layout.markers.count)
+    #expect(places.count == layout.markers.count)
     #expect(places.allSatisfy { place in map.base.places.contains { $0.name == place.text } })
   }
 

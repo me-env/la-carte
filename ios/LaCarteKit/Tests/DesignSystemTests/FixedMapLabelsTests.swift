@@ -213,7 +213,7 @@ struct FixedMapLabelsTests {
       let dot = Theme.Station.placeSize(Theme.Station.placeDot, zoom: view.zoom)
       let dots = Self.map.stations.map { PlaceMap.markRect(center: view.point($0.x, $0.y), diameter: dot) }
       for place in labels.places {
-        guard let box = place.label(in: view) else { continue }
+        let box = place.label(in: view)
         #expect(!dots.contains { StationMap.overlaps($0, box) }, "\(place.name) at zoom \(view.zoom)")
       }
     }

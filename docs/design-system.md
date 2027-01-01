@@ -218,10 +218,11 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
   - **Reveal, never a verdict.** The answer is 049's target; a wrong pick keeps its mark receded (`recededInk` dot,
     paper ×) with its name in `secondaryInk`; no red, no score. The result line (`placeResultFont`, `ink` for
     "Right", `secondaryInk` for "You picked X · 0.4 km away") has its row reserved on both faces.
-  - **Labels never cover a dot.** A landmark's marker sits under the dots and yields only to marks (the asked ring
-    + 16), offered names and earlier markers (`placeLabelClearance` 4); its name takes the first side clear of every
-    station dot (`placeDotClearance` 1), every mark, marker and earlier name, preferring one 2 pt off the tracks, or
-    none (the marker stays alone). A revealed name tries right, left, above, below, then the diagonals, for a side
+  - **Labels never cover a dot.** A landmark is a marker and its name, or nothing (spec 066): the marker sits under
+    the dots and needs room only from marks (the asked ring + 16), offered names and earlier landmarks
+    (`placeLabelClearance` 4); its name takes the first side clear of every station dot (`placeDotClearance` 1),
+    every mark, offered name and earlier landmark, preferring one 2 pt off the tracks; no side, no landmark at this
+    zoom. A revealed name tries right, left, above, below, then the diagonals, for a side
     clear of tracks and landmarks too (else the least track under it). A dot under a label would be a candidate
     answer the user can't see; a dot over a marker stays whole (spec 066).
   - **One map-card stage (spec 061).** Place, station map, lines map and location cards share one stack: title slot,
