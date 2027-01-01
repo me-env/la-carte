@@ -1,8 +1,9 @@
 # QA: 061 Revision 3 (map takes the stage, amended N12) + 064 (place card shows one line)
 
-Verdict: **FAIL** (web at 1280 only; iOS and web 390 pass)
+Verdict: **FAIL** (web 1280 only: the map size is fixed, two desktop items remain; iOS and web 390 pass)
 Date: 2027-01-01 · Simulator: iPhone 17 Pro / iOS 27 · Web: Chromium + WebKit (Playwright)
-Tree: int/map-place 53a07761 merged into qa/map-place (iOS 1436b1d5 + c24113d3, web dab008e8 + 599edf5d)
+Tree: int/map-place 53a07761 merged into qa/map-place (iOS 1436b1d5 + c24113d3, web dab008e8 + 599edf5d); re-run on
+int/map-place 21884c5c (`md:pt-0`, web-only) merged as 55aed55b
 Runs: `qa/screenshots/qa-mapplace-r4/` (iOS mock, on 1436b1d5), `qa/screenshots/qa-mapplace-e2e4/` (iOS live, on 53a07761,
 with recordings), `qa/screenshots/qa-mapplace-web3/` (web, full set of the five specs), `qa-mapplace-web4/` +
 `qa-mapplace-web5/` (web reruns after test fixes)
@@ -15,6 +16,10 @@ Commands:
   at 1280 / 1440 wide except 2 test bugs (fixed, see below) and 1 timing flake
 - `scripts/web-e2e.sh qa-mapplace-web4 … --grep "place_oneLine|map_menuEditor_390|geo_heldInput"`: 12 passed, 1 failed
   (menuEditor, test bug); `qa-mapplace-web5 … --grep map_menuEditor_390`: ✅ 3 passed
+- Re-run on 55aed55b: `LACARTE_AGENT=qa-mapplace-web scripts/web-e2e.sh qa-mapplace-web5 e2e/{place,map-card-stage,station-map,geo,transit}.spec.ts`
+  (Chromium + WebKit; replaces the earlier menuEditor-only web5 folder): ❌ 163 passed, 12 failed, 19 skipped (11.5 min).
+  Failures: `mapStage_1280{,x900}_{light,dark}` ×2 browsers (Bug 2) and `place_study_1280_{light,dark}` ×2 browsers (Bug 3).
+  iOS not re-run: the change is web-only.
 - Full iOS suite: not run locally (CI's job; only the affected classes run here, docs/testing.md).
 
 The c24113d3 merge (short-stage headroom rule) came in after the mock run. The live run on the merged tree measured the
@@ -30,10 +35,10 @@ same 17 Pro frames (map 266.67–722, name row top 142), so the mock run still h
 | 14 iOS: bar ink → name ink 43 ± 2 | PASS | `r4/study-place-oneline-front-dark.png`: bar ink ends 106, name ink starts 149.67 → **43.7** (screen-sample `bands`). Badge cards only: cards without a badge row put the name 24 above the map (N10, name row top 202) |
 | 14 iOS: map ink → "Show answer" unchanged (80) | PASS | `r4/study-place-oneline-front-light.png`: map ink ends 715.7, "Show answer" ink 795.7 → 80 (dark 86: the dark map fade reaches the background sooner) |
 | 14 web 390 × 844: bar ink → name ink 43 ± 2, map ≈ 462 ± 2, map ink → Show answer 93 ± 2 | PASS | `web3/web/chromium/web-study-place-oneline-front-390-light.png`: bar ink 30–46.5, name ink 89 → **42.5**; map frame 205.1 + 461.9 (mapStage notes, both browsers); map ink → Show answer 94 (tol 20) |
-| 14 web 1280 (the R2 table AC 1 / 9 / 10 / 11, which R3 keeps): 246.1 at 1280 × 800, 286.1 at 1280 × 900 | **FAIL** | Bug 1 |
+| 14 web 1280 (the R2 table AC 1 / 9 / 10 / 11, which R3 keeps): 246.1 at 1280 × 800, 286.1 at 1280 × 900 | PASS (55aed55b) | mapStage notes, both browsers, all five cards: 1280 × 800 map 246.1 × 640, top 284.9, name row top 152 (badges) / 212 (none); 1280 × 900 map 286.1, top 314.9, name tops 182 / 242; map → result 24. `web5/web/chromium/web-study-mapstage-*-1280*-light.png` |
 | 15 map bottom → result 24 ± 1; result → action row ≥ 24 | PASS | iOS: `assertGap` in PlaceMap/GeoMap/StationMap; web mapStage 390: mapToResult 24 on all cards |
-| 16 start zoom = central-box fit ± 2 %, same for two stations, pinch-out to 1× | PASS (iOS, web 390) | iOS: La Défense and Châtelet 194.0 % vs fit 193.7 % (`testPlace_startView`), `r4/study-place-start-ladefense-light.png`, `r4/study-place-ladefense-1x-light.png`; web 390: 193 %. Web 1280 × 800: **181 %** (was 183 %, spec "start zoom unchanged"), 1280 × 900: **193 %** (was 195 %): Bug 1 |
-| 17 lines-map card: name row → map 24 ± 1 | PASS | `r4/store-13-lines-revealed-dark.png`, StationMap lines checks; web 390 mapStage |
+| 16 start zoom = central-box fit ± 2 %, same for two stations, pinch-out to 1× | PASS (iOS, web 390) | iOS: La Défense and Châtelet 194.0 % vs fit 193.7 % (`testPlace_startView`), `r4/study-place-start-ladefense-light.png`, `r4/study-place-ladefense-1x-light.png`; web 390: 193 %. Web 1280 × 800 on 55aed55b: **183 %** (central-box fit 183.3 %), same for La Défense and Châtelet; 1280 × 900: 195 % (Pont de Neuilly), `web5/web/chromium/web-study-place-front-1280-light.png`. The base no longer reaches the side fades at 1280 × 800: Bug 3 |
+| 17 lines-map card: name row → map 24 ± 1 | PASS (name row → map); N5 labels at 1280 FAIL, Bug 2 | `r4/store-13-lines-revealed-dark.png`, StationMap lines checks; web 390 mapStage |
 
 ### 064
 | # | Result | Evidence |
@@ -61,20 +66,32 @@ same 17 Pro frames (map 266.67–722, name row top 142), so the mock run still h
   `place_oneLine` waits out the API's ≈ 1 min learning step after Again (it timed out at 15 s: Châtelet is the only card
   left); `map_menuEditor` clears the selection left by its double-click before the right-click (a selection keeps the
   browser's Copy menu by design, Study.svelte `oncontextmenu`); lines answer box excluded from the result-line check.
-- 1280 expectations are left at the spec's R2 numbers on purpose (Bug 1).
+- 1280 expectations are left at the spec's R2 numbers on purpose (Bug 1); they pass on 55aed55b unchanged.
 
 ## Bugs
-1. **Web 1280: the amended 6 px headroom also shrinks the desktop map (061 R2 table / AC 16–17 regress).**
-   `web/src/components/MapCardStage.svelte` (dab008e8) adds `pt-1.5` to `study.front` at every size. The amendment only
-   changes 390 × 844 ("Web 390 × 844: … take the 6 px from the map"; R3 keeps the rest of the R2 table; "Start zoom
-   unchanged on both").
-   Repro: `scripts/web-e2e.sh <run> e2e/map-card-stage.spec.ts e2e/place.spec.ts --grep "1280"`.
-   Expected at 1280 × 800: map 246.1 tall, top 284.9, name row top 152 (badges) / 212 (none), start zoom 183 %. At 1280 ×
-   900: map 286.1, start zoom 195 %. Actual: map **240.1**, top 290.9, name tops 158 / 218, zoom **181 %**; at 1280 × 900
-   map **280.1**, zoom **193 %**. Knock-on failures: lines card label "Pont Neuf" 15.6 px from the 240.1 frame's edge (N5
-   wants ≥ 24), `map_roundels_1440` and `map_lines_1440` (640 × 280 frame, no N12 roundel list for it), `geo_name_paris_world_1280`
-   (Brest map 280.1). Fix: apply the headroom only where the amendment asks for it (the phone-width layout), or have
-   the architect amend the 1280 table and N13's 1280 zoom values; then QA updates the 1280 numbers.
+1. **Fixed in 21884c5c (verified on 55aed55b).** Web 1280: the amended 6 px headroom shrank the desktop map. Now 246.1 /
+   286.1, tops 284.9 / 314.9, name rows 152 / 182, start zoom 183 % / 195 %. Knock-ons cleared: `map_roundels_1440`,
+   `map_lines_1440` (Chromium; WebKit skips it by design), `geo_name_paris_world_1280` pass in both browsers.
+2. **Web 1280: lines-map card station labels sit closer than 24 px to the map frame's edge (061 N5).** Not a headroom
+   knock-on: on the 246.1 frame it still fails. The 049 square at 1280 is 246.1 / 286.1 wide (N14, min(width, H)), labels
+   at their own size, and no label is dropped near the edge.
+   Repro: `scripts/web-e2e.sh <run> e2e/map-card-stage.spec.ts --grep "mapStage_1280"` (Châtelet lines card, front and revealed).
+   Measured (label box → nearest frame edge, N5 wants ≥ 24): 1280 × 800 Chromium "Pont Neuf" 17.8; WebKit "Pont Neuf"
+   21.8 and **"Pyramides" −0.5** (the label crosses the frame's left edge, visible in
+   `qa-mapplace-web5/web/webkit/web-study-mapstage-lines-front-1280-light.png`: "Pyramides" starts at the square's left
+   edge, inside the fade); 1280 × 900 "Hôtel de Ville" Chromium 16.9, WebKit 23.5. Expected: every `study.map.label`
+   box ≥ 24 from each frame edge, else dropped (N5), on both faces. Fix in `web/src/components/StationMap.svelte` /
+   `web/src/lib/transitMap.ts` label placement (measure the label box on the frame drawn, drop it when it is within 24).
+3. **Web 1280 × 800: the place card's start view leaves paper strips inside both side fades (057 AC 17 / critic item 2
+   regress; spec conflict to settle).** With N13's central-box fit (183 % on the 640 × 246.1 frame) the Paris base is
+   ≈ 490 px wide in a 640 px frame: no non-paper pixel within 70 px of either side at mid-height (left 0, right 0, both
+   browsers, La Défense and Châtelet). See `qa-mapplace-web5/web/chromium/web-study-place-front-1280-light.png`: the
+   base ends ≈ 80 px short of the frame's left and ≈ 70 px short of its right, the fades run over empty paper.
+   1280 × 900 (195 %) still fills. 061 R3 N13 says it "replaces 057 N15 for place cards", but also "desktop … only N13
+   changes what you see", and 057 AC 17 (the base reaches both side fades at 1280 × 800 / 900) was a critic fix.
+   Repro: `scripts/web-e2e.sh <run> e2e/place.spec.ts --grep "place_study_1280"`.
+   Action: architect decides. Either the desktop start is `max(N13 fit, width fill)` (≈ 229 % at 1280 × 800, as 057
+   N15) and web-engineer implements it, or 057 AC 17 is retired for place cards and QA drops the check.
 
 Flake, not filed: `geo_heldInput_1280` (click while held 173 ms, limit 150) failed once during the parallel iOS run,
 passed on the rerun.
