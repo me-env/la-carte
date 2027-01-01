@@ -39,7 +39,10 @@ Every label is re-laid out on every frame from the live viewport, and three test
    (target, offered names, hidden landmarks, answer/pick) and the **zoom bucket** only, never from the view's centre
    or the frame's bounds. The bucket is 057's half octave (`GeoShape.zoomBucket`, web `geoShape.ts` `zoomBucket`);
    the layout is computed at the bucket's lower edge (`bucket · 2^-1/4`), the tightest spacing the bucket draws, so
-   labels that clear each other there clear each other at every zoom of the bucket. A label is stored as its anchor
+   labels that clear each other there clear each other at every zoom of the bucket. *Manager, 2027-01-01:* the bucket
+   that contains the card's start zoom (the start view, or the reveal framing once revealed, decision 3) is laid out
+   at that zoom instead, so the view the card opens on keeps every label it has room for; every other bucket is laid
+   out at its lower edge (iOS `Viewport.labelLayout`). A label is stored as its anchor
    (a unit point) plus a fixed offset in points (side and gap), and drawn at `viewport.point(anchor) + offset`. While
    the zoom stays within one bucket, labels move exactly with their points; at a bucket change the layout is redone
    (collisions may then drop or restore labels: allowed, the owner's complaint is about panning).
@@ -49,9 +52,15 @@ Every label is re-laid out on every frame from the live viewport, and three test
    the 052 zoom), and the 50-pt "nearby" cull (all dots count, or cull by unit distance from the name's own dot).
    Collisions (dots, marks, tracks, other labels, the 062 marker) keep working as today, in points at the layout zoom.
    A label over the edge is clipped by the frame and fades under the existing 40 pt fade: nothing new to draw.
-3. **Revealed names are fixed at the reveal.** The answer's and the pick's sides are chosen once, on the settled
-   reveal framing (057 N4/N13 already keeps both marks `revealMargin` inside the clear area), with today's order and
-   tests except the clear-area test; then they stay on those sides for the card's life, through later pans and zooms.
+   *Manager, 2027-01-01:* this includes revealed answer/pick names: on a zoomable map they may run into the edge fade
+   (no clear-area test). Zoom thresholds are checked at the layout zoom too: landmarks from 3× (`placeMinPlaceZoom`)
+   means a bucket whose layout zoom is ≥ 3, so outside the start bucket they first appear at ≈ 3.36× (bucket 4's
+   lower edge), not at 3×.
+3. **Revealed names follow the same per-step rule** *(manager, 2027-01-01; replaces "kept for the card's life")*.
+   The answer's and the pick's sides are chosen with today's order and tests except the clear-area test, as part of
+   each zoom step's layout: the reveal step at the settled reveal framing's zoom (057 N4/N13 keeps both marks
+   `revealMargin` inside the clear area), other steps at their layout zoom (decision 1). A pan never moves them; they
+   are re-laid only when the zoom changes step, where a side may change.
 4. **Roundels are not labels.** 057 N11's edge roundels stay pinned to the start / reveal view and vanish on the
    first move, unchanged. Labels laid out in the start bucket avoid them (as today) and keep their places when they
    vanish; the next bucket's layout ignores them.
@@ -74,9 +83,9 @@ Every label is re-laid out on every frame from the live viewport, and three test
 | 2 | On a 051 place card at 4×, panning 120 pt in any direction moves every landmark and every revealed name by exactly the pan (± 0.5), keeps its side, and removes none, including one whose box crosses the frame edge | unit (iOS + web); UI (web: label rects before/after a drag) |
 | 3 | A landmark or name whose box crosses the frame edge is drawn, cut at the frame, faded by the 40 pt fade (screenshot shows a partial name at the edge) | UI (iOS + web screenshots) |
 | 4 | On a 052 station map card, the offered names shown at the start view are the same, on the same sides, after panning the target to each of the four edges at the same zoom | unit (iOS + web); UI (web rects) |
-| 5 | A revealed answer's and pick's name sides after the reveal framing are unchanged after any pan and any pinch | unit (iOS + web); UI (web rects) |
-| 6 | Pinching within one zoom bucket moves labels with their points and changes no side or set; crossing a bucket may change the set (collisions) but a pan never does | unit (iOS + web) |
-| 7 | Labels never overlap each other, a dot, a mark or a track-halo more than today's rule allows, at any zoom of a bucket (layout at the bucket's lower edge) | unit (iOS + web) |
+| 5 | A revealed answer's and pick's name sides after the reveal framing are unchanged after any pan and any pinch within a step (zoom bucket) | unit (iOS + web); UI (web rects) |
+| 6 | Pinching within one zoom bucket moves labels with their points and changes no side or set; crossing a bucket may change the set (collisions) but a pan never does; landmarks show once the layout zoom is ≥ 3 (≈ 3.36× outside the start bucket) | unit (iOS + web) |
+| 7 | Labels never overlap each other, a dot, a mark or a track-halo more than today's rule allows, at any zoom of a bucket (layout at the bucket's lower edge; the start bucket at the start zoom, so zooming out of the start within its bucket may tighten them) | unit (iOS + web) |
 | 8 | The 049 static square (lines card, station card without `map.zoom`) is unchanged: names and landmarks 24 from the edge; 061 AC6's roundel/name 24 check now applies to roundels only on the 052 zoom | unit + existing UI shots |
 | 9 | With 062 merged: a landmark's marker and label pan together and never switch side or vanish on pan | unit + UI |
 | 10 | Pan stays smooth: labels are recomputed only on a bucket change (iOS: not in `Layers.body` per frame; web: `$derived` on the bucket) | unit (call count) / review |
@@ -99,8 +108,9 @@ None.
 None new. Web keeps `study.place.landmark` / `study.map.place`; QA reads their rects for AC2, 4, 5.
 
 ## Docs to update (in the implementation change)
-- 057 N10 and 061 N5: add "zoomable maps: superseded by 065 (no frame test; layout per zoom bucket)".
-- 052 "Design notes" name rule and the rule comments in `PlaceMapViewport.swift:218` and `placeMap.ts:391`, `:725`.
+- 057 N10 and 061 N5: add "zoomable maps: superseded by 065 (no frame test; layout per zoom bucket)". Done.
+- 052 "Design notes" name rule (done) and the rule comments in `PlaceMapViewport.swift:218` and `placeMap.ts:391`,
+  `:725` (engineers, in code).
 
 ## Out of scope
 - Station names crossing lines (backlog 179) and any new collision rule.

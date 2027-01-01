@@ -302,6 +302,9 @@ At 1× the network is a ~175 px island in the strip; accepted, it is the whole n
 `placeFadeMin` (24) on every side, not the clear area: a landmark in a fade keeps its label (opaque, with its halo)
 as long as its box is ≥ 24 from the frame's edge. Revealed station names stay in the clear area (decision 2).
 Check: NOTRE-DAME is labelled on the iOS place wrong state (Châtelet, pick Les Halles), all three themes.
+*Zoomable maps: superseded by 065 (no frame test; layout per zoom bucket).* On the 051 place card and the 052 zoom,
+landmarks and revealed answer/pick names have no bounds or clear-area test: a label over the edge is cut by the frame
+and muted by the fade. The 24 inset stays on the 049 static square only.
 
 **After blind A/B round 2 (2026-12-23, design-critic: feathered 4/4.5/3/3.5/4 vs boxed 3/2/4/3/3; still fails on
 the items below).** N11–N15 are binding and replace whatever above contradicts them (N7's roundel paragraph, 052's
