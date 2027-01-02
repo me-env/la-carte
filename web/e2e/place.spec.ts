@@ -13,6 +13,13 @@ import {
   type User,
 } from "./helpers";
 import { delta, grab, rgbOf } from "./pixels";
+import {
+  expectLandmarkUnits,
+  expectLandmarksOnTop,
+  expectSharedOpacity,
+  landmarkGeometry,
+  type Landmark,
+} from "./landmarks";
 
 /** Spec 057 decision (e): AC 17's zoom is N15's formula on the measured slot, so allow ±1 %. */
 function expectZoomNear(value: string | null, percent: number, label: string) {
@@ -688,10 +695,17 @@ for (const size of sizes) {
         // (The slot's height is fractional, 274.16: its last whole device row is up to 2 rows inside the edge, where a
         // revealed dark track still reads 7; the fade itself reaches the paper exactly at the edge in both browsers.)
         await expectEdgesPaper(page, paper.background, "Châtelet wrong", 8);
-        // 057 N10: NOTRE-DAME keeps its label on the wrong state (Châtelet, pick Les Halles).
-        const landmarks = (await id(page, "study.place.landmark").allTextContents()).map((t) => t.trim().toUpperCase());
-        note({ type: "wrong-state landmarks", description: landmarks.join(", ") });
-        expect.soft(landmarks, "NOTRE-DAME labelled on the wrong state (N10)").toContain("NOTRE-DAME");
+        // 057 N10's NOTRE-DAME is no longer asserted: spec 066 decision 4 draws a landmark whole, clear of every dot,
+        // or not at all, so which landmarks show depends on the zoom. Checked instead: every landmark drawn on the
+        // revealed map is a named marker clear of the dots (066 AC 3, 9).
+        const units = await expectLandmarkUnits(
+          page,
+          "place",
+          (await id(page, "study.place").boundingBox())!,
+          scheme,
+          "Châtelet wrong",
+        );
+        note({ type: "wrong-state landmarks", description: units.lines.join("; ") || "none" });
         test.info().annotations.push({
           type: "wrong-state roundels",
           description: (await id(page, "study.place.roundel").allTextContents()).map((t) => t.trim()).join(", "),
@@ -1605,4 +1619,195 @@ for (const scheme of ["light", "dark"] as const) {
       await capture("place-pan-edge");
     });
   });
+}
+
+// Spec 066: landmark markers on the hidden place card. Châtelet's hidden card, zoomed with the wheel anchored at
+// Châtelet's dot (as the spec's measurements) into the ≈ 3.8× (layout 3.36), ≈ 6× (4.76) and ≈ 6.8× (6.73) buckets.
+// At each: AC 9's invariant on screen (every marker named and every name marked, badge ≥ 3 px from every dot, no
+// name over a dot, no dot or coloured stroke in a name–badge gap; which landmarks show is not asserted), AC 1's look
+// (sentence case, beside the point, ochre), AC 2 (16 px at every zoom), AC 4 (on top, outside the edge masks), AC 13
+// (not tap targets), AC 14 (marker and name at one opacity, faded together near an edge). At ≈ 3.8× the map is also
+// dragged 70 px up so landmarks north of the centre reach the top fade and edge: every marker and name moved by the
+// dot's delta (AC 10) and still share one opacity (AC 14). Last, a click on a marker's centre picks the nearest
+// station (AC 13). Shots: web-place-landmarks-central-{3p8x,6x,6p8x}, web-place-landmark-fade (≈ 3.8×),
+// web-place-landmark-pan-edge, web-place-landmarks-6x, -<width>-<scheme>.png.
+
+/** Wheel-zooms the place map at `at` until its zoom is in [lo, hi) percent, aiming at `aim`. */
+async function wheelZoomTo(page: Page, at: { x: number; y: number }, lo: number, hi: number, aim: number) {
+  for (let i = 0; i < 4; i++) {
+    const now = await zoomPct(page);
+    if (now >= lo && now < hi) break;
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.wheel(0, -Math.log(aim / now) / 0.003);
+    await page.waitForTimeout(500);
+  }
+  const got = await zoomPct(page);
+  expect(got >= lo && got < hi, `zoom ${got} % not in [${lo}, ${hi})`).toBe(true);
+  return got;
+}
+
+for (const size of [
+  { width: 390, height: 844 },
+  { width: 1280, height: 800 },
+]) {
+  for (const scheme of ["light", "dark"] as const) {
+    test.describe(() => {
+      test.use({
+        viewport: size,
+        deviceScaleFactor: 2,
+        colorScheme: scheme,
+        hasTouch: size.width < 768,
+        allowConsole: webkitShot,
+      });
+
+      test(`place_landmarks_${size.width}_${scheme}: every marker named, clear of dots, nothing in a name–badge gap, on top, faded as one unit, at ≈ 3.8×, 6×, 6.8× (066 AC 1, 2, 4, 9, 10, 13, 14)`, async ({
+        page,
+        browserName,
+      }) => {
+        test.setTimeout(150_000);
+        const capture = (state: string) => shot(page, browserName, `web-${state}-${size.width}-${scheme}`);
+        const user = await importPlace();
+        await signIn(page, user);
+        await serveFirst(page, user, "Châtelet");
+        await page.waitForTimeout(400);
+        const frame = (await id(page, "study.place").boundingBox())!;
+        const check = async (state: string) => {
+          const units = await expectLandmarkUnits(page, "place", frame, scheme, state);
+          await expectLandmarksOnTop(page, "place", false, state);
+          const opacity = expectSharedOpacity(units.geometry, 40, state);
+          note({
+            type: `066 ${state} ${browserName} (${await zoomPct(page)} %)`,
+            description: units.lines.join("; ") || "none",
+          });
+          note({ type: `066 ${state} opacity`, description: opacity.join("; ") || "none" });
+          await expectHidden(page, state);
+          return units.geometry;
+        };
+
+        await wheelZoomTo(page, await centre(page, DOT.chatelet), 336, 476, 385);
+        const at38 = await check("≈ 3.8×");
+        expect.soft(at38.landmarks.length, "no landmark at ≈ 3.8× (layout 3.36 ≥ 3)").toBeGreaterThan(0);
+        await capture("place-landmarks-central-3p8x");
+        await capture("place-landmark-fade");
+
+        // AC 14 on screen: pan so one named landmark's unit (marker + name) sits 15 px inside its nearest frame edge
+        // (in the 40 px fade), then 25 px further so it crosses the edge. Each pan moves every marker and name by
+        // exactly the dot's delta (AC 10); the chosen one is faded (0 < opacity < 1, then 0) with marker and name equal.
+        const drag = async (dx: number, dy: number) => {
+          const from = { x: frame.x + frame.width / 2 - dx / 2, y: frame.y + frame.height / 2 - dy / 2 };
+          await page.mouse.move(from.x, from.y);
+          await page.mouse.down();
+          await page.mouse.move(from.x + dx, from.y + dy, { steps: 12 });
+          await page.mouse.up();
+          await page.waitForTimeout(500);
+        };
+        const unitBox = (l: Landmark) => {
+          const x = Math.min(l.marker.x, l.label.x);
+          const y = Math.min(l.marker.y, l.label.y);
+          const r = Math.max(l.marker.x + l.marker.width, l.label.x + l.label.width);
+          const b = Math.max(l.marker.y + l.marker.height, l.label.y + l.label.height);
+          return {
+            left: x - frame.x,
+            top: y - frame.y,
+            right: frame.x + frame.width - r,
+            bottom: frame.y + frame.height - b,
+          };
+        };
+        // The landmark nearest its nearest frame edge (inside or outside the frame: at 390 the outskirts' landmarks
+        // laid out at 3.36× are all off screen at the start view).
+        const chosen = at38.landmarks
+          .map((l) => {
+            const [edge, inset] = Object.entries(unitBox(l)).sort((a, b) => a[1] - b[1])[0]!;
+            return { l, edge, inset };
+          })
+          .sort((a, b) => Math.abs(a.inset - 15) - Math.abs(b.inset - 15))[0];
+        expect(chosen, "no landmark laid out at ≈ 3.8× to pan into the fade").toBeTruthy();
+        const dir = { left: [-1, 0], right: [1, 0], top: [0, -1], bottom: [0, 1] }[chosen!.edge as "left"]!;
+        let before = Object.fromEntries(at38.landmarks.map((l) => [l.name, l]));
+        let dotBefore = await centre(page, DOT.chatelet);
+        const panTo = async (state: string, distance: number, want: (o: number) => boolean) => {
+          await drag(dir[0]! * distance, dir[1]! * distance);
+          const dotAfter = await centre(page, DOT.chatelet);
+          const by = { x: dotAfter.x - dotBefore.x, y: dotAfter.y - dotBefore.y };
+          expect(Math.hypot(by.x, by.y), `${state}: the drag didn't pan`).toBeGreaterThan(Math.abs(distance) / 2);
+          const g = await check(state);
+          expect
+            .soft(g.landmarks.map((l) => l.name).sort(), `${state}: the landmark set changed`)
+            .toEqual(Object.keys(before).sort());
+          for (const l of g.landmarks) {
+            const b = before[l.name];
+            if (!b) continue;
+            for (const [part, was, now] of [
+              ["marker", b.marker, l.marker],
+              ["name", b.label, l.label],
+            ] as const) {
+              const off = Math.max(Math.abs(now.x - was.x - by.x), Math.abs(now.y - was.y - by.y));
+              expect
+                .soft(off, `${state}: ${l.name}'s ${part} off the pan by ${off.toFixed(2)} px (AC 10)`)
+                .toBeLessThanOrEqual(0.5);
+            }
+          }
+          const it = g.landmarks.find((l) => l.name === chosen!.l.name)!;
+          const inset = unitBox(it)[chosen!.edge as "left"];
+          note({
+            type: `066 ${state}: ${it.name}`,
+            description: `${inset.toFixed(1)} px from the ${chosen!.edge} edge; marker ${it.markerOpacity.toFixed(3)}, name ${it.labelOpacity.toFixed(3)}`,
+          });
+          expect
+            .soft(Math.abs(it.markerOpacity - it.labelOpacity), `${state}: ${it.name} marker ≠ name opacity (AC 14)`)
+            .toBeLessThan(0.002);
+          expect.soft(want(it.labelOpacity), `${state}: ${it.name} opacity ${it.labelOpacity} (AC 14)`).toBe(true);
+          before = Object.fromEntries(g.landmarks.map((l) => [l.name, l]));
+          dotBefore = dotAfter;
+        };
+        const first = chosen!.inset - 15;
+        await panTo("in the fade", first, (o) => o > 0.02 && o < 0.98);
+        await capture("place-landmark-fade-pan");
+        await panTo("across the edge", 25, (o) => o < 0.002);
+        await capture("place-landmark-pan-edge");
+        await drag(-dir[0]! * (first + 25), -dir[1]! * (first + 25));
+
+        await wheelZoomTo(page, await centre(page, DOT.chatelet), 476, 673, 600);
+        await check("≈ 6×");
+        await capture("place-landmarks-central-6x");
+        await capture("place-landmarks-6x");
+        await wheelZoomTo(page, await centre(page, DOT.chatelet), 673, 951, 690);
+        await check("≈ 6.8×");
+        await capture("place-landmarks-central-6p8x");
+        // One bucket deeper (≈ 10×, layout 9.51): central landmarks have room (decision 4: a zoom step later).
+        await wheelZoomTo(page, await centre(page, DOT.chatelet), 951, 1345, 1050);
+        const at10 = await check("≈ 10×");
+        await capture("place-landmarks-central-10x");
+
+        // AC 13: a click on a marker is a tap on the map, not on the landmark: it picks the nearest station when a dot
+        // lies within the 22 px tap radius (051), else it is an empty tap (nothing happens, as anywhere else).
+        const target = at10.landmarks.find((l) => l.labelOpacity > 0.99);
+        if (target) {
+          const g = await landmarkGeometry(page, "place", frame);
+          const m = g.landmarks.find((l) => l.name === target.name)?.marker;
+          if (m) {
+            const c = { x: m.x + m.width / 2, y: m.y + m.height / 2 };
+            const nearest = Math.min(
+              ...g.dots.map((d) => Math.hypot(d.x + d.width / 2 - c.x, d.y + d.height / 2 - c.y)),
+            );
+            await tapAt(page, c);
+            await page.waitForTimeout(600);
+            if (nearest <= 20)
+              await expect(
+                id(page, "study.place.answer"),
+                `a click on ${target.name}'s marker (dot ${nearest.toFixed(1)} px away) didn't pick it`,
+              ).toHaveCount(1);
+            else if (nearest >= 24) await expectHidden(page, `click on ${target.name}'s marker, no dot within 22 px`);
+            const result = (await id(page, "study.place.result").count())
+              ? await id(page, "study.place.result").innerText()
+              : "nothing (empty tap)";
+            note({
+              type: "066 marker click",
+              description: `${target.name}: nearest dot ${nearest.toFixed(1)} px → ${result}`,
+            });
+          }
+        } else note({ type: "066 marker click", description: "no landmark in the clear area at ≈ 10×" });
+      });
+    });
+  }
 }

@@ -400,20 +400,32 @@ async function outsideMask(page: Page, kind: Kind) {
         return cs.display !== "none" && cs.visibility !== "hidden" && cs.opacity !== "0" && r.width > 0 && r.height > 0;
       };
       const label = (e: Element) => e.getAttribute("data-testid") ?? e.tagName.toLowerCase();
+      // Spec 066 decision 8: landmarks (marker + name) are drawn outside the edge mask on purpose, at their own
+      // opacity (checked in place.spec.ts / station-map.spec.ts, AC 14). A sibling holding only landmarks is exempt.
+      const LM = '[data-testid="study.place.landmark"], [data-testid="study.place.landmarkMarker"]';
+      // The landmark overlay SVG: every shape it draws belongs to a landmark (none when no landmark is laid out).
+      const landmarksOnly = (e: Element) =>
+        e.matches(LM) ||
+        (e.tagName.toLowerCase() === "svg" &&
+          [...e.querySelectorAll("rect, text, path, circle, use, image, line, polyline, polygon")]
+            .filter((d) => !d.closest("defs") && visible(d))
+            .every((d) => d.closest(LM)));
       if (css) {
         let slot: Element = node;
         while (slot.parentElement && !String(slot.className).split(/\s+/).includes("-mx-6")) slot = slot.parentElement;
         const inner = slot.querySelector(".map-fade-x");
         if (!inner) return ["no .map-fade-x mask"];
         for (let n: Element = inner; n !== slot && n.parentElement; n = n.parentElement)
-          for (const sib of [...n.parentElement.children]) if (sib !== n && visible(sib)) out.push(label(sib));
+          for (const sib of [...n.parentElement.children])
+            if (sib !== n && visible(sib) && !landmarksOnly(sib)) out.push(label(sib));
         return out;
       }
       const inner = node.querySelector('g[mask*="mask-h"]');
       if (!inner) return ["no mask-h group"];
       for (let n: Element = inner; n !== node && n.parentElement; n = n.parentElement)
         for (const sib of [...n.parentElement.children])
-          if (sib !== n && sib.tagName !== "defs" && sib.tagName !== "mask" && visible(sib)) out.push(label(sib));
+          if (sib !== n && sib.tagName !== "defs" && sib.tagName !== "mask" && visible(sib) && !landmarksOnly(sib))
+            out.push(label(sib));
       return out;
     }, CSS_MASK[kind]);
 }
@@ -449,6 +461,11 @@ async function featherProbe(page: Page, kind: Kind, paper: string, scheme: "ligh
     .first()
     .evaluate(
       (node, [ink, css]) => {
+        // Spec 066 decision 8: the landmark overlay (a sibling SVG outside the masks) would leak into the probe.
+        for (const lm of document.querySelectorAll(
+          '[data-testid="study.place.landmark"], [data-testid="study.place.landmarkMarker"], [data-testid="study.map.place"], [data-testid="study.map.placeMarker"]',
+        ))
+          (lm as SVGElement).style.visibility = "hidden";
         const hideOthers = (inner: Element, top: Element) => {
           for (let n: Element = inner; n !== top && n.parentElement; n = n.parentElement)
             for (const sib of [...n.parentElement.children])

@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, expectedSignedOut401, newUser, rest, shot, signIn, test, type User } from "./helpers";
 import { grab, rgbOf } from "./pixels";
+import { expectLandmarkUnits, expectLandmarksOnTop, expectSharedOpacity, expectSquareLandmarkOrder } from "./landmarks";
 
 // Spec 052 (QA 052d): a "where is it" map card (`ask` station, `transit.map.zoom`) is drawn on 051's zoomable map once
 // the network map is loaded (`study.map` = the place map's SVG, `data-value` "Zoom <n>%", `study.map.target`, names
@@ -270,17 +271,48 @@ async function expectNames(page: Page, station: string, browser: string, map: Tr
   if (MAC_FONTS && "subset" in want && want.subset) {
     for (const l of labels) expect.soft(want.labels, `${station}: label '${l}' not one of 049's`).toContain(l);
     expect.soft(labels.length, `${station}: no label drawn`).toBeGreaterThan(0);
-    expect.soft([...places].sort(), `${station} places`).toEqual([...want.places].sort());
     await expectLabelClearance(page, `${station} names (side ${side})`);
   } else if (MAC_FONTS) {
     expect.soft([...labels].sort(), `${station} labels`).toEqual([...want.labels].sort());
-    expect.soft([...places].sort(), `${station} places`).toEqual([...want.places].sort());
   } else {
     const offered = map.stations.slice(1).flatMap((s) => (s.name ? [s.name] : []));
-    const offeredPlaces = map.base.places.map((p) => p.name.toUpperCase());
     for (const l of labels) expect.soft(offered, `${station}: label '${l}' not offered`).toContain(l);
-    for (const p of places) expect.soft(offeredPlaces, `${station}: place '${p}' not offered`).toContain(p);
     if (want.labels.length) expect.soft(labels.length, `${station}: no label drawn`).toBeGreaterThan(0);
+  }
+  // Spec 066: landmarks are drawn whole (marker + name) and only clear of every dot, so the pre-066 uppercase sets
+  // (`places` above, kept for the record) are no longer asserted: every drawn landmark is one the card offers, by its
+  // served name (sentence case), and has its marker (AC 1, 3, 11).
+  const offeredPlaces = map.base.places.map((p) => p.name);
+  for (const p of places)
+    expect.soft(offeredPlaces, `${station}: place '${p}' not offered as served (066 AC 1)`).toContain(p);
+  note(`${station} landmarks (side ${side || "zoomable"})`, places.join(", ") || "none");
+  if (!zoomable) {
+    const frame = await mapSquare(page);
+    const scheme = (await page.evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches)) ? "dark" : "light";
+    const units = await expectLandmarkUnits(page, "square", frame, scheme, `${station} square`);
+    note(`${station} square landmark units`, units.lines.join("; ") || "none");
+    // AC 11: markers and names 24 px inside the square (names also in expectLabelClearance).
+    for (const l of units.geometry.landmarks)
+      for (const [part, b] of [
+        ["marker", l.marker],
+        ["name", l.label],
+      ] as const) {
+        const inset = Math.min(
+          b.x - frame.x,
+          b.y - frame.y,
+          frame.x + frame.width - b.x - b.width,
+          frame.y + frame.height - b.y - b.height,
+        );
+        expect
+          .soft(inset, `${station} square: ${l.name}'s ${part} ${inset.toFixed(1)} px from the edge (066 AC 11)`)
+          .toBeGreaterThanOrEqual(23.5);
+      }
+    // AC 4 (amended): the square keeps its pre-066 order: markers in the feather mask before the dots, names after it.
+    const order = await expectSquareLandmarkOrder(page, `${station} square`);
+    note(
+      `${station} square order`,
+      `${order.markers} markers before ${order.dots} dots, ${order.labels} names after the mask`,
+    );
   }
   const leaks = [...labels, ...places].filter((l) => l.toLowerCase().includes(station.toLowerCase()));
   expect.soft(leaks, `${station}: the asked station's name drawn on the map`).toEqual([]);
@@ -1439,4 +1471,78 @@ for (const scheme of ["light", "dark"] as const) {
       await capture("stationmap-pan-edge");
     });
   });
+}
+
+// Spec 066 AC 1 (the owner's complaint, feedback 6d284863): on Anvers's 052 map card (Paris line 2, front), Sacré-Cœur
+// is an ochre sentence-case name beside an ochre columns badge on its point; every landmark on the card is a named
+// marker clear of the dots with nothing in its name–badge gap (AC 9's invariant), on top and outside the edge mask
+// (AC 4), at one opacity with its name (AC 14), not a tap target (AC 13). Abbesses (line 12, Sacré-Cœur ≈ 30 px from
+// the ring): dropped or drawn away from the ring, either is correct; the same invariant. Lines 2 and 12 imported with
+// `neighbours` only. Shots: web-stationmap-landmark{,-abbesses}-<width>-<scheme>.png.
+for (const size of [{ width: 390, height: 844 }]) {
+  for (const scheme of ["light", "dark"] as const) {
+    test.describe(() => {
+      test.use({ viewport: size, deviceScaleFactor: 2, colorScheme: scheme, allowConsole: webkitShot });
+
+      test(`map_landmarks_${size.width}_${scheme}: Anvers's Sacré-Cœur has its badge; Abbesses; every landmark a named marker clear of dots (066 AC 1, 4, 9, 13, 14)`, async ({
+        page,
+        browserName,
+      }) => {
+        test.setTimeout(150_000);
+        const user = await importParis({ network: "Paris metro", angles: ["neighbours"], lines: ["2", "12"] });
+        await signIn(page, user);
+        for (const [station, state] of [
+          ["Anvers", "stationmap-landmark"],
+          ["Abbesses", "stationmap-landmark-abbesses"],
+        ] as const) {
+          await cardFor(page, user, station);
+          await page.waitForTimeout(600);
+          const frame = await mapSquare(page);
+          const units = await expectLandmarkUnits(page, "place", frame, scheme, station);
+          await expectLandmarksOnTop(page, "place", false, station);
+          const opacity = expectSharedOpacity(units.geometry, 40, station);
+          note(`066 ${station} ${browserName} ${scheme} (${await zoomOf(page)} %)`, units.lines.join("; ") || "none");
+          note(`066 ${station} opacity`, opacity.join("; ") || "none");
+          const names = units.geometry.landmarks.map((l) => l.name);
+          if (station === "Anvers") {
+            expect(names, "Anvers: Sacré-Cœur not drawn with its marker (066 AC 1)").toContain("Sacré-Cœur");
+            const sc = units.geometry.landmarks.find((l) => l.name === "Sacré-Cœur")!;
+            expect.soft(sc.labelOpacity, "Anvers: Sacré-Cœur faded").toBeGreaterThan(0.99);
+          } else {
+            const target = (await id(page, "study.map.target").boundingBox())!;
+            const sc = units.geometry.landmarks.find((l) => l.name === "Sacré-Cœur");
+            if (sc) {
+              const t = { x: target.x + target.width / 2, y: target.y + target.height / 2 };
+              const m = { x: sc.marker.x + 8, y: sc.marker.y + 8 };
+              const lc = { x: sc.label.x + sc.label.width / 2, y: sc.label.y + sc.label.height / 2 };
+              const away = (lc.x - m.x) * (m.x - t.x) + (lc.y - m.y) * (m.y - t.y) >= 0;
+              note(
+                "066 Abbesses Sacré-Cœur",
+                `drawn, marker ${Math.hypot(m.x - t.x, m.y - t.y).toFixed(1)} px from the ring centre, name ${away ? "away from" : "towards"} the ring`,
+              );
+              expect.soft(away, "Abbesses: Sacré-Cœur's name faces the ring").toBe(true);
+            } else note("066 Abbesses Sacré-Cœur", "dropped");
+          }
+          await expectNoPlacesUppercased(page);
+          await shot(page, browserName, `web-${state}-${size.width}-${scheme}`);
+        }
+      });
+    });
+  }
+}
+
+/** AC 1: no landmark name on the page is uppercased, by text or by CSS. */
+async function expectNoPlacesUppercased(page: Page) {
+  const bad = await page
+    .locator('[data-testid="study.place.landmark"], [data-testid="study.map.place"]')
+    .evaluateAll((nodes) =>
+      nodes
+        .filter(
+          (n) =>
+            getComputedStyle(n).textTransform === "uppercase" ||
+            (n.textContent!.trim().length > 3 && n.textContent!.trim() === n.textContent!.trim().toUpperCase()),
+        )
+        .map((n) => n.textContent!.trim()),
+    );
+  expect.soft(bad, "uppercased landmark names (066 AC 1)").toEqual([]);
 }
