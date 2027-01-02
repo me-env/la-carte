@@ -296,11 +296,13 @@ public struct StudyView: View {
   @ViewBuilder private var screen: some View {
     switch store.phase {
     case .loading:
-      centeredMessage { Color.clear }
+      loading
 
     case .studying:
       if let card = store.cards.first {
         StudyCardView(store: store, card: card, givenRating: nil)
+      } else {
+        loading
       }
 
     case let .caughtUp(nextDue):
@@ -317,7 +319,10 @@ public struct StudyView: View {
     case .offline:
       centeredMessage {
         VStack(spacing: Theme.Spacing.m) {
-          message("Can't reach your deck")
+          LaCarteLogo()
+            .frame(width: 64, height: 64)
+            .accessibilityIdentifier("study.offlineLogo")
+          message(store.isNoConnection ? "No internet connection" : "Can't reach your deck")
           CircleIconButton("arrow.clockwise", accessibilityLabel: "Retry") {
             store.send(.retryButtonTapped)
           }
@@ -328,6 +333,11 @@ public struct StudyView: View {
     case .notSetUp, .unauthorized:
       centeredMessage { message("Sign in to get your deck.") }
     }
+  }
+
+  /// Nothing for 2 s, then a system spinner (spec 067 decision 4).
+  private var loading: some View {
+    centeredMessage { DelayedProgress().accessibilityIdentifier("study.loading") }
   }
 
   private func message(_ text: String) -> some View {

@@ -14,15 +14,15 @@ public struct CardPhoto: View {
 
   let url: URL?
   let style: Style
-  let onFailure: (() -> Void)?
+  let onFailure: ((any Error) -> Void)?
 
   @State private var image: Image?
   @State private var failed = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-  /// `onFailure` runs when `url` can't be loaded (never for a missing URL).
-  public init(url: URL?, style: Style, onFailure: (() -> Void)? = nil) {
+  /// `onFailure` runs with the error when `url` can't be loaded (never for a missing URL).
+  public init(url: URL?, style: Style, onFailure: ((any Error) -> Void)? = nil) {
     self.url = url
     self.style = style
     self.onFailure = onFailure
@@ -63,7 +63,7 @@ public struct CardPhoto: View {
     } catch {
       guard !Task.isCancelled else { return }
       failed = true
-      onFailure?()
+      onFailure?(error)
     }
   }
 

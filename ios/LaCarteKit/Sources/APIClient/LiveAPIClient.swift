@@ -5,6 +5,10 @@ extension APIClient: DependencyKey {
   /// Info.plist key of the app and the widget carrying the build setting `LA_CARTE_DEFAULT_API_URL` (spec 030c).
   static let defaultURLKey = "LaCarteDefaultAPIURL"
 
+  /// Seconds without data before an app request gives up: a stalled network reaches the offline screen in seconds,
+  /// not after URLSession's 60 s default (spec 067 decision 2).
+  public static let requestTimeout: TimeInterval = 10
+
   /// Launch environment (set by UI tests, or in the Xcode scheme):
   /// - `LA_CARTE_API=mock`      → in-memory deck seeded with `[Card].fixtures` (deterministic screenshots)
   /// - `LA_CARTE_API=mock-notes` → in-memory deck seeded with `[Note].fixtures` (several directions, a person)
@@ -96,18 +100,19 @@ extension APIClient: DependencyKey {
 
   /// The app's client on `baseURL`, signed in as spec 030c decision 5 says: launch env token > session > the legacy
   /// `api-token`. Shares the process's `SessionStore`, so a refresh is never run twice. `trace` nil: requests go out
-  /// untraced (the activity uploader's own client, spec 060).
+  /// untraced (the activity uploader's own client, spec 060). `timeout` nil: the session's own (the uploader's).
   public static func live(
     environment: [String: String],
     baseURL: @escaping @Sendable () -> URL?,
     load: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse) = {
       try await URLSession.shared.data(for: $0)
     },
-    trace: RequestTrace? = .shared
+    trace: RequestTrace? = .shared,
+    timeout: TimeInterval? = requestTimeout
   ) -> APIClient {
     .live(
       baseURL: baseURL, credentials: .app(environment: environment, sessions: .live, legacy: .apiToken), load: load,
-      trace: trace
+      trace: trace, timeout: timeout
     )
   }
 
@@ -159,9 +164,10 @@ extension APIClient: DependencyKey {
     load: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse) = {
       try await URLSession.shared.data(for: $0)
     },
-    trace: RequestTrace? = .shared
+    trace: RequestTrace? = .shared,
+    timeout: TimeInterval? = nil
   ) -> APIClient {
-    let http = HTTP(baseURL: baseURL, credentials: credentials, load: load, trace: trace)
+    let http = HTTP(baseURL: baseURL, credentials: credentials, load: load, trace: trace, timeout: timeout)
     return APIClient(
       dueCards: { limit in
         try await (http.send("GET", "cards/due", query: ["limit": "\(limit)"]) as KnownTypes<Card>).elements
@@ -295,6 +301,8 @@ struct HTTP: Sendable {
   let credentials: Credentials
   let load: @Sendable (URLRequest) async throws -> (Data, URLResponse)
   let trace: RequestTrace?
+  /// The request's idle timeout; nil keeps the session's.
+  let timeout: TimeInterval?
 
   func send<Response: Decodable>(
     _ method: String,
@@ -329,6 +337,7 @@ struct HTTP: Sendable {
     }
     var request = URLRequest(url: url)
     request.httpMethod = method
+    if let timeout { request.timeoutInterval = timeout }
     if let body {
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
       request.httpBody = try JSONEncoder().encode(body)
@@ -383,6 +392,19 @@ struct HTTP: Sendable {
     } catch {
       report(status: 0, error: (error as? URLError)?.code ?? (error is CancellationError ? .cancelled : .unknown))
       throw error
+    }
+  }
+}
+
+extension URLError.Code {
+  /// The phone has no usable network, as opposed to a server that can't be reached (spec 067 decision 3). `timedOut`
+  /// counts: on a phone a stalled network is far more likely than a stalled server.
+  public var isNoConnection: Bool {
+    switch self {
+    case .notConnectedToInternet, .networkConnectionLost, .timedOut, .dataNotAllowed, .internationalRoamingOff,
+      .cannotFindHost, .dnsLookupFailed:
+      true
+    default: false
     }
   }
 }

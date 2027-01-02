@@ -200,6 +200,7 @@ struct StudyStaleOfflineTests {
     await clock.advance(by: .seconds(1))
     await store.receive(\.queueResponse) {
       $0.phase = .offline
+      $0.isNoConnection = true
     }
     #expect(loads.value == 2)
     #expect(logged.value.filter(\.isAPIError) == [.failed(.queue, URLError(.networkConnectionLost))])
@@ -233,6 +234,7 @@ struct StudyStaleOfflineTests {
       await store.send(.onAppear)
       await store.receive(\.queueResponse) {
         $0.phase = .offline
+        $0.isNoConnection = error is URLError
       }
       await clock.advance(by: .seconds(5))
       #expect(loads.value == 1)
@@ -266,6 +268,7 @@ struct StudyStaleOfflineTests {
     await store.receive(\.reviewResponse) {
       $0.isReviewing = false
       $0.phase = .offline
+      $0.isNoConnection = true
     }
     #expect(reviews.value == 1)
     await store.send(.scenePhaseChanged(.background)) {

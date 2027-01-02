@@ -424,7 +424,9 @@ struct StudyInstantFrameTests {
     #expect(snapshot?.cards.first?.back == "lasting a moment")
     await store.receive(\.editSaveResponse)
 
-    await store.send(.photoLoadFailed(cardID: cards[2].id, url: "https://example.com/x.jpg", side: .front))
+    await store.send(
+      .photoLoadFailed(cardID: cards[2].id, url: "https://example.com/x.jpg", side: .front, isNoConnection: false)
+    )
     #expect(snapshot?.cards == [])
     await store.skipInFlightEffects()
   }

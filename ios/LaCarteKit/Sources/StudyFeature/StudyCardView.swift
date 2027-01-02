@@ -1097,9 +1097,11 @@ struct StudyCardView: View {
   /// The photo at its public URL, centred; a failed load is reported for its side (spec 014d).
   private func photo(of card: Card, side: StudyFeature.State.Field) -> some View {
     let url = card.fields[Card.photoField] ?? ""
-    return CardPhoto(url: URL(string: url), style: .card) {
+    return CardPhoto(url: URL(string: url), style: .card) { error in
       // Only the live card reports a broken photo (spec 015).
-      if !isPast { store.send(.photoLoadFailed(cardID: card.id, url: url, side: side)) }
+      guard !isPast else { return }
+      let isNoConnection = (error as? URLError)?.code.isNoConnection == true
+      store.send(.photoLoadFailed(cardID: card.id, url: url, side: side, isNoConnection: isNoConnection))
     }
     .accessibilityIdentifier("study.photo")
   }

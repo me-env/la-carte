@@ -19,6 +19,8 @@ public struct StudyFeature {
     var revealedAt: Date?
     var isReviewing = false
     var phase: Phase = .loading
+    /// The last failure was the phone's missing network, not the server (spec 067): read only while `.offline`.
+    var isNoConnection = false
     var editing: Field?
     var draft = ""
     var isSavingEdit = false
@@ -266,7 +268,7 @@ public struct StudyFeature {
     case brokenPhotoReportResponse(Result<Void, any Error>, cardID: Card.ID)
     case noticeExpired
     /// A photo on the card couldn't be loaded (error or 10 s timeout); `side` is where it shows.
-    case photoLoadFailed(cardID: Card.ID, url: String, side: State.Field)
+    case photoLoadFailed(cardID: Card.ID, url: String, side: State.Field, isNoConnection: Bool)
     case curves(CurvesFeature.Action)
     case delegate(Delegate)
 
@@ -622,6 +624,7 @@ public struct StudyFeature {
         state.releasedRating = nil
         guard (error as? APIError)?.isUnauthorized != true else { return unauthorized(&state) }
         state.phase = .offline
+        state.isNoConnection = (error as? URLError)?.code.isNoConnection == true
         return armAutoRefresh(state)
 
       case let .rerateResponse(.success(reviewed), cardID, rating):
@@ -746,7 +749,9 @@ public struct StudyFeature {
         if state.notice != .failed { state.notice = nil }
         return .none
 
-      case let .photoLoadFailed(cardID, url, side):
+      case let .photoLoadFailed(cardID, url, side, isNoConnection):
+        // A missing network is not a broken photo: the card stays, with its placeholder (spec 067 decision 5).
+        guard !isNoConnection else { return .none }
         // A broken answer photo leaves the card studyable; a broken prompt can't be asked, so it's skipped.
         if side == .front, state.cards.first?.id == cardID {
           state.cards.removeFirst()
