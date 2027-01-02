@@ -44,8 +44,15 @@ describe("loading", () => {
 
   it("is offline on a network failure and still signed in (AC 7)", async () => {
     const { store, env } = await loaded({ cards: [new ApiError("offline")] });
-    expect(store.phase).toEqual({ kind: "offline" });
+    expect(store.phase).toEqual({ kind: "offline", noConnection: false });
     expect(env.onSignedOut).not.toHaveBeenCalled();
+  });
+
+  it("says why it is offline: no connection, or the server (spec 067 AC 14)", async () => {
+    const noNetwork = await loaded({ cards: [new ApiError("noConnection")] });
+    expect(noNetwork.store.phase).toEqual({ kind: "offline", noConnection: true });
+    const serverDown = await loaded({ cards: [new ApiError("failed")] });
+    expect(serverDown.store.phase).toEqual({ kind: "offline", noConnection: false });
   });
 
   it("signs out when the session is gone (AC 7)", async () => {
@@ -102,7 +109,7 @@ describe("reveal and rate (ACs 9, 11, 12)", () => {
     store.reveal();
     store.rate("good");
     await settle();
-    expect(store.phase).toEqual({ kind: "offline" });
+    expect(store.phase).toEqual({ kind: "offline", noConnection: false });
     expect(store.isReviewing).toBe(false);
   });
 
@@ -446,6 +453,17 @@ describe("person photos (AC 15)", () => {
     expect(api.reportCard).toHaveBeenCalledExactlyOnceWith("p", "broken_photo", "https://example.com/ada.jpg");
     expect(store.card?.id).toBe("b");
     expect(store.notice).toBeNull();
+  });
+
+  it("a photo failing without a network neither skips nor reports the card (spec 067 AC 15)", async () => {
+    const { store, api } = await loaded({ cards: [[personCard("p"), basicCard("b")]] });
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    store.photoFailed("p", "https://example.com/ada.jpg", "front");
+    await settle();
+    onLine.mockRestore();
+    expect(api.reportCard).not.toHaveBeenCalled();
+    expect(store.card?.id).toBe("p");
+    expect(store.phase).toEqual({ kind: "studying" });
   });
 
   it("a broken answer photo keeps the card studyable", async () => {

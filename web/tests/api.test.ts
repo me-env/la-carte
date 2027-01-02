@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import { analyticsConfig, ApiError, createApi } from "../src/lib/api";
 import type { RefreshResult } from "../src/lib/session";
 
-type Answer = Response | Error;
+type Answer = Response | Error | DOMException;
 
 function setup(answers: Answer[], refreshes: RefreshResult[] = ["ok"]) {
   let token = 1;
@@ -24,12 +24,13 @@ function setup(answers: Answer[], refreshes: RefreshResult[] = ["ok"]) {
   };
   const fetch = vi.fn(async () => {
     const answer = answers.shift()!;
-    if (answer instanceof Error) throw answer;
-    return answer;
+    if (answer instanceof Response) return answer;
+    throw answer;
   });
   return { api: createApi(fetch as unknown as typeof globalThis.fetch, session), fetch, session };
 }
 
+const timedOutError = () => new DOMException("The operation timed out.", "TimeoutError");
 const ok = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const status = (code: number, body?: unknown) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status: code });
@@ -233,6 +234,92 @@ describe("api", () => {
     session.accessToken.mockResolvedValueOnce({ failed: "signedOut" } as never);
     expect(await kind(api.dueCards())).toBe("unauthorized");
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("request timeout and no connection (spec 067 AC 14)", () => {
+  it("gives up after 10 s without an answer: no connection", async () => {
+    // The timeout fired: the signal is aborted with a TimeoutError, which Chrome's fetch rejects with.
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => AbortSignal.abort(timedOutError()));
+    try {
+      const { api, fetch } = setup([timedOutError()]);
+      expect(await kind(api.dueCards())).toBe("noConnection");
+      expect(timeout).toHaveBeenCalledExactlyOnceWith(10_000);
+      const [, init] = (fetch.mock.calls as unknown as [string, RequestInit][])[0]!;
+      expect(init.signal).toBe(timeout.mock.results[0]!.value);
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
+  it("times every request but the Anki import", async () => {
+    const { api, fetch } = setup([ok([]), ok({}), ok({})]);
+    await api.dueCards();
+    await api.me();
+    await api.importAnki(new Blob(["x"]), true);
+    const signals = (fetch.mock.calls as unknown as [string, RequestInit][]).map(([, init]) => init.signal);
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
+    expect(signals[1]).toBeInstanceOf(AbortSignal);
+    expect(signals[2]).toBeUndefined();
+  });
+
+  it("a transport failure is no connection while the browser is offline, offline otherwise; a 5xx is failed", async () => {
+    const onLine = vi.spyOn(navigator, "onLine", "get");
+    try {
+      onLine.mockReturnValue(false);
+      expect(await kind(setup([new TypeError("Failed to fetch")]).api.dueCards())).toBe("noConnection");
+      const noToken = setup([]);
+      noToken.session.accessToken.mockResolvedValueOnce({ failed: "offline" } as never);
+      expect(await kind(noToken.api.dueCards())).toBe("noConnection");
+      onLine.mockReturnValue(true);
+      expect(await kind(setup([new TypeError("Failed to fetch")]).api.dueCards())).toBe("offline");
+      expect(await kind(setup([status(503)]).api.dueCards())).toBe("failed");
+    } finally {
+      onLine.mockRestore();
+    }
+  });
+});
+
+describe("a timeout WebKit reports as an AbortError (spec 067 AC 6)", () => {
+  // WebKit rejects the fetch (or its body read) with "AbortError: Fetch is aborted"; the signal's reason is the timeout.
+  const aborted = () => new DOMException("Fetch is aborted", "AbortError");
+
+  it("is no connection, for the request and for its body; an abort without a timeout depends on navigator.onLine", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    const onLine = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+    try {
+      timeout.mockImplementation(() => AbortSignal.abort(timedOutError()));
+      expect(await kind(setup([aborted()]).api.dueCards())).toBe("noConnection");
+      const stalledBody = new Response("[]");
+      vi.spyOn(stalledBody, "json").mockRejectedValue(aborted());
+      expect(await kind(setup([stalledBody]).api.dueCards())).toBe("noConnection");
+
+      timeout.mockRestore();
+      expect(await kind(setup([aborted()]).api.dueCards())).toBe("offline");
+    } finally {
+      timeout.mockRestore();
+      onLine.mockRestore();
+    }
+  });
+
+  it("the session's timed-out refresh is no connection", async () => {
+    const { api, session } = setup([]);
+    session.accessToken.mockResolvedValueOnce({ failed: "offline", timedOut: true } as never);
+    expect(await kind(api.dueCards())).toBe("noConnection");
+  });
+});
+
+describe("a body that stops arriving (spec 067 AC 14)", () => {
+  it("is no connection when the read times out; a body that isn't JSON still throws as is", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => AbortSignal.abort(timedOutError()));
+    try {
+      const stalledBody = new Response("[]");
+      vi.spyOn(stalledBody, "json").mockRejectedValue(timedOutError());
+      expect(await kind(setup([stalledBody]).api.dueCards())).toBe("noConnection");
+    } finally {
+      timeout.mockRestore();
+    }
+    expect(await kind(setup([new Response("not json")]).api.dueCards())).toMatch(/^SyntaxError/);
   });
 });
 

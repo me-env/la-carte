@@ -9,6 +9,7 @@
   import CardFace from "./CardFace.svelte";
   import Counter from "./Counter.svelte";
   import IconButton from "./IconButton.svelte";
+  import LoadingMark from "./LoadingMark.svelte";
   import Logo from "./Logo.svelte";
   import RatingRow from "./RatingRow.svelte";
   import ReportMenu from "./ReportMenu.svelte";
@@ -38,8 +39,6 @@
   const ratingKeys = new RatingKeys();
   let heldArrow = $state<Rating | null>(null);
   let shortcutsOpen = $state(false);
-  /** Loading shows nothing for 0.5 s, then the loading mark (009c #4). */
-  let showLoadingMark = $state(false);
 
   onMount(() => store.load());
 
@@ -84,13 +83,6 @@
   $effect(() => () => {
     clearTimeout(retargetTimer);
     if (held && app) letGo(app, false);
-  });
-
-  $effect(() => {
-    showLoadingMark = false;
-    if (store.phase.kind !== "loading") return;
-    const timer = setTimeout(() => (showLoadingMark = true), 500);
-    return () => clearTimeout(timer);
   });
 
   // A new card, a reveal or going back or forward drops a held key, so its keyup can't rate another card
@@ -305,10 +297,13 @@
             {:else if store.phase.kind === "empty"}
               {@render message("No cards yet", "Ask your agent to add some")}
             {:else if store.phase.kind === "offline"}
-              {@render message("Can't reach your deck")}
+              <div role="img" aria-label="Alfred la Carte" data-testid="study.offlineLogo">
+                <Logo variant="still" class="size-16" />
+              </div>
+              {@render message(store.phase.noConnection ? "No internet connection" : "Can't reach your deck")}
               <IconButton icon="retry" label="Retry" testid="study.retry" onclick={() => store.retry()} />
-            {:else if store.phase.kind === "loading" && showLoadingMark}
-              <Logo variant="loading" class="size-16" />
+            {:else if store.phase.kind === "loading"}
+              <LoadingMark />
             {/if}
           </div>
         </main>

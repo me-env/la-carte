@@ -123,7 +123,8 @@ extension ActivityClient: DependencyKey {
       environment: environment,
       baseURL: { activityURL ?? APIClient.serverURL(environment: environment) },
       load: { try await session.data(for: $0) },
-      trace: nil
+      trace: nil,
+      timeout: nil
     )
   }
 }

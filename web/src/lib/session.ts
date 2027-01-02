@@ -3,6 +3,7 @@
 // promise in flight) and serialized across tabs with the Web Locks API, so two tabs never present the same rotated
 // cookie (which would revoke the family).
 
+import { requestTimeout, timedOut } from "./api";
 import { challenge, makeState, makeVerifier } from "./pkce";
 import type { SessionToken } from "./types";
 
@@ -20,8 +21,9 @@ export interface SessionDeps {
 }
 
 export interface Session {
-  /** A valid access token (refreshed when it expires within 60 s), or why the refresh couldn't give one. */
-  accessToken(): Promise<{ token: string } | { failed: "signedOut" | "offline" }>;
+  /** A valid access token (refreshed when it expires within 60 s), or why the refresh couldn't give one (`timedOut`:
+   *  the refresh got no answer within 10 s). */
+  accessToken(): Promise<{ token: string } | { failed: "signedOut" } | { failed: "offline"; timedOut: boolean }>;
   /** Rotates the cookie for a new access token. Concurrent calls share one request. */
   refresh(): Promise<RefreshResult>;
   /** `POST /oauth/session`: the callback's code for the first access token (and the cookie). */
@@ -36,24 +38,46 @@ const lockName = "la-carte-refresh";
 export function createSession({ fetch, locks, now = Date.now }: SessionDeps): Session {
   let token: { value: string; expiresAt: number } | null = null;
   let inFlight: Promise<RefreshResult> | null = null;
+  /** The last refresh, when it got no answer: whether it timed out, and whether it is still this task's. */
+  let unanswered: { timedOut: boolean; thisTask: boolean } | null = null;
 
   function store(body: SessionToken) {
     token = { value: body.access_token, expiresAt: now() + body.expires_in * 1000 };
   }
 
-  async function post(path: string, init: RequestInit): Promise<Response | null> {
+  /** The response (null: no answer, a 10 s timeout included, spec 067 decision 2) and the signal that timed it. */
+  async function send(path: string, init: RequestInit): Promise<{ response: Response | null; signal: AbortSignal }> {
+    const signal = AbortSignal.timeout(requestTimeout);
     try {
-      return await fetch(path, { ...init, credentials: "same-origin", cache: "no-store" });
+      return {
+        response: await fetch(path, { ...init, credentials: "same-origin", cache: "no-store", signal }),
+        signal,
+      };
     } catch {
-      return null;
+      return { response: null, signal };
     }
   }
 
+  /** Records a request that got no answer. Calls made in the same task (the launch refresh, then Study's first load)
+   *  are told so rather than waiting 10 s more; any later call, a Retry included, tries again (spec 067 AC 6, 7). */
+  function noAnswer(signal: AbortSignal): "offline" {
+    const failure = { timedOut: timedOut(signal), thisTask: true };
+    unanswered = failure;
+    setTimeout(() => (failure.thisTask = false));
+    return "offline";
+  }
+
   async function rotate(): Promise<RefreshResult> {
-    const response = await post("/oauth/session/refresh", { method: "POST" });
-    if (!response) return "offline";
+    const { response, signal } = await send("/oauth/session/refresh", { method: "POST" });
+    if (!response) return noAnswer(signal);
+    unanswered = null;
     if (response.ok) {
-      store((await response.json()) as SessionToken);
+      try {
+        store((await response.json()) as SessionToken);
+      } catch {
+        // The body stalled past the timeout, or isn't JSON (a captive portal's page): no answer either.
+        return noAnswer(signal);
+      }
       return "ok";
     }
     // Refused (401 a dead cookie; 400/403 a request this server won't take, e.g. another origin): sign in again.
@@ -74,25 +98,32 @@ export function createSession({ fetch, locks, now = Date.now }: SessionDeps): Se
   return {
     async accessToken() {
       if (token && token.expiresAt - now() > refreshMargin) return { token: token.value };
-      const result = await refresh();
+      // In the task where a refresh got no answer (the launch's), another would only wait 10 s more: report that one.
+      const result = unanswered?.thisTask ? "offline" : await refresh();
       if (result === "ok" && token) return { token: token.value };
-      return { failed: result === "offline" ? "offline" : "signedOut" };
+      if (result !== "offline") return { failed: "signedOut" };
+      return { failed: "offline", timedOut: unanswered?.timedOut ?? false };
     },
     refresh,
     async exchange(code, verifier) {
-      const response = await post("/oauth/session", {
+      const { response, signal } = await send("/oauth/session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code, code_verifier: verifier }),
       });
       if (!response?.ok) return false;
-      store((await response.json()) as SessionToken);
+      try {
+        store((await response.json()) as SessionToken);
+      } catch {
+        noAnswer(signal);
+        return false;
+      }
       return true;
     },
     async signOut() {
       // A refresh landing after the DELETE would store a token again: let it land first, then drop the token.
       if (inFlight) await inFlight.catch(() => undefined);
-      await post("/oauth/session", { method: "DELETE" });
+      await send("/oauth/session", { method: "DELETE" });
       token = null;
     },
   };

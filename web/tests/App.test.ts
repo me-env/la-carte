@@ -6,7 +6,10 @@ import { createApi } from "../src/lib/api";
 import { createSession } from "../src/lib/session";
 import { settle } from "./fakes";
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 
 /** The app over the real session and api, every request answered by `respond`. */
 async function start(respond: () => Response) {
@@ -33,5 +36,20 @@ describe("App", () => {
     await start(() => new Response(JSON.stringify({ error: "access_denied" }), { status: 403 }));
     expect(screen.getByTestId("signIn.apple")).toBeTruthy();
     expect(screen.queryByTestId("study.message")).toBeNull();
+  });
+
+  it("shows nothing for 2 s of a pending launch refresh, then the loading mark (spec 067 ACs 6, 8-10)", async () => {
+    vi.useFakeTimers();
+    history.replaceState(null, "", "/app/");
+    const fetch = vi.fn(() => new Promise<Response>(() => {})) as unknown as typeof globalThis.fetch;
+    const session = createSession({ fetch });
+    render(App, { session, api: createApi(fetch, session) });
+    await vi.advanceTimersByTimeAsync(1_900);
+    expect(screen.queryByTestId("study.loading")).toBeNull();
+    expect(document.querySelector("svg")).toBeNull();
+    await vi.advanceTimersByTimeAsync(100);
+    const mark = screen.getByTestId("study.loading");
+    expect(mark.querySelector("svg")?.getAttribute("class")).toContain("animate-pulse-mark");
+    expect(fetch).toHaveBeenCalledOnce();
   });
 });

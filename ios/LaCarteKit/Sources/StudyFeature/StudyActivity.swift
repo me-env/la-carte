@@ -157,7 +157,7 @@ extension StudyFeature {
       events.append(.reportSent(cardID: cardID, reason: trail.reportReason ?? .other))
     case let .reportResponse(.failure(error), cardID):
       events.append(.failed(.report, cardID: cardID, error))
-    case let .photoLoadFailed(cardID, _, side):
+    case let .photoLoadFailed(cardID, _, side, _):
       events.append(.photoFailed(cardID: cardID, side: side == .front ? .front : .back))
     case let .brokenPhotoReportResponse(.success, cardID):
       events.append(.reportSent(cardID: cardID, reason: .brokenPhoto))
