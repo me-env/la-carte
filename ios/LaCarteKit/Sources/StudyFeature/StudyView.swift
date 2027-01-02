@@ -337,7 +337,7 @@ public struct StudyView: View {
 
   /// Nothing for 2 s, then a system spinner (spec 067 decision 4).
   private var loading: some View {
-    centeredMessage { DelayedProgress().accessibilityIdentifier("study.loading") }
+    centeredMessage { DelayedProgress(accessibilityIdentifier: "study.loading") }
   }
 
   private func message(_ text: String) -> some View {
