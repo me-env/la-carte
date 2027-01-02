@@ -16,6 +16,7 @@
   import AccessTokens from "./components/AccessTokens.svelte";
   import AnkiImport from "./components/AnkiImport.svelte";
   import Deck from "./components/Deck.svelte";
+  import LoadingMark from "./components/LoadingMark.svelte";
   import NoteEditor from "./components/NoteEditor.svelte";
   import Settings from "./components/Settings.svelte";
   import Shell, { type Section } from "./components/Shell.svelte";
@@ -301,7 +302,10 @@
   });
 </script>
 
-{#if auth.kind === "signedOut"}
+{#if auth.kind === "unknown"}
+  <!-- The launch session refresh: nothing for 2 s, then the loading mark where Study shows it (spec 067 AC 6). -->
+  <main class="grid h-dvh place-items-center px-6"><div class="mb-12"><LoadingMark /></div></main>
+{:else if auth.kind === "signedOut"}
   <SignIn message={auth.message} onSignIn={signIn} />
 {:else if auth.kind === "signedIn" && study && deck && wide}
   <Shell
