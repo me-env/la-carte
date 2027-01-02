@@ -7,14 +7,19 @@ public struct DelayedProgress: View {
 
   @State private var isShown = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  private let accessibilityIdentifier: String
 
-  public init() {}
+  /// The identifier goes on the spinner only, so a UI test sees it exactly when the spinner shows.
+  public init(accessibilityIdentifier: String) {
+    self.accessibilityIdentifier = accessibilityIdentifier
+  }
 
   public var body: some View {
     Color.clear
       .overlay {
         if isShown {
           ProgressView()
+            .accessibilityIdentifier(accessibilityIdentifier)
             .transition(.opacity)
         }
       }
@@ -26,6 +31,6 @@ public struct DelayedProgress: View {
 }
 
 #Preview {
-  DelayedProgress()
+  DelayedProgress(accessibilityIdentifier: "preview.loading")
     .background(Theme.background)
 }

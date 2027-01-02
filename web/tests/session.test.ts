@@ -104,7 +104,7 @@ describe("session", () => {
       },
     });
     expect(await offline.refresh()).toBe("offline");
-    expect(await offline.accessToken()).toEqual({ failed: "offline", error: new TypeError("Failed to fetch") });
+    expect(await offline.accessToken()).toEqual({ failed: "offline", timedOut: false });
   });
 
   it("signs out on a refused refresh (403 from another origin), with a warning; 5xx and 429 stay offline", async () => {
@@ -204,11 +204,55 @@ describe("a stalled network (spec 067 decision 2, AC 6)", () => {
       await vi.advanceTimersByTimeAsync(1_000);
       const retry = session.accessToken();
       await vi.advanceTimersByTimeAsync(10_000);
-      expect(await retry).toEqual({ failed: "offline", error: timedOut() });
+      expect(await retry).toEqual({ failed: "offline", timedOut: true });
       expect(fetch).toHaveBeenCalledTimes(2);
     } finally {
       timeouts.mockRestore();
       vi.useRealTimers();
+    }
+  });
+
+  it("a quick Retry right after the launch's failure tries again (AC 7)", async () => {
+    vi.useFakeTimers();
+    const timeouts = fakeTimeouts();
+    try {
+      let apiBack = false;
+      const stall = stalled();
+      const fetch = vi.fn((path: string | URL | Request, init?: RequestInit) =>
+        apiBack ? Promise.resolve(json(200, tokenBody(1))) : stall(path, init),
+      );
+      const session = createSession({ fetch: fetch as unknown as typeof globalThis.fetch });
+      const launch = session.refresh();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await launch).toBe("offline");
+
+      // The offline screen shows about 0.4 s later; the API is back and the user taps Retry at once.
+      apiBack = true;
+      await vi.advanceTimersByTimeAsync(400);
+      expect(await session.accessToken()).toEqual({ token: "at-1" });
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      timeouts.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("a timeout WebKit reports as an AbortError is still a timeout: the signal says so (AC 6)", async () => {
+    // WebKit rejects the fetch (or its body read) with "AbortError: Fetch is aborted", the signal's reason is the timeout.
+    const aborted = () => new DOMException("Fetch is aborted", "AbortError");
+    const timeouts = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => AbortSignal.abort(timedOut()));
+    try {
+      const session = createSession({ fetch: () => Promise.reject(aborted()) });
+      expect(await session.refresh()).toBe("offline");
+      expect(await session.accessToken()).toEqual({ failed: "offline", timedOut: true });
+
+      const stalledBody = json(200, tokenBody(1));
+      vi.spyOn(stalledBody, "json").mockRejectedValue(aborted());
+      const slow = createSession({ fetch: async () => stalledBody });
+      expect(await slow.refresh()).toBe("offline");
+      expect(await slow.accessToken()).toEqual({ failed: "offline", timedOut: true });
+    } finally {
+      timeouts.mockRestore();
     }
   });
 
@@ -220,7 +264,8 @@ describe("a stalled network (spec 067 decision 2, AC 6)", () => {
     };
     const session = createSession({ fetch: async () => stalledBody() });
     expect(await session.refresh()).toBe("offline");
-    expect(await session.accessToken()).toEqual({ failed: "offline", error: timedOut() });
+    // A body that errs before the 10 s (not JSON) got no answer, but didn't time out.
+    expect(await session.accessToken()).toEqual({ failed: "offline", timedOut: false });
     expect(await session.exchange("the-code", "the-verifier")).toBe(false);
 
     const portal = createSession({ fetch: async () => new Response("<html>Sign in to Wi-Fi</html>", { status: 200 }) });
