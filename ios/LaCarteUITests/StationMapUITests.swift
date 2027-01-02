@@ -281,6 +281,65 @@ final class StationMapUITests: XCTestCase {
     app.terminate()
   }
 
+  // MARK: - Spec 066: landmark markers (live, light + dark)
+
+  /// Spec 066 AC 1 (the owner's complaint, feedback 6d284863): Paris lines 2 and 12 imported into the empty e2e API
+  /// (`neighbours` only), the due queue reviewed over REST until Anvers's map card is first, then Abbesses's. Each
+  /// front is shot in light and dark: "Sacré-Cœur" must be an ochre sentence-case name beside an ochre columns badge
+  /// on its point (Anvers), and on Abbesses it is dropped or drawn away from the ring. Landmarks are drawn in a Canvas
+  /// (no elements): QA measures the shots (`qa/tools/landmark-check.py`). The network is removed again (net zero).
+  @MainActor
+  func testStationMap_landmarks_liveAPI() throws {
+    guard let url = ProcessInfo.processInfo.environment["LA_CARTE_EMPTY_API_URL"], !url.isEmpty else {
+      throw XCTSkip("LA_CARTE_EMPTY_API_URL not set — run scripts/e2e.sh")
+    }
+    let (status, data) = liveCall("\(url)/networks", method: "POST",
+                                  body: #"{"network":"Paris metro","angles":["neighbours"],"lines":["2","12"]}"#)
+    let imported = data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+    let network = imported?["network"] as? [String: Any]
+    let id = try XCTUnwrap(network?["id"] as? String, "import failed (\(status)): \(String(describing: imported))")
+    addTeardownBlock { _ = liveCall("\(url)/networks/\(id)", method: "DELETE") }
+    note("066 imported: cards_added=\(String(describing: imported?["cards_added"]))")
+
+    for (station, shot) in [("Anvers", "stationmap-landmark"), ("Abbesses", "stationmap-landmark-abbesses")] {
+      try serveFirst(url, station)
+      for appearance in [XCUIDevice.Appearance.light, .dark] {
+        XCUIDevice.shared.appearance = appearance
+        let app = launch(api: .live(url))
+        waitForAnswer(app, "?", timeout: 15)
+        XCTAssertTrue(poll(timeout: 15) { self.zoom(app) != nil }, "\(station): not the zoomable 052 map")
+        Thread.sleep(forTimeInterval: 1.0)
+        let label = el(app, "study.map").label
+        note("066 \(station) \(appearance == .dark ? "dark" : "light"): zoom \(zoom(app) ?? -1) %, frame "
+             + "\(el(app, "study.map").frame), label: \(label)")
+        XCTAssertTrue(label.hasPrefix("Map around the hidden station."), "\(station): map label \(label)")
+        if station == "Anvers" { XCTAssertTrue(label.contains("Sacré-Cœur"), "Anvers: Sacré-Cœur not in the map label") }
+        assertNameAbsent(app, station)
+        assertMapOneElement(app)
+        snapshot(shot, appearance: appearance)
+        app.terminate()
+      }
+    }
+  }
+
+  /// Reviews the live deck's first due card as Good over REST until `name`'s `["map"]` card is first (as the web E2E's
+  /// `serveFirst`).
+  private func serveFirst(_ url: String, _ name: String, file: StaticString = #filePath, line: UInt = #line) throws {
+    for _ in 0..<400 {
+      let (_, data) = liveCall("\(url)/cards/due?limit=1")
+      let cards = data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [[String: Any]]
+      let card = try XCTUnwrap(cards?.first, "ran out of due cards before \(name)", file: file, line: line)
+      let fields = card["fields"] as? [String: Any]
+      let map = (card["transit"] as? [String: Any])?["map"] as? [String: Any]
+      if (card["back"] as? String == name || fields?["name"] as? String == name), map?["ask"] as? String == "station" {
+        return
+      }
+      let cardID = try XCTUnwrap(card["id"] as? String)
+      _ = liveCall("\(url)/cards/\(cardID)/review", method: "POST", body: #"{"rating":"good"}"#)
+    }
+    XCTFail("\(name) never came first", file: file, line: line)
+  }
+
   // MARK: - Spec 052: the zoomable map card (light + dark)
 
   /// 052 AC 5-10, 14: Châtelet starts on its 049 window (target centred, z0 ≈ 936 %), pinch in to 1600 % and out to

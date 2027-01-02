@@ -337,6 +337,100 @@ final class PlaceMapUITests: XCTestCase {
     }
   }
 
+  // MARK: - Spec 066: landmark markers
+
+  /// Spec 066 AC 9, 14 and the screens `place-landmarks-central`, `place-landmark-fade` / `-pan-edge` (picked by QA
+  /// from the `place-landmark-scan-*` shots), `place-landmarks-6x`: Châtelet's hidden place card pinched into the
+  /// ≈ 3.8× bucket (layout 3.36), shot; panned in 50–60 pt steps so landmarks north-east and south enter the fades
+  /// and reach the edges, each step shot; then pinched into the ≈ 6× (4.76) and ≈ 6.8× (6.73) buckets, shot (and
+  /// panned 120 pt south). Landmarks are drawn in a Canvas (no elements), so AC 9's invariant
+  /// (every badge named, 3 pt off dots, nothing in a name–badge gap) and AC 14's shared opacity are measured on the
+  /// shots (`qa/tools/landmark-check.py`); which landmarks show is not asserted (AC 9, real card with fades).
+  @MainActor
+  func testPlace_landmarks() {
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let app = launch(api: .mockStationMap, arguments: ["-uiTesting"])
+      waitForStation(app, "La Défense")
+      el(app, "study.reveal").tap()
+      XCTAssertTrue(el(app, "study.rate.good").waitFor(timeout: 5), "La Défense: no rating row")
+      el(app, "study.rate.good").tap()
+      waitForStation(app, "Châtelet")
+      let map = el(app, "study.place")
+      Thread.sleep(forTimeInterval: 0.6)
+      let f = map.frame
+      let tag = appearance == .dark ? "dark" : "light"
+      note("066 \(tag): frame \(f), start \(zoomPercent(app) ?? -1) %")
+
+      zoomInto(app, 336..<476, aim: 385, "≈ 3.8×")
+      snapshot("place-landmarks-central-3p8x", appearance: appearance)
+      // AC 14: La Villette Park (north-east) brought in from the top-right corner in 50 pt steps, so a badge and its
+      // name cross the top / right fades; every step is shot (`place-landmark-scan-<k>`) and measured by QA. The
+      // pans never change the zoom (065).
+      let before = zoomPercent(app)
+      for k in 1...5 {
+        drag(app, from: CGPoint(x: f.midX + 25, y: f.midY - 25), by: CGVector(dx: -50, dy: 50))
+        Thread.sleep(forTimeInterval: 1.0)
+        XCTAssertEqual(zoomPercent(app) ?? 0, before ?? -1, accuracy: 0.5, "scan \(k): the pan changed the zoom")
+        snapshot("place-landmark-scan-\(k)", appearance: appearance)
+      }
+      assertHidden(app, "scan")
+      for _ in 1...5 {
+        drag(app, from: CGPoint(x: f.midX - 25, y: f.midY + 25), by: CGVector(dx: 50, dy: -50))
+        Thread.sleep(forTimeInterval: 0.6)
+      }
+      // Montsouris Park (south) brought up to the bottom fade the same way.
+      for k in 1...4 {
+        drag(app, from: CGPoint(x: f.midX, y: f.midY + 30), by: CGVector(dx: 0, dy: -60))
+        Thread.sleep(forTimeInterval: 1.0)
+        snapshot("place-landmark-scan-south-\(k)", appearance: appearance)
+      }
+      for _ in 1...4 {
+        drag(app, from: CGPoint(x: f.midX, y: f.midY - 30), by: CGVector(dx: 0, dy: 60))
+        Thread.sleep(forTimeInterval: 0.6)
+      }
+
+      zoomInto(app, 476..<673, aim: 600, "≈ 6×")
+      snapshot("place-landmarks-central-6x", appearance: appearance)
+      // Central Paris south of Châtelet (the Panthéon, the Louvre's west): one 120 pt pan up, shot.
+      drag(app, from: CGPoint(x: f.midX, y: f.midY + 60), by: CGVector(dx: 0, dy: -120))
+      Thread.sleep(forTimeInterval: 1.0)
+      snapshot("place-landmarks-6x", appearance: appearance)
+      drag(app, from: CGPoint(x: f.midX, y: f.midY - 60), by: CGVector(dx: 0, dy: 120))
+      Thread.sleep(forTimeInterval: 1.0)
+      zoomInto(app, 673..<951, aim: 780, "≈ 6.8×")
+      snapshot("place-landmarks-central-6p8x", appearance: appearance)
+      drag(app, from: CGPoint(x: f.midX, y: f.midY + 60), by: CGVector(dx: 0, dy: -120))
+      Thread.sleep(forTimeInterval: 1.0)
+      snapshot("place-landmarks-central-6p8x-south", appearance: appearance)
+      drag(app, from: CGPoint(x: f.midX, y: f.midY - 60), by: CGVector(dx: 0, dy: 120))
+      Thread.sleep(forTimeInterval: 1.0)
+      // One bucket deeper (≈ 10×, layout 9.51): central landmarks have room (decision 4: a zoom step later).
+      zoomInto(app, 951..<1345, aim: 1100, "≈ 10×")
+      snapshot("place-landmarks-central-10x", appearance: appearance)
+      assertHidden(app, "after the zooms")
+      app.terminate()
+    }
+  }
+
+  /// Pinches `study.place` at its centre until its zoom (percent) is in `bucket`, aiming at `aim`; at most 4 pinches.
+  @MainActor
+  private func zoomInto(_ app: XCUIApplication, _ bucket: Range<Double>, aim: Double, _ what: String,
+                        file: StaticString = #filePath, line: UInt = #line) {
+    let map = el(app, "study.place")
+    var steps: [Double] = []
+    for _ in 0..<4 {
+      let now = zoomPercent(app) ?? 100
+      if bucket.contains(now) { break }
+      map.pinch(withScale: aim / now, velocity: aim > now ? 1 : -1)
+      Thread.sleep(forTimeInterval: 1.2)
+      steps.append(zoomPercent(app) ?? -1)
+    }
+    note("066 zoom \(what): \(steps) → \(zoomPercent(app) ?? -1) %")
+    XCTAssertTrue(bucket.contains(zoomPercent(app) ?? -1), "\(what): zoom \(zoomPercent(app) ?? -1) % not in \(bucket)",
+                  file: file, line: line)
+  }
+
   // MARK: - Spec 057 AC 5
 
   /// Spec 057 AC 5: the place map spans the screen, but the left-edge swipe is still the back swipe (038), not a pan,
