@@ -16,7 +16,9 @@ export type Phase =
   | { kind: "studying" }
   | { kind: "caughtUp"; nextDue: string | null }
   | { kind: "empty" }
-  | { kind: "offline" }
+  /** `noConnection`: the browser has no usable network ("No internet connection"); otherwise the server couldn't be
+   *  reached ("Can't reach your deck"; spec 067 decision 3). */
+  | { kind: "offline"; noConnection: boolean }
   | { kind: "unauthorized" };
 
 export type Notice =
@@ -332,7 +334,7 @@ export class StudyStore {
       this.env.onSignedOut();
       return;
     }
-    this.phase = { kind: "offline" };
+    this.phase = { kind: "offline", noConnection: error instanceof ApiError && error.kind === "noConnection" };
     this.armAutoRefresh();
   }
 
@@ -664,8 +666,10 @@ export class StudyStore {
     );
   }
 
-  /** A photo on the card couldn't load: a broken prompt can't be asked, so the card is skipped; reported once. */
+  /** A photo on the card couldn't load: a broken prompt can't be asked, so the card is skipped; reported once.
+   *  Without a network the photo isn't broken: the card stays, unreported (spec 067 decision 5). */
   photoFailed(cardId: string, url: string, side: Side) {
+    if (!navigator.onLine) return;
     if (side === "front" && this.card?.id === cardId) {
       this.cards = this.cards.slice(1);
       this.isRevealed = false;

@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import { analyticsConfig, ApiError, createApi } from "../src/lib/api";
 import type { RefreshResult } from "../src/lib/session";
 
-type Answer = Response | Error;
+type Answer = Response | Error | DOMException;
 
 function setup(answers: Answer[], refreshes: RefreshResult[] = ["ok"]) {
   let token = 1;
@@ -24,8 +24,8 @@ function setup(answers: Answer[], refreshes: RefreshResult[] = ["ok"]) {
   };
   const fetch = vi.fn(async () => {
     const answer = answers.shift()!;
-    if (answer instanceof Error) throw answer;
-    return answer;
+    if (answer instanceof Response) return answer;
+    throw answer;
   });
   return { api: createApi(fetch as unknown as typeof globalThis.fetch, session), fetch, session };
 }
@@ -233,6 +233,48 @@ describe("api", () => {
     session.accessToken.mockResolvedValueOnce({ failed: "signedOut" } as never);
     expect(await kind(api.dueCards())).toBe("unauthorized");
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("request timeout and no connection (spec 067 AC 14)", () => {
+  it("gives up after 10 s without an answer: no connection", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    try {
+      const { api, fetch } = setup([new DOMException("The operation timed out.", "TimeoutError")]);
+      expect(await kind(api.dueCards())).toBe("noConnection");
+      expect(timeout).toHaveBeenCalledExactlyOnceWith(10_000);
+      const [, init] = (fetch.mock.calls as unknown as [string, RequestInit][])[0]!;
+      expect(init.signal).toBe(timeout.mock.results[0]!.value);
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
+  it("times every request but the Anki import", async () => {
+    const { api, fetch } = setup([ok([]), ok({}), ok({})]);
+    await api.dueCards();
+    await api.me();
+    await api.importAnki(new Blob(["x"]), true);
+    const signals = (fetch.mock.calls as unknown as [string, RequestInit][]).map(([, init]) => init.signal);
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
+    expect(signals[1]).toBeInstanceOf(AbortSignal);
+    expect(signals[2]).toBeUndefined();
+  });
+
+  it("a transport failure is no connection while the browser is offline, offline otherwise; a 5xx is failed", async () => {
+    const onLine = vi.spyOn(navigator, "onLine", "get");
+    try {
+      onLine.mockReturnValue(false);
+      expect(await kind(setup([new TypeError("Failed to fetch")]).api.dueCards())).toBe("noConnection");
+      const noToken = setup([]);
+      noToken.session.accessToken.mockResolvedValueOnce({ failed: "offline" } as never);
+      expect(await kind(noToken.api.dueCards())).toBe("noConnection");
+      onLine.mockReturnValue(true);
+      expect(await kind(setup([new TypeError("Failed to fetch")]).api.dueCards())).toBe("offline");
+      expect(await kind(setup([status(503)]).api.dueCards())).toBe("failed");
+    } finally {
+      onLine.mockRestore();
+    }
   });
 });
 

@@ -1,5 +1,6 @@
 // The typed REST client: one function per iOS `APIClient` endpoint, same names (spec 034 decision 9). Every call
-// carries the session's access token; a 401 gets one refresh and one retry (030c decision 4).
+// carries the session's access token; a 401 gets one refresh and one retry (030c decision 4). Every request but the
+// Anki upload gives up after 10 s (spec 067 decision 2).
 
 import type { Session } from "./session";
 import type {
@@ -20,7 +21,10 @@ import type {
 } from "./types";
 import { isKnown } from "./types";
 
-export type ApiErrorKind = "unauthorized" | "offline" | "invalid" | "notFound" | "conflict" | "tooLarge" | "failed";
+/** `noConnection`: the browser has no usable network (a timeout, or any transport failure while `navigator.onLine` is
+ *  false); `offline`: the server couldn't be reached otherwise (spec 067 decision 3). */
+export type ApiErrorKind =
+  "unauthorized" | "noConnection" | "offline" | "invalid" | "notFound" | "conflict" | "tooLarge" | "failed";
 
 export class ApiError extends Error {
   constructor(
@@ -34,16 +38,27 @@ export class ApiError extends Error {
 
 export type Api = ReturnType<typeof createApi>;
 
+/** How long a request may wait for its answer (spec 067 decision 2). */
+export const requestTimeout = 10_000;
+
+/** A request that got no answer: a timeout says the network stalled; anything else depends on the browser's view. */
+function noAnswer(error?: unknown): ApiError {
+  const name = (error as { name?: unknown } | undefined)?.name;
+  const timedOut = name === "TimeoutError" || name === "AbortError";
+  return new ApiError(timedOut || !navigator.onLine ? "noConnection" : "offline");
+}
+
 /** The device's IANA zone, for `/stats` (per-day fields use local days, spec 007). */
 function timeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 }
 
 export function createApi(fetchFn: typeof fetch, session: Pick<Session, "accessToken" | "refresh">) {
-  /** A `Blob` body (a file) goes as its bytes, anything else as JSON. */
-  async function send(method: string, path: string, body?: unknown): Promise<Response> {
+  /** A `Blob` body (a file) goes as its bytes, anything else as JSON. `timed: false` waits as long as the server
+   *  works (the Anki import). */
+  async function send(method: string, path: string, body?: unknown, timed = true): Promise<Response> {
     const auth = await session.accessToken();
-    if ("failed" in auth) throw new ApiError(auth.failed === "offline" ? "offline" : "unauthorized");
+    if ("failed" in auth) throw auth.failed === "offline" ? noAnswer() : new ApiError("unauthorized");
     const isFile = body instanceof Blob;
     const attempt = (token: string) =>
       fetchFn(path, {
@@ -53,20 +68,21 @@ export function createApi(fetchFn: typeof fetch, session: Pick<Session, "accessT
           ...(body === undefined ? {} : { "Content-Type": isFile ? "application/octet-stream" : "application/json" }),
         },
         body: body === undefined ? undefined : isFile ? body : JSON.stringify(body),
+        signal: timed ? AbortSignal.timeout(requestTimeout) : undefined,
       });
     let response: Response;
     try {
       response = await attempt(auth.token);
       if (response.status === 401) {
         const refreshed = await session.refresh();
-        if (refreshed === "offline") throw new ApiError("offline");
+        if (refreshed === "offline") throw noAnswer();
         const retry = await session.accessToken();
         if (refreshed !== "ok" || "failed" in retry) throw new ApiError("unauthorized");
         response = await attempt(retry.token);
       }
     } catch (error) {
       if (error instanceof ApiError) throw error;
-      throw new ApiError("offline");
+      throw noAnswer(error);
     }
     if (response.ok) return response;
     if (response.status === 401) throw new ApiError("unauthorized");
@@ -81,8 +97,8 @@ export function createApi(fetchFn: typeof fetch, session: Pick<Session, "accessT
     await send(method, path, body);
   }
 
-  async function json<T>(method: string, path: string, body?: unknown): Promise<T> {
-    return (await (await send(method, path, body)).json()) as T;
+  async function json<T>(method: string, path: string, body?: unknown, timed = true): Promise<T> {
+    return (await (await send(method, path, body, timed)).json()) as T;
   }
 
   /** A list of cards or notes without the elements of a type (or station angle) this client doesn't know (AC 27). */
@@ -126,7 +142,8 @@ export function createApi(fetchFn: typeof fetch, session: Pick<Session, "accessT
       json<PersonalToken>("POST", "/me/tokens", { name, scope: "deck", expires_in_days: expiresInDays }),
     revokeToken: (id: string) => empty("DELETE", `/me/tokens/${id}`),
     /** An Anki export, sent as is (spec 053): the report of what it brings (`dryRun`, nothing written) or brought. */
-    importAnki: (file: Blob, dryRun: boolean) => json<AnkiImportReport>("POST", `/import/anki?dry_run=${dryRun}`, file),
+    importAnki: (file: Blob, dryRun: boolean) =>
+      json<AnkiImportReport>("POST", `/import/anki?dry_run=${dryRun}`, file, false),
   };
 }
 

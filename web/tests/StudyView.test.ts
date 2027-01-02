@@ -608,13 +608,29 @@ describe("Study", () => {
     expect(screen.getByTestId("study.retry").getAttribute("aria-label")).toBe("Retry");
   });
 
-  it("shows nothing for 0.5 s while loading, then the loading mark (AC 19)", async () => {
+  it("offline: the logo at rest, why, and retry (spec 067 AC 5)", async () => {
+    await shown({ cards: [new ApiError("noConnection")] });
+    const logo = screen.getByTestId("study.offlineLogo");
+    expect(logo.getAttribute("aria-label")).toBe("Alfred la Carte");
+    expect(logo.querySelector("svg")?.getAttribute("class")).not.toMatch(/animate/);
+    expect(screen.getByTestId("study.message").textContent).toBe("No internet connection");
+    expect(screen.getByTestId("study.retry")).toBeTruthy();
+    document.body.replaceChildren();
+    await shown({ cards: [new ApiError("failed")] });
+    expect(screen.getByTestId("study.offlineLogo")).toBeTruthy();
+    expect(screen.getByTestId("study.message").textContent).toBe("Can't reach your deck");
+  });
+
+  it("shows nothing for 2 s while loading, then the loading mark (spec 067 ACs 8-10)", async () => {
     vi.useFakeTimers();
     const { store } = studyStore({ cards: [() => new Promise(() => {}) as never] });
     const { container } = render(Study, { store, onDeck() {}, onAdd() {}, onSettings() {} });
+    await vi.advanceTimersByTimeAsync(1_900);
+    expect(screen.queryByTestId("study.loading")).toBeNull();
     expect(container.querySelector("main svg")).toBeNull();
-    await vi.advanceTimersByTimeAsync(500);
-    expect(container.querySelector("main svg")?.getAttribute("class")).toContain("animate-pulse-mark");
+    await vi.advanceTimersByTimeAsync(100);
+    const mark = screen.getByTestId("study.loading");
+    expect(mark.querySelector("svg")?.getAttribute("class")).toContain("animate-pulse-mark");
   });
 
   it("? opens the shortcuts sheet, which lists the phase-2 keys too (AC 21)", async () => {

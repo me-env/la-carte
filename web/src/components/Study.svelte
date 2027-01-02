@@ -38,7 +38,7 @@
   const ratingKeys = new RatingKeys();
   let heldArrow = $state<Rating | null>(null);
   let shortcutsOpen = $state(false);
-  /** Loading shows nothing for 0.5 s, then the loading mark (009c #4). */
+  /** Loading shows nothing for 2 s, then the loading mark (spec 067 decision 4). */
   let showLoadingMark = $state(false);
 
   onMount(() => store.load());
@@ -89,7 +89,7 @@
   $effect(() => {
     showLoadingMark = false;
     if (store.phase.kind !== "loading") return;
-    const timer = setTimeout(() => (showLoadingMark = true), 500);
+    const timer = setTimeout(() => (showLoadingMark = true), 2_000);
     return () => clearTimeout(timer);
   });
 
@@ -305,10 +305,13 @@
             {:else if store.phase.kind === "empty"}
               {@render message("No cards yet", "Ask your agent to add some")}
             {:else if store.phase.kind === "offline"}
-              {@render message("Can't reach your deck")}
+              <div role="img" aria-label="Alfred la Carte" data-testid="study.offlineLogo">
+                <Logo variant="still" class="size-16" />
+              </div>
+              {@render message(store.phase.noConnection ? "No internet connection" : "Can't reach your deck")}
               <IconButton icon="retry" label="Retry" testid="study.retry" onclick={() => store.retry()} />
             {:else if store.phase.kind === "loading" && showLoadingMark}
-              <Logo variant="loading" class="size-16" />
+              <div data-testid="study.loading"><Logo variant="loading" class="size-16" /></div>
             {/if}
           </div>
         </main>
