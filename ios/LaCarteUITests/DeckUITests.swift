@@ -1443,9 +1443,18 @@ extension DeckUITests {
       closeDeckSearch(app)
       XCTAssertTrue(poll(timeout: 5) { self.rowIDs(app).count > 5 }, "the 18 extra cards never showed after Close")
       let last = row(app, String(format: "cccccccc-0000-0000-0000-%012d", 21))
-      for _ in 0..<8 where !(last.exists && last.isHittable) { app.swipeUp(velocity: .fast) }
-      Thread.sleep(forTimeInterval: 1)  // let the scroll settle
       let window = app.windows.firstMatch.frame
+      let clear = { last.exists && last.frame.maxY <= window.maxY - 20 }
+      for _ in 0..<8 where !clear() { app.swipeUp(velocity: .fast) }
+      // A fast swipe's momentum outlasts XCUITest's idle wait on a loaded runner: the frame was once read mid-scroll
+      // with the row still at y 862, while the screenshot right after showed it at rest, clear (CI run 53229097410).
+      // Wait until the row stands still before measuring.
+      var previous = CGRect.null
+      _ = poll(timeout: 5) {
+        let frame = last.frame
+        defer { previous = frame }
+        return last.exists && frame == previous
+      }
       XCTAssertTrue(last.exists, "last row never reached")
       XCTAssertLessThanOrEqual(last.frame.maxY, window.maxY - 20, "last row not clear of the bottom edge: \(last.frame)")
       print("QA last row \(appearance): \(last.frame), window \(window)")

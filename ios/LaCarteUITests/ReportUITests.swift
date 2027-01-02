@@ -520,14 +520,17 @@ final class ReportUITests: XCTestCase {
       XCTAssertTrue(deck.reports.isEmpty, "Ask sent a report")
       // POST /activity is spec 029's lazy flush, not Ask: it sends events logged before the tap once the oldest is
       // 60 s old, and this window outlasts that when the open call stalls (CI run 46324872714). Ask itself logs
-      // nothing (029, Out of scope), so a flushed batch may only hold the pre-Ask kinds.
+      // nothing (029, Out of scope), so a flushed batch may only hold the pre-Ask kinds: launch, load and reveal, with
+      // spec 060's `screen_state` and `request` traces (CI run 53229097410 flushed both).
       let isActivity = { (request: StubAPIServer.Request) in
         request.method == "POST" && request.path.hasSuffix("/activity")
       }
       let window = server.requests.dropFirst(before)
       let writes = window.filter { $0.method != "GET" && !isActivity($0) }
       XCTAssertTrue(writes.isEmpty, "Ask sent a request: \(writes.map { "\($0.method) \($0.path)" })")
-      let preAsk: Set = ["app_foreground", "queue_fetched", "card_shown", "answer_revealed"]
+      let preAsk: Set = [
+        "app_foreground", "queue_fetched", "card_shown", "answer_revealed", "screen_state", "request",
+      ]
       let flushedKinds = window.filter(isActivity).flatMap { request -> [String] in
         let body = try? JSONSerialization.jsonObject(with: Data(request.body.utf8)) as? [String: Any]
         return (body?["events"] as? [[String: Any]] ?? []).compactMap { $0["kind"] as? String }
