@@ -9,6 +9,8 @@ import { ApiError } from "../src/lib/api";
 import { fittedViewport, framing, mapSlot, placeFades, stationNamed, toScreen, zoomText } from "../src/lib/placeMap";
 import type { Card, NetworkMap } from "../src/lib/types";
 import * as placeMap from "../src/lib/placeMap";
+import { edgeFadeStops } from "../src/lib/transitMap";
+import appCss from "../src/app.css?raw";
 import { basicCard, settle, studyStore } from "./fakes";
 import chateletPlace from "./fixtures/place/chatelet-place.json";
 import laDefensePlace from "./fixtures/place/la-defense-place.json";
@@ -409,11 +411,23 @@ describe("zoom and gestures (ACs 12, 20)", () => {
     const labels = screen.getAllByTestId("study.place.landmark");
     expect(labels).toHaveLength(markers.length);
     const before = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
-    // Base → lines → dots → marks → names → landmarks (decision 8): after everything under the fades, out of them.
-    const faded = [...place().querySelectorAll("g[mask]")].at(-1)!;
+    // Base → lines → dots → marks → names → landmarks (decision 8): the landmarks in their own SVG over the faded map,
+    // the same frame px (no viewBox or transform on either), out of the CSS masks; no SVG mask on the place card
+    // (Chromium stalled on the base fade inside one).
+    const faded = place().closest(".map-fade-y")!;
+    const overlay = markers[0]!.closest("svg")!;
+    expect(overlay).not.toBe(place());
+    expect(overlay.parentElement).toBe(faded.parentElement);
+    expect(before(faded, overlay)).toBe(true);
+    for (const svg of [place(), overlay]) {
+      expect(svg.getAttribute("class")).toContain("absolute inset-0 size-full");
+      expect([svg.getAttribute("viewBox"), svg.getAttribute("transform")]).toEqual([null, null]);
+    }
+    expect(overlay.getAttribute("class")).toContain("pointer-events-none");
+    expect(place().querySelector("[mask]")).toBeNull();
     for (const el of [...markers, ...labels]) {
-      expect(before(faded, el) && !faded.contains(el)).toBe(true);
-      expect(el.closest("[mask]")).toBeNull();
+      expect(overlay.contains(el)).toBe(true);
+      expect(el.closest(".map-fade-x, .map-fade-y, [mask]")).toBeNull();
     }
     for (const [i, label] of labels.entries()) {
       expect(before(dots.at(-1)!, label)).toBe(true);
@@ -510,24 +524,31 @@ describe("the soft frame (spec 057)", () => {
   it("the map spans the stage (-mx-6) with no box, the whole frame in two nested 40 px masks (ACs 1, 3; spec 061)", async () => {
     await shown([chatelet]);
     expect(boxed(place())).toBe(false);
-    expect(place().parentElement!.classList).toContain("-mx-6");
-    // Straight 0 → 1 over 40 px on every side (spec 066 decision 8: SVG masks, so the landmarks can stay out of them).
-    const vertical = place().querySelector("g[mask]")!;
-    const horizontal = vertical.querySelector(":scope > g[mask]")!;
-    for (const [g, axis, length] of [
-      [vertical, "v", frame.height],
-      [horizontal, "h", frame.width],
-    ] as const) {
-      const id = g.getAttribute("mask")!.match(/^url\(#(.+)\)$/)![1]!;
-      expect(id.endsWith(`-mask-${axis}`)).toBe(true);
-      const stops = [...document.getElementById(id.replace(/-mask-/, "-"))!.querySelectorAll("stop")];
-      const f = 40 / length;
-      expect(stops.map((s) => [Number(s.getAttribute("offset")), Number(s.getAttribute("stop-opacity"))])).toEqual([
-        [0, 0],
-        [f, 1],
-        [1 - f, 1],
-        [1, 0],
-      ]);
+    const x = place().closest(".map-fade-x") as HTMLElement;
+    const y = x.parentElement!.closest(".map-fade-y") as HTMLElement;
+    expect(y.parentElement!.classList).toContain("-mx-6");
+    // The masks' 40 px are app.css's; nothing set inline (spec 061: no short-frame shrink).
+    expect(y.getAttribute("style")).toBeNull();
+  });
+
+  it("app.css's map-fade-y / -x are edgeFadeStops' straight 0 → 1 over 40 px, the landmarks' opacity source (spec 066 decision 8)", () => {
+    for (const axis of ["y", "x"]) {
+      const gradient = appCss.match(
+        new RegExp(`@utility map-fade-${axis} \\{\\s*mask-image: linear-gradient\\((.+)\\);`),
+      )![1]!;
+      const [direction, ...stops] = gradient.split(", ");
+      expect(direction).toBe(axis === "y" ? "to bottom" : "to right");
+      for (const length of [frame.width, frame.height, 800]) {
+        /** A CSS stop as `[offset, opacity]` along `length` px: no position = the ends, `N px`, `calc(100% - N px)`. */
+        const parsed = stops.map((stop, i): [number, number] => {
+          const opacity = stop.startsWith("transparent") ? 0 : 1;
+          const px = stop.match(/(\d+)px\)?$/);
+          if (!px) return [i === 0 ? 0 : 1, opacity];
+          const at = Number(px[1]) / length;
+          return [stop.includes("calc(100% -") ? 1 - at : at, opacity];
+        });
+        expect(parsed).toEqual(edgeFadeStops("place", length));
+      }
     }
   });
 
@@ -629,8 +650,7 @@ describe("the start zoom and the revealed roundels (spec 057 N13, N15; ACs 15, 1
     // In the map's SVG, under the fades' masks: the mask is the last layer (spec 061 N4).
     const layer = screen.getAllByTestId("study.place.roundel")[0]!.closest("svg")!;
     expect(layer).toBe(place());
-    const roundel = screen.getAllByTestId("study.place.roundel")[0]!;
-    expect(roundel.closest('g[mask$="-mask-h)"]')!.parentElement!.closest('g[mask$="-mask-v)"]')).not.toBeNull();
+    expect(layer.closest(".map-fade-x")!.parentElement!.classList.contains("map-fade-y")).toBe(true);
     // A badge's width from the answer's ring.
     const answer = screen.getByTestId("study.place.answer").querySelector("circle")!;
     const c = { x: Number(answer.getAttribute("cx")), y: Number(answer.getAttribute("cy")) };

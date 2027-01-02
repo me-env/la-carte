@@ -675,11 +675,11 @@ export function featherStops(f: number): [number, number][] {
   ];
 }
 
-/** A map's edge fade (spec 066 decision 8): a place card's straight 0 → 1 over the feather (`map-fade-x` / `-y` before
- *  decision 8), or a station map's feather (`featherStops`). */
+/** A map's edge fade (spec 066 decision 8): a place card's straight 0 → 1 over the feather (app.css's `map-fade-x` /
+ *  `-y`, tested against these stops), or a station map's feather (`featherStops`, the SVG masks). */
 export type EdgeFade = "place" | "station";
 
-/** The fade's gradient stops, `[offset, opacity]`, along a side drawn `length` px long: the mask's and the landmarks'
+/** The fade's gradient stops, `[offset, opacity]`, along a side drawn `length` px long: the masks' and the landmarks'
  *  one source. */
 export function edgeFadeStops(fade: EdgeFade, length: number): [number, number][] {
   const f = featherShare(length);
