@@ -67,13 +67,59 @@ struct StationMapLayoutTests {
     }
   }
 
+  /// Spec 066 AC 2, 3, 5, 7a, 11: 16 pt markers and their names 24 inside the square; a badge keeps 3 pt from every
+  /// dot, a name clears every dot (grown by `placeDotClearance`), the markers and the neighbour labels, and no dot or
+  /// track crosses between a name and its marker; both keep the ring's 16 pt margin.
   @Test(arguments: maps.indices)
-  func aPlaceStaysInsideTheSquareAndClearOfDots(_ index: Int) {
+  func aLandmarkStaysInsideTheSquareAndClearOfDotsMarkersAndTheRing(_ index: Int) throws {
     let layout = Self.layout(Self.maps[index])
-    for place in layout.labels where place.isPlace {
-      #expect(layout.landmarks.contains(place.rect), "\(place.text) within 24 of the square's edge (spec 061 N5)")
-      #expect(!layout.dots.contains { $0.rect.insetBy(dx: -5.99, dy: -5.99).intersects(place.rect) }, "\(place.text) on a dot")
+    let ring = try #require(layout.dots.first { $0.ring == .target }).rect
+    let margin = Theme.Station.placeLandmarkRingMargin + Theme.Station.placeLabelClearance
+    let c = Theme.Station.placeLabelClearance
+    let d = Theme.Station.placeDotClearance - 0.01
+    let room = Theme.Station.placeLandmarkHalo + Theme.Station.placeLandmarkDotMargin - 0.01
+    for marker in layout.markers {
+      #expect(marker.size == CGSize(width: 16, height: 16))
+      #expect(!layout.dots.contains { $0.rect.insetBy(dx: -room, dy: -room).intersects(marker) }, "a badge by a dot")
+      #expect(layout.landmarkBounds.contains(marker), "a marker within 24 of the square's edge")
+      #expect(!ring.insetBy(dx: -margin, dy: -margin).intersects(marker), "a marker by the ring")
     }
+    let names = layout.labels.filter { !$0.isPlace }.map(\.rect)
+    let tracks = layout.casings.flatMap { casing in
+      zip(casing.points, casing.points.dropFirst()).map { ($0, $1, casing.width / 2) }
+    }
+    for (marker, place) in zip(layout.markers, layout.labels.filter(\.isPlace)) {
+      let mark = PlaceMap.LabelMark(center: CGPoint(x: marker.midX, y: marker.midY), diameter: 16, size: place.rect.size)
+      let side = try #require(
+        PlaceMap.landmarkSides.first {
+          let box = PlaceMap.labelRect(mark, $0)
+          return abs(box.minX - place.rect.minX) < 0.001 && abs(box.minY - place.rect.minY) < 0.001
+        }
+      )
+      let gap = PlaceMap.landmarkGap(marker, place.rect, side)
+      #expect(!layout.dots.contains { StationMap.overlaps($0.rect, gap) }, "a dot between \(place.text) and its marker")
+      #expect(
+        !tracks.contains { a, b, w in PlaceMap.segmentHitsRect(a, b, gap.insetBy(dx: -w, dy: -w)) },
+        "a track between \(place.text) and its marker"
+      )
+    }
+    for place in layout.labels where place.isPlace {
+      #expect(layout.landmarkBounds.contains(place.rect), "\(place.text) within 24 of the square's edge (spec 061 N5)")
+      #expect(!layout.dots.contains { $0.rect.insetBy(dx: -d, dy: -d).intersects(place.rect) }, "\(place.text) on a dot")
+      let grown = place.rect.insetBy(dx: -c + 0.01, dy: -c + 0.01)
+      #expect(!(layout.markers + names).contains { $0.intersects(grown) }, "\(place.text) on a marker or name")
+      #expect(!ring.insetBy(dx: -margin, dy: -margin).intersects(place.rect), "\(place.text) by the ring")
+    }
+  }
+
+  /// Spec 066 AC 11 (decision 3): a marker whose box would leave the square's `landmarkBounds` is dropped.
+  @Test func aMarkerOutsideTheBoundsIsDropped() {
+    let bounds = CGRect(x: 24, y: 24, width: 292, height: 292)
+    let placed = PlaceMap.placeLandmarks(
+      [("In", CGPoint(x: 100, y: 100)), ("Out", CGPoint(x: 30, y: 200))], measure: { _ in CGSize(width: 40, height: 16) },
+      ring: nil, marks: [], dots: [], tracks: [], inside: bounds
+    )
+    #expect(placed.map(\.index) == [0])
   }
 
   /// Spec 061 N14: the lines card's square grows to its band (402 on an iPhone 17 Pro); the geometry scales about the
@@ -91,43 +137,54 @@ struct StationMapLayoutTests {
     }
     #expect((big.roundels.map(\.rect) + big.labels.map(\.rect)).allSatisfy(big.frame.contains))
     #expect(big.roundels.allSatisfy { big.feathered.contains($0.rect) })
-    #expect(big.labels.filter(\.isPlace).allSatisfy { big.landmarks.contains($0.rect) })
+    #expect(big.labels.filter(\.isPlace).allSatisfy { big.landmarkBounds.contains($0.rect) })
+    #expect(big.markers.allSatisfy { big.landmarkBounds.contains($0) })
   }
 
   /// The label rules' results on real payloads at iOS text sizes; the web runs the same rules (QA bug 1 fix: a3c659b).
   @Test func realPayloadsGetTheWebsNames() {
-    func names(_ map: TransitMap) -> (neighbours: Set<String>, places: Set<String>) {
-      let labels = Self.layout(map).labels
-      return (Set(labels.filter { !$0.isPlace }.map(\.text)), Set(labels.filter(\.isPlace).map(\.text)))
+    func names(_ map: TransitMap) -> (neighbours: Set<String>, places: Set<String>, markers: Int) {
+      let layout = Self.layout(map)
+      let labels = layout.labels
+      return (
+        Set(labels.filter { !$0.isPlace }.map(\.text)), Set(labels.filter(\.isPlace).map(\.text)), layout.markers.count
+      )
     }
     // A line's stroke in a first or last letter drops Louvre–Rivoli (which leaves room for Louvre), Jacques
     // Bonsergent and Sentier's Arts et Métiers at iOS text sizes. Since spec 061 N5 moved the station map's roundels
     // inside the fades, Les Halles finds no slot there at iOS sizes (the web's measure keeps it).
     let chateletNames: Set = ["Hôtel de Ville", "Pont Neuf", "Cité", "Les Halles", "Pont Marie", "Pyramides"]
     #expect(names(chatelet).neighbours == chateletNames.subtracting(["Les Halles"]))
-    #expect(names(chatelet).places == ["SAINTE-CHAPELLE", "LOUVRE"])
+    // Spec 066: a landmark is drawn whole, clear of every dot, or not at all: the Louvre's and Notre-Dame's names find
+    // no side clear of the dots and names, and Pompidou Centre's marker is on a dot. Without the names, the Louvre's
+    // name still finds no side without a line or dot between it and its marker (decision 6).
+    #expect(names(chatelet).places == ["Sainte-Chapelle"])
+    #expect(names(chatelet).markers == 1)
     #expect(names(chateletLines).neighbours == chateletNames)
-    #expect(names(chateletLines).places == ["SAINTE-CHAPELLE", "LOUVRE"])
+    #expect(names(chateletLines).places == ["Sainte-Chapelle"])
+    #expect(names(chateletLines).markers == 1)
     #expect(names(republique).neighbours == ["Temple", "Filles du Calvaire", "Arts et Métiers", "Goncourt", "Parmentier"])
-    // Its roundels, 8 and 9 slid in along their line, leave no room for Pompidou Centre at iOS sizes.
     #expect(names(republique).places == [])
+    #expect(names(republique).markers == 0)
     // Spec 057 N12, a label width only: iOS's Opéra is 38 pt wide, the web's 28. Left of its dot, at the web's box
     // (13.85, 166.12, 28 × 16), iOS's (3.85, 166.12, 38 × 16) reaches line 9's stroke with its first letter; the
     // slots above it hit the served 9 roundel at (30, 130.87, 20 × 20); every other slot has a stroke in an end letter.
     #expect(names(grandsBoulevards).neighbours == ["Bonne Nouvelle"])
     // Spec 061 N5: the Louvre, in the fade's outer part, is dropped.
     #expect(names(grandsBoulevards).places == [])
+    #expect(names(grandsBoulevards).markers == 0)
     // Spec 057 N12: the served 3, off the target ring, takes Bourse's place.
     #expect(names(sentier).neighbours == [])
-    #expect(names(sentier).places == ["LOUVRE"])
+    #expect(names(sentier).places == ["Louvre"])
+    #expect(names(sentier).markers == 1)
     #expect(names(laDefense).neighbours == ["Pont de Neuilly"])
   }
 
-  /// Spec 057 N12's Sentier labels (Arts et Métiers, LOUVRE) come with the web's text measure: at iOS sizes Arts et
-  /// Métiers is wider, and a line runs through its last letter.
+  /// Spec 057 N12's Sentier labels (Arts et Métiers; spec 066's Louvre) come with the web's text measure: at iOS sizes
+  /// Arts et Métiers is wider, and a line runs through its last letter.
   @Test func sentierGetsTheWebsLabelsWithTheWebsMeasure() {
     let labels = Layout(sentier, measure: StationMapZoomTests.webMeasure).labels
-    #expect(labels.map(\.text) == ["Arts et Métiers", "LOUVRE"])
+    #expect(labels.map(\.text) == ["Arts et Métiers", "Louvre"])
   }
 
   /// Spec 057 N12's Grands Boulevards labels (Bonne Nouvelle, Opéra; no Louvre since spec 061 N5) come with the web's
@@ -179,15 +236,15 @@ struct StationMapLayoutTests {
   }
 
   @Test(arguments: maps.indices)
-  func onlyNeighboursAndAtMostThreePlacesAreLabelled(_ index: Int) {
+  func onlyNeighboursAndPlacesAreLabelled(_ index: Int) {
     let map = Self.maps[index]
     let layout = Self.layout(map)
     let neighbours = Set(map.stations.dropFirst().compactMap(\.name))
     #expect(layout.labels.filter { !$0.isPlace }.allSatisfy { neighbours.contains($0.text) })
     #expect(!layout.labels.contains { $0.text == map.stations[0].name })
     let places = layout.labels.filter(\.isPlace)
-    #expect(places.count <= Theme.Station.mapPlaceLimit)
-    #expect(places.allSatisfy { place in map.base.places.contains { $0.name.uppercased() == place.text } })
+    #expect(places.count == layout.markers.count)
+    #expect(places.allSatisfy { place in map.base.places.contains { $0.name == place.text } })
   }
 
   @Test func neighboursArePlacedNearestTheTargetFirstAndADroppedOneStaysInTheAccessibilityLabel() {
@@ -262,7 +319,7 @@ struct StationMapLayoutTests {
   @Test func labelBoxesAreTheWebsBBoxHeight() {
     let measure = Layout.Measure.system(.large)
     #expect(measure.label("Cité").height == 16)
-    #expect(measure.place("LOUVRE").height == 14)
+    #expect(measure.place("Louvre").height == 16)
   }
 
   @Test func everyLineGetsOneRoundelInsideTheSquare() {
@@ -333,7 +390,7 @@ struct StationMapLayoutTests {
     let station = Self.layout(chatelet), lines = Self.layout(chateletLines)
     #expect(station.dots.map(\.center) == lines.dots.map(\.center))
     #expect(Set(station.labels.map(\.text)).union(lines.labels.map(\.text)).isSubset(
-      of: chatelet.stations.compactMap(\.name) + chatelet.base.places.map { $0.name.uppercased() }
+      of: chatelet.stations.compactMap(\.name) + chatelet.base.places.map(\.name)
     ))
   }
 

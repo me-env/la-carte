@@ -38,6 +38,22 @@ struct PlaceMarks {
       .frame(width: Theme.Station.mapTarget, height: Theme.Station.mapTarget)
   }
 
+  /// Landmark markers (spec 066) in these boxes: an ochre continuous rounded square on a paper halo, holding the one
+  /// monument glyph for every landmark.
+  static func drawLandmarks(_ context: inout GraphicsContext, _ boxes: [CGRect], paper: ThemeColor) {
+    guard !boxes.isEmpty else { return }
+    let glyph = context.resolve(
+      Text(Image(systemName: "building.columns.fill"))
+        .font(.system(size: Theme.Station.placeLandmarkGlyph, weight: .bold)).foregroundStyle(paper)
+    )
+    for box in boxes {
+      let shape = Path(roundedRect: box, cornerRadius: Theme.Station.placeLandmarkCorner, style: .continuous)
+      context.stroke(shape, with: .style(paper), lineWidth: 2 * Theme.Station.placeLandmarkHalo)
+      context.fill(shape, with: .style(Theme.Station.mapLandmark))
+      context.draw(glyph, at: CGPoint(x: box.midX, y: box.midY))
+    }
+  }
+
   /// A name in `color` on a paper halo of 16 offset copies.
   func name(_ name: String, color: ThemeColor) -> some View {
     let text = Text(name).font(Theme.Station.mapLabelFont)

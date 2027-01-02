@@ -156,7 +156,7 @@ describe("the reveal in the clear area (AC 4): Châtelet, a far pick", () => {
 describe("landmarks in the fades (N10) and over the frame's edge (spec 065): kept, cut and faded by the frame", () => {
   const frame = tall(390, 340);
   const place = map.base.places[0]!;
-  const alone = { ...map, stations: [], base: { ...map.base, places: [place] } } as NetworkMap;
+  const alone = { ...map, stations: [], edges: [], base: { ...map.base, places: [place] } } as NetworkMap;
   const size = { width: 60, height: 12 };
   /** The landmarks kept with the place's centre drawn at `at`, at 4× (unclamped: only the label rule is tested). */
   const keptAt = (at: Point) => {

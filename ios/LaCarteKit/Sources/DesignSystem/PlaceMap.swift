@@ -84,7 +84,7 @@ public struct PlaceMap: View {
       Drawing(
         map: map, cache: cache, viewport: viewport, pick: index(pick), answer: index(answer), target: target,
         labels: labels, roundels: roundels.roundels, roundelView: roundels.view, reduceMotion: reduceMotion,
-        fadesEdges: card != nil
+        fade: card != nil ? .feather : insets == EdgeInsets() ? nil : .card(insets)
       )
       Gestures(
         viewport: $viewport, label: card.map { StationMap.accessibilityLabel($0, revealed: frozen) } ?? "Map of \(map.network)",
@@ -231,9 +231,9 @@ extension PlaceMap {
   }
 }
 
-/// A place card's map slot (spec 057 decision 1, N8): the space it is given, out to the screen's edges, fading over
-/// `mapFeather` on all four sides as a geo map does, over everything the map draws (spec 061 N4). `content` gets the
-/// fades: the map's `insets`.
+/// A place card's map slot (spec 057 decision 1, N8): the space it is given, out to the screen's edges, as a geo map's
+/// `mapCardFrame`. `content` gets the fades, the map's `insets`, and draws them itself: its landmarks fade apart from
+/// the rest (spec 066 decision 8).
 public struct PlaceMapSlot<Content: View>: View {
   let content: (EdgeInsets) -> Content
 
@@ -242,7 +242,7 @@ public struct PlaceMapSlot<Content: View>: View {
   }
 
   public var body: some View {
-    content(Theme.Station.mapCardFades).mapCardFrame()
+    content(Theme.Station.mapCardFades).clipped().padding(.horizontal, -Theme.Spacing.m)
   }
 }
 
@@ -263,9 +263,10 @@ extension PlaceMap {
     let roundels: [StationMap.Layout.Roundel]
     let roundelView: Viewport?
     let reduceMotion: Bool
-    /// A station map card (spec 061 N4): everything drawn fades over `mapFeather` on every edge, its marks, names and
-    /// roundels too.
-    let fadesEdges: Bool
+    /// How the edges fade, over everything drawn (spec 061 N4): a place card's slot or a station map card's feather;
+    /// `nil` on a map without fades. Landmarks are left out of the mask, each drawn whole at the lowest fade over its
+    /// marker and name (spec 066 decision 8).
+    let fade: EdgeFade?
 
     /// `nonisolated`: `Animatable` isn't main-actor isolated, but `View` makes the struct `@MainActor`.
     nonisolated var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
@@ -289,8 +290,6 @@ extension PlaceMap {
           drawDots(&context)
         }
         .accessibilityHidden(true)
-        Canvas { context, _ in drawPlaces(&context, labels.places) }
-          .accessibilityHidden(true)
         if let answer, let answerRect = labels.answer?.box(in: viewport) {
           Group {
             if let pick, let pickRect = labels.pick?.box(in: viewport) {
@@ -324,10 +323,14 @@ extension PlaceMap {
         PlaceMarks.roundels(shownRoundels, reduceMotion: reduceMotion)
       }
       .animation(Theme.Motion.standard, value: answer)
-      if fadesEdges {
-        drawing.mask(StationMap.featherMask)
-      } else {
-        drawing
+      ZStack {
+        if let fade {
+          drawing.mask(fade.mask)
+        } else {
+          drawing
+        }
+        Canvas { context, _ in drawLandmarks(&context) }
+          .accessibilityHidden(true)
       }
     }
 
@@ -405,21 +408,32 @@ extension PlaceMap {
       }
     }
 
-    /// The landmarks of the layout, each centred on its point.
-    private func drawPlaces(_ context: inout GraphicsContext, _ places: [PlaceLabel]) {
-      for place in places {
-        let text = Text(place.name.uppercased()).font(Theme.Station.mapPlaceFont).kerning(Theme.Station.mapPlaceTracking)
-        let ink = context.resolve(text.foregroundStyle(Theme.secondaryInk))
-        let box = place.box(in: viewport)
-        let center = CGPoint(x: box.midX, y: box.midY)
-        let halo = context.resolve(text.foregroundStyle(paper))
-        for step in 0..<16 {
-          let angle = Double(step) * .pi / 8
-          let offset = CGPoint(x: Theme.Station.mapHalo * cos(angle), y: Theme.Station.mapHalo * sin(angle))
-          context.draw(halo, at: CGPoint(x: center.x + offset.x, y: center.y + offset.y))
+    /// Each landmark, its marker then its name beside it, as one layer at its fade's opacity. Over every other layer:
+    /// a badge keeps clear of the dots and marks, a name of the other names, so none overlaps one.
+    private func drawLandmarks(_ context: inout GraphicsContext) {
+      for place in labels.places {
+        var unit = context
+        unit.opacity = place.opacity(in: viewport, fade: fade)
+        unit.drawLayer { layer in
+          PlaceMarks.drawLandmarks(&layer, [place.marker(in: viewport)], paper: paper)
+          drawName(&layer, place)
         }
-        context.draw(ink, at: center)
       }
+    }
+
+    /// The name in its box beside its marker, on a paper halo.
+    private func drawName(_ context: inout GraphicsContext, _ place: Landmark) {
+      let box = place.label(in: viewport)
+      let text = Text(place.name).font(Theme.Station.mapLandmarkFont)
+      let ink = context.resolve(text.foregroundStyle(Theme.Station.mapLandmark))
+      let halo = context.resolve(text.foregroundStyle(paper))
+      let center = CGPoint(x: box.midX, y: box.midY)
+      for step in 0..<16 {
+        let angle = Double(step) * .pi / 8
+        let offset = CGPoint(x: Theme.Station.mapHalo * cos(angle), y: Theme.Station.mapHalo * sin(angle))
+        context.draw(halo, at: CGPoint(x: center.x + offset.x, y: center.y + offset.y))
+      }
+      context.draw(ink, at: center)
     }
 
     private var pickMark: some View { PlaceMarks(paper: paper).pick }

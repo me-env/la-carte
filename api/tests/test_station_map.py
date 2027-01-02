@@ -839,6 +839,7 @@ FIXTURE_CARDS = {
     "grands-boulevards-map": ("Grands Boulevards", ["map"]),
     "republique-map": ("République", ["map"]),
     "sentier-map": ("Sentier", ["map"]),
+    "anvers-map": ("Anvers", ["map"]),
 }
 
 

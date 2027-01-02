@@ -251,7 +251,8 @@ describe("the map card's fade (spec 057 AC 6, design notes N3, N7; spec 061)", (
       await shown([chatelet]);
       const square = map().parentElement!;
       expect(square.getAttribute("class")).not.toMatch(/\b(border|rounded|overflow)[\w-]*\b/);
-      const vertical = map().querySelector(":scope > g[mask]")!;
+      // Every layer but the landmarks in its own pair of nested masks (spec 066 decision 8): v around h.
+      const vertical = map().querySelector("g[mask]")!;
       const horizontal = vertical.querySelector(":scope > g[mask]")!;
       for (const [g, axis] of [
         [vertical, "v"],
@@ -275,19 +276,31 @@ describe("the map card's fade (spec 057 AC 6, design notes N3, N7; spec 061)", (
           [1, 0],
         ]);
       }
+      const masked = (el: Element) =>
+        el.closest('g[mask$="-mask-h)"]')?.parentElement?.closest('g[mask$="-mask-v)"]') != null;
       // Masked: the base (flat water, no shore: N6), the tracks, the dots.
       for (const selector of ["path.fill-map-sea", "path.fill-map-park", "path.stroke-map-road"])
-        expect(horizontal.querySelector(selector)).not.toBeNull();
+        expect(masked(map().querySelector(selector)!)).toBe(true);
       expect(map().querySelector(".stroke-map-coast")).toBeNull();
       // No base fade (N8) in the square: it never shows the base's ±1.6 edge.
       expect(map().querySelector(".stop-place-paper")).toBeNull();
-      expect(horizontal.querySelectorAll('[data-testid="study.place.stroke"]').length).toBeGreaterThan(0);
-      expect(horizontal.querySelectorAll('[data-testid="study.place.dot"]').length).toBeGreaterThan(0);
       // Under the masks too: the target, the names, the roundels (spec 061 N4).
-      for (const id of ["study.map.target", "study.map.label", "study.map.roundel"]) {
+      for (const id of [
+        "study.place.stroke",
+        "study.place.dot",
+        "study.map.target",
+        "study.map.label",
+        "study.map.roundel",
+      ]) {
         expect(screen.getAllByTestId(id).length).toBeGreaterThan(0);
-        for (const el of screen.getAllByTestId(id)) expect(horizontal.contains(el)).toBe(true);
+        for (const el of screen.getAllByTestId(id)) expect(masked(el)).toBe(true);
       }
+      // The landmarks out of them, at their own opacity (spec 066 decision 8).
+      for (const id of ["study.place.landmarkMarker", "study.place.landmark"])
+        for (const el of screen.queryAllByTestId(id)) {
+          expect(el.closest("[mask]")).toBeNull();
+          expect(Number(el.getAttribute("opacity"))).toBeGreaterThanOrEqual(0);
+        }
       // 052's start framing is unchanged (AC 5 above): the target centred, at 936 % on a 340 px tall frame, whatever
       // its width.
       expect(target()).toEqual({ x: frameWidth / 2, y: frameHeight / 2 });

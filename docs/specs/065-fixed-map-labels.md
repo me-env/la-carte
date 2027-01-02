@@ -2,8 +2,8 @@
 
 Status: ready
 Owners: ios-engineer ∥ web-engineer → code-reviewer → qa-validator
-Depends on: 051, 052, 057, 061 (merged); amends 057 N10, 061 N5, the 052 "Design notes" name rule, and 062's
-placement (landmark markers: apply the same rule when 062 lands, whichever merges first).
+Depends on: 051, 052, 057, 061 (merged); amends 057 N10, 061 N5, the 052 "Design notes" name rule, and 066's
+placement (landmark markers: apply the same rule when 066 lands, whichever merges first).
 Design reference: none new; the current 051 place card and 052 station map card renders.
 No API or contract change.
 
@@ -50,7 +50,7 @@ Every label is re-laid out on every frame from the live viewport, and three test
 2. **No frame tests in the label rules.** Remove, on the zoomable maps only: the `landmarkBounds` test (057 N10), the
    clear-area test for revealed names, the "dot inside the frame" and 24-pt inset tests for offered names (061 N5 for
    the 052 zoom), and the 50-pt "nearby" cull (all dots count, or cull by unit distance from the name's own dot).
-   Collisions (dots, marks, tracks, other labels, the 062 marker) keep working as today, in points at the layout zoom.
+   Collisions (dots, marks, tracks, other labels, the 066 marker) keep working as today, in points at the layout zoom.
    A label over the edge is clipped by the frame and fades under the existing 40 pt fade: nothing new to draw.
    *Manager, 2027-01-01:* this includes revealed answer/pick names: on a zoomable map they may run into the edge fade
    (no clear-area test). Zoom thresholds are checked at the layout zoom too: landmarks from 3× (`placeMinPlaceZoom`)
@@ -69,10 +69,12 @@ Every label is re-laid out on every frame from the live viewport, and three test
    where a name fits inside a frame that cannot be panned to show the rest; dropping it would leave names cut with
    no way to read them. 061 N5's 24 rule therefore stays for the static square and for roundels, and no longer
    applies to station names on the 052 zoom.
-6. **Landmark markers (062) follow the same rule.** The marker stays centred on its point; the label's side is
-   chosen by 062's order and tests at the layout zoom, without `landmarkBounds`; marker + label are one label for
-   decision 1 (anchored at the landmark's point). 062's "inside `landmarkBounds`" test applies only to the static
-   square. Whichever of 062 and 065 merges second adapts the other's code.
+6. **Landmark markers (066) follow the same rule.** The marker stays centred on its point; the label's side is
+   chosen by 066's order and tests at the layout zoom, without `landmarkBounds`; marker + label are one label for
+   decision 1 (anchored at the landmark's point). 066's "inside `landmarkBounds`" test applies only to the static
+   square. Whichever of 066 and 065 merges second adapts the other's code.
+   *(066, 2027-01-01: written on top of this spec; its decision 4 also stops markers yielding to station dots, which
+   settles this spec's QA observation 2.)*
 7. **Same result on iOS and web.** For the same card and zoom bucket both clients keep the same labels on the same
    sides (the shared-fixture tests in `PlaceMapViewportTests` / `placeMap.test.ts` cover it).
 
@@ -87,7 +89,7 @@ Every label is re-laid out on every frame from the live viewport, and three test
 | 6 | Pinching within one zoom bucket moves labels with their points and changes no side or set; crossing a bucket may change the set (collisions) but a pan never does; landmarks show once the layout zoom is ≥ 3 (≈ 3.36× outside the start bucket) | unit (iOS + web) |
 | 7 | Labels never overlap each other, a dot, a mark or a track-halo more than today's rule allows, at any zoom of a bucket (layout at the bucket's lower edge; the start bucket at the start zoom, so zooming out of the start within its bucket may tighten them) | unit (iOS + web) |
 | 8 | The 049 static square (lines card, station card without `map.zoom`) is unchanged: names and landmarks 24 from the edge; 061 AC6's roundel/name 24 check now applies to roundels only on the 052 zoom | unit + existing UI shots |
-| 9 | With 062 merged: a landmark's marker and label pan together and never switch side or vanish on pan | unit + UI |
+| 9 | With 066 merged: a landmark's marker and label pan together and never switch side or vanish on pan | unit + UI |
 | 10 | Pan stays smooth: labels are recomputed only on a bucket change (iOS: not in `Layers.body` per frame; web: `$derived` on the bucket) | unit (call count) / review |
 
 ## Screens & states

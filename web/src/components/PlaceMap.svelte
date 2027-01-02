@@ -12,10 +12,11 @@
     hasMoved,
     hitTest,
     labelAt,
+    landmarkAt,
+    landmarkRects,
     mapCardLabels,
     mapCardRoundels,
     placeFades,
-    markRect,
     pinned,
     PLACE_BASE_CLEAR,
     PLACE_BASE_REACH,
@@ -52,10 +53,9 @@
   } from "../lib/placeMap";
   import { isContextPress } from "../lib/pointer";
   import {
-    featherShare,
-    featherStops,
+    edgeFadeStops,
+    landmarkOpacity,
     mapMetrics,
-    placeText,
     roundelRect,
     type MapRoundel,
     type Point,
@@ -63,6 +63,8 @@
     type Size,
   } from "../lib/transitMap";
   import type { NetworkMap, TransitLine } from "../lib/types";
+  import { LANDMARK_GLYPH, markRect } from "../lib/mapLabels";
+  import LandmarkMarker from "./LandmarkMarker.svelte";
 
   // A place card's map (spec 051 "Web", "Design notes"): one inline SVG filling its frame. The network (base layers,
   // casings, line strokes) is drawn in unit coordinates inside one transformed group, strokes with
@@ -79,14 +81,19 @@
   // `onmaptap` (the card reveals); `frozen` once revealed. A place card starts zoomed to fill a wide slot (N15) and gets
   // its edge roundels once its reveal framing has settled (N13).
   //
-  // Its edges fade to the paper over 40 px of screen at every size, the last layer over everything drawn (specs 057,
-  // 061 N4): `edge="place"` (a place card) by two nested CSS masks (`map-fade-y`, `map-fade-x`, = `placeFades`), the
-  // fitted view in the clear area inside them; `edge="station"` (a station map card) by two nested SVG masks
-  // (`mapMetrics.feather` px, N14's stops). Roundels sit inside the clear area (N5). Labels are laid out once per
-  // zoom bucket and drawn beside their points (spec 065): a pan never moves one off its point, a name over the edge is
-  // cut and faded. The base is shaped for the zoom bucket (`shapeCityBase`): parks, roads, then flat water over them
-  // (N6); its straight ±1.6 clip fades to the paper from ±1.2 under four gradient rects in unit coordinates, under the
-  // tracks (N8).
+  // Layers, bottom up: base, lines, station dots, marks (target ring, roundels, pick, answer), offered and revealed
+  // names, then the landmarks (marker and label) last, out of the edge fades (spec 066 decision 8; the layout keeps
+  // them clear of dots, marks and names, so nothing under them shows the difference).
+  //
+  // Its edges fade to the paper over 40 px of screen at every size, over everything but the landmarks (specs 057, 061
+  // N4): `edge="place"` (a place card) by two nested CSS masks (`map-fade-y`, `map-fade-x`, = `placeFades`, the
+  // straight 0 → 1 of `edgeFadeStops`), the fitted view in the clear area inside them; `edge="station"` (a station map
+  // card) by two nested SVG masks (N14's feather). The landmarks are drawn over it in a second SVG, same frame px, each
+  // marker and label at one opacity, the lowest the fades give over their boxes (`landmarkOpacity`), recomputed as the
+  // view moves. Roundels sit inside the clear area (N5). Labels are laid out once per zoom bucket and drawn beside their
+  // points (spec 065): a pan never moves one off its point, a landmark fades as one unit. The base is shaped for the
+  // zoom bucket (`shapeCityBase`): parks, roads, then flat water over them (N6); its straight ±1.6 clip fades to the
+  // paper from ±1.2 under four gradient rects in unit coordinates, under the tracks (N8).
   let {
     map,
     hiddenPlaces,
@@ -179,9 +186,9 @@
 
   // ---------- Labels: each text measured once (as the 049 map), in its own unscaled SVG ----------
 
-  const textClass = { station: "text-footnote", place: "text-caption2 font-semibold tracking-map-place" };
+  const textClass = { station: "text-footnote", place: "text-footnote font-semibold" };
   const halo = "stroke-place-paper";
-  const placeNames = $derived(map.base.places.map((place) => placeText(place.name)));
+  const placeNames = $derived(map.base.places.map((place) => place.name));
   /** The station names measured: the revealed ones (place card), or the offered ones (station map card). */
   const names = $derived(
     station === undefined ? offered : [station, ...(pick !== null && pick !== station ? [pick] : [])],
@@ -206,7 +213,7 @@
   const markSize = PLACE_SELECTED + 2 * PLACE_SELECTED_HALO;
   /** The zoom bucket: labels are laid out again only when it changes (spec 065), never on a pan. */
   const bucket = $derived(zoomBucket(zoom));
-  const measurePlace = (name: string) => sizeOf("place", placeText(name));
+  const measurePlace = (name: string) => sizeOf("place", name);
   /** The card's start zoom: its bucket is laid out at it, so the start view keeps its names. */
   let startZoom = $state<number | null>(null);
   /** The reveal framing's zoom, set once on reveal: from then on its bucket is laid out at it instead. */
@@ -238,9 +245,8 @@
       placeBucket,
       frame,
       measurePlace,
-      revealed && answer
-        ? [{ at: answer, diameter: mapMetrics.target }, ...(wrongPick ? [{ at: wrongPick, diameter: markSize }] : [])]
-        : [],
+      revealed && answer ? answer : null,
+      revealed && wrongPick ? [{ at: wrongPick, diameter: markSize }] : [],
       revealedNames ? [revealedNames.answer, ...(revealedNames.pick ? [revealedNames.pick] : [])] : [],
       framedZoom,
     ),
@@ -263,8 +269,7 @@
   $effect(() => {
     if (start && !moved && hasMoved(start, viewport, frame)) moved = true;
   });
-  const measureLabel = (kind: "station" | "place", name: string) =>
-    kind === "place" ? sizeOf("place", placeText(name)) : sizeOf("station", name);
+  const measureLabel = (kind: "station" | "place", name: string) => sizeOf(kind, name);
   /** A station map card's roundels, placed once on the start framing (N11): its names avoid the served ones only. */
   const startRoundels = $derived(
     start && targetStation
@@ -286,7 +291,13 @@
   );
   /** Every fixed label where it is drawn at this view: beside its point, whatever the pan. */
   const at = (label: MapLabel) => ({ name: label.name, rect: labelAt(label, viewport, frame) });
-  const places = $derived((cardLabels ? cardLabels.places : placeLandmarks).map(at));
+  /** Every landmark's marker and label where they are drawn at this view, and the one opacity both are drawn at. */
+  const places = $derived(
+    (cardLabels ? cardLabels.places : placeLandmarks).map((l) => {
+      const placed = landmarkAt(l, viewport, frame);
+      return { ...placed, opacity: landmarkOpacity([placed.marker, placed.label], frame, edge ?? null) };
+    }),
+  );
   const offeredNames = $derived(cardLabels ? cardLabels.names.map(at) : []);
   const answerName = $derived(revealedNames && labelAt(revealedNames.answer, viewport, frame));
   const pickName = $derived(revealedNames?.pick && labelAt(revealedNames.pick, viewport, frame));
@@ -373,7 +384,7 @@
                 answerName,
                 ...(pickName ? [pickName] : []),
                 ...(pickAt ? [markRect({ c: pickAt, diameter: markSize })] : []),
-                ...placeLandmarks.map((p) => labelAt(p, to, frame)),
+                ...placeLandmarks.flatMap((p) => landmarkRects(landmarkAt(p, to, frame))),
               ]
             : null;
       };
@@ -602,8 +613,8 @@
 {/snippet}
 
 {#if edge === "place"}
-  <!-- Two nested masks, one per axis (no mask-composite: WebKit ignores it), the last layer over everything drawn
-       (spec 061 N4). -->
+  <!-- Two nested masks, one per axis (no mask-composite: WebKit ignores it), over everything but the landmarks (spec
+       061 N4). CSS, not SVG: Chromium stalled on the base fade's gradient rects inside SVG masks. -->
   <div class="absolute inset-0 map-fade-y">
     <div class="absolute inset-0 map-fade-x">
       {@render drawing()}
@@ -612,6 +623,38 @@
 {:else}
   {@render drawing()}
 {/if}
+
+<!-- The landmarks last, out of the fades, over the map in the same frame px: each marker and its name at one opacity
+     (spec 066 decision 8). -->
+<svg class="pointer-events-none absolute inset-0 size-full select-none" aria-hidden="true">
+  <defs>
+    <path id="{id}-landmark" d={LANDMARK_GLYPH} />
+  </defs>
+  {#each places as place (place.name)}
+    <LandmarkMarker
+      c={{ x: place.marker.x + place.marker.width / 2, y: place.marker.y + place.marker.height / 2 }}
+      glyph="#{id}-landmark"
+      paper="place"
+      testid="study.place.landmarkMarker"
+      opacity={place.opacity}
+    />
+  {/each}
+  {#each places as place (place.name)}
+    <text
+      class={[textClass.place, halo, "fill-map-landmark"]}
+      x={place.label.x}
+      y={place.label.y + place.label.height / 2}
+      dominant-baseline="central"
+      paint-order="stroke"
+      stroke-width={2 * mapMetrics.halo}
+      stroke-linejoin="round"
+      opacity={place.opacity}
+      data-testid="study.place.landmark"
+    >
+      {place.name}
+    </text>
+  {/each}
+</svg>
 
 {#snippet drawing()}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
@@ -641,11 +684,9 @@
         </linearGradient>
       {/each}
       {#if edge === "station" && frame.width > 0}
-        <!-- The feather: 0, 0.25 at half, 1 (N14). -->
         {#each [["h", "1", "0", frame.width], ["v", "0", "1", frame.height]] as const as [axis, x2, y2, length] (axis)}
-          {@const f = featherShare(length)}
           <linearGradient id="{id}-{axis}" x1="0" y1="0" {x2} {y2}>
-            {#each featherStops(f) as [offset, opacity], i (i)}
+            {#each edgeFadeStops("station", length) as [offset, opacity], i (i)}
               <stop {offset} stop-color="white" stop-opacity={opacity} />
             {/each}
           </linearGradient>
@@ -656,7 +697,7 @@
       {/if}
     </defs>
 
-    <!-- A station map card: everything drawn fades over its outer 40 px, the last layer (spec 061 N4). -->
+    <!-- A station map card: everything but the landmarks fades over its outer 40 px (spec 061 N4). -->
     <g mask={edge === "station" ? `url(#${id}-mask-v)` : undefined}>
       <g mask={edge === "station" ? `url(#${id}-mask-h)` : undefined}>
         <g aria-hidden="true">
@@ -704,7 +745,6 @@
               />
             {/each}
           </g>
-
           {#each map.stations as s, i (i)}
             {@const c = toScreen(viewport, frame, s)}
             <circle
@@ -717,24 +757,10 @@
               data-index={i}
             />
           {/each}
-
-          {#each places as place (place.name)}
-            <text
-              class={[textClass.place, halo, "pointer-events-none fill-ink-secondary"]}
-              x={place.rect.x}
-              y={place.rect.y + place.rect.height / 2}
-              dominant-baseline="central"
-              paint-order="stroke"
-              stroke-width={2 * mapMetrics.halo}
-              stroke-linejoin="round"
-              data-testid="study.place.landmark"
-            >
-              {placeText(place.name)}
-            </text>
-          {/each}
         </g>
 
-        <!-- A station map card: the target (never named), the roundels while at the start framing, the offered names. -->
+        <!-- Marks and names let the pointer through to the dots under them. -->
+        <!-- A station map card: the target (never named), the roundels while at the start framing. -->
         {#if targetAt && cardLabels}
           <circle
             class="pointer-events-none fill-place-paper stroke-ink"
@@ -745,20 +771,8 @@
             data-testid="{testid}.target"
           />
           {@render roundelMarks()}
-          <g class="pointer-events-none" aria-hidden="true">
-            {#each offeredNames as placed (placed.name)}
-              <g
-                class="motion-safe:animate-fade-in"
-                data-testid="{testid}.label"
-                out:fade={{ duration: reducedMotion() ? 0 : 250 }}
-              >
-                {@render name(placed.name, placed.rect, "fill-ink")}
-              </g>
-            {/each}
-          </g>
         {/if}
 
-        <!-- Marks and names let the pointer through to the dots under them. -->
         {#if revealed && answerAt && station}
           {#if pickAt && pick}
             {@const h = PLACE_PICK_CROSS / 2}
@@ -788,16 +802,28 @@
               stroke-width={mapMetrics.targetRing}
             />
           </g>
-          {#if answerName}
-            <g class="pointer-events-none animate-fade-in" aria-hidden="true">
+        {/if}
+
+        <!-- Names: a station map card's offered names, then the revealed ones. -->
+        <g class="pointer-events-none" aria-hidden="true">
+          {#each offeredNames as placed (placed.name)}
+            <g
+              class="motion-safe:animate-fade-in"
+              data-testid="{testid}.label"
+              out:fade={{ duration: reducedMotion() ? 0 : 250 }}
+            >
+              {@render name(placed.name, placed.rect, "fill-ink")}
+            </g>
+          {/each}
+          {#if revealed && station && answerName}
+            <g class="animate-fade-in">
               {@render name(station, answerName, "fill-ink")}
               {#if pickName && pick}
                 {@render name(pick, pickName, "fill-ink-secondary")}
               {/if}
             </g>
           {/if}
-        {/if}
-
+        </g>
         {#if edge === "place"}
           <!-- A revealed place card's roundels (N13). -->
           {@render roundelMarks()}

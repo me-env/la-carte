@@ -5,8 +5,9 @@ import UIKit
 extension StationMap {
   /// Where everything on a map goes (spec 049 "Design notes"), computed from the payload and the label sizes alone,
   /// so both faces of a card share it. Placed in priority order, a later item never moving an earlier one: the
-  /// target, the asked station's roundels, neighbour labels (nearest the target first), at most `mapPlaceLimit`
-  /// places, then the other lines' roundels (spec 057 N11). A label that fits nowhere is dropped, never squeezed.
+  /// target, the asked station's roundels, neighbour labels (nearest the target first), landmarks, each a marker
+  /// and its name or nothing (spec 066, `PlaceMap.placeLandmarks`), then the other lines' roundels (spec 057 N11).
+  /// A label that fits nowhere is dropped, never squeezed.
   /// Points are in the `side` square: the geometry scales with it, the labels keep their own size (spec 061 N14).
   struct Layout: Equatable {
     var side: CGFloat
@@ -14,6 +15,8 @@ extension StationMap {
     var strokes: [Stroke] = []
     var dots: [Dot] = []
     var roundels: [Roundel] = []
+    /// Landmark markers' boxes (spec 066), clear of the dots and drawn under them.
+    var markers: [CGRect] = []
     var labels: [Label] = []
 
     struct Casing: Equatable {
@@ -52,7 +55,6 @@ extension StationMap {
     }
 
     struct Label: Equatable {
-      /// As drawn: a place is uppercased.
       var text: String
       var rect: CGRect
       var isPlace: Bool
@@ -69,19 +71,15 @@ extension StationMap {
       static func system(_ category: UIContentSizeCategory) -> Measure {
         let traits = UITraitCollection(preferredContentSizeCategory: category)
         let label = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: traits)
-        let caption = UIFont.preferredFont(forTextStyle: .caption2, compatibleWith: traits)
-        let place = UIFont.systemFont(ofSize: caption.pointSize, weight: .semibold)
-        return Measure(
-          label: { size($0, label, kern: 0) },
-          place: { size($0, place, kern: Theme.Station.mapPlaceTracking) }
-        )
+        let place = UIFont.systemFont(ofSize: label.pointSize, weight: .semibold)
+        return Measure(label: { size($0, label) }, place: { size($0, place) })
       }
 
       /// The text's box as the web's `getBBox()` measures it: 1.2 em high rounded up, the span of a name's accents and
       /// descenders. iOS 27's SF reports a 1.42 em `lineHeight` of mostly empty room, which would shift every label
       /// test away from the web's.
-      private static func size(_ text: String, _ font: UIFont, kern: CGFloat) -> CGSize {
-        let size = (text as NSString).size(withAttributes: [.font: font, .kern: kern])
+      private static func size(_ text: String, _ font: UIFont) -> CGSize {
+        let size = (text as NSString).size(withAttributes: [.font: font])
         return CGSize(width: ceil(size.width), height: ceil(1.2 * font.pointSize))
       }
     }
@@ -94,8 +92,8 @@ extension StationMap {
     var feathered: CGRect { square.insetBy(dx: Theme.Station.mapFeather, dy: Theme.Station.mapFeather) }
     /// What a neighbour label must stay inside.
     var frame: CGRect { square.insetBy(dx: 2, dy: 2) }
-    /// What a landmark label must stay inside (spec 061 N5): out of the fade's outer half.
-    var landmarks: CGRect { square.insetBy(dx: Theme.Station.placeLandmarkInset, dy: Theme.Station.placeLandmarkInset) }
+    /// What a landmark's marker and name must stay inside (spec 061 N5, 066 decision 3): out of the fade's outer half.
+    var landmarkBounds: CGRect { square.insetBy(dx: Theme.Station.placeLandmarkInset, dy: Theme.Station.placeLandmarkInset) }
 
     func point(_ x: Double, _ y: Double) -> CGPoint {
       CGPoint(x: center.x + x * unit, y: center.y + y * unit)
@@ -165,7 +163,7 @@ extension StationMap {
       )
       roundels = StationMap.edgeRoundels(scene, lines: map.lines.filter { own.contains($0.line) }, isServed: true, taken: [])
       placeNeighbours(map, measure: measure, segments: segments)
-      placePlaces(map, measure: measure, segments: segments)
+      placePlaces(map, measure: measure)
       roundels += StationMap.edgeRoundels(
         scene, lines: map.lines.filter { !own.contains($0.line) }, isServed: false, taken: taken
       )
@@ -173,7 +171,7 @@ extension StationMap {
 
     // MARK: Placement
 
-    private var taken: [CGRect] { roundels.map(\.rect) + labels.map(\.rect) }
+    private var taken: [CGRect] { roundels.map(\.rect) + markers + labels.map(\.rect) }
 
     private func hitsDot(_ rect: CGRect, except station: Int? = nil, padding: CGFloat) -> Bool {
       dots.contains { $0.station != station && $0.rect.insetBy(dx: -padding, dy: -padding).intersects(rect) }
@@ -290,39 +288,23 @@ extension StationMap {
       return (rect.intersects(row) && !(beyondX && ownRow)) || (rect.intersects(column) && !(beyondY && ownColumn))
     }
 
-    /// (5) Places, nearest the target first, at most `mapPlaceLimit`: centred on the point, else above, below, then
-    /// beside it, then the same 24 pt off; `placeLandmarkInset` inside the square (spec 061 N5), 6 pt clear of dots; a
-    /// line may cross one, never run along it.
-    private mutating func placePlaces(_ map: TransitMap, measure: Measure, segments: [Segment]) {
-      let places = map.base.places.enumerated()
-        .sorted { p, q in (Self.norm(p.element.x, p.element.y), p.offset) < (Self.norm(q.element.x, q.element.y), q.offset) }
-        .map(\.element)
-      var shown = 0
-      for place in places where shown < Theme.Station.mapPlaceLimit {
-        let text = place.name.uppercased()
-        let size = measure.place(text)
-        let center = point(place.x, place.y)
-        let side = size.width / 2 + 6
-        let shift = Theme.Station.mapPlaceShift
-        let offsets: [(CGFloat, CGFloat)] = [
-          (0, 0), (0, -shift), (0, shift), (side, 0), (-side, 0), (side, -shift), (-side, -shift), (side, shift),
-          (-side, shift), (0, -2 * shift), (0, 2 * shift), (side, -2 * shift), (-side, -2 * shift), (side, 2 * shift),
-          (-side, 2 * shift),
-        ]
-        let fits = offsets.map { dx, dy in
-          CGRect(x: center.x + dx - size.width / 2, y: center.y + dy - size.height / 2, width: size.width, height: size.height)
+    /// (5) Landmarks (spec 066): `PlaceMap.placeLandmarks` on this square, in server order, inside `landmarkBounds`,
+    /// the target's dot as the asked ring, the roundels and neighbour labels placed so far as marks.
+    private mutating func placePlaces(_ map: TransitMap, measure: Measure) {
+      let tracks = casings.flatMap { casing in
+        zip(casing.points, casing.points.dropFirst()).map {
+          PlaceMap.TrackSegment(a: $0, b: $1, halfWidth: casing.width / 2)
         }
-        .filter { rect in
-          landmarks.contains(rect) && !hitsDot(rect, padding: 6)
-            && !hitsTaken(rect, padding: Theme.Station.mapLabelClearance)
-            && Self.cover(segments, rect) <= rect.height
-        }
-        let pick =
-          fits.first { rect in !segments.contains { Self.crosses($0, rect.insetBy(dx: -3, dy: -3)) } } ?? fits.first
-        if let pick {
-          labels.append(Label(text: text, rect: pick, isPlace: true, station: nil))
-          shown += 1
-        }
+      }
+      let placed = PlaceMap.placeLandmarks(
+        map.base.places.map { ($0.name, point($0.x, $0.y)) }, measure: measure.place,
+        ring: dots.first { $0.ring == .target }?.rect, marks: taken, dots: dots.map(\.rect), tracks: tracks,
+        inside: landmarkBounds
+      )
+      for (index, label) in placed {
+        let place = map.base.places[index]
+        markers.append(PlaceMap.markRect(center: point(place.x, place.y), diameter: Theme.Station.placeLandmark))
+        labels.append(Label(text: place.name, rect: label, isPlace: true, station: nil))
       }
     }
 
@@ -496,9 +478,9 @@ extension StationMap {
   /// along the line, on through its drawn stations onto its next edge; a served line then every 4 pt to the line's end.
   /// The first valid one wins: wholly inside `inner`, out of the fades (spec 061 N5), 4 pt clear of every dot, 6 pt
   /// clear of `taken` and the roundels placed before, a badge's width from the target ring. A served line is never
-  /// dropped: failing that, it may touch a dot, then ignore them. Any other line with no valid candidate then tries every 4 pt along the same
-  /// onward paths to the line's end, the points inside `inner` only, same validity (spec 061 N5). One roundel a line
-  /// at most.
+  /// dropped: failing that, it may touch a dot, then ignore them. Any other line with no valid candidate then tries
+  /// every 4 pt along the same onward paths to the line's end, the points inside `inner` only, same validity (spec 061
+  /// N5). One roundel a line at most.
   nonisolated static func edgeRoundels(
     _ scene: RoundelScene, lines: [TransitLine], isServed: Bool, taken: [CGRect]
   ) -> [Layout.Roundel] {

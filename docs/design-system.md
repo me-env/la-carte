@@ -66,7 +66,10 @@ attributes in `TransitCard.svelte`).
 - Sizes: spec 039 "Design notes" (`TransitStrip`, `LineRoundel`, lines card).
 - Station map (spec 049): strokes, dot rings and roundels in data colours, unaltered; base layers (`mapSea` water with a
   `mapCoast` shore, `mapPark`, `mapRoadColor`; spec 057), the line casing (`background`), labels and the target in tokens; same 1.5:1 floor,
-  held over water and parks by the casing.
+  held over water and parks by the casing. Landmarks (spec 066): `mapLandmark` ochre (light `#8A6A2E`, dark and forest
+  `#CFAE6E`; 4.7:1 / 8.1:1 on `background`), on their marker and their name.
+- Map layer order (spec 066), every map that draws landmarks: base (water, parks, roads) → lines → landmark markers →
+  station dots → marks (ring, selected, pick, answer) → names (landmark names, offered and revealed names).
 
 | Type | Font | Use |
 |---|---|---|
@@ -172,11 +175,15 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
   - **Quiet base.** Water, parks, streets are flat token fills 1.13–1.29:1 against `background` in every theme, no
     outlines, no names. Lines get a 1.5 pt `background` casing, so a line always meets paper.
   - **Two kinds of label, told apart at a glance.** Station names (direct neighbours): `.footnote` regular `ink`,
-    sentence case. Places (landmarks): `.caption2` semibold, uppercased, tracking 0.6, `recededInk`. Both one line,
-    2 pt `background` halo. Never italics, never a third style.
+    sentence case. Places (landmarks, spec 066): a 16 pt `mapLandmark` continuous rounded square (corner 4.5) holding
+    `building.columns.fill` (9 pt bold, paper) on a 1.5 pt paper halo, centred on the point at every zoom, its halo
+    3 pt off every dot (`placeLandmarkDotMargin`; else neither marker nor name); the name beside it, `.footnote`
+    semibold `mapLandmark`, sentence case. Both names one line, 2 pt `background` halo. Never italics, never a third
+    style.
   - **One line, or nothing.** A map label never wraps, truncates or shrinks; one that fits nowhere is dropped (a
     neighbour stays in the accessibility label). Priority: target, roundels, neighbours (nearest the
-    target first), then at most 3 places (nearest first). A later label never moves an earlier one.
+    target first), landmarks in server order (each a marker and its name, or nothing; spec 066), then the other
+    lines' roundels. A later label never moves an earlier one.
   - **A label belongs to its dot.** 4 pt off the ring, beside before diagonal before above/below (above/below may
     slide sideways, away from the target before toward it), away from the target first; never on or within 4 pt of another
     dot; from its anchor (the point touching its dot) every other dot at least twice as far as its own, every other
@@ -201,7 +208,7 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
     curve, `placeSize(range, zoom)` (min at 1×, max at `placeMaxZoom` 16×, log-linear: 4× is halfway), as Maps
     thickens roads. Marks (selected, pick, answer) and labels keep a fixed size.
   - **Every dot alike and neutral** (paper fill, `secondaryInk` ring): no colour, no interchange size, no name while
-    hidden. Landmarks only from `placeMinPlaceZoom` (3×), 049's place style, dropped on collision.
+    hidden. Landmarks only from `placeMinPlaceZoom` (3×), 049's place style (spec 066's marker and name).
   - **No frame, a fade (spec 057).** The place card's map runs full width and fades on all four sides
     (`.mapCardFrame()`, 056 revision 2); every map fades over `mapFeather` (40) per spec 061, the 052 square's
     target, names and roundels opaque. No border, hairline or radius. Water is 056's lake (`mapSea` + 1.5 pt
@@ -213,11 +220,16 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
   - **Reveal, never a verdict.** The answer is 049's target; a wrong pick keeps its mark receded (`recededInk` dot,
     paper ×) with its name in `secondaryInk`; no red, no score. The result line (`placeResultFont`, `ink` for
     "Right", `secondaryInk` for "You picked X · 0.4 km away") has its row reserved on both faces.
-  - **Labels never cover a dot.** A landmark is kept only clear of every station dot (`placeDotClearance` 1),
-    the marks and earlier landmarks (`placeLabelClearance` 4) and `placeLabelInset` (8) inside the frame; a revealed
-    name tries right, left, above, below, then the diagonals, for a side clear of tracks too (else the least
-    track under it). A dot under a label would be a candidate
-    answer the user can't see, so the dense centre shows few landmarks below 6×: the river and parks orient there.
+  - **Labels never cover a dot.** A landmark is a marker and its name, or nothing (spec 066): the marker keeps its
+    halo 3 pt off every dot (`placeLandmarkDotMargin`; a line may pass under it) and needs room from marks (the asked
+    ring + 16), offered names and earlier landmarks (`placeLabelClearance` 4); its name takes the first side clear of
+    every station dot (`placeDotClearance` 1), every mark, offered name and earlier landmark, with no line or dot
+    between it and its marker, preferring one 2 pt off the tracks; no side, no landmark at this zoom. A revealed name
+    tries right, left, above, below, then the diagonals, for a side clear of tracks and landmarks too (else the least
+    track under it). A dot under a label would be a candidate answer the user can't see; a dot is never drawn on a
+    marker (spec 066). A landmark fades as one unit: out of the edge mask, marker and name drawn at the lowest fade
+    opacity over their two boxes (`EdgeFade`, the mask's own profile; 0 touching the frame's edge), so a badge never
+    stays at full ink beside a faded name.
   - **One map-card stage (spec 061).** Place, station map, lines map and location cards share one stack: title slot,
     map, answer slot. The map is the full width, 340 tall (iOS `mapCardHeight`, web `--spacing-map-card`), never
     under 240, with one 40 feather on all four sides; it has the same frame and centre on every map card and both

@@ -29,5 +29,7 @@ export default defineConfig(({ mode }) => ({
     environment: "jsdom",
     include: ["tests/**/*.test.ts", "scripts/**/*.test.mjs"],
     setupFiles: ["tests/setup.ts"],
+    // app.css as text for the fade-profile test (StudyPlaceCard.test.ts); every other CSS import stays empty.
+    css: { include: [/app\.css\?raw$/] },
   },
 }));

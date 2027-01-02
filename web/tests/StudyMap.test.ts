@@ -42,7 +42,24 @@ describe("a station map card", () => {
     expect(testids("study.map.stroke").length).toBeGreaterThan(0);
     expect(testids("study.map.roundel").length).toBeGreaterThan(0);
     expect(testids("study.map.label").map((el) => el.textContent?.trim())).toContain("Pont Neuf");
-    expect(testids("study.map.place").every((el) => el.textContent === el.textContent?.toUpperCase())).toBe(true);
+    // Landmarks (spec 066): each name as is, in the landmark colour, beside a marker drawn under every dot.
+    const landmarks = mapCard.transit!.map!.base.places.map((place) => place.name);
+    expect(testids("study.map.place").length).toBeGreaterThan(0);
+    for (const el of testids("study.map.place")) {
+      expect(landmarks).toContain(el.textContent?.trim());
+      expect(el.getAttribute("class")).toContain("fill-map-landmark");
+    }
+    const markers = testids("study.map.placeMarker");
+    expect(markers.length).toBeGreaterThanOrEqual(testids("study.map.place").length);
+    const firstDot = map.querySelector("circle")!;
+    for (const marker of markers) {
+      expect(marker.compareDocumentPosition(firstDot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(marker.getAttribute("class")).toContain("pointer-events-none");
+      expect(marker.querySelector("rect")!.getAttribute("width")).toBe("16");
+      expect(marker.querySelector("use")!.getAttribute("href")).toBe(
+        markers[0]!.querySelector("use")!.getAttribute("href"),
+      );
+    }
     // The credit lives in the Study menu and the station view only (owner, 2026-12-07).
     expect(screen.queryByTestId("study.map.credit")).toBeNull();
     // Labels have a 2 px background halo.

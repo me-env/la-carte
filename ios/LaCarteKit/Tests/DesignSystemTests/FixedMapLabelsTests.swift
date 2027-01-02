@@ -40,7 +40,8 @@ struct FixedMapLabelsTests {
   )
 
   static func boxes(_ labels: Labels, in viewport: Viewport) -> [CGRect] {
-    ([labels.answer, labels.pick].compactMap(\.self) + labels.places + labels.names).map { $0.box(in: viewport) }
+    ([labels.answer, labels.pick].compactMap(\.self) + labels.names).map { $0.box(in: viewport) }
+      + labels.places.flatMap { $0.boxes(in: viewport) }
   }
 
   static let pans = [CGSize(width: 120, height: 0), CGSize(width: -120, height: 0), CGSize(width: 0, height: 120), CGSize(width: 0, height: -120)]
@@ -58,8 +59,9 @@ struct FixedMapLabelsTests {
     #expect(labelsA == Self.revealed(b, settled: Self.fourX, answer: "Châtelet", pick: nil))
   }
 
-  /// AC 2, 3: on a place card at 4×, a 120 pt pan in any direction moves every landmark and revealed name by exactly
-  /// the pan, keeps its side and removes none; some label lies across the frame's edge and is kept.
+  /// AC 2, 3 (and spec 066 AC 10): on a place card at 4×, a 120 pt pan in any direction moves every landmark marker,
+  /// landmark name and revealed name by exactly the pan, keeps its side and removes none; some lie across the frame's
+  /// edge and are kept.
   @Test func aPanMovesEveryLabelByExactlyThePan() {
     let start = Self.fourX
     #expect(start.zoom == 4)
@@ -180,10 +182,11 @@ struct FixedMapLabelsTests {
       #expect(GeoShape.zoomBucket(pinched.zoom) == 4, "\(pinched.zoom)")
       #expect(pinched.labelLayout() == start.labelLayout())
       #expect(Self.revealed(pinched, settled: start, answer: "Châtelet", pick: nil) == labels)
-      for label in labels.places {
-        let point = pinched.point(label.anchor.x, label.anchor.y)
-        let box = label.box(in: pinched)
-        #expect(abs(box.midX - point.x) < 1e-9 && abs(box.midY - point.y) < 1e-9)
+      for place in labels.places {
+        let point = pinched.point(place.anchor.x, place.anchor.y)
+        let marker = place.marker(in: pinched)
+        #expect(abs(marker.midX - point.x) < 1e-9 && abs(marker.midY - point.y) < 1e-9)
+        #expect(marker.width == Theme.Station.placeLandmark)
       }
     }
     let next = start.zoomed(by: 1.25, at: middle)
@@ -192,8 +195,8 @@ struct FixedMapLabelsTests {
     #expect(abs(start.labelLayout().zoom - 4 * pow(2, -0.25)) < 1e-12 && start.labelLayout().center == .zero)
   }
 
-  /// AC 7: laid out at the bucket's lowest zoom, labels clear each other at every zoom of the bucket, and landmarks
-  /// the dots.
+  /// AC 7: laid out at the bucket's lowest zoom, labels clear each other at every zoom of the bucket, and landmark
+  /// names the dots (markers lie under them, spec 066).
   @Test(arguments: [4.0, 5.66, 8, 11.3])
   func labelsClearEachOtherAcrossTheBucket(_ bucket: Double) {
     var settled = Self.phone
@@ -210,7 +213,7 @@ struct FixedMapLabelsTests {
       let dot = Theme.Station.placeSize(Theme.Station.placeDot, zoom: view.zoom)
       let dots = Self.map.stations.map { PlaceMap.markRect(center: view.point($0.x, $0.y), diameter: dot) }
       for place in labels.places {
-        let box = place.box(in: view)
+        let box = place.label(in: view)
         #expect(!dots.contains { StationMap.overlaps($0, box) }, "\(place.name) at zoom \(view.zoom)")
       }
     }

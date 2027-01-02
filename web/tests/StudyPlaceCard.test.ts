@@ -9,6 +9,8 @@ import { ApiError } from "../src/lib/api";
 import { fittedViewport, framing, mapSlot, placeFades, stationNamed, toScreen, zoomText } from "../src/lib/placeMap";
 import type { Card, NetworkMap } from "../src/lib/types";
 import * as placeMap from "../src/lib/placeMap";
+import { edgeFadeStops } from "../src/lib/transitMap";
+import appCss from "../src/app.css?raw";
 import { basicCard, settle, studyStore } from "./fakes";
 import chateletPlace from "./fixtures/place/chatelet-place.json";
 import laDefensePlace from "./fixtures/place/la-defense-place.json";
@@ -44,6 +46,11 @@ const insideClear = ({ x, y }: { x: number; y: number }, margin: number) =>
   y >= clear.y + margin - 1e-9 &&
   y <= clear.y + clear.height - margin + 1e-9;
 const dotAt = (name: string) => toScreen(fittedViewport, placeFrame, stationNamed(map, name)!);
+/** A landmark marker's centre, from its `translate(x y)`. */
+const markerAt = (el: Element) => {
+  const [, x, y] = el.getAttribute("transform")!.match(/translate\((\S+) (\S+)\)/)!;
+  return { x: Number(x), y: Number(y) };
+};
 const dotOf = (name: string) =>
   screen.getAllByTestId("study.place.dot")[map.stations.findIndex((s) => s.name === name)]!;
 
@@ -358,8 +365,12 @@ describe("zoom and gestures (ACs 12, 20)", () => {
         x: Number(el.getAttribute("x")),
         y: Number(el.getAttribute("y")),
       }));
+    /** Every marker's centre, from its `translate(x y)`. */
+    const markers = () => screen.getAllByTestId("study.place.landmarkMarker").map(markerAt);
     const start = landmarks();
+    const startMarkers = markers();
     expect(start.length).toBeGreaterThan(0);
+    expect(startMarkers.length).toBeGreaterThanOrEqual(start.length);
     const layouts = vi.mocked(placeMap.placeLabels);
     const calls = layouts.mock.calls.length;
     for (const [dx, dy] of [
@@ -377,11 +388,77 @@ describe("zoom and gestures (ACs 12, 20)", () => {
         expect(Math.abs(l.x - start[i]!.x - dx)).toBeLessThanOrEqual(0.5);
         expect(Math.abs(l.y - start[i]!.y - dy)).toBeLessThanOrEqual(0.5);
       });
+      const movedMarkers = markers();
+      expect(movedMarkers).toHaveLength(startMarkers.length);
+      movedMarkers.forEach((m, i) => {
+        expect(Math.abs(m.x - startMarkers[i]!.x - dx)).toBeLessThanOrEqual(0.5);
+        expect(Math.abs(m.y - startMarkers[i]!.y - dy)).toBeLessThanOrEqual(0.5);
+      });
       await fireEvent.pointerDown(place(), { ...pointer, clientX: 200 + dx, clientY: 230 + dy });
       await fireEvent.pointerMove(place(), { ...pointer, clientX: 200, clientY: 230 });
       await fireEvent.pointerUp(place(), { ...pointer, clientX: 200, clientY: 230 });
     }
     expect(layouts.mock.calls.length).toBe(calls);
+  });
+
+  it("landmarks at 4× (spec 066): each marker named, both drawn last, out of the edge fades, at one opacity, sentence case; a tap on a marker picks the nearest station (AC 3, 4, 13, 14)", async () => {
+    const { store } = await shown([chatelet]);
+    await press("+");
+    await press("+");
+    expect(place().getAttribute("data-value")).toBe("Zoom 400%");
+    const markers = screen.getAllByTestId("study.place.landmarkMarker");
+    const dots = screen.getAllByTestId("study.place.dot");
+    const labels = screen.getAllByTestId("study.place.landmark");
+    expect(labels).toHaveLength(markers.length);
+    const before = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    // Base → lines → dots → marks → names → landmarks (decision 8): the landmarks in their own SVG over the faded map,
+    // the same frame px (no viewBox or transform on either), out of the CSS masks; no SVG mask on the place card
+    // (Chromium stalled on the base fade inside one).
+    const faded = place().closest(".map-fade-y")!;
+    const overlay = markers[0]!.closest("svg")!;
+    expect(overlay).not.toBe(place());
+    expect(overlay.parentElement).toBe(faded.parentElement);
+    expect(before(faded, overlay)).toBe(true);
+    for (const svg of [place(), overlay]) {
+      expect(svg.getAttribute("class")).toContain("absolute inset-0 size-full");
+      expect([svg.getAttribute("viewBox"), svg.getAttribute("transform")]).toEqual([null, null]);
+    }
+    expect(overlay.getAttribute("class")).toContain("pointer-events-none");
+    expect(place().querySelector("[mask]")).toBeNull();
+    for (const el of [...markers, ...labels]) {
+      expect(overlay.contains(el)).toBe(true);
+      expect(el.closest(".map-fade-x, .map-fade-y, [mask]")).toBeNull();
+    }
+    for (const [i, label] of labels.entries()) {
+      expect(before(dots.at(-1)!, label)).toBe(true);
+      expect(label.getAttribute("opacity")).toBe(markers[i]!.getAttribute("opacity"));
+      expect(map.base.places.map((p) => p.name)).toContain(label.textContent?.trim());
+      expect(label.getAttribute("class")).toContain("fill-map-landmark");
+    }
+    // One glyph for every marker, 16 px, never a tap target.
+    const glyphs = new Set(markers.map((m) => m.querySelector("use")!.getAttribute("href")));
+    expect(glyphs.size).toBe(1);
+    expect(document.querySelector(`path${[...glyphs][0]}`)).not.toBeNull();
+    for (const marker of markers) {
+      expect(marker.querySelector("rect")!.getAttribute("width")).toBe("16");
+      expect(marker.getAttribute("class")).toContain("pointer-events-none");
+    }
+    // A tap on a marker, at its box's point nearest a dot, picks that dot's station (the badge keeps 3 px off every
+    // dot, so a marker's centre is beyond the 22 px tap reach).
+    const centres = dots.map((dot) => ({ x: Number(dot.getAttribute("cx")), y: Number(dot.getAttribute("cy")) }));
+    const closest = (m: { x: number; y: number }) =>
+      centres
+        .map((c, i) => ({ name: map.stations[i]!.name, gap: Math.hypot(m.x - c.x, m.y - c.y) }))
+        .sort((p, q) => p.gap - q.gap)[0]!;
+    const clamp = (v: number, c: number) => Math.min(Math.max(v, c - 8), c + 8);
+    const [spot] = markers
+      .map(markerAt)
+      .flatMap((m) => centres.map((c) => ({ x: clamp(c.x, m.x), y: clamp(c.y, m.y) })))
+      .sort((p, q) => closest(p).gap - closest(q).gap);
+    const station = closest(spot!);
+    expect(station.gap).toBeLessThan(22);
+    await tap(spot!);
+    expect(store.placePick).toBe(station.name);
   });
 
   it("the wheel zooms at the pointer: the dot under it stays", async () => {
@@ -454,6 +531,27 @@ describe("the soft frame (spec 057)", () => {
     expect(y.getAttribute("style")).toBeNull();
   });
 
+  it("app.css's map-fade-y / -x are edgeFadeStops' straight 0 → 1 over 40 px, the landmarks' opacity source (spec 066 decision 8)", () => {
+    for (const axis of ["y", "x"]) {
+      const gradient = appCss.match(
+        new RegExp(`@utility map-fade-${axis} \\{\\s*mask-image: linear-gradient\\((.+)\\);`),
+      )![1]!;
+      const [direction, ...stops] = gradient.split(", ");
+      expect(direction).toBe(axis === "y" ? "to bottom" : "to right");
+      for (const length of [frame.width, frame.height, 800]) {
+        /** A CSS stop as `[offset, opacity]` along `length` px: no position = the ends, `N px`, `calc(100% - N px)`. */
+        const parsed = stops.map((stop, i): [number, number] => {
+          const opacity = stop.startsWith("transparent") ? 0 : 1;
+          const px = stop.match(/(\d+)px\)?$/);
+          if (!px) return [i === 0 ? 0 : 1, opacity];
+          const at = Number(px[1]) / length;
+          return [stop.includes("calc(100% -") ? 1 - at : at, opacity];
+        });
+        expect(parsed).toEqual(edgeFadeStops("place", length));
+      }
+    }
+  });
+
   it("the place card's stage from md is the station cards' (md:h-study, the column's measure), not the window's (N9)", async () => {
     await shown([chatelet]);
     const column = document.getElementById("study-bar")!.parentElement!;
@@ -476,7 +574,7 @@ describe("the soft frame (spec 057)", () => {
     expect(after(parks[parks.length - 1]!, roads[0]!)).toBe(true);
     expect(after(roads[roads.length - 1]!, water[0]!)).toBe(true);
     // The base fade: four rects in unit coordinates, paper at ±1.6 to clear at ±1.2, after the water, before the tracks.
-    const fades = [...place().querySelectorAll("rect[fill^='url(#']")];
+    const fades = [...place().querySelectorAll("rect[fill^='url(#']")].filter((rect) => !rect.closest("mask"));
     expect(fades).toHaveLength(4);
     const box = (el: Element) => ["x", "y", "width", "height"].map((k) => Number(el.getAttribute(k)));
     const [left, right, top, bottom] = fades.map(box);
@@ -506,8 +604,6 @@ describe("the soft frame (spec 057)", () => {
       [0, 0, 0, 1],
       [0, 1, 0, 0],
     ]);
-    // No square fade on the tall card: the masks are its wrappers'.
-    expect(place().querySelector("[mask]")).toBeNull();
   });
 
   it("loading and error: centred in the slot, no border (AC 12)", async () => {

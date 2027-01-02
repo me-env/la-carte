@@ -18,10 +18,10 @@ struct StationMapZoomTests {
   static let laDefense = cards[2]
   static let measure = StationMap.Layout.Measure.system(.large)
   /// The web's text measure (`web/tests/textBox.ts`), so both clients check the same table (AC 11): names at 13 px,
-  /// 0.42 em a character; places at 11 px, 0.59 em + 0.6; 1.2 em high; rounded up.
+  /// 0.42 em a character; landmarks at 13 px semibold, 0.45 em (spec 066); 1.2 em high; rounded up.
   static let webMeasure = StationMap.Layout.Measure(
     label: { CGSize(width: ceil(CGFloat($0.unicodeScalars.count) * (13 * 0.42)), height: ceil(13 * 1.2)) },
-    place: { CGSize(width: ceil(CGFloat($0.unicodeScalars.count) * (11 * 0.59 + 0.6)), height: ceil(11 * 1.2)) }
+    place: { CGSize(width: ceil(CGFloat($0.unicodeScalars.count) * (13 * 0.45)), height: ceil(13 * 1.2)) }
   )
 
   static func index(_ name: String?) -> Int {
@@ -243,7 +243,7 @@ struct StationMapZoomTests {
       }
       #expect(onStroke, "\(roundel.line.line) off its stroke")
       #expect(StationMap.Layout.distance(scene.target, roundel.rect) >= 33, "\(roundel.line.line) by the target")
-      let boxes = (labels.names + labels.places).map { $0.box(in: viewport) }
+      let boxes = labels.names.map { $0.box(in: viewport) } + labels.places.flatMap { $0.boxes(in: viewport) }
       #expect(!boxes.contains { StationMap.overlaps($0, roundel.rect) }, "\(roundel.line.line) on a label")
     }
   }
@@ -267,11 +267,13 @@ struct StationMapZoomTests {
     let sentierBleed = ["3", "1", "4", "5", "7", "8", "9", "11", "12", "14"]
     // Spec 061 N5, a roundel's whole box inside `inner`: on the squares Grands Boulevards' 5 (and 12 at 300²) and
     // République's 7 (and 4 at 300²) find no place; on 402 × 240 Grands Boulevards' 12 meets a name (no inset, 065).
+    // Spec 066: the other lines' roundels keep clear of the landmarks too; Grands Boulevards' 12 finds room on
+    // 402 × 240 again.
     let expected: [(Int, [[String]])] = [
       (2, Array(repeating: ["1"], count: 5)),
       (3, [
         boulevards.filter { $0 != "5" }, boulevards.filter { !["5", "12"].contains($0) }, boulevards, boulevards,
-        ["8", "9", "1", "5", "7", "11", "14"],
+        ["8", "9", "1", "5", "7", "11", "12", "14"],
       ]),
       (4, [republique, Array(republique.dropLast()), republique, republique, ["3", "5", "8", "9", "11", "2", "14"]]),
       (5, [sentier, sentier, sentierBleed, sentierBleed, ["3", "1", "5", "8", "9", "11", "14"]]),

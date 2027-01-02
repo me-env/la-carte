@@ -169,7 +169,7 @@ struct SoftMapTests {
       )
     }
     let labels = PlaceMap.placeLabels(
-      Self.map, hidden: [], viewport: viewport, measure: { measure.place($0.uppercased()) },
+      Self.map, hidden: [], viewport: viewport, measure: measure.place,
       answer: mark(answer, Theme.Station.mapTarget),
       pick: mark(pick, Theme.Station.placeSelected + 2 * Theme.Station.placeSelectedHalo)
     )
