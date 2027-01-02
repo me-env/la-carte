@@ -267,6 +267,8 @@
     if (route.name === "editor" && route.noteId !== null) deckView?.focusRow(route.noteId);
   }
 
+  // Study's first load must ask for a token in the same task as this launch refresh (session.ts `noAnswer`, spec 067
+  // AC 6): no await that yields a macrotask may come between them, or a stalled launch waits 10 s twice.
   async function start() {
     if (parse(location.pathname)?.name === "callback") {
       const callback = readCallback(location.search, sessionStorage, location.origin);

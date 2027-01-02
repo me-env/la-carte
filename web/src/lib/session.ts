@@ -59,7 +59,8 @@ export function createSession({ fetch, locks, now = Date.now }: SessionDeps): Se
   }
 
   /** Records a request that got no answer. Calls made in the same task (the launch refresh, then Study's first load)
-   *  are told so rather than waiting 10 s more; any later call, a Retry included, tries again (spec 067 AC 6, 7). */
+   *  are told so rather than waiting 10 s more; any later call, a Retry included, tries again (spec 067 AC 6, 7).
+   *  Relies on App.start() mounting Study without yielding a macrotask (see the note there). */
   function noAnswer(signal: AbortSignal): "offline" {
     const failure = { timedOut: timedOut(signal), thisTask: true };
     unanswered = failure;
