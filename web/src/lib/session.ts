@@ -3,6 +3,7 @@
 // promise in flight) and serialized across tabs with the Web Locks API, so two tabs never present the same rotated
 // cookie (which would revoke the family).
 
+import { requestTimeout } from "./api";
 import { challenge, makeState, makeVerifier } from "./pkce";
 import type { SessionToken } from "./types";
 
@@ -20,8 +21,9 @@ export interface SessionDeps {
 }
 
 export interface Session {
-  /** A valid access token (refreshed when it expires within 60 s), or why the refresh couldn't give one. */
-  accessToken(): Promise<{ token: string } | { failed: "signedOut" | "offline" }>;
+  /** A valid access token (refreshed when it expires within 60 s), or why the refresh couldn't give one (`error`: what
+   *  the unanswered refresh threw). */
+  accessToken(): Promise<{ token: string } | { failed: "signedOut" } | { failed: "offline"; error?: unknown }>;
   /** Rotates the cookie for a new access token. Concurrent calls share one request. */
   refresh(): Promise<RefreshResult>;
   /** `POST /oauth/session`: the callback's code for the first access token (and the cookie). */
@@ -32,26 +34,38 @@ export interface Session {
 
 const refreshMargin = 60_000;
 const lockName = "la-carte-refresh";
+/** A refresh that got no answer this recently is reported again rather than retried (spec 067 AC 6). */
+const unansweredReuse = 1_000;
 
 export function createSession({ fetch, locks, now = Date.now }: SessionDeps): Session {
   let token: { value: string; expiresAt: number } | null = null;
   let inFlight: Promise<RefreshResult> | null = null;
+  /** The last refresh, when it got no answer: when, and what it threw. */
+  let unanswered: { at: number; error: unknown } | null = null;
 
   function store(body: SessionToken) {
     token = { value: body.access_token, expiresAt: now() + body.expires_in * 1000 };
   }
 
-  async function post(path: string, init: RequestInit): Promise<Response | null> {
+  /** The response, or what the request threw (no answer, a 10 s timeout included, spec 067 decision 2). */
+  async function send(path: string, init: RequestInit): Promise<Response | { error: unknown }> {
     try {
-      return await fetch(path, { ...init, credentials: "same-origin", cache: "no-store" });
-    } catch {
-      return null;
+      const signal = AbortSignal.timeout(requestTimeout);
+      return await fetch(path, { ...init, credentials: "same-origin", cache: "no-store", signal });
+    } catch (error) {
+      return { error };
     }
   }
 
+  async function post(path: string, init: RequestInit): Promise<Response | null> {
+    const response = await send(path, init);
+    return "error" in response ? null : response;
+  }
+
   async function rotate(): Promise<RefreshResult> {
-    const response = await post("/oauth/session/refresh", { method: "POST" });
-    if (!response) return "offline";
+    const response = await send("/oauth/session/refresh", { method: "POST" });
+    unanswered = "error" in response ? { at: now(), error: response.error } : null;
+    if ("error" in response) return "offline";
     if (response.ok) {
       store((await response.json()) as SessionToken);
       return "ok";
@@ -74,9 +88,11 @@ export function createSession({ fetch, locks, now = Date.now }: SessionDeps): Se
   return {
     async accessToken() {
       if (token && token.expiresAt - now() > refreshMargin) return { token: token.value };
-      const result = await refresh();
+      // Right after a refresh got no answer (the launch's), another would only wait 10 s more: report that one.
+      const result = unanswered && now() - unanswered.at < unansweredReuse ? "offline" : await refresh();
       if (result === "ok" && token) return { token: token.value };
-      return { failed: result === "offline" ? "offline" : "signedOut" };
+      if (result !== "offline") return { failed: "signedOut" };
+      return unanswered ? { failed: "offline", error: unanswered.error } : { failed: "offline" };
     },
     refresh,
     async exchange(code, verifier) {

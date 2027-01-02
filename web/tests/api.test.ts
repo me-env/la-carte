@@ -278,6 +278,15 @@ describe("request timeout and no connection (spec 067 AC 14)", () => {
   });
 });
 
+describe("a body that stops arriving (spec 067 AC 14)", () => {
+  it("is no connection when the read times out; a body that isn't JSON still throws as is", async () => {
+    const stalledBody = new Response("[]");
+    vi.spyOn(stalledBody, "json").mockRejectedValue(new DOMException("The operation timed out.", "TimeoutError"));
+    expect(await kind(setup([stalledBody]).api.dueCards())).toBe("noConnection");
+    expect(await kind(setup([new Response("not json")]).api.dueCards())).toMatch(/^SyntaxError/);
+  });
+});
+
 describe("analyticsConfig (spec 036)", () => {
   it("GETs /analytics/config without a token and throws on an error status", async () => {
     const fetch = vi.fn(async () => ok({ posthog: null }));

@@ -1,6 +1,7 @@
 // Spec 034 decision 5 and ACs 2, 3, 5, 6, 7 (unit side): the memory token, refresh through the cookie, the cross-tab
 // lock, and the callback's checks.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError, createApi } from "../src/lib/api";
 import { createSession, readCallback, signInMessages, signInURL, type Locks } from "../src/lib/session";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -103,7 +104,7 @@ describe("session", () => {
       },
     });
     expect(await offline.refresh()).toBe("offline");
-    expect(await offline.accessToken()).toEqual({ failed: "offline" });
+    expect(await offline.accessToken()).toEqual({ failed: "offline", error: new TypeError("Failed to fetch") });
   });
 
   it("signs out on a refused refresh (403 from another origin), with a warning; 5xx and 429 stay offline", async () => {
@@ -140,6 +141,75 @@ describe("session", () => {
     const calls = vi.mocked(fetch).mock.calls.map(([path, init]) => `${init?.method} ${String(path)}`);
     expect(calls).toEqual(["POST /oauth/session/refresh", "DELETE /oauth/session"]);
     expect(await session.accessToken()).toEqual({ failed: "signedOut" });
+  });
+});
+
+describe("a stalled network (spec 067 decision 2, AC 6)", () => {
+  const timedOut = () => new DOMException("The operation timed out.", "TimeoutError");
+
+  /** A fetch that never answers: it only fails when its signal aborts. */
+  const stalled = () =>
+    vi.fn(
+      (_path: string | URL | Request, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason));
+        }),
+    );
+
+  /** `AbortSignal.timeout` on vitest's fake clock. */
+  function fakeTimeouts() {
+    return vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(timedOut()), ms);
+      return controller.signal;
+    });
+  }
+
+  it("gives the refresh up after 10 s: offline", async () => {
+    vi.useFakeTimers();
+    const timeouts = fakeTimeouts();
+    try {
+      const fetch = stalled();
+      const session = createSession({ fetch: fetch as unknown as typeof globalThis.fetch });
+      const result = session.refresh();
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(fetch).toHaveBeenCalledOnce();
+      expect(timeouts).toHaveBeenCalledExactlyOnceWith(10_000);
+      expect(fetch.mock.calls[0]![1]!.signal).toBe(timeouts.mock.results[0]!.value);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await result).toBe("offline");
+    } finally {
+      timeouts.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("launching on a stalled API reaches no connection within 12 s: no second refresh right after the first", async () => {
+    vi.useFakeTimers();
+    const timeouts = fakeTimeouts();
+    try {
+      const fetch = stalled();
+      const session = createSession({ fetch: fetch as unknown as typeof globalThis.fetch });
+      const api = createApi(fetch as unknown as typeof globalThis.fetch, session);
+      const started = Date.now();
+      // App.start(), then Study's first load.
+      const launch = session.refresh().then(() => api.dueCards());
+      let failure: { kind: string; after: number } | undefined;
+      launch.catch((error: ApiError) => (failure = { kind: error.kind, after: Date.now() - started }));
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(failure).toEqual({ kind: "noConnection", after: 10_000 });
+      expect(fetch).toHaveBeenCalledOnce();
+
+      // Later (the Retry button, the 30 s reload), the refresh is tried again.
+      await vi.advanceTimersByTimeAsync(1_000);
+      const retry = session.accessToken();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await retry).toEqual({ failed: "offline", error: timedOut() });
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      timeouts.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });
 

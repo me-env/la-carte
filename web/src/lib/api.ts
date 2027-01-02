@@ -44,8 +44,7 @@ export const requestTimeout = 10_000;
 /** A request that got no answer: a timeout says the network stalled; anything else depends on the browser's view. */
 function noAnswer(error?: unknown): ApiError {
   const name = (error as { name?: unknown } | undefined)?.name;
-  const timedOut = name === "TimeoutError" || name === "AbortError";
-  return new ApiError(timedOut || !navigator.onLine ? "noConnection" : "offline");
+  return new ApiError(name === "TimeoutError" || !navigator.onLine ? "noConnection" : "offline");
 }
 
 /** The device's IANA zone, for `/stats` (per-day fields use local days, spec 007). */
@@ -58,7 +57,7 @@ export function createApi(fetchFn: typeof fetch, session: Pick<Session, "accessT
    *  works (the Anki import). */
   async function send(method: string, path: string, body?: unknown, timed = true): Promise<Response> {
     const auth = await session.accessToken();
-    if ("failed" in auth) throw auth.failed === "offline" ? noAnswer() : new ApiError("unauthorized");
+    if ("failed" in auth) throw auth.failed === "offline" ? noAnswer(auth.error) : new ApiError("unauthorized");
     const isFile = body instanceof Blob;
     const attempt = (token: string) =>
       fetchFn(path, {
@@ -98,7 +97,14 @@ export function createApi(fetchFn: typeof fetch, session: Pick<Session, "accessT
   }
 
   async function json<T>(method: string, path: string, body?: unknown, timed = true): Promise<T> {
-    return (await (await send(method, path, body, timed)).json()) as T;
+    const response = await send(method, path, body, timed);
+    try {
+      return (await response.json()) as T;
+    } catch (error) {
+      // A body that isn't JSON is a bug; one that stopped arriving (a timeout mid-body) is no answer.
+      if (error instanceof SyntaxError) throw error;
+      throw noAnswer(error);
+    }
   }
 
   /** A list of cards or notes without the elements of a type (or station angle) this client doesn't know (AC 27). */
