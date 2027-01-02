@@ -59,13 +59,15 @@ pick a ×, a location answer a pin, line badges coloured discs with a number. Th
    `--tracking-map-place` go), `.footnote` semibold (`Measure.place` measures footnote semibold, kern 0), in
    `mapLandmark`, with the usual paper halo (`mapHalo`). Station names stay footnote regular in `ink`: same size,
    different weight and colour.
-3. **Layer order** (every map that draws landmarks, manager 2027-01-02): base (water, parks, roads) → lines →
-   station dots → marks (ring, selected, pick, answer) → names (offered and revealed names) → **landmarks** (marker,
-   then its label) on top. On a map with edge fades the landmarks are drawn outside the edge mask at their unit
-   opacity (decision 8); every other layer stays under the mask. 049's static square keeps landmarks under its own
-   feather mask (decision 8). Drawing them last changes nothing visible: the layout keeps every badge 3 pt off the
-   dots and clear of marks, offered and revealed names and roundels (decision 4, AC 5), so nothing lies under a
-   landmark.
+3. **Layer order** (maps with edge fades: the 051 place card and the 052 station card; manager 2027-01-02): base
+   (water, parks, roads) → lines → station dots → marks (ring, selected, pick, answer) → names (offered and revealed
+   names) → **landmarks** (marker, then its label) on top. The landmarks are drawn outside the edge mask at their
+   unit opacity (decision 8); every other layer stays under the mask. Drawing them last changes nothing visible: the
+   layout keeps every badge 3 pt off the dots and clear of marks, offered and revealed names and roundels
+   (decision 4, AC 5), so nothing lies under a landmark.
+   049's static square keeps its pre-066 structure (manager, after QA 2027-01-02): markers inside its feather mask,
+   drawn before the dots; landmark names after the mask. Reason: nothing differs on screen, since badges sit 9 to
+   12.5 px from the dots (the 3 pt rule) and names stay 24 px inside the edges, so the mask never reaches them.
 
 ## Decisions
 1. **Placement, in this order, per layout** (065 decision 1: once per zoom bucket on the zoomable maps, once per card
@@ -193,8 +195,8 @@ pick a ×, a location answer a pin, line badges coloured discs with a number. Th
    feather (iOS, hidden Châtelet card at ≈ 3.8×, La Villette Park), and the pair stopped reading as one. The opacity
    is a draw-time value recomputed as the view moves: nothing is laid out again, no landmark is dropped or added, a
    pan still moves marker and label exactly with the map (decision 2, 065 decision 2, AC 10). 049's static square
-   is the exception: it has its own feather mask and keeps landmarks under it, unchanged (no unit opacity); its
-   landmarks stay 24 pt inside the edges.
+   is the exception: it keeps its pre-066 structure (markers inside its feather mask, names after it; Design 3), no
+   unit opacity; its landmarks stay 24 pt inside the edges.
 
 Prototype (iOS `PlaceMap` path only, reference, not for merge; written before 065 and decision 4):
 `docs/design/renders/066/prototype.patch`.
@@ -205,7 +207,7 @@ Prototype (iOS `PlaceMap` path only, reference, not for merge; written before 06
 | 1 | On the Anvers station map card (front, light and dark) "Sacré-Cœur" is drawn in ochre sentence case beside an ochre columns badge centred on its point; no landmark name is uppercased or centred on its point on any map | UI (iOS + web screenshots) |
 | 2 | The marker is 16 pt (web 16 px) at 1× (static square), 3.36×, 6× and 16×, on a paper halo, with the same glyph for every landmark | unit (marker box size per zoom, iOS + web); UI |
 | 3 | Every landmark drawn has both its marker and its label; none has one without the other, on every map, zoom and card (hidden, front, revealed). A marker near a dot is not drawn: a synthetic landmark whose badge (16 pt box grown by the 1.5 pt halo) comes 2.5 pt from a station dot's outer box, with a clear side for its label, draws neither marker nor label; moved to 3.5 pt, it draws both, the marker centred exactly on its point. A track under a marker (outside every side's gap) drops nothing | unit (iOS `PlaceMapViewportTests`, `StationMapLayoutTests`; web `placeMap.test.ts`, `transitMap` test) |
-| 4 | Draw order on every map that draws landmarks: base, lines, dots, marks, names, then landmarks (marker and label) on top; on maps with edge fades the landmarks sit outside the edge mask, on 049's static square under its feather mask (Design 3, decision 8) | UI (web: every landmark marker and label follows the dots group, the marks and the offered/revealed names in the SVG, and on faded maps lies outside the masked group); iOS: code review of the layer order in `PlaceMap` and `StationMap` |
+| 4 | Draw order on the maps with edge fades (051 place card, 052 station card): base, lines, dots, marks, names, then landmarks (marker and label) on top, outside the edge mask. 049's static square keeps its pre-066 order: markers inside its feather mask before the dots, landmark names after the mask (Design 3, decision 8) | UI (web: on faded maps every landmark marker and label follows the dots group, the marks and the offered/revealed names in the SVG and lies outside the masked group); iOS: code review of the layer order in `PlaceMap` and `StationMap` |
 | 5 | A landmark's badge (halo included) keeps ≥ 3 pt from every station dot's outer box; its label never overlaps a station dot (grown by `placeDotClearance`); neither overlaps a mark, another landmark's marker or label, an offered name or a revealed name (grown by `placeLabelClearance`); the marker keeps 16 pt more from the asked ring | unit (iOS `PlaceMapViewportTests`, `StationMapLayoutTests`; web `placeMap.test.ts`) |
 | 6 | Landmarks are placed whole in server order: given two landmarks where the first's right side would cover the second's marker, the first takes its right side and the second is dropped (marker and label); given a first landmark with no valid side, it is dropped and the second is placed as if the first weren't there | unit (iOS + web, synthetic fixture) |
 | 7 | Given a valid side clear of tracks, the label takes it, even when an earlier side in the order is valid but crossed (synthetic track through the right side, beyond its gap) | unit (iOS + web) |
@@ -215,7 +217,7 @@ Prototype (iOS `PlaceMap` path only, reference, not for merge; written before 06
 | 10 | (065 AC 9) On a zoomable map, a pan of 120 pt in any direction moves every marker and its label by exactly the pan (± 0.5), keeps every side and removes none, including a marker or label crossing the frame edge; a pinch within one zoom bucket neither; the layout runs once per bucket | unit (iOS `FixedMapLabelsTests`, web `placeMap.test.ts`); UI (web: marker + label rects before/after a drag) |
 | 11 | On 049's static square (the `["lines"]` card), markers and labels stay 24 inside the square; a marker whose box would leave it is dropped | unit (`StationMapLayoutTests`, web `transitMap` test); UI (existing `lines` shots) |
 | 12 | iOS and web keep the same markers and put each label on the same side for the same fixture and zoom bucket, checked on an identical frame (same width, height and zoom anchor) with the shared text measure (web `tests/textBox.ts` and its iOS twin): the Anvers map card (added to `api/tests/fixtures/station-map/` and both clients' fixtures) and the Paris place fixture at 3.36× (in 390 × 340 **without** edge fades, measured: La Villette Park upper right, Montsouris Park below, Stade de France right, Bois de Boulogne left, Bois de Vincennes right, Parc des Princes lower left). Renders with different frames or real fonts may keep different landmarks; that is not a parity failure | unit (iOS + web) |
-| 13 | Web test ids: the label keeps `study.place.landmark` (place map) / `study.map.place` (static square and 052 map); the marker gets `study.place.landmarkMarker` / `study.map.placeMarker`; neither is a tap target (a tap on a marker still picks the nearest station) | UI (web) |
+| 13 | Web test ids: the label keeps `study.place.landmark` (051 place map and 052 map card) / `study.map.place` (static square); the marker gets `study.place.landmarkMarker` (051 and 052, as since 065) / `study.map.placeMarker` (static square); neither is a tap target (a tap on a marker still picks the nearest station) | UI (web) |
 | 14 | (Decision 8) Marker and label share one opacity, the lowest edge-fade opacity over the marker's box plus the label's box. Unit, the opacity function (iOS + web, same cases): a landmark whose marker box lies in the clear area and whose label box reaches 10 pt into the top fade gets the label's lowest opacity for both; mirrored on the left, right and bottom; a pair wholly in the clear area gets 1; a box touching the frame edge gets 0; on a map without fades, 1. A pan changes the opacity but not the marker's or label's position or side (AC 10 unchanged). Render: on the iOS hidden Châtelet card at ≈ 3.8×, La Villette Park's badge sits below the top fade while its name is in it: the badge is drawn at its name's opacity, no full-strength badge beside a faded name; same check on the web render of that card | unit (iOS `PlaceMapViewportTests` or `FixedMapLabelsTests`, web `placeMap.test.ts`); render (iOS + web, `place-landmark-fade`) |
 
 ## Screens & states
@@ -252,8 +254,9 @@ None. No `kind` on basemap places (owner: one glyph).
 
 ## Accessibility identifiers
 - iOS: none new (the map is one element; landmarks are hidden from VoiceOver).
-- Web (`data-testid`): `study.place.landmark`, `study.map.place` (labels, kept); new `study.place.landmarkMarker`,
-  `study.map.placeMarker` (markers). QA reads their rects for AC 9, 10, 13.
+- Web (`data-testid`): `study.place.landmark` (051 place map and 052 map card), `study.map.place` (static square)
+  (labels, kept); markers `study.place.landmarkMarker` (051 and 052, unchanged since 065), `study.map.placeMarker`
+  (static square). QA reads their rects for AC 9, 10, 13.
 
 ## Docs to update (in the implementation change)
 - The rule comments in `PlaceMapViewport.swift` ("The label rule") and `placeMap.ts` ("The rule, the same on iOS"):
