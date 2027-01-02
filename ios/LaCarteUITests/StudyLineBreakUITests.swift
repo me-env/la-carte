@@ -191,8 +191,10 @@ final class StudyLineBreakUITests: XCTestCase {
 /// Theme.Spacing.l each side, 288 pt), a notch (a line wider than the one above) at most 15 % of that width; frames
 /// inside the screen; one copy of the text after reveal and on the past card.
 extension StudyLineBreakUITests {
-  static let longDescription = "Solutions Engineer, Field Engineering EMEA, Lyon. — SE staffed full-time on the "
-    + "Northwind Assistant project (Jul 2026–Feb 2027); joined Acme in Jun 2026."
+  /// One sentence, no " — ": unshaped, so it keeps 042's paragraph (spec 063 AC 16). A "role — details" text is
+  /// drawn as shaped lines instead (063 AC 12, 14), checked in `PersonDescriptionUITests`.
+  static let longDescription = "Solutions Engineer, Field Engineering EMEA, Lyon, SE staffed full-time on the "
+    + "Harbor Freight Assistant project (Jul 2026–Feb 2027), joined Acme in Jun 2026."
   static let newlineDescription = "Head baker at the corner bakery since 2019.\nRuns the Saturday bread class for "
     + "kids and the Sunday market stall by the river."
   static let systemFont = ["-cardFont", "system", "-cardFirstLetter", "<false/>"]
@@ -392,9 +394,11 @@ extension StudyLineBreakUITests {
 extension StudyLineBreakUITests {
   static let longBack = "The shared configuration repository and build system that owns service routes, releases, "
     + "and cluster settings."
-  static let longPerson = "PRX (radio side). Head of audio/video distribution projects, North Radio group. Main "
-    + "scoping contact: ingest workflow, SFTP drop to the partner portal; entry point for the named radio tech contact "
-    + "(compliance referent still TBD)."
+  /// One sentence, no " — ": unshaped, so spec 042's P layout applies (spec 063 AC 16); several sentences would be
+  /// shaped into centred lines (063 AC 5, 14). Same text as web `long-answer.spec.ts`.
+  static let longPerson = "PRX (radio side), head of audio/video distribution projects at North Radio group, main "
+    + "scoping contact for the ingest workflow and the SFTP drop to the partner portal, entry point for the named radio "
+    + "tech contact (compliance referent still TBD)."
   static let shortPerson = "Audio lead, North Radio."
   static let layoutDFront = "Which internal tool owns the service routes and the release settings?"
   static let leadingFront = "Which shared repository holds the service routes, the release settings, the cluster "
