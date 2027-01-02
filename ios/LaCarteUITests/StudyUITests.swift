@@ -243,6 +243,248 @@ final class StudyUITests: XCTestCase {
     }
   }
 
+  // MARK: - Spec 067: offline launch, spinner only past 2 s
+
+  static let gratitude = StubJSON.card(id: "67676767-0000-0000-0000-000000000001", front: "gratitude",
+                                       back: "thank you")
+
+  /// A stub serving one due card; `/cards/due` answers after `delay` s, or with `status`.
+  static func queueServer(delay: TimeInterval = 0, status: Int = 200) -> StubAPIServer.Handler {
+    { request in
+      if request.path.hasPrefix("/cards/due") {
+        return status == 200 ? .init(body: StubJSON.cards([gratitude]), delay: delay)
+          : .init(status: status, body: #"{"detail":"boom"}"#)
+      }
+      if request.path.hasPrefix("/stats") { return .init(body: StubJSON.stats(total: 1, nextDue: nil)) }
+      return .init(status: 404, body: "{}")
+    }
+  }
+
+  /// 067 AC 5, 6, 7, 10: `GET /cards/due` stalls 12 s (the app gives up at 10 s). Nothing before 2 s, then the system
+  /// spinner (`study.loading` is an activityIndicator, centred), still there at 9 s; "No internet connection" with the
+  /// logo above and retry below ≤ 12 s after the request; the API back, retry shows the card. Light + dark.
+  @MainActor
+  func testStudy_offlineNoConnection() throws {
+    continueAfterFailure = true  // report every AC of the flow, not only the first failure
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let server = StubAPIServer(handler: Self.queueServer(delay: 12))
+      try server.start()
+      let app = launch(api: .live(server.url))
+      let sent = firstQueueRequest(server)
+      let loading = el(app, "study.loading")
+      let launchedAfter = Date().timeIntervalSince(sent)
+      if launchedAfter < 1.5 {
+        waitUntil(sent.addingTimeInterval(1.5))
+        snapshot("study-loading-early", appearance: appearance)
+        XCTAssertFalse(loading.exists, "study.loading before 2 s (\(appearance)): \(describe(loading))")
+      } else {
+        print("067: launch() returned \(launchedAfter) s after the request: the 1.5 s absence check is in the fast test")
+      }
+      waitUntil(sent.addingTimeInterval(2.6))
+      assertSpinner(app)
+      snapshot("study-loading-slow", appearance: appearance)
+      waitUntil(sent.addingTimeInterval(9))
+      XCTAssertTrue(loading.exists, "study.loading gone before the load failed (\(appearance))")
+      XCTAssertFalse(el(app, "study.message").exists, "a message before the 10 s timeout (\(appearance))")
+
+      let deadline = sent.addingTimeInterval(12).timeIntervalSinceNow
+      waitForLabel(el(app, "study.message"), "No internet connection", timeout: max(deadline, 0.1))
+      let shownAfter = Date().timeIntervalSince(sent)
+      XCTContext.runActivity(named: "067 AC 6 \(appearance == .dark ? "dark" : "light"): No internet connection "
+                             + "\(String(format: "%.2f", shownAfter)) s after GET /cards/due") { _ in }
+      assertOffline(app, message: "No internet connection")
+      XCTAssertFalse(loading.exists, "study.loading still shown on the offline screen")
+      Thread.sleep(forTimeInterval: 0.6)  // the cross-fade ends
+      snapshot("study-offline-no-connection", appearance: appearance)
+
+      server.handler = Self.queueServer()
+      el(app, "study.retry").tap()
+      assertFront(app, "gratitude", remaining: "1 to review")
+      app.terminate()
+      server.stop()
+    }
+  }
+
+  /// 067 AC 5, 7 (server failure): `/cards/due` answers 500 → "Can't reach your deck", same layout (logo, message,
+  /// retry); retry with the API back shows the card. Light + dark.
+  @MainActor
+  func testStudy_offlineServer() throws {
+    for appearance in [XCUIDevice.Appearance.light, .dark] {
+      XCUIDevice.shared.appearance = appearance
+      let server = StubAPIServer(handler: Self.queueServer(status: 500))
+      try server.start()
+      let app = launch(api: .live(server.url))
+      assertOffline(app)
+      Thread.sleep(forTimeInterval: 0.6)
+      snapshot("study-offline-server", appearance: appearance)
+      server.handler = Self.queueServer()
+      el(app, "study.retry").tap()
+      assertFront(app, "gratitude", remaining: "1 to review")
+      app.terminate()
+      server.stop()
+    }
+  }
+
+  /// 067 AC 8, 9: a queue answering in 1 s never shows `study.loading` (checked every 100 ms until the card); one
+  /// answering in 3.5 s shows nothing at 1.5 s, the spinner at 2.5 s, and none once the card is there.
+  @MainActor
+  func testStudy_loadingSpinnerOnlyPast2s() throws {
+    continueAfterFailure = true  // report every AC of the flow, not only the first failure
+    XCUIDevice.shared.appearance = .light
+    let server = StubAPIServer(handler: Self.queueServer(delay: 1))
+    try server.start()
+    var app = launch(api: .live(server.url))
+    var sawSpinner: String?
+    let front = el(app, "study.front")
+    let shown = poll(timeout: 10) {
+      let loading = self.el(app, "study.loading")
+      if sawSpinner == nil, loading.exists { sawSpinner = self.describe(loading) }
+      return front.exists
+    }
+    XCTAssertTrue(shown, "no card after a 1 s load")
+    XCTAssertNil(sawSpinner, "study.loading appeared during a 1 s load")
+    app.terminate()
+
+    server.handler = Self.queueServer(delay: 3.5)
+    let before = server.requests.count
+    app = launch(api: .live(server.url))
+    let sent = firstQueueRequest(server, after: before)
+    let launchedAfter = Date().timeIntervalSince(sent)
+    XCTContext.runActivity(named: "067 AC 9: launch() returned \(String(format: "%.2f", launchedAfter)) s after "
+                           + "GET /cards/due") { _ in }
+    XCTAssertLessThan(launchedAfter, 1.5, "launch() returned too late to check the 1.5 s absence")
+    waitUntil(sent.addingTimeInterval(1.5))
+    XCTAssertFalse(el(app, "study.loading").exists, "study.loading at 1.5 s: \(describe(el(app, "study.loading")))")
+    waitUntil(sent.addingTimeInterval(2.5))
+    assertSpinner(app)
+    let spinner = el(app, "study.loading").frame
+    XCTAssertTrue(el(app, "study.front").waitFor(timeout: 5), "no card after a 3.5 s load")
+    waitForAbsence(el(app, "study.loading"), timeout: 2, "study.loading still there with the card")
+    let card = el(app, "study.card").frame
+    XCTContext.runActivity(named: "067 AC 10: spinner centre \(spinner.midX),\(spinner.midY); card centre "
+                           + "\(card.midX),\(card.midY)") { _ in }
+    XCTAssertEqual(spinner.midX, card.midX, accuracy: 2, "spinner not centred where the card is")
+    XCTAssertEqual(spinner.midY, card.midY, accuracy: 60, "spinner far from the card's centre")
+    app.terminate()
+    server.stop()
+  }
+
+  /// 067 AC 11: a cached card on screen never shows the spinner, however long the reconcile (mock, 3.5 s latency,
+  /// `LA_CARTE_KEEP_QUEUE=1`, as InstantFrameUITests).
+  @MainActor
+  func testStudy_cachedCardNoSpinner() {
+    XCUIDevice.shared.appearance = .light
+    var app = launch(api: .mock, environment: ["LA_CARTE_DUE_IN": "-60"])
+    waitForLabel(el(app, "study.front"), Self.fixtures[0].front, timeout: 10)
+    Thread.sleep(forTimeInterval: 1)  // the snapshot is written
+    app.terminate()
+
+    app = launch(api: .mock, environment: ["LA_CARTE_DUE_IN": "-60", "LA_CARTE_LATENCY_MS": "3500",
+                                           "LA_CARTE_KEEP_QUEUE": "1"])
+    XCTAssertTrue(el(app, "study.front").waitFor(timeout: 2), "the cached card isn't on screen at launch")
+    var sawSpinner = false, sawNoCard = false
+    _ = poll(timeout: 6) {
+      if self.el(app, "study.loading").exists { sawSpinner = true }
+      if !self.el(app, "study.front").exists { sawNoCard = true }
+      return false
+    }
+    XCTAssertFalse(sawSpinner, "study.loading shown over the cached card during the reconcile")
+    XCTAssertFalse(sawNoCard, "the cached card left the screen during the reconcile")
+    waitForCounter(app, "3 to review")
+    app.terminate()
+  }
+
+  /// 067 AC 13: a cached queue whose first card is a photo prompt, no network (the photo's host doesn't resolve,
+  /// the queue stalls): the card stays with the placeholder photo, no spinner, until the load fails; then the
+  /// offline screen; no `broken_photo` report.
+  @MainActor
+  func testStudy_offlineCachedPhotoCard() throws {
+    XCUIDevice.shared.appearance = .light
+    let promptCard = StubDeck.NoteCard(id: "67676767-0000-0000-0000-0000000000aa", prompt: ["photo"], answer: ["name"])
+    let deck = StubDeck([], notes: [
+      .init(type: "person", fields: ["photo": "https://la-carte-qa.invalid/ada.png", "name": "Ada Byron"],
+            cards: [promptCard]),
+    ])
+    let server = StubAPIServer(handler: deck.handle)
+    try server.start()
+    var app = launch(api: .live(server.url))
+    let photo = el(app, "study.photo")
+    XCTAssertTrue(photo.waitFor(timeout: 10), "the photo prompt card never showed")
+    waitForLabel(photo, "Photo, not loaded", timeout: 15)
+    Thread.sleep(forTimeInterval: 1.5)  // the snapshot is written
+    XCTAssertTrue(photo.exists, "the photo card left the screen online (no-network photo failure skipped it)")
+    app.terminate()
+
+    deck.readDelay = 12
+    let before = server.requests.count
+    app = launch(api: .live(server.url), environment: ["LA_CARTE_KEEP_QUEUE": "1"])
+    XCTAssertTrue(photo.waitFor(timeout: 2), "the cached photo card isn't on screen at launch")
+    let sent = firstQueueRequest(server, after: before)
+    waitUntil(sent.addingTimeInterval(4))
+    XCTAssertTrue(photo.exists, "the cached photo card left before the load failed")
+    snapshot("study-offline-cached-photo", appearance: .light)
+    var sawSpinner = false, gap = false
+    let message = el(app, "study.message")
+    let offline = poll(timeout: max(sent.addingTimeInterval(13).timeIntervalSinceNow, 0.1)) {
+      if self.el(app, "study.loading").exists { sawSpinner = true }
+      if message.exists { return true }
+      if !photo.exists { gap = true }
+      return false
+    }
+    XCTAssertTrue(offline, "no offline screen 13 s after the stalled request")
+    XCTAssertFalse(sawSpinner, "study.loading shown while the cached card was on screen")
+    XCTAssertFalse(gap, "the card left before the offline screen showed")
+    assertOffline(app, message: "No internet connection")
+    Thread.sleep(forTimeInterval: 1)
+    XCTAssertEqual(deck.reports, [], "a report was sent for a photo that failed for lack of network")
+    app.terminate()
+    server.stop()
+  }
+
+  /// When the app's first `GET /cards/due` after request `after` reached the stub.
+  @MainActor
+  private func firstQueueRequest(_ server: StubAPIServer, after: Int = 0, file: StaticString = #filePath,
+                                 line: UInt = #line) -> Date {
+    var sent: Date?
+    _ = poll(timeout: 10) {
+      sent = server.requests.dropFirst(after).first { $0.path.hasPrefix("/cards/due") }?.time
+      return sent != nil
+    }
+    XCTAssertNotNil(sent, "no GET /cards/due", file: file, line: line)
+    return sent ?? Date()
+  }
+
+  /// What an element is, for failure messages (type raw value: 0 any, 1 other, 55 activityIndicator…).
+  @MainActor
+  private func describe(_ element: XCUIElement) -> String {
+    guard let snap = try? element.snapshot() else { return "gone" }
+    return "type \(snap.elementType.rawValue), frame \(snap.frame), label '\(snap.label)', children \(snap.children.count)"
+  }
+
+  private func waitUntil(_ date: Date) {
+    let left = date.timeIntervalSinceNow
+    if left > 0 { Thread.sleep(forTimeInterval: left) }
+  }
+
+  /// 067 AC 10: `study.loading` is a system spinner (no text, no logo), horizontally centred.
+  @MainActor
+  private func assertSpinner(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+    let loading = el(app, "study.loading")
+    XCTAssertTrue(loading.waitFor(timeout: 1), "study.loading missing past 2 s", file: file, line: line)
+    let spinner = app.activityIndicators.firstMatch
+    XCTAssertEqual(loading.elementType, .activityIndicator, "study.loading is not a system spinner: \(describe(loading)); "
+                   + "the screen's activityIndicator: \(describe(spinner)), id '\(spinner.exists ? spinner.identifier : "-")'",
+                   file: file, line: line)
+    XCTAssertEqual(loading.frame.midX, app.windows.firstMatch.frame.midX, accuracy: 1, "study.loading not centred",
+                   file: file, line: line)
+    XCTAssertLessThan(loading.frame.width, 60, "study.loading bigger than a spinner: \(loading.frame)",
+                      file: file, line: line)
+    for id in ["study.offlineLogo", "study.message", "study.front"] {
+      XCTAssertFalse(el(app, id).exists, "\(id) on the loading screen", file: file, line: line)
+    }
+  }
+
   // MARK: - Live API (criterion 10)
 
   /// #10: scripts/e2e.sh seeds `greeting`/`hello` then `gratitude`/`thank you`. Reveal + rate good twice →
@@ -391,8 +633,18 @@ final class StudyUITests: XCTestCase {
   }
 
   @MainActor
-  private func assertOffline(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-    waitForLabel(el(app, "study.message"), "Can't reach your deck", timeout: 20, file: file, line: line)
+  private func assertOffline(_ app: XCUIApplication, message: String = "Can't reach your deck",
+                             file: StaticString = #filePath, line: UInt = #line) {
+    waitForLabel(el(app, "study.message"), message, timeout: 20, file: file, line: line)
+    // Spec 067 AC 5: the logo at rest (64 pt, centred) above the message.
+    let logo = el(app, "study.offlineLogo")
+    XCTAssertTrue(logo.waitFor(timeout: 5), "study.offlineLogo missing", file: file, line: line)
+    XCTAssertEqual(logo.frame.width, 64, accuracy: 1, "study.offlineLogo not 64 pt: \(logo.frame)", file: file, line: line)
+    XCTAssertEqual(logo.frame.height, 64, accuracy: 1, "study.offlineLogo not 64 pt: \(logo.frame)", file: file, line: line)
+    XCTAssertEqual(logo.frame.midX, app.windows.firstMatch.frame.midX, accuracy: 1, "study.offlineLogo not centred",
+                   file: file, line: line)
+    XCTAssertLessThanOrEqual(logo.frame.maxY, el(app, "study.message").frame.minY + 1,
+                             "study.offlineLogo not above study.message", file: file, line: line)
     let retry = el(app, "study.retry")
     XCTAssertTrue(retry.waitFor(timeout: 5), "study.retry missing", file: file, line: line)
     XCTAssertTrue(retry.isHittable, "study.retry not hittable", file: file, line: line)
