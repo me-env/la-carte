@@ -13,6 +13,7 @@ reworded bullet counts as new.
 
 ## Changes
 
+- Opening the app without a connection now says "No internet connection" within 10 seconds instead of showing a blank screen, and a spinner appears when loading takes more than 2 seconds.
 - Maps: landmarks now have a small monument marker next to their name, so they no longer look like station names.
 - Maps: names stay put while you move the map instead of rearranging themselves.
 - People cards: a long description now shows the role as a headline and each detail on its own line.
