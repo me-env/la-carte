@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, expectedSignedOut401, newUser, rest, shot, signIn, test, type User } from "./helpers";
 import { grab, rgbOf } from "./pixels";
-import { expectLandmarkUnits, expectLandmarksOnTop, expectSharedOpacity } from "./landmarks";
+import { expectLandmarkUnits, expectLandmarksOnTop, expectSharedOpacity, expectSquareLandmarkOrder } from "./landmarks";
 
 // Spec 052 (QA 052d): a "where is it" map card (`ask` station, `transit.map.zoom`) is drawn on 051's zoomable map once
 // the network map is loaded (`study.map` = the place map's SVG, `data-value` "Zoom <n>%", `study.map.target`, names
@@ -307,8 +307,12 @@ async function expectNames(page: Page, station: string, browser: string, map: Tr
           .soft(inset, `${station} square: ${l.name}'s ${part} ${inset.toFixed(1)} px from the edge (066 AC 11)`)
           .toBeGreaterThanOrEqual(23.5);
       }
-    // AC 4: on top of the dots and names, under 049's own feather mask.
-    await expectLandmarksOnTop(page, "square", true, `${station} square`);
+    // AC 4 (amended): the square keeps its pre-066 order: markers in the feather mask before the dots, names after it.
+    const order = await expectSquareLandmarkOrder(page, `${station} square`);
+    note(
+      `${station} square order`,
+      `${order.markers} markers before ${order.dots} dots, ${order.labels} names after the mask`,
+    );
   }
   const leaks = [...labels, ...places].filter((l) => l.toLowerCase().includes(station.toLowerCase()));
   expect.soft(leaks, `${station}: the asked station's name drawn on the map`).toEqual([]);

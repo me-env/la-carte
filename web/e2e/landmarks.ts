@@ -259,8 +259,8 @@ export async function expectLandmarkUnits(
 
 /**
  * AC 4 on the web: every landmark marker and label comes after the dots, the marks (target, answer, pick) and the
- * names in document order (drawn on top). `masked`: whether they must sit inside the edge mask (049's static square)
- * or outside it (maps with edge fades: the place card, the 052 card).
+ * names in document order (drawn on top). `masked`: whether they must sit inside the edge mask; the maps with edge
+ * fades (the place card, the 052 card) pass false. 049's static square: `expectSquareLandmarkOrder`.
  */
 export async function expectLandmarksOnTop(page: Page, kind: LandmarkKind, masked: boolean, what: string) {
   const ids = LANDMARK_IDS[kind];
@@ -291,6 +291,44 @@ export async function expectLandmarksOnTop(page: Page, kind: LandmarkKind, maske
   );
   console.log(`${what}: ${problems.count} landmark elements vs ${problems.under} dots/marks/names`);
   expect.soft(problems.out, `${what}: layer order (AC 4)`).toEqual([]);
+}
+
+/**
+ * AC 4 (amended 245c0f97) on 049's static square, which keeps its pre-066 structure: every landmark marker sits inside
+ * the feather mask and comes before every station dot (drawn under them); every landmark name sits outside the mask
+ * and comes after the masked group (so after every dot).
+ */
+export async function expectSquareLandmarkOrder(page: Page, what: string) {
+  const ids = LANDMARK_IDS.square;
+  const r = await page.evaluate((ids) => {
+    const out: string[] = [];
+    const markers = [...document.querySelectorAll(`[data-testid="${ids.marker}"]`)];
+    const labels = [...document.querySelectorAll(`[data-testid="${ids.label}"]`)];
+    const lm = [...markers, ...labels];
+    const dots = [...document.querySelectorAll('[data-testid="study.map"] circle')].filter(
+      (e) => !lm.some((l) => l.contains(e)),
+    );
+    const masked = document.querySelector('[data-testid="study.map"] [mask]');
+    if (!masked) out.push("no masked group");
+    if (!dots.length) out.push("no dots");
+    for (const m of markers) {
+      if (!m.closest("[mask]")) out.push("marker outside the feather mask");
+      const before = dots.filter((d) => m.compareDocumentPosition(d) & Node.DOCUMENT_POSITION_PRECEDING);
+      if (before.length) out.push(`marker after ${before.length} dots`);
+    }
+    for (const l of labels) {
+      const name = l.textContent?.trim() ?? "?";
+      if (l.closest("[mask]")) out.push(`${name}: inside the feather mask`);
+      if (masked && !(masked.compareDocumentPosition(l) & Node.DOCUMENT_POSITION_FOLLOWING))
+        out.push(`${name}: not after the masked group`);
+      const after = dots.filter((d) => l.compareDocumentPosition(d) & Node.DOCUMENT_POSITION_FOLLOWING);
+      if (after.length) out.push(`${name}: ${after.length} dots drawn after it`);
+    }
+    return { out, markers: markers.length, labels: labels.length, dots: dots.length };
+  }, ids);
+  console.log(`${what}: ${r.markers} markers, ${r.labels} names vs ${r.dots} dots (square order)`);
+  expect.soft(r.out, `${what}: pre-066 layer order (AC 4, amended)`).toEqual([]);
+  return r;
 }
 
 /** Spec 066 AC 14: a landmark's marker and its name share one opacity; 1 when both lie in the clear area (the frame
