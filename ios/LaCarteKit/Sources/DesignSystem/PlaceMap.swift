@@ -84,7 +84,7 @@ public struct PlaceMap: View {
       Drawing(
         map: map, cache: cache, viewport: viewport, pick: index(pick), answer: index(answer), target: target,
         labels: labels, roundels: roundels.roundels, roundelView: roundels.view, reduceMotion: reduceMotion,
-        fade: card == nil ? .card(insets) : .feather
+        fade: card != nil ? .feather : insets == EdgeInsets() ? nil : .card(insets)
       )
       Gestures(
         viewport: $viewport, label: card.map { StationMap.accessibilityLabel($0, revealed: frozen) } ?? "Map of \(map.network)",
@@ -263,10 +263,10 @@ extension PlaceMap {
     let roundels: [StationMap.Layout.Roundel]
     let roundelView: Viewport?
     let reduceMotion: Bool
-    /// How the edges fade, over everything drawn (spec 061 N4): a place card's slot or a station map card's feather.
-    /// Landmarks are left out of the mask, each drawn whole at the lowest fade over its marker and name (spec 066
-    /// decision 8).
-    let fade: EdgeFade
+    /// How the edges fade, over everything drawn (spec 061 N4): a place card's slot or a station map card's feather;
+    /// `nil` on a map without fades. Landmarks are left out of the mask, each drawn whole at the lowest fade over its
+    /// marker and name (spec 066 decision 8).
+    let fade: EdgeFade?
 
     /// `nonisolated`: `Animatable` isn't main-actor isolated, but `View` makes the struct `@MainActor`.
     nonisolated var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
@@ -324,7 +324,11 @@ extension PlaceMap {
       }
       .animation(Theme.Motion.standard, value: answer)
       ZStack {
-        drawing.mask(fade.mask)
+        if let fade {
+          drawing.mask(fade.mask)
+        } else {
+          drawing
+        }
         Canvas { context, _ in drawLandmarks(&context) }
           .accessibilityHidden(true)
       }
