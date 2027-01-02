@@ -223,7 +223,7 @@ extension PlaceMap {
   // The label rule, the same as the web's `placeLabels` (all in points on the layout view; a box "clears" another when
   // they don't overlap). A zoomable map lays its labels out once per zoom bucket, on `Viewport.labelLayout`, and draws
   // each at its point plus a fixed offset: a pan moves them with the map, and no rule looks at the frame (spec 065); a
-  // label over the edge is cut by the frame and muted by its fade.
+  // label over the edge is cut by the frame and muted by its fade (a landmark as one unit: `Landmark.opacity`).
   // 1. A station map card's offered names, first: a landmark never moves one (`offeredNames`).
   // 2. Landmarks (spec 066), one unit each, a marker and its name, from `placeMinPlaceZoom`, minus the card's hidden
   //    ones, in server order (the basemap's rank). The marker, a `placeLandmark` box always centred on the point, is
@@ -346,6 +346,13 @@ extension PlaceMap {
     func boxes(in viewport: Viewport) -> [CGRect] {
       [marker(in: viewport), label(in: viewport)]
     }
+
+    /// Marker and name's one opacity (spec 066 decision 8): the lowest of `fade` over both boxes, 1 on a map without
+    /// fades. Read at the drawn view, so a pan changes it and nothing else.
+    func opacity(in viewport: Viewport, fade: EdgeFade?) -> CGFloat {
+      guard let fade else { return 1 }
+      return boxes(in: viewport).map { fade.opacity(over: $0, in: viewport.size) }.min() ?? 1
+    }
   }
 
   /// A map's labels for one zoom bucket (spec 065): its landmarks, a revealed place card's answer and pick names, a
@@ -443,7 +450,7 @@ extension PlaceMap {
   ) -> [(index: Int, label: CGRect)] {
     let margin = Theme.Station.placeLandmarkRingMargin
     let clearance = Theme.Station.placeDotClearance
-    let room = Theme.Station.placeLandmarkHalo + Theme.Station.placeLandmarkDotMargin
+    let badgeRoom = Theme.Station.placeLandmarkHalo + Theme.Station.placeLandmarkDotMargin
     let fits = { (box: CGRect) in bounds.map { isInside(box, $0) } ?? true }
     let clearOfDots = { (box: CGRect, room: CGFloat) in !dots.contains { overlaps(box.insetBy(dx: -room, dy: -room), $0) } }
     let clearOfTracks = { (box: CGRect, room: CGFloat) in
@@ -453,7 +460,7 @@ extension PlaceMap {
     var placed: [(index: Int, label: CGRect)] = []
     for (index, center) in centers.enumerated() {
       let marker = markRect(center: center.point, diameter: Theme.Station.placeLandmark)
-      guard fits(marker), clearOfDots(marker, room), isClear(marker, of: taken) else { continue }
+      guard fits(marker), clearOfDots(marker, badgeRoom), isClear(marker, of: taken) else { continue }
       let mark = LabelMark(center: center.point, diameter: Theme.Station.placeLandmark, size: measure(center.name))
       let sides = ring.map { ring in
         let away = CGPoint(x: center.point.x - ring.midX, y: center.point.y - ring.midY)
@@ -472,18 +479,16 @@ extension PlaceMap {
     return placed
   }
 
-  /// The strip between a landmark's marker and its name on `side` (spec 066 decision 6): the smallest box holding both
-  /// facing edges, the near vertical edges on the right and left, the near horizontal edges on every other side.
+  /// The strip between a landmark's marker and its name on `side` (spec 066 decision 6): on the right and left, between
+  /// their facing vertical edges over the marker's height only; on every other side, between their facing horizontal
+  /// edges over both their widths.
   nonisolated static func landmarkGap(_ marker: CGRect, _ label: CGRect, _ side: LabelSide) -> CGRect {
     let across = side == .right || side == .left
     let x =
       across
       ? (min(marker.maxX, label.maxX), max(marker.minX, label.minX))
       : (min(marker.minX, label.minX), max(marker.maxX, label.maxX))
-    let y =
-      across
-      ? (min(marker.minY, label.minY), max(marker.maxY, label.maxY))
-      : (min(marker.maxY, label.maxY), max(marker.minY, label.minY))
+    let y = across ? (marker.minY, marker.maxY) : (min(marker.maxY, label.maxY), max(marker.minY, label.minY))
     return CGRect(x: x.0, y: y.0, width: x.1 - x.0, height: y.1 - y.0)
   }
 

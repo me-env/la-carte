@@ -365,6 +365,19 @@ struct PlaceMapViewportTests {
     )
   }
 
+  /// A 80 × 12 name and the marks around a marker at (100, 100) that leave its name only the upper left
+  /// (8…88 × 76…88; its gap 8…108 × 88…92).
+  static func upperLeftOnly(tracks: [PlaceMap.TrackSegment] = []) -> [(index: Int, label: CGRect)] {
+    let marks = [
+      CGRect(x: 0, y: 120, width: 200, height: 20), CGRect(x: 149, y: 99, width: 2, height: 2),
+      CGRect(x: 39, y: 99, width: 2, height: 2), CGRect(x: 99, y: 79, width: 2, height: 2),
+      CGRect(x: 149, y: 79, width: 2, height: 2),
+    ]
+    return PlaceMap.placeLandmarks(
+      [("A", CGPoint(x: 100, y: 100))], measure: measure, ring: nil, marks: marks, dots: [], tracks: tracks
+    )
+  }
+
   /// Spec 066 AC 7a (decision 6): a side whose gap, the strip between name and marker, a track or a dot crosses is not
   /// taken.
   @Test func aSideWithATrackOrADotBetweenNameAndMarkerIsNotTaken() {
@@ -384,10 +397,15 @@ struct PlaceMapViewportTests {
     let lower = Self.belowOnly(tracks: [segment(CGPoint(x: 0, y: 121), CGPoint(x: 200, y: 121))])
     #expect(lower.map(\.label) == [Self.side(.below).offsetBy(dx: 100, dy: 100)])
     // Orsay: a track down through an upper-left name's bottom edge, between name and badge.
-    let upperLeft = Self.side(.upperLeft).offsetBy(dx: 100, dy: 100)  // 8…88 × 76…88
-    let gap = PlaceMap.landmarkGap(marker, upperLeft, .upperLeft)
-    #expect(gap == CGRect(x: 8, y: 88, width: 100, height: 4))
-    #expect(PlaceMap.segmentHitsRect(CGPoint(x: 90, y: 70), CGPoint(x: 90, y: 100), gap))
+    let upperLeft = Self.side(.upperLeft).offsetBy(dx: 100, dy: 100)
+    #expect(PlaceMap.landmarkGap(marker, upperLeft, .upperLeft) == CGRect(x: 8, y: 88, width: 100, height: 4))
+    #expect(Self.upperLeftOnly().map(\.label) == [upperLeft])
+    #expect(Self.upperLeftOnly(tracks: [segment(CGPoint(x: 90, y: 70), CGPoint(x: 90, y: 100))]).isEmpty)
+    // On the right and left, the gap spans the marker's height only, however tall the name.
+    let tall = PlaceMap.labelRect(
+      .init(center: CGPoint(x: 100, y: 100), diameter: 16, size: CGSize(width: 80, height: 24)), .right
+    )
+    #expect(PlaceMap.landmarkGap(marker, tall, .right) == CGRect(x: 108, y: 92, width: 4, height: 16))
     // Every side's gap crossed (a square of track 2 pt round the marker): neither marker nor name.
     let corners = [CGPoint(x: 90, y: 90), CGPoint(x: 110, y: 90), CGPoint(x: 110, y: 110), CGPoint(x: 90, y: 110)]
     let boxed = PlaceMap.placeLandmarks(
@@ -430,6 +448,49 @@ struct PlaceMapViewportTests {
     #expect(PlaceMap.clearing([a, b], of: [], in: viewport) == [a, b])
   }
 
+  /// A place card's frame at 3×: `size` with its 40 pt fades on every side.
+  static let faded = Viewport(size: size, insets: Theme.Station.mapCardFades, zoom: 3)
+
+  /// A landmark drawn in `viewport` with its marker centred on `point` and its 80 × 12 name on `side`.
+  static func landmark(_ point: CGPoint, _ side: PlaceMap.LabelSide, in viewport: Viewport = faded) -> PlaceMap.Landmark {
+    PlaceMap.Landmark(name: "A", anchor: viewport.unit(point), labelOffset: Self.side(side))
+  }
+
+  /// Spec 066 AC 14 (decision 8): marker and name share the lowest fade over both boxes. A name 10 pt into a 40 pt fade
+  /// (30 pt from the edge), its marker in the clear area: both at the name's opacity, the place card's linear fade
+  /// from its 1 pt lip (29 / 39) or the station card's feather (25 % at 20 pt, so 0.625), on each of the four sides.
+  @Test(arguments: [
+    (CGPoint(x: 171, y: 54), PlaceMap.LabelSide.above),  // name 30…42 from the top
+    (CGPoint(x: 171, y: 426), .below),  // name 438…450, 30 pt from the bottom
+    (CGPoint(x: 122, y: 240), .left),  // name 30…110 from the left
+    (CGPoint(x: 220, y: 240), .right),  // name 232…312, 30 pt from the right
+  ])
+  func aLandmarkFadesAsOneUnit(_ point: CGPoint, _ side: PlaceMap.LabelSide) {
+    let place = Self.landmark(point, side)
+    #expect(Self.faded.clear.contains(place.marker(in: Self.faded)))
+    #expect(abs(place.opacity(in: Self.faded, fade: .card(Theme.Station.mapCardFades)) - 29 / 39) < 1e-9)
+    #expect(abs(place.opacity(in: Self.faded, fade: .feather) - 0.625) < 1e-9)
+  }
+
+  /// Spec 066 AC 14: 1 wholly in the clear area or on a map without fades; 0 touching the frame's edge; a pan changes
+  /// the opacity, never the marker's or name's place on the map.
+  @Test func aLandmarksOpacityFollowsTheFadesOnly() {
+    let fade = EdgeFade.card(Theme.Station.mapCardFades)
+    #expect(Self.landmark(CGPoint(x: 171, y: 240), .right).opacity(in: Self.faded, fade: fade) == 1)
+    let top = Self.landmark(CGPoint(x: 171, y: 24), .above)  // name 0…12
+    #expect(top.opacity(in: Self.faded, fade: fade) == 0)
+    #expect(top.opacity(in: Self.faded, fade: .feather) == 0)
+    #expect(top.opacity(in: Self.faded, fade: nil) == 1)
+    let place = Self.landmark(CGPoint(x: 171, y: 74), .above)  // name 50…62, clear
+    let panned = Self.faded.panned(by: CGSize(width: 0, height: -20))  // name 30…42
+    #expect(place.opacity(in: Self.faded, fade: fade) == 1)
+    #expect(abs(place.opacity(in: panned, fade: fade) - 29 / 39) < 1e-9)
+    for (before, after) in zip(place.boxes(in: Self.faded), place.boxes(in: panned)) {
+      #expect(abs(after.minX - before.minX) < 1e-9 && abs(after.minY - before.minY + 20) < 1e-9)
+      #expect(after.size == before.size)
+    }
+  }
+
   /// Spec 066 AC 5 on the Paris fixture at 3.36×, 6× and 16×: every kept badge keeps 3 pt from every dot, every name
   /// clears every dot (grown by `placeDotClearance`), and every name clears every other marker and name (grown by `placeLabelClearance`).
   @Test(arguments: [3.36, 6, 16])
@@ -437,14 +498,15 @@ struct PlaceMapViewportTests {
     let viewport = Viewport(size: CGSize(width: 390, height: 340), insets: Theme.Station.mapCardFades, zoom: zoom)
     let measure = StationMap.Layout.Measure.system(.large)
     let kept = PlaceMap.visiblePlaces(Self.map, hidden: [], viewport: viewport, measure: measure.place)
-    let dot = Theme.Station.placeSize(Theme.Station.placeDot, zoom: zoom) + 2 * Theme.Station.placeDotClearance
+    let dot = Theme.Station.placeSize(Theme.Station.placeDot, zoom: zoom)
     let dots = Self.map.stations.map { PlaceMap.markRect(center: viewport.point($0.x, $0.y), diameter: dot) }
     let c = Theme.Station.placeLabelClearance
     #expect(!kept.isEmpty)
     for (i, place) in kept.enumerated() {
       let label = place.label(in: viewport)
-      #expect(!dots.contains { StationMap.overlaps($0, label) }, "\(place.name) on a dot at \(zoom)×")
-      let room = Theme.Station.placeLandmarkHalo + Theme.Station.placeLandmarkDotMargin - Theme.Station.placeDotClearance
+      let clear = label.insetBy(dx: -Theme.Station.placeDotClearance, dy: -Theme.Station.placeDotClearance)
+      #expect(!dots.contains { StationMap.overlaps($0, clear) }, "\(place.name) on a dot at \(zoom)×")
+      let room = Theme.Station.placeLandmarkHalo + Theme.Station.placeLandmarkDotMargin
       let badge = place.marker(in: viewport).insetBy(dx: -room, dy: -room)
       #expect(!dots.contains { StationMap.overlaps($0, badge) }, "\(place.name)'s badge within 3 pt of a dot at \(zoom)×")
       let grown = label.insetBy(dx: -c, dy: -c)

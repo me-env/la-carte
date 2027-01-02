@@ -88,40 +88,13 @@ public struct GeoMap: View {
 extension View {
   /// A map card's slot (spec 056 design notes revision 2; spec 057 for every tall map), the one place its frame is
   /// decided: the screen's full width (out through the screen's `Spacing.m` margins), fading into the card over `fades`
-  /// on its four sides (spec 061: `mapFeather` each), so the map never reads as a box. Two nested masks, vertical around
-  /// horizontal. Loading and error states sit in it too.
+  /// on its four sides (spec 061: `mapFeather` each), so the map never reads as a box. Loading and error states sit
+  /// in it too.
   public func mapCardFrame(fades: EdgeInsets = Theme.Station.mapCardFades) -> some View {
     clipped()
-      .mask {
-        GeometryReader { proxy in
-          mapCardFade(fades.leading, fades.trailing, of: proxy.size.width, .leading, .trailing)
-        }
-      }
-      .mask {
-        GeometryReader { proxy in
-          mapCardFade(fades.top, fades.bottom, of: proxy.size.height, .top, .bottom)
-        }
-      }
+      .mask(EdgeFade.card(fades).mask)
       .padding(.horizontal, -Theme.Spacing.m)
   }
-}
-
-/// Clear at both ends (over `mapFeatherLip`), opaque `start` and `end` in from them.
-private func mapCardFade(
-  _ start: CGFloat, _ end: CGFloat, of length: CGFloat, _ from: UnitPoint, _ to: UnitPoint
-) -> LinearGradient {
-  let length = max(length, 1)
-  let lip = min(Theme.Station.mapFeatherLip / length, 0.5)
-  let first = max(min(start / length, 0.5), lip)
-  let last = max(1 - end / length, first)
-  return LinearGradient(
-    stops: [
-      .init(color: .clear, location: 0), .init(color: .clear, location: lip), .init(color: .black, location: first),
-      .init(color: .black, location: last), .init(color: .clear, location: max(1 - lip, last)),
-      .init(color: .clear, location: 1),
-    ],
-    startPoint: from, endPoint: to
-  )
 }
 
 /// A map's reveal and whether a pick was held just before it: the framing then waits for the inhale's release.

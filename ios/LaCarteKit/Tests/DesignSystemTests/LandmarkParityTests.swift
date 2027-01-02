@@ -69,20 +69,20 @@ struct LandmarkParityTests {
   }
 
   /// The hidden Châtelet place card in `frame`, zoomed by `zoom` from the fitted start view anchored at Châtelet's dot
-  /// (the web's `placeMap.test.ts` view): its zoom bucket's layout and the landmarks whose marker is in the frame.
-  static func chatelet(_ frame: CGSize, _ zoom: CGFloat) throws -> (layout: Viewport, shown: [PlaceMap.Landmark]) {
+  /// (the web's `placeMap.test.ts` view): that view and the landmarks, laid out on its zoom bucket's layout, whose
+  /// marker is in the frame.
+  static func chatelet(_ frame: CGSize, _ zoom: CGFloat) throws -> (view: Viewport, shown: [PlaceMap.Landmark]) {
     let chatelet = try #require(map.stations.first { $0.name == "Châtelet" })
     let fitted = Viewport(size: frame)
     let view = fitted.zoomed(by: zoom, at: fitted.point(chatelet.x, chatelet.y))
-    let layout = view.labelLayout()
-    let shown = PlaceMap.visiblePlaces(map, hidden: [], viewport: layout, measure: measure.place)
+    let shown = PlaceMap.visiblePlaces(map, hidden: [], viewport: view.labelLayout(), measure: measure.place)
       .filter { CGRect(origin: .zero, size: frame).intersects($0.marker(in: view)) }
-    return (layout, shown)
+    return (view, shown)
   }
 
   /// AC 9 (decision 4's table): on the hidden Châtelet card, exactly these landmarks have their marker in the frame,
-  /// each named, on these sides; every badge keeps 3 pt from every dot, no name is on a dot (grown by
-  /// `placeDotClearance`), and no dot or track crosses between a name and its marker.
+  /// each named, on these sides; in the zoomed view, every badge keeps 3 pt from every dot, no name is on a dot (grown
+  /// by `placeDotClearance`), and no dot or track crosses between a name and its marker.
   @Test(arguments: [
     (
       CGSize(width: 342, height: 480),
@@ -105,7 +105,7 @@ struct LandmarkParityTests {
     throws
   {
     for (zoom, expected) in table {
-      let (view, shown) = try Self.chatelet(frame, zoom)  // the rule's checks hold on the layout the rule ran on
+      let (view, shown) = try Self.chatelet(frame, zoom)  // checked as drawn, as the web does
       Self.expectTable(try Self.sides(shown), expected)
       let dots = Self.map.stations.map {
         PlaceMap.markRect(
