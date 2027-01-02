@@ -13,6 +13,7 @@ reworded bullet counts as new.
 
 ## Changes
 
+- Maps: landmarks now have a small monument marker next to their name, so they no longer look like station names.
 - Maps: names stay put while you move the map instead of rearranging themselves.
 - People cards: a long description now shows the role as a headline and each detail on its own line.
 - Placing a station: the card shows one of its lines and a "+" when there are others, so you can't just look for where lines cross.
