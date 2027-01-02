@@ -6,8 +6,8 @@ import type { Point, Rect, Size } from "./transitMap";
 
 /** Between a mark's edge and its label. */
 export const PLACE_LABEL_GAP = 4;
-/** The room a landmark's marker and label keep around a station dot. 1, not 2: 2 dropped the Louvre at 6× on a phone,
- * and the label's line box already leaves air above and below its glyphs. */
+/** The room a landmark's label keeps around a station dot. 1, not 2: 2 dropped the Louvre at 6× on a phone, and the
+ * label's line box already leaves air above and below its glyphs. */
 export const PLACE_DOT_CLEARANCE = 1;
 /** The room a label keeps around marks and other labels. */
 export const PLACE_LABEL_CLEARANCE = 4;
@@ -15,6 +15,9 @@ export const PLACE_LABEL_CLEARANCE = 4;
 export const LANDMARK_MARKER = 16;
 export const LANDMARK_MARKER_CORNER = 4.5;
 export const LANDMARK_MARKER_HALO = 1.5;
+/** A landmark's badge (its marker grown by the halo) keeps this far from every station dot's outer box (spec 066
+ * decision 4: 3, the most that keeps the Louvre at ≈ 6.8×). */
+export const LANDMARK_DOT_ROOM = 3;
 /** The asked station's ring keeps this much more room from a landmark (round 2: a landmark 15 px above the ring read
  * as the answer's caption). */
 export const LANDMARK_RING_ROOM = 16;
@@ -197,14 +200,15 @@ export function sidesAway(dot: Point, target: Point, order: LabelSide[] = labelS
 // A landmark is a marker on its point with its name beside it, both clear of every dot, or nothing (decision 4). Given
 // the layout's marks and offered names (`taken`, the asked ring already grown by `LANDMARK_RING_ROOM`), one landmark at
 // a time, in server order:
-// - its marker's box, always exactly on its point, must clear every dot's box grown by `PLACE_DOT_CLEARANCE`, and,
-//   grown by `PLACE_LABEL_CLEARANCE`, `taken` and the marker and label of every landmark kept before it. Tracks may
-//   pass under it;
+// - its marker's box, always exactly on its point: its badge (the box grown by `LANDMARK_MARKER_HALO`) keeps
+//   `LANDMARK_DOT_ROOM` from every dot's box, and the box, grown by `PLACE_LABEL_CLEARANCE`, clears `taken` and the
+//   marker and label of every landmark kept before it. Tracks may pass under it: no line margin (decision 4);
 // - its label goes beside it (`labelRect` with the marker's size), sides in `landmarkSides` order, those facing away
 //   from the asked ring first. A side is valid when its box clears every dot's box grown by `PLACE_DOT_CLEARANCE`, and,
-//   grown by `PLACE_LABEL_CLEARANCE`, `taken` and the marker and label of every landmark kept before it. The first
-//   valid side `LANDMARK_TRACK_ROOM` off every track's casing wins, else the valid side with the least track under it
-//   (`leastTrack`);
+//   grown by `PLACE_LABEL_CLEARANCE`, `taken` and the marker and label of every landmark kept before it, and its gap
+//   (`landmarkGap`: the strip between the box's and the label's facing edges) has no dot's box and no track, grown by
+//   its half casing, in it (decision 6). The first valid side `LANDMARK_TRACK_ROOM` off every track's casing wins,
+//   else the valid side with the least track under it (`leastTrack`);
 // - a marker that fails, or no valid side: the landmark is not drawn at all, and blocks nothing after it.
 // The 049 square also keeps every marker and label inside its `bounds`.
 
@@ -228,21 +232,40 @@ export interface LandmarkRoom {
   bounds: Rect | null;
 }
 
+/** The strip between a marker's box and its label's facing edges (spec 066 decision 6). Right and left: between the
+ *  near vertical edges, the box's height. Every other side: between the near horizontal edges, spanning both boxes. */
+export function landmarkGap(marker: Rect, label: Rect, side: LabelSide): Rect {
+  if (side === "right" || side === "left") {
+    const x = side === "right" ? marker.x + marker.width : label.x + label.width;
+    return { x, y: marker.y, width: PLACE_LABEL_GAP, height: marker.height };
+  }
+  const y = label.y > marker.y ? marker.y + marker.height : label.y + label.height;
+  const x = Math.min(marker.x, label.x);
+  const width = Math.max(marker.x + marker.width, label.x + label.width) - x;
+  return { x, y, width, height: PLACE_LABEL_GAP };
+}
+
 /** The landmarks kept, in server order: each marker's box and its label's box. */
 export function placeLandmarks<T extends LandmarkSpot>(
   spots: T[],
   room: LandmarkRoom,
 ): (T & { marker: Rect; label: Rect })[] {
   const fits = (r: Rect) => room.bounds === null || inside(r, room.bounds);
-  const dots = room.dots.map((d) => grow(d, PLACE_DOT_CLEARANCE));
+  const nearDot = (r: Rect, by: number) => room.dots.some((d) => intersects(grow(r, by), d));
+  const crossed = (gap: Rect) =>
+    nearDot(gap, 0) || room.tracks.some((s) => segmentHitsRect(s.a, s.b, grow(gap, s.halfWidth)));
   const kept: (T & { marker: Rect; label: Rect })[] = [];
   for (const spot of spots) {
     const marker = markRect({ c: spot.c, diameter: LANDMARK_MARKER });
     const taken = [...room.taken, ...kept.flatMap((k) => [k.marker, k.label])];
-    const clear = (r: Rect) => fits(r) && !dots.some((d) => intersects(r, d)) && clearOf(r, taken);
-    if (!clear(marker)) continue;
+    const badgeClear = !nearDot(marker, LANDMARK_MARKER_HALO + LANDMARK_DOT_ROOM);
+    if (!fits(marker) || !badgeClear || !clearOf(marker, taken)) continue;
     const order = room.ring ? sidesAway(spot.c, room.ring, landmarkSides) : landmarkSides;
-    const valid = order.map((side) => labelRect(spot.c, LANDMARK_MARKER, spot.size, side)).filter(clear);
+    const valid = order
+      .map((side) => ({ side, label: labelRect(spot.c, LANDMARK_MARKER, spot.size, side) }))
+      .filter(({ label }) => fits(label) && !nearDot(label, PLACE_DOT_CLEARANCE) && clearOf(label, taken))
+      .filter(({ side, label }) => !crossed(landmarkGap(marker, label, side)))
+      .map(({ label }) => label);
     const label =
       valid.find((r) =>
         room.tracks.every((s) => !segmentHitsRect(s.a, s.b, grow(r, s.halfWidth + LANDMARK_TRACK_ROOM))),

@@ -3,6 +3,17 @@
 // so these check the rules, not iOS's exact pixels.
 import { describe, expect, it } from "vitest";
 import {
+  LANDMARK_DOT_ROOM,
+  LANDMARK_MARKER,
+  LANDMARK_MARKER_HALO,
+  PLACE_DOT_CLEARANCE,
+  labelRect,
+  landmarkGap,
+  landmarkSides,
+  segmentHitsRect,
+} from "../src/lib/mapLabels";
+import {
+  casingWidth,
   featherShare,
   clip,
   dotDiameter,
@@ -146,10 +157,34 @@ describe.each(fixtures)("%s layout (AC 24)", (_, map) => {
         }
       }
     }
-    // A landmark's marker and label clear every dot by PLACE_DOT_CLEARANCE (spec 066 decision 4).
-    for (const box of placeBoxes) for (const dot of all) expect(overlap(grow(dot.rect, 1), box)).toBe(false);
+    // A landmark's badge keeps LANDMARK_DOT_ROOM from every dot, its label PLACE_DOT_CLEARANCE (spec 066 decision 4).
+    for (const { marker, label } of places) {
+      for (const dot of all) {
+        expect(overlap(grow(marker, LANDMARK_MARKER_HALO + LANDMARK_DOT_ROOM), dot.rect)).toBe(false);
+        expect(overlap(grow(label, PLACE_DOT_CLEARANCE), dot.rect)).toBe(false);
+      }
+    }
     for (const roundel of layout.roundels) {
       for (const dot of all) expect(overlap(grow(dot.rect, 4), roundelRect(roundel))).toBe(false);
+    }
+  });
+
+  it("no dot and no track between a landmark's name and its badge (spec 066 decision 6, AC 7a)", () => {
+    const all = dots(map);
+    const tracks = map.edges.flatMap((edge) => {
+      const points = edgePolyline(map, edge);
+      return points.slice(1).map((b, i) => ({ a: points[i]!, b, halfWidth: casingWidth(edge) / 2 }));
+    });
+    for (const { marker, label } of places) {
+      const c = { x: marker.x + marker.width / 2, y: marker.y + marker.height / 2 };
+      const size = { width: label.width, height: label.height };
+      const side = landmarkSides.find((s) => {
+        const r = labelRect(c, LANDMARK_MARKER, size, s);
+        return Math.abs(r.x - label.x) < 1e-6 && Math.abs(r.y - label.y) < 1e-6;
+      })!;
+      const gap = landmarkGap(marker, label, side);
+      for (const dot of all) expect(overlap(gap, dot.rect)).toBe(false);
+      for (const t of tracks) expect(segmentHitsRect(t.a, t.b, grow(gap, t.halfWidth))).toBe(false);
     }
   });
 
@@ -285,23 +320,24 @@ describe.each(fixtures)("%s layout at a drawn side (spec 061 N5, N14: 1 unit = 1
 
 describe("the labels at the bigger squares (spec 061 N14: 390 px web phone, 402 px iPhone 17 Pro)", () => {
   // The same rules at every side; a bigger square spreads the stations, so more labels fit. Landmarks (spec 066): only those
-  // drawn whole, marker and name clear of every dot.
+  // drawn whole, badge 3 px off every dot, name clear of them, nothing between the two.
   const names = (card: unknown, drawn: number) => {
     const layout = layoutMap(mapOf(card), textBox, drawn);
     return [...layout.labels.map((l) => l.text), ...layout.landmarks.map((l) => l.text)];
   };
   const chatelet = ["Pont Neuf", "Cité", "Les Halles", "Pont Marie", "Pyramides"];
   const chateletPlaces = ["Louvre", "Notre-Dame", "Sainte-Chapelle"];
+  const chateletLinesPlaces = ["Louvre", "Sainte-Chapelle"];
 
   it.each([
     ["Châtelet map", chateletMap, 390, [...chatelet, ...chateletPlaces]],
     ["Châtelet map", chateletMap, 402, [...chatelet, ...chateletPlaces]],
-    ["Châtelet lines", chateletLines, 390, ["Hôtel de Ville", ...chatelet, "Louvre", "Sainte-Chapelle"]],
-    ["Châtelet lines", chateletLines, 402, ["Hôtel de Ville", ...chatelet, ...chateletPlaces]],
+    ["Châtelet lines", chateletLines, 390, ["Hôtel de Ville", ...chatelet, ...chateletLinesPlaces]],
+    ["Châtelet lines", chateletLines, 402, ["Hôtel de Ville", ...chatelet, ...chateletLinesPlaces]],
     ["La Défense", laDefense, 390, ["Pont de Neuilly"]],
     ["La Défense", laDefense, 402, ["Pont de Neuilly"]],
-    ["Grands Boulevards", grandsBoulevards, 390, ["Bonne Nouvelle", "Opéra", "Place Vendôme"]],
-    ["Grands Boulevards", grandsBoulevards, 402, ["Bonne Nouvelle", "Opéra", "Place Vendôme"]],
+    ["Grands Boulevards", grandsBoulevards, 390, ["Bonne Nouvelle", "Opéra"]],
+    ["Grands Boulevards", grandsBoulevards, 402, ["Bonne Nouvelle", "Opéra"]],
     [
       "République",
       republique,

@@ -399,12 +399,11 @@ describe("zoom and gestures (ACs 12, 20)", () => {
     expect(layouts.mock.calls.length).toBe(calls);
   });
 
-  it("landmarks at 8× (spec 066): each marker named, markers before the dots, names after them, sentence case; a tap on a marker picks the nearest station (AC 3, 4, 13)", async () => {
+  it("landmarks at 4× (spec 066): each marker named, markers before the dots, names after them, sentence case; a tap on a marker picks the nearest station (AC 3, 4, 13)", async () => {
     const { store } = await shown([chatelet]);
     await press("+");
     await press("+");
-    await press("+");
-    expect(place().getAttribute("data-value")).toBe("Zoom 800%");
+    expect(place().getAttribute("data-value")).toBe("Zoom 400%");
     const markers = screen.getAllByTestId("study.place.landmarkMarker");
     const dots = screen.getAllByTestId("study.place.dot");
     const labels = screen.getAllByTestId("study.place.landmark");
@@ -424,18 +423,21 @@ describe("zoom and gestures (ACs 12, 20)", () => {
       expect(marker.querySelector("rect")!.getAttribute("width")).toBe("16");
       expect(marker.getAttribute("class")).toContain("pointer-events-none");
     }
-    // A tap on the marker nearest a dot picks that dot's station.
+    // A tap on a marker, at its box's point nearest a dot, picks that dot's station (the badge keeps 3 px off every
+    // dot, so a marker's centre is beyond the 22 px tap reach).
+    const centres = dots.map((dot) => ({ x: Number(dot.getAttribute("cx")), y: Number(dot.getAttribute("cy")) }));
     const closest = (m: { x: number; y: number }) =>
-      dots
-        .map((dot, i) => ({
-          name: map.stations[i]!.name,
-          gap: Math.hypot(m.x - Number(dot.getAttribute("cx")), m.y - Number(dot.getAttribute("cy"))),
-        }))
+      centres
+        .map((c, i) => ({ name: map.stations[i]!.name, gap: Math.hypot(m.x - c.x, m.y - c.y) }))
         .sort((p, q) => p.gap - q.gap)[0]!;
-    const [marker] = markers.map(markerAt).sort((p, q) => closest(p).gap - closest(q).gap);
-    const station = closest(marker!);
+    const clamp = (v: number, c: number) => Math.min(Math.max(v, c - 8), c + 8);
+    const [spot] = markers
+      .map(markerAt)
+      .flatMap((m) => centres.map((c) => ({ x: clamp(c.x, m.x), y: clamp(c.y, m.y) })))
+      .sort((p, q) => closest(p).gap - closest(q).gap);
+    const station = closest(spot!);
     expect(station.gap).toBeLessThan(22);
-    await tap(marker!);
+    await tap(spot!);
     expect(store.placePick).toBe(station.name);
   });
 

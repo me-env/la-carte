@@ -53,14 +53,20 @@ import {
 } from "../src/lib/placeMap";
 import { zoomBucket } from "../src/lib/geoShape";
 import {
+  grow,
+  LANDMARK_DOT_ROOM,
   LANDMARK_MARKER,
+  LANDMARK_MARKER_HALO,
+  landmarkGap,
   landmarkSides,
   PLACE_DOT_CLEARANCE,
   labelRect,
   markRect,
+  placeLandmarks,
   segmentHitsRect,
   sidesAway,
   trackUnder,
+  type LabelSide,
 } from "../src/lib/mapLabels";
 import { roundelRect, type Point, type Rect } from "../src/lib/transitMap";
 import type { Card, NetworkMap } from "../src/lib/types";
@@ -413,15 +419,28 @@ describe("drawing", () => {
     ).toEqual(["A", "B"]);
   });
 
-  it("a marker over a dot grown by PLACE_DOT_CLEARANCE draws nothing; clear of it, both, on its point (spec 066 decision 4, AC 3)", () => {
-    // At 3× a dot is placeSize(PLACE_DOT, 3) px across; the marker's box ends at x 108, its label's left side is clear.
-    const r = placeSize(PLACE_DOT, 3) / 2 + PLACE_DOT_CLEARANCE;
+  it("a badge 2.5 px from a dot draws nothing; 3.5 px, both, the marker on its point (spec 066 decision 4, AC 3)", () => {
+    // At 3× a dot is placeSize(PLACE_DOT, 3) px across; the badge (the 16 px box and its 1.5 px halo) ends at x 109.5,
+    // its label's left side is clear.
+    expect(LANDMARK_MARKER_HALO + LANDMARK_DOT_ROOM).toBe(4.5);
+    const r = placeSize(PLACE_DOT, 3) / 2;
     const at = (x: number) => visiblePlaces(tiny({ A: { x: 100, y: 100 } }, [{ x, y: 100 }]), [], view, frame, measure);
     expect(at(100)).toEqual([]);
-    expect(at(108 + r - 0.01)).toEqual([]);
-    const [a] = at(108 + r + 0.01);
+    expect(at(109.5 + 2.5 + r)).toEqual([]);
+    const [a] = at(109.5 + 3.5 + r);
     nearRect(a!.marker, { x: 92, y: 92, width: 16, height: 16 });
     expect(sideOf(a!)).toBe("left");
+  });
+
+  it("a track under a marker, outside the right side's gap, drops nothing (spec 066 decision 4, AC 3)", () => {
+    // A vertical track through the marker's centre crosses the gaps above, below and on the diagonals, not the right's.
+    const m = tiny({ A: { x: 100, y: 100 } }, [
+      { x: 100, y: -200 },
+      { x: 100, y: 400 },
+    ]);
+    const [a] = visiblePlaces({ ...m, edges: [{ a: 0, b: 1, lines: ["1"], points: [] }] }, [], view, frame, measure);
+    nearRect(a!.marker, { x: 92, y: 92, width: 16, height: 16 });
+    expect(sideOf(a!)).toBe("right");
   });
 
   it("the asked ring keeps 16 px more room from a marker (spec 066 decision 1.2, AC 5)", () => {
@@ -471,7 +490,7 @@ describe("drawing", () => {
   });
 
   it("a valid side clear of tracks wins over an earlier valid side a track crosses (AC 7)", () => {
-    // A vertical track at x 150 through A's right box; the left is clear.
+    // A vertical track at x 150 through A's right box, beyond its gap (x 108…112); the left is clear.
     const m = tiny({ A: { x: 100, y: 100 } }, [
       { x: 150, y: -200 },
       { x: 150, y: 400 },
@@ -550,7 +569,7 @@ describe("drawing", () => {
     expect(names(placeLabels(right, [], 4, frame, measure))).toEqual(["R"]);
   });
 
-  it("on the Paris fixture, 390 × 340, no marks: every marker and label clear of every dot; no Catacombs (AC 3, AC 5)", () => {
+  it("on the Paris fixture, 390 × 340, no marks: every badge 3 px off every dot, every label clear of them; no Catacombs (AC 3, AC 5)", () => {
     const card = { width: 390, height: 340, fades: placeFades };
     const lay = layoutViewport(zoomBucket(3.8));
     expect(lay.zoom).toBeCloseTo(3.36, 2);
@@ -560,11 +579,13 @@ describe("drawing", () => {
     for (const zoom of [lay.zoom, 4.76, 6, 6.73, 9.5]) {
       const v = { ...lay, zoom };
       const kept = visiblePlaces(map, [], v, card, measurePlace);
-      const dot = placeSize(PLACE_DOT, zoom) + 2 * PLACE_DOT_CLEARANCE;
+      const dot = placeSize(PLACE_DOT, zoom);
       for (const { marker, label } of kept) {
         for (const s of map.stations) {
-          const box = markRect({ c: toScreen(v, card, s), diameter: dot });
-          expect(overlaps(marker, box) || overlaps(label, box), `${zoom}× ${s.name}`).toBe(false);
+          const c = toScreen(v, card, s);
+          const badge = markRect({ c, diameter: dot + 2 * (LANDMARK_MARKER_HALO + LANDMARK_DOT_ROOM) });
+          const box = markRect({ c, diameter: dot + 2 * PLACE_DOT_CLEARANCE });
+          expect(overlaps(marker, badge) || overlaps(label, box), `${zoom}× ${s.name}`).toBe(false);
         }
       }
       // Denfert-Rochereau's dot is on the Catacombs' point.
@@ -1362,7 +1383,7 @@ describe("fixed map labels (spec 065)", () => {
     const bucket = 8;
     const labels = mapCardLabels(map, [], bucket, square, measureLabel, target, offered);
     // The names and the landmark labels; the markers clear them and each other (their dot test is `visiblePlaces`').
-    const all = [...labels.names, ...labels.places.flatMap((p) => (p.label ? [p.label] : []))];
+    const all = [...labels.names, ...labels.places.map((p) => p.label)];
     for (const zoom of [bucket * 2 ** -0.25, bucket, bucket * 2 ** 0.24]) {
       const v = { zoom, center: target };
       const dot = placeSize(PLACE_DOT, zoom);
@@ -1382,6 +1403,67 @@ describe("fixed map labels (spec 065)", () => {
   });
 });
 
+// Spec 066 decision 6: nothing between a name and its badge. A landmark at 100, 100 with an 80 × 12 label: its marker's
+// box is x 92…108, y 92…108; its label 4 px beyond it.
+describe("a landmark's gap (spec 066 decision 6, AC 7a)", () => {
+  const spot = { name: "A", c: { x: 100, y: 100 }, size: { width: 80, height: 12 } };
+  const marker = markRect({ c: spot.c, diameter: LANDMARK_MARKER });
+  const track = (a: Point, b: Point) => ({ a, b, halfWidth: 1 });
+  const dotAt = (x: number, y: number) => ({ x: x - 2, y: y - 2, width: 4, height: 4 });
+  /** A dot in each of A's label boxes but `open`'s, none in a gap. */
+  const blockAllBut = (open: LabelSide) =>
+    landmarkSides
+      .filter((side) => side !== open)
+      .map((side) => {
+        const r = labelRect(spot.c, LANDMARK_MARKER, spot.size, side);
+        return dotAt(r.x + r.width / 2, r.y + r.height / 2);
+      });
+  const place = (dots: Rect[], tracks: ReturnType<typeof track>[]) =>
+    placeLandmarks([spot], { taken: [], ring: null, dots, tracks, bounds: null });
+  const label = (side: LabelSide) => labelRect(spot.c, LANDMARK_MARKER, spot.size, side);
+
+  it("is the strip between the box's and the label's facing edges", () => {
+    expect(landmarkGap(marker, label("right"), "right")).toEqual({ x: 108, y: 92, width: 4, height: 16 });
+    expect(landmarkGap(marker, label("left"), "left")).toEqual({ x: 88, y: 92, width: 4, height: 16 });
+    expect(landmarkGap(marker, label("below"), "below")).toEqual({ x: 60, y: 108, width: 80, height: 4 });
+    expect(landmarkGap(marker, label("above"), "above")).toEqual({ x: 60, y: 88, width: 80, height: 4 });
+    expect(landmarkGap(marker, label("lower-right"), "lower-right")).toEqual({ x: 92, y: 108, width: 100, height: 4 });
+    expect(landmarkGap(marker, label("upper-left"), "upper-left")).toEqual({ x: 8, y: 88, width: 100, height: 4 });
+  });
+
+  it("a track through the strip between the box and a right-side label sends it left", () => {
+    // Every side is crossed (x 110, and x 50 through the left label beyond its gap): without the gap the right side
+    // would win, with no track under its box.
+    const tracks = [track({ x: 110, y: -200 }, { x: 110, y: 400 }), track({ x: 50, y: -200 }, { x: 50, y: 400 })];
+    expect(place([], tracks)[0]!.label).toEqual(label("left"));
+  });
+
+  it("a track or a dot crossing a below label's top edge 10 px left of the box makes below invalid", () => {
+    const dots = blockAllBut("below");
+    expect(place(dots, [])[0]!.label).toEqual(label("below"));
+    expect(place(dots, [track({ x: 82, y: 110 }, { x: 82, y: 118 })])).toEqual([]);
+    expect(place([...dots, { x: 80, y: 108.2, width: 3, height: 2.6 }], [])).toEqual([]);
+  });
+
+  it("the Orsay case: a track down between an upper-left name and its badge makes upper-left invalid", () => {
+    const dots = blockAllBut("upper-left");
+    expect(place(dots, [])[0]!.label).toEqual(label("upper-left"));
+    expect(place(dots, [track({ x: 90, y: 60 }, { x: 90, y: 96 })])).toEqual([]);
+  });
+
+  it("with every side's gap crossed, neither marker nor label is drawn", () => {
+    // Two tracks crossing under the badge: the horizontal one through the right and left gaps, the vertical one through
+    // the others.
+    const tracks = [track({ x: -200, y: 100 }, { x: 400, y: 100 }), track({ x: 100, y: -200 }, { x: 100, y: 400 })];
+    expect(place([], tracks)).toEqual([]);
+  });
+
+  it("a track through the lower half of a below label, clear of its top edge, leaves below valid (least track)", () => {
+    const [a] = place(blockAllBut("below"), [track({ x: -200, y: 120 }, { x: 400, y: 120 })]);
+    expect(a!.label).toEqual(label("below"));
+  });
+});
+
 // Spec 066: the tables iOS checks too (AC 12), with `textBox`'s sizes (a landmark: 13 px semibold, 5.85 px a character,
 // 16 px high). A landmark is listed with the side its label took.
 describe("landmark markers (spec 066)", () => {
@@ -1394,18 +1476,19 @@ describe("landmark markers (spec 066)", () => {
         const r = labelRect(c, LANDMARK_MARKER, measurePlace(p.name), s);
         return Math.abs(r.x - label.x) < 1e-6 && Math.abs(r.y - label.y) < 1e-6;
       });
-      return [p.name, side];
+      return [p.name, side] as const;
     });
 
   it("the Paris place fixture at 3.36× in 390 × 340: these landmarks, on these sides (AC 3, AC 12)", () => {
-    const card = { width: 390, height: 340, fades: placeFades };
+    const card = { width: 390, height: 340 };
     const bucket = zoomBucket(3.8);
     expect(sides(placeLabels(map, [], bucket, card, measurePlace), layoutViewport(bucket), card)).toEqual([
       ["La Villette Park", "upper-right"],
+      ["Montsouris Park", "below"],
       ["Stade de France", "right"],
       ["Bois de Boulogne", "left"],
       ["Bois de Vincennes", "right"],
-      ["Parc des Princes", "upper-left"],
+      ["Parc des Princes", "lower-left"],
     ]);
   });
 
@@ -1429,44 +1512,64 @@ describe("landmark markers (spec 066)", () => {
       ["Stade de France", "right"],
       ["Bois de Boulogne", "right"],
       ["Bois de Vincennes", "right"],
-      ["Parc des Princes", "lower-left"],
     ]);
   });
 
   // Decision 4's frame, the one iOS checks too (`LandmarkParityTests`): the hidden Châtelet place card in 342 × 480,
   // zoomed from the fitted view anchored at Châtelet's dot, laid out at each bucket's lower edge (3.36, 4.76, 6.73).
-  it("the hidden Châtelet card in 342 × 480 at 3.8×, 6× and 6.8×: exactly these landmarks, clear of every dot (AC 9, AC 12)", () => {
-    const card = { width: 342, height: 480 };
+  it("the hidden Châtelet card in 342 × 480 at 3.8×, 6× and 6.8×: exactly these landmarks, badges 3 px off every dot, labels clear of them, empty gaps (AC 9, AC 12)", () => {
     const overlaps = (p: Rect, q: Rect) =>
       p.x < q.x + q.width && q.x < p.x + p.width && p.y < q.y + q.height && q.y < p.y + p.height;
-    const shown = (zoom: number) => {
+    const shown = (zoom: number, card: Frame) => {
       const v = zoomAt(fittedViewport, card, toScreen(fittedViewport, card, at("Châtelet")), zoom);
-      const dot = placeSize(PLACE_DOT, v.zoom) + 2 * PLACE_DOT_CLEARANCE;
+      const dot = placeSize(PLACE_DOT, v.zoom);
       const dots = map.stations.map((s) => markRect({ c: toScreen(v, card, s), diameter: dot }));
+      const tracks = trackSegments(map, v, card);
       const placed = placeLabels(map, [], zoomBucket(zoom), card, measurePlace).filter((p) =>
         overlaps(landmarkAt(p, v, card).marker, { x: 0, y: 0, ...card }),
       );
-      for (const p of placed) {
+      const table = sides(placed, v, card);
+      placed.forEach((p, i) => {
         const { marker, label } = landmarkAt(p, v, card);
+        const gap = landmarkGap(marker, label, table[i]![1]!);
+        const why = `${p.name} at ${zoom}×`;
+        const badge = grow(marker, LANDMARK_MARKER_HALO + LANDMARK_DOT_ROOM);
         expect(
-          dots.some((d) => overlaps(d, marker) || overlaps(d, label)),
-          `${p.name} at ${zoom}×`,
+          dots.some((d) => overlaps(d, badge)),
+          why,
         ).toBe(false);
-      }
-      return sides(placed, v, card);
+        expect(
+          dots.some((d) => overlaps(d, grow(label, PLACE_DOT_CLEARANCE))),
+          why,
+        ).toBe(false);
+        expect(
+          dots.some((d) => overlaps(d, gap)),
+          why,
+        ).toBe(false);
+        expect(
+          tracks.some((t) => segmentHitsRect(t.a, t.b, grow(gap, t.halfWidth))),
+          why,
+        ).toBe(false);
+      });
+      return table;
     };
-    expect(shown(3.8)).toEqual([
-      ["Place Vendôme", "lower-left"],
+    const phone = { width: 342, height: 480 };
+    expect(shown(3.8, phone)).toEqual([
       ["La Villette Park", "upper-right"],
       ["Montsouris Park", "below"],
     ]);
-    expect(shown(6)).toEqual([["Panthéon", "left"]]);
-    expect(shown(6.8)).toEqual([
+    expect(shown(6, phone)).toEqual([["Panthéon", "left"]]);
+    expect(shown(6.8, phone)).toEqual([
       ["Louvre", "left"],
-      ["Notre-Dame", "lower-right"],
       ["Panthéon", "left"],
-      ["Musée d'Orsay", "lower-right"],
-      ["Sainte-Chapelle", "left"],
+    ]);
+    // Decision 4's other frame: 390 × 340.
+    const wide = { width: 390, height: 340 };
+    expect(shown(3.8, wide)).toEqual([["Montsouris Park", "below"]]);
+    expect(shown(6, wide)).toEqual([["Panthéon", "left"]]);
+    expect(shown(6.8, wide)).toEqual([
+      ["Louvre", "left"],
+      ["Panthéon", "left"],
     ]);
   });
 
@@ -1494,14 +1597,11 @@ describe("landmark markers (spec 066)", () => {
       ["Louvre", "left"],
       ["Notre-Dame", "lower-right"],
       ["Sacré-Cœur", "above"],
-      ["Arc de Triomphe", "right"],
       ["Panthéon", "below"],
       ["Musée d'Orsay", "lower-right"],
       ["Luxembourg Gardens", "below"],
       ["Sainte-Chapelle", "left"],
-      ["Place des Vosges", "upper-left"],
-      ["Grand Palais", "lower-left"],
-      ["Luxor Obelisk", "below"],
+      ["Grand Palais", "left"],
       ["Place Vendôme", "left"],
       ["Buttes-Chaumont Park", "above"],
       ["Jardin des Plantes", "right"],
@@ -1512,11 +1612,11 @@ describe("landmark markers (spec 066)", () => {
       ["Bois de Boulogne", "left"],
       ["Bois de Vincennes", "right"],
       ["Parc des Princes", "lower-left"],
-      ["Basilica of Saint-Denis", "upper-left"],
+      ["Basilica of Saint-Denis", "left"],
     ]);
   });
 
-  it("the Anvers map card: the marker keeps the ring's 16 px more, its label clear of every name and dot (AC 5)", () => {
+  it("the Anvers map card: the marker keeps the ring's 16 px more, its badge 3 px off every dot, its label clear of every name and dot (AC 5)", () => {
     const frame = { width: 390, height: 340 };
     const { labels, lay } = anvers(frame);
     const ring = markRect({ c: toScreen(lay, frame, at("Anvers")), diameter: 26 });
@@ -1538,6 +1638,9 @@ describe("landmark markers (spec 066)", () => {
       for (const n of names) expect(overlaps(grown(label, 4), n)).toBe(false);
       for (const s of map.stations) {
         const c = toScreen(lay, frame, s);
+        expect(overlaps(grown(marker, LANDMARK_MARKER_HALO + LANDMARK_DOT_ROOM), markRect({ c, diameter: dot }))).toBe(
+          false,
+        );
         expect(overlaps(label, markRect({ c, diameter: dot + 2 * PLACE_DOT_CLEARANCE }))).toBe(false);
       }
     }

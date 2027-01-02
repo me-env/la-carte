@@ -627,8 +627,9 @@ export function layoutMap(map: TransitMap, measure: Measure, drawn = 0): MapLayo
     }
   }
 
-  // Landmarks (spec 066): marker and label clear of the dots, the target's ring grown by `LANDMARK_RING_ROOM`, the
-  // roundels and the names; the labels also keep off the tracks.
+  // Landmarks (spec 066): the badge 3 px off the dots, the label clear of them with nothing between it and its badge;
+  // both clear of the target's ring grown by `LANDMARK_RING_ROOM`, the roundels and the names. The tracks are the
+  // gap's test and the labels' preference.
   const tracks: TrackSegment[] = map.edges.flatMap((edge) => {
     const points = edgePolyline(map, edge, side);
     return points.slice(1).map((b, i) => ({ a: points[i]!, b, halfWidth: casingWidth(edge) / 2 }));
