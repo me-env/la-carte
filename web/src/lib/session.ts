@@ -67,7 +67,13 @@ export function createSession({ fetch, locks, now = Date.now }: SessionDeps): Se
     unanswered = "error" in response ? { at: now(), error: response.error } : null;
     if ("error" in response) return "offline";
     if (response.ok) {
-      store((await response.json()) as SessionToken);
+      try {
+        store((await response.json()) as SessionToken);
+      } catch (error) {
+        // The body stalled past the timeout, or isn't JSON (a captive portal's page): no answer either.
+        unanswered = { at: now(), error };
+        return "offline";
+      }
       return "ok";
     }
     // Refused (401 a dead cookie; 400/403 a request this server won't take, e.g. another origin): sign in again.
@@ -102,7 +108,12 @@ export function createSession({ fetch, locks, now = Date.now }: SessionDeps): Se
         body: JSON.stringify({ code, code_verifier: verifier }),
       });
       if (!response?.ok) return false;
-      store((await response.json()) as SessionToken);
+      try {
+        store((await response.json()) as SessionToken);
+      } catch (error) {
+        unanswered = { at: now(), error };
+        return false;
+      }
       return true;
     },
     async signOut() {

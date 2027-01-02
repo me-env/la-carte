@@ -211,6 +211,21 @@ describe("a stalled network (spec 067 decision 2, AC 6)", () => {
       vi.useRealTimers();
     }
   });
+
+  it("a 200 whose body stalls (or isn't JSON) is offline too, for the refresh and the code exchange", async () => {
+    const stalledBody = () => {
+      const response = json(200, tokenBody(1));
+      vi.spyOn(response, "json").mockRejectedValue(timedOut());
+      return response;
+    };
+    const session = createSession({ fetch: async () => stalledBody() });
+    expect(await session.refresh()).toBe("offline");
+    expect(await session.accessToken()).toEqual({ failed: "offline", error: timedOut() });
+    expect(await session.exchange("the-code", "the-verifier")).toBe(false);
+
+    const portal = createSession({ fetch: async () => new Response("<html>Sign in to Wi-Fi</html>", { status: 200 }) });
+    expect(await portal.refresh()).toBe("offline");
+  });
 });
 
 describe("the OAuth round trip", () => {

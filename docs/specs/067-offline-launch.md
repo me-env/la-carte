@@ -133,7 +133,8 @@ above the existing message and `IconButton`.
 None.
 
 ## Accessibility identifiers
-- `study.loading` (new on iOS; existing on web): the delayed spinner / loading mark.
+- `study.loading` (new on iOS; existing on web): the delayed spinner / loading mark. On web the launch session
+  refresh (auth unknown, before Study mounts) shows the same mark with the same id on purpose, so AC 6 reads one id.
 - `study.offlineLogo` (new, iOS + web): the logo on the offline screen; VoiceOver: an image labelled "Alfred la
   Carte" (as the caught-up mark).
 - Existing: `study.message`, `study.retry`, `study.card`, `study.photo`.
