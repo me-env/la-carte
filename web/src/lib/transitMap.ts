@@ -675,6 +675,47 @@ export function featherStops(f: number): [number, number][] {
   ];
 }
 
+/** A map's edge fade (spec 066 decision 8): a place card's straight 0 → 1 over the feather (`map-fade-x` / `-y` before
+ *  decision 8), or a station map's feather (`featherStops`). */
+export type EdgeFade = "place" | "station";
+
+/** The fade's gradient stops, `[offset, opacity]`, along a side drawn `length` px long: the mask's and the landmarks'
+ *  one source. */
+export function edgeFadeStops(fade: EdgeFade, length: number): [number, number][] {
+  const f = featherShare(length);
+  return fade === "station"
+    ? featherStops(f)
+    : [
+        [0, 0],
+        [f, 1],
+        [1 - f, 1],
+        [1, 0],
+      ];
+}
+
+/** The fade's opacity at `position` px along a side `length` px long, as the gradient interpolates its stops; 0 on
+ *  or beyond the side's ends. */
+export function edgeFadeAt(fade: EdgeFade, position: number, length: number): number {
+  const t = position / length;
+  if (!(t > 0 && t < 1)) return 0;
+  const stops = edgeFadeStops(fade, length);
+  const i = stops.findIndex(([offset]) => offset >= t);
+  const [[a, from], [b, to]] = [stops[i - 1]!, stops[i]!];
+  return b > a ? from + ((to - from) * (t - a)) / (b - a) : to;
+}
+
+/** The one opacity a landmark's marker and label are drawn at (spec 066 decision 8): the lowest the edge fades give
+ *  anywhere over their boxes in a `size` frame, 1 without fades. The fade is separable and rises from each edge, so over
+ *  a box it is the lower of its two sides' x opacity times the lower of its two sides' y opacity; 0 once a box touches
+ *  or crosses the frame's edge. */
+export function landmarkOpacity(boxes: Rect[], size: Size, fade: EdgeFade | null): number {
+  if (fade === null) return 1;
+  const over = (r: Rect) =>
+    Math.min(edgeFadeAt(fade, r.x, size.width), edgeFadeAt(fade, r.x + r.width, size.width)) *
+    Math.min(edgeFadeAt(fade, r.y, size.height), edgeFadeAt(fade, r.y + r.height, size.height));
+  return Math.min(...boxes.map(over));
+}
+
 /** The asked station's lines, network order. */
 export function stationLines(map: TransitMap): TransitLine[] {
   const own = linesAtStations(map).get(0) ?? [];

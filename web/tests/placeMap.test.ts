@@ -68,7 +68,7 @@ import {
   trackUnder,
   type LabelSide,
 } from "../src/lib/mapLabels";
-import { roundelRect, type Point, type Rect } from "../src/lib/transitMap";
+import { landmarkOpacity, roundelRect, type Point, type Rect } from "../src/lib/transitMap";
 import type { Card, NetworkMap } from "../src/lib/types";
 import parisNetworkMap from "./fixtures/place/paris-network-map.json";
 import anversMapCard from "./fixtures/station-map/anvers-map.json";
@@ -1643,6 +1643,59 @@ describe("landmark markers (spec 066)", () => {
         );
         expect(overlaps(label, markRect({ c, diameter: dot + 2 * PLACE_DOT_CLEARANCE }))).toBe(false);
       }
+    }
+  });
+});
+
+describe("a landmark fades as one unit (spec 066 decision 8, AC 14)", () => {
+  /** A place card's frame (342 × 480, its 40 px fades) at 3×. */
+  const faded = { ...frame, fades: placeFades };
+  const view: Viewport = { zoom: 3, center: { x: 0, y: 0 } };
+  /** A landmark with its marker centred on `c` (px at `view`) and an 80 × 12 name on `side`. */
+  const landmark = (c: Point, side: LabelSide): MapLandmark => {
+    const anchor = toUnit(view, faded, c);
+    const box = labelRect(c, LANDMARK_MARKER, { width: 80, height: 12 }, side);
+    return { name: "A", anchor, label: { name: "A", anchor, box: { ...box, x: box.x - c.x, y: box.y - c.y } } };
+  };
+  const opacity = (l: MapLandmark, fade: "place" | "station" | null, v = view) => {
+    const { marker, label } = landmarkAt(l, v, faded);
+    return landmarkOpacity([marker, label], faded, fade);
+  };
+
+  // A name 10 px into a 40 px fade (30 px from the edge), its marker in the clear area: both at the name's opacity, the
+  // place card's straight fade (30 / 40) or the station card's feather (25 % at 20 px, so 0.625), on each side.
+  it.each([
+    [{ x: 171, y: 54 }, "above"], // name 30…42 from the top
+    [{ x: 171, y: 426 }, "below"], // name 438…450, 30 px from the bottom
+    [{ x: 122, y: 240 }, "left"], // name 30…110 from the left
+    [{ x: 220, y: 240 }, "right"], // name 232…312, 30 px from the right
+  ] as [Point, LabelSide][])("a name 10 px into the fade at %o (%s) sets the marker's opacity too", (c, side) => {
+    const l = landmark(c, side);
+    const marker = landmarkAt(l, view, faded).marker;
+    expect(landmarkOpacity([marker], faded, "place")).toBe(1);
+    expect(opacity(l, "place")).toBeCloseTo(0.75, 9);
+    expect(opacity(l, "station")).toBeCloseTo(0.625, 9);
+  });
+
+  it("1 wholly in the clear area or without fades, 0 touching the frame's edge", () => {
+    expect(opacity(landmark({ x: 171, y: 240 }, "right"), "place")).toBe(1);
+    const top = landmark({ x: 171, y: 24 }, "above"); // name 0…12
+    expect(opacity(top, "place")).toBe(0);
+    expect(opacity(top, "station")).toBe(0);
+    expect(opacity(top, null)).toBe(1);
+  });
+
+  it("a pan changes the opacity, never where the marker and name are drawn on the map", () => {
+    const l = landmark({ x: 171, y: 74 }, "above"); // name 50…62, clear
+    const panned = { ...view, center: { x: 0, y: 20 / pxPerUnit(faded, view.zoom) } }; // name 30…42
+    expect(opacity(l, "place")).toBe(1);
+    expect(opacity(l, "place", panned)).toBeCloseTo(0.75, 9);
+    const before = landmarkAt(l, view, faded);
+    const after = landmarkAt(l, panned, faded);
+    for (const key of ["marker", "label"] as const) {
+      expect(after[key].x).toBeCloseTo(before[key].x, 9);
+      expect(after[key].y).toBeCloseTo(before[key].y - 20, 9);
+      expect([after[key].width, after[key].height]).toEqual([before[key].width, before[key].height]);
     }
   });
 });

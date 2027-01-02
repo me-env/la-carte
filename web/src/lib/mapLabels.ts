@@ -251,25 +251,30 @@ export function placeLandmarks<T extends LandmarkSpot>(
   room: LandmarkRoom,
 ): (T & { marker: Rect; label: Rect })[] {
   const fits = (r: Rect) => room.bounds === null || inside(r, room.bounds);
-  const nearDot = (r: Rect, by: number) => room.dots.some((d) => intersects(grow(r, by), d));
-  const crossed = (gap: Rect) =>
-    nearDot(gap, 0) || room.tracks.some((s) => segmentHitsRect(s.a, s.b, grow(gap, s.halfWidth)));
+  const clearOfDots = (r: Rect, by: number) => !room.dots.some((d) => intersects(grow(r, by), d));
+  const clearOfTracks = (r: Rect, by: number) =>
+    room.tracks.every((s) => !segmentHitsRect(s.a, s.b, grow(r, s.halfWidth + by)));
   const kept: (T & { marker: Rect; label: Rect })[] = [];
   for (const spot of spots) {
     const marker = markRect({ c: spot.c, diameter: LANDMARK_MARKER });
     const taken = [...room.taken, ...kept.flatMap((k) => [k.marker, k.label])];
-    const badgeClear = !nearDot(marker, LANDMARK_MARKER_HALO + LANDMARK_DOT_ROOM);
+    const badgeClear = clearOfDots(marker, LANDMARK_MARKER_HALO + LANDMARK_DOT_ROOM);
     if (!fits(marker) || !badgeClear || !clearOf(marker, taken)) continue;
     const order = room.ring ? sidesAway(spot.c, room.ring, landmarkSides) : landmarkSides;
     const valid = order
       .map((side) => ({ side, label: labelRect(spot.c, LANDMARK_MARKER, spot.size, side) }))
-      .filter(({ label }) => fits(label) && !nearDot(label, PLACE_DOT_CLEARANCE) && clearOf(label, taken))
-      .filter(({ side, label }) => !crossed(landmarkGap(marker, label, side)))
+      .filter(({ side, label }) => {
+        const gap = landmarkGap(marker, label, side);
+        return (
+          fits(label) &&
+          clearOfDots(label, PLACE_DOT_CLEARANCE) &&
+          clearOf(label, taken) &&
+          clearOfDots(gap, 0) &&
+          clearOfTracks(gap, 0)
+        );
+      })
       .map(({ label }) => label);
-    const label =
-      valid.find((r) =>
-        room.tracks.every((s) => !segmentHitsRect(s.a, s.b, grow(r, s.halfWidth + LANDMARK_TRACK_ROOM))),
-      ) ?? leastTrack(valid, room.tracks);
+    const label = valid.find((r) => clearOfTracks(r, LANDMARK_TRACK_ROOM)) ?? leastTrack(valid, room.tracks);
     if (label) kept.push({ ...spot, marker, label });
   }
   return kept;

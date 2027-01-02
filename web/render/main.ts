@@ -15,7 +15,8 @@
 // study-map-zoomedout, study-map-panned, study-map-static (049's map while the network map loads), study-map-terminus, study-map-shared, study-map-republique, study-map-sentier,
 // study-linesmap-front, study-linesmap-revealed, study-map-menu, editor-station-map;
 // place cards (spec 051): study-place-front, study-place-zoomed, study-place-central (≈ 3.8× on Châtelet, spec 066),
-// study-place-central-6x (≈ 6×), study-place-central-6-8x (≈ 6.8×),
+// study-place-central-6x (≈ 6×), study-place-central-6-8x (≈ 6.8×), study-place-central-panned (≈ 3.8×, panned: a
+// landmark across the fade),
 // study-place-selected, study-place-right,
 // study-place-wrong, study-place-gaveup, study-place-single-front, study-place-single-revealed (La Défense, spec 064),
 // study-place-loading, study-place-error, editor-station-place;
@@ -520,8 +521,10 @@ function tapStation(name: string) {
   map.dispatchEvent(new PointerEvent("pointerdown", { ...init, bubbles: true }));
   map.dispatchEvent(new PointerEvent("pointerup", { ...init, bubbles: true }));
 }
-/** The place card zoomed by the wheel from its start view to `zoom`, at Châtelet's dot. */
-function zoomAtChatelet(zoom: number) {
+/** study-place-central-panned's drag (px). */
+const PANNED = { x: 275, y: 0 };
+/** The place card zoomed by the wheel from its start view to `zoom`, at Châtelet's dot, then dragged by `pan` px. */
+function zoomAtChatelet(zoom: number, pan = { x: 0, y: 0 }) {
   const map = document.querySelector<SVGSVGElement>('[data-testid="study.place"]')!;
   const box = map.getBoundingClientRect();
   const network = parisNetworkMap as NetworkMap;
@@ -536,6 +539,12 @@ function zoomAtChatelet(zoom: number) {
       cancelable: true,
     }),
   );
+  if (pan.x === 0 && pan.y === 0) return;
+  const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+  const init = { pointerId: 1, button: 0, isPrimary: true, bubbles: true };
+  map.dispatchEvent(new PointerEvent("pointerdown", { ...init, clientX: x, clientY: y }));
+  map.dispatchEvent(new PointerEvent("pointermove", { ...init, clientX: x + pan.x, clientY: y + pan.y }));
+  map.dispatchEvent(new PointerEvent("pointerup", { ...init, clientX: x + pan.x, clientY: y + pan.y }));
 }
 
 /** The station map card's zoomable map (spec 052) once it has taken its start framing: zoomed by the wheel by
@@ -687,6 +696,8 @@ const screens: Record<string, () => unknown> = {
   "study-place-central": () => study(store([placeCard]), () => zoomAtChatelet(3.8)),
   "study-place-central-6x": () => study(store([placeCard]), () => zoomAtChatelet(6)),
   "study-place-central-6-8x": () => study(store([placeCard]), () => zoomAtChatelet(6.8)),
+  // 3.8× panned so a landmark straddles the fade (spec 066 decision 8: its marker and name fade as one).
+  "study-place-central-panned": () => study(store([placeCard]), () => zoomAtChatelet(3.8, PANNED)),
   "study-place-selected": () => study(store([placeCard]), () => tapStation("Les Halles")),
   "study-place-right": () =>
     study(store([placeCard]), (s) => {
