@@ -59,10 +59,13 @@ pick a ×, a location answer a pin, line badges coloured discs with a number. Th
    `--tracking-map-place` go), `.footnote` semibold (`Measure.place` measures footnote semibold, kern 0), in
    `mapLandmark`, with the usual paper halo (`mapHalo`). Station names stay footnote regular in `ink`: same size,
    different weight and colour.
-3. **Layer order** (every map that draws landmarks): base (water, parks, roads) → lines → **markers** → station dots
-   → marks (ring, selected, pick, answer) → names (landmark labels, offered and revealed names). A marker clears
-   every dot (decision 4), so none overlaps; drawing markers under the dots only keeps a dot whole should a box ever
-   graze one.
+3. **Layer order** (every map that draws landmarks, manager 2027-01-02): base (water, parks, roads) → lines →
+   station dots → marks (ring, selected, pick, answer) → names (offered and revealed names) → **landmarks** (marker,
+   then its label) on top. On a map with edge fades the landmarks are drawn outside the edge mask at their unit
+   opacity (decision 8); every other layer stays under the mask. 049's static square keeps landmarks under its own
+   feather mask (decision 8). Drawing them last changes nothing visible: the layout keeps every badge 3 pt off the
+   dots and clear of marks, offered and revealed names and roundels (decision 4, AC 5), so nothing lies under a
+   landmark.
 
 ## Decisions
 1. **Placement, in this order, per layout** (065 decision 1: once per zoom bucket on the zoomable maps, once per card
@@ -184,12 +187,14 @@ pick a ×, a location answer a pin, line badges coloured discs with a number. Th
    SVG mask, lip included). The profile is separable and rises towards the centre, so over a box that is the x
    profile at the box's side nearer a left/right edge times the y profile at its side nearer a top/bottom edge; a
    box touching or crossing the frame edge gets 0. Landmarks (marker and label) are left out of the edge mask and
-   drawn at that opacity instead; every other layer keeps the mask, and the layer order (Design 3) is unchanged.
+   drawn at that opacity instead, as the last layer on top of everything else (Design 3); every other layer keeps
+   the mask. One top layer rather than split masks: masking markers and labels separately would fade the band twice.
    Without this a badge just inside the clear area drew at full strength beside its name half faded into the top
    feather (iOS, hidden Châtelet card at ≈ 3.8×, La Villette Park), and the pair stopped reading as one. The opacity
    is a draw-time value recomputed as the view moves: nothing is laid out again, no landmark is dropped or added, a
-   pan still moves marker and label exactly with the map (decision 2, 065 decision 2, AC 10). Maps without edge
-   fades (049's static square) draw landmarks at full opacity.
+   pan still moves marker and label exactly with the map (decision 2, 065 decision 2, AC 10). 049's static square
+   is the exception: it has its own feather mask and keeps landmarks under it, unchanged (no unit opacity); its
+   landmarks stay 24 pt inside the edges.
 
 Prototype (iOS `PlaceMap` path only, reference, not for merge; written before 065 and decision 4):
 `docs/design/renders/066/prototype.patch`.
@@ -200,7 +205,7 @@ Prototype (iOS `PlaceMap` path only, reference, not for merge; written before 06
 | 1 | On the Anvers station map card (front, light and dark) "Sacré-Cœur" is drawn in ochre sentence case beside an ochre columns badge centred on its point; no landmark name is uppercased or centred on its point on any map | UI (iOS + web screenshots) |
 | 2 | The marker is 16 pt (web 16 px) at 1× (static square), 3.36×, 6× and 16×, on a paper halo, with the same glyph for every landmark | unit (marker box size per zoom, iOS + web); UI |
 | 3 | Every landmark drawn has both its marker and its label; none has one without the other, on every map, zoom and card (hidden, front, revealed). A marker near a dot is not drawn: a synthetic landmark whose badge (16 pt box grown by the 1.5 pt halo) comes 2.5 pt from a station dot's outer box, with a clear side for its label, draws neither marker nor label; moved to 3.5 pt, it draws both, the marker centred exactly on its point. A track under a marker (outside every side's gap) drops nothing | unit (iOS `PlaceMapViewportTests`, `StationMapLayoutTests`; web `placeMap.test.ts`, `transitMap` test) |
-| 4 | Draw order on every map that draws landmarks: markers before the station dots, landmark labels after the dots and marks (Design 3) | UI (web: every marker element precedes the dots group, every landmark label follows it, in the SVG); iOS: code review of the layer order in `PlaceMap` and `StationMap` |
+| 4 | Draw order on every map that draws landmarks: base, lines, dots, marks, names, then landmarks (marker and label) on top; on maps with edge fades the landmarks sit outside the edge mask, on 049's static square under its feather mask (Design 3, decision 8) | UI (web: every landmark marker and label follows the dots group, the marks and the offered/revealed names in the SVG, and on faded maps lies outside the masked group); iOS: code review of the layer order in `PlaceMap` and `StationMap` |
 | 5 | A landmark's badge (halo included) keeps ≥ 3 pt from every station dot's outer box; its label never overlaps a station dot (grown by `placeDotClearance`); neither overlaps a mark, another landmark's marker or label, an offered name or a revealed name (grown by `placeLabelClearance`); the marker keeps 16 pt more from the asked ring | unit (iOS `PlaceMapViewportTests`, `StationMapLayoutTests`; web `placeMap.test.ts`) |
 | 6 | Landmarks are placed whole in server order: given two landmarks where the first's right side would cover the second's marker, the first takes its right side and the second is dropped (marker and label); given a first landmark with no valid side, it is dropped and the second is placed as if the first weren't there | unit (iOS + web, synthetic fixture) |
 | 7 | Given a valid side clear of tracks, the label takes it, even when an earlier side in the order is valid but crossed (synthetic track through the right side, beyond its gap) | unit (iOS + web) |
