@@ -1,6 +1,6 @@
 <script lang="ts">
   // The la carte mark (docs/design/brand/logo-*.svg geometry): ink and accent from the theme, so it needs no
-  // light/dark asset swap. `launch` fades in once (All caught up); `loading` pulses (the loading mark, after 0.5 s).
+  // light/dark asset swap. `launch` fades in once (All caught up); `loading` pulses (the loading mark, after 2 s).
   let { variant, class: className = "" }: { variant: "launch" | "loading" | "still"; class?: string } = $props();
   const motion = {
     launch: "motion-safe:animate-fade-in",
