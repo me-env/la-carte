@@ -206,6 +206,9 @@ public enum Theme {
     public static let placeLandmarkGlyph: CGFloat = 9
     /// The paper around the marker, drawn as a stroke twice as wide under its fill.
     public static let placeLandmarkHalo: CGFloat = 1.5
+    /// The room a landmark's badge (marker and halo) keeps from every station dot's outer edge: closer, it read as
+    /// touching the dot. 3, not 4: 4 dropped the Louvre at ≈ 6.8× (spec 066 decision 4).
+    public static let placeLandmarkDotMargin: CGFloat = 3
     /// The extra room a landmark and its name keep from the asked ring: closer, the name read as the answer's caption.
     public static let placeLandmarkRingMargin: CGFloat = 16
     /// A landmark's name prefers a side this far off every track's casing.

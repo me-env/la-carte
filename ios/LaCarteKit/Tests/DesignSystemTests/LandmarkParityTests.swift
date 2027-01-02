@@ -30,25 +30,25 @@ struct LandmarkParityTests {
   static func expectTable(_ got: [(String, Side)], _ expected: [(String, Side)]) {
     #expect(got.map(\.0) == expected.map(\.0))
     for ((name, side), (_, want)) in zip(got, expected) {
-      #expect(side == want, "\(name)")
+      #expect(side == want, "\(name): \(side)")
     }
   }
 
-  /// The Paris place fixture laid out for `zoom` in the 390 × 340 place card (130 pt per unit at 1×), no marks.
-  static func paris(_ zoom: CGFloat) -> (places: [PlaceMap.Landmark], layout: Viewport) {
-    let layout = Viewport(size: CGSize(width: 390, height: 340), insets: Theme.Station.mapCardFades, zoom: zoom)
-      .labelLayout()
-    return (PlaceMap.visiblePlaces(map, hidden: [], viewport: layout, measure: measure.place), layout)
+  /// The Paris place fixture laid out for `zoom` in 390 × 340 without fades (170 pt per unit at 1×, the web's frame),
+  /// no marks.
+  static func paris(_ zoom: CGFloat) -> [PlaceMap.Landmark] {
+    let layout = Viewport(size: CGSize(width: 390, height: 340), zoom: zoom).labelLayout()
+    return PlaceMap.visiblePlaces(map, hidden: [], viewport: layout, measure: measure.place)
   }
 
-  /// AC 3, 12: laid out for ≈ 3.8× (at 3.36×), only the outer landmarks have room for marker and name: five are
+  /// AC 3, 12: laid out for ≈ 3.8× (at 3.36×), only the outer landmarks have room for marker and name: six are
   /// drawn, each named.
   @Test func parisAt336() throws {
     try Self.expectTable(
-      Self.sides(Self.paris(3.8).places),
+      Self.sides(Self.paris(3.8)),
       [
-        ("La Villette Park", .upperRight), ("Stade de France", .right), ("Bois de Boulogne", .left),
-        ("Bois de Vincennes", .right), ("Parc des Princes", .upperLeft),
+        ("La Villette Park", .upperRight), ("Montsouris Park", .below), ("Stade de France", .right),
+        ("Bois de Boulogne", .left), ("Bois de Vincennes", .right), ("Parc des Princes", .lowerLeft),
       ]
     )
   }
@@ -63,35 +63,69 @@ struct LandmarkParityTests {
       [
         ("Eiffel Tower", .upperRight), ("Sacré-Cœur", .left), ("Panthéon", .left), ("La Villette Park", .upperRight),
         ("Montsouris Park", .below), ("Stade de France", .right), ("Bois de Boulogne", .right),
-        ("Bois de Vincennes", .right), ("Parc des Princes", .lowerLeft),
+        ("Bois de Vincennes", .right),
       ]
     )
   }
 
-  /// AC 9 (decision 4's frame): the hidden Châtelet place card in 342 × 480, zoomed from the fitted start view
-  /// anchored at Châtelet's dot (the web's `placeMap.test.ts` view). The landmarks whose marker is in the frame are
-  /// exactly these, each with its name, and none has its marker or name on a dot (grown by `placeDotClearance`).
-  @Test func theChateletCardShowsOnlyWholeLandmarksClearOfTheDots() throws {
-    let expected: [(CGFloat, [String])] = [
-      (3.8, ["Place Vendôme", "La Villette Park", "Montsouris Park"]),
-      (6, ["Panthéon"]),
-      (6.8, ["Louvre", "Notre-Dame", "Panthéon", "Musée d'Orsay", "Sainte-Chapelle"]),
-    ]
-    let chatelet = try #require(Self.map.stations.first { $0.name == "Châtelet" })
-    let fitted = Viewport(size: CGSize(width: 342, height: 480))
-    for (zoom, names) in expected {
-      let view = fitted.zoomed(by: zoom, at: fitted.point(chatelet.x, chatelet.y))
-      let layout = view.labelLayout()
-      let frame = CGRect(origin: .zero, size: view.size)
-      let shown = PlaceMap.visiblePlaces(Self.map, hidden: [], viewport: layout, measure: Self.measure.place)
-        .filter { frame.intersects($0.marker(in: view)) }
-      #expect(shown.map(\.name) == names, "at \(zoom)×")
-      let dot = Theme.Station.placeSize(Theme.Station.placeDot, zoom: view.zoom) + 2 * Theme.Station.placeDotClearance
-      let dots = Self.map.stations.map { PlaceMap.markRect(center: view.point($0.x, $0.y), diameter: dot) }
-      for place in shown {
-        for box in place.boxes(in: view) {
-          #expect(!dots.contains { StationMap.overlaps($0, box) }, "\(place.name) on a dot at \(zoom)×")
-        }
+  /// The hidden Châtelet place card in `frame`, zoomed by `zoom` from the fitted start view anchored at Châtelet's dot
+  /// (the web's `placeMap.test.ts` view): its zoom bucket's layout and the landmarks whose marker is in the frame.
+  static func chatelet(_ frame: CGSize, _ zoom: CGFloat) throws -> (layout: Viewport, shown: [PlaceMap.Landmark]) {
+    let chatelet = try #require(map.stations.first { $0.name == "Châtelet" })
+    let fitted = Viewport(size: frame)
+    let view = fitted.zoomed(by: zoom, at: fitted.point(chatelet.x, chatelet.y))
+    let layout = view.labelLayout()
+    let shown = PlaceMap.visiblePlaces(map, hidden: [], viewport: layout, measure: measure.place)
+      .filter { CGRect(origin: .zero, size: frame).intersects($0.marker(in: view)) }
+    return (layout, shown)
+  }
+
+  /// AC 9 (decision 4's table): on the hidden Châtelet card, exactly these landmarks have their marker in the frame,
+  /// each named, on these sides; every badge keeps 3 pt from every dot, no name is on a dot (grown by
+  /// `placeDotClearance`), and no dot or track crosses between a name and its marker.
+  @Test(arguments: [
+    (
+      CGSize(width: 342, height: 480),
+      [
+        (3.8, [("La Villette Park", Side.upperRight), ("Montsouris Park", .below)]),
+        (6, [("Panthéon", .left)]),
+        (6.8, [("Louvre", .left), ("Panthéon", .left)]),
+      ]
+    ),
+    (
+      CGSize(width: 390, height: 340),
+      [
+        (3.8, [("Montsouris Park", .below)]),
+        (6, [("Panthéon", .left)]),
+        (6.8, [("Louvre", .left), ("Panthéon", .left)]),
+      ]
+    ),
+  ] as [(CGSize, [(CGFloat, [(String, Side)])])])
+  func theChateletCardShowsOnlyWholeLandmarksClearOfTheDots(_ frame: CGSize, _ table: [(CGFloat, [(String, Side)])])
+    throws
+  {
+    for (zoom, expected) in table {
+      let (view, shown) = try Self.chatelet(frame, zoom)  // the rule's checks hold on the layout the rule ran on
+      Self.expectTable(try Self.sides(shown), expected)
+      let dots = Self.map.stations.map {
+        PlaceMap.markRect(
+          center: view.point($0.x, $0.y), diameter: Theme.Station.placeSize(Theme.Station.placeDot, zoom: view.zoom)
+        )
+      }
+      let tracks = PlaceMap.trackSegments(Self.map, view)
+      let room = Theme.Station.placeLandmarkHalo + Theme.Station.placeLandmarkDotMargin
+      let clearance = Theme.Station.placeDotClearance
+      for (place, (_, side)) in zip(shown, try Self.sides(shown)) {
+        let marker = place.marker(in: view), label = place.label(in: view)
+        let gap = PlaceMap.landmarkGap(marker, label, side)
+        let at = "\(place.name) at \(zoom)× in \(frame)"
+        #expect(!dots.contains { StationMap.overlaps($0, marker.insetBy(dx: -room, dy: -room)) }, "badge by a dot: \(at)")
+        #expect(!dots.contains { StationMap.overlaps($0, label.insetBy(dx: -clearance, dy: -clearance)) }, "on a dot: \(at)")
+        #expect(!dots.contains { StationMap.overlaps($0, gap) }, "a dot in the gap: \(at)")
+        #expect(
+          !tracks.contains { PlaceMap.segmentHitsRect($0.a, $0.b, gap.insetBy(dx: -$0.halfWidth, dy: -$0.halfWidth)) },
+          "a track in the gap: \(at)"
+        )
       }
     }
   }
@@ -130,13 +164,12 @@ struct LandmarkParityTests {
       Self.sides(labels.places),
       [
         ("Eiffel Tower", .below), ("Louvre", .left), ("Notre-Dame", .lowerRight), ("Sacré-Cœur", .above),
-        ("Arc de Triomphe", .right), ("Panthéon", .below), ("Musée d'Orsay", .lowerRight),
-        ("Luxembourg Gardens", .below), ("Sainte-Chapelle", .left), ("Place des Vosges", .upperLeft),
-        ("Grand Palais", .lowerLeft), ("Luxor Obelisk", .below), ("Place Vendôme", .left),
+        ("Panthéon", .below), ("Musée d'Orsay", .lowerRight), ("Luxembourg Gardens", .below),
+        ("Sainte-Chapelle", .left), ("Grand Palais", .left), ("Place Vendôme", .left),
         ("Buttes-Chaumont Park", .above), ("Jardin des Plantes", .right), ("La Villette Park", .right),
         ("Palais de Chaillot", .lowerRight), ("Montsouris Park", .left), ("Stade de France", .right),
         ("Bois de Boulogne", .left), ("Bois de Vincennes", .right), ("Parc des Princes", .lowerLeft),
-        ("Basilica of Saint-Denis", .upperLeft),
+        ("Basilica of Saint-Denis", .left),
       ]
     )
   }

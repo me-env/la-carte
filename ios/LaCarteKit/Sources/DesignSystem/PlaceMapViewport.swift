@@ -226,12 +226,14 @@ extension PlaceMap {
   // label over the edge is cut by the frame and muted by its fade.
   // 1. A station map card's offered names, first: a landmark never moves one (`offeredNames`).
   // 2. Landmarks (spec 066), one unit each, a marker and its name, from `placeMinPlaceZoom`, minus the card's hidden
-  //    ones, in server order (the basemap's rank). The marker, a `placeLandmark` box always centred on the point, must
-  //    clear every dot's box grown by `placeDotClearance`, and, grown by `placeLabelClearance`, every drawn mark (the
-  //    asked ring grown by `placeLandmarkRingMargin` more), every offered name and every landmark kept before (marker
-  //    and name); a track may pass under it. Its name goes beside it (`labelRect`, the marker as the mark), on the
-  //    first of right, left, below, above, lower right, upper right, lower left, upper left (with an asked ring, the
-  //    sides facing away from it first) that is valid: clear of the same dots, marks, names and earlier landmarks. The
+  //    ones, in server order (the basemap's rank). The marker, a `placeLandmark` box always centred on the point, is
+  //    tested as its badge (the box grown by `placeLandmarkHalo`): `placeLandmarkDotMargin` off every dot's box; a
+  //    track may pass under it. Its box, grown by `placeLabelClearance`, also clears every drawn mark (the asked ring
+  //    grown by `placeLandmarkRingMargin` more), every offered name and every landmark kept before (marker and name).
+  //    Its name goes beside it (`labelRect`, the marker as the mark), on the first of right, left, below, above, lower
+  //    right, upper right, lower left, upper left (with an asked ring, the sides facing away from it first) that is
+  //    valid: clear of every dot's box grown by `placeDotClearance`, of the same marks, names and earlier landmarks,
+  //    and with an empty gap (`landmarkGap`: no dot's box, no track with its casing, between name and marker). The
   //    first valid side `placeLandmarkTrackMargin` off every track's casing wins, else the valid side with the least
   //    track under it. A marker that fails, or no valid side, and the landmark is not drawn at all (it blocks nothing
   //    after it).
@@ -441,33 +443,48 @@ extension PlaceMap {
   ) -> [(index: Int, label: CGRect)] {
     let margin = Theme.Station.placeLandmarkRingMargin
     let clearance = Theme.Station.placeDotClearance
-    let grownDots = dots.map { $0.insetBy(dx: -clearance, dy: -clearance) }
+    let room = Theme.Station.placeLandmarkHalo + Theme.Station.placeLandmarkDotMargin
     let fits = { (box: CGRect) in bounds.map { isInside(box, $0) } ?? true }
+    let clearOfDots = { (box: CGRect, room: CGFloat) in !dots.contains { overlaps(box.insetBy(dx: -room, dy: -room), $0) } }
+    let clearOfTracks = { (box: CGRect, room: CGFloat) in
+      !tracks.contains { segmentHitsRect($0.a, $0.b, box.insetBy(dx: -$0.halfWidth - room, dy: -$0.halfWidth - room)) }
+    }
     var taken = marks + [ring?.insetBy(dx: -margin, dy: -margin)].compactMap(\.self)
     var placed: [(index: Int, label: CGRect)] = []
     for (index, center) in centers.enumerated() {
       let marker = markRect(center: center.point, diameter: Theme.Station.placeLandmark)
-      let clearOfDots = { (box: CGRect) in !grownDots.contains { overlaps(box, $0) } }
-      guard fits(marker), clearOfDots(marker), isClear(marker, of: taken) else { continue }
+      guard fits(marker), clearOfDots(marker, room), isClear(marker, of: taken) else { continue }
       let mark = LabelMark(center: center.point, diameter: Theme.Station.placeLandmark, size: measure(center.name))
       let sides = ring.map { ring in
         let away = CGPoint(x: center.point.x - ring.midX, y: center.point.y - ring.midY)
         return landmarkSides.filter { $0.faces(away) } + landmarkSides.filter { !$0.faces(away) }
       } ?? landmarkSides
-      let valid = sides.map { labelRect(mark, $0) }.filter { box in
-        fits(box) && clearOfDots(box) && isClear(box, of: taken)
-      }
-      let open = valid.first { box in
-        !tracks.contains { track in
-          let grown = track.halfWidth + Theme.Station.placeLandmarkTrackMargin
-          return segmentHitsRect(track.a, track.b, box.insetBy(dx: -grown, dy: -grown))
-        }
-      }
+      let valid = sides.map { ($0, labelRect(mark, $0)) }.filter { side, box in
+        let gap = landmarkGap(marker, box, side)
+        return fits(box) && clearOfDots(box, clearance) && isClear(box, of: taken) && clearOfDots(gap, 0)
+          && clearOfTracks(gap, 0)
+      }.map(\.1)
+      let open = valid.first { clearOfTracks($0, Theme.Station.placeLandmarkTrackMargin) }
       guard let label = open ?? leastTrack(valid, tracks).map({ valid[$0] }) else { continue }
       placed.append((index, label))
       taken += [marker, label]
     }
     return placed
+  }
+
+  /// The strip between a landmark's marker and its name on `side` (spec 066 decision 6): the smallest box holding both
+  /// facing edges, the near vertical edges on the right and left, the near horizontal edges on every other side.
+  nonisolated static func landmarkGap(_ marker: CGRect, _ label: CGRect, _ side: LabelSide) -> CGRect {
+    let across = side == .right || side == .left
+    let x =
+      across
+      ? (min(marker.maxX, label.maxX), max(marker.minX, label.minX))
+      : (min(marker.minX, label.minX), max(marker.maxX, label.maxX))
+    let y =
+      across
+      ? (min(marker.minY, label.minY), max(marker.maxY, label.maxY))
+      : (min(marker.maxY, label.maxY), max(marker.minY, label.minY))
+    return CGRect(x: x.0, y: y.0, width: x.1 - x.0, height: y.1 - y.0)
   }
 
   /// Step 2 on a layout: its landmarks (from `placeMinPlaceZoom`, minus the card's `hidden` ones), anchored at

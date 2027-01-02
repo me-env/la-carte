@@ -176,8 +176,8 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
     outlines, no names. Lines get a 1.5 pt `background` casing, so a line always meets paper.
   - **Two kinds of label, told apart at a glance.** Station names (direct neighbours): `.footnote` regular `ink`,
     sentence case. Places (landmarks, spec 066): a 16 pt `mapLandmark` continuous rounded square (corner 4.5) holding
-    `building.columns.fill` (9 pt bold, paper) on a 1.5 pt paper halo, centred on the point at every zoom, clear of
-    every dot (else neither marker nor name); the name beside it, `.footnote` semibold `mapLandmark`, sentence case.
+    `building.columns.fill` (9 pt bold, paper) on a 1.5 pt paper halo, centred on the point at every zoom, its halo
+    3 pt off every dot (`placeLandmarkDotMargin`; else neither marker nor name); the name beside it, `.footnote` semibold `mapLandmark`, sentence case.
     Both names one line, 2 pt `background` halo. Never italics, never a third style.
   - **One line, or nothing.** A map label never wraps, truncates or shrinks; one that fits nowhere is dropped (a
     neighbour stays in the accessibility label). Priority: target, roundels, neighbours (nearest the
@@ -219,13 +219,13 @@ What each platform already does, verified in Dec 2026 (iOS 27.2 SDK, renders):
   - **Reveal, never a verdict.** The answer is 049's target; a wrong pick keeps its mark receded (`recededInk` dot,
     paper ×) with its name in `secondaryInk`; no red, no score. The result line (`placeResultFont`, `ink` for
     "Right", `secondaryInk` for "You picked X · 0.4 km away") has its row reserved on both faces.
-  - **Labels never cover a dot.** A landmark is a marker and its name, or nothing (spec 066): the marker sits under
-    the dots and needs room only from marks (the asked ring + 16), offered names and earlier landmarks
-    (`placeLabelClearance` 4); its name takes the first side clear of every station dot (`placeDotClearance` 1),
-    every mark, offered name and earlier landmark, preferring one 2 pt off the tracks; no side, no landmark at this
-    zoom. A revealed name tries right, left, above, below, then the diagonals, for a side
+  - **Labels never cover a dot.** A landmark is a marker and its name, or nothing (spec 066): the marker keeps its
+    halo 3 pt off every dot (`placeLandmarkDotMargin`; a line may pass under it) and needs room from marks (the asked
+    ring + 16), offered names and earlier landmarks (`placeLabelClearance` 4); its name takes the first side clear of
+    every station dot (`placeDotClearance` 1), every mark, offered name and earlier landmark, with no line or dot
+    between it and its marker, preferring one 2 pt off the tracks; no side, no landmark at this zoom. A revealed name tries right, left, above, below, then the diagonals, for a side
     clear of tracks and landmarks too (else the least track under it). A dot under a label would be a candidate
-    answer the user can't see; a dot over a marker stays whole (spec 066).
+    answer the user can't see; a dot is never drawn on a marker (spec 066).
   - **One map-card stage (spec 061).** Place, station map, lines map and location cards share one stack: title slot,
     map, answer slot. The map is the full width, 340 tall (iOS `mapCardHeight`, web `--spacing-map-card`), never
     under 240, with one 40 feather on all four sides; it has the same frame and centre on every map card and both

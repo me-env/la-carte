@@ -276,15 +276,18 @@ struct PlaceMapViewportTests {
     PlaceMap.labelOffset(diameter: Theme.Station.placeLandmark, size: measure(""), side)
   }
 
-  /// Spec 066 AC 3, 5: a marker yields to a station dot (grown by `placeDotClearance`), a mark, the asked ring grown by
-  /// 16 more, or an earlier landmark (each 4 pt clear); a marker over a dot draws nothing, though its name has room.
-  @Test func aMarkerYieldsToDotsMarksTheRingAndEarlierLandmarks() {
-    let point = CGPoint(x: 100, y: 100)  // marker 92…108
-    let r = Theme.Station.placeSize(Theme.Station.placeDot, zoom: 3) / 2 + Theme.Station.placeDotClearance
-    #expect(Self.landmarks(Self.tiny(["A": point], stations: [CGPoint(x: 100, y: 108 + r - 0.01)])).isEmpty)
-    let clear = Self.landmarks(Self.tiny(["A": point], stations: [CGPoint(x: 100, y: 108 + r + 0.01)]))
-    #expect(clear.map(\.name) == ["A"] && clear.map(\.labelOffset) == [Self.side(.right)])
-    #expect(clear[0].marker(in: Self.three) == PlaceMap.markRect(center: point, diameter: 16))
+  /// Spec 066 AC 3, 5: a marker's badge (its box and 1.5 pt halo) keeps 3 pt from a station dot; the marker yields to
+  /// a mark, the asked ring grown by 16 more, or an earlier landmark (each 4 pt clear); a badge 2.5 pt from a dot draws
+  /// nothing, though its name has room; a track under the marker, outside every gap, drops nothing.
+  @Test func aMarkerYieldsToDotsMarksTheRingAndEarlierLandmarks() throws {
+    let point = CGPoint(x: 100, y: 100)  // marker 92…108, badge 90.5…109.5
+    let r = Theme.Station.placeSize(Theme.Station.placeDot, zoom: 3) / 2
+    #expect(Self.landmarks(Self.tiny(["A": point], stations: [CGPoint(x: 100, y: 109.5 + 2.5 + r)])).isEmpty)
+    var clear = Self.tiny(["A": point], stations: [CGPoint(x: 100, y: 109.5 + 3.5 + r), CGPoint(x: 100, y: -300)])
+    clear.edges = [.init(a: 0, b: 1, lines: ["1"])]
+    let drawn = Self.landmarks(clear)
+    #expect(drawn.map(\.name) == ["A"] && drawn.map(\.labelOffset) == [Self.side(.right)])
+    #expect(try #require(drawn.first).marker(in: Self.three) == PlaceMap.markRect(center: point, diameter: 16))
     func mark(_ x: CGFloat) -> [CGRect] { [PlaceMap.markRect(center: CGPoint(x: x, y: 100), diameter: 22)] }
     #expect(Self.names(Self.tiny(["A": point]), marks: mark(108 + 11 + 3.99)) == [])
     #expect(Self.names(Self.tiny(["A": point]), marks: mark(108 + 11 + 4.01)) == ["A"])
@@ -341,12 +344,57 @@ struct PlaceMapViewportTests {
     #expect(after.map(\.name) == ["B"] && after == alone)
   }
 
-  /// Spec 066 AC 7: a track through the right side: the name takes the left, valid and clear of it, over the earlier,
-  /// valid but crossed right.
+  /// Spec 066 AC 7: a track through the right side, beyond its gap: the name takes the left, valid and clear of it,
+  /// over the earlier, valid but crossed right.
   @Test func aNameTakesTheFirstSideOffTheTracks() {
     var m = Self.tiny(["A": CGPoint(x: 100, y: 100)], stations: [CGPoint(x: 150, y: 0), CGPoint(x: 150, y: 300)])
     m.edges = [.init(a: 0, b: 1, lines: ["1"])]
     #expect(Self.landmarks(m).map(\.labelOffset) == [Self.side(.left)])
+  }
+
+  /// A 80 × 12 name and the marks around a marker at (100, 100) that leave its name only the side below
+  /// (60…140 × 112…124; its gap 60…140 × 108…112).
+  static func belowOnly(dots: [CGRect] = [], tracks: [PlaceMap.TrackSegment] = []) -> [(index: Int, label: CGRect)] {
+    let marks = [
+      CGRect(x: 0, y: 60, width: 200, height: 20), CGRect(x: 149, y: 99, width: 2, height: 2),
+      CGRect(x: 39, y: 99, width: 2, height: 2), CGRect(x: 169, y: 117, width: 2, height: 2),
+      CGRect(x: 29, y: 117, width: 2, height: 2),
+    ]
+    return PlaceMap.placeLandmarks(
+      [("A", CGPoint(x: 100, y: 100))], measure: measure, ring: nil, marks: marks, dots: dots, tracks: tracks
+    )
+  }
+
+  /// Spec 066 AC 7a (decision 6): a side whose gap, the strip between name and marker, a track or a dot crosses is not
+  /// taken.
+  @Test func aSideWithATrackOrADotBetweenNameAndMarkerIsNotTaken() {
+    func segment(_ a: CGPoint, _ b: CGPoint) -> PlaceMap.TrackSegment { .init(a: a, b: b, halfWidth: 1.5) }
+    let marker = PlaceMap.markRect(center: CGPoint(x: 100, y: 100), diameter: 16)
+    // A vertical track through the 4 pt strip between the marker and its right name: the name goes left.
+    let right = PlaceMap.placeLandmarks(
+      [("A", CGPoint(x: 100, y: 100))], measure: Self.measure, ring: nil, marks: [], dots: [],
+      tracks: [segment(CGPoint(x: 110, y: 0), CGPoint(x: 110, y: 300))]
+    )
+    #expect(right.map(\.label) == [Self.side(.left).offsetBy(dx: 100, dy: 100)])
+    // Below, wider than the marker: a track or a dot across the name's top edge 10 pt left of the marker's box.
+    #expect(Self.belowOnly().map(\.label) == [Self.side(.below).offsetBy(dx: 100, dy: 100)])
+    #expect(Self.belowOnly(tracks: [segment(CGPoint(x: 82, y: 100), CGPoint(x: 82, y: 118))]).isEmpty)
+    #expect(Self.belowOnly(dots: [CGRect(x: 81, y: 108, width: 2, height: 2)]).isEmpty)
+    // A track through the name's lower half, clear of its top edge: below stays valid (the least track under it).
+    let lower = Self.belowOnly(tracks: [segment(CGPoint(x: 0, y: 121), CGPoint(x: 200, y: 121))])
+    #expect(lower.map(\.label) == [Self.side(.below).offsetBy(dx: 100, dy: 100)])
+    // Orsay: a track down through an upper-left name's bottom edge, between name and badge.
+    let upperLeft = Self.side(.upperLeft).offsetBy(dx: 100, dy: 100)  // 8…88 × 76…88
+    let gap = PlaceMap.landmarkGap(marker, upperLeft, .upperLeft)
+    #expect(gap == CGRect(x: 8, y: 88, width: 100, height: 4))
+    #expect(PlaceMap.segmentHitsRect(CGPoint(x: 90, y: 70), CGPoint(x: 90, y: 100), gap))
+    // Every side's gap crossed (a square of track 2 pt round the marker): neither marker nor name.
+    let corners = [CGPoint(x: 90, y: 90), CGPoint(x: 110, y: 90), CGPoint(x: 110, y: 110), CGPoint(x: 90, y: 110)]
+    let boxed = PlaceMap.placeLandmarks(
+      [("A", CGPoint(x: 100, y: 100))], measure: Self.measure, ring: nil, marks: [], dots: [],
+      tracks: zip(corners, corners.dropFirst() + [corners[0]]).map { segment($0, $1) }
+    )
+    #expect(boxed.isEmpty)
   }
 
   /// Spec 066 decision 1.3: with an asked ring, the sides facing away from it come first.
@@ -382,8 +430,8 @@ struct PlaceMapViewportTests {
     #expect(PlaceMap.clearing([a, b], of: [], in: viewport) == [a, b])
   }
 
-  /// Spec 066 AC 5 on the Paris fixture at 3.36×, 6× and 16×: every kept marker and name clears every dot (grown by
-  /// `placeDotClearance`), and every name clears every other marker and name (grown by `placeLabelClearance`).
+  /// Spec 066 AC 5 on the Paris fixture at 3.36×, 6× and 16×: every kept badge keeps 3 pt from every dot, every name
+  /// clears every dot (grown by `placeDotClearance`), and every name clears every other marker and name (grown by `placeLabelClearance`).
   @Test(arguments: [3.36, 6, 16])
   func landmarkNamesClearDotsMarkersAndEachOther(_ zoom: Double) {
     let viewport = Viewport(size: CGSize(width: 390, height: 340), insets: Theme.Station.mapCardFades, zoom: zoom)
@@ -396,8 +444,9 @@ struct PlaceMapViewportTests {
     for (i, place) in kept.enumerated() {
       let label = place.label(in: viewport)
       #expect(!dots.contains { StationMap.overlaps($0, label) }, "\(place.name) on a dot at \(zoom)×")
-      let marker = place.marker(in: viewport)
-      #expect(!dots.contains { StationMap.overlaps($0, marker) }, "\(place.name)'s marker on a dot at \(zoom)×")
+      let room = Theme.Station.placeLandmarkHalo + Theme.Station.placeLandmarkDotMargin - Theme.Station.placeDotClearance
+      let badge = place.marker(in: viewport).insetBy(dx: -room, dy: -room)
+      #expect(!dots.contains { StationMap.overlaps($0, badge) }, "\(place.name)'s badge within 3 pt of a dot at \(zoom)×")
       let grown = label.insetBy(dx: -c, dy: -c)
       let others = kept.indices.filter { $0 != i }.flatMap { kept[$0].boxes(in: viewport) }
       #expect(!others.contains { StationMap.overlaps($0, grown) }, "\(place.name) on a landmark at \(zoom)×")

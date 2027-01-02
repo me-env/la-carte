@@ -67,8 +67,9 @@ struct StationMapLayoutTests {
     }
   }
 
-  /// Spec 066 AC 2, 3, 5, 11: 16 pt markers and their names 24 inside the square; a marker and a name clear every dot
-  /// (grown by `placeDotClearance`), a name the markers and the neighbour labels; both keep the ring's 16 pt margin.
+  /// Spec 066 AC 2, 3, 5, 7a, 11: 16 pt markers and their names 24 inside the square; a badge keeps 3 pt from every
+  /// dot, a name clears every dot (grown by `placeDotClearance`), the markers and the neighbour labels, and no dot or
+  /// track crosses between a name and its marker; both keep the ring's 16 pt margin.
   @Test(arguments: maps.indices)
   func aLandmarkStaysInsideTheSquareAndClearOfDotsMarkersAndTheRing(_ index: Int) throws {
     let layout = Self.layout(Self.maps[index])
@@ -76,13 +77,32 @@ struct StationMapLayoutTests {
     let margin = Theme.Station.placeLandmarkRingMargin + Theme.Station.placeLabelClearance
     let c = Theme.Station.placeLabelClearance
     let d = Theme.Station.placeDotClearance - 0.01
+    let room = Theme.Station.placeLandmarkHalo + Theme.Station.placeLandmarkDotMargin - 0.01
     for marker in layout.markers {
       #expect(marker.size == CGSize(width: 16, height: 16))
-      #expect(!layout.dots.contains { $0.rect.insetBy(dx: -d, dy: -d).intersects(marker) }, "a marker on a dot")
+      #expect(!layout.dots.contains { $0.rect.insetBy(dx: -room, dy: -room).intersects(marker) }, "a badge by a dot")
       #expect(layout.landmarkBounds.contains(marker), "a marker within 24 of the square's edge")
       #expect(!ring.insetBy(dx: -margin, dy: -margin).intersects(marker), "a marker by the ring")
     }
     let names = layout.labels.filter { !$0.isPlace }.map(\.rect)
+    let tracks = layout.casings.flatMap { casing in
+      zip(casing.points, casing.points.dropFirst()).map { ($0, $1, casing.width / 2) }
+    }
+    for (marker, place) in zip(layout.markers, layout.labels.filter(\.isPlace)) {
+      let mark = PlaceMap.LabelMark(center: CGPoint(x: marker.midX, y: marker.midY), diameter: 16, size: place.rect.size)
+      let side = try #require(
+        PlaceMap.landmarkSides.first {
+          let box = PlaceMap.labelRect(mark, $0)
+          return abs(box.minX - place.rect.minX) < 0.001 && abs(box.minY - place.rect.minY) < 0.001
+        }
+      )
+      let gap = PlaceMap.landmarkGap(marker, place.rect, side)
+      #expect(!layout.dots.contains { StationMap.overlaps($0.rect, gap) }, "a dot between \(place.text) and its marker")
+      #expect(
+        !tracks.contains { a, b, w in PlaceMap.segmentHitsRect(a, b, gap.insetBy(dx: -w, dy: -w)) },
+        "a track between \(place.text) and its marker"
+      )
+    }
     for place in layout.labels where place.isPlace {
       #expect(layout.landmarkBounds.contains(place.rect), "\(place.text) within 24 of the square's edge (spec 061 N5)")
       #expect(!layout.dots.contains { $0.rect.insetBy(dx: -d, dy: -d).intersects(place.rect) }, "\(place.text) on a dot")
@@ -136,12 +156,13 @@ struct StationMapLayoutTests {
     let chateletNames: Set = ["Hôtel de Ville", "Pont Neuf", "Cité", "Les Halles", "Pont Marie", "Pyramides"]
     #expect(names(chatelet).neighbours == chateletNames.subtracting(["Les Halles"]))
     // Spec 066: a landmark is drawn whole, clear of every dot, or not at all: the Louvre's and Notre-Dame's names find
-    // no side clear of the dots and names, and Pompidou Centre's marker is on a dot.
+    // no side clear of the dots and names, and Pompidou Centre's marker is on a dot. Without the names, the Louvre's
+    // name still finds no side without a line or dot between it and its marker (decision 6).
     #expect(names(chatelet).places == ["Sainte-Chapelle"])
     #expect(names(chatelet).markers == 1)
     #expect(names(chateletLines).neighbours == chateletNames)
-    #expect(names(chateletLines).places == ["Louvre", "Sainte-Chapelle"])
-    #expect(names(chateletLines).markers == 2)
+    #expect(names(chateletLines).places == ["Sainte-Chapelle"])
+    #expect(names(chateletLines).markers == 1)
     #expect(names(republique).neighbours == ["Temple", "Filles du Calvaire", "Arts et Métiers", "Goncourt", "Parmentier"])
     #expect(names(republique).places == [])
     #expect(names(republique).markers == 0)
