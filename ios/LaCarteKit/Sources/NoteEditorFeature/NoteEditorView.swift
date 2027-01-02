@@ -233,7 +233,7 @@ public struct NoteEditorView: View {
   /// The preview is its own bare row above the URL's section, so that section keeps its rounded top.
   @ViewBuilder private var photoSection: some View {
     Section {
-      CardPhoto(url: store.photoURL, style: .preview) { failedPhotoURL = store.photoURL }
+      CardPhoto(url: store.photoURL, style: .preview) { _ in failedPhotoURL = store.photoURL }
         .frame(maxWidth: .infinity)
         .listRowBackground(Color.clear)
         .listRowSeparator(.hidden)

@@ -62,6 +62,7 @@ struct OAuth: Sendable {
   private func post(_ url: URL, _ form: [String: String]) async throws -> (Data, Int) {
     var request = URLRequest(url: url)
     request.httpMethod = "POST"
+    request.timeoutInterval = APIClient.requestTimeout
     request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
     request.httpBody = Data(Self.formEncoded(form).utf8)
     let (data, response) = try await load(request)

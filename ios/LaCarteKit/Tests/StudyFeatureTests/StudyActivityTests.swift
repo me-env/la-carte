@@ -174,6 +174,7 @@ struct StudyActivityTests {
     await clock.advance(by: .seconds(1))
     await store.receive(\.queueResponse) {
       $0.phase = .offline
+      $0.isNoConnection = true
     }
     await store.skipInFlightEffects()
 
@@ -225,7 +226,9 @@ struct StudyActivityTests {
       $0.apiClient.stats = { .plain }
     }
 
-    await store.send(.photoLoadFailed(cardID: cards[0].id, url: "https://example.org/p.jpg", side: .back)) {
+    await store.send(
+      .photoLoadFailed(cardID: cards[0].id, url: "https://example.org/p.jpg", side: .back, isNoConnection: false)
+    ) {
       $0.reportedBrokenPhotos = [self.cards[0].id]
     }
     await store.receive(\.brokenPhotoReportResponse)

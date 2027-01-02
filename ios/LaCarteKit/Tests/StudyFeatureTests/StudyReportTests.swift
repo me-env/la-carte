@@ -468,7 +468,7 @@ struct StudyReportTests {
     }
     let url = String(repeating: "x", count: 600)
 
-    await store.send(.photoLoadFailed(cardID: photoCard.id, url: url, side: .front)) {
+    await store.send(.photoLoadFailed(cardID: photoCard.id, url: url, side: .front, isNoConnection: false)) {
       $0.reportedBrokenPhotos = [photoCard.id]
       $0.cards.removeFirst()
     }
@@ -485,7 +485,7 @@ struct StudyReportTests {
     // The report may not have landed: the card is not served again this session, nor reported twice.
     await store.send(.queueResponse(.success(.init(cards: [photoCard, cards[0]], stats: .plain)), afterRating: false, attempts: 1))
     await store.receive(\.delegate.statsLoaded)
-    await store.send(.photoLoadFailed(cardID: photoCard.id, url: url, side: .front))
+    await store.send(.photoLoadFailed(cardID: photoCard.id, url: url, side: .front, isNoConnection: false))
     #expect(sent.value.count == 1)
   }
 
@@ -503,7 +503,9 @@ struct StudyReportTests {
       $0.apiClient.dueCards = { _ in held.value ? [sibling] : [photoCard] }
     }
 
-    await store.send(.photoLoadFailed(cardID: photoCard.id, url: "https://example.org/a.jpg", side: .front)) {
+    await store.send(
+      .photoLoadFailed(cardID: photoCard.id, url: "https://example.org/a.jpg", side: .front, isNoConnection: false)
+    ) {
       $0.reportedBrokenPhotos = [photoCard.id]
       $0.cards = []
       $0.phase = .loading
@@ -530,7 +532,9 @@ struct StudyReportTests {
       $0.apiClient.stats = { stats }
     }
 
-    await store.send(.photoLoadFailed(cardID: photoCard.id, url: "https://example.org/a.jpg", side: .front)) {
+    await store.send(
+      .photoLoadFailed(cardID: photoCard.id, url: "https://example.org/a.jpg", side: .front, isNoConnection: false)
+    ) {
       $0.reportedBrokenPhotos = [photoCard.id]
       $0.cards = []
       $0.phase = .loading
@@ -563,7 +567,9 @@ struct StudyReportTests {
       $0.apiClient.stats = { .plain }
     }
 
-    await store.send(.photoLoadFailed(cardID: nameCard.id, url: "https://example.org/a.jpg", side: .back)) {
+    await store.send(
+      .photoLoadFailed(cardID: nameCard.id, url: "https://example.org/a.jpg", side: .back, isNoConnection: false)
+    ) {
       $0.reportedBrokenPhotos = [nameCard.id]
     }
     await store.receive(\.brokenPhotoReportResponse)
@@ -573,7 +579,9 @@ struct StudyReportTests {
     await store.receive(\.delegate.statsLoaded)
     await store.send(.queueResponse(.success(.init(cards: [nameCard, cards[0]], stats: .plain)), afterRating: false, attempts: 1))
     await store.receive(\.delegate.statsLoaded)
-    await store.send(.photoLoadFailed(cardID: nameCard.id, url: "https://example.org/a.jpg", side: .back))
+    await store.send(
+      .photoLoadFailed(cardID: nameCard.id, url: "https://example.org/a.jpg", side: .back, isNoConnection: false)
+    )
     #expect(sent.value.map(\.0) == [nameCard.id])
     #expect(sent.value.map(\.1) == [.brokenPhoto])
   }
@@ -587,7 +595,9 @@ struct StudyReportTests {
       $0.apiClient.stats = { .plain }
     }
 
-    await store.send(.photoLoadFailed(cardID: photoCard.id, url: "https://example.org/a.jpg", side: .front)) {
+    await store.send(
+      .photoLoadFailed(cardID: photoCard.id, url: "https://example.org/a.jpg", side: .front, isNoConnection: false)
+    ) {
       $0.reportedBrokenPhotos = [photoCard.id]
     }
     await store.receive(\.brokenPhotoReportResponse)
