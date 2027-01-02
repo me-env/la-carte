@@ -1,6 +1,7 @@
 # 009c — Native polish: Study screen
 
 Status: ready (starts after 011 is merged)
+Amended by 067: AC 4's loading cue waits 2 s and is a system `ProgressView` (`DelayedProgress`), not the loading mark.
 Owners: ios-engineer
 Split from: 009 (native polish, design-lead draft; criteria #7 study part, #8 study part, #10, #11, #14 counter).
 Depends on: **010 and 011 merged** (same files: `StudyFeature.swift`, `StudyView.swift`). 010 already adds the

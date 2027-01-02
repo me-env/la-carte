@@ -7,6 +7,7 @@ Touches: iOS `StudyFeature/StudyFeature.swift` (`.scenePhaseChanged(.background)
 QA `LaCarteUITests/` only if the mock API can fail one request then succeed (see Screens). No API change.
 Amends: 018 #9 (`.background` now also cancels the queue load) and 001 #7 / 040 AC 7 (a quick transport
 failure gets one quiet retry before `.offline`).
+Amended by 067: requests now time out after 10 s (a shorter timeout was out of scope here).
 Source: in-app feedback 812d6cef (2026-12-23 02:16 UTC, app 1.0.12 build 202612191631, iOS 27.3).
 
 ## Goal
